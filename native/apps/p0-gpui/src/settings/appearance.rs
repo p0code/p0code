@@ -35,14 +35,15 @@ fn wireframe(dark: bool) -> Div {
     let app = &theme.app;
     let (canvas, surface) = (color(app.background), color(app.card));
     let message = color(app.message);
-    let line = Hsla::from(rgba(0x7f7f7f40));
+    // The web draws these placeholders and dots in fixed grays and Tailwind colors.
+    let line = color(app.muted_foreground).opacity(0.25);
     let nav = |top: f32, height: f32, bg: Hsla| block(0.03, top, 0.16, height, bg).rounded(px(6.0));
     let mut side = block(0.74, 0.08, 0.20, 0.46, surface)
         .rounded(px(8.0))
         .border_1()
         .border_color(line)
         .shadow_sm();
-    for (ix, dot) in [0x34d399ff_u32, app.message_action, 0xfbbf24ff]
+    for (ix, dot) in [app.success, app.message_action, app.warning]
         .into_iter()
         .enumerate()
     {
