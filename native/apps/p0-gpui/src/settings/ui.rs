@@ -204,8 +204,11 @@ impl RenderOnce for Row {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let palette = self.palette;
         let text = div()
-            .flex_1()
-            .min_w_0()
+            .flex_grow(1.0)
+            .flex_basis(px(0.0))
+            // Narrower than this beside its control, the control drops below the text, as the
+            // web's rows stack in a narrow column.
+            .min_w(px(220.0))
             .flex()
             .flex_col()
             .gap(px(4.0))
@@ -231,8 +234,10 @@ impl RenderOnce for Row {
                 div()
                     .w_full()
                     .flex()
+                    .flex_wrap()
                     .items_center()
-                    .gap(px(32.0))
+                    .gap_x(px(32.0))
+                    .gap_y(px(12.0))
                     .child(text)
                     .children(self.control.map(|c| {
                         div()
