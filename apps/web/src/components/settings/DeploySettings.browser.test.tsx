@@ -5,7 +5,6 @@ import {
   type DeployCliLoginEvent,
   EnvironmentId,
   PluginId,
-  type PluginInfo,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -14,47 +13,13 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import { DeploySettingsPanel, parseEnvLines } from "./DeploySettings";
+import { DeploySettingsPanel, ProjectDeploySettings, parseEnvLines } from "./DeploySettings";
 
 const ENV = EnvironmentId.make("local");
 const PROJECT = ProjectId.make("project-1");
 const THREAD = ThreadId.make("thread-ask");
 const WORK = AccountProfileId.make("work");
 const HOME = AccountProfileId.make("home");
-
-const VERCEL_PLUGIN: PluginInfo = {
-  manifest: {
-    id: PluginId.make("vercel"),
-    name: "Vercel",
-    description: "Deploy web apps to Vercel.",
-    version: "2.1.0",
-    unofficial: false,
-    externalServices: ["api.vercel.com"],
-    capabilities: ["deploy:provider", "network:outbound"],
-    httpRoutes: [],
-  },
-  origin: "installed",
-  enabled: true,
-  state: "running",
-  message: null,
-};
-
-const FLY_PLUGIN: PluginInfo = {
-  manifest: {
-    id: PluginId.make("fly-io"),
-    name: "Fly.io",
-    description: "Deploy containers to Fly.io.",
-    version: "0.4.0",
-    unofficial: true,
-    externalServices: ["api.machines.dev"],
-    capabilities: ["deploy:provider", "network:outbound"],
-    httpRoutes: [],
-  },
-  origin: "installed",
-  enabled: true,
-  state: "running",
-  message: null,
-};
 
 const OVERVIEW: DeployOverview = {
   activeProfileId: WORK,
@@ -107,11 +72,15 @@ const EMPTY_OVERVIEW: DeployOverview = {
   approvals: [],
 };
 
+vi.mock("../../localApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../localApi")>()),
+  ensureLocalApi: () => ({ dialogs: { confirm: async () => true } }),
+}));
+
 const mocks = vi.hoisted(() => ({
   overview: null as DeployOverview | null,
   cliStatus: null as DeployCliStatus | null,
   cliLogin: null as DeployCliLoginEvent | null,
-  plugins: [] as ReadonlyArray<PluginInfo>,
   commandCalls: [] as Array<{ readonly name: string; readonly input: unknown }>,
   refreshCalls: [] as Array<string>,
   linkResponse: {
@@ -183,20 +152,6 @@ vi.mock("../../state/deploy", async () => {
   };
 });
 
-vi.mock("../../state/server", async () => {
-  const { Atom: ReactAtom } = await import("effect/reactivity");
-  const allow = ReactAtom.make(true);
-  return {
-    serverEnvironment: {
-      plugins: () => ({ __query: "plugins" }),
-      pluginsSetEnabled: {
-        __name: "pluginsSetEnabled",
-        permissionAtom: () => allow,
-      },
-    },
-  };
-});
-
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (atom: { readonly __query?: string } | null) => {
     if (atom?.__query === "overview") {
@@ -208,18 +163,17 @@ vi.mock("../../state/query", () => ({
         refresh: () => mocks.refreshCalls.push("overview"),
       };
     }
-    if (atom?.__query === "plugins") {
-      return {
-        data: { plugins: mocks.plugins },
-        error: null,
-        isPending: false,
-        isSuccess: true,
-        refresh: () => mocks.refreshCalls.push("plugins"),
-      };
-    }
     if (atom?.__query === "cli-status" || atom?.__query === "cli-login") {
       return {
         data: atom.__query === "cli-status" ? mocks.cliStatus : mocks.cliLogin,
+        error: null,
+        isPending: false,
+        refresh: () => {},
+      };
+    }
+    if (atom?.__query === "providerProjects") {
+      return {
+        data: [{ id: "prj_1", name: "acme-web", kind: "vercel-project" }],
         error: null,
         isPending: false,
         refresh: () => {},
@@ -297,14 +251,10 @@ vi.mock("../../hooks/useSettings", () => ({
   PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE: "",
 }));
 
-function setup(
-  overview: DeployOverview = OVERVIEW,
-  plugins: ReadonlyArray<PluginInfo> = [VERCEL_PLUGIN],
-) {
+function setup(overview: DeployOverview = OVERVIEW) {
   mocks.overview = overview;
   mocks.cliStatus = null;
   mocks.cliLogin = null;
-  mocks.plugins = plugins;
   mocks.commandCalls = [];
   mocks.refreshCalls = [];
   mocks.linkResponse = {
@@ -320,439 +270,227 @@ function setup(
 }
 
 describe("DeploySettingsPanel", () => {
-  it("shows built-in catalog slots as unavailable and non-linkable when no backends exist", async () => {
-    setup(EMPTY_OVERVIEW, []);
+  it("shows an empty state and keeps unavailable providers in the picker", async () => {
+    setup(EMPTY_OVERVIEW);
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-
-    const listbox = page.getByRole("listbox", { name: "Deploy providers" });
-    await expect.element(listbox).toBeVisible();
-    await expect.element(listbox.getByRole("option", { name: "Vercel" })).toBeVisible();
-    await expect.element(listbox.getByRole("option", { name: "Cloudflare" })).toBeVisible();
-    await expect
-      .element(listbox.getByRole("option", { name: "Own server (Docker)" }))
-      .toBeVisible();
-
-    // Unavailable built-ins keep a dead switch and offer no way to link.
-    await expect
-      .element(page.getByRole("switch", { name: "Vercel is not available yet" }).first())
-      .toBeDisabled();
-    await expect
-      .element(page.getByText("Vercel is not available in this version yet and cannot be linked."))
-      .toBeVisible();
-    expect(page.getByRole("button", { name: "Add account" }).elements()).toHaveLength(0);
-
-    // Own server stays unavailable: the unwired p0deploy stub is never presented as working.
-    await userEvent.click(listbox.getByRole("option", { name: "Own server (Docker)" }));
-    await expect
-      .element(
-        page.getByText(
-          "Own server (Docker) is not available in this version yet and cannot be linked.",
-        ),
-      )
-      .toBeVisible();
+    await expect.element(page.getByText("Not set up")).toBeVisible();
+    expect(page.getByText("Own server (Docker)").elements()).toHaveLength(0);
+    expect(page.getByText("Acme Web").elements()).toHaveLength(0);
 
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("Built-in", { exact: true })).toBeVisible();
-    await expect.element(dialog.getByText("Plugin-provided", { exact: true })).toBeVisible();
-    expect(dialog.getByRole("button", { name: "Link", exact: true }).elements()).toHaveLength(0);
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    await expect.element(dialog.getByRole("radio", { name: "Vercel" })).toBeDisabled();
+    await expect.element(dialog.getByRole("radio", { name: "Cloudflare" })).toBeDisabled();
+    await expect
+      .element(dialog.getByRole("radio", { name: /Own server \(Docker\)/ }))
+      .toBeDisabled();
+    await expect.element(dialog.getByText("Coming soon")).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
     await expect.element(dialog.getByRole("link", { name: "Plugins" })).toBeVisible();
   });
 
-  it("links a built-in the server backs without a plugin, with no plugin toggle", async () => {
-    setup(
-      {
-        ...EMPTY_OVERVIEW,
-        providers: [
-          {
-            pluginId: PluginId.make("cloudflare"),
-            label: "Cloudflare",
-            icon: "cloud",
-            running: true,
-          },
-        ],
-      },
-      [],
-    );
-    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
-      router: "/settings/deploy",
+  it("shows CLI sign-in and offers tokens only under Advanced", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("cloudflare"),
+          label: "Cloudflare",
+          icon: null,
+          running: true,
+          cliAuth: true,
+        },
+      ],
     });
-
-    await expect
-      .element(page.getByRole("option", { name: "Cloudflare", exact: true }))
-      .toHaveAttribute("aria-selected", "true");
-    expect(page.getByRole("switch", { name: /Cloudflare/ }).elements()).toHaveLength(0);
-    await userEvent.click(page.getByRole("button", { name: "Add account" }));
-    await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Link account" }));
-    expect(mocks.commandCalls).toContainEqual({
-      name: "link",
-      input: { pluginId: PluginId.make("cloudflare") },
-    });
-  });
-
-  it("shows install guidance and a collapsed token fallback when Wrangler is missing", async () => {
-    setup(
-      {
-        ...EMPTY_OVERVIEW,
-        providers: [
-          {
-            pluginId: PluginId.make("cloudflare"),
-            label: "Cloudflare",
-            icon: null,
-            running: true,
-            cliAuth: true,
-          },
-        ],
-      },
-      [],
-    );
     mocks.cliStatus = { state: "missing" };
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-
-    await userEvent.click(page.getByRole("button", { name: "Add account" }));
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("radio", { name: "Cloudflare" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
     await expect
       .element(dialog.getByText("Install wrangler on the deploy host, then check again."))
       .toBeVisible();
-    await expect.element(dialog.getByLabelText("Cloudflare access token")).not.toBeVisible();
-    await userEvent.click(dialog.getByText("Advanced: use an access token instead"));
+    expect(dialog.getByLabelText("Cloudflare access token").elements()).toHaveLength(0);
+    await userEvent.click(dialog.getByRole("button", { name: "Advanced", exact: true }));
     await userEvent.fill(dialog.getByLabelText("Cloudflare access token"), "test-token");
     await userEvent.click(dialog.getByRole("button", { name: "Link with access token" }));
+    await expect.element(dialog.getByRole("button", { name: "Done" })).toBeVisible();
     expect(mocks.commandCalls).toContainEqual({
       name: "link",
       input: { pluginId: PluginId.make("cloudflare"), token: "test-token" },
     });
   });
 
-  it("can start, cancel and finish Vercel browser sign-in", async () => {
-    setup(
-      {
-        ...EMPTY_OVERVIEW,
-        providers: [
-          {
-            pluginId: PluginId.make("vercel"),
-            label: "Vercel",
-            icon: null,
-            running: true,
-            cliAuth: true,
-          },
-        ],
-      },
-      [],
-    );
+  it("starts, cancels and completes sign-in, then shows the linked instance", async () => {
+    const overview: DeployOverview = {
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("vercel"),
+          label: "Vercel",
+          icon: "triangle",
+          running: true,
+          cliAuth: true,
+        },
+      ],
+    };
+    setup(overview);
     mocks.cliStatus = { state: "signed-out" };
-    mocks.cliLogin = { state: "waiting" };
-    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+    const authorizationUrl = "https://vercel.com/oauth/device?user_code=ABCD-EFGH";
+    mocks.cliLogin = { state: "waiting", authorizationUrl };
+    await using screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Add account" }));
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
-    const signIn = dialog.getByRole("button", { name: "Sign in with Vercel" });
+    await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    const signIn = dialog.getByRole("button", { name: "Sign in", exact: true });
     await userEvent.click(signIn);
     await expect
-      .element(dialog.getByText("Complete sign-in in the browser on the deploy host."))
-      .toBeVisible();
+      .element(dialog.getByRole("link", { name: "Open browser" }))
+      .toHaveAttribute("href", authorizationUrl);
+    await expect.element(dialog.getByLabelText("Provider sign-in terminal")).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Cancel sign-in" }));
     await expect.element(signIn).toBeVisible();
 
-    mocks.cliLogin = { state: "linked", accountId: "acc-new" };
+    mocks.cliLogin = { state: "linked", accountId: "acc-biz", accountLabel: "acme-team" };
     await userEvent.click(signIn);
-    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(dialog.getByText("Signed in as acme-team")).toBeVisible();
     expect(mocks.refreshCalls).toContain("overview");
+
+    mocks.overview = { ...overview, accounts: [{ ...OVERVIEW.accounts[0]!, auth: "cli" }] };
+    await screen.rerender(<DeploySettingsPanel preselect={{}} />);
+    await userEvent.click(dialog.getByRole("button", { name: "Done" }));
+    await expect.element(page.getByText("Signed in as acme-team")).toBeVisible();
+    await expect.element(page.getByText("Team: team_a")).toBeVisible();
+    await expect.element(page.getByRole("switch", { name: "Enable Business-A" })).toBeChecked();
   });
 
-  it("links an existing CLI session without manual account fields", async () => {
-    setup(
-      {
-        ...EMPTY_OVERVIEW,
-        providers: [
-          {
-            pluginId: PluginId.make("vercel"),
-            label: "Vercel",
-            icon: null,
-            running: true,
-            cliAuth: true,
-          },
-        ],
-      },
-      [],
-    );
+  it("can reuse the account already signed in on the deploy host", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("vercel"),
+          label: "Vercel",
+          icon: null,
+          running: true,
+          cliAuth: true,
+        },
+      ],
+    });
     mocks.cliStatus = { state: "signed-in", label: "Example Team", teamId: "team_example" };
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Add account" }));
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
     await expect.element(dialog.getByText("Signed in as Example Team")).toBeVisible();
-    await userEvent.click(dialog.getByRole("button", { name: "Link CLI account" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Use this account" }));
     expect(mocks.commandCalls).toContainEqual({
       name: "link",
       input: { pluginId: PluginId.make("vercel"), auth: "cli" },
     });
+    await expect.element(dialog.getByRole("button", { name: "Done" })).toBeVisible();
   });
 
-  it("keeps disabled and failed providers visible and labels the plugin toggle as affecting all accounts", async () => {
-    const disabledPlugin: PluginInfo = {
-      ...FLY_PLUGIN,
-      enabled: false,
-      state: "disabled",
-    };
-    const failedPlugin: PluginInfo = {
-      manifest: {
-        id: PluginId.make("railway"),
-        name: "Railway",
-        description: "Deploy services to Railway.",
-        version: "0.9.1",
-        unofficial: true,
-        externalServices: ["backboard.railway.app"],
-        capabilities: ["deploy:provider"],
-        httpRoutes: [],
-      },
-      origin: "installed",
-      enabled: true,
-      state: "failed",
-      message: "Railway CLI missing.",
-    };
-    setup(
-      {
-        ...EMPTY_OVERVIEW,
-        providers: [
-          { pluginId: PluginId.make("fly-io"), label: "Fly.io", icon: "cloud", running: false },
-          { pluginId: PluginId.make("railway"), label: "Railway", icon: null, running: false },
-        ],
-      },
-      [disabledPlugin, failedPlugin],
-    );
-    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
-      router: "/settings/deploy",
-    });
-
-    const listbox = page.getByRole("listbox", { name: "Deploy providers" });
-    await expect.element(listbox.getByRole("option", { name: "Fly.io" })).toBeVisible();
-    await expect.element(listbox.getByRole("option", { name: "Railway" })).toBeVisible();
-    await expect.element(page.getByText("v0.4.0").first()).toBeVisible();
-    await expect.element(page.getByText("Failed · Railway CLI missing.")).toBeVisible();
-
-    // Toggling the Fly.io switch clearly says it affects all its accounts and calls pluginsSetEnabled.
-    const flyToggle = page
-      .getByRole("switch", { name: "Enable Fly.io (affects all its accounts)" })
-      .first();
-    await expect.element(flyToggle).not.toBeChecked();
-    await userEvent.click(flyToggle);
-    expect(mocks.commandCalls).toContainEqual({
-      name: "pluginsSetEnabled",
-      input: { pluginId: PluginId.make("fly-io"), enabled: true },
-    });
-    expect(mocks.refreshCalls).toContain("overview");
-
-    // Selecting Railway displays its failure detail.
-    await userEvent.click(listbox.getByRole("option", { name: "Railway" }));
-    await expect.element(page.getByText("Railway CLI missing.", { exact: true })).toBeVisible();
-    await expect
-      .element(page.getByText("Turning Railway on or off affects all of its accounts."))
-      .toBeVisible();
-  });
-
-  it("renders multi-account cards with warnings, rename, independent relink, unlink, and profile tags", async () => {
+  it("shows each account inline and supports enablement, profiles, rename and sign-out", async () => {
     setup();
-    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+    await using screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-
-    const detail = page.getByRole("region", { name: "Vercel settings" });
-    expect(page.getByTestId("deploy-account-card").elements()).toHaveLength(2);
-    await expect.element(detail.getByText("Business-A", { exact: true })).toBeVisible();
-    await expect.element(detail.getByText("Legacy", { exact: true })).toBeVisible();
-    await expect.element(detail.getByText("Sign-in expired")).toBeVisible();
+    expect(page.getByRole("listbox").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Deploy", exact: true }).elements()).toHaveLength(0);
+    await expect.element(page.getByText("Signed in as acme-team")).toBeVisible();
+    await expect.element(page.getByText("Sign-in expired")).toBeVisible();
     await expect.element(page.getByText("Token lacks the domains scope.")).toBeVisible();
-    await expect.element(page.getByText("v2.1.0").first()).toBeVisible();
+    await expect
+      .element(page.getByText("Showing accounts in profile Work and untagged accounts."))
+      .toBeVisible();
 
-    // Toggling Home profile on Business-A calls updateAccount with [work, home].
-    const homeButtons = page.getByRole("button", { name: "Home" });
-    await userEvent.click(homeButtons.first());
+    const enable = page.getByRole("switch", { name: "Enable Business-A" });
+    await userEvent.click(enable);
+    expect(mocks.commandCalls).toContainEqual({
+      name: "updateAccount",
+      input: { accountId: "acc-biz", enabled: false },
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Home", exact: true }).first());
     expect(mocks.commandCalls).toContainEqual({
       name: "updateAccount",
       input: { accountId: "acc-biz", profileIds: [WORK, HOME] },
     });
 
-    // Editing account display name commits on Enter.
-    const nameInput = page.getByRole("textbox", { name: "Display name for Business-A" });
-    await userEvent.clear(nameInput);
-    await userEvent.fill(nameInput, "Business Primary");
+    const name = page.getByRole("textbox", { name: "Display name for Business-A" });
+    await userEvent.fill(name, "Business Primary");
     await userEvent.keyboard("{Enter}");
     expect(mocks.commandCalls).toContainEqual({
       name: "updateAccount",
       input: { accountId: "acc-biz", label: "Business Primary" },
     });
 
-    // Relinking Legacy sends accountId and token.
-    await userEvent.fill(page.getByLabelText("Legacy access token"), "tok_relink");
-    await userEvent.click(page.getByRole("button", { name: "Relink" }));
-    expect(mocks.commandCalls).toContainEqual({
-      name: "link",
-      input: { pluginId: PluginId.make("vercel"), accountId: "acc-old", token: "tok_relink" },
-    });
-
-    // Unlinking Legacy calls unlink.
-    await userEvent.click(page.getByRole("button", { name: "Unlink" }).nth(1));
-    expect(mocks.commandCalls).toContainEqual({
-      name: "unlink",
-      input: { accountId: "acc-old" },
-    });
-  });
-
-  it("supports selecting rows by click and keyboard across built-ins and plugins", async () => {
-    const flyOverview: DeployOverview = {
-      ...OVERVIEW,
-      providers: [
-        ...OVERVIEW.providers,
-        { pluginId: PluginId.make("fly-io"), label: "Fly.io", icon: "cloud", running: true },
-      ],
-      accounts: [
-        ...OVERVIEW.accounts,
-        {
-          id: "acc-fly",
-          pluginId: PluginId.make("fly-io"),
-          label: "Fly Prod",
-          teamId: null,
-          profileIds: [],
-          createdAt: "2026-11-27T00:00:00.000Z",
-          status: { state: "linked", accountLabel: "fly-org", message: null },
-        },
-      ],
-    };
-    setup(flyOverview, [VERCEL_PLUGIN, FLY_PLUGIN]);
-    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
-      router: "/settings/deploy",
-    });
-
-    const listbox = page.getByRole("listbox", { name: "Deploy providers" });
-    const vercelOption = listbox.getByRole("option", { name: "Vercel", exact: true });
-    const flyOption = listbox.getByRole("option", { name: "Fly.io", exact: true });
-    const legacyOption = listbox.getByRole("option", { name: "Vercel account Legacy" });
-
-    await expect.element(vercelOption).toHaveAttribute("aria-selected", "true");
-    expect(page.getByTestId("deploy-account-card").elements()).toHaveLength(2);
-
-    // An account row narrows the detail to that account.
-    await userEvent.click(legacyOption);
-    await expect.element(legacyOption).toHaveAttribute("aria-selected", "true");
-    expect(page.getByTestId("deploy-account-card").elements()).toHaveLength(1);
-
-    await userEvent.click(flyOption);
-    await expect.element(flyOption).toHaveAttribute("aria-selected", "true");
-    await expect
-      .element(
-        page
-          .getByRole("region", { name: "Fly.io settings" })
-          .getByText("Fly Prod", { exact: true }),
-      )
-      .toBeVisible();
-
-    await userEvent.keyboard("{Home}");
-    await expect.element(vercelOption).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("shows active profile filtering banner and updates when profile changes", async () => {
-    setup();
-    await using screen = await render(<DeploySettingsPanel preselect={{}} />, {
-      router: "/settings/deploy",
-    });
-
-    await expect
-      .element(page.getByText("Showing accounts in profile Work and untagged accounts."))
-      .toBeVisible();
-    expect(page.getByTestId("deploy-account-card").elements()).toHaveLength(2);
-
-    // Switching to Home profile hides Work-only Business-A and keeps untagged Legacy.
-    mocks.overview = {
-      ...OVERVIEW,
-      activeProfileId: HOME,
-      accounts: [OVERVIEW.accounts[1]!],
-    };
+    await userEvent.click(page.getByRole("button", { name: "Manage Business-A" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Sign out" }));
+    expect(mocks.commandCalls).toContainEqual({ name: "unlink", input: { accountId: "acc-biz" } });
+    mocks.overview = { ...OVERVIEW, activeProfileId: HOME, accounts: [OVERVIEW.accounts[1]!] };
     await screen.rerender(<DeploySettingsPanel preselect={{}} />);
-
+    expect(enable.elements()).toHaveLength(0);
     await expect
       .element(page.getByText("Showing accounts in profile Home and untagged accounts."))
       .toBeVisible();
-    expect(page.getByTestId("deploy-account-card").elements()).toHaveLength(1);
-    expect(page.getByRole("option", { name: "Vercel account Business-A" }).elements()).toHaveLength(
-      0,
-    );
   });
 
-  it("opens Add deploy provider dialog with built-ins first, plugins second, and completes link flow", async () => {
-    const multiOverview: DeployOverview = {
-      ...OVERVIEW,
-      providers: [
-        ...OVERVIEW.providers,
-        { pluginId: PluginId.make("fly-io"), label: "Fly.io", icon: "cloud", running: true },
-      ],
-    };
-    setup(multiOverview, [VERCEL_PLUGIN, FLY_PLUGIN]);
-    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
-      router: "/settings/deploy",
-    });
+  it("offers the target picker in the selected project's Deploy dialog", async () => {
+    setup({ ...OVERVIEW, mappings: {} });
+    await using screen = await render(
+      <DeploySettingsPanel preselect={{ projectId: PROJECT, branch: "feature" }} />,
+      {
+        router: "/settings/deploy",
+      },
+    );
 
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
-    await expect.element(dialog).toBeVisible();
-
-    // Built-ins section precedes Plugins section in DOM order.
-    const builtInsEl = dialog.getByTestId("add-deploy-provider-builtins").element();
-    const pluginsEl = dialog.getByTestId("add-deploy-provider-plugins").element();
-    expect(builtInsEl.compareDocumentPosition(pluginsEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-
-    // Choose Fly.io and link an account.
-    await userEvent.click(
-      dialog.getByTestId("add-deploy-provider-item-fly-io").getByRole("button", {
-        name: "Link",
-      }),
-    );
-    await expect.element(dialog.getByText("Link Fly.io account")).toBeVisible();
-
-    await userEvent.fill(dialog.getByPlaceholder("Account name"), "Staging");
-    await userEvent.fill(dialog.getByPlaceholder("Team ID (optional)"), "org_fly");
-    await userEvent.fill(dialog.getByPlaceholder("Access token (optional)"), "fly_secret");
-    await userEvent.click(dialog.getByRole("button", { name: "Link account" }));
-
+    await expect.element(dialog.getByText("Deploy Acme Web")).toBeVisible();
+    await userEvent.click(dialog.getByRole("combobox", { name: "Deploy target" }));
+    await userEvent.click(page.getByRole("option", { name: /acme-web/ }));
     expect(mocks.commandCalls).toContainEqual({
-      name: "link",
+      name: "mapProject",
       input: {
-        pluginId: PluginId.make("fly-io"),
-        label: "Staging",
-        teamId: "org_fly",
-        token: "fly_secret",
+        projectId: PROJECT,
+        mapping: {
+          accountId: "acc-biz",
+          targetKind: "vercel-project",
+          targetId: "prj_1",
+          targetName: "acme-web",
+          defaultEnvironment: "preview",
+        },
       },
     });
-  });
-
-  it("stays usable at narrow dialog widths without hiding controls", async () => {
-    setup();
-    const container = document.createElement("div");
-    container.style.width = "420px";
-    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
-      container,
-      router: "/settings/deploy",
-    });
-
-    await expect.element(page.getByRole("listbox", { name: "Deploy providers" })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Env vars" })).toBeVisible();
+    mocks.overview = OVERVIEW;
+    await screen.rerender(
+      <DeploySettingsPanel preselect={{ projectId: PROJECT, branch: "feature" }} />,
+    );
+    await expect.element(dialog.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled();
   });
 
   it("sends setEnv with environment, secret flag, vars and removals", async () => {
     setup();
-    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
-      router: "/settings/deploy",
-    });
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Acme Web" />,
+      {
+        router: "/settings/deploy",
+      },
+    );
 
     await userEvent.click(page.getByRole("button", { name: "Env vars" }));
     await userEvent.fill(
@@ -835,9 +573,12 @@ describe("DeploySettingsPanel", () => {
         },
       ],
     });
-    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
-      router: "/settings/deploy",
-    });
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Acme Web" />,
+      {
+        router: "/settings/deploy",
+      },
+    );
 
     await userEvent.click(page.getByRole("button", { name: "Approve and deploy" }));
     expect(mocks.commandCalls).toContainEqual({

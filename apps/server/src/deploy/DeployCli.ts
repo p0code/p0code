@@ -39,6 +39,32 @@ const WranglerIdentity = json(
 );
 const WranglerAuth = json(Schema.Struct({ type: Schema.Literal("oauth"), token: Schema.String }));
 
+function watchDeviceCode(provider: "vercel" | "cloudflare", onAuthorize: (url: string) => void) {
+  const decoder = new TextDecoder();
+  const url =
+    provider === "vercel"
+      ? "https://vercel.com/oauth/device"
+      : "https://dash.cloudflare.com/oauth2/device";
+  let tail = "";
+  return (chunk: Uint8Array) => {
+    const output = tail + decoder.decode(chunk, { stream: true });
+    tail = output.slice(-4096);
+    // Only publish the provider's device confirmation link with its user code.
+    const candidate = output.match(/https:\/\/[^\s\p{Cc}]+(?=[\s\p{Cc}])/gu);
+    const prefix = url + "?user_code=";
+    for (const link of candidate ?? []) {
+      if (link.startsWith(prefix) && /^[a-zA-Z0-9-]{4,32}$/.test(link.slice(prefix.length))) {
+        onAuthorize(link);
+        return;
+      }
+    }
+    if (provider === "cloudflare" && output.includes(url)) {
+      const code = /and enter the code:\s+([a-zA-Z0-9-]{4,32})(?=\s)/.exec(output)?.[1];
+      if (code) onAuthorize(prefix + code);
+    }
+  };
+}
+
 export const make = Effect.fn("DeployCli.make")(function* (provider: "vercel" | "cloudflare") {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -97,8 +123,13 @@ export const make = Effect.fn("DeployCli.make")(function* (provider: "vercel" | 
       Effect.orElseSucceed(() => ""),
     );
 
-    const run = (args: ReadonlyArray<string>, login = false) =>
-      runner.run({
+    const run = (args: ReadonlyArray<string>, onAuthorize?: (url: string) => void) => {
+      const login = onAuthorize !== undefined;
+      return runner.run({
+        ...(onAuthorize && {
+          onStdoutChunk: watchDeviceCode(provider, onAuthorize),
+          onStderrChunk: watchDeviceCode(provider, onAuthorize),
+        }),
         command: binary,
         args: provider === "vercel" ? [...args, "--global-config", configDir] : args,
         cwd,
@@ -115,12 +146,13 @@ export const make = Effect.fn("DeployCli.make")(function* (provider: "vercel" | 
           CLOUDFLARE_EMAIL: undefined,
           CLOUDFLARE_ACCOUNT_ID: undefined,
           WRANGLER_API_TOKEN: undefined,
-          WRANGLER_LOG: "none",
+          WRANGLER_LOG: login ? undefined : "none",
           WRANGLER_LOG_SANITIZE: "true",
           WRANGLER_WRITE_LOGS: "false",
           WRANGLER_SEND_METRICS: "false",
         },
       });
+    };
 
     const session = Effect.fn("DeployCli.session")(function* (teamId?: string) {
       if (provider === "vercel") {
@@ -190,17 +222,29 @@ export const make = Effect.fn("DeployCli.make")(function* (provider: "vercel" | 
   });
 
   const login = Effect.fn("DeployCli.login")(
-    function* () {
+    function* (onAuthorize: (url: string) => void) {
       const binary = yield* executable;
       if (!binary) return yield* error(`Install ${name} on the deploy host first.`);
       const cli = yield* withCli(binary).pipe(
         Effect.mapError(() => error(`Could not start ${name} sign-in.`)),
       );
+      let announced = false;
+      const args = provider === "vercel" ? ["login"] : ["login", "--device", "--browser=false"];
       const result = yield* cli
-        .run(["login"], true)
+        .run(args, (url) => {
+          if (announced) return;
+          announced = true;
+          onAuthorize(url);
+        })
         .pipe(Effect.mapError(() => error(`Could not run ${name} sign-in.`)));
       if (result.timedOut) return yield* error(`${name} sign-in timed out. Try again.`);
-      if (result.code !== 0) return yield* error(`${name} sign-in did not finish. Try again.`);
+      if (result.code !== 0) {
+        return yield* error(
+          provider === "cloudflare" && !announced
+            ? "Wrangler sign-in could not start. Update Wrangler to 4.119 or later and try again."
+            : `${name} sign-in did not finish. Try again.`,
+        );
+      }
     },
     Effect.scoped,
     lock.withPermitsIfAvailable(1),

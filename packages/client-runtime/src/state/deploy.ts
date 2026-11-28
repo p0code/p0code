@@ -140,7 +140,11 @@ export const isDeployAccountReady = (
   account: DeployAccountSummary | null,
   provider: DeployProviderSummary | null,
 ): boolean =>
-  provider !== null && provider.running && account !== null && account.status.state === "linked";
+  provider !== null &&
+  provider.running &&
+  account !== null &&
+  account.enabled !== false &&
+  account.status.state === "linked";
 
 export interface ResolvedDeployTarget {
   readonly mapping: DeployProjectMapping;

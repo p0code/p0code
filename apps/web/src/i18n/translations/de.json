@@ -8179,23 +8179,14 @@
   "364cae9e608a63d4": "Sign-in expired",
   "4ad258969e361b3c": "Fehler",
   "fa83ec856513632c": "Nicht verknüpft",
-  "cb08f24f16c20636": "{provider}-Kontoname",
   "d15c8b6978f84bb0": "Team-ID (optional)",
   "3dd856f39c7357c1": "{provider}-Team-ID",
-  "8f6976097de6cd25": "Zugriffstoken (optional)",
   "bd33c4006ff50a0b": "Zugriffstoken für {provider}",
-  "c470de965e25e06c": "Konto hinzufügen",
-  "e176b5f17630f05b": "Verknüpfen",
-  "d12f3de27e2c3e33": "{account}-Zugriffstoken",
-  "19cb8f9ff8df4979": "Neu verknüpfen",
-  "ce63a11bca54e095": "Trennen",
   "8551834f1c340cdd": "Pages",
   "2a1b75440047d80f": "Worker",
   "7c7b27a74ff7278e": "Projekt",
-  "afdefb17101fac3a": "Bereitstellungsziel für {project}",
   "8a88e44ae853c80d": "Ziel wählen",
   "e9755757b8a9fdc9": "Kein Ziel",
-  "e944ce52b43a8a6c": "Standardumgebung für {project}",
   "b1cb84e4eca5b06b": "Produktion",
   "bf0f37f53a4e2d62": "Vorschau",
   "efbb8f3d8336378c": "Auf {deployment} zurückgesetzt.",
@@ -8211,25 +8202,7 @@
   "0deabb397a585f0c": "Projektstammverzeichnis",
   "8c74857ecf98c255": "Entwicklung",
   "f59d5b9846c2a3c6": "Verbinde eine Umgebung mit dieser Version, um daraus bereitzustellen.",
-  "5486b18239ddf78e": "Füge dieser Umgebung ein Projekt hinzu, um es bereitzustellen.",
-  "7f9c4906e0c768ca": "Hier erscheinen Bereitstellungen, die aus dieser Umgebung gestartet wurden.",
   "6a4c8edee7d78217": "Anmeldung abschließen",
-  "a4f401eedf02e8ef": [
-    "Konto: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "8ada67f73f632595": [
-    "Team: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "0ff72af5fbb1cafa": "Alle Profile",
   "0433e5db08bed6e4": [
     "Stellt bereit auf ",
@@ -8321,7 +8294,6 @@
     },
     "."
   ],
-  "e269269163d993f6": "Wähle zuerst unter Einstellungen → Bereitstellen ein Ziel für dieses Projekt.",
   "1e984aac74698df6": [
     "Dieser Thread hat keinen Vollzugriff, daher wartet die Bereitstellung auf deine Genehmigung. Sie stellt ",
     {
@@ -13271,45 +13243,34 @@
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
   "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
-  "06733861c1f03c73": "Web-Apps und Vorschau-Branches in Vercel-Projekte deployen.",
-  "2e24ae788942b986": "Workers und Pages auf Cloudflare deployen.",
   "a6e90bbd4e60eefd": "Eigener Server (Docker)",
-  "3eb926382e41fcef": "Container auf deinen eigenen SSH- oder Docker-Host deployen.",
-  "84ef1e253ce4eaf0": "{provider} ist noch nicht verfügbar",
-  "3d2d6722cf09e29b": "{provider} aktivieren (betrifft alle zugehörigen Konten)",
   "3837a204523829ef": "Noch nicht verfügbar",
-  "91611915dd411366": "Fehlgeschlagen",
   "f55a6fbb3192eed9": "Nicht eingerichtet",
-  "8c3f9838f963817d": "Verknüpfte Konten: {linked} von {total}",
-  "ec3eae4139018317": "{provider}-Konto {account}",
   "3422c3be6c74c41b": "Deploy-Anbieter hinzufügen",
-  "2e0e8280d5b8c59b": "Von Plugins bereitgestellt",
-  "66a1b681b85228d6": "{provider}-Einstellungen",
-  "02b6d088f04ae679": "{provider}-Konto",
-  "6b9b5854e255ecf3": "{provider} ist in dieser Version noch nicht verfügbar und kann nicht verknüpft werden.",
-  "21d12930f01fe4a0": "Dieser Deploy-Anbieter konnte nicht gestartet werden.",
-  "1ea2a4cf9b195958": "Aktiviere {provider}, um Konten zu verknüpfen oder damit zu deployen.",
-  "93d63f22863a17bf": "Anbieter aktiviert",
-  "948332b727449509": "Das Ein- oder Ausschalten von {provider} betrifft alle zugehörigen Konten.",
-  "c719b6bd1fc31802": "Konten",
-  "5e7aa569caab20e6": "Im Profil {profile} sind keine Konten verknüpft.",
   "03d68ee79cd9a592": "Noch keine Konten verknüpft.",
-  "a2231e047ea8ddef": "Konto verknüpfen",
   "ec6e8564f5faaf6e": "Anzeigename für {account}",
   "62fe78f40530ddd8": "Plugins öffnen",
-  "00513a3b28638818": "Ansehen",
-  "599406fecc8804a5": "Füge ein benanntes Konto hinzu, um Projekte mit diesem Anbieter zu deployen.",
-  "6f48f2bd818d5033": "Wähle einen Deploy-Anbieter, um ein Konto zu verknüpfen.",
-  "0e8eb3f68ed2f69e": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "-Konto verknüpfen"
-  ],
-  "1b905fd0eb58bf12": [
-    "Deploy-Anbieter von Drittanbietern lassen sich hier hinzufügen:",
+  "10f436e738f270cc": "Die CLI-Sitzung konnte nicht verknüpft werden. Prüfe, welches Konto angemeldet ist.",
+  "a15e7ef6da7a881d": "Installiere {cli} auf dem Bereitstellungshost und prüfe erneut.",
+  "761f740f2ff20ed5": "Die {cli}-CLI auf dem Bereitstellungshost konnte nicht geprüft werden.",
+  "885a8b3714f09e46": "Angemeldet als {account}",
+  "3c90f4bc2003eb87": "{cli}-CLI wird geprüft …",
+  "9ec433045537acfc": "Erneut prüfen",
+  "5c94b6e6239fbc1b": "This connection can view deploy accounts but cannot change them.",
+  "e502c0635d211c0f": "Sign in on the deploy host.",
+  "4dd2d7538700b0f4": "Team: {team}",
+  "6b4bbecf3df324fa": "Retry sign-in",
+  "73bcdc43b7e33b6f": "Use this account",
+  "9b4f6ec9e1cd5517": "Coming soon",
+  "804e0c30fc2c02d8": "Add an account on {environment}.",
+  "5562073d8e5b6142": "Hide advanced options",
+  "847a1e8519de825b": "Sign in with an access token.",
+  "8d696d70208f5f42": "Link with access token",
+  "953e842480e7b1c1": "Sign out of {account}? This removes its deploy target mappings and deployment history from this environment.",
+  "7254d7baa0d2d0ce": "Could not sign out. Try again.",
+  "9c7df6d5e2fd6c5c": "Manage {provider}",
+  "5ea335ac4402ac71": [
+    "Manage plugin-provided deploy providers in",
     " ",
     {
       "t": "Link",
@@ -13318,16 +13279,28 @@
     },
     "."
   ],
-  "10f436e738f270cc": "Die CLI-Sitzung konnte nicht verknüpft werden. Prüfe, welches Konto angemeldet ist.",
-  "a15e7ef6da7a881d": "Installiere {cli} auf dem Bereitstellungshost und prüfe erneut.",
-  "761f740f2ff20ed5": "Die {cli}-CLI auf dem Bereitstellungshost konnte nicht geprüft werden.",
-  "885a8b3714f09e46": "Angemeldet als {account}",
-  "1d81038c7e181caf": "Mit {provider} anmelden",
-  "3c90f4bc2003eb87": "{cli}-CLI wird geprüft …",
-  "139e4633aa1d8196": "Schließe die Anmeldung im Browser auf dem Bereitstellungshost ab.",
-  "ba58f96850068f18": "Anmeldung abbrechen",
-  "9ec433045537acfc": "Erneut prüfen",
-  "e16e169c212adac1": "CLI-Konto verknüpfen",
-  "a5f1f54fe48f80e4": "Mit Zugriffstoken verknüpfen",
-  "cd8679f505c9e28d": "Erweitert: Zugriffstoken verwenden"
+  "a936c4c61f0af8e6": [
+    "Provider ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "a4bc90c30b1197b0": "Target",
+  "5611037f4a821e03": "Deploy {project}",
+  "6f6e1513ec8476f9": "Choose a deploy target for this project.",
+  "be9d4ccc5ec5fb95": "Deploy target",
+  "515f8ffb80cca95b": "Default environment",
+  "cd8657582c217030": [
+    "Link or enable an account in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Deploy settings"
+    },
+    "."
+  ],
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
 }

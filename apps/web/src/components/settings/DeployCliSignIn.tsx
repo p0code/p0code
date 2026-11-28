@@ -1,22 +1,29 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { DeployProviderSummary, EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 
+import { isWebUrl } from "../../browser/webUrl";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { deployEnvironment } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { ProviderAccountRow } from "./ProviderSettingsControls";
+
+const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
 export function DeployCliSignIn({
   accountId,
   environmentId,
   onLinked,
+  onActiveChange,
   provider,
 }: {
   readonly accountId?: string;
   readonly environmentId: EnvironmentId;
-  readonly onLinked?: (accountId: string) => void;
+  readonly onLinked?: (accountId: string, accountLabel?: string) => void;
+  readonly onActiveChange?: (active: boolean) => void;
   readonly provider: DeployProviderSummary;
 }) {
   const gt = useGT();
@@ -32,7 +39,9 @@ export function DeployCliSignIn({
   const [linking, setLinking] = useState(false);
   const [linkFailed, setLinkFailed] = useState(false);
   const status = useEnvironmentQuery(
-    canLink ? deployEnvironment.cliStatus({ environmentId, input: { pluginId } }) : null,
+    canLink && attemptId === null
+      ? deployEnvironment.cliStatus({ environmentId, input: { pluginId } })
+      : null,
   );
   const login = useEnvironmentQuery(
     attemptId === null
@@ -45,22 +54,34 @@ export function DeployCliSignIn({
   const { refresh: refreshOverview } = useEnvironmentQuery(
     deployEnvironment.overview({ environmentId, input: {} }),
   );
-  const linkedId = login.data?.state === "linked" ? login.data.accountId : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- apply the result of the host's sign-in stream.
+  const linked = login.data?.state === "linked" ? login.data : null;
+  const active = attemptId !== null && !login.error && linked === null;
+  const finish = useStableCallback((accountId: string, accountLabel?: string) => {
+    onActiveChange?.(false);
+    onLinked?.(accountId, accountLabel);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile the account list after the host's sign-in stream completes.
   useEffect(() => {
-    if (linkedId === null) return;
+    if (linked === null) return;
     refreshOverview();
-    onLinked?.(linkedId);
-  }, [linkedId, onLinked, refreshOverview]);
+    finish(linked.accountId, linked.accountLabel);
+  }, [linked, finish, refreshOverview]);
 
   const signIn = () => {
     setLinkFailed(false);
     setAttemptId(`${id}:${++attempt.current}`);
+    onActiveChange?.(true);
+  };
+
+  const cancel = () => {
+    setAttemptId(null);
+    onActiveChange?.(false);
   };
 
   const linkSession = async () => {
     setLinking(true);
     setLinkFailed(false);
+    onActiveChange?.(true);
     const result = await link({
       environmentId,
       input: {
@@ -70,72 +91,161 @@ export function DeployCliSignIn({
       },
     });
     setLinking(false);
-    if (result._tag === "Success") onLinked?.(result.value.accountId);
-    else {
+    if (result._tag === "Success" && result.value.result._tag === "linked") {
+      finish(result.value.accountId, result.value.result.accountLabel);
+    } else {
+      onActiveChange?.(false);
       setLinkFailed(true);
       status.refresh();
     }
   };
 
-  if (!canLink) return null;
-  if (attemptId !== null && linkedId === null && !login.error) {
+  const cli = pluginId === "vercel" ? "vercel" : "wrangler";
+  const detected = status.data;
+  const authorizationUrl = login.data?.state === "waiting" ? login.data.authorizationUrl : null;
+  const url = authorizationUrl && isWebUrl(authorizationUrl) ? authorizationUrl : null;
+
+  if (linked) {
     return (
-      <div className="space-y-2">
-        <p role="status" className="text-sm text-muted-foreground">
-          <T>Complete sign-in in the browser on the deploy host.</T>
-        </p>
-        <Button size="sm" variant="outline" onClick={() => setAttemptId(null)}>
-          <T>Cancel sign-in</T>
-        </Button>
-      </div>
+      <ProviderAccountRow
+        description={
+          linked.accountLabel
+            ? gt("Signed in as {account}", { account: linked.accountLabel })
+            : gt("Signed in.")
+        }
+      />
     );
   }
 
-  const cli = pluginId === "vercel" ? "vercel" : "wrangler";
-  const detected = status.data;
-  return (
-    <div className="space-y-2">
-      {login.error || linkFailed ? (
-        <p role="alert" className="text-sm text-destructive">
-          {login.error ?? gt("Could not link the CLI session. Check which account is signed in.")}
-        </p>
-      ) : null}
-      {status.error || detected?.state === "error" || detected?.state === "missing" ? (
-        <>
-          <p role="status" className="text-sm text-muted-foreground">
-            {detected?.state === "missing"
-              ? gt("Install {cli} on the deploy host, then check again.", { cli })
-              : gt("Could not check the {cli} CLI on the deploy host.", { cli })}
-          </p>
-          <Button size="sm" variant="outline" disabled={status.isPending} onClick={status.refresh}>
-            <T>Check again</T>
-          </Button>
-        </>
-      ) : detected?.state === "signed-in" ? (
-        <>
-          <p role="status" className="text-sm text-muted-foreground">
-            {gt("Signed in as {account}", { account: detected.label })}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={linking} onClick={() => void linkSession()}>
-              <T>Link CLI account</T>
-            </Button>
-            {accountId !== undefined ? (
-              <Button size="sm" variant="outline" disabled={!canLogin || linking} onClick={signIn}>
-                {gt("Sign in with {provider}", { provider: provider.label })}
+  if (active) {
+    return (
+      <ProviderAccountRow
+        description={url ? gt("Finish signing in in your browser.") : gt("Starting sign-in…")}
+        control={
+          <div className="flex flex-wrap gap-1.5">
+            {url ? (
+              <Button
+                size="sm"
+                variant="outline"
+                render={<a href={url} target="_blank" rel="noreferrer" />}
+              >
+                <T>Open browser</T>
               </Button>
             ) : null}
+            <Button
+              size="sm"
+              variant="ghost-muted"
+              aria-label={gt("Cancel sign-in")}
+              onClick={cancel}
+            >
+              <T>Cancel</T>
+            </Button>
           </div>
-        </>
-      ) : detected?.state === "signed-out" ? (
-        <Button size="sm" disabled={!canLogin} onClick={signIn}>
-          {gt("Sign in with {provider}", { provider: provider.label })}
-        </Button>
-      ) : (
-        <p role="status" className="text-sm text-muted-foreground">
-          {gt("Checking the {cli} CLI…", { cli })}
+        }
+      >
+        <div className="py-2">
+          <Suspense
+            fallback={
+              <p className="text-xs text-muted-foreground">
+                <T>Loading sign-in terminal…</T>
+              </p>
+            }
+          >
+            <ProviderAuthTerminal
+              output={url ? `$ ${cli} login\r\n\r\n${url}\r\n` : `$ ${cli} login\r\n`}
+            />
+          </Suspense>
+        </div>
+      </ProviderAccountRow>
+    );
+  }
+
+  const error =
+    login.error ??
+    (linkFailed ? gt("Could not link the CLI session. Check which account is signed in.") : null);
+  if (error && attemptId !== null) {
+    return (
+      <ProviderAccountRow
+        description={<span role="alert">{error}</span>}
+        control={
+          <div className="flex gap-1.5">
+            <Button size="sm" variant="ghost-muted" onClick={cancel}>
+              <T>Back</T>
+            </Button>
+            <Button size="sm" variant="outline" disabled={!canLogin || !canLink} onClick={signIn}>
+              <T>Retry sign-in</T>
+            </Button>
+          </div>
+        }
+      />
+    );
+  }
+
+  const unavailable = status.error || detected?.state === "error" || detected?.state === "missing";
+  const signedIn = detected?.state === "signed-in";
+  const description = !canLink
+    ? gt("This connection can view deploy accounts but cannot change them.")
+    : detected?.state === "missing"
+      ? gt("Install {cli} on the deploy host, then check again.", { cli })
+      : unavailable
+        ? gt("Could not check the {cli} CLI on the deploy host.", { cli })
+        : signedIn
+          ? gt("Signed in as {account}", { account: detected.label })
+          : detected?.state === "signed-out"
+            ? gt("Sign in on the deploy host.")
+            : gt("Checking the {cli} CLI…", { cli });
+
+  return (
+    <ProviderAccountRow
+      description={<span role="status">{description}</span>}
+      control={
+        canLink ? (
+          <div className="flex flex-wrap gap-1.5">
+            {unavailable ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={status.isPending}
+                onClick={status.refresh}
+              >
+                <T>Check again</T>
+              </Button>
+            ) : (
+              <>
+                {signedIn ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={linking}
+                    onClick={() => void linkSession()}
+                  >
+                    <T>Use this account</T>
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant={signedIn ? "ghost-muted" : "outline"}
+                  disabled={!canLogin || detected === null || linking}
+                  onClick={signIn}
+                >
+                  {signedIn ? gt("Change account") : gt("Sign in")}
+                </Button>
+              </>
+            )}
+          </div>
+        ) : undefined
+      }
+    >
+      {signedIn && detected.teamId ? (
+        <p className="py-1 text-xs text-muted-foreground">
+          {gt("Team: {team}", { team: detected.teamId })}
         </p>
-      )}
-    </div>
+      ) : null}
+      {error ? (
+        <p role="alert" className="py-1 text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </ProviderAccountRow>
   );
 }

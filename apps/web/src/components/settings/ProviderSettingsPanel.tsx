@@ -104,6 +104,7 @@ import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { AddProviderButton } from "./ProviderSettingsControls";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import {
   buildProviderEnvironmentOptions,
@@ -1033,22 +1034,9 @@ export function EnvironmentProviderSettings({
         variant="plain"
         titleAction={
           canAddProvider ? (
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  onClick={() => setIsAddInstanceDialogOpen(true)}
-                  aria-label={gt("Add provider")}
-                >
-                  <PlusIcon />
-                </Button>
-              }
-              label={
-                <>
-                  <T>Add provider</T>
-                </>
-              }
+            <AddProviderButton
+              label={gt("Add provider")}
+              onClick={() => setIsAddInstanceDialogOpen(true)}
             />
           ) : null
         }

@@ -72,6 +72,8 @@ import { CustomModelProvidersSection } from "./CustomModelProvidersSection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
+import { ProviderInstanceSettingsCard } from "./ProviderSettingsControls";
+
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
@@ -1383,8 +1385,12 @@ export function ProviderInstanceCard({
 
   return (
     <>
-      <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
-        <SettingsRow title={gt("Status")} status={statusContent} />
+      <ProviderInstanceSettingsCard
+        title={displayName}
+        icon={titleIconNode}
+        headerAction={editorHeaderAction}
+        status={statusContent}
+      >
         <SettingsRow
           title={gt("Display name")}
           control={
@@ -1431,7 +1437,7 @@ export function ProviderInstanceCard({
             />
           }
         />
-      </SettingsSection>
+      </ProviderInstanceSettingsCard>
 
       {setup || environmentFields.length > 0 ? (
         <SettingsSection title={gt("Setup")}>

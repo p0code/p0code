@@ -51,6 +51,14 @@ if (args[0] === 'login') {
   if (fs.existsSync(state + ".hang")) {
     setInterval(() => {}, 5000);
   } else {
+    console.error("https://vercel.com/oauth/device?user_code=REJECT&token=" + token);
+    console.error("https://dash.cloudflare.com.evil.test/oauth2/device?user_code=REJECT");
+    if (isVercel) {
+      process.stderr.write("Visit https://vercel.com/oauth/device?user_");
+      process.stderr.write("code=TEST-CODE\\n");
+    } else {
+      console.log("Visit https://dash.cloudflare.com/oauth2/device\\nand enter the code:\\nTEST-CODE\\n");
+    }
     if (isVercel) {
       const dir = args[2];
       fs.mkdirSync(dir, { recursive: true });
@@ -91,7 +99,13 @@ describe("deploy CLI authentication", () => {
           expect(yield* cli.status()).toEqual({ state: "missing" });
           yield* install;
           expect(yield* cli.status()).toEqual({ state: "signed-out" });
-          yield* cli.login();
+          const authorizationUrls: string[] = [];
+          yield* cli.login((url) => authorizationUrls.push(url));
+          expect(authorizationUrls).toEqual([
+            provider === "vercel"
+              ? "https://vercel.com/oauth/device?user_code=TEST-CODE"
+              : "https://dash.cloudflare.com/oauth2/device?user_code=TEST-CODE",
+          ]);
           const status = yield* cli.status();
           expect(status).toEqual({ state: "signed-in", label: "Test Team", teamId: "team_test" });
           const identity = yield* cli.session();
@@ -173,15 +187,15 @@ describe("deploy CLI authentication", () => {
         );
         yield* install;
         yield* fs.writeFileString(state + ".hang", "");
-        const login = yield* cli.login().pipe(Effect.forkChild);
+        const login = yield* cli.login(() => {}).pipe(Effect.forkChild);
         yield* Deferred.await(started);
         yield* Fiber.interrupt(login);
         shortDeadline = true;
-        const timeout = yield* Effect.flip(cli.login());
+        const timeout = yield* Effect.flip(cli.login(() => {}));
         expect(timeout.message).toContain("sign-in timed out");
         shortDeadline = false;
         yield* fs.remove(state + ".hang");
-        yield* cli.login();
+        yield* cli.login(() => {});
         expect((yield* cli.status()).state).toBe("signed-in");
       }).pipe(Effect.scoped, Effect.provide(platform)),
   );

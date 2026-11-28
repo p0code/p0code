@@ -49,6 +49,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -219,19 +220,27 @@ const make = Effect.gen(function* () {
 
   const requireAccountProvider = Effect.fn("DeployService.requireAccountProvider")(function* (
     accountId: string,
+    requireEnabled = true,
   ) {
     const account = yield* requireAccount(accountId);
+    if (requireEnabled && account.enabled === false) {
+      return yield* fail(
+        "account-disabled",
+        "Enable this deploy account in Settings → Deploy first.",
+      );
+    }
     return { account, ref: refOf(account), provider: yield* requireProvider(account.pluginId) };
   });
 
   const requireMapping = Effect.fn("DeployService.requireMapping")(function* (
     projectId: ProjectId,
+    requireEnabled = true,
   ) {
     const mapping = yield* store.getMapping(projectId);
     if (mapping === null) {
       return yield* fail("not-mapped", "Choose a deploy target for this project first.");
     }
-    return { mapping, ...(yield* requireAccountProvider(mapping.accountId)) };
+    return { mapping, ...(yield* requireAccountProvider(mapping.accountId, requireEnabled)) };
   });
 
   /**
@@ -452,16 +461,25 @@ const make = Effect.gen(function* () {
       return yield* cli.status();
     }),
     cliLogin: (input) =>
-      Stream.concat(
-        Stream.make({ state: "waiting" as const }),
-        Stream.fromEffect(
-          Effect.gen(function* () {
-            const cli = yield* requireCli(input.pluginId);
-            yield* requireCliAccount(input);
-            yield* cli.login().pipe(Effect.mapError(providerFailed()));
-            const { accountId } = yield* linkCli(input);
-            return { state: "linked" as const, accountId };
-          }),
+      Stream.callback<DeployCliLoginEvent, DeployError>((events) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(events, { state: "waiting" });
+          const cli = yield* requireCli(input.pluginId);
+          yield* requireCliAccount(input);
+          yield* cli
+            .login((authorizationUrl) => {
+              Queue.offerUnsafe(events, { state: "waiting", authorizationUrl });
+            })
+            .pipe(Effect.mapError(providerFailed()));
+          const { accountId, result } = yield* linkCli(input);
+          yield* Queue.offer(events, {
+            state: "linked",
+            accountId,
+            accountLabel: result.accountLabel,
+          });
+        }).pipe(
+          Effect.tap(() => Queue.end(events)),
+          Effect.asVoid,
         ),
       ),
     overview: Effect.gen(function* () {
@@ -566,6 +584,7 @@ const make = Effect.gen(function* () {
       const account = yield* requireAccount(input.accountId);
       yield* store.updateAccount(account.id, {
         ...(input.label === undefined ? {} : { label: input.label }),
+        ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
         ...(input.profileIds === undefined ? {} : { profileIds: input.profileIds }),
       });
     }),
@@ -607,14 +626,15 @@ const make = Effect.gen(function* () {
       if (held === null) {
         return yield* fail("unknown-approval", "This deploy request was already answered.");
       }
-      yield* requireAccount(held.approval.accountId);
+      if (input.approve) yield* requireAccountProvider(held.approval.accountId);
+      else yield* requireAccount(held.approval.accountId);
       if (!(yield* store.deleteApproval(input.approvalId))) {
         return yield* fail("unknown-approval", "This deploy request was already answered.");
       }
       return input.approve ? yield* runDeploy(held.request) : null;
     }),
     status: Effect.fn("DeployService.status")(function* (input) {
-      const { ref, provider } = yield* requireAccountProvider(input.accountId);
+      const { ref, provider } = yield* requireAccountProvider(input.accountId, false);
       const status = yield* provider
         .deploymentStatus({ account: ref, deploymentId: input.deploymentId })
         .pipe(Effect.mapError(providerFailed()));
@@ -628,7 +648,7 @@ const make = Effect.gen(function* () {
     }),
     logs: (input) =>
       Stream.unwrap(
-        requireAccountProvider(input.accountId).pipe(
+        requireAccountProvider(input.accountId, false).pipe(
           Effect.map(({ ref, provider }) =>
             provider
               .logs({
@@ -651,7 +671,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(providerFailed()));
     }),
     domains: Effect.fn("DeployService.domains")(function* (projectId) {
-      const { mapping, ref, provider } = yield* requireMapping(projectId);
+      const { mapping, ref, provider } = yield* requireMapping(projectId, false);
       return yield* provider
         .listDomains({ account: ref, target: { kind: mapping.targetKind, id: mapping.targetId } })
         .pipe(Effect.mapError(providerFailed()));

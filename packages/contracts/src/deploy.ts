@@ -232,6 +232,7 @@ export const DeployAccount = Schema.Struct({
   label: Schema.NullOr(TrimmedNonEmptyString),
   teamId: Schema.NullOr(TrimmedNonEmptyString),
   cliSubject: Schema.optionalKey(TrimmedNonEmptyString),
+  enabled: Schema.optionalKey(Schema.Boolean),
   /** The account profiles it shows in; empty shows it in every profile. */
   profileIds: Schema.Array(AccountProfileId),
   createdAt: IsoDateTime,
@@ -355,8 +356,15 @@ export const DeployCliLoginInput = Schema.Struct({
 export type DeployCliLoginInput = typeof DeployCliLoginInput.Type;
 
 export const DeployCliLoginEvent = Schema.Union([
-  Schema.Struct({ state: Schema.Literal("waiting") }),
-  Schema.Struct({ state: Schema.Literal("linked"), accountId: DeployAccountId }),
+  Schema.Struct({
+    state: Schema.Literal("waiting"),
+    authorizationUrl: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    state: Schema.Literal("linked"),
+    accountId: DeployAccountId,
+    accountLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
 ]);
 export type DeployCliLoginEvent = typeof DeployCliLoginEvent.Type;
 
@@ -382,6 +390,7 @@ export type DeployLinkRpcResult = typeof DeployLinkRpcResult.Type;
 export const DeployUpdateAccountInput = Schema.Struct({
   accountId: DeployAccountId,
   label: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  enabled: Schema.optionalKey(Schema.Boolean),
   profileIds: Schema.optionalKey(Schema.Array(AccountProfileId)),
 });
 export type DeployUpdateAccountInput = typeof DeployUpdateAccountInput.Type;
@@ -457,6 +466,7 @@ export const DeployErrorReason = Schema.Literals([
   "unknown-provider",
   "provider-off",
   "unknown-account",
+  "account-disabled",
   "not-in-profile",
   "account-mismatch",
   "not-mapped",

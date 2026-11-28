@@ -35,6 +35,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 
 import { requiredScopesForRpcCall } from "../auth/RpcAuthorization.ts";
@@ -794,6 +795,31 @@ describe("DeployService", () => {
   });
 
   it.layer(layerFor([fakeProvider]))((it) => {
+    it.effect("disables deploys for one account without clearing its project mapping", () =>
+      Effect.gen(function* () {
+        const { accountId } = yield* linkAccount({});
+        const deploy = yield* DeployService;
+        const mapping = target(accountId);
+        yield* deploy.mapProject({ projectId: PROJECT, mapping });
+        const request = { projectId: PROJECT, accountId, sourceKind: "git" as const };
+        yield* deploy.updateAccount({ accountId, enabled: false });
+        const disabled = yield* deploy.overview;
+        assert.strictEqual(
+          disabled.accounts.find((account) => account.id === accountId)?.enabled,
+          false,
+        );
+        assert.strictEqual(disabled.mappings[PROJECT]?.accountId, accountId);
+        assert.strictEqual(yield* reasonOf(deploy.start(request)), "account-disabled");
+        assert.strictEqual(
+          yield* reasonOf(deploy.mapProject({ projectId: OTHER_PROJECT, mapping })),
+          "account-disabled",
+        );
+        yield* deploy.updateAccount({ accountId, enabled: true });
+        assert.strictEqual((yield* deploy.start(request))._tag, "started");
+        yield* deploy.unlink(accountId);
+      }),
+    );
+
     it.effect("scopes accounts, mappings, deployments and approvals to the active profile", () =>
       Effect.gen(function* () {
         const work = yield* linkAccount({ label: "Business-B" });
@@ -1034,6 +1060,51 @@ describe("DeployService", () => {
   });
 
   const memorySecrets = new Map<string, Uint8Array>();
+
+  it.layer(
+    layerFor(
+      [],
+      Layer.succeed(BuiltinDeployProviders, [
+        {
+          ...shadowingBuiltin,
+          cli: {
+            status: () => Effect.succeed({ state: "signed-out" }),
+            login: (onAuthorize) =>
+              Effect.sync(() => onAuthorize("https://vercel.com/oauth/device?user_code=TEST-CODE")),
+            session: () =>
+              Effect.succeed({
+                state: "signed-in",
+                label: "Test Team",
+                teamId: "team_test",
+                subject: "test-subject",
+                token: Redacted.make(TOKEN),
+              }),
+          },
+        },
+      ]),
+    ),
+  )((it) => {
+    it.effect(
+      "streams the CLI authorization link and links an account without sending its token",
+      () =>
+        Effect.gen(function* () {
+          const deploy = yield* DeployService;
+          const events = yield* Stream.runCollect(deploy.cliLogin({ pluginId: "fake-deploy" }));
+          const account = (yield* deploy.overview).accounts[0]!;
+          assert.deepStrictEqual(events, [
+            { state: "waiting" },
+            {
+              state: "waiting",
+              authorizationUrl: "https://vercel.com/oauth/device?user_code=TEST-CODE",
+            },
+            { state: "linked", accountId: account.id, accountLabel: "Test Team" },
+          ]);
+          assert.strictEqual(account.auth, "cli");
+          assert.notInclude(JSON.stringify({ account, events }), TOKEN);
+        }),
+    );
+  });
+
   const layerMemorySecrets = Layer.succeed(
     ServerSecretStore.ServerSecretStore,
     ServerSecretStore.ServerSecretStore.of({

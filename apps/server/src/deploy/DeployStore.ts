@@ -45,6 +45,7 @@ export class DeployStore extends Context.Service<
       patch: {
         readonly label?: string | null;
         readonly teamId?: string | null;
+        readonly enabled?: boolean;
         readonly profileIds?: ReadonlyArray<AccountProfileId>;
       },
     ) => Failing<void>;
@@ -95,6 +96,7 @@ interface AccountRow {
   readonly label: string | null;
   readonly team_id: string | null;
   readonly cli_subject: string | null;
+  readonly enabled: number;
   readonly profile_ids_json: string;
   readonly created_at: string;
 }
@@ -135,6 +137,7 @@ const accountOf = (row: AccountRow) =>
         label: row.label,
         teamId: row.team_id,
         ...(row.cli_subject === null ? {} : { cliSubject: row.cli_subject }),
+        enabled: row.enabled !== 0,
         profileIds,
         createdAt: row.created_at,
       }),
@@ -194,9 +197,9 @@ const make = Effect.gen(function* () {
     insertAccount: Effect.fn("DeployStore.insertAccount")(function* (account) {
       const profileIds = yield* stored(encodeProfileIds(account.profileIds));
       yield* stored(sql`
-        INSERT INTO deploy_accounts (id, plugin_id, label, team_id, cli_subject, profile_ids_json, created_at)
+        INSERT INTO deploy_accounts (id, plugin_id, label, team_id, cli_subject, enabled, profile_ids_json, created_at)
         VALUES (${account.id}, ${account.pluginId}, ${account.label}, ${account.teamId},
-          ${account.cliSubject ?? null}, ${profileIds}, ${account.createdAt})
+          ${account.cliSubject ?? null}, ${account.enabled === false ? 0 : 1}, ${profileIds}, ${account.createdAt})
       `);
     }),
     updateAccount: Effect.fn("DeployStore.updateAccount")(function* (id, patch) {
@@ -205,6 +208,11 @@ const make = Effect.gen(function* () {
       }
       if (patch.teamId !== undefined) {
         yield* stored(sql`UPDATE deploy_accounts SET team_id = ${patch.teamId} WHERE id = ${id}`);
+      }
+      if (patch.enabled !== undefined) {
+        yield* stored(
+          sql`UPDATE deploy_accounts SET enabled = ${patch.enabled ? 1 : 0} WHERE id = ${id}`,
+        );
       }
       if (patch.profileIds !== undefined) {
         const profileIds = yield* stored(encodeProfileIds(patch.profileIds));
