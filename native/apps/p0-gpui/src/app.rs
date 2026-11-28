@@ -7,11 +7,12 @@ use std::time::Duration;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::MessageScroller;
-use gpui_kit::component::{Root, Theme, ThemeMode};
+use gpui_kit::component::{IconName, Root, Sizable as _, Theme, ThemeMode};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Window, actions,
+    div, px,
 };
 use p0_client::{ConnectionState, ShellState, ThreadState};
 use p0_i18n::{Catalog, Key};
@@ -34,6 +35,7 @@ use crate::theme::AppPalette;
 
 mod chrome;
 mod sidebar;
+pub(crate) use sidebar::SIDEBAR_WIDTH;
 
 actions!(
     p0,
@@ -879,8 +881,19 @@ impl P0App {
             .or_else(|| selected.and_then(|t| t.branch.clone()));
         let header = self.render_chat_header(&palette, project, title, branch, cx);
 
+        // The composer and the "Scroll to end" pill sit in the feed's lane.
+        let (left, lane) = self.lane(window);
+        let sidebar = if self.prefs.sidebar_hidden {
+            0.0
+        } else {
+            SIDEBAR_WIDTH
+        };
+        let main = f32::from(window.viewport_size().width) - sidebar - self.right_panel.width();
+        let off_center = main / 2.0 - (left + lane / 2.0);
+
         let body = if self.thread.projection.is_some() {
             let view = cx.entity();
+            let scroll_label = SharedString::from(self.i18n.tr("Scroll to end").to_owned());
             MessageScroller::new(
                 "thread-feed",
                 self.feed.state.clone(),
@@ -888,7 +901,27 @@ impl P0App {
                     view.update(cx, |this, cx| this.render_feed_row(ix, palette, window, cx))
                 },
             )
-            .with_jump_button_label(self.i18n.tr("Jump to latest").to_owned())
+            .with_jump_button_label(scroll_label.clone())
+            .with_jump_button_renderer(move |button| {
+                button
+                    .label(scroll_label)
+                    .icon(IconName::ChevronDown)
+                    .xsmall()
+            })
+            // The list centers the button in the pane; the margin moves it onto the lane.
+            .with_jump_button_style(StyleRefinement::default().mr(px(off_center * 2.0)))
+            // Rows carry their own lane and gaps, so the list's row padding goes.
+            .with_row_style(
+                StyleRefinement::default()
+                    .pl(px(0.0))
+                    .pr(px(0.0))
+                    .pb(px(0.0)),
+            )
+            .with_list_style(
+                StyleRefinement::default()
+                    .pt(px(crate::feed::TOP_PADDING))
+                    .pb(px(0.0)),
+            )
             .size_full()
             .into_any_element()
         } else {
@@ -946,9 +979,23 @@ impl P0App {
             );
         }
         self.sync_terminal_size(window);
+        // The composer's own 16px padding sits outside the lane.
+        let drawer = self.render_question_drawer(&palette, window, cx);
+        let composer = div()
+            .w_full()
+            .flex_none()
+            .pl(px((left - 16.0).max(0.0)))
+            .child(
+                div()
+                    .w(px(lane + 32.0))
+                    .flex()
+                    .flex_col()
+                    .children(drawer.map(|d| div().px(px(16.0)).child(d)))
+                    .child(render_composer(self, &palette, cx)),
+            );
         let pane = pane
             .child(div().flex_1().min_h_0().w_full().child(body))
-            .child(render_composer(self, &palette, cx));
+            .child(composer);
         match &self.terminal {
             Some(t) => pane
                 .child(self.render_terminal(&t.focus, &t.shared, &palette, window, cx))

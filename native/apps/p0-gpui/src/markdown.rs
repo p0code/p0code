@@ -87,6 +87,10 @@ pub enum MdBlock {
         language: Option<String>,
         code: String,
     },
+    Table {
+        header: Vec<Inline>,
+        rows: Vec<Vec<Inline>>,
+    },
     Rule,
 }
 
@@ -106,6 +110,14 @@ struct Builder {
     quote_depth: u32,
     heading: Option<u8>,
     code: Option<(Option<String>, String)>,
+    table: Option<TableFrame>,
+}
+
+#[derive(Default)]
+struct TableFrame {
+    header: Vec<Inline>,
+    rows: Vec<Vec<Inline>>,
+    cells: Vec<Inline>,
 }
 
 impl Builder {
@@ -138,6 +150,10 @@ impl Builder {
     }
 
     fn flush(&mut self) {
+        // Inside a table the text belongs to the current cell.
+        if self.table.is_some() {
+            return;
+        }
         if self.inline.is_blank() {
             self.inline = Inline::default();
             return;
@@ -249,9 +265,35 @@ pub fn parse_markdown(input: &str) -> Vec<MdBlock> {
             Event::End(TagEnd::Link) => {
                 b.links.pop();
             }
-            // Tables render as their rows' text; cells are separated so they stay readable.
-            Event::End(TagEnd::TableCell) => b.text("  "),
-            Event::End(TagEnd::TableRow | TagEnd::TableHead) => b.flush(),
+            Event::Start(Tag::Table(_)) => {
+                b.flush();
+                b.table = Some(TableFrame::default());
+            }
+            Event::End(TagEnd::TableCell) => {
+                let cell = std::mem::take(&mut b.inline);
+                if let Some(t) = b.table.as_mut() {
+                    t.cells.push(cell);
+                }
+            }
+            Event::End(TagEnd::TableHead) => {
+                if let Some(t) = b.table.as_mut() {
+                    t.header = std::mem::take(&mut t.cells);
+                }
+            }
+            Event::End(TagEnd::TableRow) => {
+                if let Some(t) = b.table.as_mut() {
+                    let row = std::mem::take(&mut t.cells);
+                    t.rows.push(row);
+                }
+            }
+            Event::End(TagEnd::Table) => {
+                if let Some(t) = b.table.take() {
+                    b.blocks.push(MdBlock::Table {
+                        header: t.header,
+                        rows: t.rows,
+                    });
+                }
+            }
             Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => b.text(&text),
             Event::Code(code) => b.inline_code(&code),
             Event::SoftBreak => b.text(if b.code.is_some() { "\n" } else { " " }),
@@ -330,7 +372,7 @@ mod tests {
             | MdBlock::ListItem { inline, .. }
             | MdBlock::Quote(inline) => &inline.text,
             MdBlock::Code { code, .. } => code,
-            MdBlock::Rule => "",
+            MdBlock::Table { .. } | MdBlock::Rule => "",
         }
     }
 
@@ -412,6 +454,24 @@ mod tests {
         assert!(matches!(&blocks[3], MdBlock::Rule));
         assert!(matches!(&blocks[4], MdBlock::Code { language: Some(l), .. } if l == "py"));
         assert_eq!(inline_text(&blocks[4]), "print(1)");
+    }
+
+    #[test]
+    fn tables_keep_header_and_cells() {
+        let blocks =
+            parse_markdown("before\n\n| Step | Tool |\n| --- | --- |\n| Read | `read` |\n\nafter");
+        let [
+            MdBlock::Paragraph(_),
+            MdBlock::Table { header, rows },
+            MdBlock::Paragraph(_),
+        ] = blocks.as_slice()
+        else {
+            panic!("{blocks:?}");
+        };
+        let text = |cells: &[Inline]| cells.iter().map(|c| c.text.clone()).collect::<Vec<_>>();
+        assert_eq!(text(header), ["Step", "Tool"]);
+        assert_eq!(text(&rows[0]), ["Read", "read"]);
+        assert!(rows[0][1].runs[0].style.code);
     }
 
     #[test]

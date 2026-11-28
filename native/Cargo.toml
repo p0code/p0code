@@ -19,6 +19,7 @@ publish = false
 [workspace.dependencies]
 alacritty_terminal = "0.26.0"
 base64 = "0.23.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 dirs = "7.0.0"
 futures-util = "0.3.34"
@@ -35,6 +36,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.10.9"
 sys-locale = "0.3.2"
+# syntect and two-face match what gpui-kit's `syntect` feature builds, so they compile once.
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = [
   "macros",
@@ -49,6 +52,7 @@ tokio = { version = "1.54.1", features = [
 tokio-tungstenite = "0.30.0"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4"] }
 wry = { version = "0.58.2", default-features = false }

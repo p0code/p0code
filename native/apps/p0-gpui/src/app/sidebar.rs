@@ -16,7 +16,7 @@ use crate::settings::SECTIONS;
 use crate::theme::AppPalette;
 use p0_client::ConnectionState;
 
-const SIDEBAR_WIDTH: f32 = 256.0;
+pub(crate) const SIDEBAR_WIDTH: f32 = 256.0;
 const ROW_HEIGHT: f32 = 78.0;
 const ICON: f32 = 16.0;
 

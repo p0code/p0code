@@ -5348,6 +5348,7 @@ dependencies = [
 name = "p0-gpui"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "clap",
  "dirs 7.0.0",
  "gpui-kit",
@@ -5360,9 +5361,11 @@ dependencies = [
  "pulldown-cmark",
  "serde",
  "serde_json",
+ "syntect",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "two-face",
  "url",
  "uuid",
  "wry",

@@ -1184,6 +1184,72 @@ pub const DEFAULT_INTERFACE_FONT_SIZE: f32 = 16.0;
 pub const DEFAULT_PROMPT_FONT_SIZE: f32 = 14.0;
 pub const DEFAULT_CODE_FONT_SIZE: f32 = 13.0;
 
+/// Code block syntax colors as `0xRRGGBBAA`, keyed by highlight name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyntaxPalette {
+    pub foreground: u32,
+    pub colors: &'static [(&'static str, u32)],
+}
+
+pub const SYNTAX_LIGHT: SyntaxPalette = SyntaxPalette {
+    foreground: 0x0a0a0aff,
+    colors: &[
+        ("comment", 0x5c5c5cff),
+        ("comment.doc", 0x5c5c5cff),
+        ("string", 0x106a2bff),
+        ("string.escape", 0x0b685bff),
+        ("string.regex", 0x0d6971ff),
+        ("number", 0x0b5267ff),
+        ("boolean", 0x0b5267ff),
+        ("constant", 0x735b02ff),
+        ("keyword", 0xb12251ff),
+        ("operator", 0x006781ff),
+        ("preproc", 0xb12251ff),
+        ("function", 0x693acfff),
+        ("type", 0x912ba7ff),
+        ("tag", 0xa43d23ff),
+        ("attribute", 0x0e6944ff),
+        ("label", 0x7e540eff),
+        ("title", 0xa43d23ff),
+        ("variable", 0x8f4e17ff),
+        ("variable.special", 0x7e540eff),
+        ("property", 0x8f4e17ff),
+        ("punctuation", 0x4b4b4bff),
+        ("punctuation.bracket", 0x4b4b4bff),
+        ("punctuation.delimiter", 0x4b4b4bff),
+        ("punctuation.list_marker", 0x4b4b4bff),
+    ],
+};
+pub const SYNTAX_DARK: SyntaxPalette = SyntaxPalette {
+    foreground: 0xfafafaff,
+    colors: &[
+        ("comment", 0x737373ff),
+        ("comment.doc", 0x737373ff),
+        ("string", 0x5ecc71ff),
+        ("string.escape", 0x61d5c0ff),
+        ("string.regex", 0x64d1dbff),
+        ("number", 0x68cdf2ff),
+        ("boolean", 0x68cdf2ff),
+        ("constant", 0xffd452ff),
+        ("keyword", 0xff678dff),
+        ("operator", 0x08c0efff),
+        ("preproc", 0xff678dff),
+        ("function", 0x9d6afbff),
+        ("type", 0xd568eaff),
+        ("tag", 0xff855eff),
+        ("attribute", 0x60d199ff),
+        ("label", 0xffab16ff),
+        ("title", 0xff855eff),
+        ("variable", 0xffa359ff),
+        ("variable.special", 0xffab16ff),
+        ("property", 0xffa359ff),
+        ("punctuation", 0x636363ff),
+        ("punctuation.bracket", 0x636363ff),
+        ("punctuation.delimiter", 0x636363ff),
+        ("punctuation.list_marker", 0x636363ff),
+    ],
+};
+
 pub const SHADOW_XS: &[ShadowLayer] = &[
     ShadowLayer { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: 0x0000000d },
 ];

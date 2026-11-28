@@ -1,5 +1,6 @@
-//! Rows the user answers: approvals (`runtime-request.respond` with a decision), questions
-//! (`runtime-request.respond` with answers) and secret requests (`secrets.answerRequest`).
+//! What the user answers: approvals inline in the feed (`runtime-request.respond` with a
+//! decision), questions in a drawer above the composer (`runtime-request.respond` with answers)
+//! and secret requests (`secrets.answerRequest`).
 //!
 //! Secret values are read out of their inputs only on Save, held in `Zeroizing` buffers until the
 //! request is built, and never logged. The inputs are cleared right after Save.
@@ -10,22 +11,96 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px, svg,
 };
 use p0_client::ThreadState;
 use p0_client::user_input::{
     DraftAnswer, build_answers, is_option_selected, option_value, set_custom, toggle_option,
 };
 use p0_protocol::{
-    ApprovalDecision, ApprovalOption, ProjectedTurnItem, SecretRequestAnswer, SecretRequestStatus,
-    TurnItem, UserInputQuestion,
+    ApprovalDecision, ApprovalOption, ProjectedTurnItem, ProviderRequestKind, SecretRequestAnswer,
+    SecretRequestStatus, TurnItem, UserInputQuestion,
 };
 use zeroize::Zeroizing;
 
 use crate::app::P0App;
-use crate::feed::{caption, card, choice};
+use crate::composer::ComposerColors;
+use crate::md_view::{BODY_LINE, BODY_SIZE};
 use crate::theme::AppPalette;
+use crate::work_rows::{WorkLine, icon_slot, work_line};
+
+/// `SecretRequestCard`'s frame: `rounded-xl border border-border/60 bg-card p-4 gap-3`.
+fn request_card(palette: &AppPalette) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .p(px(16.0))
+        .rounded(px(p0_theme::RADIUS_XL))
+        .bg(palette.card)
+        .border_1()
+        .border_color(palette.border.opacity(0.6))
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .text_size(px(p0_theme::TEXT_SM.size))
+        .line_height(px(p0_theme::TEXT_SM.line_height))
+}
+
+/// `InlineButton`: a bare word that is a button.
+fn inline_button(
+    id: SharedString,
+    label: String,
+    strong: bool,
+    palette: &AppPalette,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let fg = palette.foreground;
+    div()
+        .id(id)
+        .cursor_pointer()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if strong { fg } else { palette.muted_foreground })
+        .hover(move |s| s.text_color(fg).underline())
+        .child(SharedString::from(label))
+}
+
+/// A question option's radio, or checkbox when several can be picked.
+fn option_mark(multi: bool, selected: bool, palette: &AppPalette) -> gpui_kit::Div {
+    let mut mark = div()
+        .flex_none()
+        .size(px(16.0))
+        .mt(px(2.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_1()
+        .border_color(palette.foreground.opacity(0.55))
+        .bg(palette.background);
+    mark = if multi {
+        mark.rounded(px(p0_theme::RADIUS_SM))
+    } else {
+        mark.rounded_full()
+    };
+    if !selected {
+        return mark;
+    }
+    mark = mark.border_color(palette.primary).bg(palette.primary);
+    if multi {
+        mark.child(
+            svg()
+                .path("icons/check.svg")
+                .size(px(12.0))
+                .text_color(palette.primary_foreground),
+        )
+    } else {
+        mark.child(
+            div()
+                .size(px(6.0))
+                .rounded_full()
+                .bg(palette.primary_foreground),
+        )
+    }
+}
 
 /// The web app's options when the provider offers none (`ComposerPendingApprovalActions.tsx`).
 pub fn default_approval_options() -> Vec<ApprovalOption> {
@@ -122,89 +197,42 @@ impl P0App {
     ) -> AnyElement {
         let thread_id = self.thread.thread_id.clone().unwrap_or_default();
         match &row.item {
-            TurnItem::ApprovalRequest {
-                request_id,
-                title,
-                prompt,
-                reason,
-                options,
-                ..
-            } => {
-                let pending = is_pending(&self.thread, request_id)
-                    && !self.cards.answered.contains(request_id);
-                let mut c = card(palette)
-                    .border_color(if pending {
-                        palette.warning
-                    } else {
-                        palette.border
-                    })
-                    .child(caption(
-                        title
-                            .as_deref()
-                            .unwrap_or(self.i18n.get(p0_i18n::Key::ApprovalRequested)),
-                        palette.foreground,
-                    ));
-                if let Some(p) = prompt {
-                    c = c.child(div().text_sm().child(SharedString::from(p.clone())));
-                }
-                if let Some(r) = reason {
-                    c = c.child(
-                        div()
-                            .text_xs()
-                            .text_color(palette.muted_foreground)
-                            .child(SharedString::from(r.clone())),
-                    );
-                }
-                if !pending {
-                    return c.into_any_element();
-                }
-                // Provider labels are server text; only the built-in defaults are translated.
-                let (opts, translate) = match options {
-                    Some(list) if !list.is_empty() => (list.clone(), false),
-                    _ => (default_approval_options(), true),
-                };
-                let mut buttons = div().flex().flex_wrap().gap(px(8.0)).pt(px(4.0));
-                for (ix, opt) in opts.into_iter().enumerate() {
-                    let label = if translate {
-                        self.i18n.tr(&opt.label).to_owned()
-                    } else {
-                        opt.label.clone()
-                    };
-                    let (tid, rid, decision) =
-                        (thread_id.clone(), request_id.clone(), opt.decision);
-                    let mut button =
-                        Button::new(SharedString::from(format!("approve-{request_id}-{ix}")))
-                            .label(label)
-                            .compact()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.cards.answered.insert(rid.clone());
-                                this.bridge
-                                    .respond_approval(tid.clone(), rid.clone(), decision);
-                                this.sync_feed(cx);
-                                cx.notify();
-                            }));
-                    button = match decision {
-                        ApprovalDecision::Accept => button.primary(),
-                        ApprovalDecision::Decline => button.danger(),
-                        _ => button.outline(),
-                    };
-                    buttons = buttons.child(button);
-                    if let Some(warning) = opt.warning.as_deref() {
-                        buttons = buttons.child(
+            TurnItem::ApprovalRequest { .. } => self.render_approval(row, palette, cx),
+            // Answered in the drawer above the composer; the feed keeps the record.
+            TurnItem::UserInputRequest { questions, .. } => {
+                let id = row.source_item_id.clone();
+                let expanded = self.expanded_items.contains(&id);
+                let mut line = WorkLine::new(
+                    "message-circle",
+                    self.i18n.tr("Input requested").to_owned(),
+                    palette,
+                );
+                line.expanded = Some(expanded);
+                line.show_chevron = false;
+                let key = id.clone();
+                let mut out =
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .child(work_line(&id, line, palette).on_click(cx.listener(
+                            move |this, _, _, cx| this.toggle_item_expanded(key.clone(), cx),
+                        )));
+                if expanded {
+                    for q in questions {
+                        out = out.child(
                             div()
-                                .text_xs()
-                                .text_color(palette.warning)
-                                .child(SharedString::from(warning.to_owned())),
+                                .pl(px(30.0))
+                                .py(px(2.0))
+                                .text_size(px(BODY_SIZE))
+                                .line_height(px(BODY_LINE))
+                                .text_color(palette.muted_foreground)
+                                .child(SharedString::from(q.question.clone())),
                         );
                     }
                 }
-                c.child(buttons).into_any_element()
+                out.into_any_element()
             }
-            TurnItem::UserInputRequest {
-                request_id,
-                questions,
-                ..
-            } => self.render_questions(&thread_id, request_id, questions, palette, window, cx),
             TurnItem::SecretRequest {
                 id,
                 label,
@@ -215,15 +243,20 @@ impl P0App {
                 secret_status,
                 ..
             } => {
-                let mut c = card(palette).child(caption(label, palette.foreground));
+                let mut head = div().flex().flex_col().gap(px(4.0)).child(
+                    div()
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(palette.foreground)
+                        .child(SharedString::from(label.clone())),
+                );
                 if !reason.is_empty() {
-                    c = c.child(
+                    head = head.child(
                         div()
-                            .text_xs()
                             .text_color(palette.muted_foreground)
                             .child(SharedString::from(reason.clone())),
                     );
                 }
+                let mut c = request_card(palette).child(head);
                 if let Some(url) = url.clone() {
                     c = c.child(
                         Button::new(SharedString::from(format!("secret-url-{id}")))
@@ -336,6 +369,182 @@ impl P0App {
         }
     }
 
+    /// `TimelinePendingApprovalRow`: what is asked, then "Waiting for approval" and the answers.
+    fn render_approval(
+        &self,
+        row: &ProjectedTurnItem,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let TurnItem::ApprovalRequest {
+            request_id,
+            request_kind,
+            title,
+            prompt,
+            reason,
+            options,
+            ..
+        } = &row.item
+        else {
+            return div().into_any_element();
+        };
+        let label = prompt
+            .clone()
+            .or_else(|| title.clone())
+            .unwrap_or_else(|| self.i18n.get(p0_i18n::Key::ApprovalRequested).to_owned());
+        let id = row.source_item_id.clone();
+        let pending =
+            is_pending(&self.thread, request_id) && !self.cards.answered.contains(request_id);
+        if !pending {
+            return work_line(
+                &id,
+                WorkLine::new("message-circle", label, palette),
+                palette,
+            )
+            .into_any_element();
+        }
+        let icon = match request_kind {
+            ProviderRequestKind::Command => "terminal",
+            ProviderRequestKind::FileChange => "square-pen",
+            ProviderRequestKind::FileRead => "eye",
+            ProviderRequestKind::McpElicitation => "hammer",
+            _ => "wrench",
+        };
+        // Provider labels are server text; only the built-in defaults are translated.
+        let (options, translate) = match options {
+            Some(list) if !list.is_empty() => (list.clone(), false),
+            _ => (default_approval_options(), true),
+        };
+        let (primary, more): (Vec<_>, Vec<_>) = options.into_iter().partition(|o| {
+            matches!(
+                o.decision,
+                ApprovalDecision::Accept | ApprovalDecision::Decline
+            )
+        });
+        let thread_id = self.thread.thread_id.clone().unwrap_or_default();
+        let more_open = self.expanded_items.contains(&id);
+        let answer = |option: ApprovalOption, cx: &mut Context<Self>| {
+            let text = if translate {
+                self.i18n.tr(&option.label).to_owned()
+            } else {
+                option.label.clone()
+            };
+            let (tid, rid, decision) = (thread_id.clone(), request_id.clone(), option.decision);
+            inline_button(
+                SharedString::from(format!("approve-{request_id}-{}", option.label)),
+                text,
+                decision == ApprovalDecision::Accept,
+                palette,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.cards.answered.insert(rid.clone());
+                this.bridge
+                    .respond_approval(tid.clone(), rid.clone(), decision);
+                this.sync_feed(cx);
+                cx.notify();
+            }))
+        };
+        let mut actions = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(8.0))
+            .gap_y(px(4.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .text_color(palette.warning_accent)
+                    .child(
+                        svg()
+                            .path("icons/shield.svg")
+                            .flex_none()
+                            .size(px(12.0))
+                            .text_color(palette.warning_accent),
+                    )
+                    .child(SharedString::from(
+                        self.i18n.tr("Waiting for approval").to_owned(),
+                    )),
+            )
+            .child(div().text_color(palette.muted_foreground).child("·"));
+        let mut warnings = Vec::new();
+        for option in primary {
+            warnings.extend(option.warning.clone());
+            actions = actions.child(answer(option, cx));
+        }
+        if !more.is_empty() {
+            if more_open {
+                for option in more {
+                    warnings.extend(option.warning.clone());
+                    actions = actions.child(answer(option, cx));
+                }
+            } else {
+                let key = id.clone();
+                actions =
+                    actions.child(
+                        inline_button(
+                            SharedString::from(format!("approve-more-{request_id}")),
+                            self.i18n.tr("More").to_owned(),
+                            false,
+                            palette,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_item_expanded(key.clone(), cx)
+                        })),
+                    );
+            }
+        }
+        let mut details = div()
+            .pl(px(30.0))
+            .pb(px(4.0))
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .text_size(px(p0_theme::TEXT_XS.size))
+            .line_height(px(p0_theme::TEXT_XS.line_height));
+        if let Some(reason) = reason {
+            details = details.child(
+                div()
+                    .text_color(palette.muted_foreground)
+                    .child(SharedString::from(reason.clone())),
+            );
+        }
+        for warning in warnings {
+            details = details.child(
+                div()
+                    .text_color(palette.warning)
+                    .child(SharedString::from(warning)),
+            );
+        }
+        div()
+            .w_full()
+            .px(px(2.0))
+            .py(px(2.0))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(6.0))
+                    .child(icon_slot(icon, palette.icon_muted))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .py(px(3.0))
+                            .font_family(crate::theme::mono_family())
+                            .text_size(px(p0_theme::TEXT_XS.size))
+                            .line_height(px(p0_theme::TEXT_XS.line_height))
+                            .text_color(palette.foreground)
+                            .child(SharedString::from(label)),
+                    ),
+            )
+            .child(details.child(actions))
+            .into_any_element()
+    }
+
     fn submit_secret(
         &mut self,
         thread_id: String,
@@ -380,78 +589,118 @@ impl P0App {
         cx.notify();
     }
 
-    fn render_questions(
+    /// The pending question, as the web's drawer attached to the top of the composer.
+    pub(crate) fn render_question_drawer(
         &mut self,
-        thread_id: &str,
-        request_id: &str,
-        questions: &[UserInputQuestion],
         palette: &AppPalette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let pending =
-            is_pending(&self.thread, request_id) && !self.cards.answered.contains(request_id);
-        let mut c = card(palette).border_color(if pending {
-            palette.info
-        } else {
-            palette.border
-        });
+    ) -> Option<AnyElement> {
+        let (request_id, questions) = self
+            .thread
+            .projection
+            .as_ref()?
+            .visible_turn_items
+            .iter()
+            .rev()
+            .find_map(|row| match &row.item {
+                TurnItem::UserInputRequest {
+                    request_id,
+                    questions,
+                    ..
+                } if is_pending(&self.thread, request_id)
+                    && !self.cards.answered.contains(request_id) =>
+                {
+                    Some((request_id.clone(), questions.clone()))
+                }
+                _ => None,
+            })?;
+        let thread_id = self.thread.thread_id.clone().unwrap_or_default();
+        let colors = ComposerColors::new(palette.dark);
+        let mut body = div()
+            .id(SharedString::from(format!("question-{request_id}")))
+            .max_h(px(360.0))
+            .overflow_y_scroll()
+            .pl(px(22.0))
+            .pr(px(16.0))
+            .pt(px(6.0))
+            .pb(px(4.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .text_size(px(BODY_SIZE))
+            .line_height(px(p0_theme::TEXT_SM.line_height));
         for (qx, q) in questions.iter().enumerate() {
             let mut block = div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
-                .child(caption(&q.header, palette.info))
                 .child(
                     div()
-                        .text_sm()
+                        .text_size(px(p0_theme::TEXT_XS.size))
+                        .text_color(palette.muted_foreground)
+                        .child(SharedString::from(q.header.clone())),
+                )
+                .child(
+                    div()
+                        .pt(px(8.0))
+                        .pb(px(6.0))
+                        .text_color(palette.foreground.opacity(0.85))
                         .child(SharedString::from(q.question.clone())),
                 );
-            if !pending {
-                c = c.child(block);
-                continue;
-            }
-            let key = (request_id.to_owned(), q.id.clone());
-            let draft = self.drafts_for(request_id).get(&q.id).cloned();
-            let mut chips = div().flex().flex_wrap().gap(px(6.0)).pt(px(2.0));
+            let draft = self.drafts_for(&request_id).get(&q.id).cloned();
+            let multi = q.multi_select;
             for (ox, opt) in q.options.iter().enumerate() {
                 let value = option_value(opt);
                 let selected = is_option_selected(q, draft.as_ref(), &value);
-                let (rid, question) = (request_id.to_owned(), q.clone());
-                let mut chip = choice(
-                    format!("q-{request_id}-{qx}-{ox}"),
-                    opt.label.clone(),
-                    selected,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let drafts = this.cards.drafts.entry(rid.clone()).or_default();
-                    let current = drafts.get(&question.id).cloned().unwrap_or_default();
-                    drafts.insert(
-                        question.id.clone(),
-                        toggle_option(&question, &current, &value),
-                    );
-                    if let Some(input) = this
-                        .cards
-                        .text_inputs
-                        .get(&(rid.clone(), question.id.clone()))
-                    {
-                        input.update(cx, |s, cx| s.set_value("", window, cx));
-                    }
-                    cx.notify();
-                }));
-                if !opt.description.is_empty() {
-                    chip = chip.child(
+                let (rid, question) = (request_id.clone(), q.clone());
+                let mut text = div().flex_1().min_w_0().flex().flex_col().child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(SharedString::from(opt.label.clone())),
+                );
+                if !opt.description.is_empty() && opt.description != opt.label {
+                    text = text.child(
                         div()
-                            .text_xs()
-                            .opacity(0.7)
+                            .text_size(px(p0_theme::TEXT_X2XS.size))
+                            .text_color(palette.secondary_label)
                             .child(SharedString::from(opt.description.clone())),
                     );
                 }
-                chips = chips.child(chip);
-            }
-            if !q.options.is_empty() {
-                block = block.child(chips);
+                let hover = palette.row_hover.opacity(0.3);
+                block = block.child(
+                    div()
+                        .id(SharedString::from(format!("q-{request_id}-{qx}-{ox}")))
+                        .py(px(6.0))
+                        .flex()
+                        .items_start()
+                        .gap(px(10.0))
+                        .rounded(px(p0_theme::RADIUS_MD))
+                        .cursor_pointer()
+                        .text_color(if selected {
+                            palette.foreground
+                        } else {
+                            palette.foreground.opacity(0.7)
+                        })
+                        .hover(move |s| s.bg(hover))
+                        .child(option_mark(multi == Some(true), selected, palette))
+                        .child(text)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let drafts = this.cards.drafts.entry(rid.clone()).or_default();
+                            let current = drafts.get(&question.id).cloned().unwrap_or_default();
+                            drafts.insert(
+                                question.id.clone(),
+                                toggle_option(&question, &current, &value),
+                            );
+                            if let Some(input) = this
+                                .cards
+                                .text_inputs
+                                .get(&(rid.clone(), question.id.clone()))
+                            {
+                                input.update(cx, |s, cx| s.set_value("", window, cx));
+                            }
+                            cx.notify();
+                        })),
+                );
             }
             if q.allow_custom_answer != Some(false) {
                 let initial = q.initial_answer.clone().unwrap_or_default();
@@ -459,7 +708,7 @@ impl P0App {
                 let input = self
                     .cards
                     .text_inputs
-                    .entry(key)
+                    .entry((request_id.clone(), q.id.clone()))
                     .or_insert_with(|| {
                         cx.new(|cx| {
                             let mut state = InputState::new(window, cx).placeholder(placeholder);
@@ -468,38 +717,49 @@ impl P0App {
                         })
                     })
                     .clone();
-                block = block.child(Input::new(&input));
+                block = block.child(div().pt(px(4.0)).child(Input::new(&input)));
             }
-            c = c.child(block);
+            body = body.child(block);
         }
-        if !pending {
-            return c.into_any_element();
-        }
-        let drafts = self.current_drafts(request_id, questions, cx);
-        let answers = build_answers(questions, &drafts);
-        let (tid, rid) = (thread_id.to_owned(), request_id.to_owned());
-        let qs = questions.to_vec();
-        c.child(
-            div().pt(px(4.0)).child(
-                Button::new(SharedString::from(format!("q-submit-{request_id}")))
-                    .label(self.i18n.tr("Submit").to_owned())
-                    .primary()
-                    .compact()
-                    .disabled(answers.is_none())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let drafts = this.current_drafts(&rid, &qs, cx);
-                        let Some(answers) = build_answers(&qs, &drafts) else {
-                            return;
-                        };
-                        this.cards.answered.insert(rid.clone());
-                        this.bridge
-                            .answer_user_input(tid.clone(), rid.clone(), answers);
-                        this.sync_feed(cx);
-                        cx.notify();
-                    })),
-            ),
+        let drafts = self.current_drafts(&request_id, &questions, cx);
+        let answers = build_answers(&questions, &drafts);
+        let (tid, rid, qs) = (thread_id, request_id.clone(), questions);
+        let submit = Button::new(SharedString::from(format!("q-submit-{request_id}")))
+            .label(self.i18n.tr("Submit").to_owned())
+            .primary()
+            .compact()
+            .disabled(answers.is_none())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let drafts = this.current_drafts(&rid, &qs, cx);
+                let Some(answers) = build_answers(&qs, &drafts) else {
+                    return;
+                };
+                this.cards.answered.insert(rid.clone());
+                this.bridge
+                    .answer_user_input(tid.clone(), rid.clone(), answers);
+                this.sync_feed(cx);
+                cx.notify();
+            }));
+        Some(
+            div()
+                .mx(px(22.0))
+                .rounded_t(px(p0_theme::RADIUS_X2XL))
+                .bg(colors.surface)
+                .border_1()
+                .border_b_0()
+                .border_color(colors.outline)
+                .child(body)
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .px(px(16.0))
+                        .pt(px(4.0))
+                        .pb(px(8.0))
+                        .child(submit),
+                )
+                .into_any_element(),
         )
-        .into_any_element()
     }
 
     fn drafts_for(&self, request_id: &str) -> BTreeMap<String, DraftAnswer> {

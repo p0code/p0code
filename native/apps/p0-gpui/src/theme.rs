@@ -14,11 +14,14 @@ pub struct AppPalette {
     pub card: Hsla,
     /// `bg-message`: the user turn bubble.
     pub message_user: Hsla,
+    pub message_foreground: Hsla,
     /// `bg-code`.
     pub code_bg: Hsla,
     pub foreground: Hsla,
     pub muted_foreground: Hsla,
     pub icon_muted: Hsla,
+    /// Work log labels.
+    pub secondary_label: Hsla,
     pub border: Hsla,
     pub primary: Hsla,
     pub primary_foreground: Hsla,
@@ -27,6 +30,8 @@ pub struct AppPalette {
     pub row_selected: Hsla,
     pub success: Hsla,
     pub warning: Hsla,
+    /// `text-warning`: the brighter amber of a waiting state.
+    pub warning_accent: Hsla,
     pub warning_surface: Hsla,
     pub error: Hsla,
     pub error_surface: Hsla,
@@ -91,10 +96,12 @@ impl AppPalette {
             background: c(a.background),
             card: c(a.card),
             message_user: c(a.message),
+            message_foreground: c(a.message_foreground),
             code_bg: c(a.code),
             foreground: c(a.foreground),
             muted_foreground: c(a.muted_foreground),
             icon_muted: c(a.icon_muted),
+            secondary_label: c(a.secondary_label),
             border: c(a.border),
             primary: c(a.primary),
             primary_foreground: c(a.primary_foreground),
@@ -102,6 +109,7 @@ impl AppPalette {
             row_selected: c(a.accent),
             success: c(a.success_foreground),
             warning: c(a.warning_foreground),
+            warning_accent: c(a.warning),
             warning_surface: c(a.warning_surface),
             error: c(a.error_foreground),
             error_surface: c(a.error_surface),
@@ -139,12 +147,22 @@ pub fn register_fonts(cx: &mut App) {
     }
 }
 
-fn ui_font_family() -> SharedString {
+pub fn ui_font_family() -> SharedString {
     if cfg!(target_os = "macos") {
         ".SystemUIFont".into()
     } else {
         "Inter".into()
     }
+}
+
+static MONO_FAMILY: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
+
+/// The code font: the first installed family of the web's mono stack.
+pub fn mono_family() -> SharedString {
+    MONO_FAMILY
+        .get()
+        .cloned()
+        .unwrap_or_else(|| "monospace".into())
 }
 
 /// The first family in the web's mono stack that the platform has, like the browser picks it.
@@ -267,6 +285,7 @@ pub fn apply_component_theme(dark: bool, cx: &mut App) {
         t.accordion = c(a.card);
         theme.font_family = ui_font_family();
         if let Some(mono) = mono.clone() {
+            let _ = MONO_FAMILY.set(mono.clone());
             theme.mono_font_family = mono;
         }
         theme.font_size = px(p0_theme::DEFAULT_INTERFACE_FONT_SIZE);

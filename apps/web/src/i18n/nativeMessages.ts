@@ -78,6 +78,7 @@ const NATIVE_CLIENT_MESSAGES = [
   msg("Preview a local dev server, this server's forwarded ports, or an https page."),
   msg("This build has no embedded browser. Open the page in your browser."),
   msg("This build has no embedded PDF viewer. Open the file in your browser."),
+  msg("Working for {duration}"),
 ] as const;
 
 void NATIVE_CLIENT_MESSAGES;

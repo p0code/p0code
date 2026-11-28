@@ -2,29 +2,66 @@
 //! user scrolled up. Rows are re-measured only when their signature changes (content, status,
 //! expansion), so streaming one message never re-lays out the others.
 
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash as _, Hasher as _};
 use std::ops::Range;
+use std::time::Duration;
 
 use gpui_kit::component::message_scroller::MessageScrollerState;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontStyle, FontWeight, HighlightStyle,
-    InteractiveElement as _, InteractiveText, IntoElement, ObjectFit, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, StrikethroughStyle, Styled as _,
-    StyledImage as _, StyledText, UnderlineStyle, Window, div, img, px,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, div, img, px,
+    relative, svg,
 };
-use p0_i18n::Key;
-use p0_protocol::{AttachmentType, ChatAttachment, ProjectedTurnItem, TurnItem, TurnItemStatus};
+use p0_i18n::{Catalog, Key};
+use p0_protocol::{AttachmentType, ChatAttachment, ProjectedTurnItem, TurnItem};
 
 use crate::app::P0App;
 use crate::attachments::{FeedImageState, file_badge, human_size};
-use crate::markdown::{Inline, ListMarker, MdBlock};
+use crate::md_view::{BODY_LINE, BODY_SIZE, MdStyle};
 use crate::theme::AppPalette;
+use crate::timeline::{DisplayRow, PlannedRow, elapsed_ms, format_duration, plan_rows};
+use crate::work_rows::FullItem;
+
+/// Above the first row, so it starts where the web's does under its header.
+pub const TOP_PADDING: f32 = 24.0;
+
+/// Where the chat lane sits in a main area `width` px wide: the web's `resolveChatCanvasLayout`
+/// at its default, with the thread details card docked at the right whenever it fits
+/// (`DETAILS_CARD_CLEARANCE` 32, padding 48, minimum chat width 640). Returns `(left, width)`.
+pub fn chat_lane(width: f32) -> (f32, f32) {
+    const PADDING: f32 = 48.0;
+    const CLEARANCE: f32 = 32.0;
+    const MIN_CHAT: f32 = 640.0;
+    let card = p0_theme::THREAD_DETAILS_PANEL_WIDTH + p0_theme::WORKSPACE_GUTTER;
+    let lane_right = if width - card - CLEARANCE - PADDING >= MIN_CHAT {
+        width - card - CLEARANCE
+    } else {
+        width - PADDING
+    };
+    let centered = (width - PADDING * 2.0).min(p0_theme::CHAT_CONTENT_MAX_WIDTH);
+    let lane = centered.min(lane_right - PADDING).max(0.0);
+    // Never past the window's own edge, however narrow the window is.
+    let left = ((width - lane) / 2.0)
+        .min(lane_right - lane)
+        .max(PADDING.min((width - lane) / 2.0));
+    (left, lane)
+}
 
 pub struct FeedState {
     pub state: Entity<MessageScrollerState>,
     rows: Vec<(String, u64)>,
+    display: Vec<PlannedRow>,
     thread_id: Option<String>,
+    /// Full records of expanded tool lines, by row id.
+    pub details: HashMap<String, FullItem>,
+    /// The copy button showing its check.
+    pub copied: Option<String>,
+    copied_reset: Option<Task<()>>,
+    /// Repaints once a second while a "Working for" header counts up.
+    ticker: Option<Task<()>>,
 }
 
 impl FeedState {
@@ -32,7 +69,12 @@ impl FeedState {
         Self {
             state: cx.new(|cx| MessageScrollerState::new(0, cx)),
             rows: Vec::new(),
+            display: Vec::new(),
             thread_id: None,
+            details: HashMap::new(),
+            copied: None,
+            copied_reset: None,
+            ticker: None,
         }
     }
 
@@ -78,8 +120,14 @@ pub fn row_signature(row: &ProjectedTurnItem, expanded: bool, extra: u64) -> u64
                 att.size_bytes.hash(&mut h);
             }
         }
-        TurnItem::AssistantMessage { text, .. } | TurnItem::Reasoning { text, .. } => {
-            text.hash(&mut h)
+        TurnItem::AssistantMessage {
+            text, streaming, ..
+        }
+        | TurnItem::Reasoning {
+            text, streaming, ..
+        } => {
+            text.hash(&mut h);
+            streaming.hash(&mut h);
         }
         TurnItem::ProposedPlan { markdown, .. } => markdown.hash(&mut h),
         TurnItem::CommandExecution { output, status, .. } => {
@@ -95,35 +143,83 @@ pub fn row_signature(row: &ProjectedTurnItem, expanded: bool, extra: u64) -> u64
 }
 
 impl P0App {
+    fn item_at(&self, ix: usize) -> Option<&ProjectedTurnItem> {
+        self.thread.projection.as_ref()?.visible_turn_items.get(ix)
+    }
+
+    fn planned_signature(&self, planned: &PlannedRow) -> u64 {
+        let mut h = DefaultHasher::new();
+        planned.gap.to_bits().hash(&mut h);
+        planned.terminal.hash(&mut h);
+        let expanded = self.expanded_items.contains(&planned.id);
+        match &planned.row {
+            DisplayRow::Item(ix) | DisplayRow::Member(ix) => {
+                let Some(row) = self.item_at(*ix) else {
+                    return h.finish();
+                };
+                let mut extra = self.cards.signature(&row.item, &self.thread);
+                if let TurnItem::UserMessage { attachments, .. } = &row.item
+                    && !attachments.is_empty()
+                {
+                    extra ^= self.attachment_images.signature_for(attachments);
+                }
+                // Unwrapped code blocks change the row's height.
+                let unwrapped = format!("nowrap:{}-", row.source_item_id);
+                for key in self
+                    .expanded_items
+                    .iter()
+                    .filter(|k| k.starts_with(&unwrapped))
+                {
+                    let mut k = DefaultHasher::new();
+                    key.hash(&mut k);
+                    extra ^= k.finish();
+                }
+                self.feed
+                    .details
+                    .get(&row.source_item_id)
+                    .map(|d| d.loading)
+                    .hash(&mut h);
+                row_signature(row, expanded, extra).hash(&mut h);
+            }
+            DisplayRow::Group { members, open, .. } => {
+                open.hash(&mut h);
+                for ix in members {
+                    if let Some(row) = self.item_at(*ix) {
+                        row.item.updated_at().hash(&mut h);
+                    }
+                }
+                members.len().hash(&mut h);
+            }
+            DisplayRow::Fold {
+                elapsed_ms, open, ..
+            } => (elapsed_ms, open).hash(&mut h),
+            DisplayRow::Working { started_at, .. } => started_at.hash(&mut h),
+        }
+        h.finish()
+    }
+
     /// Brings the scroller in line with the open thread.
     pub(crate) fn sync_feed(&mut self, cx: &mut Context<Self>) {
-        let rows: Vec<(String, u64)> = self
+        let display = self
             .thread
             .projection
             .as_ref()
-            .map(|p| {
-                p.visible_turn_items
-                    .iter()
-                    .map(|row| {
-                        let expanded = self.expanded_items.contains(&row.source_item_id);
-                        let mut extra = self.cards.signature(&row.item, &self.thread);
-                        if let TurnItem::UserMessage { attachments, .. } = &row.item
-                            && !attachments.is_empty()
-                        {
-                            extra ^= self.attachment_images.signature_for(attachments);
-                        }
-                        (
-                            row.source_item_id.clone(),
-                            row_signature(row, expanded, extra),
-                        )
-                    })
-                    .collect()
-            })
+            .map(|p| plan_rows(&p.visible_turn_items, &p.runs, &self.expanded_items))
             .unwrap_or_default();
+        let rows: Vec<(String, u64)> = display
+            .iter()
+            .map(|d| (d.id.clone(), self.planned_signature(d)))
+            .collect();
+        let working = display
+            .iter()
+            .any(|d| matches!(d.row, DisplayRow::Working { .. }));
+        self.feed.display = display;
+        self.tick_while(working, cx);
 
         if self.feed.thread_id != self.thread.thread_id {
             self.feed.thread_id.clone_from(&self.thread.thread_id);
             self.md_cache.clear();
+            self.feed.details.clear();
             let count = rows.len();
             self.feed.rows = rows;
             self.feed.state.update(cx, |s, cx| s.reset(count, cx));
@@ -144,12 +240,52 @@ impl P0App {
         });
     }
 
+    fn tick_while(&mut self, working: bool, cx: &mut Context<Self>) {
+        if !working {
+            self.feed.ticker = None;
+        } else if self.feed.ticker.is_none() {
+            self.feed.ticker = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
     pub fn toggle_item_expanded(&mut self, item_id: String, cx: &mut Context<Self>) {
         if !self.expanded_items.remove(&item_id) {
             self.expanded_items.insert(item_id);
         }
         self.sync_feed(cx);
         cx.notify();
+    }
+
+    pub(crate) fn copy_with_feedback(&mut self, key: String, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.feed.copied = Some(key);
+        self.feed.copied_reset = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1200))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.feed.copied = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// The chat lane of the main area as it is laid out now: `(left, width)`.
+    pub(crate) fn lane(&self, window: &Window) -> (f32, f32) {
+        let sidebar = if self.prefs.sidebar_hidden {
+            0.0
+        } else {
+            crate::app::SIDEBAR_WIDTH
+        };
+        chat_lane(f32::from(window.viewport_size().width) - sidebar - self.right_panel.width())
     }
 
     pub(crate) fn render_feed_row(
@@ -159,326 +295,300 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(row) = self
-            .thread
-            .projection
-            .as_ref()
-            .and_then(|p| p.visible_turn_items.get(ix))
-            .cloned()
-        else {
+        let Some(planned) = self.feed.display.get(ix).cloned() else {
             return div().into_any_element();
         };
-        let inner = self.render_turn_item(&row, &palette, window, cx);
+        let (left, lane) = self.lane(window);
+        let inner = match &planned.row {
+            DisplayRow::Item(item_ix) => match self.item_at(*item_ix).cloned() {
+                Some(row) => self.render_turn_item(&row, planned.terminal, &palette, window, cx),
+                None => return div().into_any_element(),
+            },
+            DisplayRow::Member(item_ix) => match self.item_at(*item_ix).cloned() {
+                Some(row) => self.render_work_item(&row, true, &palette, window, cx),
+                None => return div().into_any_element(),
+            },
+            DisplayRow::Group {
+                members,
+                open,
+                live,
+            } => self.render_group(&planned.id, members, *open, *live, &palette, cx),
+            DisplayRow::Fold {
+                run_id,
+                elapsed_ms,
+                open,
+            } => self.render_fold(run_id, *elapsed_ms, *open, &palette, cx),
+            DisplayRow::Working { started_at, .. } => {
+                self.render_working(started_at.as_deref(), &palette)
+            }
+        };
         div()
             .w_full()
-            .max_w(px(760.0))
-            .mx_auto()
-            .px(px(16.0))
-            .py(px(4.0))
-            .child(inner)
+            .pl(px(left))
+            .pb(px(planned.gap))
+            .child(div().w(px(lane)).child(inner))
             .into_any_element()
     }
 
-    fn render_turn_item(
+    /// "Worked for 5.2s ›": the run's work, folded; a rule closes the row.
+    fn render_fold(
+        &self,
+        run_id: &str,
+        elapsed: Option<i64>,
+        open: bool,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = match elapsed {
+            Some(ms) => self.i18n.tr_format(
+                "Worked for {duration}",
+                &[("duration", &format_duration(ms))],
+            ),
+            None => self.i18n.tr("Worked").to_owned(),
+        };
+        let key = crate::timeline::fold_key(run_id);
+        let muted = palette.muted_foreground;
+        let fg = palette.foreground;
+        header_row(palette)
+            .child(
+                div()
+                    .id(SharedString::from(format!("fold-{run_id}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .px(px(4.0))
+                    .cursor_pointer()
+                    .hover(move |s| s.text_color(fg))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.toggle_item_expanded(key.clone(), cx)
+                        }),
+                    )
+                    .child(SharedString::from(label))
+                    .child(
+                        svg()
+                            .path(if open {
+                                "icons/chevron-down.svg"
+                            } else {
+                                "icons/chevron-right.svg"
+                            })
+                            .size(px(14.0))
+                            .text_color(muted),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// "Working for 14s", counting up while the run is live.
+    fn render_working(&self, started_at: Option<&str>, palette: &AppPalette) -> AnyElement {
+        let elapsed = started_at.and_then(|at| elapsed_ms(at, &chrono::Utc::now().to_rfc3339()));
+        let label = match elapsed {
+            // Whole seconds: the label ticks once a second.
+            Some(ms) => self.i18n.tr_format(
+                "Working for {duration}",
+                &[("duration", &format_duration((ms / 1000).max(1) * 1000))],
+            ),
+            None => self.i18n.get(Key::Working).to_owned(),
+        };
+        header_row(palette)
+            .child(div().px(px(4.0)).child(SharedString::from(label)))
+            .into_any_element()
+    }
+
+    /// The row of actions under a message, shown while the row is hovered like the web.
+    fn message_actions(&self, group: &SharedString) -> gpui_kit::Div {
+        div()
+            .h(px(24.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .text_size(px(p0_theme::TEXT_XS.size))
+            .opacity(0.0)
+            .group_hover(group.clone(), |s| s.opacity(1.0))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_user_message(
+        &mut self,
+        item_id: &str,
+        text: &str,
+        attachments: &[ChatAttachment],
+        updated_at: &str,
+        palette: &AppPalette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let group = SharedString::from(format!("msg-{item_id}"));
+        let mut stack = div()
+            .group(group.clone())
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap(px(4.0));
+        if !attachments.is_empty() {
+            stack = stack.child(self.render_user_attachments(item_id, attachments, palette, cx));
+        }
+        if !text.trim().is_empty() || attachments.is_empty() {
+            let blocks = self.md_cache.get_or_parse(item_id, text);
+            stack = stack.child(
+                div().max_w(relative(0.8)).min_w_0().flex().child(
+                    div()
+                        .min_w_0()
+                        .p(px(12.0))
+                        .rounded(px(p0_theme::RADIUS_X2XL))
+                        .bg(palette.message_user)
+                        .child(self.render_markdown(
+                            item_id,
+                            &blocks,
+                            MdStyle::user(palette),
+                            palette,
+                            window,
+                            cx,
+                        )),
+                ),
+            );
+        }
+        let mut buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .child(self.copy_button(
+                format!("copy-msg-{item_id}"),
+                text.to_owned(),
+                "copy",
+                palette.muted_foreground,
+                palette,
+                cx,
+            ));
+        if let Some(link) = prompt_link(text) {
+            buttons = buttons.child(self.copy_button(
+                format!("copy-link-{item_id}"),
+                link,
+                "link",
+                palette.muted_foreground,
+                palette,
+                cx,
+            ));
+        }
+        let time = format_time(updated_at, &self.prefs.timestamp_format, &self.i18n);
+        stack
+            .child(
+                self.message_actions(&group)
+                    .pr(px(4.0))
+                    .child(
+                        div()
+                            .text_color(palette.muted_foreground)
+                            .child(SharedString::from(time)),
+                    )
+                    .child(buttons),
+            )
+            .into_any_element()
+    }
+
+    pub(crate) fn render_turn_item(
         &mut self,
         row: &ProjectedTurnItem,
+        terminal: bool,
         palette: &AppPalette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let item_id = row.source_item_id.clone();
-        let expanded = self.expanded_items.contains(&item_id);
-        let i18n = self.i18n.clone();
         match &row.item {
             TurnItem::UserMessage {
-                text, attachments, ..
-            } => {
-                let mut stack = div()
-                    .max_w(px(620.0))
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap(px(6.0));
-                if !attachments.is_empty() {
-                    stack = stack.child(self.render_user_attachments(
-                        &item_id,
-                        attachments,
-                        palette,
-                        cx,
-                    ));
-                }
-                if !text.trim().is_empty() || attachments.is_empty() {
-                    let blocks = self.md_cache.get_or_parse(&item_id, text);
-                    stack = stack.child(
-                        div()
-                            .max_w(px(620.0))
-                            .px(px(14.0))
-                            .py(px(10.0))
-                            .rounded(px(10.0))
-                            .bg(palette.message_user)
-                            .border_1()
-                            .border_color(palette.border)
-                            .child(render_markdown(&item_id, &blocks, palette)),
-                    );
-                }
-                div()
-                    .w_full()
-                    .flex()
-                    .justify_end()
-                    .child(stack)
-                    .into_any_element()
-            }
+                text,
+                attachments,
+                updated_at,
+                ..
+            } => self.render_user_message(
+                &item_id,
+                text,
+                attachments,
+                updated_at,
+                palette,
+                window,
+                cx,
+            ),
             TurnItem::AssistantMessage {
-                text, streaming, ..
+                text,
+                streaming,
+                updated_at,
+                ..
             } => {
                 let blocks = self.md_cache.get_or_parse(&item_id, text);
+                let group = SharedString::from(format!("msg-{item_id}"));
                 let mut body = div()
+                    .group(group.clone())
                     .w_full()
                     .px(px(4.0))
-                    .py(px(6.0))
+                    .py(px(2.0))
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
-                    .child(render_markdown(&item_id, &blocks, palette));
-                if *streaming {
+                    .child(self.render_markdown(
+                        &item_id,
+                        &blocks,
+                        MdStyle::assistant(palette),
+                        palette,
+                        window,
+                        cx,
+                    ));
+                if terminal && !streaming {
+                    let time = format_time(updated_at, &self.prefs.timestamp_format, &self.i18n);
                     body = body.child(
-                        div()
-                            .text_xs()
-                            .text_color(palette.muted_foreground)
-                            .child(SharedString::from(i18n.get(Key::Working).to_owned())),
+                        self.message_actions(&group)
+                            .mt(px(6.0))
+                            .child(self.copy_button(
+                                format!("copy-msg-{item_id}"),
+                                text.clone(),
+                                "copy",
+                                palette.muted_foreground,
+                                palette,
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .text_color(palette.muted_foreground)
+                                    .child(SharedString::from(time)),
+                            ),
                     );
                 }
                 body.into_any_element()
             }
-            TurnItem::Reasoning {
-                text,
-                streaming,
-                status,
-                ..
-            } => {
-                let label = if *streaming || matches!(status, TurnItemStatus::Running) {
-                    i18n.get(Key::Thinking)
-                } else {
-                    i18n.get(Key::Reasoning)
-                };
-                self.collapsible(
-                    &item_id,
-                    label,
-                    &first_line(text, 72),
-                    expanded,
-                    Some(text.clone()),
-                    false,
-                    palette,
-                    cx,
-                )
-            }
             TurnItem::ProposedPlan { markdown, .. } => {
                 let blocks = self.md_cache.get_or_parse(&item_id, markdown);
-                card(palette)
-                    .child(caption(i18n.get(Key::Plan), palette.primary))
-                    .child(render_markdown(&item_id, &blocks, palette))
+                div()
+                    .w_full()
+                    .p(px(16.0))
+                    .rounded(px(p0_theme::RADIUS_X2XL))
+                    .bg(palette.card.opacity(0.7))
+                    .border_1()
+                    .border_color(palette.border.opacity(0.8))
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.0))
+                    .child(
+                        div()
+                            .text_size(px(p0_theme::TEXT_SM.size))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.foreground)
+                            .child(SharedString::from(self.i18n.get(Key::Plan).to_owned())),
+                    )
+                    .child(self.render_markdown(
+                        &item_id,
+                        &blocks,
+                        MdStyle::assistant(palette),
+                        palette,
+                        window,
+                        cx,
+                    ))
                     .into_any_element()
-            }
-            TurnItem::TodoList {
-                steps, explanation, ..
-            } => {
-                let mut c = card(palette).child(caption(i18n.get(Key::Plan), palette.primary));
-                if let Some(exp) = explanation {
-                    c = c.child(
-                        div()
-                            .text_xs()
-                            .text_color(palette.muted_foreground)
-                            .child(SharedString::from(exp.clone())),
-                    );
-                }
-                for step in steps {
-                    let marker = match step.status.as_str() {
-                        "completed" => "☑",
-                        "running" => "◐",
-                        _ => "☐",
-                    };
-                    c = c.child(
-                        div()
-                            .flex()
-                            .gap(px(6.0))
-                            .text_sm()
-                            .child(div().text_color(palette.muted_foreground).child(marker))
-                            .child(SharedString::from(step.text.clone())),
-                    );
-                }
-                c.into_any_element()
-            }
-            TurnItem::CommandExecution {
-                input,
-                output,
-                exit_code,
-                status,
-                ..
-            } => {
-                let tag = match (status, exit_code) {
-                    (TurnItemStatus::Running, _) => i18n.get(Key::Running).to_owned(),
-                    (_, Some(0)) => i18n.get(Key::Done).to_owned(),
-                    (_, Some(code)) => format!("exit {code}"),
-                    _ => String::new(),
-                };
-                let mut detail = format!("$ {input}");
-                if let Some(out) = output.as_deref().filter(|o| !o.is_empty()) {
-                    detail.push_str("\n\n");
-                    detail.push_str(&truncate_chars(out, 4000));
-                }
-                let title = if tag.is_empty() {
-                    i18n.get(Key::Command).to_owned()
-                } else {
-                    format!("{} · {tag}", i18n.get(Key::Command))
-                };
-                self.collapsible(
-                    &item_id,
-                    &title,
-                    &format!("$ {}", first_line(input, 68)),
-                    expanded,
-                    Some(detail),
-                    true,
-                    palette,
-                    cx,
-                )
-            }
-            TurnItem::FileChange {
-                file_name,
-                additions,
-                deletions,
-                diff_str,
-                ..
-            } => {
-                let stats = match (additions, deletions) {
-                    (Some(a), Some(d)) => format!(" +{a} -{d}"),
-                    _ => String::new(),
-                };
-                self.collapsible(
-                    &item_id,
-                    i18n.get(Key::Tools),
-                    &format!("{file_name}{stats}"),
-                    expanded,
-                    diff_str.as_deref().map(|d| truncate_chars(d, 4000)),
-                    true,
-                    palette,
-                    cx,
-                )
-            }
-            TurnItem::FileSearch { pattern, .. } => {
-                let p = pattern.clone().unwrap_or_default();
-                self.collapsible(
-                    &item_id,
-                    i18n.get(Key::Tools),
-                    &p,
-                    expanded,
-                    pattern.clone(),
-                    true,
-                    palette,
-                    cx,
-                )
-            }
-            TurnItem::WebSearch { patterns, .. } => {
-                let p = patterns.as_ref().map(|p| p.join(", ")).unwrap_or_default();
-                self.collapsible(
-                    &item_id,
-                    i18n.get(Key::Tools),
-                    &first_line(&p, 68),
-                    expanded,
-                    Some(p.clone()),
-                    false,
-                    palette,
-                    cx,
-                )
-            }
-            TurnItem::DynamicTool {
-                tool_name,
-                input,
-                output,
-                ..
-            } => {
-                let detail = format!(
-                    "{}\n\n{}",
-                    truncate_chars(&input.to_string(), 1200),
-                    output
-                        .as_ref()
-                        .map(|o| truncate_chars(&o.to_string(), 2000))
-                        .unwrap_or_default()
-                );
-                let name = tool_name.clone().unwrap_or_default();
-                self.collapsible(
-                    &item_id,
-                    i18n.get(Key::Tools),
-                    &name,
-                    expanded,
-                    Some(detail),
-                    true,
-                    palette,
-                    cx,
-                )
-            }
-            TurnItem::Subagent {
-                subagent_id,
-                prompt,
-                result,
-                ..
-            } => {
-                let detail = match result {
-                    Some(r) => format!("{prompt}\n\n{}", truncate_chars(r, 2000)),
-                    None => prompt.clone(),
-                };
-                self.collapsible(
-                    &item_id,
-                    subagent_id,
-                    &first_line(prompt, 64),
-                    expanded,
-                    Some(detail),
-                    false,
-                    palette,
-                    cx,
-                )
             }
             TurnItem::ApprovalRequest { .. }
             | TurnItem::UserInputRequest { .. }
             | TurnItem::SecretRequest { .. } => self.render_card(row, palette, window, cx),
-            TurnItem::SystemNotice { message, .. } => div()
-                .w_full()
-                .px(px(12.0))
-                .py(px(8.0))
-                .rounded(px(8.0))
-                .bg(palette.warning_surface)
-                .text_xs()
-                .child(SharedString::from(message.clone()))
-                .into_any_element(),
-            TurnItem::Notification {
-                summary, detail, ..
-            } => {
-                let mut text = summary.clone();
-                if let Some(d) = detail.as_deref().filter(|d| !d.is_empty()) {
-                    text.push_str(" — ");
-                    text.push_str(&first_line(d, 120));
-                }
-                div()
-                    .w_full()
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .text_xs()
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(text))
-                    .into_any_element()
-            }
-            TurnItem::Error { failure, .. } => div()
-                .w_full()
-                .px(px(12.0))
-                .py(px(8.0))
-                .rounded(px(8.0))
-                .bg(palette.error_surface)
-                .border_1()
-                .border_color(palette.error)
-                .text_sm()
-                .text_color(palette.error)
-                .child(SharedString::from(failure.message.clone()))
-                .into_any_element(),
             TurnItem::Unknown => div().into_any_element(),
+            _ => self.render_work_item(row, false, palette, window, cx),
         }
     }
 
@@ -507,7 +617,7 @@ impl P0App {
                 let mut tile = div()
                     .id(SharedString::from(format!("feed-img-{item_id}-{ix}")))
                     .p(px(4.0))
-                    .rounded(px(8.0))
+                    .rounded(px(p0_theme::RADIUS_X2XL))
                     .bg(palette.card)
                     .border_1()
                     .border_color(palette.border)
@@ -521,7 +631,7 @@ impl P0App {
                                 .w(px(180.0))
                                 .h(px(120.0))
                                 .object_fit(ObjectFit::Contain)
-                                .rounded(px(6.0)),
+                                .rounded(px(p0_theme::RADIUS_XL)),
                         );
                     }
                     FeedImageState::Loading | FeedImageState::Failed => {
@@ -535,7 +645,7 @@ impl P0App {
                             div()
                                 .w(px(180.0))
                                 .h(px(72.0))
-                                .rounded(px(6.0))
+                                .rounded(px(p0_theme::RADIUS_XL))
                                 .bg(palette.code_bg)
                                 .flex()
                                 .flex_col()
@@ -545,7 +655,7 @@ impl P0App {
                                 .child(
                                     div()
                                         .text_xs()
-                                        .font_family("monospace")
+                                        .font_family(crate::theme::mono_family())
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(palette.foreground)
                                         .child(SharedString::from(badge)),
@@ -581,10 +691,9 @@ impl P0App {
                     .max_w(px(300.0))
                     .px(px(8.0))
                     .py(px(5.0))
-                    .rounded(px(8.0))
-                    .bg(palette.card)
-                    .border_1()
-                    .border_color(palette.border)
+                    .rounded(px(p0_theme::RADIUS_X2XL))
+                    .bg(palette.message_user)
+                    .text_color(palette.message_foreground)
                     .flex()
                     .items_center()
                     .gap(px(6.0))
@@ -593,9 +702,9 @@ impl P0App {
                             .flex_none()
                             .px(px(5.0))
                             .py(px(1.0))
-                            .rounded(px(4.0))
+                            .rounded(px(p0_theme::RADIUS_SM))
                             .bg(palette.code_bg)
-                            .font_family("monospace")
+                            .font_family(crate::theme::mono_family())
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(palette.muted_foreground)
@@ -605,9 +714,9 @@ impl P0App {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_xs()
+                            .text_size(px(BODY_SIZE))
+                            .line_height(px(BODY_LINE))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(palette.foreground)
                             .child(SharedString::from(att.name.clone())),
                     )
                     .child(
@@ -619,12 +728,12 @@ impl P0App {
                     );
                 if crate::preview::policy::is_pdf(&att.name, &att.mime_type) {
                     let source = crate::preview::DocSource::Attachment((*att).clone());
-                    chip = chip
-                        .cursor_pointer()
-                        .hover(|s| s.bg(palette.row_hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_document(source.clone(), cx)
-                        }));
+                    chip =
+                        chip.cursor_pointer()
+                            .hover(|s| s.opacity(0.85))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_document(source.clone(), cx)
+                            }));
                 }
                 file_row = file_row.child(chip);
             }
@@ -632,78 +741,20 @@ impl P0App {
         }
         col
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
-    fn collapsible(
-        &self,
-        item_id: &str,
-        badge: &str,
-        preview: &str,
-        expanded: bool,
-        detail: Option<String>,
-        monospace: bool,
-        palette: &AppPalette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let owned_id = item_id.to_owned();
-        let mut el = div()
-            .w_full()
-            .rounded(px(8.0))
-            .bg(palette.card)
-            .border_1()
-            .border_color(palette.border)
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .id(SharedString::from(format!("item-toggle-{item_id}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .px(px(10.0))
-                    .py(px(7.0))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(palette.row_hover))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_item_expanded(owned_id.clone(), cx);
-                    }))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(palette.muted_foreground)
-                            .child(if expanded { "▾" } else { "▸" }),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(palette.muted_foreground)
-                            .child(SharedString::from(badge.to_owned())),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .truncate()
-                            .child(SharedString::from(preview.to_owned())),
-                    ),
-            );
-        if expanded && let Some(text) = detail {
-            let mut body = div()
-                .px(px(12.0))
-                .py(px(8.0))
-                .border_t_1()
-                .border_color(palette.border)
-                .text_xs();
-            if monospace {
-                body = body.bg(palette.code_bg).font_family("monospace");
-            }
-            el = el.child(body.child(SharedString::from(text)));
-        }
-        el.into_any_element()
-    }
+/// The frame of the "Worked for" and "Working for" headers.
+fn header_row(palette: &AppPalette) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .pt(px(4.0))
+        .pb(px(8.0))
+        .border_b_1()
+        .border_color(palette.border.opacity(0.6))
+        .flex()
+        .text_size(px(BODY_SIZE))
+        .line_height(px(BODY_LINE))
+        .text_color(palette.muted_foreground)
 }
 
 /// One option of a choice group; the chosen one is filled.
@@ -745,167 +796,42 @@ pub fn card(palette: &AppPalette) -> gpui_kit::Div {
         .gap(px(6.0))
 }
 
-pub fn caption(text: &str, color: gpui_kit::Hsla) -> gpui_kit::Div {
-    div()
-        .text_xs()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(color)
-        .child(SharedString::from(text.to_owned()))
-}
-
-fn inline_text(id: SharedString, inline: &Inline, palette: &AppPalette) -> AnyElement {
-    let highlights: Vec<(Range<usize>, HighlightStyle)> = inline
-        .runs
-        .iter()
-        .map(|run| {
-            let mut style = HighlightStyle::default();
-            if run.style.strong {
-                style.font_weight = Some(FontWeight::BOLD);
-            }
-            if run.style.emphasis {
-                style.font_style = Some(FontStyle::Italic);
-            }
-            if run.style.strike {
-                style.strikethrough = Some(StrikethroughStyle {
-                    thickness: px(1.0),
-                    ..Default::default()
-                });
-            }
-            if run.style.code {
-                style.background_color = Some(palette.code_bg);
-            }
-            if run.link.is_some() {
-                style.color = Some(palette.primary);
-                style.underline = Some(UnderlineStyle {
-                    thickness: px(1.0),
-                    ..Default::default()
-                });
-            }
-            (run.range.clone(), style)
-        })
-        .collect();
-    let text = StyledText::new(SharedString::from(inline.text.clone())).with_highlights(highlights);
-    let links: Vec<(Range<usize>, String)> = inline
-        .runs
-        .iter()
-        .filter_map(|r| Some((r.range.clone(), r.link.clone()?)))
-        .collect();
-    if links.is_empty() {
-        return text.into_any_element();
+/// The web's day-aware timestamp: the time alone today, "yesterday at …", else the date too.
+/// `format` is the General setting: `locale`, `12-hour` or `24-hour`.
+pub fn format_time(iso: &str, format: &str, i18n: &Catalog) -> String {
+    let Ok(at) = chrono::DateTime::parse_from_rfc3339(iso) else {
+        return String::new();
+    };
+    let at = at.with_timezone(&chrono::Local);
+    let time = if format == "24-hour" {
+        at.format("%H:%M").to_string()
+    } else {
+        at.format("%-I:%M %p").to_string()
+    };
+    let today = chrono::Local::now().date_naive();
+    match (today - at.date_naive()).num_days() {
+        ..=0 => time,
+        1 => i18n.tr_format("yesterday at {time}", &[("time", &time)]),
+        _ => format!("{} {time}", at.format("%-m/%-d")),
     }
-    let ranges = links.iter().map(|(r, _)| r.clone()).collect();
-    InteractiveText::new(id, text)
-        .on_click(ranges, move |ix, _, cx| {
-            if let Some((_, url)) = links.get(ix) {
-                crate::preview::open_link(url, cx);
-            }
-        })
-        .into_any_element()
 }
 
-pub fn render_markdown(item_id: &str, blocks: &[MdBlock], palette: &AppPalette) -> AnyElement {
-    let mut container = div().flex().flex_col().gap(px(6.0)).w_full().text_sm();
-    for (ix, block) in blocks.iter().enumerate() {
-        let id = SharedString::from(format!("md-{item_id}-{ix}"));
-        container = container.child(match block {
-            MdBlock::Heading { level, inline } => {
-                let h = div().font_weight(FontWeight::BOLD);
-                match level {
-                    1 => h.text_lg(),
-                    2 => h.text_base(),
-                    _ => h,
-                }
-                .child(inline_text(id, inline, palette))
-                .into_any_element()
-            }
-            MdBlock::Paragraph(inline) => div()
-                .child(inline_text(id, inline, palette))
-                .into_any_element(),
-            MdBlock::ListItem {
-                depth,
-                marker,
-                inline,
-            } => {
-                let bullet = match marker {
-                    ListMarker::Bullet => "•".to_owned(),
-                    ListMarker::Number(n) => format!("{n}."),
-                    ListMarker::Continuation => String::new(),
-                };
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(6.0))
-                    .pl(px(8.0 + 16.0 * *depth as f32))
-                    .child(
-                        div()
-                            .flex_none()
-                            .min_w(px(14.0))
-                            .text_color(palette.muted_foreground)
-                            .child(SharedString::from(bullet)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(inline_text(id, inline, palette)),
-                    )
-                    .into_any_element()
-            }
-            MdBlock::Quote(inline) => div()
-                .pl(px(10.0))
-                .border_l_2()
-                .border_color(palette.border)
-                .text_color(palette.muted_foreground)
-                .child(inline_text(id, inline, palette))
-                .into_any_element(),
-            MdBlock::Code { language, code } => {
-                let mut c = div()
-                    .w_full()
-                    .rounded(px(6.0))
-                    .bg(palette.code_bg)
-                    .border_1()
-                    .border_color(palette.border)
-                    .flex()
-                    .flex_col();
-                if let Some(lang) = language {
-                    c = c.child(
-                        div()
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .border_b_1()
-                            .border_color(palette.border)
-                            .text_xs()
-                            .text_color(palette.muted_foreground)
-                            .child(SharedString::from(lang.clone())),
-                    );
-                }
-                c.child(
-                    div()
-                        .px(px(10.0))
-                        .py(px(8.0))
-                        .font_family("monospace")
-                        .text_xs()
-                        .child(SharedString::from(code.clone())),
-                )
-                .into_any_element()
-            }
-            MdBlock::Rule => div()
-                .w_full()
-                .h(px(1.0))
-                .bg(palette.border)
-                .into_any_element(),
-        });
+/// The web's "Copy prompt link": a new-thread link on the hosted app, or nothing when the
+/// prompt cannot fit in one.
+fn prompt_link(prompt: &str) -> Option<String> {
+    // `packages/shared`: `DEFAULT_HOSTED_APP_URL`, `PROMPT_LINK_MAX_PROMPT_LENGTH` and
+    // `ATTACHMENT_ONLY_BOOTSTRAP_PROMPT`.
+    const ORIGIN: &str = "https://app.t3.codes/new";
+    let prompt = prompt.trim();
+    if prompt.is_empty()
+        || prompt.encode_utf16().count() > 8_000
+        || prompt.starts_with("[User attached one or more files without additional text.")
+    {
+        return None;
     }
-    container.into_any_element()
-}
-
-fn first_line(text: &str, max_chars: usize) -> String {
-    let line = text
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("");
-    truncate_chars(line, max_chars)
+    let mut url = url::Url::parse(ORIGIN).ok()?;
+    url.query_pairs_mut().append_pair("prompt", prompt);
+    Some(url.into())
 }
 
 pub fn truncate_chars(text: &str, max_chars: usize) -> String {
@@ -917,6 +843,8 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use p0_protocol::TurnItemStatus;
+
     use super::*;
 
     fn rows(spec: &[(&str, u64)]) -> Vec<(String, u64)> {
@@ -1006,6 +934,25 @@ mod tests {
             row_signature(&with_att, false, 1),
             row_signature(&with_att, false, 2)
         );
+    }
+
+    #[test]
+    fn lane_matches_the_web_beside_the_details_card() {
+        // The web at 1280x900 with a 256px sidebar: x 304..956 in the window.
+        assert_eq!(chat_lane(1024.0), (48.0, 652.0));
+        // Too narrow for the card: centred with the padding on both sides.
+        assert_eq!(chat_lane(700.0), (48.0, 604.0));
+        // Wide: the full 736px column, centred.
+        assert_eq!(chat_lane(1600.0), (432.0, 736.0));
+    }
+
+    #[test]
+    fn prompt_links_encode_like_the_web() {
+        assert_eq!(
+            prompt_link("fix a & b").as_deref(),
+            Some("https://app.t3.codes/new?prompt=fix+a+%26+b")
+        );
+        assert_eq!(prompt_link("  "), None);
     }
 
     #[test]

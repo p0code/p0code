@@ -2958,6 +2958,7 @@
   "e20c1c6c8379cd18": "Preview a local dev server, this server's forwarded ports, or an https page.",
   "ca858c6d9e402c9a": "This build has no embedded browser. Open the page in your browser.",
   "782ba3efa06191d1": "This build has no embedded PDF viewer. Open the file in your browser.",
+  "630df4f8b78ab8d3": "Working for {duration}",
   "4fa610c76542a4c0": "Sidebar shown",
   "9dddd0641bbf697d": "Sidebar hidden",
   "5ff49c8addea4bf3": "Too large to copy.",
