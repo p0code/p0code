@@ -235,6 +235,16 @@ impl P0App {
         self.selected_model.as_ref()
     }
 
+    /// What a new thread starts with when the user picked nothing. The composer shows this same
+    /// value, so what it displays is what a send uses. Without loaded settings it is the
+    /// supervised mode, never full access.
+    pub fn default_runtime_mode(&self) -> RuntimeMode {
+        self.bridge
+            .server_settings()
+            .map(|s| crate::settings::GeneralServerSettings::from_json(&s).default_runtime_mode)
+            .unwrap_or(RuntimeMode::ApprovalRequired)
+    }
+
     pub fn selected_runtime_mode(&self) -> Option<RuntimeMode> {
         self.selected_runtime_mode
     }
@@ -327,14 +337,9 @@ impl P0App {
             }) else {
                 return;
             };
-            let runtime_mode = self.selected_runtime_mode.unwrap_or_else(|| {
-                self.bridge
-                    .server_settings()
-                    .map(|s| {
-                        crate::settings::GeneralServerSettings::from_json(&s).default_runtime_mode
-                    })
-                    .unwrap_or(RuntimeMode::FullAccess)
-            });
+            let runtime_mode = self
+                .selected_runtime_mode
+                .unwrap_or_else(|| self.default_runtime_mode());
             let launched = self.launched.clone();
             self.bridge.launch_thread(
                 project_id,

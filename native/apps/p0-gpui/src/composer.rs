@@ -264,7 +264,7 @@ pub fn render_composer(
         .selected_runtime_mode()
         .or_else(|| tstate.projection.as_ref().map(|p| p.thread.runtime_mode))
         .or_else(|| thread_id.and_then(|id| shell.thread_by_id(id).map(|t| t.runtime_mode)))
-        .unwrap_or(RuntimeMode::ApprovalRequired);
+        .unwrap_or_else(|| app.default_runtime_mode());
 
     let is_running = tstate.active_run_id().is_some()
         || thread_id
