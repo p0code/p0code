@@ -53,7 +53,7 @@ fn section_icon(path: &str) -> &'static str {
     }
 }
 
-fn icon_path(path: &str) -> SharedString {
+pub(crate) fn icon_path(path: &str) -> SharedString {
     if path == "/settings/snap-shot" {
         "glyphs/snap-shot.svg".into()
     } else {

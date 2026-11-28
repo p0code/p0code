@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::MessageScroller;
 use gpui_kit::component::{IconName, Root, Sizable as _, Theme, ThemeMode};
@@ -16,7 +15,7 @@ use gpui_kit::{
 };
 use p0_client::{ConnectionState, ShellState, ThreadState};
 use p0_i18n::{Catalog, Key};
-use p0_protocol::{ModelSelection, RuntimeMode, ThreadShell};
+use p0_protocol::{ModelSelection, RuntimeMode};
 
 use crate::attachments::{AttachmentImageCache, AttachmentTray};
 use crate::bridge::AppBridge;
@@ -25,7 +24,6 @@ use crate::completions::Completion;
 use crate::composer::{available_models, render_composer};
 use crate::feed::FeedState;
 use crate::markdown::MarkdownCache;
-use crate::palette::{PaletteAction, PaletteItem, rank};
 use crate::right_panel::{PanelTab, RightPanel};
 use crate::settings::{LocalPrefs, SECTIONS};
 use p0_terminal::TerminalEngine as _;
@@ -34,7 +32,9 @@ use crate::terminal::{CELL_WIDTH, DRAWER_ROWS, SharedTerminal, key_bytes};
 use crate::theme::AppPalette;
 
 mod chrome;
+mod palette;
 mod sidebar;
+use palette::Palette;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
 
 actions!(
@@ -84,12 +84,6 @@ fn keybindings() -> Vec<KeyBinding> {
 pub enum View {
     Chat,
     Settings(&'static str),
-}
-
-pub struct Palette {
-    pub state: Entity<CommandState>,
-    pub items: Vec<PaletteItem>,
-    pub ranked: Vec<usize>,
 }
 
 pub struct P0App {
@@ -554,226 +548,6 @@ impl P0App {
         cx.notify();
     }
 
-    fn palette_items(&self) -> Vec<PaletteItem> {
-        let t = |s: &str| self.i18n.tr(s).to_owned();
-        let project_title = |id: &str| {
-            self.shell
-                .projects
-                .iter()
-                .find(|p| p.id == id)
-                .map(|p| p.title.clone())
-                .unwrap_or_default()
-        };
-        let mut threads: Vec<&ThreadShell> = self
-            .shell
-            .threads
-            .iter()
-            .filter(|t| t.deleted_at.is_none() && t.archived_at.is_none())
-            .collect();
-        threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        let mut items: Vec<PaletteItem> = threads
-            .into_iter()
-            .map(|thread| PaletteItem {
-                label: if thread.title.trim().is_empty() {
-                    self.i18n.get(Key::UntitledThread).to_owned()
-                } else {
-                    thread.title.clone()
-                },
-                detail: project_title(&thread.project_id),
-                action: PaletteAction::OpenThread(thread.id.clone()),
-            })
-            .collect();
-        items.push(PaletteItem {
-            label: t("New thread"),
-            detail: String::new(),
-            action: PaletteAction::NewThread,
-        });
-        items.extend(self.shell.projects.iter().map(|p| PaletteItem {
-            label: format!("{} · {}", t("New thread"), p.title),
-            detail: t("Projects"),
-            action: PaletteAction::NewThreadIn(p.id.clone()),
-        }));
-        let config = self.bridge.server_config();
-        items.extend(
-            available_models(config.as_ref())
-                .into_iter()
-                .map(|c| PaletteItem {
-                    label: format!("{}: {} · {}", t("Model"), c.provider_label, c.model_label),
-                    detail: c.model_slug.clone(),
-                    action: PaletteAction::SwitchModel(c.to_selection()),
-                }),
-        );
-        items.extend(SECTIONS.iter().map(|s| PaletteItem {
-            label: format!("{}: {}", t("Settings"), t(s.label)),
-            detail: s.path.to_owned(),
-            action: PaletteAction::OpenSettings(s.path),
-        }));
-        items.push(PaletteItem {
-            label: t("Toggle Sidebar"),
-            detail: String::new(),
-            action: PaletteAction::ToggleSidebar,
-        });
-        items.push(PaletteItem {
-            label: t("Focus composer"),
-            detail: String::new(),
-            action: PaletteAction::FocusComposer,
-        });
-        items.push(PaletteItem {
-            label: t("Terminal"),
-            detail: String::new(),
-            action: PaletteAction::ToggleTerminal,
-        });
-        items.push(PaletteItem {
-            label: t("Changes"),
-            detail: String::new(),
-            action: PaletteAction::TogglePanel(PanelTab::Diff),
-        });
-        items.push(PaletteItem {
-            label: t("Files"),
-            detail: String::new(),
-            action: PaletteAction::TogglePanel(PanelTab::Files),
-        });
-        items.push(PaletteItem {
-            label: t("Preview"),
-            detail: String::new(),
-            action: PaletteAction::TogglePanel(PanelTab::Preview),
-        });
-        items.push(PaletteItem {
-            label: t("Reconnect"),
-            detail: String::new(),
-            action: PaletteAction::Reconnect,
-        });
-        items
-    }
-
-    fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.palette.take().is_some() {
-            window.focus(&self.focus, cx);
-            cx.notify();
-            return;
-        }
-        let state = cx.new(|cx| CommandState::new(window, cx));
-        state.update(cx, |s, cx| s.focus(window, cx));
-        let items = self.palette_items();
-        let ranked = rank("", &items);
-        self.palette = Some(Palette {
-            state,
-            items,
-            ranked,
-        });
-        cx.notify();
-    }
-
-    pub(crate) fn palette_query(&mut self, query: &str, cx: &mut Context<Self>) {
-        if let Some(p) = self.palette.as_mut() {
-            p.ranked = rank(query, &p.items);
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn palette_confirm(
-        &mut self,
-        row: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(palette) = self.palette.take() else {
-            return;
-        };
-        window.focus(&self.focus, cx);
-        let Some(item) = palette
-            .ranked
-            .get(row)
-            .and_then(|ix| palette.items.get(*ix))
-        else {
-            return;
-        };
-        match item.action.clone() {
-            PaletteAction::OpenThread(id) => self.open_thread(id, cx),
-            PaletteAction::NewThread => self.start_new_thread(None, window, cx),
-            PaletteAction::NewThreadIn(project) => self.start_new_thread(Some(project), window, cx),
-            PaletteAction::SwitchModel(selection) => self.pick_model(selection, cx),
-            PaletteAction::OpenSettings(path) => self.open_settings(path, cx),
-            PaletteAction::ToggleSidebar => self.toggle_sidebar(window, cx),
-            PaletteAction::FocusComposer => self.focus_composer(window, cx),
-            PaletteAction::ToggleTerminal => self.toggle_terminal(window, cx),
-            PaletteAction::TogglePanel(tab) => self.toggle_right_panel(tab, cx),
-            PaletteAction::Reconnect => self.bridge.reconnect_now(),
-        }
-        cx.notify();
-    }
-
-    fn render_palette(
-        &self,
-        palette: &AppPalette,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement> {
-        let p = self.palette.as_ref()?;
-        let items = p
-            .ranked
-            .iter()
-            .filter_map(|ix| p.items.get(*ix))
-            .map(|item| {
-                CommandItem::new().label(
-                    if item.detail.is_empty() || item.detail.starts_with('/') {
-                        item.label.clone()
-                    } else {
-                        format!("{}  —  {}", item.label, item.detail)
-                    },
-                )
-            });
-        let view = cx.entity();
-        let on_query = view.clone();
-        let on_confirm = view.clone();
-        let on_cancel = view;
-        let command = Command::new(&p.state)
-            .filterable(false)
-            .placeholder(self.i18n.tr("Search").to_owned())
-            .items(items.collect::<Vec<_>>())
-            .on_query(move |query, _, cx| {
-                on_query.update(cx, |this, cx| this.palette_query(query, cx));
-            })
-            .on_confirm(move |ix, window, cx| {
-                on_confirm.update(cx, |this, cx| this.palette_confirm(ix.row, window, cx));
-            })
-            .on_cancel(move |window, cx| {
-                on_cancel.update(cx, |this, cx| {
-                    this.palette = None;
-                    window.focus(&this.focus, cx);
-                    cx.notify();
-                });
-            });
-        Some(
-            div()
-                .id("palette-backdrop")
-                .absolute()
-                .inset_0()
-                .flex()
-                .justify_center()
-                .items_start()
-                .pt(px(96.0))
-                .bg(palette.backdrop)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.palette = None;
-                    window.focus(&this.focus, cx);
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .id("palette")
-                        .w(px(560.0))
-                        .max_w_full()
-                        .rounded(px(10.0))
-                        .bg(palette.card)
-                        .border_1()
-                        .border_color(palette.border)
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(command),
-                ),
-        )
-    }
-
     fn render_connection_chip(
         &self,
         palette: &AppPalette,
@@ -1075,7 +849,7 @@ impl Render for P0App {
                 root = root.child(self.render_settings(path, &palette, window, cx));
             }
         }
-        if let Some(overlay) = self.render_palette(&palette, cx) {
+        if let Some(overlay) = self.render_palette(&palette, window, cx) {
             root = root.child(overlay);
         }
         root

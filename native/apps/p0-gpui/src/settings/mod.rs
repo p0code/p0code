@@ -24,6 +24,8 @@ pub mod threads;
 pub mod ui;
 pub mod worktrees;
 
+pub(crate) use shell::icon_path as section_icon_path;
+
 use std::path::PathBuf;
 
 use p0_protocol::RuntimeMode;

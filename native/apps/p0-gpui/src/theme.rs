@@ -122,8 +122,8 @@ impl AppPalette {
             error: c(a.error_foreground),
             error_surface: c(a.error_surface),
             info: c(a.info_foreground),
-            // Dialog backdrop: `bg-black/32`, a little deeper on dark canvases.
-            backdrop: Hsla::black().opacity(if dark { 0.48 } else { 0.32 }),
+            // The web's `dialog-backdrop` (index.css), which also blurs.
+            backdrop: c(a.background).opacity(if dark { 0.64 } else { 0.6 }),
             sidebar: c(s.sidebar),
             sidebar_foreground: c(s.sidebar_foreground),
             sidebar_muted_foreground: c(s.sidebar_muted_foreground),

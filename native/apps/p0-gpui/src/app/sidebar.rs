@@ -513,7 +513,7 @@ fn machine_label() -> Option<String> {
 }
 
 /// The web row's compact age: `now`, `5m`, `3h`, `2d`.
-fn relative_time(iso: &str, i18n: &p0_i18n::Catalog) -> String {
+pub(super) fn relative_time(iso: &str, i18n: &p0_i18n::Catalog) -> String {
     let Some(then) = parse_unix_seconds(iso) else {
         return String::new();
     };
