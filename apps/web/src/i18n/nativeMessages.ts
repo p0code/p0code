@@ -79,6 +79,15 @@ const NATIVE_CLIENT_MESSAGES = [
   msg("This build has no embedded browser. Open the page in your browser."),
   msg("This build has no embedded PDF viewer. Open the file in your browser."),
   msg("Working for {duration}"),
+  msg(
+    "Share a thread with a guest who watches it live in a browser and sends messages you approve. Configure sharing in Sharing & access. Turning it off stops every guest link.",
+  ),
+  msg(
+    "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in Connections. While off, nothing new starts over a link; running tasks finish.",
+  ),
+  msg(
+    "Let the Device panel lease simulators and emulators from your own Simlock pool, added in Devices. An alpha that may change or break. p0code never installs Simlock.",
+  ),
 ] as const;
 
 void NATIVE_CLIENT_MESSAGES;

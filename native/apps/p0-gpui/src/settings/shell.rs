@@ -116,7 +116,7 @@ fn changed_labels(prefs: &LocalPrefs) -> Vec<&'static str> {
         ),
         (
             prefs.pull_request_links_open_in_app != d.pull_request_links_open_in_app,
-            "Open pull request links in p0code",
+            "Open pull requests in p0code",
         ),
         (
             prefs.show_skills_in_slash_menu != d.show_skills_in_slash_menu,
