@@ -109,7 +109,7 @@ pub struct P0App {
     pub(crate) cards: CardForms,
     selected_model: Option<ModelSelection>,
     selected_runtime_mode: Option<RuntimeMode>,
-    model_picker_open: bool,
+    pub(crate) model_picker: crate::model_picker::PickerState,
     composer_input: Entity<TextareaState>,
     pub(crate) palette: Option<Palette>,
     pub(crate) settings_ui: crate::settings::SettingsUiState,
@@ -134,7 +134,7 @@ impl P0App {
         let i18n = catalog_for(&prefs);
         let composer_input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(i18n.get(Key::AskAnything).to_owned())
+                .placeholder(i18n.tr(crate::composer::PLACEHOLDER).to_owned())
                 .auto_grow(2, 8)
         });
         let composer_sub = cx.subscribe_in(
@@ -188,7 +188,7 @@ impl P0App {
             cards: CardForms::default(),
             selected_model: None,
             selected_runtime_mode: None,
-            model_picker_open: false,
+            model_picker: Default::default(),
             composer_input,
             palette: None,
             settings_ui: crate::settings::SettingsUiState::default(),
@@ -238,7 +238,7 @@ impl P0App {
     }
 
     pub fn model_picker_open(&self) -> bool {
-        self.model_picker_open
+        self.model_picker.open
     }
 
     pub fn composer_input(&self) -> &Entity<TextareaState> {
@@ -276,25 +276,19 @@ impl P0App {
         self.apply_theme(window, cx);
     }
 
-    pub fn toggle_model_picker(&mut self, cx: &mut Context<Self>) {
-        self.model_picker_open = !self.model_picker_open;
-        cx.notify();
-    }
-
     pub fn pick_model(&mut self, selection: ModelSelection, cx: &mut Context<Self>) {
         self.selected_model = Some(selection.clone());
-        self.model_picker_open = false;
+        self.model_picker.open = false;
         if let Some(tid) = &self.selected_thread_id {
             self.bridge.set_model_selection(tid.clone(), selection);
         }
         cx.notify();
     }
 
-    pub fn cycle_runtime_mode(&mut self, current: RuntimeMode, cx: &mut Context<Self>) {
-        let next = current.next_cycle();
-        self.selected_runtime_mode = Some(next);
+    pub fn set_runtime_mode(&mut self, mode: RuntimeMode, cx: &mut Context<Self>) {
+        self.selected_runtime_mode = Some(mode);
         if let Some(tid) = &self.selected_thread_id {
-            self.bridge.set_runtime_mode(tid.clone(), next);
+            self.bridge.set_runtime_mode(tid.clone(), mode);
         }
         cx.notify();
     }
@@ -380,7 +374,7 @@ impl P0App {
         self.selected_thread_id = Some(thread_id.clone());
         self.selected_model = None;
         self.selected_runtime_mode = None;
-        self.model_picker_open = false;
+        self.model_picker.open = false;
         self.expanded_items.clear();
         self.bridge.select_thread(thread_id);
         self.thread = self.bridge.thread_state();
@@ -1035,7 +1029,7 @@ fn catalog_for(prefs: &LocalPrefs) -> Catalog {
 pub fn run_gui(bridge: Arc<AppBridge>) {
     let on_quit = bridge.clone();
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(crate::assets::AppAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             crate::theme::register_fonts(cx);

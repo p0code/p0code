@@ -330,7 +330,12 @@ const SIDEBAR = "[data-app-sidebar]";
 const THEMED_SIDEBAR = "html[data-theme-id] [data-app-sidebar]";
 const CONTRAST = ":root, [data-app-sidebar]";
 
-type Variant = { app: Map<string, string>; sidebar: Map<string, string>; sidebarEdge: string };
+type Variant = {
+  app: Map<string, string>;
+  sidebar: Map<string, string>;
+  sidebarEdge: string;
+  composer: { surface: string; outline: string; highlight: string };
+};
 
 export function buildTokens() {
   const tailwind = parseCss(read("apps/web/node_modules/tailwindcss/theme.css"));
@@ -404,6 +409,23 @@ export function buildTokens() {
         app: resolve(app),
         sidebar: resolve(sidebar),
         sidebarEdge: evalColor(edge, sidebar),
+        // `ComposerSurface`: raised glass over the canvas, its outline and (dark) top highlight.
+        composer: {
+          surface: evalColor(
+            "color-mix(in srgb, var(--app-theme-surface-raised) var(--glass-opacity), var(--background))",
+            app,
+          ),
+          outline: evalColor(
+            dark
+              ? "color-mix(in srgb, var(--app-theme-input) 30%, var(--background))"
+              : "var(--app-theme-toolbar-border)",
+            app,
+          ),
+          highlight: evalColor(
+            dark ? "color-mix(in srgb, var(--app-theme-input) 12%, transparent)" : "transparent",
+            app,
+          ),
+        },
       };
     }
     return { id: theme.id, label: theme.label, ...variants };
@@ -535,6 +557,10 @@ export function renderRust(tokens: ReturnType<typeof buildTokens>): string {
   push("    pub sidebar: Palette,");
   push("    /// The sidebar's outer border (`border-color` on `[data-app-sidebar]`).");
   push("    pub sidebar_edge: u32,");
+  push("    /// The chat composer card: glass surface over the canvas, outline, inset top highlight.");
+  push("    pub composer_surface: u32,");
+  push("    pub composer_outline: u32,");
+  push("    pub composer_highlight: u32,");
   push("}");
   push();
   push("#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
@@ -596,6 +622,9 @@ export function renderRust(tokens: ReturnType<typeof buildTokens>): string {
       push("            sidebar:");
       palette(v.sidebar, "            ");
       push(`            sidebar_edge: ${hexLit(v.sidebarEdge)},`);
+      push(`            composer_surface: ${hexLit(v.composer.surface)},`);
+      push(`            composer_outline: ${hexLit(v.composer.outline)},`);
+      push(`            composer_highlight: ${hexLit(v.composer.highlight)},`);
       push("        },");
     }
     push("    },");

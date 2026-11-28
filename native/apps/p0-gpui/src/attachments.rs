@@ -8,10 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, ClipboardEntry, ClipboardItem, Context, Entity, ExternalPaths, Image,
-    ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, img, px,
+    ImageFormat, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    PathPromptOptions, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Subscription, Window, div, img, px,
 };
 use p0_client::attachments::mime_for_name;
 use p0_protocol::ChatAttachment;
@@ -19,6 +21,7 @@ use serde_json::Value;
 
 use crate::app::P0App;
 use crate::theme::AppPalette;
+use p0_theme as tokens;
 
 const MAX_CACHED_FEED_IMAGES: usize = 128;
 
@@ -100,6 +103,7 @@ enum Preview {
 struct Pending {
     id: u64,
     name: String,
+    size: String,
     preview: Option<Preview>,
     upload: Upload,
 }
@@ -198,7 +202,8 @@ impl P0App {
         let size = bytes.len() as u64;
         tray.items.push(Pending {
             id,
-            name: format!("{name} · {}", human_size(size)),
+            name: name.clone(),
+            size: human_size(size),
             preview,
             upload: Upload::Uploading,
         });
@@ -245,6 +250,7 @@ impl P0App {
                             app.attachments.items.push(Pending {
                                 id,
                                 name,
+                                size: String::new(),
                                 preview: None,
                                 upload: Upload::Failed(err.to_string()),
                             });
@@ -344,7 +350,7 @@ impl P0App {
         cx.notify();
     }
 
-    fn focus_composer_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_composer_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let handle = gpui_kit::Focusable::focus_handle(self.composer_input(), cx);
         window.focus(&handle, cx);
         cx.notify();
@@ -359,74 +365,134 @@ impl P0App {
         if tray.items.is_empty() && tray.path_input.is_none() {
             return None;
         }
-        let mut row = div().flex().flex_wrap().gap(px(6.0)).pb(px(6.0));
+        // Images are 64px tiles over the prompt (`h-16 w-16 rounded-lg border-border/80`); other
+        // files read as small chips under them.
+        let mut tiles = div().flex().flex_wrap().gap(px(8.0));
+        let mut chips = div().flex().flex_wrap().items_center().gap(px(8.0));
+        let (mut has_tiles, mut has_chips) = (false, false);
         for item in &tray.items {
             let id = item.id;
-            let (status, color) = match &item.upload {
-                Upload::Uploading => (
-                    Some(self.i18n.tr("Uploading…").to_owned()),
-                    palette.muted_foreground,
-                ),
-                Upload::Ready(_) => (None, palette.foreground),
-                Upload::Failed(err) => (Some(err.clone()), palette.error),
+            let failed = matches!(item.upload, Upload::Failed(_));
+            let status = match &item.upload {
+                Upload::Uploading => Some(self.i18n.tr("Uploading…").to_owned()),
+                Upload::Ready(_) => None,
+                Upload::Failed(err) => Some(err.clone()),
             };
-            let mut chip = div()
-                .id(("attachment", id))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .max_w(px(320.0))
-                .px(px(6.0))
-                .py(px(3.0))
-                .rounded(px(6.0))
-                .border_1()
-                .border_color(if matches!(item.upload, Upload::Failed(_)) {
-                    palette.error
-                } else {
-                    palette.border
-                })
-                .bg(palette.background)
-                .text_xs()
-                .text_color(color);
-            chip = match &item.preview {
-                Some(Preview::Path(path)) => {
-                    chip.child(img(path.clone()).size(px(28.0)).rounded(px(4.0)))
-                }
-                Some(Preview::Image(image)) => {
-                    chip.child(img(image.clone()).size(px(28.0)).rounded(px(4.0)))
-                }
-                None => chip,
+            let remove = div()
+                .id(("attachment-remove", id))
+                .flex_none()
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.attachments.items.retain(|p| p.id != id);
+                    cx.notify();
+                }));
+            let tile_image = match &item.preview {
+                Some(Preview::Path(path)) => Some(img(path.clone())),
+                Some(Preview::Image(image)) => Some(img(image.clone())),
+                None => None,
             };
-            chip = chip.child(div().min_w_0().truncate().child(SharedString::from(
-                match &status {
-                    Some(s) => format!("{} — {s}", item.name),
-                    None => item.name.clone(),
-                },
-            )));
-            row = row.child(
-                chip.child(
+            if let Some(image) = tile_image {
+                has_tiles = true;
+                tiles = tiles.child(
                     div()
-                        .id(("attachment-remove", id))
+                        .id(("attachment", id))
+                        .relative()
                         .flex_none()
-                        .cursor_pointer()
-                        .text_color(palette.muted_foreground)
-                        .hover(|s| s.text_color(palette.foreground))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.attachments.items.retain(|p| p.id != id);
-                            cx.notify();
-                        }))
-                        .child("✕"),
-                ),
-            );
+                        .size(px(64.0))
+                        .overflow_hidden()
+                        .rounded(px(tokens::RADIUS_LG))
+                        .border_1()
+                        .border_color(if failed {
+                            palette.error
+                        } else {
+                            palette.border.opacity(0.8)
+                        })
+                        .bg(palette.background)
+                        .when(status.is_some() && !failed, |d| d.opacity(0.6))
+                        .child(image.size_full().object_fit(ObjectFit::Cover))
+                        .child(
+                            remove
+                                .absolute()
+                                .top(px(4.0))
+                                .right(px(4.0))
+                                .size(px(24.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(tokens::RADIUS_LG))
+                                .bg(gpui_kit::black().opacity(0.66))
+                                .hover(|s| s.bg(gpui_kit::black().opacity(0.8)))
+                                .child(crate::composer::icon(
+                                    "icons/x.svg",
+                                    14.0,
+                                    gpui_kit::white(),
+                                )),
+                        ),
+                );
+                continue;
+            }
+            has_chips = true;
+            let color = if failed {
+                palette.error
+            } else {
+                palette.foreground
+            };
+            chips =
+                chips.child(
+                    div()
+                        .id(("attachment", id))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .max_w(px(320.0))
+                        .h(px(24.0))
+                        .px(px(6.0))
+                        .rounded(px(tokens::RADIUS_MD))
+                        .bg(palette.foreground.opacity(0.05))
+                        .text_size(px(tokens::TEXT_SM.size))
+                        .text_color(color)
+                        .child(crate::composer::icon(
+                            "icons/file-text.svg",
+                            14.0,
+                            palette.muted_foreground,
+                        ))
+                        .child(div().min_w_0().truncate().child(SharedString::from(
+                            match &status {
+                                Some(s) if failed => format!("{} — {s}", item.name),
+                                Some(s) => format!("{} · {s}", item.name),
+                                None => item.name.clone(),
+                            },
+                        )))
+                        .when(!item.size.is_empty() && status.is_none(), |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(tokens::TEXT_X3XS.size))
+                                    .text_color(color)
+                                    .child(SharedString::from(item.size.to_uppercase())),
+                            )
+                        })
+                        .child(remove.ml(px(2.0)).child(crate::composer::icon(
+                            "icons/x.svg",
+                            12.0,
+                            palette.muted_foreground,
+                        ))),
+                );
         }
-        let mut col = div().flex().flex_col().child(row);
+        let mut row = div().flex().flex_col().gap(px(8.0));
+        if has_tiles {
+            row = row.child(tiles);
+        }
+        if has_chips {
+            row = row.child(chips);
+        }
+        let mut col = div().flex().flex_col().gap(px(8.0)).child(row);
         if let Some((input, _)) = &tray.path_input {
             col = col.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.0))
-                    .pb(px(6.0))
                     .child(div().flex_1().child(Input::new(input)))
                     .child(
                         div()

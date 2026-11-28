@@ -109,6 +109,10 @@ mod tests {
         assert_eq!(grove.dark.app.background, 0x1b2821ff);
         // color-mix(in srgb, sidebar-foreground 10%, transparent)
         assert_eq!(grove.light.sidebar_edge & 0xff, 0x1a);
+        // The composer outline is the toolbar border, which Grove derives as its accent surface.
+        assert_eq!(grove.light.composer_outline, grove.light.app.accent);
+        assert_eq!(grove.light.composer_highlight, 0);
+        assert_ne!(grove.dark.composer_highlight, 0);
     }
 
     #[test]

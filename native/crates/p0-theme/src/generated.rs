@@ -69,6 +69,10 @@ pub struct ThemeVariant {
     pub sidebar: Palette,
     /// The sidebar's outer border (`border-color` on `[data-app-sidebar]`).
     pub sidebar_edge: u32,
+    /// The chat composer card: glass surface over the canvas, outline, inset top highlight.
+    pub composer_surface: u32,
+    pub composer_outline: u32,
+    pub composer_highlight: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,6 +253,9 @@ pub const THEMES: &[ThemeDef] = &[
                 sidebar_border: 0xcbd3d0ff,
             },
             sidebar_edge: 0x2415231a,
+            composer_surface: 0xedf1eeff,
+            composer_outline: 0xd5e6ddff,
+            composer_highlight: 0x00000000,
         },
         dark: ThemeVariant {
             app:
@@ -370,6 +377,9 @@ pub const THEMES: &[ThemeDef] = &[
                 sidebar_border: 0x6f7a75ff,
             },
             sidebar_edge: 0xfffaff14,
+            composer_surface: 0x313c36ff,
+            composer_outline: 0x2a3e34ff,
+            composer_highlight: 0x4f725f1f,
         },
     },
     ThemeDef {
@@ -495,6 +505,9 @@ pub const THEMES: &[ThemeDef] = &[
                 sidebar_border: 0xcdd2d9ff,
             },
             sidebar_edge: 0x2415231a,
+            composer_surface: 0xeff0f2ff,
+            composer_outline: 0xd8e4eeff,
+            composer_highlight: 0x00000000,
         },
         dark: ThemeVariant {
             app:
@@ -616,6 +629,9 @@ pub const THEMES: &[ThemeDef] = &[
                 sidebar_border: 0x6d757fff,
             },
             sidebar_edge: 0xfffaff14,
+            composer_surface: 0x2d363fff,
+            composer_outline: 0x283643ff,
+            composer_highlight: 0x4f677b1f,
         },
     },
     ThemeDef {
@@ -741,6 +757,9 @@ pub const THEMES: &[ThemeDef] = &[
                 sidebar_border: 0xdad0ceff,
             },
             sidebar_edge: 0x2415231a,
+            composer_surface: 0xf3f0f0ff,
+            composer_outline: 0xeee0d9ff,
+            composer_highlight: 0x00000000,
         },
         dark: ThemeVariant {
             app:
@@ -862,6 +881,9 @@ pub const THEMES: &[ThemeDef] = &[
                 sidebar_border: 0x7e716eff,
             },
             sidebar_edge: 0xfffaff14,
+            composer_surface: 0x3d3330ff,
+            composer_outline: 0x413129ff,
+            composer_highlight: 0x7a5d4d1f,
         },
     },
     ThemeDef {
@@ -987,6 +1009,9 @@ pub const THEMES: &[ThemeDef] = &[
                 sidebar_border: 0xd5d0dbff,
             },
             sidebar_edge: 0x2415231a,
+            composer_surface: 0xf2f0f3ff,
+            composer_outline: 0xe5e0f0ff,
+            composer_highlight: 0x00000000,
         },
         dark: ThemeVariant {
             app:
@@ -1108,6 +1133,9 @@ pub const THEMES: &[ThemeDef] = &[
                 sidebar_border: 0x736d7eff,
             },
             sidebar_edge: 0xfffaff14,
+            composer_surface: 0x322f3eff,
+            composer_outline: 0x302a42ff,
+            composer_highlight: 0x5d527b1f,
         },
     },
 ];

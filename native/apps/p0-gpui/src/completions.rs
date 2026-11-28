@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use gpui_kit::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 use p0_protocol::{
     EntriesResult, ProjectEntryKind, RPC_PROJECTS_SEARCH_ENTRIES, SearchEntriesInput,
@@ -479,7 +479,7 @@ impl P0App {
             input.replace(replacement, window, cx);
         });
         if item.action == Action::OpenModelPicker && !self.model_picker_open() {
-            self.toggle_model_picker(cx);
+            self.toggle_model_picker(window, cx);
         }
         self.completion.items.clear();
     }
@@ -492,16 +492,22 @@ impl P0App {
         if !self.completion.is_open() {
             return None;
         }
+        // A drawer attached to the top of the composer card (`ComposerBanner.Surface`): its
+        // bottom tucks behind the card's rounded corners.
+        let colors = crate::composer::ComposerColors::new(palette.dark);
         let mut menu = div()
             .id("composer-completions")
-            .w_full()
-            .max_h(px(240.0))
+            .mx(px(DRAWER_INSET))
+            .max_h(px(288.0 + OVERLAP))
             .overflow_y_scroll()
-            .p(px(4.0))
-            .rounded(px(8.0))
-            .bg(palette.card)
+            .px(px(8.0))
+            .pt(px(8.0))
+            .pb(px(OVERLAP + 4.0))
+            .mb(px(-OVERLAP))
+            .rounded_t(px(p0_theme::RADIUS_X2XL))
+            .bg(colors.surface)
             .border_1()
-            .border_color(palette.border)
+            .border_color(colors.outline)
             .flex()
             .flex_col();
         for (ix, item) in self.completion.items.iter().enumerate() {
@@ -509,15 +515,15 @@ impl P0App {
             menu = menu.child(
                 div()
                     .id(("completion", ix))
+                    .flex_none()
+                    .h(px(28.0))
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap(px(12.0))
+                    .gap(px(8.0))
                     .px(px(8.0))
-                    .py(px(4.0))
-                    .rounded(px(6.0))
+                    .rounded(px(p0_theme::RADIUS_LG))
                     .cursor_pointer()
-                    .text_sm()
+                    .text_size(px(p0_theme::TEXT_XS.size))
                     .when_highlighted(highlighted, palette)
                     .hover(|s| s.bg(palette.row_hover))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -527,15 +533,18 @@ impl P0App {
                     .child(
                         div()
                             .flex_none()
+                            .max_w(relative(0.45))
+                            .truncate()
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(palette.foreground)
                             .child(SharedString::from(item.label.clone())),
                     )
                     .child(
                         div()
+                            .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_xs()
-                            .text_color(palette.muted_foreground)
+                            .text_color(palette.sidebar_secondary_label)
                             .child(SharedString::from(item.detail.clone())),
                     ),
             );
@@ -543,6 +552,11 @@ impl P0App {
         Some(menu)
     }
 }
+
+/// How far the drawer runs under the composer card.
+const OVERLAP: f32 = 16.0;
+/// `--chat-composer-drawer-inset`: the drawer is narrower than the card by this much per side.
+const DRAWER_INSET: f32 = 22.0;
 
 #[derive(Debug, Clone, Copy)]
 pub enum CompletionKey {

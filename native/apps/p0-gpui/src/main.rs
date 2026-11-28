@@ -1,4 +1,5 @@
 mod app;
+mod assets;
 mod attachments;
 mod bridge;
 mod cards;
@@ -9,6 +10,8 @@ mod diff_panel;
 mod explorer;
 mod feed;
 mod markdown;
+mod model_name;
+mod model_picker;
 mod palette;
 mod preview;
 mod right_panel;
