@@ -550,6 +550,7 @@ impl P0App {
     pub(crate) fn open_settings(&mut self, path: &'static str, cx: &mut Context<Self>) {
         self.view = View::Settings(path);
         self.palette = None;
+        self.settings_ui.take_focus = true;
         cx.notify();
     }
 
@@ -1061,6 +1062,9 @@ impl Render for P0App {
                 }
             }
             View::Settings(path) => {
+                if !self.prefs.sidebar_hidden {
+                    root = root.child(self.render_sidebar(&palette, palette.dark, cx));
+                }
                 root = root.child(self.render_settings(path, &palette, window, cx));
             }
         }

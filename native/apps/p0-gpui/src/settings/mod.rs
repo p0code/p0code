@@ -4,6 +4,7 @@
 
 pub mod about;
 pub mod access;
+pub mod appearance;
 pub mod archived;
 pub mod chat;
 pub mod connections;
@@ -17,26 +18,24 @@ pub mod plugins;
 pub mod projects;
 pub mod providers;
 pub mod scheduled_tasks;
+mod shell;
 pub mod source_control;
 pub mod threads;
+pub mod ui;
 pub mod worktrees;
 
 use std::path::PathBuf;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
-};
 use p0_protocol::RuntimeMode;
 use serde::{Deserialize, Serialize};
 
-use crate::feed::choice;
-use crate::theme::{AppPalette, ThemePreference};
+use crate::theme::ThemePreference;
 
 #[derive(Default)]
 pub struct SettingsUiState {
+    /// Set when settings open, so the page takes keyboard focus on its next render.
+    pub take_focus: bool,
+    pub(crate) shell: shell::ShellUiState,
     pub archived: archived::ArchivedUiState,
     pub connections: connections::ConnectionsUiState,
     pub diagnostics: diagnostics::DiagnosticsUiState,
@@ -229,297 +228,36 @@ impl LocalPrefs {
     }
 }
 
-/// Server settings General edits (`server.updateSettings`), read from `server.getSettings`.
+/// The server settings the composer needs (`server.getSettings`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct GeneralServerSettings {
     pub default_runtime_mode: RuntimeMode,
-    pub keep_awake_while_agents_work: bool,
-    pub enable_provider_update_checks: bool,
-    pub continue_threads_after_server_update: bool,
 }
-
-pub const BOOL_SETTINGS: [(&str, &str); 3] = [
-    ("keepAwakeWhileAgentsWork", "Keep awake while agents work"),
-    ("enableProviderUpdateChecks", "Provider update checks"),
-    (
-        "continueThreadsAfterServerUpdate",
-        "Continue threads after restarts",
-    ),
-];
 
 impl GeneralServerSettings {
     pub fn from_json(settings: &serde_json::Value) -> Self {
-        let flag = |key: &str, default: bool| {
-            settings
-                .get(key)
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(default)
-        };
         Self {
             default_runtime_mode: settings
                 .get("defaultRuntimeMode")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(RuntimeMode::FullAccess),
-            keep_awake_while_agents_work: flag("keepAwakeWhileAgentsWork", true),
-            enable_provider_update_checks: flag("enableProviderUpdateChecks", true),
-            continue_threads_after_server_update: flag("continueThreadsAfterServerUpdate", true),
         }
-    }
-
-    pub fn flag(&self, key: &str) -> bool {
-        match key {
-            "keepAwakeWhileAgentsWork" => self.keep_awake_while_agents_work,
-            "enableProviderUpdateChecks" => self.enable_provider_update_checks,
-            "continueThreadsAfterServerUpdate" => self.continue_threads_after_server_update,
-            _ => false,
-        }
-    }
-}
-
-impl crate::app::P0App {
-    pub(crate) fn render_settings(
-        &mut self,
-        path: &'static str,
-        palette: &AppPalette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let i18n = self.i18n.clone();
-        let t = |s: &'static str| SharedString::from(i18n.tr(s).to_owned());
-        let mut nav = div()
-            .id("settings-nav")
-            .w(px(232.0))
-            .flex_none()
-            .h_full()
-            .overflow_y_scroll()
-            .bg(palette.sidebar)
-            .border_r_1()
-            .border_color(palette.border)
-            .p(px(8.0))
-            .flex()
-            .flex_col()
-            .gap(px(1.0))
-            .child(
-                div()
-                    .id("settings-back")
-                    .px(px(10.0))
-                    .py(px(6.0))
-                    .mb(px(6.0))
-                    .rounded(px(6.0))
-                    .cursor_pointer()
-                    .text_sm()
-                    .text_color(palette.muted_foreground)
-                    .hover(|s| s.bg(palette.row_hover).text_color(palette.foreground))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.view = crate::app::View::Chat;
-                        cx.notify();
-                    }))
-                    .child(SharedString::from(format!("← {}", self.i18n.tr("Back")))),
-            );
-        let mut last_group: Option<&str> = None;
-        for section in &SECTIONS {
-            if section.group != last_group {
-                if let Some(group) = section.group {
-                    nav = nav.child(
-                        div()
-                            .px(px(10.0))
-                            .pt(px(12.0))
-                            .pb(px(4.0))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(palette.muted_foreground)
-                            .child(t(group)),
-                    );
-                } else {
-                    nav = nav.child(div().h(px(10.0)));
-                }
-                last_group = section.group;
-            }
-            let selected = section.path == path;
-            let target = section.path;
-            nav = nav.child(
-                div()
-                    .id(SharedString::from(format!("settings-nav-{}", section.path)))
-                    .px(px(10.0))
-                    .py(px(5.0))
-                    .rounded(px(6.0))
-                    .cursor_pointer()
-                    .text_sm()
-                    .text_color(if selected {
-                        palette.foreground
-                    } else {
-                        palette.muted_foreground
-                    })
-                    .when(selected, |d| d.bg(palette.row_selected))
-                    .hover(|s| s.bg(palette.row_hover))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_settings(target, cx)))
-                    .child(t(section.label)),
-            );
-        }
-
-        let section = find_section(path).unwrap_or(&SECTIONS[0]);
-        let body = match section.path {
-            "/settings/general" => self.render_general(palette, cx).into_any_element(),
-            "/settings/appearance" => self.render_appearance(palette, cx).into_any_element(),
-            "/settings/chat" => self.render_chat_settings(palette, cx).into_any_element(),
-            "/settings/diffs" => self.render_diffs_settings(palette, cx).into_any_element(),
-            "/settings/keybindings" => self
-                .render_keybindings(palette, window, cx)
-                .into_any_element(),
-            "/settings/providers" => self
-                .render_providers(palette, window, cx)
-                .into_any_element(),
-            "/settings/threads" => self
-                .render_threads_settings(palette, window, cx)
-                .into_any_element(),
-            "/settings/scheduled-tasks" => {
-                self.render_scheduled_tasks(palette, cx).into_any_element()
-            }
-            "/settings/projects" => self
-                .render_projects_settings(palette, cx)
-                .into_any_element(),
-            "/settings/source-control" => self
-                .render_source_control_settings(palette, window, cx)
-                .into_any_element(),
-            "/settings/worktrees" => self
-                .render_worktrees_settings(palette, window, cx)
-                .into_any_element(),
-            "/settings/connections" => self.render_connections(palette, cx).into_any_element(),
-            "/settings/access" => self.render_access_settings(palette, cx).into_any_element(),
-            "/settings/plugins" => self.render_plugins(palette, cx).into_any_element(),
-            "/settings/maintenance" => self
-                .render_maintenance(palette, window, cx)
-                .into_any_element(),
-            "/settings/labs" => self.render_labs(palette, window, cx).into_any_element(),
-            "/settings/about" => self.render_about(palette, cx).into_any_element(),
-            "/settings/archived" => self.render_archived(palette, cx).into_any_element(),
-            "/settings/diagnostics" => self.render_diagnostics(palette, cx).into_any_element(),
-            _ => {
-                let url = web_url(self.bridge.base_url(), section.path);
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap(px(12.0))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(palette.muted_foreground)
-                            .child(t("Not in the native client yet.")),
-                    )
-                    .child(
-                        Button::new("settings-open-web")
-                            .label(self.i18n.tr("Open in browser").to_owned())
-                            .primary()
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
-                    )
-                    .into_any_element()
-            }
-        };
-        let mut content = div()
-            .max_w(px(720.0))
-            .px(px(32.0))
-            .py(px(28.0))
-            .flex()
-            .flex_col()
-            .gap(px(20.0));
-        if let Some(notice) = self.bridge.notice() {
-            let bridge = self.bridge.clone();
-            content = content.child(
-                div()
-                    .px(px(12.0))
-                    .py(px(8.0))
-                    .rounded(px(6.0))
-                    .bg(palette.error_surface)
-                    .border_1()
-                    .border_color(palette.error)
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .text_xs()
-                    .text_color(palette.error)
-                    .child(div().min_w_0().child(SharedString::from(notice)))
-                    .child(
-                        div()
-                            .id("settings-dismiss-notice")
-                            .flex_none()
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |_, _, _, _| bridge.clear_notice()))
-                            .child("✕"),
-                    ),
-            );
-        }
-        content = content
-            .child(
-                div()
-                    .text_xl()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t(section.label)),
-            )
-            .child(body);
-        div().size_full().flex().flex_row().child(nav).child(
-            div()
-                .id("settings-body")
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .overflow_y_scroll()
-                .child(content),
-        )
-    }
-
-    fn render_appearance(
-        &mut self,
-        palette: &AppPalette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let mut schemes = div().flex().gap(px(6.0));
-        for (pref, label) in [
-            (ThemePreference::System, "System"),
-            (ThemePreference::Light, "Light"),
-            (ThemePreference::Dark, "Dark"),
-        ] {
-            schemes = schemes.child(
-                choice(
-                    format!("theme-{label}"),
-                    self.i18n.tr(label).to_owned(),
-                    self.prefs.theme == pref,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let mut prefs = this.prefs.clone();
-                    prefs.theme = pref;
-                    this.set_prefs(prefs, window, cx);
-                })),
-            );
-        }
-        div()
-            .flex()
-            .flex_col()
-            .child(setting_row(self.i18n.tr("Color scheme"), schemes, palette))
     }
 }
 
 pub(crate) fn setting_row(
     label: &str,
-    control: impl IntoElement,
-    palette: &AppPalette,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .py(px(12.0))
-        .border_b_1()
-        .border_color(palette.border)
-        .child(
-            div()
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .child(SharedString::from(label.to_owned())),
-        )
-        .child(control)
+    control: impl gpui_kit::IntoElement,
+    palette: &crate::theme::AppPalette,
+) -> impl gpui_kit::IntoElement {
+    ui::row(palette, label.to_owned()).control(control)
+}
+
+pub(crate) fn section_heading(
+    title: &str,
+    palette: &crate::theme::AppPalette,
+) -> impl gpui_kit::IntoElement {
+    ui::section(palette, title.to_owned())
 }
 
 #[cfg(test)]
@@ -551,12 +289,9 @@ mod tests {
     #[test]
     fn reads_general_settings_with_web_defaults() {
         let parsed = GeneralServerSettings::from_json(&serde_json::json!({
-            "defaultRuntimeMode": "approval-required",
-            "keepAwakeWhileAgentsWork": false
+            "defaultRuntimeMode": "approval-required"
         }));
         assert_eq!(parsed.default_runtime_mode, RuntimeMode::ApprovalRequired);
-        assert!(!parsed.flag("keepAwakeWhileAgentsWork"));
-        assert!(parsed.flag("enableProviderUpdateChecks"));
     }
 
     #[test]

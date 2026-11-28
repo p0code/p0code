@@ -10,7 +10,7 @@ use gpui_kit::{
 use p0_protocol::{ProjectShell, ThreadShell};
 
 use crate::app::P0App;
-use crate::settings::general::section_heading;
+use crate::settings::section_heading;
 use crate::theme::AppPalette;
 
 #[derive(Default)]

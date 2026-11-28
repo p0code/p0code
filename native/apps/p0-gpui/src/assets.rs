@@ -14,6 +14,7 @@ macro_rules! bundled {
 /// one file per color scheme with the colors baked in, rendered with `img()`.
 const BUNDLED: &[(&str, &[u8])] = bundled![
     "glyphs/send.svg",
+    "glyphs/snap-shot.svg",
     "glyphs/stop.svg",
     "providers/acpRegistry-dark.svg",
     "providers/acpRegistry-light.svg",

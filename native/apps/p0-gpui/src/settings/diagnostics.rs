@@ -9,8 +9,8 @@ use gpui_kit::{
 use serde_json::Value;
 
 use crate::app::P0App;
-use crate::settings::general::section_heading;
 use crate::settings::maintenance::format_bytes;
+use crate::settings::section_heading;
 use crate::settings::web_url;
 use crate::theme::AppPalette;
 

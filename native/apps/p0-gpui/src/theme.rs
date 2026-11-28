@@ -23,6 +23,10 @@ pub struct AppPalette {
     /// Work log labels.
     pub secondary_label: Hsla,
     pub border: Hsla,
+    /// `border-input`: the outline of controls and the off track of a switch.
+    pub input: Hsla,
+    /// `bg-popover`: menus, dialogs and outline buttons.
+    pub popover: Hsla,
     pub primary: Hsla,
     pub primary_foreground: Hsla,
     /// `hover:bg-accent` on rows outside the sidebar.
@@ -43,6 +47,8 @@ pub struct AppPalette {
     pub sidebar_secondary_label: Hsla,
     pub sidebar_row_hover: Hsla,
     pub sidebar_row_active: Hsla,
+    /// The current page of a sidebar menu.
+    pub sidebar_row_selected: Hsla,
     /// The sidebar's outer border.
     pub sidebar_edge: Hsla,
     pub sidebar_border: Hsla,
@@ -103,6 +109,8 @@ impl AppPalette {
             icon_muted: c(a.icon_muted),
             secondary_label: c(a.secondary_label),
             border: c(a.border),
+            input: c(a.input),
+            popover: c(a.popover),
             primary: c(a.primary),
             primary_foreground: c(a.primary_foreground),
             row_hover: c(a.accent),
@@ -122,6 +130,7 @@ impl AppPalette {
             sidebar_secondary_label: c(s.secondary_label),
             sidebar_row_hover: c(s.sidebar_row_hover),
             sidebar_row_active: c(s.sidebar_row_active),
+            sidebar_row_selected: c(s.sidebar_row_selected),
             sidebar_edge: c(v.sidebar_edge),
             sidebar_border: c(s.sidebar_border),
             sidebar_icon: c(s.sidebar_muted_foreground).opacity(0.85),

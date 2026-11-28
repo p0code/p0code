@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::app::P0App;
 use crate::feed::choice;
-use crate::settings::general::section_heading;
+use crate::settings::section_heading;
 use crate::settings::setting_row;
 use crate::theme::AppPalette;
 
@@ -193,6 +193,28 @@ impl P0App {
         col = col.child(setting_row(
             self.i18n.tr("Default workspace"),
             env_modes,
+            palette,
+        ));
+
+        let permissions: Vec<_> = crate::composer::RUNTIME_MODES
+            .into_iter()
+            .map(|mode| {
+                let label = crate::composer::runtime_mode_label(mode, &self.i18n);
+                (mode, SharedString::from(label))
+            })
+            .collect();
+        col = col.child(setting_row(
+            self.i18n.tr("Default permissions"),
+            crate::settings::ui::select(
+                palette,
+                "threads-permissions",
+                176.0,
+                permissions,
+                &crate::settings::GeneralServerSettings::from_json(&settings).default_runtime_mode,
+                cx.listener(|this, mode: &p0_protocol::RuntimeMode, _, cx| {
+                    this.patch_settings(json!({ "defaultRuntimeMode": mode.as_wire_str() }), cx)
+                }),
+            ),
             palette,
         ));
 

@@ -9,7 +9,7 @@ use gpui_kit::{
 
 use crate::app::P0App;
 use crate::feed::choice;
-use crate::settings::general::section_heading;
+use crate::settings::section_heading;
 use crate::settings::setting_row;
 use crate::theme::AppPalette;
 

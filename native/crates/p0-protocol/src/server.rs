@@ -621,4 +621,6 @@ pub struct ServerConfig {
     pub server_time: Option<String>,
     #[serde(default)]
     pub settings: Value,
+    #[serde(rename = "featureFlags", default)]
+    pub feature_flags: Value,
 }
