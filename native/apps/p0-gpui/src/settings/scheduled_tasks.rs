@@ -5,14 +5,13 @@
 use std::collections::HashMap;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::{
-    Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use serde_json::Value;
 
 use crate::app::P0App;
-use crate::settings::web_url;
+use crate::settings::{ui, web_url};
 use crate::theme::AppPalette;
 
 #[derive(Default)]
@@ -72,18 +71,11 @@ impl P0App {
         &mut self,
         palette: &AppPalette,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         self.bridge.ensure_scheduled_tasks_subscribed();
         let web_tasks_url = web_url(self.bridge.base_url(), "/settings/scheduled-tasks");
         let Some(list) = self.bridge.scheduled_tasks() else {
-            return div().flex().flex_col().gap(px(10.0)).child(
-                div()
-                    .text_sm()
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(
-                        self.i18n.get(p0_i18n::Key::Loading).to_owned(),
-                    )),
-            );
+            return self.loading_note(palette);
         };
 
         let shell = self.bridge.shell_state();
@@ -93,192 +85,124 @@ impl P0App {
             .map(|p| (p.id.as_str(), p.title.as_str()))
             .collect();
 
-        let tz_note = list
-            .time_zone
-            .as_deref()
-            .map(|tz| format!(" · {tz}"))
-            .unwrap_or_default();
-        let mut col = div().flex().flex_col().gap(px(12.0)).child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(8.0))
-                .child(div().text_xs().text_color(palette.muted_foreground).child(
-                    SharedString::from(format!("{} scheduled task(s){tz_note}", list.tasks.len())),
-                ))
-                .child(
-                    Button::new("sched-open-web")
-                        .label(self.i18n.tr("Create / edit in browser").to_owned())
-                        .compact()
-                        .outline()
-                        .on_click(move |_, _, cx| cx.open_url(&web_tasks_url)),
-                ),
-        );
-
+        let edit = ui::ghost_button(
+            palette,
+            "sched-open-web",
+            "external-link",
+            self.text("Create / edit in browser"),
+        )
+        .on_click(move |_, _, cx| cx.open_url(&web_tasks_url));
+        let mut section = self.section(palette, "Scheduled tasks").action(edit);
         if list.tasks.is_empty() {
-            return col.child(
-                crate::feed::card(palette).child(
-                    div()
-                        .text_sm()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n
-                                .tr("No scheduled tasks configured on this environment.")
-                                .to_owned(),
-                        )),
-                ),
-            );
+            section = section.row(self.row(
+                palette,
+                "No scheduled tasks",
+                "No scheduled tasks configured on this environment.",
+            ));
         }
 
         for task in &list.tasks {
-            let task_id_toggle = task.id.clone();
-            let task_id_run = task.id.clone();
-            let task_id_del = task.id.clone();
-            let task_id_confirm = task.id.clone();
+            let toggled = task.id.clone();
+            let run = task.id.clone();
+            let ask = task.id.clone();
+            let confirmed = task.id.clone();
             let confirming = self
                 .settings_ui
                 .scheduled_tasks
                 .confirm_delete_id
                 .as_deref()
                 == Some(task.id.as_str());
-            let project_name = project_titles
+            let project = project_titles
                 .get(task.project_id.as_str())
                 .copied()
                 .unwrap_or(&task.project_id);
-            let sched_label = describe_schedule(&task.schedule);
-            let status_dot = match task.last_run_status.as_str() {
+            let color = match task.last_run_status.as_str() {
                 "succeeded" => palette.success,
                 "running" => palette.warning,
                 "failed" => palette.error,
                 _ => palette.muted_foreground,
             };
 
-            let mut card = crate::feed::card(palette)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .min_w_0()
-                                .child(div().w(px(8.0)).h(px(8.0)).rounded_full().bg(status_dot))
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(SharedString::from(task.title.clone())),
-                                )
-                                .child(div().text_xs().text_color(palette.muted_foreground).child(
-                                    SharedString::from(format!("{sched_label} · {project_name}")),
-                                )),
-                        )
-                        .child(
-                            Switch::new(SharedString::from(format!("sched-en-{}", task.id)))
-                                .checked(task.enabled)
-                                .on_click(cx.listener(move |this, val: &bool, _, cx| {
-                                    this.bridge
-                                        .set_scheduled_task_enabled(task_id_toggle.clone(), *val);
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(task.prompt.clone())),
-                );
+            let mut meta = vec![
+                describe_schedule(&task.schedule),
+                project.to_owned(),
+                format!("Runs: {} (last: {})", task.run_count, task.last_run_status),
+            ];
+            meta.extend(task.next_run_at.iter().map(|next| format!("Next: {next}")));
+            meta.extend(task.last_run_at.iter().map(|last| format!("Last: {last}")));
 
-            let mut meta = vec![format!(
-                "Runs: {} (last: {})",
-                task.run_count, task.last_run_status
-            )];
-            if let Some(next) = &task.next_run_at {
-                meta.push(format!("Next: {next}"));
-            }
-            if let Some(last) = &task.last_run_at {
-                meta.push(format!("Last: {last}"));
-            }
-            card = card.child(
-                div()
-                    .text_xs()
-                    .font_family("monospace")
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(meta.join(" · "))),
-            );
-            if let Some(err) = &task.last_run_error {
-                card = card.child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.error)
-                        .child(SharedString::from(format!("Last error: {err}"))),
-                );
-            }
-            if let Some(reason) = &task.blocked_by_policy {
-                card = card.child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.warning)
-                        .child(SharedString::from(format!("Blocked by policy: {reason}"))),
-                );
-            }
-
-            let mut actions = div().flex().items_center().gap(px(6.0)).child(
-                Button::new(SharedString::from(format!("sched-run-{}", task.id)))
-                    .label(self.i18n.tr("Run now").to_owned())
-                    .compact()
-                    .outline()
-                    .on_click(cx.listener(move |this, _, _, _| {
-                        this.bridge.run_scheduled_task_now(task_id_run.clone());
-                    })),
+            let id = |kind: &str| SharedString::from(format!("sched-{kind}-{}", task.id));
+            let mut actions = div().flex().items_center().gap(px(8.0)).child(
+                ui::button(palette, id("run"), self.text("Run now")).on_click(cx.listener(
+                    move |this, _, _, _| this.bridge.run_scheduled_task_now(run.clone()),
+                )),
             );
             if confirming {
                 actions = actions
                     .child(
-                        Button::new(SharedString::from(format!("sched-del-yes-{}", task.id)))
-                            .label(self.i18n.tr("Confirm delete").to_owned())
-                            .compact()
+                        Button::new(id("del-yes"))
+                            .label(self.text("Confirm delete"))
+                            .h(px(28.0))
                             .danger()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.settings_ui.scheduled_tasks.confirm_delete_id = None;
-                                this.bridge.delete_scheduled_task(task_id_confirm.clone());
+                                this.bridge.delete_scheduled_task(confirmed.clone());
                                 cx.notify();
                             })),
                     )
                     .child(
-                        Button::new(SharedString::from(format!("sched-del-no-{}", task.id)))
-                            .label(self.i18n.tr("Cancel").to_owned())
-                            .compact()
-                            .outline()
-                            .on_click(cx.listener(|this, _, _, cx| {
+                        ui::button(palette, id("del-no"), self.text("Cancel")).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.settings_ui.scheduled_tasks.confirm_delete_id = None;
                                 cx.notify();
-                            })),
+                            }),
+                        ),
                     );
             } else {
                 actions = actions.child(
-                    Button::new(SharedString::from(format!("sched-del-{}", task.id)))
-                        .label(self.i18n.tr("Delete").to_owned())
-                        .compact()
-                        .outline()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.settings_ui.scheduled_tasks.confirm_delete_id =
-                                Some(task_id_del.clone());
+                    ui::button(palette, id("del"), self.text("Delete")).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.settings_ui.scheduled_tasks.confirm_delete_id = Some(ask.clone());
                             cx.notify();
-                        })),
+                        },
+                    )),
                 );
             }
-            card = card.child(actions);
-            col = col.child(card);
+            actions = actions.child(ui::switch(
+                palette,
+                id("en"),
+                task.enabled,
+                SharedString::from(task.title.clone()),
+                cx.listener(move |this, on: &bool, _, cx| {
+                    this.bridge.set_scheduled_task_enabled(toggled.clone(), *on);
+                    cx.notify();
+                }),
+            ));
+
+            let mut row = ui::row(palette, task.title.clone())
+                .title_extra(div().flex_none().size(px(8.0)).rounded_full().bg(color))
+                .description(task.prompt.clone())
+                .control(actions)
+                .below(ui::note(palette, meta.join(" · ")));
+            if let Some(error) = &task.last_run_error {
+                row = row.below(
+                    ui::note(palette, format!("Last error: {error}")).text_color(palette.error),
+                );
+            }
+            if let Some(reason) = &task.blocked_by_policy {
+                row = row.below(
+                    ui::note(palette, format!("Blocked by policy: {reason}"))
+                        .text_color(palette.warning),
+                );
+            }
+            section = section.row(row);
         }
 
-        col
+        let mut page = ui::page().child(section);
+        if let Some(time_zone) = list.time_zone {
+            page = page.child(ui::note(palette, time_zone).px(px(16.0)));
+        }
+        page.into_any_element()
     }
 }
 

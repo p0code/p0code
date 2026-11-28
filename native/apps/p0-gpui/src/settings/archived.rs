@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
-    Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use p0_protocol::{ProjectShell, ThreadShell};
 
 use crate::app::P0App;
-use crate::settings::section_heading;
+use crate::settings::ui;
 use crate::theme::AppPalette;
 
 #[derive(Default)]
@@ -56,24 +56,22 @@ impl P0App {
         &mut self,
         palette: &AppPalette,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         if !self.settings_ui.archived.requested {
             self.settings_ui.archived.requested = true;
             self.bridge.refresh_archived_threads();
         }
 
-        let mut col = div().flex().flex_col().gap(px(10.0)).child(
-            div().flex().items_center().child(
-                Button::new("archived-refresh")
-                    .label(self.i18n.tr("Refresh").to_owned())
-                    .compact()
-                    .outline()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.bridge.refresh_archived_threads();
-                        cx.notify();
-                    })),
-            ),
-        );
+        let refresh = ui::ghost_button(
+            palette,
+            "archived-refresh",
+            "refresh-cw",
+            self.text("Refresh"),
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.bridge.refresh_archived_threads();
+            cx.notify();
+        }));
 
         let snap = self.bridge.archived_snapshot();
         let (projects, threads) = match snap.as_ref() {
@@ -83,42 +81,42 @@ impl P0App {
                 self.shell.archived_threads.as_slice(),
             ),
         };
-
-        if snap.is_none() && threads.is_empty() {
-            return col.child(div().text_sm().text_color(palette.muted_foreground).child(
-                SharedString::from(self.i18n.tr("Loading archived threads").to_owned()),
-            ));
-        }
-
         let groups = group_archived_threads(projects, threads);
         if groups.is_empty() {
-            return col.child(
-                crate::feed::card(palette)
-                    .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(
-                        SharedString::from(self.i18n.tr("No archived threads").to_owned()),
-                    ))
-                    .child(
-                        div().text_xs().text_color(palette.muted_foreground).child(
-                            SharedString::from(
-                                self.i18n
-                                    .tr("Archived threads will appear here.")
-                                    .to_owned(),
-                            ),
-                        ),
-                    ),
-            );
+            let empty = if snap.is_none() {
+                ui::muted_row(palette, self.text("Loading archived threads"))
+            } else {
+                self.row(
+                    palette,
+                    "No archived threads",
+                    "Archived threads will appear here.",
+                )
+                .into_any_element()
+            };
+            return ui::page()
+                .child(
+                    self.section(palette, "Archived threads")
+                        .action(refresh)
+                        .row(empty),
+                )
+                .into_any_element();
         }
 
         let confirm_delete_id = self.settings_ui.archived.confirm_delete_id.clone();
         let require_confirm = self.prefs.confirm_thread_delete;
+        let mut refresh = Some(refresh);
+        let mut page = ui::page();
 
         for (project_title, project_threads) in groups {
             let heading = if project_title == "No project" {
-                self.i18n.tr("No project")
+                self.i18n.tr("No project").to_owned()
             } else {
-                project_title.as_str()
+                project_title
             };
-            col = col.child(section_heading(heading, palette));
+            let mut section = ui::section(palette, heading);
+            if let Some(refresh) = refresh.take() {
+                section = section.action(refresh);
+            }
             for thread in project_threads {
                 let tid = thread.id.clone();
                 let unarchive_id = tid.clone();
@@ -133,48 +131,42 @@ impl P0App {
                     short_iso_date(thread.archived_at.as_deref().unwrap_or(&thread.created_at));
                 let created_date = short_iso_date(&thread.created_at);
                 let confirming = confirm_delete_id.as_deref() == Some(tid.as_str());
+                let id = |kind: &str| SharedString::from(format!("arch-{kind}-{tid}"));
 
-                let mut controls = div().flex().items_center().gap(px(6.0)).flex_none();
+                let mut controls = div().flex().items_center().gap(px(8.0)).flex_none();
                 if confirming {
                     controls = controls
                         .child(
-                            Button::new(SharedString::from(format!("arch-del-ok-{tid}")))
-                                .label(self.i18n.tr("Delete").to_owned())
-                                .compact()
+                            ui::button(palette, id("del-cancel"), self.text("Cancel")).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.settings_ui.archived.confirm_delete_id = None;
+                                    cx.notify();
+                                }),
+                            ),
+                        )
+                        .child(
+                            Button::new(id("del-ok"))
+                                .label(self.text("Delete"))
+                                .h(px(28.0))
                                 .danger()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.settings_ui.archived.confirm_delete_id = None;
                                     this.bridge.delete_thread(delete_id.clone());
                                     cx.notify();
                                 })),
-                        )
-                        .child(
-                            Button::new(SharedString::from(format!("arch-del-cancel-{tid}")))
-                                .label(self.i18n.tr("Cancel").to_owned())
-                                .compact()
-                                .outline()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.settings_ui.archived.confirm_delete_id = None;
-                                    cx.notify();
-                                })),
                         );
                 } else {
                     controls = controls
                         .child(
-                            Button::new(SharedString::from(format!("arch-restore-{tid}")))
-                                .label(self.i18n.tr("Unarchive").to_owned())
-                                .compact()
-                                .outline()
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                            ui::button(palette, id("restore"), self.text("Unarchive")).on_click(
+                                cx.listener(move |this, _, _, cx| {
                                     this.bridge.unarchive_thread(unarchive_id.clone());
                                     cx.notify();
-                                })),
+                                }),
+                            ),
                         )
                         .child(
-                            Button::new(SharedString::from(format!("arch-del-{tid}")))
-                                .label(self.i18n.tr("Delete").to_owned())
-                                .compact()
-                                .danger()
+                            ui::icon_button(palette, id("del"), "trash-2", self.text("Delete"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if require_confirm {
                                         this.settings_ui.archived.confirm_delete_id =
@@ -186,39 +178,15 @@ impl P0App {
                                 })),
                         );
                 }
-
-                col = col.child(
-                    crate::feed::card(palette).child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .truncate()
-                                            .child(SharedString::from(title)),
-                                    )
-                                    .child(
-                                        div().text_xs().text_color(palette.muted_foreground).child(
-                                            SharedString::from(format!(
-                                                "Archived {archived_date} · Created {created_date}"
-                                            )),
-                                        ),
-                                    ),
-                            )
-                            .child(controls),
-                    ),
+                section = section.row(
+                    ui::row(palette, title)
+                        .description(format!("Archived {archived_date} · Created {created_date}"))
+                        .control(controls),
                 );
             }
+            page = page.child(section);
         }
-        col
+        page.into_any_element()
     }
 }
 

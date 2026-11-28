@@ -757,45 +757,6 @@ fn header_row(palette: &AppPalette) -> gpui_kit::Div {
         .text_color(palette.muted_foreground)
 }
 
-/// One option of a choice group; the chosen one is filled.
-pub fn choice(
-    id: impl Into<SharedString>,
-    label: impl Into<SharedString>,
-    selected: bool,
-    palette: &AppPalette,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let chip = div()
-        .id(gpui_kit::ElementId::Name(id.into()))
-        .px(px(10.0))
-        .py(px(4.0))
-        .rounded(px(6.0))
-        .border_1()
-        .text_sm()
-        .cursor_pointer()
-        .child(label.into());
-    if selected {
-        chip.bg(palette.primary)
-            .border_color(palette.primary)
-            .text_color(palette.primary_foreground)
-    } else {
-        chip.border_color(palette.border)
-            .hover(|s| s.bg(palette.row_hover))
-    }
-}
-
-pub fn card(palette: &AppPalette) -> gpui_kit::Div {
-    div()
-        .w_full()
-        .p(px(12.0))
-        .rounded(px(10.0))
-        .bg(palette.card)
-        .border_1()
-        .border_color(palette.border)
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
-}
-
 /// The web's day-aware timestamp: the time alone today, "yesterday at …", else the date too.
 /// `format` is the General setting: `locale`, `12-hour` or `24-hour`.
 pub fn format_time(iso: &str, format: &str, i18n: &Catalog) -> String {

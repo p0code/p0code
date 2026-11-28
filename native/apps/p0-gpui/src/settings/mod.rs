@@ -35,6 +35,8 @@ use crate::theme::ThemePreference;
 pub struct SettingsUiState {
     /// Set when settings open, so the page takes keyboard focus on its next render.
     pub take_focus: bool,
+    /// The page rendered, so leaving it hands keyboard focus back to the window.
+    pub shown: bool,
     pub(crate) shell: shell::ShellUiState,
     pub archived: archived::ArchivedUiState,
     pub connections: connections::ConnectionsUiState,
@@ -243,21 +245,6 @@ impl GeneralServerSettings {
                 .unwrap_or(RuntimeMode::FullAccess),
         }
     }
-}
-
-pub(crate) fn setting_row(
-    label: &str,
-    control: impl gpui_kit::IntoElement,
-    palette: &crate::theme::AppPalette,
-) -> impl gpui_kit::IntoElement {
-    ui::row(palette, label.to_owned()).control(control)
-}
-
-pub(crate) fn section_heading(
-    title: &str,
-    palette: &crate::theme::AppPalette,
-) -> impl gpui_kit::IntoElement {
-    ui::section(palette, title.to_owned())
 }
 
 #[cfg(test)]

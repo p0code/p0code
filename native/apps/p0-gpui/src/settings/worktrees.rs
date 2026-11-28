@@ -2,19 +2,12 @@
 //! branch naming (mode/prefix/instructions), and automatic worktree cleanup rules via
 //! `server.updateSettings`.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::switch::Switch;
-use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
-};
+use gpui_kit::component::input::InputState;
+use gpui_kit::{AnyElement, Context, Entity, IntoElement as _, ParentElement as _, Window};
 use serde_json::{Value, json};
 
 use crate::app::P0App;
-use crate::feed::choice;
-use crate::settings::section_heading;
-use crate::settings::setting_row;
+use crate::settings::ui;
 use crate::theme::AppPalette;
 
 const MAX_RETENTION_DAYS: u64 = 3650;
@@ -100,383 +93,278 @@ pub fn parse_worktree_days(raw: &str, min: u64) -> Option<u64> {
 }
 
 impl P0App {
+    #[allow(clippy::too_many_arguments)]
+    fn cleanup_switch_row(
+        &self,
+        palette: &AppPalette,
+        key: &'static str,
+        title: &str,
+        description: &str,
+        checked: bool,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        let control = self.switch_of(
+            palette,
+            key,
+            title,
+            checked,
+            move |this, on, _, cx| {
+                this.patch_settings(json!({ "storageCleanup": { key: on } }), cx)
+            },
+            cx,
+        );
+        self.row(palette, title, description).control(control)
+    }
+
     pub(crate) fn render_worktrees_settings(
         &mut self,
         palette: &AppPalette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let Some(settings) = self.bridge.server_settings() else {
-            return div()
-                .text_sm()
-                .text_color(palette.muted_foreground)
-                .child(SharedString::from(
-                    self.i18n.get(p0_i18n::Key::Loading).to_owned(),
-                ));
+            return self.loading_note(palette);
         };
         let wt = WorktreesServerSettings::from_json(&settings);
-        let mut col = div().flex().flex_col().gap(px(12.0));
 
-        // 1. Creation
-        col = col.child(section_heading(self.i18n.tr("Creation"), palette));
-        let dir_val = wt.worktrees_directory.clone();
-        let dir_placeholder = self.i18n.tr("Default (T3 home)").to_owned();
-        let dir_in = self
-            .settings_ui
-            .worktrees
-            .dir_input
-            .get_or_insert_with(|| {
-                cx.new(|cx| {
-                    let mut st = InputState::new(window, cx).placeholder(dir_placeholder);
-                    st.set_value(dir_val, window, cx);
-                    st
-                })
-            })
-            .clone();
-        let save_dir = dir_in.clone();
-        col = col.child(setting_row(
-            self.i18n.tr("Worktree location"),
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(div().w(px(240.0)).child(Input::new(&dir_in)))
-                .child(
-                    Button::new("wt-dir-save")
-                        .label(self.i18n.tr("Save").to_owned())
-                        .compact()
-                        .primary()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let val = save_dir.read(cx).value().trim().to_owned();
-                            this.bridge
-                                .update_settings(json!({ "worktreesDirectory": val }));
-                            cx.notify();
-                        })),
-                ),
+        let placeholder = self.text("Default (T3 home)");
+        let location = ui::field(
+            &mut self.settings_ui.worktrees.dir_input,
+            wt.worktrees_directory.clone(),
+            placeholder,
+            window,
+            cx,
+        );
+        let location = self.saved_input(
             palette,
-        ));
-        col = col.child(setting_row(
-            self.i18n.tr("Start new worktrees from remote by default"),
-            Switch::new("wt-start-from-origin")
-                .checked(wt.new_worktrees_start_from_origin)
-                .on_click(cx.listener(|this, val: &bool, _, cx| {
-                    this.bridge
-                        .update_settings(json!({ "newWorktreesStartFromOrigin": *val }));
-                    cx.notify();
-                })),
+            "wt-dir-save",
+            &location,
+            224.0,
+            |this, value, cx| this.patch_settings(json!({ "worktreesDirectory": value }), cx),
+            cx,
+        );
+        let from_remote = self.server_switch_row(
             palette,
-        ));
-        let mut sub_row = div().flex().flex_wrap().gap(px(6.0));
-        for (val, label) in [
-            (None, "Default"),
-            (Some("recursive"), "Recursive"),
-            (Some("top-level"), "Top-level"),
-            (Some("none"), "None"),
-        ] {
-            let selected = wt.worktree_submodules.as_deref() == val;
-            sub_row = sub_row.child(
-                choice(
-                    format!("wt-sub-{}", val.unwrap_or("default")),
-                    self.i18n.tr(label).to_owned(),
-                    selected,
+            "newWorktreesStartFromOrigin",
+            "Start from remote",
+            "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
+            wt.new_worktrees_start_from_origin,
+            cx,
+        );
+        let submodules = self.select_of(
+            palette,
+            "wt-sub",
+            176.0,
+            &[
+                (None, "Default"),
+                (Some("recursive"), "Recursive"),
+                (Some("top-level"), "Top-level"),
+                (Some("none"), "None"),
+            ],
+            ["recursive", "top-level", "none"]
+                .into_iter()
+                .find(|m| wt.worktree_submodules.as_deref() == Some(*m)),
+            |this, mode: Option<&str>, _, cx| {
+                this.patch_settings(json!({ "worktreeSubmodules": mode }), cx)
+            },
+            cx,
+        );
+        let creation = self
+            .section(palette, "Creation")
+            .row(
+                self.row(
                     palette,
+                    "Worktree location",
+                    "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.",
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let patch = match val {
-                        Some(v) => json!(v),
-                        None => Value::Null,
-                    };
-                    this.bridge
-                        .update_settings(json!({ "worktreeSubmodules": patch }));
-                    cx.notify();
-                })),
+                .control(location),
+            )
+            .row(from_remote)
+            .row(
+                self.row(palette, "Worktree submodules", "")
+                    .control(submodules),
             );
-        }
-        col = col.child(setting_row(
-            self.i18n.tr("Worktree submodules"),
-            sub_row,
-            palette,
-        ));
 
-        // 2. Branches
-        col = col.child(section_heading(self.i18n.tr("Branches"), palette));
-        let mut naming_row = div().flex().flex_wrap().gap(px(6.0));
-        for (mode, label) in [
-            ("static", "Static prefix"),
-            ("semantic", "Semantic prefix"),
-            ("custom", "Custom instructions"),
-        ] {
-            naming_row = naming_row.child(
-                choice(
-                    format!("wt-branch-mode-{mode}"),
-                    self.i18n.tr(label).to_owned(),
-                    wt.branch_naming_mode == mode,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.bridge
-                        .update_settings(json!({ "branchNamingMode": mode }));
-                    cx.notify();
-                })),
-            );
-        }
-        col = col.child(setting_row(
-            self.i18n.tr("Worktree branch naming"),
-            naming_row,
+        let naming = self.select_of(
             palette,
-        ));
-
+            "wt-branch-mode",
+            192.0,
+            &[
+                ("static".to_owned(), "Static prefix"),
+                ("semantic".to_owned(), "Semantic prefix"),
+                ("custom".to_owned(), "Custom instructions"),
+            ],
+            wt.branch_naming_mode.clone(),
+            |this, mode, _, cx| this.patch_settings(json!({ "branchNamingMode": mode }), cx),
+            cx,
+        );
+        let mut branches = self.section(palette, "Branches").row(
+            self.row(
+                palette,
+                "Worktree branch naming",
+                "Choose how new worktree branches are named from your first message.",
+            )
+            .control(naming),
+        );
         if wt.branch_naming_mode == "static" {
-            let prefix_val = wt.branch_name_prefix.clone();
-            let prefix_placeholder = self.i18n.tr("No prefix").to_owned();
-            let prefix_in = self
-                .settings_ui
-                .worktrees
-                .branch_prefix_input
-                .get_or_insert_with(|| {
-                    cx.new(|cx| {
-                        let mut st = InputState::new(window, cx).placeholder(prefix_placeholder);
-                        st.set_value(prefix_val, window, cx);
-                        st
-                    })
-                })
-                .clone();
-            let save_prefix = prefix_in.clone();
-            col = col.child(setting_row(
-                self.i18n.tr("Branch prefix"),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(div().w(px(180.0)).child(Input::new(&prefix_in)))
-                    .child(
-                        Button::new("wt-prefix-save")
-                            .label(self.i18n.tr("Save").to_owned())
-                            .compact()
-                            .primary()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let val = save_prefix.read(cx).value().trim().to_owned();
-                                this.bridge
-                                    .update_settings(json!({ "branchNamePrefix": val }));
-                                cx.notify();
-                            })),
-                    ),
+            let placeholder = self.text("No prefix");
+            let input = ui::field(
+                &mut self.settings_ui.worktrees.branch_prefix_input,
+                wt.branch_name_prefix.clone(),
+                placeholder,
+                window,
+                cx,
+            );
+            let control = self.saved_input(
                 palette,
-            ));
+                "wt-prefix-save",
+                &input,
+                176.0,
+                |this, value, cx| this.patch_settings(json!({ "branchNamePrefix": value }), cx),
+                cx,
+            );
+            branches = branches.row(
+                self.row(
+                    palette,
+                    "Branch prefix",
+                    "For example, t3 or t3/ produces t3/add-search. Leave empty for no prefix.",
+                )
+                .control(control),
+            );
         } else if wt.branch_naming_mode == "custom" {
-            let instr_val = wt.branch_name_instructions.clone();
-            let instr_placeholder = self.i18n.tr("Instructions for branch naming").to_owned();
-            let instr_in = self
-                .settings_ui
-                .worktrees
-                .branch_instructions_input
-                .get_or_insert_with(|| {
-                    cx.new(|cx| {
-                        let mut st = InputState::new(window, cx).placeholder(instr_placeholder);
-                        st.set_value(instr_val, window, cx);
-                        st
-                    })
-                })
-                .clone();
-            let save_instr = instr_in.clone();
-            col = col.child(setting_row(
-                self.i18n.tr("Branch naming instructions"),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(div().w(px(260.0)).child(Input::new(&instr_in)))
-                    .child(
-                        Button::new("wt-instr-save")
-                            .label(self.i18n.tr("Save").to_owned())
-                            .compact()
-                            .primary()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let val = save_instr.read(cx).value().trim().to_owned();
-                                this.bridge
-                                    .update_settings(json!({ "branchNameInstructions": val }));
-                                cx.notify();
-                            })),
-                    ),
+            let placeholder = self.text("Instructions for branch naming");
+            let input = ui::field(
+                &mut self.settings_ui.worktrees.branch_instructions_input,
+                wt.branch_name_instructions.clone(),
+                placeholder,
+                window,
+                cx,
+            );
+            let control = self.saved_input(
                 palette,
-            ));
+                "wt-instr-save",
+                &input,
+                280.0,
+                |this, value, cx| {
+                    this.patch_settings(json!({ "branchNameInstructions": value }), cx)
+                },
+                cx,
+            );
+            branches = branches.row(
+                self.row(palette, "Branch naming instructions", "")
+                    .control(control),
+            );
         }
 
-        // 3. Cleanup
-        col = col.child(section_heading(self.i18n.tr("Cleanup"), palette));
-        for (key, label, checked) in [
-            (
-                "worktreeOnDelete",
-                "Delete worktrees with deleted threads",
-                wt.worktree_on_delete,
-            ),
-            (
-                "worktreeOnMerge",
-                "Delete merged worktrees",
-                wt.worktree_on_merge,
-            ),
-            (
-                "worktreeUnchanged",
-                "Delete unchanged worktrees",
-                wt.worktree_unchanged,
-            ),
-        ] {
-            col = col.child(setting_row(
-                self.i18n.tr(label),
-                Switch::new(SharedString::from(format!("wt-cleanup-{key}")))
-                    .checked(checked)
-                    .on_click(cx.listener(move |this, val: &bool, _, cx| {
-                        this.bridge
-                            .update_settings(json!({ "storageCleanup": { key: *val } }));
-                        cx.notify();
-                    })),
-                palette,
-            ));
-        }
-
-        let inactive_str = wt
-            .worktree_after_days
-            .unwrap_or(DEFAULT_RETENTION_DAYS)
-            .to_string();
-        let inactive_in = self
-            .settings_ui
-            .worktrees
-            .inactive_days_input
-            .get_or_insert_with(|| {
-                cx.new(|cx| {
-                    let mut st = InputState::new(window, cx).placeholder("8");
-                    st.set_value(inactive_str, window, cx);
-                    st
-                })
-            })
-            .clone();
-        col = col.child(self.render_wt_days_row(
+        let inactive = ui::field(
+            &mut self.settings_ui.worktrees.inactive_days_input,
+            wt.worktree_after_days
+                .unwrap_or(DEFAULT_RETENTION_DAYS)
+                .to_string(),
+            "8".into(),
+            window,
+            cx,
+        );
+        let settled = ui::field(
+            &mut self.settings_ui.worktrees.settled_days_input,
+            wt.worktree_settled_after_days
+                .unwrap_or(DEFAULT_RETENTION_DAYS)
+                .to_string(),
+            "8".into(),
+            window,
+            cx,
+        );
+        let inactive = self.days_control(
+            palette,
             "worktreeAfterDays",
             "Delete inactive worktrees",
             wt.worktree_after_days,
-            1,
-            inactive_in,
-            palette,
+            inactive,
+            DEFAULT_RETENTION_DAYS,
+            |raw| parse_worktree_days(raw, 1),
+            |days| json!({ "storageCleanup": { "worktreeAfterDays": days } }),
             cx,
-        ));
-
-        let settled_str = wt
-            .worktree_settled_after_days
-            .unwrap_or(DEFAULT_RETENTION_DAYS)
-            .to_string();
-        let settled_in = self
-            .settings_ui
-            .worktrees
-            .settled_days_input
-            .get_or_insert_with(|| {
-                cx.new(|cx| {
-                    let mut st = InputState::new(window, cx).placeholder("8");
-                    st.set_value(settled_str, window, cx);
-                    st
-                })
-            })
-            .clone();
-        col = col.child(self.render_wt_days_row(
+        );
+        let settled = self.days_control(
+            palette,
             "worktreeSettledAfterDays",
             "Delete settled worktrees",
             wt.worktree_settled_after_days,
-            0,
-            settled_in,
-            palette,
+            settled,
+            DEFAULT_RETENTION_DAYS,
+            |raw| parse_worktree_days(raw, 0),
+            |days| json!({ "storageCleanup": { "worktreeSettledAfterDays": days } }),
             cx,
-        ));
-
-        let mut keep_row = div().flex().flex_wrap().gap(px(6.0));
-        for (val, label) in [
-            ("any-local-files", "Any local files"),
-            ("uncommitted-changes", "Uncommitted changes"),
-            ("tracked-changes", "Edited tracked files"),
-        ] {
-            keep_row = keep_row.child(
-                choice(
-                    format!("wt-keep-{val}"),
-                    self.i18n.tr(label).to_owned(),
-                    wt.worktree_keep_when == val,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.bridge
-                        .update_settings(json!({ "storageCleanup": { "worktreeKeepWhen": val } }));
-                    cx.notify();
-                })),
-            );
-        }
-        col = col.child(setting_row(
-            self.i18n.tr("Keep worktrees with local changes"),
-            keep_row,
-            palette,
-        ));
-
-        col
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn render_wt_days_row(
-        &self,
-        key: &'static str,
-        label: &'static str,
-        value: Option<u64>,
-        min_days: u64,
-        input: Entity<InputState>,
-        palette: &AppPalette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let enabled = value.is_some();
-        let save_in = input.clone();
-        let toggle_in = input.clone();
-        let mut controls = div().flex().items_center().gap(px(8.0));
-        if enabled {
-            controls = controls
-                .child(div().w(px(68.0)).child(Input::new(&input)))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(self.i18n.tr("days").to_owned())),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("wt-save-{key}")))
-                        .label(self.i18n.tr("Save").to_owned())
-                        .compact()
-                        .primary()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let raw = save_in.read(cx).value().to_string();
-                            if let Some(days) = parse_worktree_days(&raw, min_days) {
-                                this.bridge
-                                    .update_settings(json!({ "storageCleanup": { key: days } }));
-                                cx.notify();
-                            }
-                        })),
-                );
-        } else {
-            controls = controls.child(
-                div()
-                    .text_xs()
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(self.i18n.tr("Off").to_owned())),
-            );
-        }
-        controls = controls.child(
-            Switch::new(SharedString::from(format!("wt-toggle-{key}")))
-                .checked(enabled)
-                .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                    let next = if *on {
-                        let raw = toggle_in.read(cx).value().to_string();
-                        json!(parse_worktree_days(&raw, min_days).unwrap_or(DEFAULT_RETENTION_DAYS))
-                    } else {
-                        Value::Null
-                    };
-                    this.bridge
-                        .update_settings(json!({ "storageCleanup": { key: next } }));
-                    cx.notify();
-                })),
         );
-        setting_row(self.i18n.tr(label), controls, palette)
+        let keep = self.select_of(
+            palette,
+            "wt-keep",
+            192.0,
+            &[
+                ("any-local-files".to_owned(), "Any local files"),
+                ("uncommitted-changes".to_owned(), "Uncommitted changes"),
+                ("tracked-changes".to_owned(), "Edited tracked files"),
+            ],
+            wt.worktree_keep_when.clone(),
+            |this, value, _, cx| {
+                this.patch_settings(
+                    json!({ "storageCleanup": { "worktreeKeepWhen": value } }),
+                    cx,
+                )
+            },
+            cx,
+        );
+        let on_delete = self.cleanup_switch_row(
+            palette,
+            "worktreeOnDelete",
+            "Delete worktrees with deleted threads",
+            "Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.",
+            wt.worktree_on_delete,
+            cx,
+        );
+        let on_merge = self.cleanup_switch_row(
+            palette,
+            "worktreeOnMerge",
+            "Delete merged worktrees",
+            "Remove worktrees whose pull request is merged and whose commits are included in the default branch.",
+            wt.worktree_on_merge,
+            cx,
+        );
+        let unchanged = self.cleanup_switch_row(
+            palette,
+            "worktreeUnchanged",
+            "Delete unchanged worktrees",
+            "",
+            wt.worktree_unchanged,
+            cx,
+        );
+        let cleanup = self
+            .section(palette, "Cleanup")
+            .row(on_delete)
+            .row(on_merge)
+            .row(unchanged)
+            .row(
+                self.row(
+                    palette,
+                    "Delete inactive worktrees",
+                    "Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.",
+                )
+                .control(inactive),
+            )
+            .row(
+                self.row(palette, "Delete settled worktrees", "")
+                    .control(settled),
+            )
+            .row(
+                self.row(palette, "Keep worktrees with local changes", "")
+                    .control(keep),
+            );
+
+        ui::page()
+            .child(creation)
+            .child(branches)
+            .child(cleanup)
+            .into_any_element()
     }
 }
 

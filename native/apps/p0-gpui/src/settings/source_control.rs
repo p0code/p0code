@@ -1,19 +1,12 @@
 //! Source control & issues settings (`/settings/source-control`): commit/PR writing style,
 //! PR merge method, agent credits removal, and review guides via `server.updateSettings`.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::switch::Switch;
-use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
-};
+use gpui_kit::component::input::InputState;
+use gpui_kit::{AnyElement, Context, Entity, IntoElement as _, ParentElement as _, Window};
 use serde_json::{Value, json};
 
 use crate::app::P0App;
-use crate::feed::choice;
-use crate::settings::section_heading;
-use crate::settings::{setting_row, web_url};
+use crate::settings::{ui, web_url};
 use crate::theme::AppPalette;
 
 #[derive(Default)]
@@ -82,243 +75,177 @@ impl P0App {
         palette: &AppPalette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let Some(settings) = self.bridge.server_settings() else {
-            return div()
-                .text_sm()
-                .text_color(palette.muted_foreground)
-                .child(SharedString::from(
-                    self.i18n.get(p0_i18n::Key::Loading).to_owned(),
-                ));
+            return self.loading_note(palette);
         };
         let sc = SourceControlServerSettings::from_json(&settings);
         let web_sc_url = web_url(self.bridge.base_url(), "/settings/source-control");
-        let mut col = div().flex().flex_col().gap(px(12.0));
 
-        // 1. Writing style
-        col = col.child(section_heading(self.i18n.tr("Writing & commits"), palette));
-        let mut modes = div().flex().flex_wrap().gap(px(6.0));
-        for (mode, label) in [
-            ("repo_conventions", "Repository conventions"),
-            ("conventional_commits", "Conventional Commits"),
-            ("custom", "Custom instructions"),
-        ] {
-            modes = modes.child(
-                choice(
-                    format!("sc-mode-{mode}"),
-                    self.i18n.tr(label).to_owned(),
-                    sc.writing_mode == mode,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.bridge.update_settings(json!({
-                        "sourceControlWritingStyle": { "mode": mode }
-                    }));
-                    cx.notify();
-                })),
-            );
-        }
-        col = col.child(setting_row(
-            self.i18n.tr("Commit and pull request writing"),
-            modes,
+        let merge_method = self.select_of(
             palette,
-        ));
+            "sc-merge",
+            176.0,
+            &[
+                (None, "Last selected"),
+                (Some("merge"), "Merge"),
+                (Some("squash"), "Squash"),
+                (Some("rebase"), "Rebase"),
+                (Some("fast-forward"), "Fast-forward"),
+            ],
+            ["merge", "squash", "rebase", "fast-forward"]
+                .into_iter()
+                .find(|m| sc.pull_request_merge_method.as_deref() == Some(*m)),
+            |this, method: Option<&str>, _, cx| {
+                this.patch_settings(json!({ "pullRequestMergeMethod": method }), cx)
+            },
+            cx,
+        );
+        let credits = self.server_switch_row(
+            palette,
+            "removeAgentCreditsOnMerge",
+            "Remove agent credits when merging",
+            "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.",
+            sc.remove_agent_credits_on_merge,
+            cx,
+        );
+        let repositories = self
+            .section(palette, "Repositories")
+            .row(credits)
+            .row(
+                self.row(
+                    palette,
+                    "Default merge method",
+                    "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.",
+                )
+                .control(merge_method),
+            );
 
-        if sc.writing_mode == "custom" {
-            let instr_val = sc.writing_custom_instructions.clone();
-            let instr_placeholder = self
-                .i18n
-                .tr("Custom commit/PR writing instructions")
-                .to_owned();
-            let instr_in = self
-                .settings_ui
-                .source_control
-                .writing_instructions_input
-                .get_or_insert_with(|| {
-                    cx.new(|cx| {
-                        let mut st = InputState::new(window, cx).placeholder(instr_placeholder);
-                        st.set_value(instr_val, window, cx);
-                        st
-                    })
-                })
-                .clone();
-            let save_in = instr_in.clone();
-            col = col.child(setting_row(
-                self.i18n.tr("Writing instructions"),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(div().w(px(260.0)).child(Input::new(&instr_in)))
-                    .child(
-                        Button::new("sc-writing-save")
-                            .label(self.i18n.tr("Save").to_owned())
-                            .compact()
-                            .primary()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let val = save_in.read(cx).value().trim().to_owned();
-                                this.bridge.update_settings(json!({
-                                    "sourceControlWritingStyle": { "customInstructions": val }
-                                }));
-                                cx.notify();
-                            })),
-                    ),
+        let writing = self.select_of(
+            palette,
+            "sc-mode",
+            224.0,
+            &[
+                ("repo_conventions".to_owned(), "Repository conventions"),
+                ("conventional_commits".to_owned(), "Conventional Commits"),
+                ("custom".to_owned(), "Custom instructions"),
+            ],
+            sc.writing_mode.clone(),
+            |this, mode, _, cx| {
+                this.patch_settings(json!({ "sourceControlWritingStyle": { "mode": mode } }), cx)
+            },
+            cx,
+        );
+        let writing_description = if sc.writing_mode == "repo_conventions" {
+            "Commit messages and pull request titles and descriptions match each project's history."
+        } else {
+            ""
+        };
+        let mut commits = self.section(palette, "Commits & pull requests").row(
+            self.row(
                 palette,
-            ));
-        }
-
-        col = col.child(setting_row(
-            self.i18n.tr("Follow pull request templates"),
-            Switch::new("sc-pr-templates")
-                .checked(sc.follow_change_request_templates)
-                .on_click(cx.listener(|this, val: &bool, _, cx| {
-                    this.bridge.update_settings(json!({
-                        "sourceControlWritingStyle": { "followChangeRequestTemplates": *val }
-                    }));
-                    cx.notify();
-                })),
-            palette,
-        ));
-
-        // 2. Pull request defaults
-        col = col.child(section_heading(self.i18n.tr("Pull requests"), palette));
-        let mut merge_methods = div().flex().flex_wrap().gap(px(6.0));
-        for (method, label) in [
-            (None, "Default"),
-            (Some("merge"), "Merge"),
-            (Some("squash"), "Squash"),
-            (Some("rebase"), "Rebase"),
-            (Some("fast-forward"), "Fast-forward"),
-        ] {
-            let selected = sc.pull_request_merge_method.as_deref() == method;
-            merge_methods = merge_methods.child(
-                choice(
-                    format!("sc-merge-{}", method.unwrap_or("default")),
-                    self.i18n.tr(label).to_owned(),
-                    selected,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let val = match method {
-                        Some(m) => json!(m),
-                        None => Value::Null,
-                    };
-                    this.bridge
-                        .update_settings(json!({ "pullRequestMergeMethod": val }));
-                    cx.notify();
-                })),
+                "Commit and pull request writing",
+                writing_description,
+            )
+            .control(writing),
+        );
+        if sc.writing_mode == "custom" {
+            let placeholder = self.text("Custom commit/PR writing instructions");
+            let input = ui::field(
+                &mut self.settings_ui.source_control.writing_instructions_input,
+                sc.writing_custom_instructions.clone(),
+                placeholder,
+                window,
+                cx,
+            );
+            let control = self.saved_input(
+                palette,
+                "sc-writing-save",
+                &input,
+                280.0,
+                |this, value, cx| {
+                    this.patch_settings(
+                        json!({ "sourceControlWritingStyle": { "customInstructions": value } }),
+                        cx,
+                    )
+                },
+                cx,
+            );
+            commits = commits.row(
+                self.row(palette, "Writing instructions", "")
+                    .control(control),
             );
         }
-        col = col.child(setting_row(
-            self.i18n.tr("Default merge method"),
-            merge_methods,
+        let templates = self.switch_of(
             palette,
-        ));
-
-        col = col.child(setting_row(
-            self.i18n.tr("Remove agent credits when merging"),
-            Switch::new("sc-remove-credits")
-                .checked(sc.remove_agent_credits_on_merge)
-                .on_click(cx.listener(|this, val: &bool, _, cx| {
-                    this.bridge
-                        .update_settings(json!({ "removeAgentCreditsOnMerge": *val }));
-                    cx.notify();
-                })),
+            "sc-pr-templates",
+            "Follow pull request templates",
+            sc.follow_change_request_templates,
+            |this, on, _, cx| {
+                this.patch_settings(
+                    json!({ "sourceControlWritingStyle": { "followChangeRequestTemplates": on } }),
+                    cx,
+                )
+            },
+            cx,
+        );
+        commits = commits.row(
+            self.row(palette, "Follow pull request templates", "")
+                .control(templates),
+        );
+        commits = commits.row(self.server_switch_row(
             palette,
-        ));
-
-        // 3. Review guides
-        col = col.child(section_heading(self.i18n.tr("Review guides"), palette));
-        col = col.child(setting_row(
-            self.i18n.tr("Enable PR review guides"),
-            Switch::new("sc-review-guides")
-                .checked(sc.review_guides_enabled)
-                .on_click(cx.listener(|this, val: &bool, _, cx| {
-                    this.bridge
-                        .update_settings(json!({ "reviewGuidesEnabled": *val }));
-                    cx.notify();
-                })),
-            palette,
+            "reviewGuidesEnabled",
+            "Review guides (beta)",
+            "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.",
+            sc.review_guides_enabled,
+            cx,
         ));
         if sc.review_guides_enabled {
-            let rg_val = sc.review_guide_instructions.clone();
-            let rg_placeholder = self
-                .i18n
-                .tr("Optional instructions for PR review guides")
-                .to_owned();
-            let rg_in = self
-                .settings_ui
-                .source_control
-                .review_guide_instructions_input
-                .get_or_insert_with(|| {
-                    cx.new(|cx| {
-                        let mut st = InputState::new(window, cx).placeholder(rg_placeholder);
-                        st.set_value(rg_val, window, cx);
-                        st
-                    })
-                })
-                .clone();
-            let save_rg = rg_in.clone();
-            col = col.child(setting_row(
-                self.i18n.tr("Review guide instructions"),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(div().w(px(260.0)).child(Input::new(&rg_in)))
-                    .child(
-                        Button::new("sc-rg-save")
-                            .label(self.i18n.tr("Save").to_owned())
-                            .compact()
-                            .primary()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let val = save_rg.read(cx).value().trim().to_owned();
-                                this.bridge
-                                    .update_settings(json!({ "reviewGuideInstructions": val }));
-                                cx.notify();
-                            })),
-                    ),
+            let placeholder = self.text("Optional instructions for PR review guides");
+            let input = ui::field(
+                &mut self
+                    .settings_ui
+                    .source_control
+                    .review_guide_instructions_input,
+                sc.review_guide_instructions.clone(),
+                placeholder,
+                window,
+                cx,
+            );
+            let control = self.saved_input(
                 palette,
-            ));
+                "sc-rg-save",
+                &input,
+                280.0,
+                |this, value, cx| {
+                    this.patch_settings(json!({ "reviewGuideInstructions": value }), cx)
+                },
+                cx,
+            );
+            commits = commits.row(
+                self.row(palette, "Review guide instructions", "")
+                    .control(control),
+            );
         }
 
-        // 4. Host accounts & issue trackers (OAuth/tokens stay in browser)
-        col = col.child(section_heading(
-            self.i18n.tr("Hosts & issue trackers"),
-            palette,
-        ));
-        col = col.child(setting_row(
-            self.i18n.tr("GitHub, GitLab & trackers"),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n
-                                .tr("Manage host CLI discovery, OAuth sign-ins, and personal access tokens in the web app.")
-                                .to_owned(),
-                        )),
-                )
-                .child(
-                    div().flex_none().child(
-                        Button::new("sc-open-web")
-                            .label(self.i18n.tr("Open in browser").to_owned())
-                            .compact()
-                            .outline()
-                            .on_click(move |_, _, cx| cx.open_url(&web_sc_url)),
-                    ),
-                ),
-            palette,
-        ));
+        // Host accounts and tokens stay in the browser.
+        let open_web = ui::button(palette, "sc-open-web", self.text("Open in browser"))
+            .on_click(move |_, _, cx| cx.open_url(&web_sc_url));
+        let hosts = self.section(palette, "Hosts & issue trackers").row(
+            self.row(
+                palette,
+                "GitHub, GitLab & trackers",
+                "Manage host CLI discovery, OAuth sign-ins, and personal access tokens in the web app.",
+            )
+            .control(open_web),
+        );
 
-        col
+        ui::page()
+            .child(repositories)
+            .child(commits)
+            .child(hosts)
+            .into_any_element()
     }
 }
 

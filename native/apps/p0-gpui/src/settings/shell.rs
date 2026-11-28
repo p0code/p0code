@@ -168,6 +168,7 @@ impl P0App {
             .focus
             .get_or_insert_with(|| cx.focus_handle())
             .clone();
+        self.settings_ui.shown = true;
         if std::mem::take(&mut self.settings_ui.take_focus) {
             window.focus(&focus, cx);
         }
@@ -212,12 +213,21 @@ impl P0App {
         let column = column.child(body);
 
         let surface = focus.clone();
+        let search_field = search.clone();
         let search_focus = search.read(cx).focus_handle(cx);
         div()
             .id("settings")
             .track_focus(&focus)
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
+                    // The first Escape in a filled search field clears it.
+                    "escape"
+                        if search_field.focus_handle(cx).is_focused(window)
+                            && !search_field.read(cx).value().is_empty() =>
+                    {
+                        search_field.update(cx, |s, cx| s.set_value("", window, cx));
+                        cx.notify();
+                    }
                     "escape" => {
                         this.view = View::Chat;
                         cx.notify();

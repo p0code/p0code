@@ -1015,6 +1015,13 @@ impl Render for P0App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = self.palette_colors(window);
         self.sync_webview_visibility(self.view == View::Chat);
+        // Whatever had focus in settings is gone now, and shortcuts follow focus.
+        if self.view == View::Chat
+            && std::mem::take(&mut self.settings_ui.shown)
+            && !self.composer_input.focus_handle(cx).is_focused(window)
+        {
+            window.focus(&self.focus, cx);
+        }
         let mut root =
             div()
                 .id("p0-root")

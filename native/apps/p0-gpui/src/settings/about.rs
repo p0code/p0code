@@ -1,244 +1,124 @@
 //! About settings (`/settings/about`): native client & server versions, environment/backend
 //! details, legal fork notice, privacy policy, and open-source licenses links.
 
-use gpui_kit::component::button::Button;
 use gpui_kit::{
-    ClipboardItem, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _,
-    div, px,
+    AnyElement, ClipboardItem, Context, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, div, px,
 };
 
 use crate::app::P0App;
-use crate::settings::section_heading;
-use crate::settings::{setting_row, web_url};
+use crate::settings::{ui, web_url};
 use crate::theme::AppPalette;
 
 const PRIVACY_POLICY_URL: &str = "https://t3.codes/privacy-policy";
 const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 impl P0App {
+    /// A row with a button that opens a page in the browser.
+    fn link_row(
+        &self,
+        palette: &AppPalette,
+        id: &'static str,
+        title: &str,
+        description: &str,
+        action: &str,
+        url: String,
+    ) -> ui::Row {
+        self.row(palette, title, description).control(
+            ui::button(palette, id, self.text(action)).on_click(move |_, _, cx| cx.open_url(&url)),
+        )
+    }
+
     pub(crate) fn render_about(
         &mut self,
         palette: &AppPalette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let mut col = div().flex().flex_col().gap(px(12.0));
-        let config = self.bridge.server_config();
-
-        // 1. App & Backend
-        col = col.child(section_heading(self.i18n.tr("App"), palette));
-
-        let client_ver = format!("p0-gpui {CLIENT_VERSION}");
-        let copy_ver = client_ver.clone();
-        col = col.child(setting_row(
-            self.i18n.tr("Version"),
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .text_xs()
-                        .font_family("monospace")
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(SharedString::from(client_ver)),
+        _cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let version = format!("p0-gpui {CLIENT_VERSION}");
+        let copied = version.clone();
+        let version_control = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                ui::text_xs(div())
+                    .font_family(crate::theme::mono_family())
+                    .text_color(palette.muted_foreground)
+                    .child(SharedString::from(version)),
+            )
+            .child(
+                ui::icon_button(
+                    palette,
+                    "about-copy-version",
+                    "copy",
+                    self.text("Copy version"),
                 )
-                .child(
-                    Button::new("about-copy-version")
-                        .label(self.i18n.tr("Copy version").to_owned())
-                        .compact()
-                        .outline()
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_ver.clone()));
-                        }),
-                ),
-            palette,
-        ));
-
-        let server_summary = config
-            .as_ref()
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+                }),
+            );
+        let server = self
+            .bridge
+            .server_config()
             .map(|c| {
                 format!(
-                    "{} ({}) · {}/{}",
+                    "{} ({}) · {}/{} · {}",
                     c.environment.server_version,
                     c.environment.label,
                     c.environment.platform.os,
-                    c.environment.platform.arch
+                    c.environment.platform.arch,
+                    self.bridge.base_url()
                 )
             })
             .unwrap_or_else(|| self.i18n.tr("Not connected").to_owned());
-        col = col.child(setting_row(
-            self.i18n.tr("Server"),
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(2.0))
-                .child(
-                    div()
-                        .text_xs()
-                        .font_family("monospace")
-                        .child(SharedString::from(server_summary)),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .font_family("monospace")
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(self.bridge.base_url().to_owned())),
-                ),
-            palette,
-        ));
+        let url = |path: &str| web_url(self.bridge.base_url(), path);
 
-        let welcome_url = web_url(self.bridge.base_url(), "/welcome");
-        col = col.child(setting_row(
-            self.i18n.tr("Welcome page"),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n
-                                .tr("See your agents, import projects, and set up your phone.")
-                                .to_owned(),
-                        )),
-                )
-                .child(
-                    div().flex_none().child(
-                        Button::new("about-open-welcome")
-                            .label(self.i18n.tr("Open").to_owned())
-                            .compact()
-                            .outline()
-                            .on_click(move |_, _, cx| cx.open_url(&welcome_url)),
-                    ),
-                ),
-            palette,
-        ));
-
-        let web_about_url = web_url(self.bridge.base_url(), "/settings/about");
-        col = col.child(setting_row(
-            self.i18n.tr("Updates & desktop backend"),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n
-                                .tr("Native client self-updates are not built in yet. Manage server updates or inspect backend details in the web app.")
-                                .to_owned(),
-                        )),
-                )
-                .child(
-                    div().flex_none().child(
-                        Button::new("about-open-web")
-                            .label(self.i18n.tr("Open in browser").to_owned())
-                            .compact()
-                            .outline()
-                            .on_click(move |_, _, cx| cx.open_url(&web_about_url)),
-                    ),
-                ),
-            palette,
-        ));
-
-        // 2. Legal
-        col = col.child(section_heading(self.i18n.tr("Legal"), palette));
-        col = col.child(
-            crate::feed::card(palette)
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(SharedString::from(
-                            self.i18n.tr("Unofficial fork").to_owned(),
-                        )),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n
-                                .tr("p0code is an independent, unofficial fork of T3 Code. It is not affiliated with, endorsed by, or sponsored by T3 Tools, Inc. 'T3 Code' is a trademark of T3 Tools, Inc.")
-                                .to_owned(),
-                        )),
-                ),
-        );
-
-        col = col.child(setting_row(
-            self.i18n.tr("Privacy policy"),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n.tr("How we handle your data.").to_owned(),
-                        )),
-                )
-                .child(
-                    div().flex_none().child(
-                        Button::new("about-privacy")
-                            .label(self.i18n.tr("View policy").to_owned())
-                            .compact()
-                            .outline()
-                            .on_click(|_, _, cx| cx.open_url(PRIVACY_POLICY_URL)),
-                    ),
-                ),
-            palette,
-        ));
-
-        let licenses_url = web_url(self.bridge.base_url(), "/settings/open-source-licenses");
-        col = col.child(setting_row(
-            self.i18n.tr("Open source licenses"),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n
-                                .tr("Notices for dependencies, assets, and optional tools used by p0code.")
-                                .to_owned(),
-                        )),
-                )
-                .child(
-                    div().flex_none().child(
-                        Button::new("about-licenses")
-                            .label(self.i18n.tr("View licenses").to_owned())
-                            .compact()
-                            .outline()
-                            .on_click(move |_, _, cx| cx.open_url(&licenses_url)),
-                    ),
-                ),
-            palette,
-        ));
-
-        let _ = cx;
-        col
+        let app = self
+            .section(palette, "App")
+            .row(
+                self.row(palette, "Version", "Current version of the application.")
+                    .control(version_control),
+            )
+            .row(ui::row(palette, self.text("Server")).description(server))
+            .row(self.link_row(
+                palette,
+                "about-open-welcome",
+                "Welcome page",
+                "See your agents, import projects, and set up your phone.",
+                "Open",
+                url("/welcome"),
+            ))
+            .row(self.link_row(
+                palette,
+                "about-open-web",
+                "Updates & desktop backend",
+                "Native client self-updates are not built in yet. Manage server updates or inspect backend details in the web app.",
+                "Open in browser",
+                url("/settings/about"),
+            ));
+        let legal = self
+            .section(palette, "Legal")
+            .row(self.row(
+                palette,
+                "Unofficial fork",
+                "p0code is an independent, unofficial fork of T3 Code. It is not affiliated with, endorsed by, or sponsored by T3 Tools, Inc. 'T3 Code' is a trademark of T3 Tools, Inc.",
+            ))
+            .row(self.link_row(
+                palette,
+                "about-privacy",
+                "Privacy policy",
+                "How we handle your data.",
+                "View policy",
+                PRIVACY_POLICY_URL.to_owned(),
+            ))
+            .row(self.link_row(
+                palette,
+                "about-licenses",
+                "Open source licenses",
+                "Notices for dependencies, assets, and optional tools used by p0code.",
+                "View licenses",
+                url("/settings/open-source-licenses"),
+            ));
+        ui::page().child(app).child(legal).into_any_element()
     }
 }

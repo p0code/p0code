@@ -1,8 +1,6 @@
 //! The settings building blocks, sized like the web's (`settingsLayout.tsx` and the
 //! `components/ui` controls): a titled section holding a bordered card of rows.
 
-#![allow(dead_code)] // Until every page is built on these.
-
 use std::rc::Rc;
 
 use gpui_kit::base::{Switch as BaseSwitch, SwitchThumb, SwitchTrack};
@@ -11,9 +9,9 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, BoxShadow, Context, ElementId, Entity, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
-    div, point, px, svg,
+    Anchor, AnyElement, App, AppContext as _, BoxShadow, Context, ElementId, Entity, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString, Styled,
+    Window, div, point, px, svg,
 };
 use p0_theme as tokens;
 
@@ -479,20 +477,6 @@ pub(crate) fn kbd(palette: &AppPalette, text: impl Into<SharedString>) -> gpui_k
         .child(text.into())
 }
 
-/// A small status pill.
-pub(crate) fn badge(color: Hsla, text: impl Into<SharedString>) -> gpui_kit::Div {
-    div()
-        .flex_none()
-        .px(px(5.0))
-        .rounded(px(tokens::RADIUS_SM))
-        .bg(color.opacity(0.12))
-        .text_size(px(tokens::TEXT_X2XS.size))
-        .line_height(px(tokens::TEXT_X2XS.line_height))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .child(text.into())
-}
-
 /// A warning or error box between sections.
 pub(crate) fn callout(color: Hsla, surface: Hsla) -> gpui_kit::Div {
     text_xs(div())
@@ -615,5 +599,125 @@ impl P0App {
             SharedString::from(self.i18n.get(p0_i18n::Key::Loading).to_owned()),
         )
         .into_any_element()
+    }
+}
+
+/// The text field kept in `slot`, created with the setting's current value on first use.
+pub(crate) fn field(
+    slot: &mut Option<Entity<InputState>>,
+    initial: String,
+    placeholder: SharedString,
+    window: &mut Window,
+    cx: &mut Context<P0App>,
+) -> Entity<InputState> {
+    slot.get_or_insert_with(|| {
+        cx.new(|cx| {
+            let mut state = InputState::new(window, cx).placeholder(placeholder);
+            state.set_value(initial, window, cx);
+            state
+        })
+    })
+    .clone()
+}
+
+impl P0App {
+    /// A switch row for a boolean server setting.
+    pub(crate) fn server_switch_row(
+        &self,
+        palette: &AppPalette,
+        key: &'static str,
+        title: &str,
+        description: &str,
+        checked: bool,
+        cx: &mut Context<Self>,
+    ) -> Row {
+        let control = self.switch_of(
+            palette,
+            key,
+            title,
+            checked,
+            move |this, on, _, cx| this.patch_settings(serde_json::json!({ key: on }), cx),
+            cx,
+        );
+        self.row(palette, title, description).control(control)
+    }
+
+    /// An input with a Save button that hands the trimmed text to `save`.
+    pub(crate) fn saved_input(
+        &self,
+        palette: &AppPalette,
+        id: &'static str,
+        input: &Entity<InputState>,
+        width: f32,
+        save: impl Fn(&mut P0App, String, &mut Context<P0App>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let saved = input.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(self::input(input, width))
+            .child(button(palette, id, self.text("Save")).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    let value = saved.read(cx).value().trim().to_owned();
+                    save(this, value, cx);
+                },
+            )))
+            .into_any_element()
+    }
+
+    /// A switch that turns a day count on or off, with the count beside it while on.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn days_control(
+        &self,
+        palette: &AppPalette,
+        key: &'static str,
+        title: &str,
+        value: Option<u64>,
+        input: Entity<InputState>,
+        default_days: u64,
+        parse: impl Fn(&str) -> Option<u64> + Copy + 'static,
+        patch: fn(serde_json::Value) -> serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut controls = div().flex().items_center().gap(px(8.0));
+        if value.is_some() {
+            let saved = input.clone();
+            controls = controls
+                .child(self::input(&input, 72.0))
+                .child(note(palette, self.text("days")))
+                .child(
+                    button(
+                        palette,
+                        SharedString::from(format!("save-{key}")),
+                        self.text("Save"),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(days) = parse(&saved.read(cx).value()) {
+                            this.patch_settings(patch(days.into()), cx);
+                        }
+                    })),
+                );
+        }
+        controls
+            .child(self.switch_of(
+                palette,
+                SharedString::from(format!("toggle-{key}")),
+                title,
+                value.is_some(),
+                move |this, on, _, cx| {
+                    let next = if on {
+                        parse(&input.read(cx).value())
+                            .unwrap_or(default_days)
+                            .into()
+                    } else {
+                        serde_json::Value::Null
+                    };
+                    this.patch_settings(patch(next), cx);
+                },
+                cx,
+            ))
+            .into_any_element()
     }
 }

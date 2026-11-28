@@ -2,19 +2,15 @@
 //! hidden auto-archive, auto-settle rules, response streaming mode, and thread title instructions
 //! via `server.updateSettings`.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::switch::Switch;
+use gpui_kit::component::input::InputState;
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, Context, Entity, IntoElement as _, ParentElement as _, SharedString, Window,
 };
+use p0_protocol::RuntimeMode;
 use serde_json::{Value, json};
 
 use crate::app::P0App;
-use crate::feed::choice;
-use crate::settings::section_heading;
-use crate::settings::setting_row;
+use crate::settings::{GeneralServerSettings, ui};
 use crate::theme::AppPalette;
 
 const DEFAULT_HIDDEN_AUTO_ARCHIVE_DAYS: u64 = 30;
@@ -104,97 +100,73 @@ impl P0App {
         palette: &AppPalette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let Some(settings) = self.bridge.server_settings() else {
-            return div()
-                .text_sm()
-                .text_color(palette.muted_foreground)
-                .child(SharedString::from(
-                    self.i18n.get(p0_i18n::Key::Loading).to_owned(),
-                ));
+            return self.loading_note(palette);
         };
         let th = ThreadsServerSettings::from_json(&settings);
-        let mut col = div().flex().flex_col().gap(px(12.0));
+        let state = &mut self.settings_ui.threads;
+        let base_dir = ui::field(
+            &mut state.base_dir_input,
+            th.add_project_base_directory.clone(),
+            "~/".into(),
+            window,
+            cx,
+        );
+        let archive_days = ui::field(
+            &mut state.hidden_archive_days_input,
+            th.hidden_auto_archive_after_days
+                .unwrap_or(DEFAULT_HIDDEN_AUTO_ARCHIVE_DAYS)
+                .to_string(),
+            "30".into(),
+            window,
+            cx,
+        );
+        let settle_days = ui::field(
+            &mut state.auto_settle_days_input,
+            th.sidebar_auto_settle_after_days
+                .unwrap_or(DEFAULT_AUTO_SETTLE_DAYS)
+                .to_string(),
+            "7".into(),
+            window,
+            cx,
+        );
+        let placeholder = self.text("Optional instructions for generated thread titles");
+        let title_instructions = ui::field(
+            &mut self.settings_ui.threads.title_instructions_input,
+            th.thread_title_instructions.clone(),
+            placeholder,
+            window,
+            cx,
+        );
 
-        // 1. New projects
-        col = col.child(section_heading(self.i18n.tr("New projects"), palette));
-        let base_dir_val = th.add_project_base_directory.clone();
-        let base_dir_in = self
-            .settings_ui
-            .threads
-            .base_dir_input
-            .get_or_insert_with(|| {
-                cx.new(|cx| {
-                    let mut st = InputState::new(window, cx).placeholder("~/");
-                    st.set_value(base_dir_val, window, cx);
-                    st
-                })
-            })
-            .clone();
-        let save_base_dir = base_dir_in.clone();
-        col = col.child(setting_row(
-            self.i18n.tr("Add project starts in"),
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(div().w(px(220.0)).child(Input::new(&base_dir_in)))
-                .child(
-                    Button::new("threads-basedir-save")
-                        .label(self.i18n.tr("Save").to_owned())
-                        .compact()
-                        .primary()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let val = save_base_dir.read(cx).value().trim().to_owned();
-                            this.bridge
-                                .update_settings(json!({ "addProjectBaseDirectory": val }));
-                            cx.notify();
-                        })),
-                ),
+        let base_dir_control = self.saved_input(
             palette,
-        ));
-        col = col.child(setting_row(
-            self.i18n.tr("Clone into host folders"),
-            Switch::new("threads-ghq")
-                .checked(th.ghq_clone_layout)
-                .on_click(cx.listener(|this, val: &bool, _, cx| {
-                    this.bridge
-                        .update_settings(json!({ "ghqCloneLayout": *val }));
-                    cx.notify();
-                })),
+            "threads-basedir-save",
+            &base_dir,
+            224.0,
+            |this, value, cx| this.patch_settings(json!({ "addProjectBaseDirectory": value }), cx),
+            cx,
+        );
+        let ghq = self.server_switch_row(
             palette,
-        ));
-
-        let mut env_modes = div().flex().flex_wrap().gap(px(6.0));
-        for (mode, label) in [
-            (None, "Automatic"),
-            (Some("local"), "Local"),
-            (Some("worktree"), "New worktree"),
-        ] {
-            let selected = th.default_thread_env_mode.as_deref() == mode;
-            env_modes = env_modes.child(
-                choice(
-                    format!("threads-env-{}", mode.unwrap_or("auto")),
-                    self.i18n.tr(label).to_owned(),
-                    selected,
+            "ghqCloneLayout",
+            "Clone into host folders",
+            "Clones go to github.com/owner/repo under the folder above, like ghq.",
+            th.ghq_clone_layout,
+            cx,
+        );
+        let new_projects = self
+            .section(palette, "New projects")
+            .row(
+                self.row(
                     palette,
+                    "Add project starts in",
+                    "Leave empty to use \"~/\" when the Add Project browser opens.",
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let val = match mode {
-                        Some(m) => json!(m),
-                        None => Value::Null,
-                    };
-                    this.bridge
-                        .update_settings(json!({ "defaultThreadEnvMode": val }));
-                    cx.notify();
-                })),
-            );
-        }
-        col = col.child(setting_row(
-            self.i18n.tr("Default workspace"),
-            env_modes,
-            palette,
-        ));
+                .control(base_dir_control),
+            )
+            .row(ghq);
 
         let permissions: Vec<_> = crate::composer::RUNTIME_MODES
             .into_iter()
@@ -203,256 +175,170 @@ impl P0App {
                 (mode, SharedString::from(label))
             })
             .collect();
-        col = col.child(setting_row(
-            self.i18n.tr("Default permissions"),
-            crate::settings::ui::select(
-                palette,
-                "threads-permissions",
-                176.0,
-                permissions,
-                &crate::settings::GeneralServerSettings::from_json(&settings).default_runtime_mode,
-                cx.listener(|this, mode: &p0_protocol::RuntimeMode, _, cx| {
-                    this.patch_settings(json!({ "defaultRuntimeMode": mode.as_wire_str() }), cx)
-                }),
-            ),
+        let permissions = ui::select(
             palette,
-        ));
+            "threads-permissions",
+            176.0,
+            permissions,
+            &GeneralServerSettings::from_json(&settings).default_runtime_mode,
+            cx.listener(|this, mode: &RuntimeMode, _, cx| {
+                this.patch_settings(json!({ "defaultRuntimeMode": mode.as_wire_str() }), cx)
+            }),
+        );
+        let workspace = self.select_of(
+            palette,
+            "threads-env",
+            176.0,
+            &[
+                (None, "Automatic"),
+                (Some("local"), "Local"),
+                (Some("worktree"), "New worktree"),
+            ],
+            match th.default_thread_env_mode.as_deref() {
+                Some("local") => Some("local"),
+                Some("worktree") => Some("worktree"),
+                _ => None,
+            },
+            |this, mode: Option<&str>, _, cx| {
+                this.patch_settings(json!({ "defaultThreadEnvMode": mode }), cx)
+            },
+            cx,
+        );
+        let new_threads = self
+            .section(palette, "New threads")
+            .row(
+                self.row(
+                    palette,
+                    "Permissions",
+                    "Default permissions for new threads. Projects can override them.",
+                )
+                .control(permissions),
+            )
+            .row(
+                self.row(
+                    palette,
+                    "Workspace",
+                    "Where new threads start. Projects and their t3.json can override it.",
+                )
+                .control(workspace),
+            );
 
-        // 2. Usage limits
-        col = col.child(section_heading(self.i18n.tr("Usage limits"), palette));
-        for (key, label, checked) in [
-            (
-                "autoResumeLimitedThreads",
-                "Resume after usage limits",
-                th.auto_resume_limited_threads,
-            ),
-            (
-                "snoozeLimitedThreads",
-                "Snooze until limits reset",
-                th.snooze_limited_threads,
-            ),
-        ] {
-            col = col.child(setting_row(
-                self.i18n.tr(label),
-                Switch::new(SharedString::from(format!("threads-{key}")))
-                    .checked(checked)
-                    .on_click(cx.listener(move |this, val: &bool, _, cx| {
-                        this.bridge.update_settings(json!({ key: *val }));
-                        cx.notify();
-                    })),
-                palette,
-            ));
-        }
-
-        let archive_days_str = th
-            .hidden_auto_archive_after_days
-            .unwrap_or(DEFAULT_HIDDEN_AUTO_ARCHIVE_DAYS)
-            .to_string();
-        let archive_in = self
-            .settings_ui
-            .threads
-            .hidden_archive_days_input
-            .get_or_insert_with(|| {
-                cx.new(|cx| {
-                    let mut st = InputState::new(window, cx).placeholder("30");
-                    st.set_value(archive_days_str, window, cx);
-                    st
-                })
-            })
-            .clone();
-        col = col.child(self.render_optional_days_row(
+        let resume = self.server_switch_row(
+            palette,
+            "autoResumeLimitedThreads",
+            "Resume after usage limits",
+            "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
+            th.auto_resume_limited_threads,
+            cx,
+        );
+        let snooze = self.server_switch_row(
+            palette,
+            "snoozeLimitedThreads",
+            "Snooze until limits reset",
+            "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
+            th.snooze_limited_threads,
+            cx,
+        );
+        let archive = self.days_control(
+            palette,
             "hiddenAutoArchiveAfterDays",
             "Archive hidden threads",
             th.hidden_auto_archive_after_days,
+            archive_days,
             DEFAULT_HIDDEN_AUTO_ARCHIVE_DAYS,
-            MAX_HIDDEN_AUTO_ARCHIVE_DAYS,
-            archive_in,
-            palette,
+            |raw| parse_bounded_days(raw, MAX_HIDDEN_AUTO_ARCHIVE_DAYS),
+            |days| json!({ "hiddenAutoArchiveAfterDays": days }),
             cx,
-        ));
+        );
+        let usage_limits = self
+            .section(palette, "Usage limits")
+            .row(resume)
+            .row(snooze)
+            .row(
+                self.row(
+                    palette,
+                    "Archive hidden threads",
+                    "Move hidden threads to the archive after this many days, unless they have an open pull request.",
+                )
+                .control(archive),
+            );
 
-        // 3. Auto-settle
-        col = col.child(section_heading(self.i18n.tr("Auto-settle"), palette));
-        col = col.child(setting_row(
-            self.i18n.tr("Auto-settle merged threads"),
-            Switch::new("threads-autosettle-merge")
-                .checked(th.sidebar_auto_settle_on_merge)
-                .on_click(cx.listener(|this, val: &bool, _, cx| {
-                    this.bridge
-                        .update_settings(json!({ "sidebarAutoSettleOnMerge": *val }));
-                    cx.notify();
-                })),
+        let merged = self.server_switch_row(
             palette,
-        ));
-
-        let settle_days_str = th
-            .sidebar_auto_settle_after_days
-            .unwrap_or(DEFAULT_AUTO_SETTLE_DAYS)
-            .to_string();
-        let settle_in = self
-            .settings_ui
-            .threads
-            .auto_settle_days_input
-            .get_or_insert_with(|| {
-                cx.new(|cx| {
-                    let mut st = InputState::new(window, cx).placeholder("7");
-                    st.set_value(settle_days_str, window, cx);
-                    st
-                })
-            })
-            .clone();
-        col = col.child(self.render_optional_days_row(
+            "sidebarAutoSettleOnMerge",
+            "Auto-settle merged threads",
+            "Settle a thread when its pull request merges. Closed pull requests still settle automatically.",
+            th.sidebar_auto_settle_on_merge,
+            cx,
+        );
+        let inactive = self.days_control(
+            palette,
             "sidebarAutoSettleAfterDays",
             "Auto-settle inactive threads",
             th.sidebar_auto_settle_after_days,
+            settle_days,
             DEFAULT_AUTO_SETTLE_DAYS,
-            MAX_AUTO_SETTLE_DAYS,
-            settle_in,
-            palette,
+            |raw| parse_bounded_days(raw, MAX_AUTO_SETTLE_DAYS),
+            |days| json!({ "sidebarAutoSettleAfterDays": days }),
             cx,
-        ));
-        if th.sidebar_auto_settle_after_days.is_some() {
-            col = col.child(setting_row(
-                self.i18n.tr("Keep threads with a PR"),
-                Switch::new("threads-autosettle-keep-pr")
-                    .checked(th.sidebar_auto_settle_keep_pull_requests)
-                    .on_click(cx.listener(|this, val: &bool, _, cx| {
-                        this.bridge
-                            .update_settings(json!({ "sidebarAutoSettleKeepPullRequests": *val }));
-                        cx.notify();
-                    })),
+        );
+        let mut auto_settle = self.section(palette, "Auto-settle").row(merged).row(
+            self.row(
                 palette,
+                "Auto-settle inactive threads",
+                "Sidebar threads with no activity for this long settle automatically.",
+            )
+            .control(inactive),
+        );
+        if th.sidebar_auto_settle_after_days.is_some() {
+            auto_settle = auto_settle.row(self.server_switch_row(
+                palette,
+                "sidebarAutoSettleKeepPullRequests",
+                "Keep threads with a PR",
+                "Inactivity does not settle threads with a pull request. Merge and close still do.",
+                th.sidebar_auto_settle_keep_pull_requests,
+                cx,
             ));
         }
 
-        // 4. Text generation & streaming
-        col = col.child(section_heading(self.i18n.tr("Text generation"), palette));
-        let mut streaming = div().flex().gap(px(6.0));
-        for (mode, label) in [("paragraph", "Paragraph"), ("turn", "Turn")] {
-            streaming = streaming.child(
-                choice(
-                    format!("threads-stream-{mode}"),
-                    self.i18n.tr(label).to_owned(),
-                    th.response_streaming_mode == mode,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.bridge
-                        .update_settings(json!({ "responseStreamingMode": mode }));
-                    cx.notify();
-                })),
-            );
-        }
-        col = col.child(setting_row(
-            self.i18n.tr("Response streaming"),
-            streaming,
+        let streaming = self.select_of(
             palette,
-        ));
-
-        let title_instr_val = th.thread_title_instructions.clone();
-        let title_placeholder = self
-            .i18n
-            .tr("Optional instructions for generated thread titles")
-            .to_owned();
-        let title_in = self
-            .settings_ui
-            .threads
-            .title_instructions_input
-            .get_or_insert_with(|| {
-                cx.new(|cx| {
-                    let mut st = InputState::new(window, cx).placeholder(title_placeholder);
-                    st.set_value(title_instr_val, window, cx);
-                    st
-                })
-            })
-            .clone();
-        let save_title_in = title_in.clone();
-        col = col.child(setting_row(
-            self.i18n.tr("Thread title instructions"),
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(div().w(px(260.0)).child(Input::new(&title_in)))
-                .child(
-                    Button::new("threads-title-instr-save")
-                        .label(self.i18n.tr("Save").to_owned())
-                        .compact()
-                        .primary()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let val = save_title_in.read(cx).value().trim().to_owned();
-                            this.bridge
-                                .update_settings(json!({ "threadTitleInstructions": val }));
-                            cx.notify();
-                        })),
-                ),
-            palette,
-        ));
-
-        col
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn render_optional_days_row(
-        &self,
-        key: &'static str,
-        label: &'static str,
-        value: Option<u64>,
-        default_days: u64,
-        max_days: u64,
-        input: Entity<InputState>,
-        palette: &AppPalette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let enabled = value.is_some();
-        let save_in = input.clone();
-        let toggle_in = input.clone();
-        let mut controls = div().flex().items_center().gap(px(8.0));
-        if enabled {
-            controls = controls
-                .child(div().w(px(68.0)).child(Input::new(&input)))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(self.i18n.tr("days").to_owned())),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("threads-save-{key}")))
-                        .label(self.i18n.tr("Save").to_owned())
-                        .compact()
-                        .primary()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let raw = save_in.read(cx).value().to_string();
-                            if let Some(days) = parse_bounded_days(&raw, max_days) {
-                                this.bridge.update_settings(json!({ key: days }));
-                                cx.notify();
-                            }
-                        })),
-                );
-        } else {
-            controls = controls.child(
-                div()
-                    .text_xs()
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(self.i18n.tr("Off").to_owned())),
-            );
-        }
-        controls = controls.child(
-            Switch::new(SharedString::from(format!("threads-toggle-{key}")))
-                .checked(enabled)
-                .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                    let next = if *on {
-                        let raw = toggle_in.read(cx).value().to_string();
-                        json!(parse_bounded_days(&raw, max_days).unwrap_or(default_days))
-                    } else {
-                        Value::Null
-                    };
-                    this.bridge.update_settings(json!({ key: next }));
-                    cx.notify();
-                })),
+            "threads-stream",
+            176.0,
+            &[
+                ("paragraph".to_owned(), "Paragraph"),
+                ("turn".to_owned(), "Turn"),
+            ],
+            th.response_streaming_mode.clone(),
+            |this, mode, _, cx| this.patch_settings(json!({ "responseStreamingMode": mode }), cx),
+            cx,
         );
-        setting_row(self.i18n.tr(label), controls, palette)
+        let instructions = self.saved_input(
+            palette,
+            "threads-title-instr-save",
+            &title_instructions,
+            280.0,
+            |this, value, cx| this.patch_settings(json!({ "threadTitleInstructions": value }), cx),
+            cx,
+        );
+        let text_generation = self
+            .section(palette, "Text generation")
+            .row(
+                self.row(palette, "Response streaming", "")
+                    .control(streaming),
+            )
+            .row(
+                self.row(palette, "Thread title instructions", "")
+                    .control(instructions),
+            );
+
+        ui::page()
+            .child(new_projects)
+            .child(new_threads)
+            .child(usage_limits)
+            .child(auto_settle)
+            .child(text_generation)
+            .into_any_element()
     }
 }
 

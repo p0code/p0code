@@ -2,129 +2,134 @@
 //! default file collapse, color scheme, proactive panels, and in-app PR links stored in
 //! `LocalPrefs` (mirroring `ClientSettingsSchema`).
 
-use gpui_kit::component::switch::Switch;
-use gpui_kit::{
-    Context, IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
-};
+use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _};
 
 use crate::app::P0App;
-use crate::feed::choice;
-use crate::settings::section_heading;
-use crate::settings::setting_row;
+use crate::settings::{LocalPrefs, ui};
 use crate::theme::AppPalette;
 
 impl P0App {
+    fn diff_switch(
+        &self,
+        palette: &AppPalette,
+        id: &'static str,
+        title: &str,
+        description: &str,
+        field: fn(&mut LocalPrefs) -> &mut bool,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        let checked = *field(&mut self.prefs.clone());
+        let control = self.switch_of(
+            palette,
+            id,
+            title,
+            checked,
+            move |this, on, window, cx| this.update_prefs(|p| *field(p) = on, window, cx),
+            cx,
+        );
+        self.row(palette, title, description).control(control)
+    }
+
     pub(crate) fn render_diffs_settings(
         &mut self,
         palette: &AppPalette,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let mut col = div().flex().flex_col().gap(px(12.0));
-
-        // 1. Diffs
-        col = col.child(section_heading(self.i18n.tr("Diffs"), palette));
-
-        let mut layout = div().flex().gap(px(6.0));
-        for (val, label) in [("stacked", "Stacked"), ("split", "Split")] {
-            layout = layout.child(
-                choice(
-                    format!("diff-layout-{val}"),
-                    self.i18n.tr(label).to_owned(),
-                    self.prefs.diff_layout == val,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let mut prefs = this.prefs.clone();
-                    prefs.diff_layout = val.to_owned();
-                    this.set_prefs(prefs, window, cx);
-                })),
-            );
-        }
-        col = col.child(setting_row(self.i18n.tr("Diff layout"), layout, palette));
-
-        col = col.child(setting_row(
-            self.i18n.tr("Hide whitespace changes by default"),
-            Switch::new("diff-ignore-ws")
-                .checked(self.prefs.diff_ignore_whitespace)
-                .on_click(cx.listener(|this, val: &bool, window, cx| {
-                    let mut prefs = this.prefs.clone();
-                    prefs.diff_ignore_whitespace = *val;
-                    this.set_prefs(prefs, window, cx);
-                })),
+    ) -> AnyElement {
+        let layout = self.select_of(
             palette,
-        ));
-
-        let mut file_state = div().flex().gap(px(6.0));
-        for (collapsed, label) in [(false, "Expanded"), (true, "Collapsed")] {
-            file_state = file_state.child(
-                choice(
-                    format!("diff-files-{collapsed}"),
-                    self.i18n.tr(label).to_owned(),
-                    self.prefs.diff_files_collapsed == collapsed,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let mut prefs = this.prefs.clone();
-                    prefs.diff_files_collapsed = collapsed;
-                    this.set_prefs(prefs, window, cx);
-                })),
-            );
-        }
-        col = col.child(setting_row(
-            self.i18n.tr("Default diff file state"),
-            file_state,
+            "diff-layout",
+            176.0,
+            &[
+                ("stacked".to_owned(), "Stacked"),
+                ("split".to_owned(), "Split"),
+            ],
+            self.prefs.diff_layout.clone(),
+            |this, value, window, cx| this.update_prefs(|p| p.diff_layout = value, window, cx),
+            cx,
+        );
+        let files = self.select_of(
             palette,
-        ));
-
-        let mut colors = div().flex().gap(px(6.0));
-        for (scheme, label) in [
-            ("red-green", "Red & green"),
-            ("blue-orange", "Blue & orange"),
-        ] {
-            colors = colors.child(
-                choice(
-                    format!("diff-colors-{scheme}"),
-                    self.i18n.tr(label).to_owned(),
-                    self.prefs.diff_color_scheme == scheme,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let mut prefs = this.prefs.clone();
-                    prefs.diff_color_scheme = scheme.to_owned();
-                    this.set_prefs(prefs, window, cx);
-                })),
-            );
-        }
-        col = col.child(setting_row(self.i18n.tr("Diff colors"), colors, palette));
-
-        // 2. Pull requests
-        col = col.child(section_heading(self.i18n.tr("Pull requests"), palette));
-
-        col = col.child(setting_row(
-            self.i18n
-                .tr("Open pull requests and changes panels proactively"),
-            Switch::new("diff-proactive-panels")
-                .checked(self.prefs.proactive_panels_enabled)
-                .on_click(cx.listener(|this, val: &bool, window, cx| {
-                    let mut prefs = this.prefs.clone();
-                    prefs.proactive_panels_enabled = *val;
-                    this.set_prefs(prefs, window, cx);
-                })),
+            "diff-files",
+            176.0,
+            &[(false, "Expanded"), (true, "Collapsed")],
+            self.prefs.diff_files_collapsed,
+            |this, value, window, cx| {
+                this.update_prefs(|p| p.diff_files_collapsed = value, window, cx)
+            },
+            cx,
+        );
+        let colors = self.select_of(
             palette,
-        ));
-
-        col = col.child(setting_row(
-            self.i18n.tr("Open pull requests in p0code"),
-            Switch::new("diff-pr-links-in-app")
-                .checked(self.prefs.pull_request_links_open_in_app)
-                .on_click(cx.listener(|this, val: &bool, window, cx| {
-                    let mut prefs = this.prefs.clone();
-                    prefs.pull_request_links_open_in_app = *val;
-                    this.set_prefs(prefs, window, cx);
-                })),
+            "diff-colors",
+            176.0,
+            &[
+                ("red-green".to_owned(), "Red & green"),
+                ("blue-orange".to_owned(), "Blue & orange"),
+            ],
+            self.prefs.diff_color_scheme.clone(),
+            |this, value, window, cx| {
+                this.update_prefs(|p| p.diff_color_scheme = value, window, cx)
+            },
+            cx,
+        );
+        let whitespace = self.diff_switch(
             palette,
-        ));
-
-        col
+            "diff-ignore-ws",
+            "Hide whitespace changes",
+            "Set whether the diff panel ignores whitespace-only edits by default.",
+            |p| &mut p.diff_ignore_whitespace,
+            cx,
+        );
+        let proactive = self.diff_switch(
+            palette,
+            "diff-proactive",
+            "Open pull requests and changes panels proactively",
+            "Open linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
+            |p| &mut p.proactive_panels_enabled,
+            cx,
+        );
+        let links = self.diff_switch(
+            palette,
+            "diff-pr-links",
+            "Open pull requests in p0code",
+            "Clicking a pull request link opens it in p0code. Turn off to open pull request links like any other link, on your git host.",
+            |p| &mut p.pull_request_links_open_in_app,
+            cx,
+        );
+        ui::page()
+            .child(
+                self.section(palette, "Diffs")
+                    .row(
+                        self.row(
+                            palette,
+                            "Diff layout",
+                            "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.",
+                        )
+                        .control(layout),
+                    )
+                    .row(whitespace)
+                    .row(
+                        self.row(
+                            palette,
+                            "Default diff file state",
+                            "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.",
+                        )
+                        .control(files),
+                    )
+                    .row(
+                        self.row(
+                            palette,
+                            "Diff colors",
+                            "Choose colors for additions and deletions, including change counts.",
+                        )
+                        .control(colors),
+                    ),
+            )
+            .child(
+                self.section(palette, "Pull requests")
+                    .row(proactive)
+                    .row(links),
+            )
+            .into_any_element()
     }
 }

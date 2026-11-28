@@ -5,18 +5,14 @@
 
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::switch::Switch;
+use gpui_kit::component::input::InputState;
 use gpui_kit::{
-    AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, Context, Entity, IntoElement as _, ParentElement as _, Styled as _, Window, div, px,
 };
 use serde_json::{Value, json};
 
 use crate::app::P0App;
-use crate::feed::choice;
-use crate::settings::section_heading;
-use crate::settings::setting_row;
+use crate::settings::ui;
 use crate::theme::AppPalette;
 
 const MAX_RETENTION_DAYS: u64 = 3650;
@@ -122,218 +118,153 @@ impl P0App {
         palette: &AppPalette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         if !self.settings_ui.maintenance.storage_requested {
             self.settings_ui.maintenance.storage_requested = true;
             self.bridge.ensure_storage_subscribed();
         }
         let Some(settings) = self.bridge.server_settings() else {
-            return div()
-                .text_sm()
-                .text_color(palette.muted_foreground)
-                .child(SharedString::from(
-                    self.i18n.get(p0_i18n::Key::Loading).to_owned(),
-                ));
+            return self.loading_note(palette);
         };
         let maint = MaintenanceServerSettings::from_json(&settings);
-        let mut col = div().flex().flex_col().gap(px(12.0));
 
-        // 1. Updates
-        col = col.child(section_heading(self.i18n.tr("Updates"), palette));
-        let update_rows: [(&str, &str, &str, bool); 2] = [
-            (
-                "enableProviderUpdateChecks",
-                "Provider update checks",
-                "Check installed provider CLIs for newer available versions and fetch model catalog updates.",
-                maint.enable_provider_update_checks,
-            ),
-            (
-                "continueThreadsAfterServerUpdate",
-                "Continue threads after restarts",
-                "Automatically resume interrupted threads after an update, crash, or machine restart.",
-                maint.continue_threads_after_server_update,
-            ),
-        ];
-        for (key, label, desc, checked) in update_rows {
-            col = col.child(setting_row(
-                self.i18n.tr(label),
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.0))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(palette.muted_foreground)
-                            .child(SharedString::from(self.i18n.tr(desc).to_owned())),
-                    )
-                    .child(
-                        div().flex_none().child(
-                            Switch::new(SharedString::from(format!("maint-{key}")))
-                                .checked(checked)
-                                .on_click(cx.listener(move |this, val: &bool, _, cx| {
-                                    this.bridge.update_settings(json!({ key: *val }));
-                                    cx.notify();
-                                })),
-                        ),
-                    ),
-                palette,
+        let checks = self.server_switch_row(
+            palette,
+            "enableProviderUpdateChecks",
+            "Provider update checks",
+            "Check installed provider CLIs for newer available versions and fetch model catalog updates. When off, new models may not appear.",
+            maint.enable_provider_update_checks,
+            cx,
+        );
+        let resume = self.server_switch_row(
+            palette,
+            "continueThreadsAfterServerUpdate",
+            "Continue threads after restarts",
+            "Automatically resume interrupted threads after an update, crash, or machine restart on the selected environments.",
+            maint.continue_threads_after_server_update,
+            cx,
+        );
+        let updates = self.section(palette, "Updates").row(checks).row(resume);
+
+        // Custom interval overrides match no profile; picking one resets them.
+        let profile = if maint.has_background_overrides {
+            String::new()
+        } else {
+            maint.background_profile.clone()
+        };
+        let profile = self.select_of(
+            palette,
+            "maint-bg",
+            176.0,
+            &[
+                ("balanced".to_owned(), "Balanced"),
+                ("performance".to_owned(), "Performance"),
+                ("battery-saver".to_owned(), "Battery saver"),
+            ],
+            profile,
+            |this, profile, _, cx| {
+                this.patch_settings(
+                    json!({ "backgroundActivity": {
+                        "schemaVersion": 1, "profile": profile, "overrides": {}
+                    }}),
+                    cx,
+                )
+            },
+            cx,
+        );
+        let mut profile_row = self
+            .row(palette, "Background activity", "")
+            .control(profile);
+        if maint.has_background_overrides {
+            profile_row = profile_row.description(format!(
+                "Custom interval overrides active (base: {}). Selecting a profile resets overrides.",
+                maint.background_profile
             ));
         }
-
-        // 2. Background activity
-        col = col.child(section_heading(
-            self.i18n.tr("Background activity"),
+        let keep_awake = self.server_switch_row(
             palette,
-        ));
-        let mut profiles = div().flex().flex_wrap().gap(px(6.0));
-        for (id, label) in [
-            ("balanced", "Balanced"),
-            ("performance", "Performance"),
-            ("battery-saver", "Battery saver"),
-        ] {
-            let selected = maint.background_profile == id && !maint.has_background_overrides;
-            profiles = profiles.child(
-                choice(
-                    format!("maint-bg-{id}"),
-                    self.i18n.tr(label).to_owned(),
-                    selected,
-                    palette,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.bridge.update_settings(json!({
-                        "backgroundActivity": {
-                            "schemaVersion": 1,
-                            "profile": id,
-                            "overrides": {}
-                        }
-                    }));
-                    cx.notify();
-                })),
-            );
-        }
-        col = col.child(setting_row(
-            self.i18n.tr("Background activity profile"),
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(4.0))
-                .child(profiles)
-                .children(maint.has_background_overrides.then(|| {
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(format!(
-                            "Custom interval overrides active (base: {}). Selecting a profile resets overrides.",
-                            maint.background_profile
-                        )))
-                })),
-            palette,
-        ));
-        col = col.child(setting_row(
-            self.i18n.tr("Keep awake while agents work"),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n
-                                .tr("Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.")
-                                .to_owned(),
-                        )),
-                )
-                .child(
-                    div().flex_none().child(
-                        Switch::new("maint-keep-awake")
-                            .checked(maint.keep_awake_while_agents_work)
-                            .on_click(cx.listener(|this, val: &bool, _, cx| {
-                                this.bridge
-                                    .update_settings(json!({ "keepAwakeWhileAgentsWork": *val }));
-                                cx.notify();
-                            })),
-                    ),
-                ),
-            palette,
-        ));
+            "keepAwakeWhileAgentsWork",
+            "Keep awake while agents work",
+            "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.",
+            maint.keep_awake_while_agents_work,
+            cx,
+        );
+        let background = self
+            .section(palette, "Background activity")
+            .row(profile_row)
+            .row(keep_awake);
 
-        // 3. Artifacts and logs
-        col = col.child(section_heading(self.i18n.tr("Artifacts and logs"), palette));
-
-        let artifacts_str = maint
-            .browser_artifacts_after_days
-            .unwrap_or(DEFAULT_RETENTION_DAYS)
-            .to_string();
-        let artifacts_in = self
-            .settings_ui
-            .maintenance
-            .artifacts_days_input
-            .get_or_insert_with(|| {
-                cx.new(|cx| {
-                    let mut st = InputState::new(window, cx).placeholder("8");
-                    st.set_value(artifacts_str, window, cx);
-                    st
-                })
-            })
-            .clone();
-        col = col.child(self.render_retention_row(
+        let artifacts_input = ui::field(
+            &mut self.settings_ui.maintenance.artifacts_days_input,
+            maint
+                .browser_artifacts_after_days
+                .unwrap_or(DEFAULT_RETENTION_DAYS)
+                .to_string(),
+            "8".into(),
+            window,
+            cx,
+        );
+        let logs_input = ui::field(
+            &mut self.settings_ui.maintenance.logs_days_input,
+            maint
+                .logs_after_days
+                .unwrap_or(DEFAULT_RETENTION_DAYS)
+                .to_string(),
+            "8".into(),
+            window,
+            cx,
+        );
+        let artifacts = self.days_control(
+            palette,
             "browserArtifactsAfterDays",
             "Delete old browser artifacts",
             maint.browser_artifacts_after_days,
-            artifacts_in,
-            palette,
+            artifacts_input,
+            DEFAULT_RETENTION_DAYS,
+            parse_retention_days,
+            |days| json!({ "storageCleanup": { "browserArtifactsAfterDays": days } }),
             cx,
-        ));
-
-        let logs_str = maint
-            .logs_after_days
-            .unwrap_or(DEFAULT_RETENTION_DAYS)
-            .to_string();
-        let logs_in = self
-            .settings_ui
-            .maintenance
-            .logs_days_input
-            .get_or_insert_with(|| {
-                cx.new(|cx| {
-                    let mut st = InputState::new(window, cx).placeholder("8");
-                    st.set_value(logs_str, window, cx);
-                    st
-                })
-            })
-            .clone();
-        col = col.child(self.render_retention_row(
+        );
+        let logs = self.days_control(
+            palette,
             "logsAfterDays",
             "Delete old rotated logs",
             maint.logs_after_days,
-            logs_in,
-            palette,
+            logs_input,
+            DEFAULT_RETENTION_DAYS,
+            parse_retention_days,
+            |days| json!({ "storageCleanup": { "logsAfterDays": days } }),
             cx,
-        ));
+        );
+        let files = self
+            .section(palette, "Artifacts and logs")
+            .row(
+                self.row(
+                    palette,
+                    "Delete old browser artifacts",
+                    "Delete saved browser captures after this many days. Older capture links will no longer open.",
+                )
+                .control(artifacts),
+            )
+            .row(
+                self.row(
+                    palette,
+                    "Delete old rotated logs",
+                    "Delete inactive rotated log files after this many days. Current logs are kept.",
+                )
+                .control(logs),
+            );
 
-        // 4. Cleanup run + report
-        col = col.child(section_heading(self.i18n.tr("Cleanup"), palette));
-        let report_state = self.bridge.storage_cleanup_report();
-        let summary = match &report_state {
+        let report = self.bridge.storage_cleanup_report();
+        let summary = match &report {
             None => self.i18n.tr("Loading last run…").to_owned(),
-            Some(None) => {
-                if maint.has_any_cleanup_rule {
-                    self.i18n.tr("Cleanup hasn't run yet.").to_owned()
-                } else {
-                    self.i18n
-                        .tr("Turn on a cleanup rule to use this.")
-                        .to_owned()
-                }
+            Some(None) if maint.has_any_cleanup_rule => {
+                self.i18n.tr("Cleanup hasn't run yet.").to_owned()
             }
+            Some(None) => self
+                .i18n
+                .tr("Turn on a cleanup rule to use this.")
+                .to_owned(),
             Some(Some(r)) => format!(
                 "Last {} run finished {}: {} recovered ({} removed, {} kept, {} failed).",
                 r.trigger,
@@ -344,293 +275,156 @@ impl P0App {
                 r.counts.failed
             ),
         };
-        let can_run_cleanup = maint.has_any_cleanup_rule;
-        col = col.child(setting_row(
-            self.i18n.tr("Run cleanup"),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(summary)),
-                )
-                .child(
-                    div().flex_none().flex().items_center().gap(px(6.0)).child(
-                        Button::new("maint-cleanup-run")
-                            .label(self.i18n.tr("Delete now").to_owned())
-                            .compact()
-                            .outline()
-                            .disabled(!can_run_cleanup)
-                            .on_click(cx.listener(|this, _, _, _| {
-                                this.bridge.run_storage_cleanup();
-                            })),
-                    ),
-                ),
-            palette,
-        ));
-        if let Some(Some(report)) = &report_state
-            && !report.entries.is_empty()
-        {
-            let mut list = crate::feed::card(palette);
+        let run = ui::button(palette, "maint-cleanup-run", self.text("Delete now"))
+            .disabled(!maint.has_any_cleanup_rule)
+            .on_click(cx.listener(|this, _, _, _| this.bridge.run_storage_cleanup()));
+        let mut run_row = ui::row(palette, self.text("Delete now"))
+            .description(summary)
+            .control(run);
+        if let Some(Some(report)) = &report {
             for entry in report.entries.iter().take(10) {
-                let bytes_txt = entry
+                let bytes = entry
                     .bytes
-                    .map(format_bytes)
-                    .map(|b| format!(" · {b}"))
+                    .map(|b| format!(" · {}", format_bytes(b)))
                     .unwrap_or_default();
-                list = list.child(
-                    div()
-                        .text_xs()
-                        .text_color(if entry.outcome == "failed" {
-                            palette.error
-                        } else {
-                            palette.muted_foreground
-                        })
-                        .child(SharedString::from(format!(
-                            "[{} / {}] {}{}",
-                            entry.kind, entry.outcome, entry.reason, bytes_txt
-                        ))),
+                let line = ui::note(
+                    palette,
+                    format!(
+                        "[{} / {}] {}{bytes}",
+                        entry.kind, entry.outcome, entry.reason
+                    ),
                 );
+                run_row = run_row.below(if entry.outcome == "failed" {
+                    line.text_color(palette.error)
+                } else {
+                    line
+                });
             }
-            if report.entries.len() > 10 || report.omitted_count > 0 {
-                let extra = report.entries.len().saturating_sub(10) as u64 + report.omitted_count;
-                list = list.child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(format!("+{extra} more results"))),
-                );
+            let extra = report.entries.len().saturating_sub(10) as u64 + report.omitted_count;
+            if extra > 0 {
+                run_row = run_row.below(ui::note(palette, format!("+{extra} more results")));
             }
-            col = col.child(list);
         }
+        let cleanup = self.section(palette, "Cleanup").row(run_row);
 
-        // 5. Database storage
-        col = col.child(section_heading(self.i18n.tr("Database"), palette));
-        match self.bridge.database_storage() {
+        let database = self.database_section(palette, cx);
+
+        let open = ui::button(
+            palette,
+            "maint-open-diagnostics",
+            self.text("View diagnostics"),
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.open_settings("/settings/diagnostics", cx);
+        }));
+        let diagnostics = self.section(palette, "Diagnostics").row(
+            self.row(
+                palette,
+                "Diagnostics",
+                "Inspect processes, resource use, and logs on this environment.",
+            )
+            .control(open),
+        );
+
+        ui::page()
+            .child(updates)
+            .child(background)
+            .child(files)
+            .child(cleanup)
+            .child(database)
+            .child(diagnostics)
+            .into_any_element()
+    }
+
+    fn database_section(&mut self, palette: &AppPalette, cx: &mut Context<Self>) -> ui::Section {
+        let section = self.section(palette, "Database");
+        let db = match self.bridge.database_storage() {
             None => {
-                col = col.child(div().text_xs().text_color(palette.muted_foreground).child(
-                    SharedString::from(self.i18n.get(p0_i18n::Key::Loading).to_owned()),
+                return section.row(ui::muted_row(
+                    palette,
+                    self.i18n.get(p0_i18n::Key::Loading).to_owned(),
                 ));
             }
             Some(None) => {
-                col = col.child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n
-                                .tr("Database storage metrics are unavailable on this server.")
-                                .to_owned(),
-                        )),
-                );
+                return section.row(ui::muted_row(
+                    palette,
+                    self.text("Database storage metrics are unavailable on this server."),
+                ));
             }
-            Some(Some(db)) => {
-                let mut db_card = crate::feed::card(palette)
-                    .child(
+            Some(Some(db)) => db,
+        };
+        let vacuum = self.i18n.tr(if db.incremental_vacuum_enabled {
+            "Incremental vacuum: on"
+        } else {
+            "Incremental vacuum: off"
+        });
+        let mut row = ui::row(
+            palette,
+            format!(
+                "Size: {} · Reclaimable: {}",
+                format_bytes(db.database_bytes),
+                format_bytes(db.reclaimable_bytes)
+            ),
+        )
+        .description(vacuum.to_owned())
+        .below(ui::note(
+            palette,
+            format!("Offline compact: {}", db.compact_command),
+        ));
+        if let Some(failure) = &db.reclaim_failure {
+            row = row.below(
+                ui::note(palette, format!("Last reclaim failed: {failure}"))
+                    .text_color(palette.error),
+            );
+        }
+        if db.can_reclaim == Some(true) && db.reclaimable_bytes > 0.0 {
+            if self.settings_ui.maintenance.confirm_reclaim {
+                row = row
+                    .below(
+                        ui::note(
+                            palette,
+                            self.text("This restarts the server to reclaim free pages."),
+                        )
+                        .text_color(palette.warning),
+                    )
+                    .control(
                         div()
                             .flex()
-                            .items_center()
-                            .justify_between()
                             .gap(px(8.0))
-                            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(
-                                SharedString::from(format!(
-                                    "Size: {} · Reclaimable: {}",
-                                    format_bytes(db.database_bytes),
-                                    format_bytes(db.reclaimable_bytes)
-                                )),
-                            ))
                             .child(
-                                div().text_xs().text_color(palette.muted_foreground).child(
-                                    SharedString::from(
-                                        self.i18n
-                                            .tr(if db.incremental_vacuum_enabled {
-                                                "Incremental vacuum: on"
-                                            } else {
-                                                "Incremental vacuum: off"
-                                            })
-                                            .to_owned(),
-                                    ),
-                                ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_family("monospace")
-                            .text_color(palette.muted_foreground)
-                            .child(SharedString::from(format!(
-                                "Offline compact: {}",
-                                db.compact_command
-                            ))),
-                    );
-                if let Some(failure) = &db.reclaim_failure {
-                    db_card = db_card.child(div().text_xs().text_color(palette.error).child(
-                        SharedString::from(format!("Last reclaim failed: {failure}")),
-                    ));
-                }
-                if db.can_reclaim == Some(true) && db.reclaimable_bytes > 0.0 {
-                    if self.settings_ui.maintenance.confirm_reclaim {
-                        db_card = db_card.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(palette.warning)
-                                        .child(SharedString::from(
-                                        self.i18n
-                                            .tr("This restarts the server to reclaim free pages.")
-                                            .to_owned(),
-                                    )),
-                                )
-                                .child(
-                                    Button::new("maint-reclaim-confirm")
-                                        .label(self.i18n.tr("Restart and reclaim").to_owned())
-                                        .compact()
-                                        .danger()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.settings_ui.maintenance.confirm_reclaim = false;
-                                            this.bridge.reclaim_database_space();
-                                            cx.notify();
-                                        })),
-                                )
-                                .child(
-                                    Button::new("maint-reclaim-cancel")
-                                        .label(self.i18n.tr("Cancel").to_owned())
-                                        .compact()
-                                        .outline()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.settings_ui.maintenance.confirm_reclaim = false;
-                                            cx.notify();
-                                        })),
-                                ),
-                        );
-                    } else {
-                        db_card = db_card.child(
-                            div().flex().child(
-                                Button::new("maint-reclaim-start")
-                                    .label(self.i18n.tr("Reclaim freed database space").to_owned())
-                                    .compact()
-                                    .outline()
+                                ui::button(palette, "maint-reclaim-cancel", self.text("Cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.settings_ui.maintenance.confirm_reclaim = true;
+                                        this.settings_ui.maintenance.confirm_reclaim = false;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("maint-reclaim-confirm")
+                                    .label(self.text("Restart and reclaim"))
+                                    .h(px(28.0))
+                                    .danger()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.settings_ui.maintenance.confirm_reclaim = false;
+                                        this.bridge.reclaim_database_space();
                                         cx.notify();
                                     })),
                             ),
-                        );
-                    }
-                }
-                col = col.child(db_card);
+                    );
+            } else {
+                row = row.control(
+                    ui::button(
+                        palette,
+                        "maint-reclaim-start",
+                        self.text("Reclaim freed database space"),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings_ui.maintenance.confirm_reclaim = true;
+                        cx.notify();
+                    })),
+                );
             }
         }
-
-        // 6. Diagnostics shortcut
-        col = col.child(section_heading(self.i18n.tr("Diagnostics"), palette));
-        col = col.child(setting_row(
-            self.i18n.tr("Diagnostics"),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(
-                            self.i18n
-                                .tr("Inspect processes, resource use, and logs on this environment.")
-                                .to_owned(),
-                        )),
-                )
-                .child(
-                    div().flex_none().child(
-                        Button::new("maint-open-diagnostics")
-                            .label(self.i18n.tr("View diagnostics").to_owned())
-                            .compact()
-                            .outline()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_settings("/settings/diagnostics", cx);
-                            })),
-                    ),
-                ),
-            palette,
-        ));
-
-        col
-    }
-
-    fn render_retention_row(
-        &self,
-        field_key: &'static str,
-        label: &'static str,
-        value: Option<u64>,
-        input: Entity<InputState>,
-        palette: &AppPalette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let enabled = value.is_some();
-        let save_in = input.clone();
-        let toggle_in = input.clone();
-        let mut controls = div().flex().items_center().gap(px(8.0));
-        if enabled {
-            controls = controls
-                .child(div().w(px(72.0)).child(Input::new(&input)))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(self.i18n.tr("days").to_owned())),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("maint-save-{field_key}")))
-                        .label(self.i18n.tr("Save").to_owned())
-                        .compact()
-                        .primary()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let raw = save_in.read(cx).value().to_string();
-                            if let Some(days) = parse_retention_days(&raw) {
-                                this.bridge.update_settings(
-                                    json!({ "storageCleanup": { field_key: days } }),
-                                );
-                                cx.notify();
-                            }
-                        })),
-                );
-        } else {
-            controls = controls.child(
-                div()
-                    .text_xs()
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(self.i18n.tr("Off").to_owned())),
-            );
-        }
-        controls = controls.child(
-            Switch::new(SharedString::from(format!("maint-toggle-{field_key}")))
-                .checked(enabled)
-                .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                    let next = if *on {
-                        let raw = toggle_in.read(cx).value().to_string();
-                        json!(parse_retention_days(&raw).unwrap_or(DEFAULT_RETENTION_DAYS))
-                    } else {
-                        Value::Null
-                    };
-                    this.bridge
-                        .update_settings(json!({ "storageCleanup": { field_key: next } }));
-                    cx.notify();
-                })),
-        );
-        setting_row(self.i18n.tr(label), controls, palette)
+        section.row(row)
     }
 }
 
