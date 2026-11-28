@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     Window, div, px,
 };
@@ -16,6 +16,7 @@ use p0_protocol::{
 };
 
 use crate::app::P0App;
+use crate::settings::ui;
 use crate::theme::AppPalette;
 
 #[derive(Default)]
@@ -68,12 +69,12 @@ pub fn command_group(command: &str) -> &'static str {
     let prefix = command.split('.').next().unwrap_or("");
     match prefix {
         "navigation" | "sidebar" | "rightPanel" | "commandPalette" | "filePicker"
-        | "projectSearch" | "editor" | "workspace" | "view" => "Navigation",
+        | "projectSearch" | "editor" => "Navigation",
         "thread" | "chat" | "pullRequest" => "Threads",
         "composer" | "modelPicker" => "Composer",
         "terminal" => "Terminal",
         "preview" | "diff" => "Preview & diff",
-        "theme" | "appearance" | "themeEditor" | "accountProfile" => "Appearance",
+        "theme" | "appearance" | "themeEditor" => "Appearance",
         "script" => "Project scripts",
         _ => "Other",
     }
@@ -222,7 +223,8 @@ pub fn build_rows(rules: &[ResolvedKeybindingRule]) -> Vec<KeybindingRow> {
         );
     }
     let mut rows: Vec<KeybindingRow> = by_id.into_values().collect();
-    rows.sort_by(|a, b| a.command.cmp(&b.command).then(a.wire_key.cmp(&b.wire_key)));
+    // Like the web, a group lists its commands by name.
+    rows.sort_by(|a, b| a.label.cmp(&b.label).then(a.wire_key.cmp(&b.wire_key)));
     rows
 }
 
@@ -253,17 +255,41 @@ pub fn group_rows(rows: Vec<KeybindingRow>) -> Vec<(&'static str, Vec<Keybinding
         .collect()
 }
 
+/// The key caps of a shortcut label: `Ctrl+Shift+F` is three, `Ctrl++` is `Ctrl` and `+`.
+fn key_caps(label: &str) -> Vec<String> {
+    let (modifiers, key) = match label.strip_suffix('+') {
+        Some(rest) => (rest.strip_suffix('+').unwrap_or(rest), Some("+")),
+        None => (label, None),
+    };
+    modifiers
+        .split('+')
+        .chain(key)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            // Function keys read as the key cap does: F6.
+            let function_key = part
+                .strip_prefix('f')
+                .is_some_and(|n| n.parse::<u8>().is_ok());
+            if function_key {
+                part.to_uppercase()
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect()
+}
+
 impl P0App {
     pub(crate) fn render_keybindings(
         &mut self,
         palette: &AppPalette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let search_input = if let Some((input, _)) = &self.settings_ui.keybindings.search_input {
             input.clone()
         } else {
-            let placeholder = self.i18n.tr("Search keybindings").to_owned();
+            let placeholder = self.text("Search keybindings");
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
             let sub = cx.subscribe_in(&input, window, |_, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -276,184 +302,136 @@ impl P0App {
         let query = search_input.read(cx).value().to_string();
 
         let Some(config) = self.bridge.server_config() else {
-            return div()
-                .text_sm()
-                .text_color(palette.muted_foreground)
-                .child(SharedString::from(
-                    self.i18n.get(p0_i18n::Key::Loading).to_owned(),
-                ));
+            return self.loading_note(palette);
         };
 
-        let mut col = div().flex().flex_col().gap(px(14.0));
-
-        // Toolbar: search input + Add keybinding button
-        let is_adding = self.settings_ui.keybindings.adding.is_some();
-        col = col.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(div().flex_1().min_w_0().child(Input::new(&search_input)))
-                .child(
-                    Button::new("kb-add-toggle")
-                        .label(self.i18n.tr("Add keybinding").to_owned())
-                        .compact()
-                        .outline()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if this.settings_ui.keybindings.adding.is_some() {
-                                this.settings_ui.keybindings.adding = None;
-                            } else {
-                                this.settings_ui.keybindings.editing = None;
-                                let command_input = cx.new(|cx| {
-                                    InputState::new(window, cx).placeholder("commandPalette.toggle")
-                                });
-                                command_input.update(cx, |s, cx| s.focus(window, cx));
-                                this.settings_ui.keybindings.adding = Some(NewBindingForm {
-                                    command_input,
-                                    key_input: cx
-                                        .new(|cx| InputState::new(window, cx).placeholder("mod+k")),
-                                    when_input: cx.new(|cx| {
-                                        InputState::new(window, cx).placeholder(
-                                            this.i18n
-                                                .tr("Optional when clause (e.g. !terminalFocus)")
-                                                .to_owned(),
-                                        )
-                                    }),
-                                });
-                            }
-                            cx.notify();
-                        })),
+        let add = ui::icon_label_button(
+            palette,
+            "kb-add-toggle",
+            "plus",
+            self.text("Add keybinding"),
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.toggle_new_keybinding(window, cx);
+        }));
+        let open_file = config.keybindings_config_path.clone().map(|path| {
+            ui::icon_button(
+                palette,
+                "kb-open-file",
+                "file-braces",
+                self.text("Open keybindings.json"),
+            )
+            .on_click(move |_, _, cx| cx.open_with_system(std::path::Path::new(&path)))
+        });
+        let toolbar = div()
+            .w_full()
+            .px(px(16.0))
+            .py(px(12.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div().flex_1().min_w_0().child(
+                    ui::text_sm(Input::new(&search_input))
+                        .h(px(32.0))
+                        .prefix(ui::icon("search", 14.0, palette.muted_foreground)),
                 ),
-        );
-
-        if let Some(path) = config.keybindings_config_path.as_deref() {
-            col = col.child(
-                div()
-                    .text_xs()
-                    .font_family("monospace")
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(path.to_owned())),
-            );
+            )
+            .child(add)
+            .children(open_file);
+        let mut head = ui::section(palette, self.text("Keybindings")).row(toolbar);
+        if !config.issues.is_empty() {
+            head = head.action(ui::icon("triangle-alert", 14.0, palette.warning_accent));
         }
+        let mut page = ui::page().child(head);
 
         if !config.issues.is_empty() {
-            let mut issues_box = crate::feed::card(palette)
-                .border_color(palette.warning)
-                .bg(palette.warning_surface);
+            let mut issues = ui::callout(palette.warning, palette.warning_surface);
             for issue in &config.issues {
-                let msg = issue
+                let message = issue
                     .get("message")
                     .and_then(serde_json::Value::as_str)
-                    .unwrap_or_else(|| self.i18n.tr("Invalid keybindings configuration entry"));
-                issues_box = issues_box.child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.warning)
-                        .child(SharedString::from(msg.to_owned())),
+                    .map(|m| SharedString::from(m.to_owned()))
+                    .unwrap_or_else(|| self.text("Invalid keybindings configuration entry"));
+                issues = issues.child(message);
+            }
+            page = page.child(issues);
+        }
+
+        if let Some(form) = &self.settings_ui.keybindings.adding {
+            let fields = [
+                ("Command", form.command_input.clone()),
+                (
+                    "Shortcut (e.g. mod+k, ctrl+shift+p)",
+                    form.key_input.clone(),
+                ),
+                ("When", form.when_input.clone()),
+            ];
+            let mut section = self.section(palette, "New keybinding");
+            for (label, input) in fields {
+                section = section.row(
+                    self.row(palette, label, "")
+                        .control(ui::input(&input, 280.0)),
                 );
             }
-            col = col.child(issues_box);
-        }
-
-        if is_adding && let Some(form) = &self.settings_ui.keybindings.adding {
-            let cmd_in = form.command_input.clone();
-            let key_in = form.key_input.clone();
-            let when_in = form.when_input.clone();
-            col = col.child(
-                crate::feed::card(palette)
-                    .border_color(palette.primary)
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
-                        SharedString::from(self.i18n.tr("New keybinding").to_owned()),
-                    ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.0))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(palette.muted_foreground)
-                                    .child(SharedString::from(self.i18n.tr("Command").to_owned())),
-                            )
-                            .child(Input::new(&cmd_in))
-                            .child(
-                                div().text_xs().text_color(palette.muted_foreground).child(
-                                    SharedString::from(
-                                        self.i18n
-                                            .tr("Shortcut (e.g. mod+k, ctrl+shift+p)")
-                                            .to_owned(),
-                                    ),
-                                ),
-                            )
-                            .child(Input::new(&key_in))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(palette.muted_foreground)
-                                    .child(SharedString::from(self.i18n.tr("When").to_owned())),
-                            )
-                            .child(Input::new(&when_in)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(8.0))
-                            .pt(px(4.0))
-                            .child(
-                                Button::new("kb-new-save")
-                                    .label(self.i18n.tr("Save").to_owned())
-                                    .compact()
-                                    .primary()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.save_new_keybinding(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("kb-new-cancel")
-                                    .label(self.i18n.tr("Cancel").to_owned())
-                                    .compact()
-                                    .outline()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.settings_ui.keybindings.adding = None;
-                                        cx.notify();
-                                    })),
-                            ),
+            let actions = div()
+                .w_full()
+                .px(px(16.0))
+                .py(px(12.0))
+                .flex()
+                .justify_end()
+                .gap(px(8.0))
+                .child(
+                    ui::button(palette, "kb-new-cancel", self.text("Cancel")).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.settings_ui.keybindings.adding = None;
+                            cx.notify();
+                        }),
                     ),
-            );
+                )
+                .child(
+                    Button::new("kb-new-save")
+                        .label(self.text("Save"))
+                        .h(px(28.0))
+                        .primary()
+                        .on_click(cx.listener(|this, _, _, cx| this.save_new_keybinding(cx))),
+                );
+            page = page.child(section.row(actions));
         }
 
-        let rows = filter_rows(build_rows(&config.keybindings), &query);
-        let groups = group_rows(rows);
+        let groups = group_rows(filter_rows(build_rows(&config.keybindings), &query));
         if groups.is_empty() {
-            return col.child(
-                div()
-                    .py(px(16.0))
-                    .text_sm()
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(
-                        self.i18n.tr("No keybindings match your search.").to_owned(),
-                    )),
-            );
+            return page
+                .child(
+                    ui::note(palette, self.text("No keybindings match your search.")).px(px(16.0)),
+                )
+                .into_any_element();
         }
-
         for (group_name, items) in groups {
-            let mut section_box = div().flex().flex_col().gap(px(4.0)).child(
-                div()
-                    .pt(px(8.0))
-                    .pb(px(4.0))
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(self.i18n.tr(group_name).to_owned())),
-            );
-            for (ix, row) in items.into_iter().enumerate() {
-                section_box =
-                    section_box.child(self.render_keybinding_row(group_name, ix, row, palette, cx));
-            }
-            col = col.child(section_box);
+            let rows: Vec<AnyElement> = items
+                .into_iter()
+                .enumerate()
+                .map(|(ix, row)| self.render_keybinding_row(group_name, ix, row, palette, cx))
+                .collect();
+            page = page.child(self.section(palette, group_name).rows(rows));
         }
-        col
+        page.into_any_element()
+    }
+
+    fn toggle_new_keybinding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_ui.keybindings.adding.take().is_none() {
+            self.settings_ui.keybindings.editing = None;
+            let command_input =
+                cx.new(|cx| InputState::new(window, cx).placeholder("commandPalette.toggle"));
+            command_input.update(cx, |s, cx| s.focus(window, cx));
+            let when = self.text("Optional when clause (e.g. !terminalFocus)");
+            self.settings_ui.keybindings.adding = Some(NewBindingForm {
+                command_input,
+                key_input: cx.new(|cx| InputState::new(window, cx).placeholder("mod+k")),
+                when_input: cx.new(|cx| InputState::new(window, cx).placeholder(when)),
+            });
+        }
+        cx.notify();
     }
 
     fn render_keybinding_row(
@@ -463,231 +441,186 @@ impl P0App {
         row: KeybindingRow,
         palette: &AppPalette,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let is_editing = self
+    ) -> AnyElement {
+        let editing = self
             .settings_ui
             .keybindings
             .editing
             .as_ref()
-            .is_some_and(|e| e.row_id == row.id);
+            .filter(|e| e.row_id == row.id);
+        let hover_group = SharedString::from(format!("kb-{group_name}-{ix}"));
 
-        let mut card = div()
-            .px(px(12.0))
-            .py(px(8.0))
-            .rounded(px(6.0))
-            .bg(palette.card)
-            .border_1()
-            .border_color(if is_editing {
-                palette.primary
-            } else {
-                palette.border
-            })
-            .flex()
-            .flex_col()
-            .gap(px(6.0));
-
-        let mut header_left = div()
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
-            .min_w_0()
+        let when = if row.is_unassigned {
+            self.text("Unassigned")
+        } else if row.when.is_empty() {
+            self.text("Always")
+        } else {
+            SharedString::from(row.when.clone())
+        };
+        let text = div()
             .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                ui::text_sm(div())
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(SharedString::from(row.label.clone())),
+            )
+            .child(
+                ui::text_xs(div())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .text_color(palette.muted_foreground)
+                    .child(self.text("When"))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(crate::theme::mono_family())
+                            .text_size(px(11.0))
+                            .child(when),
+                    ),
+            );
+
+        let edit_row = row.clone();
+        let mut keys = div()
+            .id(SharedString::from(format!("kb-keys-{group_name}-{ix}")))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .rounded(px(6.0))
+            .cursor_pointer()
+            .hover(|s| s.bg(palette.row_hover))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.start_editing_keybinding(&edit_row, window, cx)
+            }));
+        if row.is_unassigned {
+            keys = keys.child(ui::kbd(palette, self.text("Unassigned")).px(px(8.0)));
+        } else {
+            for cap in key_caps(&row.display_key) {
+                keys = keys.child(ui::kbd(palette, cap).px(px(8.0)));
+            }
+        }
+
+        let target = row.clone();
+        let (action_icon, action_label) = if row.is_unassigned || row.is_project_script {
+            ("trash-2", "Remove")
+        } else {
+            ("x", "Unassign")
+        };
+        let unassign = div()
+            .flex_none()
+            .invisible()
+            .group_hover(hover_group.clone(), |s| s.visible())
+            .child(
+                ui::icon_button(
+                    palette,
+                    SharedString::from(format!("kb-remove-{group_name}-{ix}")),
+                    action_icon,
+                    self.text(action_label),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.unassign_keybinding(&target, cx))),
+            );
+
+        let mut block = div()
+            .group(hover_group)
+            .w_full()
+            .px(px(16.0))
+            .py(px(15.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .min_w_0()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(palette.foreground)
-                            .truncate()
-                            .child(SharedString::from(row.label.clone())),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_shrink(1.0)
-                            .text_xs()
-                            .font_family("monospace")
-                            .text_color(palette.muted_foreground)
-                            .truncate()
-                            .child(SharedString::from(row.command.clone())),
-                    ),
+                    .gap(px(12.0))
+                    .child(text)
+                    .children(editing.is_none().then_some(unassign))
+                    .child(keys),
             );
-        if row.is_unassigned {
-            header_left = header_left.child(
-                div()
-                    .text_xs()
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(self.i18n.tr("Unassigned").to_owned())),
-            );
-        } else if !row.when.is_empty() {
-            header_left = header_left.child(
-                div()
-                    .text_xs()
-                    .font_family("monospace")
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(format!("when: {}", row.when))),
-            );
-        }
 
-        let row_for_edit = row.clone();
-        let row_for_unassign = row.clone();
-        let row_for_remove = row.clone();
-        let mut actions = div().flex().items_center().gap(px(6.0)).flex_none();
-
-        if !is_editing {
-            let pill_text = if row.is_unassigned {
-                self.i18n.tr("Unassigned").to_owned()
-            } else {
-                row.display_key.clone()
-            };
-            actions = actions
+        if let Some(edit) = editing {
+            let removed = row.clone();
+            block = block
                 .child(
-                    div()
-                        .id(SharedString::from(format!("kb-pill-{group_name}-{ix}")))
-                        .px(px(8.0))
-                        .py(px(3.0))
-                        .rounded(px(4.0))
-                        .bg(palette.code_bg)
-                        .border_1()
-                        .border_color(palette.border)
-                        .font_family("monospace")
-                        .text_xs()
-                        .text_color(if row.is_unassigned {
-                            palette.muted_foreground
-                        } else {
-                            palette.foreground
-                        })
-                        .cursor_pointer()
-                        .hover(|s| s.border_color(palette.primary))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.start_editing_keybinding(&row_for_edit, window, cx);
-                        }))
-                        .child(SharedString::from(pill_text)),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("kb-remove-{group_name}-{ix}")))
-                        .label(if row.is_unassigned {
-                            self.i18n.tr("Remove").to_owned()
-                        } else {
-                            self.i18n.tr("Unassign").to_owned()
-                        })
-                        .compact()
-                        .outline()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if row_for_unassign.is_unassigned || row_for_unassign.is_project_script
-                            {
-                                this.bridge.remove_keybinding(ServerRemoveKeybindingInput {
-                                    key: row_for_remove.wire_key.clone(),
-                                    command: row_for_remove.command.clone(),
-                                    when: (!row_for_remove.when.is_empty())
-                                        .then(|| row_for_remove.when.clone()),
-                                });
-                            } else {
-                                this.bridge.upsert_keybinding(ServerUpsertKeybindingInput {
-                                    key: row_for_unassign.wire_key.clone(),
-                                    command: row_for_unassign.command.clone(),
-                                    when: Some("false".to_owned()),
-                                    replace: Some(KeybindingReplaceTarget {
-                                        key: row_for_unassign.wire_key.clone(),
-                                        command: row_for_unassign.command.clone(),
-                                        when: (!row_for_unassign.when.is_empty())
-                                            .then(|| row_for_unassign.when.clone()),
-                                    }),
-                                });
-                            }
-                            cx.notify();
-                        })),
-                );
-        }
-
-        card = card.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(8.0))
-                .child(header_left)
-                .child(actions),
-        );
-
-        if is_editing && let Some(edit) = &self.settings_ui.keybindings.editing {
-            let key_in = edit.key_input.clone();
-            let when_in = edit.when_input.clone();
-            let row_remove = row.clone();
-            card =
-                card.child(
                     div()
                         .flex()
-                        .flex_col()
-                        .gap(px(6.0))
-                        .pt(px(4.0))
-                        .border_t_1()
-                        .border_color(palette.border)
+                        .gap(px(8.0))
+                        .child(ui::input_fill(&edit.key_input))
+                        .child(ui::input_fill(&edit.when_input)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.0))
                         .child(
-                            div()
-                                .flex()
-                                .gap(px(8.0))
-                                .child(div().flex_1().child(Input::new(&key_in)))
-                                .child(div().flex_1().child(Input::new(&when_in))),
+                            Button::new(SharedString::from(format!("kb-del-{group_name}-{ix}")))
+                                .label(self.text("Remove"))
+                                .h(px(28.0))
+                                .danger()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.settings_ui.keybindings.editing = None;
+                                    this.remove_keybinding_row(&removed, cx);
+                                })),
                         )
                         .child(
-                            div()
-                                .flex()
-                                .gap(px(6.0))
-                                .child(
-                                    Button::new(SharedString::from(format!(
-                                        "kb-save-{group_name}-{ix}"
-                                    )))
-                                    .label(self.i18n.tr("Save").to_owned())
-                                    .compact()
-                                    .primary()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.save_edited_keybinding(cx);
-                                    })),
-                                )
-                                .child(
-                                    Button::new(SharedString::from(format!(
-                                        "kb-cancel-{group_name}-{ix}"
-                                    )))
-                                    .label(self.i18n.tr("Cancel").to_owned())
-                                    .compact()
-                                    .outline()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.settings_ui.keybindings.editing = None;
-                                        cx.notify();
-                                    })),
-                                )
-                                .child(
-                                    Button::new(SharedString::from(format!(
-                                        "kb-del-{group_name}-{ix}"
-                                    )))
-                                    .label(self.i18n.tr("Remove").to_owned())
-                                    .compact()
-                                    .danger()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.settings_ui.keybindings.editing = None;
-                                        this.bridge.remove_keybinding(
-                                            ServerRemoveKeybindingInput {
-                                                key: row_remove.wire_key.clone(),
-                                                command: row_remove.command.clone(),
-                                                when: (!row_remove.when.is_empty())
-                                                    .then(|| row_remove.when.clone()),
-                                            },
-                                        );
-                                        cx.notify();
-                                    })),
+                            ui::button(
+                                palette,
+                                SharedString::from(format!("kb-cancel-{group_name}-{ix}")),
+                                self.text("Cancel"),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_ui.keybindings.editing = None;
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            Button::new(SharedString::from(format!("kb-save-{group_name}-{ix}")))
+                                .label(self.text("Save"))
+                                .h(px(28.0))
+                                .primary()
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.save_edited_keybinding(cx)),
                                 ),
                         ),
                 );
         }
+        block.into_any_element()
+    }
 
-        card
+    fn remove_keybinding_row(&mut self, row: &KeybindingRow, cx: &mut Context<Self>) {
+        self.bridge.remove_keybinding(ServerRemoveKeybindingInput {
+            key: row.wire_key.clone(),
+            command: row.command.clone(),
+            when: (!row.when.is_empty()).then(|| row.when.clone()),
+        });
+        cx.notify();
+    }
+
+    /// Unassigning keeps the command listed (`when: false`); a row that is already unassigned, or
+    /// a project script's, is removed.
+    fn unassign_keybinding(&mut self, row: &KeybindingRow, cx: &mut Context<Self>) {
+        if row.is_unassigned || row.is_project_script {
+            return self.remove_keybinding_row(row, cx);
+        }
+        self.bridge.upsert_keybinding(ServerUpsertKeybindingInput {
+            key: row.wire_key.clone(),
+            command: row.command.clone(),
+            when: Some("false".to_owned()),
+            replace: Some(KeybindingReplaceTarget {
+                key: row.wire_key.clone(),
+                command: row.command.clone(),
+                when: (!row.when.is_empty()).then(|| row.when.clone()),
+            }),
+        });
+        cx.notify();
     }
 
     fn start_editing_keybinding(
@@ -842,6 +775,14 @@ mod tests {
             group_names,
             vec!["Navigation", "Terminal", "Project scripts"]
         );
+    }
+
+    #[test]
+    fn splits_shortcut_labels_into_key_caps() {
+        assert_eq!(key_caps("Ctrl+Shift+F"), ["Ctrl", "Shift", "F"]);
+        assert_eq!(key_caps("Ctrl++"), ["Ctrl", "+"]);
+        assert_eq!(key_caps("⌘K"), ["⌘K"]);
+        assert_eq!(key_caps("Shift+f6"), ["Shift", "F6"]);
     }
 
     #[test]

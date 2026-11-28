@@ -720,7 +720,7 @@ impl P0App {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(div().flex_1().min_w_0().child(ui::input(&input, 640.0)))
+                    .child(ui::input_fill(&input))
                     .child(
                         ui::button(
                             palette,

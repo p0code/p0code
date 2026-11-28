@@ -454,6 +454,14 @@ pub(crate) fn input(state: &Entity<InputState>, width: f32) -> impl IntoElement 
         .child(text_sm(Input::new(state)).h(px(28.0)))
 }
 
+/// An input taking the rest of a flex line.
+pub(crate) fn input_fill(state: &Entity<InputState>) -> gpui_kit::Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .child(text_sm(Input::new(state)).h(px(28.0)))
+}
+
 /// A key cap, as in the web's `Kbd`.
 pub(crate) fn kbd(palette: &AppPalette, text: impl Into<SharedString>) -> gpui_kit::Div {
     text_xs(div())
