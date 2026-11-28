@@ -132,7 +132,7 @@ function listDeployProviders(
       id,
       builtIn: builtIn !== null,
       label: provider?.label ?? builtIn?.label ?? id,
-      icon: provider?.icon ?? builtIn?.icon ?? null,
+      icon: builtIn?.icon ?? provider?.icon ?? null,
       description: plugin?.manifest.description ?? builtIn?.description ?? null,
       provider,
       plugin,
