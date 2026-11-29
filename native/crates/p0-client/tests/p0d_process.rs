@@ -1,0 +1,130 @@
+//! A `p0d` this client spawned stops with its handle; an attached one is left running.
+#![cfg(unix)]
+
+use std::io::Write as _;
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use p0_client::{P0dLaunchConfig, P0dProcess};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
+
+/// Answers every request like p0d's `/healthz`, so a script can stand in for the daemon.
+async fn healthz() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = [0u8; 1024];
+                let _ = socket.read(&mut request).await;
+                let _ = socket
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .await;
+            });
+        }
+    });
+    port
+}
+
+/// A shell script as the p0d binary: it records its PID, optionally reports ready, and waits.
+fn fake_p0d(dir: &Path, ready_port: Option<u16>) -> (P0dLaunchConfig, PathBuf) {
+    let home = dir.join("userdata");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut cfg = P0dLaunchConfig::for_home(&home);
+    let pid_file = dir.join("pid");
+    let ready = ready_port.map_or_else(String::new, |port| {
+        format!(
+            "printf '{{\"pid\":%d,\"port\":{port},\"url\":\"http://127.0.0.1:{port}\"}}' $$ > '{}'",
+            cfg.ready_file.display()
+        )
+    });
+    let binary = dir.join("p0d");
+    std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .mode(0o755)
+        .open(&binary)
+        .unwrap()
+        .write_all(
+            format!(
+                "#!/bin/sh\necho $$ > '{}'\n{ready}\nexec sleep 60\n",
+                pid_file.display()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    cfg.configured_binary = Some(binary);
+    (cfg, pid_file)
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("p0d-process-{name}-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Running, as opposed to gone or a zombie waiting to be reaped.
+fn running(pid: u32) -> bool {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    let stat = String::from_utf8_lossy(&output.stdout);
+    !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+}
+
+async fn wait_until_stopped(pid: u32) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while running(pid) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the fake p0d kept running");
+}
+
+#[tokio::test]
+async fn shutdown_stops_a_spawned_p0d_and_leaves_an_attached_one() {
+    let dir = temp_dir("shutdown");
+    let (cfg, _) = fake_p0d(&dir, Some(healthz().await));
+    let mut spawned = P0dProcess::attach_or_spawn(cfg.clone()).await.unwrap();
+    assert!(spawned.spawned());
+    let pid = spawned.pid();
+
+    let mut attached = P0dProcess::attach_or_spawn(cfg).await.unwrap();
+    assert!(!attached.spawned());
+    attached.shutdown().await;
+    drop(attached);
+    assert!(running(pid));
+
+    spawned.shutdown().await;
+    wait_until_stopped(pid).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn abandoning_startup_stops_the_p0d_it_spawned() {
+    let dir = temp_dir("abandon");
+    let (cfg, pid_file) = fake_p0d(&dir, None);
+    let startup = P0dProcess::attach_or_spawn(cfg);
+    let started = async {
+        loop {
+            if let Ok(pid) = std::fs::read_to_string(&pid_file)
+                && let Ok(pid) = pid.trim().parse::<u32>()
+            {
+                break pid;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    // What a quit signal during startup does: the startup future is dropped.
+    let pid = tokio::select! {
+        _ = startup => panic!("a p0d that never reports ready cannot start"),
+        pid = started => pid,
+    };
+    wait_until_stopped(pid).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}

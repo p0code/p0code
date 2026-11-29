@@ -20,6 +20,7 @@ mod palette;
 mod preview;
 mod right_panel;
 mod settings;
+mod signals;
 mod terminal;
 mod theme;
 mod timeline;
@@ -34,6 +35,8 @@ use crate::cli::Cli;
 
 fn main() {
     tracing_subscriber::fmt()
+        // A closed terminal fails every write; reporting that to stderr would panic.
+        .log_internal_errors(false)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )

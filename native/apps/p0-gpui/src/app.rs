@@ -884,6 +884,12 @@ pub fn run_gui(bridge: Arc<AppBridge>) {
                 }),
                 ..Default::default()
             };
+            let signalled = bridge.clone();
+            cx.spawn(async move |cx| {
+                signalled.quit_signal().await;
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
             let bridge_w = bridge.clone();
             gpui_kit::open_window(window_opts, cx, move |window, cx| {
                 let view = cx.new(|cx| P0App::new(bridge_w.clone(), window, cx));

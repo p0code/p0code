@@ -154,14 +154,28 @@ impl P0dProcess {
             .env_remove("T3CODE_HOST");
 
         info!(binary = %binary.display(), home = %cfg.home_dir.display(), "spawning p0d");
-        let mut child = cmd.spawn().map_err(|err| {
+        let child = cmd.spawn().map_err(|err| {
             ClientError::Process(format!("failed to spawn {}: {err}", binary.display()))
         })?;
-        let pid = child.id().unwrap_or_default();
+        // Owned by a handle from here on, so abandoning this future mid-startup stops p0d too.
+        let mut handle = Self {
+            url: String::new(),
+            pid: child.id().unwrap_or_default(),
+            bootstrap_secret: Some(secret),
+            child: Some(child),
+            ready_file: None,
+        };
+        let pid = handle.pid;
 
         let deadline = Instant::now() + cfg.startup_timeout;
         loop {
-            if let Some(status) = child.try_wait()? {
+            if let Some(status) = handle
+                .child
+                .as_mut()
+                .map(Child::try_wait)
+                .transpose()?
+                .flatten()
+            {
                 return Err(ClientError::Process(format!(
                     "p0d exited before becoming ready ({status}); see {}",
                     cfg.log_file.display()
@@ -169,18 +183,12 @@ impl P0dProcess {
             }
             if let Some(ready) = read_healthy(http, &cfg.ready_file).await {
                 info!(url = %ready.url, pid, "p0d is ready");
-                return Ok(Self {
-                    url: ready.url,
-                    pid,
-                    bootstrap_secret: Some(secret),
-                    child: Some(child),
-                    ready_file: Some(cfg.ready_file),
-                });
+                handle.url = ready.url;
+                handle.ready_file = Some(cfg.ready_file);
+                return Ok(handle);
             }
             if Instant::now() >= deadline {
-                terminate(pid);
-                let _ = tokio::time::timeout(STOP_GRACE, child.wait()).await;
-                let _ = child.start_kill();
+                handle.shutdown().await;
                 return Err(ClientError::Process(format!(
                     "p0d did not answer /healthz within {}s; see {}",
                     cfg.startup_timeout.as_secs(),

@@ -30,6 +30,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::cli::Cli;
+use crate::signals::QuitSignals;
 use crate::terminal::{DEFAULT_TERMINAL_ID, SharedTerminal, apply_event};
 use p0_terminal::rpc::{
     TERMINAL_ATTACH, TERMINAL_RESIZE, TERMINAL_WRITE, TerminalAttachInput,
@@ -60,7 +61,22 @@ pub struct AppBridge {
     plugins_task: Mutex<Option<JoinHandle<()>>>,
     storage_tasks: Mutex<Option<(JoinHandle<()>, JoinHandle<()>)>>,
     scheduled_tasks_task: Mutex<Option<JoinHandle<()>>>,
-    p0d: Mutex<Option<P0dProcess>>,
+    p0d: P0dSlot,
+    signals: QuitSignals,
+}
+
+/// The `p0d` handle, locked for as long as it takes to stop so a second stopper waits for it.
+type P0dSlot = Arc<tokio::sync::Mutex<Option<P0dProcess>>>;
+
+/// How long a signal leaves the window to quit before `p0d` is stopped without it.
+const SIGNAL_QUIT_GRACE: Duration = Duration::from_secs(3);
+
+async fn stop_p0d(slot: &P0dSlot) {
+    let mut slot = slot.lock().await;
+    if let Some(p0d) = slot.as_mut() {
+        p0d.shutdown().await;
+    }
+    *slot = None;
 }
 
 /// Errors worth a banner: a dropped socket already shows in the connection chip.
@@ -74,7 +90,22 @@ impl AppBridge {
             .worker_threads(2)
             .enable_all()
             .build()?;
-        let (base_url, auth, p0d) = rt.block_on(resolve_connection(cli))?;
+        // Registered before p0d starts, so no signal can end this process and leave it behind.
+        let signals = {
+            let _runtime = rt.enter();
+            QuitSignals::listen()?
+        };
+        let connected = rt.block_on(async {
+            tokio::select! {
+                connected = resolve_connection(cli) => Ok(connected),
+                signal = signals.received() => Err(signal),
+            }
+        });
+        let (base_url, auth, p0d) = match connected {
+            Ok(connected) => connected?,
+            // Dropping the abandoned startup stopped the p0d it had spawned.
+            Err(signal) => std::process::exit(128 + signal),
+        };
         let client = rt.block_on(async { RpcClient::connect(ClientConfig::new(&base_url, auth)) });
 
         let bridge = Arc::new(Self {
@@ -101,10 +132,30 @@ impl AppBridge {
             plugins_task: Mutex::new(None),
             storage_tasks: Mutex::new(None),
             scheduled_tasks_task: Mutex::new(None),
-            p0d: Mutex::new(p0d),
+            p0d: Arc::new(tokio::sync::Mutex::new(p0d)),
+            signals,
         });
         bridge.spawn_background();
+        bridge.spawn_signal_fallback();
         Ok(bridge)
+    }
+
+    /// Resolves when a signal asks the app to quit.
+    pub async fn quit_signal(&self) {
+        self.signals.received().await;
+    }
+
+    /// The window quits on a signal. If it cannot (hung, or its display is gone), this still
+    /// stops `p0d` and exits.
+    fn spawn_signal_fallback(&self) {
+        let signals = self.signals.clone();
+        let p0d = self.p0d.clone();
+        self.rt.spawn(async move {
+            let signal = signals.received().await;
+            tokio::time::sleep(SIGNAL_QUIT_GRACE).await;
+            stop_p0d(&p0d).await;
+            std::process::exit(128 + signal);
+        });
     }
 
     fn spawn_background(&self) {
@@ -963,13 +1014,11 @@ impl AppBridge {
 
     /// Stops a `p0d` this app started. An attached one keeps running for its other clients.
     pub fn shutdown(&self) {
-        let p0d = self.p0d.lock().unwrap().take();
         let client = self.client.clone();
+        let p0d = self.p0d.clone();
         self.rt.block_on(async move {
             client.shutdown().await;
-            if let Some(mut p0d) = p0d {
-                p0d.shutdown().await;
-            }
+            stop_p0d(&p0d).await;
         });
     }
 

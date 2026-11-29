@@ -24,13 +24,16 @@ ratex-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 syntect.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["signal"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 two-face.workspace = true
 url.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 # The OS webview for the Preview tab; Linux has no embeddable one (see `src/preview`).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]

@@ -5377,6 +5377,7 @@ dependencies = [
  "clap",
  "dirs 7.0.0",
  "gpui-kit",
+ "libc",
  "nucleo-matcher",
  "p0-client",
  "p0-i18n",
