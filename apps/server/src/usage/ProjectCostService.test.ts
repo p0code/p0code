@@ -45,7 +45,13 @@ const OTHER_PROJECT = ProjectId.make("project-2");
 const THREAD_1 = ThreadId.make("thread-1");
 const THREAD_2 = ThreadId.make("thread-2");
 
-const seedThread = (threadId: string, projectId: string, model: string, title = "t") =>
+const seedThread = (
+  threadId: string,
+  projectId: string,
+  model: string,
+  title = "t",
+  parentThreadId?: string,
+) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`
@@ -55,7 +61,7 @@ const seedThread = (threadId: string, projectId: string, model: string, title = 
       ) VALUES (
         ${threadId}, ${projectId}, ${title}, 'codex', 'full-access', 'default',
         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z',
-        ${JSON.stringify({ modelSelection: { model } })}
+        ${JSON.stringify({ modelSelection: { model }, ...(parentThreadId === undefined ? {} : { lineage: { parentThreadId } }) })}
       )
     `;
   });
@@ -93,6 +99,26 @@ const usage = (fields: Record<string, unknown>) => ({
 });
 
 describe("ProjectCostService", () => {
+  it.effect("counts the subagent threads a thread delegated to, however deep", () =>
+    Effect.gen(function* () {
+      yield* seedThread("thread-1", PROJECT, "model-a");
+      yield* seedThread("child", PROJECT, "model-a", "t", "thread-1");
+      yield* seedThread("grandchild", OTHER_PROJECT, "model-a", "t", "child");
+      yield* seedThread("unrelated", PROJECT, "model-a");
+      yield* seedTurn("thread-1", usage({ inputTokens: 100, outputTokens: 0 }));
+      yield* seedTurn("child", usage({ inputTokens: 200, outputTokens: 0 }));
+      yield* seedTurn("grandchild", usage({ inputTokens: 400, outputTokens: 0 }));
+      yield* seedTurn("unrelated", usage({ inputTokens: 800, outputTokens: 0 }));
+
+      const service = yield* ProjectCostService.ProjectCostService;
+      const cost = yield* service.readProjectCost({ projectId: PROJECT, threadId: THREAD_1 });
+
+      assert.closeTo(cost.thread?.costUsd ?? Number.NaN, 700 * 0.001, 1e-9);
+      // The project total stays the project's own threads.
+      assert.closeTo(cost.project.costUsd, 1100 * 0.001, 1e-9);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("prices a project's turns per model and splits out one thread", () =>
     Effect.gen(function* () {
       yield* seedThread("thread-1", PROJECT, "model-a");
