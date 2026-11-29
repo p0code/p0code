@@ -11,7 +11,14 @@ import type {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { AlertTriangleIcon, EllipsisIcon, LogOutIcon, RocketIcon, ServerIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  EllipsisIcon,
+  LogOutIcon,
+  PlusIcon,
+  RocketIcon,
+  ServerIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { ProviderInstancesLayout, type ProviderInstanceListRow } from "./ProviderInstancesLayout";
 
@@ -119,6 +126,18 @@ export function DeployProviderSettings({
         titleAction={
           canLink ? (
             <AddProviderButton label={gt("Add deploy provider")} onClick={() => setAdding(true)} />
+          ) : null
+        }
+        listFooter={
+          canLink ? (
+            <button
+              type="button"
+              className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
+              onClick={() => setAdding(true)}
+            >
+              <PlusIcon className="size-4 shrink-0" />
+              <T>Add deploy provider</T>
+            </button>
           ) : null
         }
         toolbar={

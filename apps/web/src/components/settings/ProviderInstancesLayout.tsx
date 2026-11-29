@@ -48,6 +48,8 @@ export interface ProviderInstancesLayoutProps {
   /** Right-hand (or stacked on narrow containers) detail pane. */
   readonly detail: ReactNode;
   readonly detailLabel: string;
+  /** Row pinned under the list (e.g. "+ Add provider"). */
+  readonly listFooter?: ReactNode;
 }
 
 const STATUS_DOT_CLASS: Partial<Record<ProviderInstanceRowStatusTone, string>> = {
@@ -70,6 +72,7 @@ export function ProviderInstancesLayout({
   listLabel,
   detail,
   detailLabel,
+  listFooter,
 }: ProviderInstancesLayoutProps) {
   const baseId = useId();
   const optionRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -228,6 +231,7 @@ export function ProviderInstancesLayout({
                   );
                 })}
               </div>
+              {listFooter ? <div className="border-t border-border/50">{listFooter}</div> : null}
             </ScrollArea>
           </div>
 
