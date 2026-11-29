@@ -1,4 +1,4 @@
-import { BridgeActionInput, BridgeError, BridgeStatus } from "./t3Connect.ts";
+import { BridgeActionInput, BridgeDeviceList, BridgeError, BridgeStatus } from "./t3Connect.ts";
 import {
   PluginInstallInput,
   PluginConsentInput,
@@ -808,6 +808,7 @@ export const WS_METHODS = {
   pluginsInvoke: "plugins.invoke",
   t3ConnectSubscribe: "t3Connect.subscribe",
   t3ConnectInvoke: "t3Connect.invoke",
+  t3ConnectListDevices: "t3Connect.listDevices",
 
   deployOverview: "deploy.overview",
   deployLink: "deploy.link",
@@ -1600,6 +1601,11 @@ const WsT3ConnectSubscribeRpc = Rpc.make(WS_METHODS.t3ConnectSubscribe, {
 const WsT3ConnectInvokeRpc = Rpc.make(WS_METHODS.t3ConnectInvoke, {
   payload: BridgeActionInput,
   success: BridgeStatus,
+  error: Schema.Union([BridgeError, EnvironmentAuthorizationError]),
+});
+const WsT3ConnectListDevicesRpc = Rpc.make(WS_METHODS.t3ConnectListDevices, {
+  payload: Schema.Struct({}),
+  success: BridgeDeviceList,
   error: Schema.Union([BridgeError, EnvironmentAuthorizationError]),
 });
 
@@ -3101,6 +3107,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPluginsInvokeRpc,
   WsT3ConnectSubscribeRpc,
   WsT3ConnectInvokeRpc,
+  WsT3ConnectListDevicesRpc,
   WsDeployOverviewRpc,
   WsDeployLinkRpc,
   WsDeployCliStatusRpc,

@@ -21,7 +21,13 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import { makeRouteIngress } from "./routeIngress.ts";
-import { BridgeConfig, type BridgeConfigPatch, type BridgeStatus } from "@t3tools/contracts";
+import {
+  BridgeConfig,
+  type BridgeConfigPatch,
+  type BridgeDeviceList,
+  type BridgeStatus,
+  ExecutionEnvironmentDescriptor,
+} from "@t3tools/contracts";
 import {
   classifyConnectorLine,
   ensureCloudflared,
@@ -50,6 +56,7 @@ import {
   HealthProofPayload,
   LinkChallengeResponse,
   LinkResponse,
+  ListEnvironmentsResponse,
   ManagedEndpointRuntimeConfig,
   MintCredentialProofPayload,
   OkResponse,
@@ -103,6 +110,7 @@ interface RuntimeState {
 }
 
 const isBridgeError = Schema.is(BridgeError);
+const DEVICE_PROBE_TIMEOUT = Duration.seconds(3);
 const toBridgeError = (error: RelayRequestError | BridgeError) =>
   isBridgeError(error) ? error : new BridgeError({ message: error.message });
 const uuid = SecureRandom.SecureRandom.pipe(Effect.flatMap((random) => random.uuidV4()));
@@ -451,6 +459,51 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
   });
   const unlink = linkLock.withPermits(1)(unlinkUnlocked);
 
+  /** Whether `httpBaseUrl` answers as `environmentId`: the descriptor read any client makes first. */
+  const answersAs = Effect.fn("bridge.answersAs")(
+    function* (httpBaseUrl: string, environmentId: string) {
+      const client = yield* HttpClient.HttpClient;
+      const response = yield* client.get(new URL("/.well-known/t3/environment", httpBaseUrl));
+      const descriptor = yield* HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)(
+        response,
+      );
+      return descriptor.environmentId === environmentId;
+    },
+    Effect.timeout(DEVICE_PROBE_TIMEOUT),
+    Effect.orElseSucceed(() => false),
+  );
+
+  const listDevices = Effect.gen(function* () {
+    const [storedLink, config] = yield* Effect.all([readLink, readConfig]);
+    const relayUrl = storedLink?.relayUrl ?? normalizeRelayUrl(config.relayUrl);
+    if (relayUrl === null) {
+      return yield* new BridgeError({ message: "The T3 Connect relay URL must be HTTPS." });
+    }
+    const token = yield* validToken;
+    const listed = yield* relayRequest({
+      method: "GET",
+      url: `${relayUrl}/v1/environments`,
+      bearer: token.accessToken,
+      schema: ListEnvironmentsResponse,
+    }).pipe(Effect.mapError(toBridgeError));
+    const self = yield* ctx.environment.environmentId;
+    const devices = yield* Effect.forEach(
+      listed.environments,
+      (environment) =>
+        answersAs(environment.endpoint.httpBaseUrl, environment.environmentId).pipe(
+          Effect.map((online) => ({
+            environmentId: environment.environmentId,
+            label: environment.label,
+            httpBaseUrl: environment.endpoint.httpBaseUrl,
+            current: environment.environmentId === self,
+            online,
+          })),
+        ),
+      { concurrency: "unbounded" },
+    );
+    return { devices } satisfies BridgeDeviceList;
+  });
+
   const cancelSignIn = Effect.gen(function* () {
     const fiber = signInFiber;
     signInFiber = null;
@@ -671,6 +724,7 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
       link: () => withStatus(link),
       unlink: () => withStatus(unlink),
       setConfig: (patch: BridgeConfigPatch) => withStatus(setConfig(patch)),
+      listDevices: () => provided(listDevices),
     },
   };
 });

@@ -314,3 +314,44 @@ it("links saved public routes without cloud discovery and excludes this environm
     urls: ["https://abcdef.relay.example.com"],
   });
 });
+
+it("offers only machines another machine can reach, never one on the linking environment's device", () => {
+  const machines = linkableMachines({
+    environments: [
+      // This app's own machine and a second backend on it: reached only at loopback.
+      presentation("mac", "Mac", { saved: ["http://127.0.0.1:3773"] }),
+      presentation("local", "Second backend", { saved: ["http://localhost:4000"] }),
+      presentation("remote", "Remote", { saved: ["https://remote.example.com"] }),
+    ],
+    threadEnvironmentId: EnvironmentId.make("local"),
+    links: [],
+  });
+  expect(machines.map((machine) => machine.label)).toEqual(["Remote"]);
+});
+
+it("fills in T3 Connect addresses and lists machines only T3 Connect knows", () => {
+  const machines = linkableMachines({
+    environments: [
+      presentation("mac", "Mac", { saved: ["http://127.0.0.1:3773"] }),
+      presentation("remote", "Remote", { saved: ["https://remote.example.com"] }),
+    ],
+    threadEnvironmentId: EnvironmentId.make("remote"),
+    links: [],
+    t3Connect: [
+      {
+        environmentId: EnvironmentId.make("mac"),
+        label: "Mac",
+        httpBaseUrl: "https://mac.t3connect.example",
+      },
+      {
+        environmentId: EnvironmentId.make("box"),
+        label: "Box",
+        httpBaseUrl: "https://box.t3connect.example",
+      },
+    ],
+  });
+  expect(machines).toMatchObject([
+    { label: "Mac", connectOnly: false, urls: ["https://mac.t3connect.example"] },
+    { label: "Box", connectOnly: true, connected: false, urls: ["https://box.t3connect.example"] },
+  ]);
+});

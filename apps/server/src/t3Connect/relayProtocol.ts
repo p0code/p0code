@@ -58,6 +58,18 @@ export type LinkResponse = typeof LinkResponse.Type;
 
 export const OkResponse = Schema.Struct({ ok: Schema.Boolean });
 
+/** `GET /v1/environments`: every environment linked to the signed-in account, this one included. */
+export const ListEnvironmentsResponse = Schema.Struct({
+  environments: Schema.Array(
+    Schema.Struct({
+      environmentId: EnvironmentId,
+      label: TrimmedNonEmptyString,
+      endpoint: ManagedEndpoint,
+      linkedAt: TrimmedNonEmptyString,
+    }),
+  ),
+});
+
 const RegisteredClaims = {
   iss: TrimmedNonEmptyString,
   aud: TrimmedNonEmptyString,

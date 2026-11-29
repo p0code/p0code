@@ -171,6 +171,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.pluginsInvoke]: "plugins",
   [WS_METHODS.t3ConnectSubscribe]: "relay",
   [WS_METHODS.t3ConnectInvoke]: "relay",
+  [WS_METHODS.t3ConnectListDevices]: "relay",
   [WS_METHODS.deployOverview]: "deploy",
   [WS_METHODS.deployLink]: "deploy",
   [WS_METHODS.deployCliStatus]: "deploy",

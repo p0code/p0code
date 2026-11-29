@@ -353,3 +353,91 @@ describe("unlinking", () => {
     }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
   });
 });
+
+describe("listing devices", () => {
+  it.live("lists the account's environments and whether each answers as itself", () => {
+    const requests: Array<{ readonly method: string; readonly url: string }> = [];
+    const descriptor = (environmentId: string) => ({
+      environmentId,
+      label: environmentId,
+      platform: { os: "linux", arch: "x64" },
+      serverVersion: "0.0.0-test",
+      capabilities: { repositoryIdentity: true },
+    });
+    const endpoint = (host: string) => ({
+      httpBaseUrl: `https://${host}`,
+      wsBaseUrl: `wss://${host}`,
+      providerKind: "t3_relay",
+    });
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        requests.push({ method: request.method, url: request.url });
+        const url = new URL(request.url);
+        if (url.origin === "https://relay.example") {
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json({
+              environments: [
+                {
+                  environmentId: "env-1",
+                  label: "This one",
+                  endpoint: endpoint("self.example"),
+                  linkedAt: "2026-01-01T00:00:00.000Z",
+                },
+                {
+                  environmentId: "env-2",
+                  label: "Box",
+                  endpoint: endpoint("box.example"),
+                  linkedAt: "2026-01-01T00:00:00.000Z",
+                },
+                {
+                  environmentId: "env-3",
+                  label: "Moved",
+                  endpoint: endpoint("moved.example"),
+                  linkedAt: "2026-01-01T00:00:00.000Z",
+                },
+              ],
+            }),
+          );
+        }
+        // moved.example now answers as another environment.
+        const answers = { "self.example": "env-1", "box.example": "env-2" }[url.hostname];
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json(descriptor(answers ?? "env-other")),
+        );
+      }),
+    );
+    return Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const storage = new Map<string, string>([
+        ["config", JSON.stringify({ relayUrl: "https://relay.example" })],
+        [
+          "token",
+          JSON.stringify({
+            accessToken: "access",
+            refreshToken: "refresh",
+            expiresAtEpochMs: now.epochMilliseconds + 60 * 60_000,
+            identity: "me@example.com",
+          }),
+        ],
+      ]);
+      const bridge = yield* makeBridge(Effect.void, false).pipe(
+        Effect.provideService(BridgeContext, makeTestContext(storage)),
+      );
+      const { devices } = yield* bridge.actions.listDevices();
+      assert.deepStrictEqual(
+        devices.map(({ environmentId, current, online }) => ({ environmentId, current, online })),
+        [
+          { environmentId: "env-1", current: true, online: true },
+          { environmentId: "env-2", current: false, online: true },
+          { environmentId: "env-3", current: false, online: false },
+        ],
+      );
+      assert.deepEqual(requests[0], {
+        method: "GET",
+        url: "https://relay.example/v1/environments",
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
+  });
+});

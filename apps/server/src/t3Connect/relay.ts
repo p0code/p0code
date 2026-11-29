@@ -115,7 +115,7 @@ const describeFailure = Effect.fn("bridge.relay.describeFailure")(function* (
 
 export const relayRequest = Effect.fn("bridge.relay.request")(
   function* <A, I>(input: {
-    readonly method: "POST" | "DELETE";
+    readonly method: "GET" | "POST" | "DELETE";
     readonly url: string;
     readonly bearer: string;
     readonly body?: unknown;
@@ -123,9 +123,9 @@ export const relayRequest = Effect.fn("bridge.relay.request")(
     readonly timeout?: Duration.Input;
   }) {
     const client = yield* HttpClient.HttpClient;
-    const base = (input.method === "POST" ? HttpClientRequest.post : HttpClientRequest.delete)(
-      input.url,
-    ).pipe(HttpClientRequest.bearerToken(input.bearer));
+    const base = HttpClientRequest.make(input.method)(input.url).pipe(
+      HttpClientRequest.bearerToken(input.bearer),
+    );
     const request =
       input.body === undefined ? base : yield* HttpClientRequest.bodyJson(base, input.body);
     const response = yield* client.execute(request);

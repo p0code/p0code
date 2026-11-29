@@ -22,6 +22,7 @@ import { environmentPresentations } from "./presentation";
 
 import { useEnvironmentQuery } from "./query";
 import { useEnvironmentsWithScope } from "./session";
+import { useT3ConnectDevices } from "./t3Connect";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
 
@@ -92,10 +93,13 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
   const links = useEnvironmentQuery(
     enabled ? peerLinkEnvironment.list({ environmentId, input: {} }) : null,
   );
+  // T3 Connect gives each machine on the account a public address any server can reach.
+  const { devices } = useT3ConnectDevices(enabled);
   return linkableMachines({
     environments,
     threadEnvironmentId: environmentId,
     links: links.data?.links ?? [],
+    t3Connect: devices,
   });
 }
 

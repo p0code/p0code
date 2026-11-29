@@ -237,12 +237,20 @@ const make = Effect.gen(function* () {
     Effect.mapError((error) => new BridgeError({ message: error.message })),
   );
 
+  const listDevices = Effect.suspend(() => {
+    const bridge = running?.bridge;
+    return bridge
+      ? bridge.actions.listDevices()
+      : Effect.fail(new BridgeError({ message: "Turn on T3 Connect first." }));
+  }).pipe(Effect.mapError((error) => new BridgeError({ message: error.message })));
+
   return {
     changes: SubscriptionRef.changes(changed).pipe(
       Stream.mapEffect(() => status),
       Stream.mapError((error) => new BridgeError({ message: error.message })),
     ),
     invoke,
+    listDevices,
     routeSecret,
     route: (name: "health" | "mintCredential", body: unknown) =>
       routeGate.withPermits(1)(

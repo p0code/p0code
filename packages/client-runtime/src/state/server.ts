@@ -1559,6 +1559,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:t3-connect:invoke",
       tag: WS_METHODS.t3ConnectInvoke,
     }),
+    t3ConnectDevices: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:t3-connect:devices",
+      tag: WS_METHODS.t3ConnectListDevices,
+    }),
     plugins: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:plugins",
       tag: WS_METHODS.pluginsSubscribe,

@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { EnvironmentId } from "./baseSchemas.ts";
+
 export class BridgeError extends Schema.TaggedError<BridgeError>()("BridgeError", {
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Defect()),
@@ -61,3 +63,19 @@ export const BridgeActionInput = Schema.Union([
   Schema.Struct({ action: Schema.Literal("setEnabled"), enabled: Schema.Boolean }),
 ]);
 export type BridgeActionInput = typeof BridgeActionInput.Type;
+
+/** An environment linked to the signed-in T3 Connect account, as its relay lists it. */
+export const BridgeDevice = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  /** The public address the relay gave it, which other machines reach too. */
+  httpBaseUrl: Schema.String,
+  /** This environment, the one the bridge runs in. */
+  current: Schema.Boolean,
+  /** Whether its address answered as it just now. */
+  online: Schema.Boolean,
+});
+export type BridgeDevice = typeof BridgeDevice.Type;
+
+export const BridgeDeviceList = Schema.Struct({ devices: Schema.Array(BridgeDevice) });
+export type BridgeDeviceList = typeof BridgeDeviceList.Type;
