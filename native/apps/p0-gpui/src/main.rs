@@ -11,6 +11,8 @@ mod diff_panel;
 mod explorer;
 mod feed;
 mod markdown;
+mod math_delims;
+mod math_render;
 mod md_view;
 mod model_name;
 mod model_picker;

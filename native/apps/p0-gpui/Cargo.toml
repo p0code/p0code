@@ -17,6 +17,10 @@ p0-terminal = { path = "../../crates/p0-terminal" }
 p0-theme = { path = "../../crates/p0-theme" }
 nucleo-matcher.workspace = true
 pulldown-cmark.workspace = true
+ratex-layout.workspace = true
+ratex-parser.workspace = true
+ratex-svg.workspace = true
+ratex-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 syntect.workspace = true

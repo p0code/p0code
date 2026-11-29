@@ -31,6 +31,11 @@ http = "1.5.0"
 nucleo-matcher = "0.3.1"
 pulldown-cmark = "0.13.6"
 rand = "0.10.4"
+# LaTeX typesetting for chat math: a pure Rust KaTeX port with the KaTeX fonts built in.
+ratex-layout = { version = "0.1.16", default-features = false }
+ratex-parser = { version = "0.1.16", default-features = false }
+ratex-svg = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
+ratex-types = "0.1.16"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

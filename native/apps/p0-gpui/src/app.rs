@@ -264,6 +264,7 @@ impl P0App {
         };
         Theme::change(mode, Some(window), cx);
         crate::theme::apply_component_theme(dark, cx);
+        crate::math_render::clear(cx);
         cx.notify();
     }
 

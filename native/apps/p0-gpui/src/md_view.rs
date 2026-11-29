@@ -1,20 +1,25 @@
 //! Chat markdown laid out like the web's `.chat-markdown` (`apps/web/src/index.css`): block
 //! spacing, list gutters, inline code pills, code blocks with a header row and syntax colors,
 //! and tables with row rules. Parsing stays in `markdown.rs`.
+//!
+//! A block with math cannot be one text layout (a text run cannot hold an image), so it wraps
+//! word by word around its typeset formulas.
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Element, ElementId, Font, FontStyle, FontWeight,
     GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, InteractiveText,
-    IntoElement, LayoutId, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, StrikethroughStyle, Styled as _, StyledText, TextLayout,
-    TextRun, Window, div, fill, point, px, relative, svg,
+    IntoElement, LayoutId, ObjectFit, ParentElement as _, Pixels, SharedString,
+    StatefulInteractiveElement as _, StrikethroughStyle, Styled as _, StyledImage as _, StyledText,
+    TextLayout, TextRun, Window, div, fill, img, point, px, relative, svg,
 };
 
 use crate::app::P0App;
-use crate::markdown::{Inline, ListMarker, MdBlock, Run};
+use crate::markdown::{Inline, ListMarker, Math, MdBlock, Run};
+use crate::math_render::{PADDING as MATH_PADDING, Typeset, typeset};
 use crate::theme::AppPalette;
 
 /// `text-sm leading-relaxed` on the markdown root.
@@ -37,6 +42,11 @@ const PILL_PAD: char = '\u{202f}';
 const PILL_HEIGHT: f32 = 18.0;
 /// `padding: 0.45rem 0.75rem` on table cells.
 const CELL_PAD_X: f32 = 12.0;
+/// A block longer than this shows its math as written: wrapping it word by word would cost
+/// an element per word.
+const MAX_FLOW_BYTES: usize = 12 * 1024;
+/// How far Inter's baseline sits below the middle of its line, per pixel of text size.
+const BASELINE_BELOW_MIDDLE: f32 = 0.364;
 
 /// How a markdown body is painted: the user bubble tints inline code with its own foreground.
 #[derive(Clone, Copy)]
@@ -238,7 +248,27 @@ fn pad_code(inline: &Inline) -> Cow<'_, Inline> {
     if !inline.runs.iter().any(|r| r.style.code) {
         return Cow::Borrowed(inline);
     }
-    let mut out = Inline::default();
+    // A formula moves right by the padding of every code span before it.
+    let math = inline
+        .math
+        .iter()
+        .map(|m| {
+            let before = inline
+                .runs
+                .iter()
+                .filter(|r| r.style.code && r.range.end <= m.range.start)
+                .count();
+            let shift = before * 2 * PILL_PAD.len_utf8();
+            Math {
+                range: m.range.start + shift..m.range.end + shift,
+                ..m.clone()
+            }
+        })
+        .collect();
+    let mut out = Inline {
+        math,
+        ..Inline::default()
+    };
     let mut cursor = 0;
     for run in &inline.runs {
         out.text.push_str(&inline.text[cursor..run.range.start]);
@@ -285,15 +315,44 @@ fn text_runs(
     )
 }
 
-pub fn inline_text(
+fn inline_text(
+    id: SharedString,
+    inline: &Inline,
+    weight: FontWeight,
+    size: f32,
+    style: MdStyle,
+    palette: &AppPalette,
+) -> AnyElement {
+    let inline = pad_code(inline);
+    let formulas = typeset_math(&inline, size, style.text);
+    if formulas.is_empty() {
+        styled_text(id, &inline, weight, style, palette)
+    } else {
+        math_flow(id, &inline, &formulas, weight, size, style, palette)
+    }
+}
+
+/// The formulas that can be typeset, in order. The others stay as their source text.
+fn typeset_math(inline: &Inline, size: f32, color: Hsla) -> Vec<(&Math, Arc<Typeset>)> {
+    if inline.text.len() > MAX_FLOW_BYTES {
+        return Vec::new();
+    }
+    inline
+        .math
+        .iter()
+        .filter_map(|m| Some((m, typeset(&m.tex, m.display, size, color)?)))
+        .collect()
+}
+
+/// Text of an inline already padded by [`pad_code`].
+fn styled_text(
     id: SharedString,
     inline: &Inline,
     weight: FontWeight,
     style: MdStyle,
     palette: &AppPalette,
 ) -> AnyElement {
-    let inline = pad_code(inline);
-    let runs = text_runs(&inline, weight, style, palette);
+    let runs = text_runs(inline, weight, style, palette);
     let text = StyledText::new(SharedString::from(inline.text.clone())).with_runs(runs);
     let layout = text.layout().clone();
     let codes: Vec<Range<usize>> = inline
@@ -329,6 +388,219 @@ pub fn inline_text(
         color: code_color(style, palette).opacity(0.1),
     }
     .into_any_element()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Piece {
+    Text(Range<usize>),
+    Formula(usize),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Unit {
+    /// Words and inline formulas with no space between them, which wrap together.
+    Word(Vec<Piece>),
+    Display(usize),
+    Break,
+}
+
+/// Whether a line may wrap between two characters that have no space between them, which
+/// Chinese and Japanese allow almost anywhere but not before closing punctuation or after
+/// opening punctuation.
+fn wraps_between(before: char, after: char) -> bool {
+    let wide = |c: char| {
+        matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+            | '\u{ff00}'..='\u{ff60}' | '\u{20000}'..='\u{3ffff}')
+    };
+    (wide(before) || wide(after))
+        && !"([{（「『【〈《〔｛［".contains(before)
+        && !",.;:?!)]}、。，．：；？！）」』】〉》〕｝］".contains(after)
+}
+
+/// What a line with math wraps by. `formulas` holds each one's range and whether it is display
+/// math, which takes a line of its own. Code spans are never split.
+fn flow_units(inline: &Inline, formulas: &[(Range<usize>, bool)]) -> Vec<Unit> {
+    /// Stands for a formula when deciding whether the text beside it may wrap.
+    const FORMULA: char = 'x';
+    fn close(units: &mut Vec<Unit>, word: &mut Vec<Piece>) {
+        if !word.is_empty() {
+            units.push(Unit::Word(std::mem::take(word)));
+        }
+    }
+    // Returns the last character of the range.
+    let text = |range: Range<usize>,
+                mut before: Option<char>,
+                units: &mut Vec<Unit>,
+                word: &mut Vec<Piece>| {
+        let mut start = range.start;
+        let mut spaced = false;
+        for (offset, ch) in inline.text[range.clone()].char_indices() {
+            let ix = range.start + offset;
+            let in_code = runs_from(inline, ix)
+                .first()
+                .is_some_and(|r| r.style.code && r.range.start < ix);
+            let space = ch.is_whitespace() && ch != PILL_PAD && !in_code;
+            let wraps = !in_code
+                && !space
+                && (spaced || before.is_some_and(|before| wraps_between(before, ch)));
+            if ch == '\n' || wraps {
+                // Spaces right after a display formula or a break would indent the line.
+                let blank = inline.text[start..ix].trim().is_empty();
+                if start < ix && !(blank && word.is_empty()) {
+                    word.push(Piece::Text(start..ix));
+                }
+                close(units, word);
+                start = ix;
+                spaced = false;
+            }
+            if ch == '\n' {
+                units.push(Unit::Break);
+                start = ix + 1;
+            } else {
+                spaced |= space;
+            }
+            before = Some(ch);
+        }
+        if start < range.end {
+            let blank = inline.text[start..range.end].trim().is_empty();
+            if !(blank && word.is_empty()) {
+                word.push(Piece::Text(start..range.end));
+            }
+            if spaced {
+                close(units, word);
+            }
+        }
+        before
+    };
+    let mut units = Vec::new();
+    let mut word = Vec::new();
+    let mut cursor = 0;
+    let mut before = None;
+    for (ix, (range, display)) in formulas.iter().enumerate() {
+        let last = text(cursor..range.start, before, &mut units, &mut word);
+        if *display {
+            close(&mut units, &mut word);
+            units.push(Unit::Display(ix));
+            before = None;
+        } else {
+            if range.start > cursor && last.is_some_and(|c| wraps_between(c, FORMULA)) {
+                close(&mut units, &mut word);
+            }
+            word.push(Piece::Formula(ix));
+            before = Some(FORMULA);
+        }
+        cursor = range.end;
+    }
+    text(cursor..inline.text.len(), before, &mut units, &mut word);
+    close(&mut units, &mut word);
+    units
+}
+
+/// The runs that end after `ix`; they are in order and do not overlap.
+fn runs_from(inline: &Inline, ix: usize) -> &[Run] {
+    &inline.runs[inline.runs.partition_point(|r| r.range.end <= ix)..]
+}
+
+/// The part of `inline` in `range`, with its runs.
+fn slice(inline: &Inline, range: Range<usize>) -> Inline {
+    Inline {
+        text: inline.text[range.clone()].to_owned(),
+        runs: runs_from(inline, range.start)
+            .iter()
+            .take_while(|r| r.range.start < range.end)
+            .filter_map(|r| {
+                let start = r.range.start.max(range.start);
+                let end = r.range.end.min(range.end);
+                (start < end).then(|| Run {
+                    range: start - range.start..end - range.start,
+                    style: r.style,
+                    link: r.link.clone(),
+                })
+            })
+            .collect(),
+        math: Vec::new(),
+    }
+}
+
+/// Space above and below an inline formula so that, centered in its line like the words
+/// beside it, its baseline meets theirs.
+fn baseline_padding(ascent: f32, descent: f32, size: f32) -> (f32, f32) {
+    let excess = ascent - descent - 2.0 * BASELINE_BELOW_MIDDLE * size;
+    ((-excess).max(0.0), excess.max(0.0))
+}
+
+fn formula_image(formula: &Typeset) -> gpui_kit::Img {
+    img(formula.image.clone())
+        .w(px(formula.width))
+        .h(px(formula.height()))
+        .object_fit(ObjectFit::Contain)
+}
+
+fn math_flow(
+    id: SharedString,
+    inline: &Inline,
+    formulas: &[(&Math, Arc<Typeset>)],
+    weight: FontWeight,
+    size: f32,
+    style: MdStyle,
+    palette: &AppPalette,
+) -> AnyElement {
+    let ranges: Vec<_> = formulas
+        .iter()
+        .map(|(m, _)| (m.range.clone(), m.display))
+        .collect();
+    let piece = |piece: &Piece| match piece {
+        Piece::Text(range) => styled_text(
+            SharedString::from(format!("{id}-{}", range.start)),
+            &slice(inline, range.clone()),
+            weight,
+            style,
+            palette,
+        ),
+        Piece::Formula(ix) => {
+            let formula = &formulas[*ix].1;
+            let (above, below) = baseline_padding(formula.ascent, formula.descent, size);
+            div()
+                .max_w_full()
+                .mx(px(-MATH_PADDING))
+                .pt(px(above))
+                .pb(px(below))
+                .child(formula_image(formula).max_w_full())
+                .into_any_element()
+        }
+    };
+    let mut flow = div().w_full().min_w_0().flex().flex_wrap().items_center();
+    for unit in flow_units(inline, &ranges) {
+        flow = flow.child(match unit {
+            Unit::Word(pieces) => match pieces.as_slice() {
+                [only] => piece(only),
+                several => div()
+                    .max_w_full()
+                    .flex()
+                    .items_center()
+                    .children(several.iter().map(piece))
+                    .into_any_element(),
+            },
+            // A formula wider than the column scrolls sideways; the wheel still scrolls the feed.
+            Unit::Display(ix) => div()
+                .id(SharedString::from(format!("{id}-display-{ix}")))
+                .w_full()
+                .min_w_0()
+                .flex()
+                .py(px(4.0))
+                .overflow_x_scroll()
+                .restrict_scroll_to_axis()
+                .child(
+                    div()
+                        .flex_none()
+                        .mx_auto()
+                        .child(formula_image(&formulas[ix].1)),
+                )
+                .into_any_element(),
+            Unit::Break => div().w_full().into_any_element(),
+        });
+    }
+    flow.into_any_element()
 }
 
 /// Space above `block` when it follows `prev`, with CSS margin collapsing.
@@ -475,14 +747,25 @@ fn table(
         .len()
         .max(rows.iter().map(Vec::len).max().unwrap_or(0));
     // The browser's auto layout shares the width in proportion to each column's longest cell.
-    let width_of = |inline: &Inline, weight: FontWeight| {
-        let inline = pad_code(inline);
+    let text_width = |inline: &Inline, weight: FontWeight| {
         let text: SharedString = inline.text.replace('\n', " ").into();
-        let runs = text_runs(&inline, weight, style, palette);
+        let runs = text_runs(inline, weight, style, palette);
         let line = window
             .text_system()
             .shape_line(text, px(BODY_SIZE), &runs, None);
         f32::from(line.width)
+    };
+    let width_of = |inline: &Inline, weight: FontWeight| {
+        let inline = pad_code(inline);
+        let mut width = 0.0;
+        let mut cursor = 0;
+        // A typeset formula takes its image's width, not its source's.
+        for (math, formula) in typeset_math(&inline, BODY_SIZE, style.text) {
+            width += text_width(&slice(&inline, cursor..math.range.start), weight);
+            width += formula.width - 2.0 * MATH_PADDING;
+            cursor = math.range.end;
+        }
+        width + text_width(&slice(&inline, cursor..inline.text.len()), weight)
     };
     let weights: Vec<f32> = (0..cols)
         .map(|c| {
@@ -530,6 +813,7 @@ fn table(
                     SharedString::from(format!("{id}-{r}-{c}")),
                     inline,
                     weight,
+                    BODY_SIZE,
                     style,
                     palette,
                 ));
@@ -702,6 +986,7 @@ impl P0App {
                             id,
                             inline,
                             FontWeight::SEMIBOLD,
+                            size,
                             MdStyle {
                                 text: color,
                                 ..style
@@ -711,7 +996,14 @@ impl P0App {
                         .into_any_element()
                 }
                 MdBlock::Paragraph(inline) => div()
-                    .child(inline_text(id, inline, FontWeight::NORMAL, style, palette))
+                    .child(inline_text(
+                        id,
+                        inline,
+                        FontWeight::NORMAL,
+                        BODY_SIZE,
+                        style,
+                        palette,
+                    ))
                     .into_any_element(),
                 MdBlock::ListItem {
                     depth,
@@ -738,6 +1030,7 @@ impl P0App {
                         id,
                         inline,
                         FontWeight::NORMAL,
+                        BODY_SIZE,
                         style,
                         palette,
                     )))
@@ -754,7 +1047,14 @@ impl P0App {
                         .pt(px(inside))
                         .border_l_2()
                         .border_color(style.text.opacity(0.35))
-                        .child(inline_text(id, inline, FontWeight::NORMAL, style, palette))
+                        .child(inline_text(
+                            id,
+                            inline,
+                            FontWeight::NORMAL,
+                            BODY_SIZE,
+                            style,
+                            palette,
+                        ))
                         .into_any_element()
                 }
                 MdBlock::Code { language, code } => self
@@ -835,6 +1135,83 @@ mod tests {
             runs.iter()
                 .any(|r| r.len == "clamp".len() && r.font.family == mono_font().family)
         );
+    }
+
+    /// The units a line wraps by, formulas as `<n>` inline and `[n]` display.
+    fn units(source: &str) -> Vec<String> {
+        let blocks = parse_markdown(source);
+        let MdBlock::Paragraph(inline) = &blocks[0] else {
+            panic!("paragraph");
+        };
+        let inline = pad_code(inline);
+        let ranges: Vec<_> = inline
+            .math
+            .iter()
+            .map(|m| (m.range.clone(), m.display))
+            .collect();
+        for (math, (range, _)) in inline.math.iter().zip(&ranges) {
+            assert!(inline.text[range.clone()].contains(&math.tex));
+        }
+        flow_units(&inline, &ranges)
+            .into_iter()
+            .map(|unit| match unit {
+                Unit::Word(pieces) => pieces
+                    .into_iter()
+                    .map(|p| match p {
+                        Piece::Text(r) => inline.text[r].replace(PILL_PAD, ""),
+                        Piece::Formula(ix) => format!("<{ix}>"),
+                    })
+                    .collect::<Vec<_>>()
+                    .join("+"),
+                Unit::Display(ix) => format!("[{ix}]"),
+                Unit::Break => "\\n".to_owned(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn math_lines_wrap_by_word_and_keep_punctuation_with_formulas() {
+        assert_eq!(
+            units("Let `a b` be ($x$), so:\\[y\\] holds $z$."),
+            [
+                "Let ",
+                "a b ",
+                "be ",
+                "(+<0>+), ",
+                "so:",
+                "[1]",
+                "holds ",
+                "<2>+."
+            ]
+        );
+    }
+
+    #[test]
+    fn math_lines_wrap_between_chinese_characters() {
+        assert_eq!(
+            units("设函数$f$在（$a$）上。见`x`。"),
+            [
+                "设",
+                "函",
+                "数",
+                "<0>",
+                "在",
+                "（+<1>+）",
+                "上。",
+                "见",
+                "x。"
+            ]
+        );
+    }
+
+    #[test]
+    fn inline_formulas_share_the_text_baseline() {
+        // Mostly above the baseline: padded below. Mostly below: padded above.
+        for (ascent, descent) in [(20.0, 1.0), (6.0, 6.0)] {
+            let (above, below) = baseline_padding(ascent, descent, 14.0);
+            let baseline = above + ascent - (above + ascent + descent + below) / 2.0;
+            assert!((baseline - BASELINE_BELOW_MIDDLE * 14.0).abs() < 0.001);
+        }
     }
 
     #[test]

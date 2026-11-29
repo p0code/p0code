@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
+use crate::math_delims::{self, Formula, Piece};
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RunStyle {
     pub strong: bool,
@@ -26,11 +28,21 @@ pub struct Run {
     pub link: Option<String>,
 }
 
+/// A formula inside an [`Inline`]. `range` covers its source in the text, so a formula that
+/// cannot be typeset needs nothing but to be left there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Math {
+    pub range: Range<usize>,
+    pub tex: String,
+    pub display: bool,
+}
+
 /// Text of one block plus the runs that style parts of it (plain text has no run).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Inline {
     pub text: String,
     pub runs: Vec<Run>,
+    pub math: Vec<Math>,
 }
 
 impl Inline {
@@ -111,6 +123,7 @@ struct Builder {
     heading: Option<u8>,
     code: Option<(Option<String>, String)>,
     table: Option<TableFrame>,
+    formulas: Vec<Formula>,
 }
 
 #[derive(Default)]
@@ -132,12 +145,31 @@ impl Builder {
 
     fn text(&mut self, text: &str) {
         if let Some((_, code)) = self.code.as_mut() {
-            code.push_str(text);
+            code.push_str(&math_delims::restore(text, &self.formulas));
             return;
         }
         let style = self.run_style();
         let link = self.links.last().cloned();
-        self.inline.push(text, style, link.as_deref());
+        // A link's label stays clickable text.
+        if link.is_some() {
+            let text = math_delims::restore(text, &self.formulas);
+            self.inline.push(&text, style, link.as_deref());
+            return;
+        }
+        for piece in math_delims::pieces(text, &self.formulas) {
+            match piece {
+                Piece::Text(text) => self.inline.push(text, style, None),
+                Piece::Math(formula) => {
+                    let start = self.inline.text.len();
+                    self.inline.push(&formula.source, style, None);
+                    self.inline.math.push(Math {
+                        range: start..self.inline.text.len(),
+                        tex: formula.tex.clone(),
+                        display: formula.display,
+                    });
+                }
+            }
+        }
     }
 
     fn inline_code(&mut self, text: &str) {
@@ -146,7 +178,8 @@ impl Builder {
             ..self.run_style()
         };
         let link = self.links.last().cloned();
-        self.inline.push(text, style, link.as_deref());
+        let text = math_delims::restore(text, &self.formulas);
+        self.inline.push(&text, style, link.as_deref());
     }
 
     fn flush(&mut self) {
@@ -182,14 +215,18 @@ impl Builder {
     }
 }
 
-pub fn parse_markdown(input: &str) -> Vec<MdBlock> {
-    let mut opts = Options::empty();
-    opts.insert(Options::ENABLE_STRIKETHROUGH);
-    opts.insert(Options::ENABLE_TASKLISTS);
-    opts.insert(Options::ENABLE_TABLES);
+pub fn parser_options() -> Options {
+    Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES
+}
 
+pub fn parse_markdown(input: &str) -> Vec<MdBlock> {
     let mut b = Builder::default();
-    for event in Parser::new_ext(input, opts) {
+    let marked = math_delims::extract(input).map(|(markdown, formulas)| {
+        b.formulas = formulas;
+        markdown
+    });
+    let source = marked.as_deref().unwrap_or(input);
+    for event in Parser::new_ext(source, parser_options()) {
         match event {
             Event::Start(Tag::Heading { level, .. }) => {
                 b.flush();
@@ -261,7 +298,10 @@ pub fn parse_markdown(input: &str) -> Vec<MdBlock> {
             Event::End(TagEnd::Emphasis) => b.style.1 = b.style.1.saturating_sub(1),
             Event::Start(Tag::Strikethrough) => b.style.2 += 1,
             Event::End(TagEnd::Strikethrough) => b.style.2 = b.style.2.saturating_sub(1),
-            Event::Start(Tag::Link { dest_url, .. }) => b.links.push(dest_url.into_string()),
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                let url = math_delims::restore(&dest_url, &b.formulas).into_owned();
+                b.links.push(url);
+            }
             Event::End(TagEnd::Link) => {
                 b.links.pop();
             }
@@ -472,6 +512,41 @@ mod tests {
         assert_eq!(text(header), ["Step", "Tool"]);
         assert_eq!(text(&rows[0]), ["Read", "read"]);
         assert!(rows[0][1].runs[0].style.code);
+    }
+
+    #[test]
+    fn math_keeps_its_source_in_the_text_and_survives_markdown() {
+        let blocks = parse_markdown(
+            "**Energy** $E_a = m*c*$ and \\(x\\).\n\n- \\[ a \\\\ b \\]\n\n| $|y|$ |\n|---|\n\n\
+             Costs $5 and $10, code `$x$`, [$z$](https://x.dev).",
+        );
+        let [
+            MdBlock::Paragraph(first),
+            MdBlock::ListItem { inline: item, .. },
+            MdBlock::Table { header, .. },
+            MdBlock::Paragraph(last),
+        ] = blocks.as_slice()
+        else {
+            panic!("{blocks:?}");
+        };
+        assert_eq!(first.text, "Energy $E_a = m*c*$ and \\(x\\).");
+        let sources: Vec<_> = first
+            .math
+            .iter()
+            .map(|m| (&first.text[m.range.clone()], m.tex.as_str(), m.display))
+            .collect();
+        assert_eq!(
+            sources,
+            [
+                ("$E_a = m*c*$", "E_a = m*c*", false),
+                ("\\(x\\)", "x", false)
+            ]
+        );
+        assert_eq!(item.math[0].tex, "a \\\\ b");
+        assert!(item.math[0].display);
+        assert_eq!(header[0].math[0].tex, "|y|");
+        assert!(last.math.is_empty());
+        assert_eq!(last.text, "Costs $5 and $10, code $x$, $z$.");
     }
 
     #[test]

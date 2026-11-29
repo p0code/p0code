@@ -219,6 +219,7 @@ impl P0App {
         if self.feed.thread_id != self.thread.thread_id {
             self.feed.thread_id.clone_from(&self.thread.thread_id);
             self.md_cache.clear();
+            crate::math_render::clear(cx);
             self.feed.details.clear();
             let count = rows.len();
             self.feed.rows = rows;
