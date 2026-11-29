@@ -268,6 +268,17 @@ fn custom_models_patch(settings: &Value, provider: &ServerProvider, slugs: Vec<S
 }
 
 /// The driver's logo as the web draws it, or two initials where it has none.
+/// The web lists a built-in driver's default instance only once it matters: Codex and Claude
+/// always, the others when enabled or configured. Added instances are always listed.
+fn is_listed(provider: &ServerProvider, settings: &Value) -> bool {
+    provider.instance_id != provider.driver
+        || matches!(provider.driver.as_str(), "codex" | "claudeAgent")
+        || provider.enabled
+        || settings["providerInstances"]
+            .get(&provider.instance_id)
+            .is_some()
+}
+
 fn driver_mark(provider: &ServerProvider, palette: &AppPalette) -> AnyElement {
     match crate::assets::provider_logo(&provider.driver, palette.dark) {
         Some(path) => img(path).size(px(16.0)).flex_none().into_any_element(),
@@ -326,13 +337,19 @@ impl P0App {
         };
         let settings = self.bridge.server_settings().unwrap_or_else(|| json!({}));
         let prefs = ProviderModelPrefs::from_settings(&settings);
+        let listed: Vec<&ServerProvider> = config
+            .providers
+            .iter()
+            .filter(|p| is_listed(p, &settings))
+            .collect();
         let selected = self
             .settings_ui
             .providers
             .selected
             .as_deref()
-            .and_then(|id| config.providers.iter().find(|p| p.instance_id == id))
-            .or_else(|| config.providers.first());
+            .and_then(|id| listed.iter().find(|p| p.instance_id == id))
+            .or_else(|| listed.first())
+            .copied();
 
         let refresh = ui::ghost_button(
             palette,
@@ -345,8 +362,7 @@ impl P0App {
             cx.notify();
         }));
 
-        let rows: Vec<AnyElement> = config
-            .providers
+        let rows: Vec<AnyElement> = listed
             .iter()
             .map(|provider| {
                 let active = selected.is_some_and(|s| s.instance_id == provider.instance_id);
@@ -437,16 +453,38 @@ impl P0App {
         .into_any_element()
     }
 
+    /// The web's list line (`getProviderSummary` and the signed-in account).
     fn provider_status(&self, provider: &ServerProvider) -> SharedString {
-        match provider.status {
-            ServerProviderState::Ready => self.text("Available"),
-            ServerProviderState::Warning => self.text("Warning"),
-            ServerProviderState::Error => {
-                SharedString::from(self.i18n.get(p0_i18n::Key::Error).to_owned())
-            }
-            ServerProviderState::Disabled => self.text("Disabled"),
-            ServerProviderState::Unknown => SharedString::default(),
-        }
+        let auth = provider.auth.as_ref();
+        let method = auth.and_then(|a| a.label.as_deref().or(a.kind.as_deref()));
+        let signed = auth.map(|a| a.status.as_str());
+        let with_method = |plain: &str, templated: &str| match method {
+            Some(method) => self.i18n.tr_format(templated, &[("method", method)]),
+            None => self.i18n.tr(plain).to_owned(),
+        };
+        let headline = if !provider.enabled || provider.status == ServerProviderState::Disabled {
+            self.i18n.tr("Disabled").to_owned()
+        } else if !provider.installed {
+            self.i18n.tr("Not found").to_owned()
+        } else if signed == Some("unauthenticated") {
+            with_method("Not authenticated", "Not authenticated · {method}")
+        } else if provider.status == ServerProviderState::Warning {
+            self.i18n.tr("Needs attention").to_owned()
+        } else if provider.status == ServerProviderState::Error {
+            self.i18n.tr("Unavailable").to_owned()
+        } else if signed == Some("authenticated") {
+            with_method("Authenticated", "Authenticated · {method}")
+        } else {
+            self.i18n.tr("Available").to_owned()
+        };
+        let email = auth
+            .filter(|a| provider.enabled && a.status == "authenticated")
+            .and_then(|a| a.email.as_deref())
+            .filter(|e| !e.trim().is_empty());
+        SharedString::from(match email {
+            Some(email) => format!("{headline} · {email}"),
+            None => headline,
+        })
     }
 
     fn provider_list_row(
@@ -462,7 +500,7 @@ impl P0App {
         let toggled = provider.clone();
         let toggled_settings = settings.clone();
         // The web fades a disabled provider unless its details are open.
-        let fade = if provider.enabled || active { 1.0 } else { 0.7 };
+        let fade = if provider.enabled || active { 1.0 } else { 0.6 };
         let name_color = if provider.enabled {
             palette.foreground
         } else {
@@ -474,8 +512,11 @@ impl P0App {
             .flex()
             .items_center()
             .gap(px(12.0))
-            .when(active, |d| d.bg(palette.popover.opacity(0.8)))
-            .when(!active, |d| d.hover(|s| s.bg(palette.popover.opacity(0.4))))
+            // `bg-foreground/[0.06]` when picked; a fainter fill under the pointer.
+            .when(active, |d| d.bg(palette.foreground.opacity(0.06)))
+            .when(!active, |d| {
+                d.hover(|s| s.bg(palette.foreground.opacity(0.025)))
+            })
             .child(
                 div()
                     .id(SharedString::from(format!("prov-select-{id}")))
@@ -669,9 +710,6 @@ impl P0App {
         );
 
         let mut status = self.provider_status(provider).to_string();
-        if let Some(label) = provider.auth.as_ref().and_then(|a| a.label.clone()) {
-            status = format!("{status} · {label}");
-        }
         if let Some(message) = provider.message.as_deref().filter(|m| !m.is_empty()) {
             status = format!("{status} · {message}");
         }
@@ -895,6 +933,23 @@ mod tests {
             "models": []
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn never_configured_disabled_drivers_are_not_listed() {
+        let provider = |instance: &str, driver: &str, enabled: bool| ServerProvider {
+            instance_id: instance.into(),
+            driver: driver.into(),
+            enabled,
+            ..sample_provider()
+        };
+        let settings = json!({"providerInstances": {"pi": {"driver": "pi"}}});
+        let listed = |p: ServerProvider| is_listed(&p, &settings);
+        assert!(listed(provider("codex", "codex", false)));
+        assert!(!listed(provider("cursor", "cursor", false)));
+        assert!(listed(provider("cursor", "cursor", true)));
+        assert!(listed(provider("pi", "pi", false)));
+        assert!(listed(provider("devReplay", "acpRegistry", false)));
     }
 
     #[test]

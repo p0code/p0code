@@ -2,6 +2,7 @@
 //! with a search field, and the page in a readable column.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
@@ -543,21 +544,38 @@ impl P0App {
             );
         }
 
+        let field_row = div().flex_none().child(field);
+        // The search field stays put; the list scrolls under it.
         div()
             .id("settings-nav")
             .w(px(NAV_WIDTH))
             .flex_none()
             .h_full()
-            .overflow_y_scroll()
+            .min_h_0()
             .bg(palette.sidebar)
             .border_r_1()
             .border_color(palette.sidebar_edge)
-            .p(px(tokens::SIDEBAR_CONTENT_INSET))
             .flex()
             .flex_col()
-            .gap(px(8.0))
-            .child(field)
-            .child(list)
+            .child(
+                field_row
+                    .px(px(tokens::SIDEBAR_CONTENT_INSET))
+                    .py(px(tokens::SIDEBAR_CONTENT_INSET))
+                    .border_b_1()
+                    .border_color(palette.sidebar_edge),
+            )
+            .child(
+                div().flex_1().min_h_0().child(
+                    div()
+                        .id("settings-nav-list")
+                        .size_full()
+                        .px(px(tokens::SIDEBAR_CONTENT_INSET))
+                        .pt(px(4.0))
+                        .pb(px(tokens::SIDEBAR_CONTENT_INSET))
+                        .child(list)
+                        .overflow_y_scrollbar(),
+                ),
+            )
     }
 
     fn render_settings_body(

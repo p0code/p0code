@@ -277,6 +277,11 @@ pub fn apply_component_theme(dark: bool, cx: &mut App) {
         t.sidebar_accent_foreground = c(s.sidebar_foreground);
         t.sidebar_primary = c(a.primary);
         t.sidebar_primary_foreground = c(a.primary_foreground);
+        // The web's `--app-scrollbar-thumb`.
+        let thumb = if dark { c(0xffffff5c) } else { c(0xd9d9d9ff) };
+        t.scrollbar = Hsla::transparent_black();
+        t.scrollbar_thumb = thumb;
+        t.scrollbar_thumb_hover = thumb;
         t.switch = c(a.input);
         t.switch_thumb = c(a.background);
         t.slider_bar = c(a.primary);

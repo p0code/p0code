@@ -35,6 +35,7 @@ mod chrome;
 mod flow;
 mod hero;
 mod history;
+mod hover;
 mod palette;
 mod sidebar;
 mod threads;
@@ -165,6 +166,11 @@ impl P0App {
         let appearance_sub = cx.observe_window_appearance(window, |this, window, cx| {
             this.apply_theme(window, cx);
         });
+        let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.set_model_picker_open(false, window, cx);
+            }
+        });
 
         // One repaint per frame at most, and none while nothing changes.
         let link_app = cx.entity().downgrade();
@@ -221,7 +227,7 @@ impl P0App {
             attachments: AttachmentTray::default(),
             attachment_images: AttachmentImageCache::default(),
             completion: Completion::default(),
-            _subs: vec![composer_sub, appearance_sub],
+            _subs: vec![composer_sub, appearance_sub, activation_sub],
         };
         app.apply_theme(window, cx);
         app
@@ -909,6 +915,7 @@ impl Render for P0App {
                 root = root.child(self.render_settings(path, &palette, window, cx));
             }
         }
+        root = root.child(hover::clear_hover_on_exit());
         if let Some(dialog) = self.render_dialog(&palette, cx) {
             root = root.child(dialog);
         }

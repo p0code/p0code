@@ -32,6 +32,8 @@ pub struct PickerState {
     /// composer card.
     pub permissions_open: Option<bool>,
     pub permissions_preview: Option<RuntimeMode>,
+    /// The select option whose choices are showing.
+    option_open: Option<String>,
     /// `None` follows the selected model's provider.
     tab: Option<String>,
     search: Option<(Entity<InputState>, Subscription)>,
@@ -365,6 +367,7 @@ impl P0App {
         self.model_picker.tab = None;
         self.model_picker.legacy_open = false;
         self.model_picker.permissions_open = None;
+        self.model_picker.option_open = None;
         if open {
             let placeholder = self.i18n.tr("Search models...").to_owned();
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
@@ -768,7 +771,14 @@ pub fn render_popover(
         .child(rail)
         .child(list_column);
     if let Some(model) = current {
-        body = body.child(effort_column(model, selection, &look, i18n, cx));
+        body = body.child(effort_column(
+            model,
+            selection,
+            app.model_picker.option_open.as_deref(),
+            &look,
+            i18n,
+            cx,
+        ));
     }
 
     // Footer: speed segments, and the permissions menu at the end (`ComposerPickerFooter`).
@@ -996,9 +1006,66 @@ fn permissions_menu(
     ))
 }
 
+/// A select option's choices, over its row with the current one checked.
+fn option_menu(
+    base: &ModelSelection,
+    option: &OptionDescriptor,
+    choices: &[OptionChoice],
+    current: Option<&str>,
+    look: &Look,
+    cx: &mut Context<P0App>,
+) -> impl IntoElement + use<> {
+    let palette = look.palette;
+    let mut menu = div()
+        .id("model-option-menu")
+        .occlude()
+        .w(px(EFFORT_WIDTH - 16.0))
+        .max_h(px(BODY_HEIGHT - 80.0))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .p(px(4.0))
+        .rounded(px(tokens::RADIUS_LG))
+        .bg(look.colors.popover)
+        .border_1()
+        .border_color(palette.border)
+        .shadow(popup_shadow(palette.dark))
+        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+            this.model_picker.option_open = None;
+            cx.notify();
+        }));
+    for choice in choices {
+        let next = with_option(base, &option.id, Value::String(choice.id.clone()));
+        menu = menu.child(
+            look.row(SharedString::from(format!("choice-{}", choice.id)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.pick_model(next.clone(), cx);
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(SharedString::from(choice.label.clone())),
+                )
+                .when(current == Some(choice.id.as_str()), |row| {
+                    row.child(icon("icons/check.svg", 14.0, palette.foreground))
+                }),
+        );
+    }
+    div().absolute().top_0().right_0().child(deferred(
+        anchored()
+            .anchor(Anchor::BottomRight)
+            .snap_to_window_with_margin(px(8.0))
+            .child(menu),
+    ))
+}
+
 fn effort_column(
     model: &PickerModel,
     selection: Option<&ModelSelection>,
+    option_open: Option<&str>,
     look: &Look,
     i18n: &p0_i18n::Catalog,
     cx: &mut Context<P0App>,
@@ -1069,7 +1136,7 @@ fn effort_column(
         }
     }
     // The model's other options, one row each under a rule: a select names its current value
-    // and steps to the next on a click, a boolean flips.
+    // and opens its choices in a popover, a boolean flips.
     let others: Vec<&OptionDescriptor> = model.column_options().collect();
     if !others.is_empty() {
         let mut group = div()
@@ -1083,40 +1150,42 @@ fn effort_column(
         for d in others {
             let base = selection.cloned().unwrap_or_else(|| model.selection());
             let value = d.value(selection);
-            let (shown, next, trailing) = match &d.kind {
+            let current = value.as_ref().and_then(Value::as_str);
+            let mut shown = String::new();
+            let mut menu = None;
+            let trailing = match &d.kind {
                 OptionKind::Select(choices) => {
-                    let ix = choices.iter().position(|c| {
-                        value.as_ref().and_then(Value::as_str) == Some(c.id.as_str())
-                    });
-                    let shown = ix.map(|i| choices[i].label.clone()).unwrap_or_default();
-                    let after = choices.get(ix.map_or(0, |i| (i + 1) % choices.len()));
-                    let next =
-                        after.map(|c| with_option(&base, &d.id, Value::String(c.id.clone())));
-                    (
-                        shown,
-                        next,
-                        icon("icons/chevron-right.svg", 14.0, palette.muted_foreground)
-                            .into_any_element(),
-                    )
+                    shown = choices
+                        .iter()
+                        .find(|c| Some(c.id.as_str()) == current)
+                        .map(|c| c.label.clone())
+                        .unwrap_or_default();
+                    if option_open == Some(d.id.as_str()) {
+                        menu = Some(option_menu(&base, d, choices, current, look, cx));
+                    }
+                    icon("icons/chevron-right.svg", 14.0, palette.muted_foreground)
+                        .into_any_element()
                 }
                 OptionKind::Boolean => {
-                    let on = value == Some(Value::Bool(true));
-                    (
-                        String::new(),
-                        Some(with_option(&base, &d.id, Value::Bool(!on))),
-                        switch(on, palette).into_any_element(),
-                    )
+                    switch(value == Some(Value::Bool(true)), palette).into_any_element()
                 }
             };
+            let id = d.id.clone();
+            let flipped = matches!(d.kind, OptionKind::Boolean)
+                .then(|| with_option(&base, &d.id, Value::Bool(value != Some(Value::Bool(true)))));
             group = group.child(
                 look.row(SharedString::from(format!("option-{}", d.id)))
+                    .relative()
                     .h_auto()
                     .py(px(4.0))
-                    .when_some(next, |row, next| {
-                        row.on_click(
-                            cx.listener(move |this, _, _, cx| this.pick_model(next.clone(), cx)),
-                        )
-                    })
+                    .on_click(cx.listener(move |this, _, _, cx| match &flipped {
+                        Some(next) => this.pick_model(next.clone(), cx),
+                        None => {
+                            let open = &mut this.model_picker.option_open;
+                            *open = (open.as_deref() != Some(id.as_str())).then(|| id.clone());
+                            cx.notify();
+                        }
+                    }))
                     .child(
                         div()
                             .flex_1()
@@ -1136,11 +1205,12 @@ fn effort_column(
                                     div()
                                         .truncate()
                                         .line_height(px(tokens::TEXT_SM.line_height))
-                                        .child(SharedString::from(shown)),
+                                        .child(SharedString::from(shown.clone())),
                                 )
                             }),
                     )
-                    .child(trailing),
+                    .child(trailing)
+                    .children(menu),
             );
         }
         rows = rows.child(group);

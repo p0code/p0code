@@ -102,6 +102,8 @@ pub enum ServerProviderState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerProviderAuth {
     pub status: String,
+    #[serde(rename = "type", default)]
+    pub kind: Option<String>,
     #[serde(default)]
     pub label: Option<String>,
     #[serde(default)]
