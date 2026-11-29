@@ -1194,7 +1194,7 @@ async fn resolve_connection(
     let home = cli.resolved_home();
     let local_bootstrap = |secret: String| AuthMode::LocalBootstrap {
         secret,
-        client_label: "p0code native".to_owned(),
+        client_label: p0_i18n::APP_NAME.to_owned(),
     };
     if let Some(url) = &cli.url {
         let auth = match &cli.token {

@@ -5379,6 +5379,7 @@ dependencies = [
  "gpui-kit",
  "libc",
  "nucleo-matcher",
+ "objc2-foundation 0.3.2",
  "p0-client",
  "p0-i18n",
  "p0-protocol",

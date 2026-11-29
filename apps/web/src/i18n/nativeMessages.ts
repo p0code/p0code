@@ -6,6 +6,12 @@ import { msg } from "gt-react";
 const NATIVE_CLIENT_MESSAGES = [
   msg("All turns"),
   msg("Path to a file"),
+  msg("About {app}"),
+  msg("Hide {app}"),
+  msg("Quit {app}"),
+  msg("Hide Others"),
+  msg("Show All"),
+  msg("Services"),
   msg("Type the folder path; no folder picker is available."),
   msg("Uploading…"),
   msg("Truncated"),

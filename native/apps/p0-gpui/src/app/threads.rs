@@ -11,6 +11,7 @@ use gpui_kit::{
 use p0_protocol::{ModelSelection, ProjectShell};
 
 use super::flow::{self, Landing};
+use super::history::Place;
 use super::{P0App, View};
 use crate::composer::composer_providers;
 
@@ -187,6 +188,8 @@ impl P0App {
                             self.composer_input
                                 .update(cx, |state, cx| state.set_value("", window, cx));
                             self.attachments.clear();
+                            // Back skips the draft, which is now this thread.
+                            self.history.replace(Place::Thread(id.clone()));
                             self.open_thread(id, cx);
                         }
                         // The message stays in the composer to be sent again.

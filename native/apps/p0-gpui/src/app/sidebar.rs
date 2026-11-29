@@ -5,8 +5,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop,
-    linear_gradient, px, svg,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, svg,
 };
 use p0_i18n::Key;
 use p0_protocol::{ProjectShell, ThreadShell, ThreadStatus};
@@ -58,9 +57,10 @@ impl P0App {
     pub(super) fn render_sidebar(
         &self,
         palette: &AppPalette,
-        dark: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let dark = palette.dark;
         let mut list = div()
             .flex()
             .flex_col()
@@ -122,7 +122,7 @@ impl P0App {
             .bg(palette.sidebar)
             .border_r_1()
             .border_color(palette.sidebar_edge)
-            .child(self.render_sidebar_header(palette, cx))
+            .child(self.render_sidebar_header(palette, window, cx))
             .child(self.render_sidebar_search(palette, cx))
             .children(self.render_connection_notice(palette, cx))
             .child(
@@ -135,45 +135,20 @@ impl P0App {
             .child(self.render_sidebar_footer(palette, cx))
     }
 
-    /// The 52px title row. The web paints the theme's stage artwork here; this is its tint only.
+    /// The 52px title row, which holds the window controls.
     fn render_sidebar_header(
         &self,
         palette: &AppPalette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        div()
+        let row = div()
+            .id("sidebar-header")
             .relative()
             .h(px(tokens::WORKSPACE_TOPBAR_HEIGHT))
             .flex_none()
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(80.0))
-                    .bg(linear_gradient(
-                        180.0,
-                        linear_color_stop(palette.primary_accent.opacity(0.8), 0.0),
-                        linear_color_stop(palette.sidebar.opacity(0.0), 1.0),
-                    )),
-            )
-            .child(
-                div()
-                    .id("sidebar-toggle")
-                    .absolute()
-                    .top(px(12.0))
-                    .left(px(13.0))
-                    .size(px(tokens::WORKSPACE_TITLEBAR_CONTROL_SIZE))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(tokens::CONTROL_RADIUS))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(palette.sidebar_row_hover))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx)))
-                    .child(icon("panel-left-close", ICON, palette.sidebar_foreground)),
-            )
+            .child(self.render_titlebar_controls(palette, window, cx));
+        self.drag_region(row, cx)
     }
 
     fn render_sidebar_search(
@@ -275,7 +250,7 @@ impl P0App {
             .font_weight(FontWeight::MEDIUM)
             .text_color(palette.sidebar_muted_foreground)
             .hover(|s| s.bg(palette.sidebar_row_hover))
-            .child(self.project_monogram(&self.project_label(project), palette))
+            .child(self.project_monogram(&self.project_label(project), 16.0, palette))
             .child(
                 div()
                     .flex_1()
@@ -294,7 +269,12 @@ impl P0App {
             )
     }
 
-    pub(super) fn project_monogram(&self, title: &str, palette: &AppPalette) -> impl IntoElement {
+    pub(super) fn project_monogram(
+        &self,
+        title: &str,
+        size: f32,
+        palette: &AppPalette,
+    ) -> impl IntoElement {
         let (text, color) = tokens::project_identity(title);
         let tint: Hsla = gpui_kit::rgba(if palette.dark {
             color.dark
@@ -304,14 +284,14 @@ impl P0App {
         .into();
         div()
             .flex_none()
-            .size(px(16.0))
+            .size(px(size))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.0))
+            .rounded(px(size / 4.0))
             .bg(tint.opacity(0.14))
             .text_color(tint)
-            .text_size(px(8.25))
+            .text_size(px(size * 0.515625))
             .font_weight(FontWeight::BOLD)
             .child(SharedString::from(text))
     }
@@ -361,13 +341,15 @@ impl P0App {
             .gap(px(6.0))
             .min_w_0();
         if let Some(project) = &project_title {
-            top = top.child(self.project_monogram(project, palette)).child(
-                meta_text(project.clone())
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(secondary),
-            );
+            top = top
+                .child(self.project_monogram(project, 16.0, palette))
+                .child(
+                    meta_text(project.clone())
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(secondary),
+                );
         } else {
             top = top.child(div().flex_1());
         }

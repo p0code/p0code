@@ -177,7 +177,7 @@ impl P0App {
         }
         let search = self.settings_search(window, cx);
 
-        let header = self.render_settings_header(section, palette, cx);
+        let header = self.render_settings_header(section, palette, window, cx);
         let nav = self.render_settings_nav(section, &search, palette, cx);
         let body = self.render_settings_body(section, palette, window, cx);
 
@@ -310,8 +310,9 @@ impl P0App {
         &mut self,
         section: &'static Section,
         palette: &AppPalette,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let crumb = |text: &str| {
             ui::text_sm(div())
                 .font_weight(FontWeight::MEDIUM)
@@ -363,18 +364,26 @@ impl P0App {
                 }))
                 .child(ui::icon("x", 16.0, palette.muted_foreground)),
         );
-        div()
+        let sidebar_hidden = self.prefs.sidebar_hidden;
+        let row = div()
+            .id("settings-header")
+            .relative()
             .w_full()
             .flex_none()
             .h(px(tokens::WORKSPACE_TOPBAR_HEIGHT))
             .px(px(20.0))
+            .when(sidebar_hidden, |d| {
+                d.pl(px(self.titlebar_inset(window)))
+                    .child(self.render_titlebar_controls(palette, window, cx))
+            })
             .border_b_1()
             .border_color(palette.border)
             .flex()
             .items_center()
             .gap(px(8.0))
             .child(breadcrumb)
-            .child(actions)
+            .child(actions);
+        self.drag_region(row, cx)
     }
 
     fn restore_device_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {

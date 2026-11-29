@@ -93,6 +93,38 @@ define_keys! {
     Declined => "8cc00444f7443feb",
 }
 
+/// What the native client calls itself, so it is not taken for the Electron app.
+pub const APP_NAME: &str = "p0code (GPUI)";
+
+/// Names the app [`APP_NAME`] where the shared catalogs say the product's name. Paths, protocol
+/// names and file names (`~/.p0code`, `p0code://`, `p0code.json`) are left alone.
+fn brand(text: &str) -> String {
+    const PRODUCT: &str = "p0code";
+    let part_of_name = |c: char| c.is_ascii_alphanumeric() || "./\\_-@:".contains(c);
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (start, _) in text.match_indices(PRODUCT) {
+        let end = start + PRODUCT.len();
+        let before = text[..start].chars().next_back();
+        let mut after = text[end..].chars();
+        let identifier = before.is_some_and(part_of_name)
+            || match after.next() {
+                // A sentence may end here; `p0code.json` goes on.
+                Some('.') => after.next().is_some_and(|c| c.is_ascii_alphanumeric()),
+                Some(':') => after.next() == Some('/'),
+                Some(c) => part_of_name(c),
+                None => false,
+            };
+        if !identifier {
+            out.push_str(&text[copied..end]);
+            out.push_str(" (GPUI)");
+            copied = end;
+        }
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
 /// Locales the web catalogs ship, with their own names for the Language setting.
 pub const SUPPORTED_LOCALES: &[(&str, &str)] = &[
     ("en", "English"),
@@ -147,6 +179,12 @@ impl Catalog {
         }
         if let Some(raw) = locale_json(normalized) {
             by_id.extend(parse_catalog(raw));
+        }
+        // After indexing by English, which callers look up unbranded.
+        for text in by_id.values_mut() {
+            if text.contains("p0code") {
+                *text = brand(text);
+            }
         }
         Self {
             locale: normalized.to_owned(),
@@ -290,6 +328,27 @@ mod tests {
         let zh_tw = Catalog::for_locale("zh-Hant-TW");
         assert_eq!(zh_tw.locale(), "zh-TW");
         assert!(!zh_tw.get(Key::Projects).is_empty());
+    }
+
+    #[test]
+    fn the_catalogs_name_this_client_and_leave_paths_alone() {
+        let sentence = "Open pull requests in p0code";
+        assert_eq!(
+            Catalog::for_locale("en").tr(sentence),
+            "Open pull requests in p0code (GPUI)"
+        );
+        assert!(Catalog::for_locale("zh-TW").tr(sentence).contains(APP_NAME));
+        assert_eq!(brand("used by p0code."), "used by p0code (GPUI).");
+        assert_eq!(brand("p0code's own"), "p0code (GPUI)'s own");
+        for kept in [
+            "~/.p0code/scratch",
+            "p0code://thread/1",
+            "p0code.json",
+            "p0code-server",
+            "me@p0code",
+        ] {
+            assert_eq!(brand(kept), kept);
+        }
     }
 
     #[test]

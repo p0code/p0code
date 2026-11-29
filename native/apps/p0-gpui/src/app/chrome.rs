@@ -1,105 +1,213 @@
-//! The workspace title row above the chat (`[data-chat-header]` in the web app).
+//! The workspace title row above the chat (`[data-chat-header]` and `ChatHeader` in the web app):
+//! a project / thread breadcrumb and the panel toggles.
 
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, svg,
+    Anchor, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px, svg,
 };
 use p0_theme as tokens;
 
 use super::P0App;
+use super::titlebar::titlebar_button;
 use crate::right_panel::PanelTab;
 use crate::theme::AppPalette;
 
 impl P0App {
-    /// A borderless 52px breadcrumb: project, a slash, then the thread title.
     pub(super) fn render_chat_header(
         &self,
         palette: &AppPalette,
-        project: Option<String>,
-        title: String,
-        branch: Option<String>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let text = |s: String| {
+        let thread = self
+            .selected_thread_id
+            .as_deref()
+            .and_then(|id| self.shell.thread_by_id(id));
+        let project = thread
+            .map(|t| t.project_id.as_str())
+            .or(self.draft_project_id.as_deref())
+            .and_then(|id| self.project(id));
+        let sidebar_hidden = self.prefs.sidebar_hidden;
+        let row = div()
+            .id("chat-header")
+            .relative()
+            .w_full()
+            .flex_none()
+            .h(px(tokens::WORKSPACE_TOPBAR_HEIGHT))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .pl(px(if sidebar_hidden {
+                self.titlebar_inset(window)
+            } else {
+                20.0
+            }))
+            .pr(px(tokens::WORKSPACE_GUTTER))
+            .bg(palette.background)
+            .when(sidebar_hidden, |d| {
+                d.child(self.render_titlebar_controls(palette, window, cx))
+            });
+
+        let crumb = |text: SharedString| {
             div()
+                .min_w_0()
+                .truncate()
                 .text_size(px(tokens::TEXT_SM.size))
                 .line_height(px(tokens::TEXT_SM.line_height))
                 .font_weight(FontWeight::MEDIUM)
-                .child(SharedString::from(s))
+                .child(text)
         };
+
+        let title = self
+            .thread
+            .projection
+            .as_ref()
+            .map(|p| p.thread.title.clone())
+            .or_else(|| thread.map(|t| t.title.clone()))
+            .or_else(|| {
+                self.draft_project_id
+                    .as_ref()
+                    .map(|_| self.i18n.tr("New thread").to_owned())
+            });
+        let Some(title) = title else {
+            // The web's `NoActiveThreadState` header.
+            return self
+                .drag_region(row, cx)
+                .border_b_1()
+                .border_color(palette.border)
+                .child(
+                    div()
+                        .text_size(px(tokens::TEXT_XS.size))
+                        .text_color(palette.muted_foreground.opacity(0.5))
+                        .child(SharedString::from(
+                            self.i18n.tr("No active thread").to_owned(),
+                        )),
+                )
+                .into_any_element();
+        };
+
         let mut crumbs = div().flex_1().min_w_0().flex().items_center().gap(px(12.0));
         if let Some(project) = project {
+            let name = self.project_label(project);
+            let id = project.id.clone();
+            let muted = palette.muted_foreground;
+            let hover = palette.foreground;
             crumbs = crumbs
                 .child(
                     div()
+                        .id("header-project")
                         .flex()
                         .items_center()
                         .gap(px(6.0))
                         .min_w_0()
-                        .child(self.project_monogram(&project, palette))
-                        .child(
-                            text(project)
-                                .truncate()
-                                .text_color(palette.muted_foreground),
-                        ),
+                        .max_w(px(240.0))
+                        .cursor_pointer()
+                        .text_color(muted)
+                        .hover(move |s| s.text_color(hover))
+                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.start_new_thread(Some(id.clone()), window, cx)
+                        }))
+                        .child(self.project_monogram(&name, 14.0, palette))
+                        .child(crumb(name.into())),
                 )
                 .child(
-                    text("/".to_owned())
+                    crumb("/".into())
+                        .flex_none()
                         .font_weight(FontWeight::NORMAL)
-                        .text_color(palette.sidebar_secondary_label),
+                        .text_color(palette.icon_muted),
                 );
         }
-        crumbs = crumbs.child(
-            text(title)
-                .min_w_0()
-                .truncate()
-                .text_color(palette.foreground),
-        );
 
-        let mut controls = div().flex_none().flex().items_center().gap(px(4.0));
-        if let Some(branch) = branch {
-            controls = controls.child(
-                div()
-                    .mr(px(8.0))
-                    .text_size(px(tokens::TEXT_XS.size))
-                    .text_color(palette.muted_foreground)
-                    .child(SharedString::from(branch)),
-            );
-        }
-        let open = self.right_panel.open;
-        controls = controls.child(
-            div()
-                .id("chat-header-panel")
-                .size(px(tokens::WORKSPACE_TITLEBAR_CONTROL_SIZE))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(tokens::CONTROL_RADIUS))
-                .cursor_pointer()
-                .when(open, |d| d.bg(palette.row_selected))
-                .hover(|s| s.bg(palette.row_hover))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_right_panel(PanelTab::Diff, cx)))
-                .child(
-                    svg()
-                        .path("icons/panel-right.svg")
-                        .size(px(16.0))
-                        .text_color(palette.foreground),
-                ),
-        );
+        let title = SharedString::from(if title.trim().is_empty() {
+            self.i18n.tr("Untitled thread").to_owned()
+        } else {
+            title
+        });
+        let title_slot = div().flex_1().min_w(px(40.0)).flex();
+        crumbs = crumbs.child(match thread {
+            // The title opens the thread's actions, as a click or a right click on the web.
+            Some(thread) => {
+                let chevron_color = palette.muted_foreground;
+                title_slot
+                    .child(
+                        Button::new("header-title")
+                            .text()
+                            .min_w_0()
+                            .max_w_full()
+                            .child(
+                                div()
+                                    .group("header-title")
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(crumb(title).text_color(palette.foreground))
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .invisible()
+                                            .group_hover("header-title", |s| s.visible())
+                                            .child(
+                                                svg()
+                                                    .path("icons/chevron-down.svg")
+                                                    .size(px(14.0))
+                                                    .text_color(chevron_color),
+                                            ),
+                                    ),
+                            )
+                            .dropdown_menu_with_anchor(
+                                Anchor::TopLeft,
+                                self.thread_menu(thread, cx),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            None => title_slot
+                .child(crumb(title).text_color(palette.foreground))
+                .into_any_element(),
+        });
 
-        div()
-            .w_full()
+        // Both panels belong to a thread; a draft shows the toggles disabled.
+        let ready = thread.is_some();
+        let terminal_open = self.terminal.is_some();
+        let panel_open = ready && self.right_panel.open;
+        let controls = div()
             .flex_none()
-            .h(px(tokens::WORKSPACE_TOPBAR_HEIGHT))
-            .pl(px(20.0))
-            .pr(px(tokens::WORKSPACE_GUTTER))
-            .bg(palette.background)
             .flex()
             .items_center()
-            .gap(px(8.0))
-            .child(crumbs)
-            .child(controls)
-            .into_any_element()
+            .gap(px(4.0))
+            .child(
+                titlebar_button(palette, "header-terminal", "panel-bottom", 16.0, ready)
+                    .when(terminal_open, |d| d.bg(palette.row_selected))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx))),
+            )
+            .child(
+                titlebar_button(palette, "header-panel", "panel-right", 16.0, ready)
+                    .when(panel_open, |d| d.bg(palette.row_selected))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.selected_thread_id.is_some() {
+                            this.toggle_right_panel(PanelTab::Diff, cx)
+                        }
+                    })),
+            );
+
+        match thread {
+            Some(thread) => self
+                .drag_region(row, cx)
+                .child(crumbs)
+                .child(controls)
+                .context_menu(self.thread_menu(thread, cx))
+                .into_any_element(),
+            None => self
+                .drag_region(row, cx)
+                .child(crumbs)
+                .child(controls)
+                .into_any_element(),
+        }
     }
 }

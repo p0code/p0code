@@ -127,12 +127,13 @@ impl P0App {
         };
         let current = self.right_panel.tab;
         let header = div()
+            .id("right-panel-header")
             .flex_none()
+            .h(px(p0_theme::WORKSPACE_TOPBAR_HEIGHT))
             .flex()
             .items_center()
             .justify_between()
             .px(px(8.0))
-            .py(px(6.0))
             .border_b_1()
             .border_color(palette.border)
             .child(
@@ -171,6 +172,7 @@ impl P0App {
                     }))
                     .child("✕"),
             );
+        let header = self.drag_region(header, cx);
         let body = match current {
             PanelTab::Diff => self.render_diff_panel(palette, cx).into_any_element(),
             PanelTab::Files => self.render_explorer(palette, cx).into_any_element(),

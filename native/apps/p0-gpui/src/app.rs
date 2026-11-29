@@ -34,9 +34,11 @@ use crate::theme::AppPalette;
 mod chrome;
 mod flow;
 mod hero;
+mod history;
 mod palette;
 mod sidebar;
 mod threads;
+mod titlebar;
 use palette::Palette;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
 use threads::{Dialog, Outcome};
@@ -54,6 +56,8 @@ actions!(
         NewScratchThread,
         ToggleTerminal,
         ToggleDiff,
+        NavigateBack,
+        NavigateForward,
     ]
 );
 
@@ -83,6 +87,8 @@ fn keybindings() -> Vec<KeyBinding> {
         KeyBinding::new(mod_key!("l"), FocusComposer, None),
         KeyBinding::new(mod_key!("j"), ToggleTerminal, None),
         KeyBinding::new(mod_key!("d"), ToggleDiff, None),
+        KeyBinding::new(mod_key!("["), NavigateBack, None),
+        KeyBinding::new(mod_key!("]"), NavigateForward, None),
     ]
 }
 
@@ -109,6 +115,9 @@ pub struct P0App {
     /// A new thread's first message is on its way.
     launching: bool,
     dialog: Option<Dialog>,
+    history: history::History,
+    /// A press on a title row that may still become a window move.
+    titlebar_pressed: bool,
     group_by_project: bool,
     pub(crate) feed: FeedState,
     pub(crate) md_cache: MarkdownCache,
@@ -194,6 +203,8 @@ impl P0App {
             outcomes: Arc::default(),
             launching: false,
             dialog: None,
+            history: Default::default(),
+            titlebar_pressed: false,
             group_by_project: false,
             feed: FeedState::new(cx),
             md_cache: MarkdownCache::new(),
@@ -532,6 +543,41 @@ impl P0App {
         }
     }
 
+    /// What the main pane shows now, for back and forward.
+    fn place(&self) -> Option<history::Place> {
+        match self.view {
+            View::Settings(path) => Some(history::Place::Settings(path)),
+            View::Chat => self
+                .selected_thread_id
+                .clone()
+                .map(history::Place::Thread)
+                .or_else(|| self.draft_project_id.clone().map(history::Place::Draft)),
+        }
+    }
+
+    fn place_exists(&self, place: &history::Place) -> bool {
+        match place {
+            history::Place::Thread(id) => self.shell.thread_by_id(id).is_some_and(flow::is_live),
+            history::Place::Draft(project) => self.project(project).is_some(),
+            history::Place::Settings(_) => true,
+        }
+    }
+
+    fn go_history(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Self { history, shell, .. } = self;
+        let step = history.go(forward, |place| match place {
+            history::Place::Thread(id) => shell.thread_by_id(id).is_some_and(flow::is_live),
+            history::Place::Draft(project) => shell.projects.iter().any(|p| &p.id == project),
+            history::Place::Settings(_) => true,
+        });
+        match step {
+            Some(history::Place::Thread(id)) => self.open_thread(id, cx),
+            Some(history::Place::Draft(project)) => self.open_draft(project, window, cx),
+            Some(history::Place::Settings(path)) => self.open_settings(path, cx),
+            None => {}
+        }
+    }
+
     pub(crate) fn open_settings(&mut self, path: &'static str, cx: &mut Context<Self>) {
         self.view = View::Settings(path);
         self.palette = None;
@@ -629,29 +675,7 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let selected = self
-            .selected_thread_id
-            .as_deref()
-            .and_then(|id| self.shell.thread_by_id(id));
-        let title = match (&self.thread.projection, selected, &self.draft_project_id) {
-            (Some(p), _, _) => p.thread.title.clone(),
-            (None, Some(t), _) => t.title.clone(),
-            (None, None, Some(_)) => self.i18n.tr("New thread").to_owned(),
-            _ if self.selected_thread_id.is_some() => self.i18n.get(Key::Thread).to_owned(),
-            _ => self.i18n.tr("No active thread").to_owned(),
-        };
-        let project_id = selected
-            .map(|t| t.project_id.as_str())
-            .or(self.draft_project_id.as_deref());
-        let project = project_id.and_then(|id| self.shell.projects.iter().find(|p| p.id == id));
-        let project = project.map(|p| self.project_label(p));
-        let branch = self
-            .thread
-            .projection
-            .as_ref()
-            .and_then(|p| p.thread.branch.clone())
-            .or_else(|| selected.and_then(|t| t.branch.clone()));
-        let header = self.render_chat_header(&palette, project, title, branch, cx);
+        let header = self.render_chat_header(&palette, window, cx);
 
         // The composer and the "Scroll to end" pill sit in the feed's lane.
         let (left, lane) = self.lane(window);
@@ -805,6 +829,9 @@ impl P0App {
 impl Render for P0App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = self.palette_colors(window);
+        if let Some(place) = self.place() {
+            self.history.visit(place);
+        }
         self.sync_webview_visibility(self.view == View::Chat);
         // Whatever had focus in settings is gone now, and shortcuts follow focus.
         if self.view == View::Chat
@@ -832,6 +859,15 @@ impl Render for P0App {
                 .on_action(
                     cx.listener(|this, _: &PreviousThread, _, cx| this.step_thread(false, cx)),
                 )
+                .on_action(cx.listener(|this, _: &NavigateBack, window, cx| {
+                    this.go_history(false, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &NavigateForward, window, cx| {
+                    this.go_history(true, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &titlebar::AboutApp, _, cx| {
+                    this.open_settings("/settings/about", cx)
+                }))
                 .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
                     this.toggle_sidebar(window, cx)
                 }))
@@ -859,7 +895,7 @@ impl Render for P0App {
         match self.view {
             View::Chat => {
                 if !self.prefs.sidebar_hidden {
-                    root = root.child(self.render_sidebar(&palette, palette.dark, cx));
+                    root = root.child(self.render_sidebar(&palette, window, cx));
                 }
                 root = root.child(self.render_chat(palette, window, cx));
                 if let Some(panel) = self.render_right_panel(&palette, window, cx) {
@@ -868,7 +904,7 @@ impl Render for P0App {
             }
             View::Settings(path) => {
                 if !self.prefs.sidebar_hidden {
-                    root = root.child(self.render_sidebar(&palette, palette.dark, cx));
+                    root = root.child(self.render_sidebar(&palette, window, cx));
                 }
                 root = root.child(self.render_settings(path, &palette, window, cx));
             }
@@ -891,6 +927,7 @@ fn catalog_for(prefs: &LocalPrefs) -> Catalog {
 }
 
 pub fn run_gui(bridge: Arc<AppBridge>) {
+    titlebar::set_process_name();
     let on_quit = bridge.clone();
     gpui_kit::application()
         .with_assets(crate::assets::AppAssets)
@@ -898,18 +935,12 @@ pub fn run_gui(bridge: Arc<AppBridge>) {
             gpui_kit::init(cx);
             crate::theme::register_fonts(cx);
             cx.bind_keys(keybindings());
+            titlebar::install_identity(cx, &catalog_for(&LocalPrefs::load()));
             cx.on_app_quit(move |_| {
                 on_quit.shutdown();
                 async {}
             })
             .detach();
-            let window_opts = gpui_kit::WindowOptions {
-                titlebar: Some(gpui_kit::TitlebarOptions {
-                    title: Some("p0code".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
             let signalled = bridge.clone();
             cx.spawn(async move |cx| {
                 signalled.quit_signal().await;
@@ -917,7 +948,7 @@ pub fn run_gui(bridge: Arc<AppBridge>) {
             })
             .detach();
             let bridge_w = bridge.clone();
-            gpui_kit::open_window(window_opts, cx, move |window, cx| {
+            gpui_kit::open_window(titlebar::window_options(), cx, move |window, cx| {
                 let view = cx.new(|cx| P0App::new(bridge_w.clone(), window, cx));
                 let focus = view.read(cx).focus.clone();
                 window.focus(&focus, cx);
@@ -934,6 +965,6 @@ mod tests {
     #[test]
     fn keybindings_parse() {
         // KeyBinding::new panics on a keystroke this gpui cannot parse.
-        assert_eq!(keybindings().len(), 11);
+        assert_eq!(keybindings().len(), 13);
     }
 }
