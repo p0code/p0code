@@ -13,6 +13,7 @@ import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { AlertTriangleIcon, EllipsisIcon, LogOutIcon, RocketIcon, ServerIcon } from "lucide-react";
 import { useState } from "react";
+import { ProviderInstancesLayout, type ProviderInstanceListRow } from "./ProviderInstancesLayout";
 
 import { isWebUrl } from "../../browser/webUrl";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -35,7 +36,7 @@ import {
   ProviderInstanceSettingsCard,
 } from "./ProviderSettingsControls";
 import { SettingsGroup } from "./SettingsGroup";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsRow } from "./settingsLayout";
 
 function DeployProviderIcon({ id, icon }: { readonly id: string; readonly icon?: string | null }) {
   switch (id) {
@@ -83,39 +84,74 @@ export function DeployProviderSettings({
   >({});
   const profile = profiles.find((candidate) => candidate.id === overview.activeProfileId);
 
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected =
+    overview.accounts.find((account) => account.id === selectedId) ?? overview.accounts[0];
+  const rows: ProviderInstanceListRow[] = overview.accounts.map((account) => {
+    const provider = overview.providers.find(
+      (candidate) => candidate.pluginId === account.pluginId,
+    );
+    const enabled = account.enabled !== false;
+    return {
+      id: account.id,
+      icon: <DeployProviderIcon id={account.pluginId} icon={provider?.icon ?? null} />,
+      name: deployAccountDisplayName(account),
+      status: deployAccountStatusText(gt, account, provider),
+      statusTone: !enabled
+        ? "disabled"
+        : account.status.state === "linked"
+          ? "ready"
+          : account.status.state === "error"
+            ? "error"
+            : "warning",
+      dimmed: !enabled,
+      trailing: (
+        <DeployAccountToggle environmentId={environmentId} account={account} enabled={enabled} />
+      ),
+      testId: `deploy-account-${account.id}`,
+    };
+  });
+
   return (
-    <SettingsSection
-      title={gt("Deploy")}
-      variant="plain"
-      titleAction={
-        canLink ? (
-          <AddProviderButton label={gt("Add deploy provider")} onClick={() => setAdding(true)} />
-        ) : null
-      }
-    >
-      {profile ? (
-        <p className="px-3 text-xs text-muted-foreground sm:px-4">
-          {gt("Showing accounts in profile {profile} and untagged accounts.", {
-            profile: profile.name,
-          })}
-        </p>
-      ) : null}
-      {overview.accounts.length === 0 ? (
-        <SettingsGroup>
-          <SettingsRow title={gt("Not set up")} description={gt("No accounts linked yet.")} />
-        </SettingsGroup>
-      ) : (
-        overview.accounts.map((account) => (
-          <DeployAccountCard
-            key={account.id}
-            environmentId={environmentId}
-            account={account}
-            profiles={profiles}
-            provider={overview.providers.find((provider) => provider.pluginId === account.pluginId)}
-            extraWarnings={linkWarnings[account.id] ?? []}
-          />
-        ))
-      )}
+    <>
+      <ProviderInstancesLayout
+        title={gt("Deploy providers")}
+        titleAction={
+          canLink ? (
+            <AddProviderButton label={gt("Add deploy provider")} onClick={() => setAdding(true)} />
+          ) : null
+        }
+        toolbar={
+          profile ? (
+            <p className="px-3 text-xs text-muted-foreground sm:px-4">
+              {gt("Showing accounts in profile {profile} and untagged accounts.", {
+                profile: profile.name,
+              })}
+            </p>
+          ) : null
+        }
+        groups={[{ id: "accounts", rows }]}
+        selectedId={selected?.id ?? null}
+        onSelect={setSelectedId}
+        listLabel={gt("Deploy accounts")}
+        detailLabel={gt("Deploy account settings")}
+        detail={
+          selected ? (
+            <DeployAccountCard
+              key={selected.id}
+              environmentId={environmentId}
+              account={selected}
+              profiles={profiles}
+              provider={overview.providers.find(
+                (provider) => provider.pluginId === selected.pluginId,
+              )}
+              extraWarnings={linkWarnings[selected.id] ?? []}
+            />
+          ) : (
+            <SettingsRow title={gt("Not set up")} description={gt("No accounts linked yet.")} />
+          )
+        }
+      />
       {adding ? (
         <AddDeployProviderDialog
           environmentId={environmentId}
@@ -126,10 +162,59 @@ export function DeployProviderSettings({
             if (warnings?.length) {
               setLinkWarnings((previous) => ({ ...previous, [id]: warnings }));
             }
+            setSelectedId(id);
           }}
         />
       ) : null}
-    </SettingsSection>
+    </>
+  );
+}
+
+function deployAccountStatusText(
+  gt: ReturnType<typeof useGT>,
+  account: DeployAccountSummary,
+  provider: DeployProviderSummary | undefined,
+): string {
+  if (account.enabled === false) return gt("Disabled", { $context: "provider status" });
+  if (provider?.running !== true) return gt("Not available yet");
+  switch (account.status.state) {
+    case "linked":
+      return account.status.accountLabel
+        ? gt("Linked · {account}", { account: account.status.accountLabel })
+        : gt("Linked");
+    case "expired":
+      return gt("Sign-in expired");
+    case "error":
+      return gt("Error", { $context: "deploy provider status" });
+    default:
+      return gt("Not linked");
+  }
+}
+
+function DeployAccountToggle({
+  environmentId,
+  account,
+  enabled,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly account: DeployAccountSummary;
+  readonly enabled: boolean;
+}) {
+  const gt = useGT();
+  const canUpdate = useAtomValue(deployEnvironment.updateAccount.permissionAtom(environmentId));
+  const updateAccount = useAtomCommand(deployEnvironment.updateAccount);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Switch
+      checked={enabled}
+      disabled={!canUpdate || busy}
+      onCheckedChange={async (next) => {
+        setBusy(true);
+        await updateAccount({ environmentId, input: { accountId: account.id, enabled: next } });
+        setBusy(false);
+      }}
+      aria-label={gt("Enable {provider}", { provider: deployAccountDisplayName(account) })}
+    />
   );
 }
 
@@ -478,12 +563,6 @@ function DeployAccountCard({
       status={error ? <span role="alert">{error}</span> : status}
       headerAction={
         <div className="flex items-center gap-2">
-          <Switch
-            checked={enabled}
-            disabled={!canUpdate || busy}
-            onCheckedChange={(enabled) => void update({ enabled })}
-            aria-label={gt("Enable {provider}", { provider: name })}
-          />
           {canUnlink ? (
             <Menu>
               <MenuTrigger
