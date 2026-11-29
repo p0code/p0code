@@ -32,6 +32,7 @@ use crate::terminal::{CELL_WIDTH, DRAWER_ROWS, SharedTerminal, key_bytes};
 use crate::theme::AppPalette;
 
 mod chrome;
+mod details;
 mod flow;
 mod hero;
 mod history;
@@ -120,6 +121,8 @@ pub struct P0App {
     /// A press on a title row that may still become a window move.
     titlebar_pressed: bool,
     group_by_project: bool,
+    /// The details card is open over a chat too narrow to dock it.
+    details_popover: bool,
     /// The sidebar row under the pointer, which shows its action.
     hovered_row: Option<String>,
     /// How many settled threads the shelf lists.
@@ -222,6 +225,7 @@ impl P0App {
             history: Default::default(),
             titlebar_pressed: false,
             group_by_project: false,
+            details_popover: false,
             hovered_row: None,
             settled_visible: sidebar::SETTLED_INITIAL,
             visit_pending: None,
@@ -265,6 +269,14 @@ impl P0App {
 
     pub fn i18n(&self) -> &Catalog {
         &self.i18n
+    }
+
+    pub(crate) fn sidebar_width(&self) -> f32 {
+        if self.prefs.sidebar_hidden {
+            0.0
+        } else {
+            SIDEBAR_WIDTH
+        }
     }
 
     pub(crate) fn is_launching(&self) -> bool {
@@ -725,12 +737,9 @@ impl P0App {
 
         // The composer and the "Scroll to end" pill sit in the feed's lane.
         let (left, lane) = self.lane(window);
-        let sidebar = if self.prefs.sidebar_hidden {
-            0.0
-        } else {
-            SIDEBAR_WIDTH
-        };
-        let main = f32::from(window.viewport_size().width) - sidebar - self.right_panel.width();
+        let main = f32::from(window.viewport_size().width)
+            - self.sidebar_width()
+            - self.right_panel.width();
         let off_center = main / 2.0 - (left + lane / 2.0);
 
         let body = if self.thread.projection.is_some() {
@@ -790,7 +799,9 @@ impl P0App {
                 .into_any_element()
         };
 
+        let details = self.render_details_card(&palette, window, cx);
         let mut pane = div()
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
@@ -865,11 +876,13 @@ impl P0App {
             // Nothing to send to yet, so no composer.
             pane.child(div().flex_1().min_h_0().w_full().child(body))
         };
+        // Last, so it stays above the feed.
         match &self.terminal {
             Some(t) => pane
                 .child(self.render_terminal(&t.focus, &t.shared, &palette, window, cx))
+                .children(details)
                 .into_any_element(),
-            None => pane.into_any_element(),
+            None => pane.children(details).into_any_element(),
         }
     }
 }

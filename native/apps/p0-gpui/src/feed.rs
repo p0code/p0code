@@ -281,12 +281,17 @@ impl P0App {
 
     /// The chat lane of the main area as it is laid out now: `(left, width)`.
     pub(crate) fn lane(&self, window: &Window) -> (f32, f32) {
-        let sidebar = if self.prefs.sidebar_hidden {
-            0.0
+        let width = f32::from(window.viewport_size().width)
+            - self.sidebar_width()
+            - self.right_panel.width();
+        let (left, lane) = chat_lane(width);
+        if self.details_docked(window) {
+            (left, lane)
         } else {
-            crate::app::SIDEBAR_WIDTH
-        };
-        chat_lane(f32::from(window.viewport_size().width) - sidebar - self.right_panel.width())
+            // Without the card the column stays centred.
+            let centred = (width - 96.0).clamp(0.0, p0_theme::CHAT_CONTENT_MAX_WIDTH);
+            ((width - centred) / 2.0, centred)
+        }
     }
 
     pub(crate) fn render_feed_row(

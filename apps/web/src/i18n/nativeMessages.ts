@@ -6,6 +6,7 @@ import { msg } from "gt-react";
 const NATIVE_CLIENT_MESSAGES = [
   msg("All turns"),
   msg("Path to a file"),
+  msg("Open in Files"),
   msg("About {app}"),
   msg("Hide {app}"),
   msg("Quit {app}"),

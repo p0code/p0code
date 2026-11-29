@@ -176,11 +176,17 @@ impl P0App {
         let ready = thread.is_some();
         let terminal_open = self.terminal.is_some();
         let panel_open = ready && self.right_panel.open;
+        let details_open = self.details_shown(window);
         let controls = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(4.0))
+            .child(
+                titlebar_button(palette, "header-details", "square-menu", 16.0, true)
+                    .when(details_open, |d| d.bg(palette.row_selected))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_details(window, cx))),
+            )
             .child(
                 titlebar_button(palette, "header-terminal", "panel-bottom", 16.0, ready)
                     .when(terminal_open, |d| d.bg(palette.row_selected))
