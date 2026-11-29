@@ -551,6 +551,42 @@ impl AppBridge {
         );
     }
 
+    pub fn settle_thread(&self, thread_id: String) {
+        self.dispatch(
+            "Settle",
+            OrchestrationCommand::ThreadSettle {
+                command_id: Uuid::new_v4().to_string(),
+                thread_id,
+            },
+        );
+    }
+
+    pub fn unsettle_thread(&self, thread_id: String) {
+        self.dispatch(
+            "Un-settle",
+            OrchestrationCommand::ThreadUnsettle {
+                command_id: Uuid::new_v4().to_string(),
+                thread_id,
+                reason: "user".to_owned(),
+            },
+        );
+    }
+
+    /// Tells the server the thread was seen up to `visited_at`. Failing to is not worth a banner.
+    pub fn visit_thread(&self, thread_id: String, visited_at: String, opened: bool) {
+        let client = self.client.clone();
+        let command = OrchestrationCommand::ThreadVisit {
+            command_id: Uuid::new_v4().to_string(),
+            thread_id,
+            visited_at,
+            opened: opened.then_some(true),
+        };
+        self.report(
+            async move { client.dispatch_command(&command).await },
+            |_| {},
+        );
+    }
+
     pub fn archive_thread(&self, thread_id: String) {
         self.dispatch(
             "Archive thread",

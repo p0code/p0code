@@ -146,6 +146,8 @@ pub struct LocalPrefs {
     /// A supported locale code; `None` follows the system.
     pub language: Option<String>,
     pub sidebar_hidden: bool,
+    /// The sidebar's Settled shelf is open.
+    pub settled_expanded: bool,
     /// The thread open when the app last closed, opened again at the next start.
     pub last_thread_id: Option<String>,
     /// The model last picked, which a new thread starts with.
@@ -189,6 +191,7 @@ impl Default for LocalPrefs {
             theme: ThemePreference::default(),
             language: None,
             sidebar_hidden: false,
+            settled_expanded: false,
             last_thread_id: None,
             last_model: None,
             notification_mode: default_off(),

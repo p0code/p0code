@@ -76,6 +76,7 @@ fn nav_path(path: &str) -> &str {
 fn device_defaults(prefs: &LocalPrefs) -> LocalPrefs {
     LocalPrefs {
         sidebar_hidden: prefs.sidebar_hidden,
+        settled_expanded: prefs.settled_expanded,
         last_thread_id: prefs.last_thread_id.clone(),
         last_model: prefs.last_model.clone(),
         ..LocalPrefs::default()

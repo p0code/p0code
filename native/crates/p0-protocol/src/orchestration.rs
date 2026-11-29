@@ -1296,6 +1296,22 @@ pub enum OrchestrationCommand {
         thread_id: String,
         title: String,
     },
+    #[serde(rename = "thread.settle")]
+    ThreadSettle {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+    },
+    #[serde(rename = "thread.unsettle")]
+    ThreadUnsettle {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        /// `user`, the only reason a client may give.
+        reason: String,
+    },
     #[serde(rename = "thread.visit")]
     ThreadVisit {
         #[serde(rename = "commandId")]

@@ -120,6 +120,14 @@ pub struct P0App {
     /// A press on a title row that may still become a window move.
     titlebar_pressed: bool,
     group_by_project: bool,
+    /// The sidebar row under the pointer, which shows its action.
+    hovered_row: Option<String>,
+    /// How many settled threads the shelf lists.
+    settled_visible: usize,
+    /// The thread opened but not yet reported as visited.
+    visit_pending: Option<String>,
+    /// The last visit reported, so one change is reported once.
+    visited: Option<(String, String)>,
     pub(crate) feed: FeedState,
     pub(crate) md_cache: MarkdownCache,
     pub(crate) expanded_items: HashSet<String>,
@@ -167,7 +175,9 @@ impl P0App {
             this.apply_theme(window, cx);
         });
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() {
+            if window.is_window_active() {
+                this.sync_visit(window);
+            } else {
                 this.set_model_picker_open(false, window, cx);
             }
         });
@@ -212,6 +222,10 @@ impl P0App {
             history: Default::default(),
             titlebar_pressed: false,
             group_by_project: false,
+            hovered_row: None,
+            settled_visible: sidebar::SETTLED_INITIAL,
+            visit_pending: None,
+            visited: None,
             feed: FeedState::new(cx),
             md_cache: MarkdownCache::new(),
             expanded_items: HashSet::new(),
@@ -238,6 +252,7 @@ impl P0App {
         self.thread = self.bridge.thread_state();
         self.handle_outcomes(window, cx);
         self.sync_selection(cx);
+        self.sync_visit(window);
         self.sync_feed(cx);
         self.cards.retain_pending(&self.thread);
         self.sync_right_panel();
@@ -400,6 +415,7 @@ impl P0App {
             return;
         }
         self.selected_thread_id = Some(thread_id.clone());
+        self.visit_pending = Some(thread_id.clone());
         self.selected_project_id = self
             .shell
             .thread_by_id(&thread_id)
@@ -547,6 +563,30 @@ impl P0App {
             self.bridge
                 .terminal_resize(t.thread_id.clone(), size.0, size.1);
         }
+    }
+
+    /// Reports the open thread as seen, like the web's visit tracker: once when it is opened and
+    /// again when a run finishes in front of the user.
+    fn sync_visit(&mut self, window: &Window) {
+        if self.view != View::Chat || !window.is_window_active() {
+            return;
+        }
+        let Some(thread) = self
+            .selected_thread_id
+            .as_deref()
+            .and_then(|id| self.shell.thread_by_id(id))
+        else {
+            return;
+        };
+        let opened = self.visit_pending.as_deref() == Some(thread.id.as_str());
+        let visit = (thread.id.clone(), thread.updated_at.clone());
+        if opened {
+            self.visit_pending = None;
+        } else if !sidebar::has_unseen_completion(thread) || self.visited.as_ref() == Some(&visit) {
+            return;
+        }
+        self.visited = Some(visit.clone());
+        self.bridge.visit_thread(visit.0, visit.1, opened);
     }
 
     /// What the main pane shows now, for back and forward.
@@ -818,7 +858,9 @@ impl P0App {
                         ),
                 )
                 .child(composer)
+                // The web's hero sits above center, clear of where menus open.
                 .child(div().flex_1().min_h_0())
+                .child(div().flex_none().h(px(72.0)))
         } else {
             // Nothing to send to yet, so no composer.
             pane.child(div().flex_1().min_h_0().w_full().child(body))
