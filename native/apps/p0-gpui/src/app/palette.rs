@@ -199,6 +199,20 @@ impl P0App {
             );
         }
         action(
+            t("Add project"),
+            "folder-plus",
+            None,
+            PaletteAction::AddProject,
+        );
+        if self.scratch_root().is_some() {
+            action(
+                t("New thread without a project"),
+                "message-square-dashed",
+                None,
+                PaletteAction::NewScratchThread,
+            );
+        }
+        action(
             t("Toggle Sidebar"),
             "panel-left",
             Some("B"),
@@ -422,6 +436,8 @@ impl P0App {
         match action {
             PaletteAction::OpenThread(id) => self.open_thread(id, cx),
             PaletteAction::NewThreadIn(project) => self.start_new_thread(Some(project), window, cx),
+            PaletteAction::NewScratchThread => self.start_scratch_thread(cx),
+            PaletteAction::AddProject => self.open_add_project(window, cx),
             PaletteAction::SwitchModel(selection) => self.pick_model(selection, cx),
             PaletteAction::OpenSettings(path) => self.open_settings(path, cx),
             PaletteAction::ToggleSidebar => self.toggle_sidebar(window, cx),

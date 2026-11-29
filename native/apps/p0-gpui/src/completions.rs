@@ -226,24 +226,7 @@ fn matches(query: &str, name: &str) -> Option<u8> {
 impl P0App {
     /// The provider instance the composer sends to.
     fn composer_instance_id(&self) -> Option<String> {
-        self.selected_model()
-            .map(|m| m.instance_id.clone())
-            .or_else(|| {
-                self.thread
-                    .projection
-                    .as_ref()
-                    .map(|p| p.thread.model_selection.instance_id.clone())
-            })
-            .or_else(|| {
-                let id = self.selected_thread_id()?;
-                Some(
-                    self.shell
-                        .thread_by_id(id)?
-                        .model_selection
-                        .instance_id
-                        .clone(),
-                )
-            })
+        self.composer_model().map(|m| m.instance_id)
     }
 
     fn command_items(&self, trigger: &Trigger) -> Vec<Item> {

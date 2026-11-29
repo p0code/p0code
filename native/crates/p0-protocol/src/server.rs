@@ -9,7 +9,7 @@ use crate::auth::{ExecutionEnvironmentDescriptor, ServerAuthDescriptor};
 
 pub const RPC_SERVER_PROBE: &str = "server.probe";
 pub const RPC_SERVER_GET_CONFIG: &str = "server.getConfig";
-pub const RPC_SERVER_SUBSCRIBE_CONFIG: &str = "server.subscribeServerConfig";
+pub const RPC_SERVER_SUBSCRIBE_CONFIG: &str = "subscribeServerConfig";
 pub const RPC_SERVER_GET_SETTINGS: &str = "server.getSettings";
 pub const RPC_SERVER_UPDATE_SETTINGS: &str = "server.updateSettings";
 pub const RPC_SERVER_REFRESH_PROVIDERS: &str = "server.refreshProviders";
@@ -79,7 +79,7 @@ pub enum ProviderInteractionMode {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelSelection {
     #[serde(rename = "instanceId")]
     pub instance_id: String,
@@ -607,6 +607,9 @@ pub struct ServerConfig {
     pub cwd: String,
     #[serde(default)]
     pub hostname: Option<String>,
+    /// Where threads started without a project live; absent when the server cannot offer them.
+    #[serde(rename = "scratchWorkspaceRoot", default)]
+    pub scratch_workspace_root: Option<String>,
     #[serde(rename = "directEndpoints", default)]
     pub direct_endpoints: Vec<ServerDirectEndpoint>,
     #[serde(rename = "keybindingsConfigPath", default)]
@@ -623,4 +626,107 @@ pub struct ServerConfig {
     pub settings: Value,
     #[serde(rename = "featureFlags", default)]
     pub feature_flags: Value,
+}
+
+/// `subscribeServerConfig`: the config on connect, then what changes in it. Providers finish
+/// probing after a server starts, so their statuses and models arrive here.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type")]
+pub enum ServerConfigEvent {
+    #[serde(rename = "snapshot")]
+    Snapshot { config: Box<ServerConfig> },
+    #[serde(rename = "providerStatuses")]
+    ProviderStatuses { payload: ProviderStatuses },
+    #[serde(rename = "settingsUpdated")]
+    SettingsUpdated { payload: SettingsUpdated },
+    #[serde(rename = "keybindingsUpdated")]
+    KeybindingsUpdated { payload: KeybindingsUpdated },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProviderStatuses {
+    pub providers: Vec<ServerProvider>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SettingsUpdated {
+    pub settings: Value,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct KeybindingsUpdated {
+    pub keybindings: Vec<ResolvedKeybindingRule>,
+    #[serde(default)]
+    pub issues: Vec<Value>,
+}
+
+impl ServerConfigEvent {
+    /// Brings the cached config and settings up to date.
+    pub fn apply(self, config: &mut Option<ServerConfig>, settings: &mut Option<Value>) {
+        match self {
+            Self::Snapshot { config: next } => {
+                *settings = Some(next.settings.clone());
+                *config = Some(*next);
+            }
+            Self::ProviderStatuses { payload } => {
+                if let Some(config) = config {
+                    config.providers = payload.providers;
+                }
+            }
+            Self::SettingsUpdated { payload } => {
+                if let Some(config) = config {
+                    config.settings = payload.settings.clone();
+                }
+                *settings = Some(payload.settings);
+            }
+            Self::KeybindingsUpdated { payload } => {
+                if let Some(config) = config {
+                    config.keybindings = payload.keybindings;
+                    config.issues = payload.issues;
+                }
+            }
+            Self::Other => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod config_event_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn providers_that_finish_probing_replace_the_first_snapshot() {
+        let event = |value| serde_json::from_value::<ServerConfigEvent>(value).unwrap();
+        let (mut config, mut settings) = (None, None);
+        event(json!({"version": 1, "type": "snapshot", "config": {
+            "environment": {"environmentId": "e", "label": "box", "serverVersion": "1.0.0",
+                "platform": {"os": "linux", "arch": "x64"}},
+            "auth": {"policy": "desktop-managed-local", "bootstrapMethods": [],
+                "sessionMethods": [], "sessionCookieName": "s"},
+            "cwd": "/", "providers": [], "settings": {"a": 1},
+        }}))
+        .apply(&mut config, &mut settings);
+        assert_eq!(settings, Some(json!({"a": 1})));
+
+        event(
+            json!({"version": 1, "type": "providerStatuses", "payload": {"providers": [
+                {"instanceId": "codex", "driver": "codex", "enabled": true, "installed": true,
+                 "status": "ready", "models": [{"slug": "m", "name": "M"}]},
+            ]}}),
+        )
+        .apply(&mut config, &mut settings);
+        assert_eq!(config.as_ref().unwrap().providers[0].models[0].slug, "m");
+
+        event(json!({"version": 1, "type": "settingsUpdated", "payload": {"settings": {"a": 2}}}))
+            .apply(&mut config, &mut settings);
+        assert_eq!(settings, Some(json!({"a": 2})));
+
+        // An event type this client does not know changes nothing.
+        event(json!({"version": 1, "type": "usageLimitSourcesUpdated", "payload": {}}))
+            .apply(&mut config, &mut settings);
+        assert_eq!(config.unwrap().providers.len(), 1);
+    }
 }

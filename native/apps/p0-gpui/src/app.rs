@@ -21,7 +21,7 @@ use crate::attachments::{AttachmentImageCache, AttachmentTray};
 use crate::bridge::AppBridge;
 use crate::cards::CardForms;
 use crate::completions::Completion;
-use crate::composer::{available_models, render_composer};
+use crate::composer::render_composer;
 use crate::feed::FeedState;
 use crate::markdown::MarkdownCache;
 use crate::right_panel::{PanelTab, RightPanel};
@@ -32,10 +32,14 @@ use crate::terminal::{CELL_WIDTH, DRAWER_ROWS, SharedTerminal, key_bytes};
 use crate::theme::AppPalette;
 
 mod chrome;
+mod flow;
+mod hero;
 mod palette;
 mod sidebar;
+mod threads;
 use palette::Palette;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
+use threads::{Dialog, Outcome};
 
 actions!(
     p0,
@@ -47,6 +51,7 @@ actions!(
         ToggleSidebar,
         OpenSettings,
         NewThread,
+        NewScratchThread,
         ToggleTerminal,
         ToggleDiff,
     ]
@@ -73,6 +78,7 @@ fn keybindings() -> Vec<KeyBinding> {
         KeyBinding::new(mod_key!("shift-["), PreviousThread, None),
         KeyBinding::new(mod_key!("n"), NewThread, None),
         KeyBinding::new(mod_key!("shift-o"), NewThread, None),
+        KeyBinding::new(mod_key!("alt-n"), NewScratchThread, None),
         KeyBinding::new(mod_key!(","), OpenSettings, None),
         KeyBinding::new(mod_key!("l"), FocusComposer, None),
         KeyBinding::new(mod_key!("j"), ToggleTerminal, None),
@@ -95,9 +101,14 @@ pub struct P0App {
     pub(crate) thread: ThreadState,
     focus: FocusHandle,
     selected_thread_id: Option<String>,
+    /// The open thread's project, once the thread is listed.
+    selected_project_id: Option<String>,
     /// Project a new thread starts in when nothing is selected (New thread).
     draft_project_id: Option<String>,
-    launched: Arc<Mutex<Option<String>>>,
+    outcomes: Arc<Mutex<Vec<Outcome>>>,
+    /// A new thread's first message is on its way.
+    launching: bool,
+    dialog: Option<Dialog>,
     group_by_project: bool,
     pub(crate) feed: FeedState,
     pub(crate) md_cache: MarkdownCache,
@@ -153,13 +164,16 @@ impl P0App {
             server_base: bridge.base_url().to_owned(),
         });
         let waiter = bridge.clone();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             loop {
                 waiter.changed().await;
                 cx.background_executor()
                     .timer(Duration::from_millis(16))
                     .await;
-                if this.update(cx, |app, cx| app.on_bridge_change(cx)).is_err() {
+                if this
+                    .update_in(cx, |app, window, cx| app.on_bridge_change(window, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -175,8 +189,11 @@ impl P0App {
             view: View::Chat,
             focus: cx.focus_handle(),
             selected_thread_id: None,
+            selected_project_id: None,
             draft_project_id: None,
-            launched: Arc::new(Mutex::new(None)),
+            outcomes: Arc::default(),
+            launching: false,
+            dialog: None,
             group_by_project: false,
             feed: FeedState::new(cx),
             md_cache: MarkdownCache::new(),
@@ -199,14 +216,11 @@ impl P0App {
         app
     }
 
-    fn on_bridge_change(&mut self, cx: &mut Context<Self>) {
+    fn on_bridge_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shell = self.bridge.shell_state();
         self.thread = self.bridge.thread_state();
-        let launched = self.launched.lock().unwrap().take();
-        if let Some(id) = launched {
-            self.open_thread(id, cx);
-        }
-        self.auto_select_first_thread();
+        self.handle_outcomes(window, cx);
+        self.sync_selection(cx);
         self.sync_feed(cx);
         self.cards.retain_pending(&self.thread);
         self.sync_right_panel();
@@ -221,12 +235,12 @@ impl P0App {
         &self.i18n
     }
 
-    pub fn selected_thread_id(&self) -> Option<&str> {
-        self.selected_thread_id.as_deref()
+    pub(crate) fn is_launching(&self) -> bool {
+        self.launching
     }
 
-    pub fn selected_model(&self) -> Option<&ModelSelection> {
-        self.selected_model.as_ref()
+    pub fn selected_thread_id(&self) -> Option<&str> {
+        self.selected_thread_id.as_deref()
     }
 
     /// What a new thread starts with when the user picked nothing. The composer shows this same
@@ -285,6 +299,8 @@ impl P0App {
 
     pub fn pick_model(&mut self, selection: ModelSelection, cx: &mut Context<Self>) {
         self.selected_model = Some(selection.clone());
+        self.prefs.last_model = Some(selection.clone());
+        self.prefs.save();
         self.model_picker.open = false;
         if let Some(tid) = &self.selected_thread_id {
             self.bridge.set_model_selection(tid.clone(), selection);
@@ -324,28 +340,30 @@ impl P0App {
                 active_run,
             );
         } else if let Some(project_id) = self.draft_project_id.clone() {
-            let config = self.bridge.server_config();
-            let Some(model) = self.selected_model.clone().or_else(|| {
-                available_models(config.as_ref())
-                    .first()
-                    .map(|c| c.to_selection())
-            }) else {
+            if self.launching {
+                return;
+            }
+            let Some(model) = self.composer_model() else {
                 return;
             };
             let runtime_mode = self
                 .selected_runtime_mode
                 .unwrap_or_else(|| self.default_runtime_mode());
-            let launched = self.launched.clone();
+            self.launching = true;
+            let outcomes = self.outcomes.clone();
             self.bridge.launch_thread(
                 project_id,
                 model,
                 runtime_mode,
                 Some(text),
                 attachments,
-                move |id| {
-                    *launched.lock().unwrap() = Some(id);
+                move |result| {
+                    outcomes.lock().unwrap().push(Outcome::Launched(result));
                 },
             );
+            // The message stays in the composer until the thread exists.
+            cx.notify();
+            return;
         } else {
             return;
         }
@@ -356,24 +374,23 @@ impl P0App {
         cx.notify();
     }
 
-    fn auto_select_first_thread(&mut self) {
-        if self.selected_thread_id.is_some() || self.draft_project_id.is_some() {
-            return;
-        }
-        if let Some(first) = self.sidebar_threads().first().map(|t| t.id.clone()) {
-            self.selected_thread_id = Some(first.clone());
-            self.bridge.select_thread(first);
-        }
-    }
-
     pub(crate) fn open_thread(&mut self, thread_id: String, cx: &mut Context<Self>) {
         self.view = View::Chat;
+        self.dialog = None;
         self.draft_project_id = None;
         if self.selected_thread_id.as_deref() == Some(thread_id.as_str()) {
             cx.notify();
             return;
         }
         self.selected_thread_id = Some(thread_id.clone());
+        self.selected_project_id = self
+            .shell
+            .thread_by_id(&thread_id)
+            .map(|t| t.project_id.clone());
+        if self.prefs.last_thread_id.as_ref() != Some(&thread_id) {
+            self.prefs.last_thread_id = Some(thread_id.clone());
+            self.prefs.save();
+        }
         self.selected_model = None;
         self.selected_runtime_mode = None;
         self.model_picker.open = false;
@@ -383,33 +400,6 @@ impl P0App {
         self.sync_feed(cx);
         self.sync_right_panel();
         cx.notify();
-    }
-
-    pub(crate) fn start_new_thread(
-        &mut self,
-        project_id: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let project_id = project_id
-            .or_else(|| {
-                self.selected_thread_id
-                    .as_deref()
-                    .and_then(|id| self.shell.thread_by_id(id))
-                    .map(|t| t.project_id.clone())
-            })
-            .or_else(|| self.shell.projects.first().map(|p| p.id.clone()));
-        let Some(project_id) = project_id else {
-            return;
-        };
-        self.view = View::Chat;
-        self.draft_project_id = Some(project_id);
-        self.selected_thread_id = None;
-        self.selected_runtime_mode = None;
-        self.bridge.clear_thread();
-        self.thread = self.bridge.thread_state();
-        self.sync_feed(cx);
-        self.focus_composer(window, cx);
     }
 
     fn step_thread(&mut self, forward: bool, cx: &mut Context<Self>) {
@@ -647,13 +637,14 @@ impl P0App {
             (Some(p), _, _) => p.thread.title.clone(),
             (None, Some(t), _) => t.title.clone(),
             (None, None, Some(_)) => self.i18n.tr("New thread").to_owned(),
-            _ => self.i18n.get(Key::Thread).to_owned(),
+            _ if self.selected_thread_id.is_some() => self.i18n.get(Key::Thread).to_owned(),
+            _ => self.i18n.tr("No active thread").to_owned(),
         };
         let project_id = selected
             .map(|t| t.project_id.as_str())
             .or(self.draft_project_id.as_deref());
         let project = project_id.and_then(|id| self.shell.projects.iter().find(|p| p.id == id));
-        let project = project.map(|p| p.title.clone());
+        let project = project.map(|p| self.project_label(p));
         let branch = self
             .thread
             .projection
@@ -705,13 +696,18 @@ impl P0App {
             )
             .size_full()
             .into_any_element()
+        } else if self.selected_thread_id.is_none()
+            && self.draft_project_id.is_none()
+            && self.shell.synchronized
+        {
+            self.render_no_projects(&palette, cx)
         } else {
             let text = if self.selected_thread_id.is_some() {
                 self.i18n.get(Key::LoadingMessages).to_owned()
             } else if self.draft_project_id.is_some() {
                 String::new()
             } else {
-                self.i18n.get(Key::NoThreadsFound).to_owned()
+                self.i18n.get(Key::Loading).to_owned()
             };
             div()
                 .size_full()
@@ -774,9 +770,29 @@ impl P0App {
                     .children(drawer.map(|d| div().px(px(16.0)).child(d)))
                     .child(render_composer(self, &palette, cx)),
             );
-        let pane = pane
-            .child(div().flex_1().min_h_0().w_full().child(body))
-            .child(composer);
+        let pane = if self.selected_thread_id.is_some() {
+            pane.child(div().flex_1().min_h_0().w_full().child(body))
+                .child(composer)
+        } else if self.draft_project_id.is_some() {
+            // The web's draft hero: the headline and composer sit together mid-pane.
+            pane.child(div().flex_1().min_h_0())
+                .child(
+                    div()
+                        .w_full()
+                        .flex_none()
+                        .pl(px((left - 16.0).max(0.0)))
+                        .child(
+                            div()
+                                .w(px(lane + 32.0))
+                                .child(self.render_draft_hero(&palette, cx)),
+                        ),
+                )
+                .child(composer)
+                .child(div().flex_1().min_h_0())
+        } else {
+            // Nothing to send to yet, so no composer.
+            pane.child(div().flex_1().min_h_0().w_full().child(body))
+        };
         match &self.terminal {
             Some(t) => pane
                 .child(self.render_terminal(&t.focus, &t.shared, &palette, window, cx))
@@ -795,6 +811,10 @@ impl Render for P0App {
             && std::mem::take(&mut self.settings_ui.shown)
             && !self.composer_input.focus_handle(cx).is_focused(window)
         {
+            window.focus(&self.focus, cx);
+        }
+        // A closed menu or dialog can leave nothing focused, which would silence shortcuts.
+        if window.focused(cx).is_none() {
             window.focus(&self.focus, cx);
         }
         let mut root =
@@ -821,6 +841,9 @@ impl Render for P0App {
                 .on_action(cx.listener(|this, _: &NewThread, window, cx| {
                     this.start_new_thread(None, window, cx)
                 }))
+                .on_action(
+                    cx.listener(|this, _: &NewScratchThread, _, cx| this.start_scratch_thread(cx)),
+                )
                 .on_action(cx.listener(|this, _: &ToggleTerminal, window, cx| {
                     this.toggle_terminal(window, cx)
                 }))
@@ -849,6 +872,9 @@ impl Render for P0App {
                 }
                 root = root.child(self.render_settings(path, &palette, window, cx));
             }
+        }
+        if let Some(dialog) = self.render_dialog(&palette, cx) {
+            root = root.child(dialog);
         }
         if let Some(overlay) = self.render_palette(&palette, window, cx) {
             root = root.child(overlay);
@@ -908,6 +934,6 @@ mod tests {
     #[test]
     fn keybindings_parse() {
         // KeyBinding::new panics on a keystroke this gpui cannot parse.
-        assert_eq!(keybindings().len(), 10);
+        assert_eq!(keybindings().len(), 11);
     }
 }

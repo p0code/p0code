@@ -1,10 +1,11 @@
 //! The thread sidebar, laid out like the web app's (`components/Sidebar.tsx`,
 //! `components/sidebar/SidebarThreadRow.tsx` card rows).
 
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, linear_color_stop,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop,
     linear_gradient, px, svg,
 };
 use p0_i18n::Key;
@@ -67,7 +68,8 @@ impl P0App {
             .pb(px(tokens::SIDEBAR_CONTENT_INSET));
         let threads = self.sidebar_threads();
 
-        if self.shell.projects.is_empty() || threads.is_empty() && !self.group_by_project {
+        let no_projects = self.shell.projects.is_empty();
+        if no_projects || threads.is_empty() && !self.group_by_project {
             let key = if self.shell.projects.is_empty() {
                 Key::NoProjectsYet
             } else {
@@ -82,6 +84,22 @@ impl P0App {
                     .text_color(palette.sidebar_muted_foreground.opacity(0.75))
                     .child(SharedString::from(self.i18n.get(key).to_owned())),
             );
+            if no_projects && self.shell.synchronized {
+                list = list.child(
+                    div().pt(px(12.0)).flex().justify_center().child(
+                        super::hero::action_button(
+                            palette,
+                            "sidebar-add-project",
+                            Some("plus"),
+                            self.i18n.tr("Add project").to_owned(),
+                            false,
+                        )
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.open_add_project(window, cx)),
+                        ),
+                    ),
+                );
+            }
         } else if self.group_by_project {
             for project in &self.shell.projects {
                 list = list.child(self.render_project_header(project, palette, cx));
@@ -257,13 +275,13 @@ impl P0App {
             .font_weight(FontWeight::MEDIUM)
             .text_color(palette.sidebar_muted_foreground)
             .hover(|s| s.bg(palette.sidebar_row_hover))
-            .child(self.project_monogram(&project.title, palette))
+            .child(self.project_monogram(&self.project_label(project), palette))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child(SharedString::from(project.title.clone())),
+                    .child(SharedString::from(self.project_label(project))),
             )
             .child(
                 div()
@@ -314,11 +332,8 @@ impl P0App {
             thread.title.clone()
         };
         let project_title = self
-            .shell
-            .projects
-            .iter()
-            .find(|p| p.id == thread.project_id)
-            .map(|p| p.title.clone());
+            .project(&thread.project_id)
+            .map(|p| self.project_label(p));
         let status = self.top_status(thread, palette);
         let working = matches!(
             thread.status,
@@ -394,6 +409,7 @@ impl P0App {
         }
 
         let ring = if active && !dark { 1.0 } else { 0.0 };
+        let menu = self.thread_menu(thread, cx);
         div().py(px(2.0)).child(
             div()
                 .id(SharedString::from(format!("thread-row-{}", thread.id)))
@@ -428,8 +444,37 @@ impl P0App {
                         .text_color(title_color)
                         .child(SharedString::from(title)),
                 )
-                .child(meta),
+                .child(meta)
+                .context_menu(menu),
         )
+    }
+
+    /// A thread's actions, as the web's thread context menu lists the ones the client has.
+    pub(super) fn thread_menu(
+        &self,
+        thread: &ThreadShell,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut gpui_kit::Context<PopupMenu>) -> PopupMenu + 'static
+    {
+        let view = cx.entity();
+        let id = thread.id.clone();
+        let label = |s: &str| SharedString::from(self.i18n.tr(s).to_owned());
+        let (rename, archive, delete) = (label("Rename thread"), label("Archive"), label("Delete"));
+        move |menu, _, _| {
+            let item =
+                |text: SharedString,
+                 run: fn(&mut P0App, String, &mut Window, &mut Context<P0App>)| {
+                    let (view, id) = (view.clone(), id.clone());
+                    PopupMenuItem::new(text).on_click(move |_, window, cx| {
+                        view.update(cx, |app, cx| run(app, id.clone(), window, cx));
+                    })
+                };
+            menu.min_w(px(176.0))
+                .item(item(rename.clone(), P0App::open_rename))
+                .item(item(archive.clone(), P0App::archive_thread_asking))
+                .separator()
+                .item(item(delete.clone(), P0App::delete_thread_asking))
+        }
     }
 
     /// The web row's status slot (`topStatus`): label, lucide icon and color.

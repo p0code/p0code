@@ -12,6 +12,8 @@ const RECENT_THREADS: usize = 12;
 pub enum PaletteAction {
     OpenThread(String),
     NewThreadIn(String),
+    NewScratchThread,
+    AddProject,
     SwitchModel(ModelSelection),
     OpenSettings(&'static str),
     ToggleSidebar,

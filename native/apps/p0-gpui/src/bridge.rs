@@ -12,15 +12,17 @@ use p0_client::{
 };
 use p0_protocol::{
     ApprovalDecision, ArchivedShellSnapshot, DatabaseStorageStatus, DispatchMode,
-    HostResourcesSnapshot, LaunchInitialMessage, LaunchThreadInput, ModelSelection,
-    OrchestrationCommand, PeerLinkSummary, PluginInfo, PluginsSnapshot,
-    RPC_ORCHESTRATION_SUBSCRIBE_SHELL, RPC_ORCHESTRATION_SUBSCRIBE_THREAD, RPC_PLUGINS_SUBSCRIBE,
+    EnsureScratchProjectResult, HostResourcesSnapshot, LaunchInitialMessage, LaunchThreadInput,
+    ModelSelection, OrchestrationCommand, PeerLinkSummary, PluginInfo, PluginsSnapshot,
+    ProjectMutation, RPC_ORCHESTRATION_SUBSCRIBE_SHELL, RPC_ORCHESTRATION_SUBSCRIBE_THREAD,
+    RPC_PLUGINS_SUBSCRIBE, RPC_PROJECTS_ENSURE_SCRATCH, RPC_PROJECTS_MUTATE,
     RPC_SCHEDULED_TASKS_SUBSCRIBE, RPC_SERVER_GET_DATABASE_STORAGE,
-    RPC_SERVER_GET_STORAGE_CLEANUP_REPORT, RuntimeMode, ScheduledTaskListResult,
-    SecretRequestAnswer, SecretRequestAnswerInput, ServerConfig, ServerProcessDiagnosticsResult,
-    ServerRemoveKeybindingInput, ServerTraceDiagnosticsResult, ServerUpsertKeybindingInput,
-    ShellStreamItem, StorageCleanupReport, SubscribeShellInput, SubscribeThreadInput,
-    ThreadStreamItem, WorkspaceStrategy,
+    RPC_SERVER_GET_STORAGE_CLEANUP_REPORT, RPC_SERVER_SUBSCRIBE_CONFIG, RuntimeMode,
+    ScheduledTaskListResult, SecretRequestAnswer, SecretRequestAnswerInput, ServerConfig,
+    ServerConfigEvent, ServerProcessDiagnosticsResult, ServerRemoveKeybindingInput,
+    ServerTraceDiagnosticsResult, ServerUpsertKeybindingInput, ShellStreamItem,
+    StorageCleanupReport, SubscribeShellInput, SubscribeThreadInput, ThreadStreamItem,
+    WorkspaceStrategy,
 };
 use serde_json::Value;
 use tokio::runtime::Runtime;
@@ -202,7 +204,21 @@ impl AppBridge {
             },
         ));
 
-        // Config and settings are fetched on every (re)connect.
+        let config = self.config.clone();
+        let settings = self.settings.clone();
+        let changed = self.changed.clone();
+        self.rt.spawn(run_durable_stream(
+            self.client.clone(),
+            RPC_SERVER_SUBSCRIBE_CONFIG,
+            || serde_json::json!({}),
+            move |event: ServerConfigEvent| {
+                event.apply(&mut config.lock().unwrap(), &mut settings.lock().unwrap());
+                changed.notify_one();
+            },
+            |err| warn!(error = %err, "the server config stream failed"),
+        ));
+
+        // Config and settings are also fetched on every (re)connect.
         let client = self.client.clone();
         let config = self.config.clone();
         let settings = self.settings.clone();
@@ -524,6 +540,88 @@ impl AppBridge {
         );
     }
 
+    pub fn rename_thread(&self, thread_id: String, title: String) {
+        self.dispatch(
+            "Rename thread",
+            OrchestrationCommand::ThreadMetadataUpdate {
+                command_id: Uuid::new_v4().to_string(),
+                thread_id,
+                title,
+            },
+        );
+    }
+
+    pub fn archive_thread(&self, thread_id: String) {
+        self.dispatch(
+            "Archive thread",
+            OrchestrationCommand::ThreadArchive {
+                command_id: Uuid::new_v4().to_string(),
+                thread_id,
+            },
+        );
+    }
+
+    /// The project that holds threads started without one, created on first use.
+    pub fn ensure_scratch_project(
+        &self,
+        on_done: impl FnOnce(Result<String, String>) + Send + 'static,
+    ) {
+        let client = self.client.clone();
+        self.report(
+            async move {
+                client
+                    .request::<_, EnsureScratchProjectResult>(
+                        RPC_PROJECTS_ENSURE_SCRATCH,
+                        &serde_json::json!({}),
+                    )
+                    .await
+                    .map(|result| result.project_id)
+            },
+            on_done,
+        );
+    }
+
+    pub fn create_project(
+        &self,
+        title: String,
+        workspace_root: String,
+        on_done: impl FnOnce(Result<String, String>) + Send + 'static,
+    ) {
+        let client = self.client.clone();
+        let project_id = Uuid::new_v4().to_string();
+        let mutation = ProjectMutation::Create {
+            command_id: Uuid::new_v4().to_string(),
+            project_id: project_id.clone(),
+            title,
+            workspace_root,
+        };
+        self.report(
+            async move {
+                client
+                    .request::<_, Value>(RPC_PROJECTS_MUTATE, &mutation)
+                    .await
+                    .map(|_| project_id)
+            },
+            on_done,
+        );
+    }
+
+    /// Runs a mutation once and hands its result back, for a caller that shows its own errors.
+    fn report<T: Send + 'static>(
+        &self,
+        fut: impl Future<Output = Result<T, ClientError>> + Send + 'static,
+        on_done: impl FnOnce(Result<T, String>) + Send + 'static,
+    ) {
+        let changed = self.changed.clone();
+        self.rt.spawn(async move {
+            on_done(fut.await.map_err(|err| {
+                warn!(error = %err, "request failed");
+                err.to_string()
+            }));
+            changed.notify_one();
+        });
+    }
+
     pub fn delete_thread(&self, thread_id: String) {
         let client = self.client.clone();
         let archived = self.archived_snapshot.clone();
@@ -544,6 +642,12 @@ impl AppBridge {
 
     pub fn notice(&self) -> Option<String> {
         self.notice.lock().unwrap().clone()
+    }
+
+    /// Shows `message` in the banner over the chat.
+    pub fn set_notice(&self, message: String) {
+        *self.notice.lock().unwrap() = Some(message);
+        self.touch();
     }
 
     pub fn clear_notice(&self) {
@@ -716,7 +820,7 @@ impl AppBridge {
         );
     }
 
-    /// Starts a thread in `project_id`'s root checkout; `on_started` gets the new thread id.
+    /// Starts a thread in `project_id`'s root checkout; `on_done` gets the new thread id.
     pub fn launch_thread(
         &self,
         project_id: String,
@@ -724,7 +828,7 @@ impl AppBridge {
         runtime_mode: RuntimeMode,
         text: Option<String>,
         attachments: Vec<Value>,
-        on_started: impl FnOnce(String) + Send + 'static,
+        on_done: impl FnOnce(Result<String, String>) + Send + 'static,
     ) {
         let client = self.client.clone();
         let input = LaunchThreadInput {
@@ -742,10 +846,9 @@ impl AppBridge {
                 attachments,
             }),
         };
-        self.run(
-            "New thread",
-            async move { client.launch_thread(&input).await },
-            move |result| on_started(result.thread_id),
+        self.report(
+            async move { client.launch_thread(&input).await.map(|r| r.thread_id) },
+            on_done,
         );
     }
 

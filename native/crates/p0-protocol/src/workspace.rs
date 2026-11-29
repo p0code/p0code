@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 pub const RPC_PROJECTS_LIST_ENTRIES: &str = "projects.listEntries";
+pub const RPC_PROJECTS_ENSURE_SCRATCH: &str = "projects.ensureScratch";
+pub const RPC_PROJECTS_MUTATE: &str = "projects.mutate";
 pub const RPC_PROJECTS_SEARCH_ENTRIES: &str = "projects.searchEntries";
 pub const RPC_PROJECTS_READ_FILE: &str = "projects.readFile";
 pub const RPC_REVIEW_GET_DIFF_PREVIEW: &str = "review.getDiffPreview";
@@ -268,4 +270,26 @@ mod tests {
         assert_eq!(r.entries[0].kind, ProjectEntryKind::Directory);
         assert!(r.entries[1].ignored);
     }
+}
+
+/// `projects.mutate`, for the one mutation the native client makes.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "type")]
+pub enum ProjectMutation {
+    #[serde(rename = "project.create")]
+    Create {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "projectId")]
+        project_id: String,
+        title: String,
+        #[serde(rename = "workspaceRoot")]
+        workspace_root: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct EnsureScratchProjectResult {
+    #[serde(rename = "projectId")]
+    pub project_id: String,
 }

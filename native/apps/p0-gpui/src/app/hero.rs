@@ -1,0 +1,368 @@
+//! What the main pane shows around the composer when no thread is open: the web's draft hero and
+//! no-projects page, and the Add project and Rename dialogs.
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Escape, Input};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Anchor, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px, svg,
+};
+use p0_theme as tokens;
+
+use super::P0App;
+use super::threads::Dialog;
+use crate::composer::shadow;
+use crate::theme::AppPalette;
+
+const HERO_TEXT: f32 = 30.0;
+
+fn icon(name: &str, size: f32, color: gpui_kit::Hsla) -> impl gpui_kit::IntoElement {
+    svg()
+        .path(SharedString::from(format!("icons/{name}.svg")))
+        .flex_none()
+        .size(px(size))
+        .text_color(color)
+}
+
+/// A filled or outlined 32px button with an optional icon.
+pub(super) fn action_button(
+    palette: &AppPalette,
+    id: &'static str,
+    icon_name: Option<&str>,
+    label: String,
+    primary: bool,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let color = if primary {
+        palette.primary_foreground
+    } else {
+        palette.foreground
+    };
+    div()
+        .id(id)
+        .h(px(32.0))
+        .px(px(12.0))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.0))
+        .rounded(px(tokens::CONTROL_RADIUS))
+        .border_1()
+        .cursor_pointer()
+        .map(|d| {
+            if primary {
+                d.bg(palette.primary)
+                    .border_color(palette.primary)
+                    .hover(|s| s.bg(palette.primary.opacity(0.9)))
+            } else {
+                d.bg(palette.popover)
+                    .border_color(palette.input)
+                    .hover(|s| s.bg(palette.row_hover))
+            }
+        })
+        .text_size(px(tokens::TEXT_SM.size))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color)
+        .children(icon_name.map(|name| icon(name, 16.0, color)))
+        .child(SharedString::from(label))
+}
+
+impl P0App {
+    fn tr(&self, s: &str) -> String {
+        self.i18n.tr(s).to_owned()
+    }
+
+    /// The web's `NoProjectsHero`.
+    pub(super) fn render_no_projects(
+        &self,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let scratch = self.scratch_root().is_some();
+        let description = if scratch {
+            "Add a project, or start without one."
+        } else {
+            "Add a project to start your first thread."
+        };
+        let buttons = div()
+            .mt(px(24.0))
+            .flex()
+            .gap(px(8.0))
+            .child(
+                action_button(
+                    palette,
+                    "hero-add-project",
+                    Some("plus"),
+                    self.tr("Add project"),
+                    true,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_add_project(window, cx))),
+            )
+            .when(scratch, |d| {
+                d.child(
+                    action_button(
+                        palette,
+                        "hero-scratch",
+                        Some("message-square-dashed"),
+                        self.tr("Start without a project"),
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.start_scratch_thread(cx))),
+                )
+            });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .px(px(32.0))
+            .child(
+                div()
+                    .text_size(px(tokens::TEXT_XL.size))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.foreground)
+                    .child(SharedString::from(self.tr("What should we work on?"))),
+            )
+            .child(
+                div()
+                    .mt(px(8.0))
+                    .text_size(px(tokens::TEXT_SM.size))
+                    .text_color(palette.muted_foreground)
+                    .child(SharedString::from(self.tr(description))),
+            )
+            .child(buttons)
+            .into_any_element()
+    }
+
+    /// The project picker in the draft hero: every project, then Add project.
+    fn project_selector(
+        &self,
+        label: String,
+        large: bool,
+        muted: gpui_kit::Hsla,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let projects: Vec<(String, String)> = self
+            .shell
+            .projects
+            .iter()
+            .filter(|p| p.archived_at.is_none())
+            .map(|p| (p.id.clone(), self.project_label(p)))
+            .collect();
+        let current = self.draft_project_id.clone();
+        let add = self.tr("Add project");
+        let view = cx.entity();
+        Button::new("hero-project")
+            .text()
+            .h(px(if large { 40.0 } else { 24.0 }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .map(|d| {
+                        if large {
+                            d.text_size(px(HERO_TEXT))
+                                .line_height(px(36.0))
+                                .font_weight(FontWeight::MEDIUM)
+                        } else {
+                            d.text_size(px(tokens::TEXT_SM.size))
+                        }
+                    })
+                    .child(SharedString::from(label))
+                    .when(!large, |d| d.child(icon("chevron-down", 14.0, muted))),
+            )
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+                menu = menu.min_w(px(224.0)).max_h(px(320.0)).scrollable(true);
+                for (id, name) in &projects {
+                    let (id, view) = (id.clone(), view.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(SharedString::from(name.clone()))
+                            .checked(current.as_deref() == Some(id.as_str()))
+                            .on_click(move |_, window, cx| {
+                                view.update(cx, |app, cx| app.open_draft(id.clone(), window, cx));
+                            }),
+                    );
+                }
+                let view = view.clone();
+                menu.separator().item(
+                    PopupMenuItem::new(SharedString::from(add.clone())).on_click(
+                        move |_, window, cx| {
+                            view.update(cx, |app, cx| app.open_add_project(window, cx));
+                        },
+                    ),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// The web's `DraftHeroHeadline`, above the composer of a new thread.
+    pub(super) fn render_draft_hero(
+        &self,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let project = self
+            .draft_project_id
+            .as_deref()
+            .and_then(|id| self.project(id));
+        let scratch = project.is_some_and(|p| self.is_scratch(p));
+        let label = project.map_or_else(|| self.tr("Choose a project"), |p| self.project_label(p));
+        let heading = |text: String| {
+            div()
+                .text_size(px(HERO_TEXT))
+                .line_height(px(36.0))
+                .text_color(palette.foreground)
+                .child(SharedString::from(text))
+        };
+        let mut column = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .px(px(16.0))
+            .pb(px(24.0))
+            .gap(px(8.0));
+        if scratch {
+            column = column
+                .child(heading(self.tr("What should we work on?")))
+                .child(
+                    div()
+                        .text_color(palette.muted_foreground)
+                        .child(self.project_selector(label, false, palette.muted_foreground, cx)),
+                );
+        } else {
+            // One sentence for translators; the picker sits where the project name goes.
+            let sentence = self.tr("What should we build in {project}?");
+            let (before, after) = sentence.split_once("{project}").unwrap_or((&sentence, ""));
+            column = column.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.0))
+                    .child(heading(before.trim().to_owned()))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .child(self.project_selector(label, true, palette.muted_foreground, cx))
+                            .child(heading(after.trim_end().to_owned())),
+                    ),
+            );
+            if self.scratch_root().is_some() {
+                column = column.child(
+                    div()
+                        .id("hero-without-project")
+                        .cursor_pointer()
+                        .text_size(px(tokens::TEXT_SM.size))
+                        .text_color(palette.muted_foreground)
+                        .hover(|s| s.text_color(palette.foreground))
+                        .on_click(cx.listener(|this, _, _, cx| this.start_scratch_thread(cx)))
+                        .child(SharedString::from(self.tr("or start without a project"))),
+                );
+            }
+        }
+        column.into_any_element()
+    }
+
+    pub(super) fn render_dialog(
+        &self,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let dialog = self.dialog.as_ref()?;
+        let (title, input, confirm, error, busy, folder) = match dialog {
+            Dialog::AddProject {
+                input, error, busy, ..
+            } => ("Add project", input, "Add", error.clone(), *busy, true),
+            Dialog::Rename { input, .. } => ("Rename thread", input, "Rename", None, false, false),
+        };
+        let mut buttons = div().flex().items_center().gap(px(8.0));
+        if folder {
+            buttons = buttons.child(
+                action_button(
+                    palette,
+                    "dialog-choose-folder",
+                    Some("folder-open"),
+                    self.tr("Choose folder"),
+                    false,
+                )
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.choose_project_folder(window, cx)),
+                ),
+            );
+        }
+        buttons = buttons
+            .child(div().flex_1())
+            .child(
+                action_button(palette, "dialog-cancel", None, self.tr("Cancel"), false)
+                    .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx))),
+            )
+            .child(
+                action_button(palette, "dialog-confirm", None, self.tr(confirm), true)
+                    .when(busy, |d| d.opacity(0.64))
+                    .on_click(cx.listener(|this, _, window, cx| this.submit_dialog(window, cx))),
+            );
+        let card = div()
+            .id("dialog-card")
+            .occlude()
+            .w(px(448.0))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .p(px(20.0))
+            .rounded(px(tokens::RADIUS_XL))
+            .bg(palette.popover)
+            .border_1()
+            .border_color(palette.border)
+            .shadow(shadow(tokens::SHADOW_XS))
+            .child(
+                div()
+                    .text_size(px(tokens::TEXT_BASE.size))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(SharedString::from(self.tr(title))),
+            )
+            .when(folder, |d| {
+                d.child(
+                    div()
+                        .text_size(px(tokens::TEXT_XS.size))
+                        .text_color(palette.muted_foreground)
+                        .child(SharedString::from(self.tr("Folder path"))),
+                )
+            })
+            .child(Input::new(input))
+            .children(error.map(|error| {
+                div()
+                    .text_size(px(tokens::TEXT_XS.size))
+                    .text_color(palette.error)
+                    .child(SharedString::from(error))
+            }))
+            .child(buttons);
+        Some(
+            div()
+                .id("dialog-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p(px(16.0))
+                .bg(palette.backdrop)
+                .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                    cx.stop_propagation();
+                    this.close_dialog(window, cx);
+                }))
+                .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx)))
+                .child(card.on_click(|_, _, cx| cx.stop_propagation()))
+                .into_any_element(),
+        )
+    }
+}

@@ -16,7 +16,7 @@ use p0_theme::{self as tokens, ShadowLayer};
 
 use crate::app::P0App;
 use crate::completions::CompletionKey;
-use crate::model_picker::{PickerModel, find_model, picker_providers};
+use crate::model_picker::{PickerProvider, find_model, picker_providers};
 use crate::settings::providers::ProviderModelPrefs;
 use crate::theme::AppPalette;
 
@@ -220,6 +220,20 @@ fn control(
         .hover(|s| s.bg(colors.accent).text_color(palette.foreground))
 }
 
+/// The providers that can take a message now, with their models.
+pub(crate) fn composer_providers(app: &P0App) -> Vec<PickerProvider> {
+    let config = app.bridge().server_config();
+    picker_providers(
+        config.as_ref().map_or(&[], |c| &c.providers),
+        &model_prefs(app),
+    )
+}
+
+fn model_prefs(app: &P0App) -> ProviderModelPrefs {
+    let settings = app.bridge().server_settings();
+    ProviderModelPrefs::from_settings(settings.as_ref().unwrap_or(&serde_json::Value::Null))
+}
+
 pub fn render_composer(
     app: &P0App,
     palette: &AppPalette,
@@ -229,33 +243,10 @@ pub fn render_composer(
     let thread_id = app.selected_thread_id();
     let tstate = &app.thread;
     let shell = &app.shell;
-    let cfg = app.bridge().server_config();
-    let prefs = app
-        .bridge()
-        .server_settings()
-        .map(|s| ProviderModelPrefs::from_settings(&s))
-        .unwrap_or_else(|| ProviderModelPrefs::from_settings(&serde_json::Value::Null));
-    let providers = picker_providers(cfg.as_ref().map_or(&[], |c| &c.providers), &prefs);
-
-    let current_model = app
-        .selected_model()
-        .cloned()
-        .or_else(|| {
-            tstate
-                .projection
-                .as_ref()
-                .map(|p| p.thread.model_selection.clone())
-        })
-        .or_else(|| {
-            thread_id.and_then(|id| shell.thread_by_id(id).map(|t| t.model_selection.clone()))
-        })
-        .or_else(|| {
-            providers
-                .iter()
-                .flat_map(|p| p.models.iter().find(|m| !m.hidden))
-                .next()
-                .map(PickerModel::selection)
-        });
+    let prefs = model_prefs(app);
+    let providers = composer_providers(app);
+    let no_provider = providers.is_empty() && app.bridge().server_config().is_some();
+    let current_model = app.composer_model();
     let current = current_model
         .as_ref()
         .and_then(|sel| find_model(&providers, sel));
@@ -364,7 +355,10 @@ pub fn render_composer(
         .opacity(0.64)
         .child(icon("icons/mic.svg", 16.0, palette.muted_foreground));
 
-    let send_enabled = has_content && !app.attachments.is_uploading();
+    let send_enabled = has_content
+        && !app.attachments.is_uploading()
+        && !app.is_launching()
+        && current_model.is_some();
     let send = div()
         .id("composer-send-btn")
         .flex_none()
@@ -557,5 +551,57 @@ pub fn render_composer(
     if let Some(menu) = app.render_completion_menu(palette, cx) {
         wrapper = wrapper.child(menu);
     }
+    if no_provider {
+        wrapper = wrapper.child(no_provider_notice(app, palette, cx));
+    }
     wrapper.child(card).when(is_draft, |w| w.child(access))
+}
+
+/// Shown over the composer when no provider can take a message, with the way to enable one.
+fn no_provider_notice(app: &P0App, palette: &AppPalette, cx: &mut Context<P0App>) -> AnyElement {
+    div()
+        .mb(px(8.0))
+        .px(px(12.0))
+        .py(px(8.0))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
+        .rounded(px(tokens::RADIUS_LG))
+        .border_1()
+        .border_color(palette.warning_accent.opacity(0.4))
+        .bg(palette.warning_surface)
+        .text_size(px(tokens::TEXT_SM.size))
+        .text_color(palette.foreground)
+        .child(SharedString::from(
+            app.i18n()
+                .tr("Enable a provider in Settings to send a message")
+                .to_owned(),
+        ))
+        .child(
+            control_button(palette, "composer-open-providers")
+                .on_click(
+                    cx.listener(|this, _, _, cx| this.open_settings("/settings/providers", cx)),
+                )
+                .child(SharedString::from(
+                    app.i18n().tr("Open settings").to_owned(),
+                )),
+        )
+        .into_any_element()
+}
+
+fn control_button(palette: &AppPalette, id: &'static str) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .h(px(28.0))
+        .px(px(10.0))
+        .flex()
+        .items_center()
+        .rounded(px(tokens::CONTROL_RADIUS))
+        .border_1()
+        .border_color(palette.input)
+        .bg(palette.popover)
+        .cursor_pointer()
+        .hover(|s| s.bg(palette.row_hover))
 }

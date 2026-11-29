@@ -1288,6 +1288,14 @@ pub enum OrchestrationCommand {
         #[serde(rename = "modelSelection")]
         model_selection: ModelSelection,
     },
+    #[serde(rename = "thread.metadata.update")]
+    ThreadMetadataUpdate {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        title: String,
+    },
     #[serde(rename = "thread.visit")]
     ThreadVisit {
         #[serde(rename = "commandId")]

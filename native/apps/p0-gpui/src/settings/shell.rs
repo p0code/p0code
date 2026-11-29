@@ -70,10 +70,13 @@ fn nav_path(path: &str) -> &str {
     }
 }
 
-/// What Restore device defaults resets: every preference of this device but the sidebar toggle.
+/// What Restore device defaults resets: every preference of this device but the sidebar toggle
+/// and what the app remembers about where it was.
 fn device_defaults(prefs: &LocalPrefs) -> LocalPrefs {
     LocalPrefs {
         sidebar_hidden: prefs.sidebar_hidden,
+        last_thread_id: prefs.last_thread_id.clone(),
+        last_model: prefs.last_model.clone(),
         ..LocalPrefs::default()
     }
 }

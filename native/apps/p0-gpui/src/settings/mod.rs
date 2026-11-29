@@ -146,6 +146,10 @@ pub struct LocalPrefs {
     /// A supported locale code; `None` follows the system.
     pub language: Option<String>,
     pub sidebar_hidden: bool,
+    /// The thread open when the app last closed, opened again at the next start.
+    pub last_thread_id: Option<String>,
+    /// The model last picked, which a new thread starts with.
+    pub last_model: Option<p0_protocol::ModelSelection>,
     #[serde(default = "default_off")]
     pub notification_mode: String,
     pub in_app_notifications_enabled: bool,
@@ -185,6 +189,8 @@ impl Default for LocalPrefs {
             theme: ThemePreference::default(),
             language: None,
             sidebar_hidden: false,
+            last_thread_id: None,
+            last_model: None,
             notification_mode: default_off(),
             in_app_notifications_enabled: false,
             timestamp_format: default_locale(),
