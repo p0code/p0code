@@ -2,8 +2,7 @@
 
 Plugins run in-process, off by default. First-party workspace packages live under
 [`plugins/`](../../plugins); external bundles can be installed explicitly with `p0 plugin add`. Each plugin lives in its own repository and is mounted as a git
-submodule (`plugins/t3-connect-bridge` from `p0code/t3-connect-bridge`,
-`plugins/obsidian-shared-memory` from `p0code/obsidian-sync`), so clone with
+submodule (`plugins/backup` and `plugins/obsidian-shared-memory`), so clone with
 `git clone --recurse-submodules=plugins` (or run `git submodule update --init plugins/` in an existing checkout)
 before running `pnpm install`. The host is [`apps/server/src/plugins`](../../apps/server/src/plugins);
 plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never on server internals.
@@ -30,7 +29,7 @@ plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never
   This is separate from the retired `cloud-connect` subject, which startup still always revokes.
 - **Routes are fixed paths.** A plugin's HTTP routes are declared in its manifest and resolved against
   the running plugins; they answer 404 while the plugin is off. Paths are absolute because an external
-  service may call them (the bridge's are upstream T3 Connect's). The host resolves current running
+  service may call them. The host resolves current running
   manifests for each request; routes default to `auth: "session"` and require either the per-plugin
   route secret or an authenticated session carrying the plugin management scope (`plugins:manage`,
   with cookie CSRF origin checks enforced by `EnvironmentAuth`). Only routes explicitly declared
@@ -62,7 +61,7 @@ at startup into `<stateDir>/plugins/obsidian-shared-memory/` (and secret
 
 ## Unofficial T3 Connect bridge
 
-[`plugins/t3-connect-bridge`](../../plugins/t3-connect-bridge) re-links an environment to
+The [built-in bridge](../../apps/server/src/t3Connect) links an environment to
 upstream T3 Connect (`relay.t3.codes`, Clerk at `clerk.t3.codes`) so stock T3 Code clients signed
 in to a T3 account reach it, and the store mobile app gets push and Live Activities, which a
 [self-hosted relay](06_relay.md) cannot deliver.

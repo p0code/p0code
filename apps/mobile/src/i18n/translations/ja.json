@@ -1903,8 +1903,10 @@
     },
     " をタップして追加してください。"
   ],
+  "b0b5de2fdc9514b5": "T3 Connect",
+  "a25641ea744fdeb2": "Unofficial T3 Connect bridge",
+  "85e351147fbce91f": "Manage sign-in from web or desktop.",
   "a20b495b9e6f82b9": "開始しています…",
-  "946cb426f67fbe20": "非公式です。エンドツーエンド暗号化ではありません。TLS は Cloudflare で終端され、T3 のリレーは接続のメタデータを見ることができます。",
   "c1b7649ac731ed07": "プラグイン",
   "9d7fb2ec72ce9693": "オフ",
   "d92a43b7bf4c24c8": "ソース管理のリクエストをこの環境内にとどめます。",

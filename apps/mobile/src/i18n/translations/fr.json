@@ -1904,8 +1904,10 @@
     },
     " pour en ajouter un."
   ],
+  "b0b5de2fdc9514b5": "T3 Connect",
+  "a25641ea744fdeb2": "Unofficial T3 Connect bridge",
+  "85e351147fbce91f": "Manage sign-in from web or desktop.",
   "a20b495b9e6f82b9": "Démarrage…",
-  "946cb426f67fbe20": "Non officiel. Pas de chiffrement de bout en bout : Cloudflare termine le TLS et le relais de T3 voit les métadonnées de connexion.",
   "c1b7649ac731ed07": "Extensions",
   "9d7fb2ec72ce9693": "Désactivé",
   "d92a43b7bf4c24c8": "Garder les requêtes de gestion de versions dans cet environnement.",

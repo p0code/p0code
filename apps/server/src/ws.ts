@@ -1,3 +1,4 @@
+import { BridgeService } from "./t3Connect/BridgeService.ts";
 import * as PluginInstaller from "./plugins/installer.ts";
 import * as PluginShopService from "./plugins/shop.ts";
 import { DataBackup } from "./persistence/DataBackup.ts";
@@ -1563,6 +1564,7 @@ export const layerWsRpc = (
         sessionId: currentSessionId,
         scopes: new Set(currentSession.scopes),
       });
+      const t3Connect = yield* BridgeService;
       const pluginHost = yield* PluginHost;
       const deploy = yield* DeployService;
       const pluginInstaller = yield* PluginInstaller.PluginInstaller;
@@ -2949,6 +2951,8 @@ export const layerWsRpc = (
         [WS_METHODS.pluginsRemove]: (input) => pluginInstaller.remove(input),
         [WS_METHODS.pluginsRollback]: (input) => pluginInstaller.rollback(input),
         [WS_METHODS.pluginsInvoke]: (input) => pluginHost.invoke(input),
+        [WS_METHODS.t3ConnectSubscribe]: () => t3Connect.changes,
+        [WS_METHODS.t3ConnectInvoke]: (input) => t3Connect.invoke(input),
         [WS_METHODS.deployOverview]: () => deploy.overview,
         [WS_METHODS.deployLink]: (input) => deploy.link(input),
         [WS_METHODS.deployCliStatus]: ({ pluginId }) => deploy.cliStatus(pluginId),

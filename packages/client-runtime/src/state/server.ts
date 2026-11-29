@@ -1551,6 +1551,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:relay:port-link",
       tag: WS_METHODS.serverPortLink,
     }),
+    t3Connect: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:t3-connect",
+      tag: WS_METHODS.t3ConnectSubscribe,
+    }),
+    t3ConnectInvoke: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:t3-connect:invoke",
+      tag: WS_METHODS.t3ConnectInvoke,
+    }),
     plugins: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:plugins",
       tag: WS_METHODS.pluginsSubscribe,

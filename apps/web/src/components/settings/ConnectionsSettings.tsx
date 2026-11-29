@@ -1,3 +1,4 @@
+import { T3ConnectBridgePanel } from "./T3ConnectBridgePanel";
 import { publicOriginAdvertisedEndpoint } from "./pairingUrls";
 import { useT3ConnectBridgeHostedAppUrl } from "./useT3ConnectBridgeHostedAppUrl";
 import { SelfRelaySettings } from "./SelfRelaySettings";
@@ -19,7 +20,7 @@ import {
   AuthEnvironmentMaintainScope,
   type AuthPairingCredentialResult,
   type AuthPairingLink,
-  AuthPluginsManageScope,
+  AuthRelayConfigureScope,
   AuthRelayReadScope,
   type DesktopServerExposureState,
   type DesktopWslState,
@@ -428,7 +429,7 @@ function ConnectionsSettingsContent({
   const canReadAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope);
   const canReadRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayReadScope);
-  const canManagePlugins = useEnvironmentScope(accessEnvironmentId, AuthPluginsManageScope);
+  const canConfigureBridge = useEnvironmentScope(accessEnvironmentId, AuthRelayConfigureScope);
   const canMaintain = useEnvironmentScope(accessEnvironmentId, AuthEnvironmentMaintainScope);
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
@@ -473,7 +474,8 @@ function ConnectionsSettingsContent({
     cached: accessEnvironment?.serverConfig?.environment.publicOrigin,
   });
   const hostedAppUrl = useT3ConnectBridgeHostedAppUrl(
-    canManagePlugins && accessEnvironment?.serverConfig?.environment.capabilities.plugins === true
+    canConfigureBridge &&
+      accessEnvironment?.serverConfig?.environment.capabilities.t3Connect === true
       ? accessEnvironmentId
       : null,
   );
@@ -1770,11 +1772,22 @@ function ConnectionsSettingsContent({
         accessEnvironment?.serverConfig?.environment.capabilities.selfRelay ? (
           <SelfRelaySettings environmentId={accessEnvironmentId} />
         ) : null}
+        {accessEnvironmentId &&
+        canConfigureBridge &&
+        accessEnvironment?.serverConfig?.environment.capabilities.t3Connect ? (
+          <T3ConnectBridgePanel key={accessEnvironmentId} environmentId={accessEnvironmentId} />
+        ) : null}
       </SettingsPageContainer>
     );
 
   return (
     <SettingsPageContainer>
+      {primaryEnvironment?.serverConfig?.environment.capabilities.t3Connect ? (
+        <T3ConnectBridgePanel
+          key={primaryEnvironment.environmentId}
+          environmentId={primaryEnvironment.environmentId}
+        />
+      ) : null}
       {primaryEnvironment?.serverConfig?.environment.capabilities.selfRelay ? (
         <SelfRelaySettings environmentId={primaryEnvironment.environmentId} />
       ) : null}
