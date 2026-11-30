@@ -34,6 +34,8 @@ use crate::bridge::AppBridge;
 use crate::cli::Cli;
 
 fn main() {
+    // Before anything reads it: a bare binary takes its macOS menu bar name from here.
+    app::set_process_name();
     tracing_subscriber::fmt()
         // A closed terminal fails every write; reporting that to stderr would panic.
         .log_internal_errors(false)

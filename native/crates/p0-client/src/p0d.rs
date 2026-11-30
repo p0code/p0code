@@ -316,8 +316,9 @@ fn go_target(os: &str, arch: &str) -> String {
 }
 
 /// Electron's `p0dBinaryCandidates` order: the bundled binary, the configured path,
-/// `~/.p0code/bin`, a dev checkout's `apps/p0d/dist/<os>-<arch>`, then `PATH`. A native build has
-/// no `resources/` folder of its own, so "bundled" means next to the executable.
+/// `~/.p0code/bin`, a dev checkout's `apps/p0d/dist/<os>-<arch>`, then `PATH`. "Bundled" is
+/// `Contents/Resources` in a macOS `.app` (see `native/scripts/bundle-macos.sh`), else next to
+/// the executable.
 pub fn p0d_binary_candidates(
     configured: Option<&Path>,
     current_exe: Option<&Path>,
@@ -333,6 +334,11 @@ pub fn p0d_binary_candidates(
         }
     };
     if let Some(dir) = current_exe.and_then(Path::parent) {
+        if dir.ends_with("Contents/MacOS")
+            && let Some(contents) = dir.parent()
+        {
+            push(contents.join("Resources").join("p0d").join(name));
+        }
         push(dir.join("resources").join("p0d").join(name));
         push(dir.join(name));
     }
@@ -486,6 +492,20 @@ mod tests {
         if cfg!(unix) {
             assert_eq!(got, expected);
         }
+    }
+
+    #[test]
+    fn a_mac_app_looks_in_its_resources_first() {
+        let exe = Path::new("/Applications/p0code (GPUI).app/Contents/MacOS/p0-gpui");
+        let configured = Path::new("/custom/p0d");
+        let got = p0d_binary_candidates(Some(configured), Some(exe), &[], None, None);
+        assert_eq!(
+            got.first(),
+            Some(&PathBuf::from(format!(
+                "/Applications/p0code (GPUI).app/Contents/Resources/p0d/{}",
+                binary_name()
+            )))
+        );
     }
 
     #[test]

@@ -44,6 +44,7 @@ mod titlebar;
 use palette::Palette;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
 use threads::{Dialog, Outcome};
+pub(crate) use titlebar::set_process_name;
 
 actions!(
     p0,
@@ -989,7 +990,6 @@ fn catalog_for(prefs: &LocalPrefs) -> Catalog {
 }
 
 pub fn run_gui(bridge: Arc<AppBridge>) {
-    titlebar::set_process_name();
     let on_quit = bridge.clone();
     gpui_kit::application()
         .with_assets(crate::assets::AppAssets)
