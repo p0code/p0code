@@ -2,6 +2,7 @@
 //! wakes the UI through one `Notify`; the UI coalesces wakeups to one repaint per frame, so an
 //! idle window does no work at all.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -43,6 +44,7 @@ pub struct AppBridge {
     rt: Runtime,
     client: RpcClient,
     base_url: String,
+    home: PathBuf,
     shell: Arc<ShellStore>,
     thread: Arc<ThreadStore>,
     config: Arc<Mutex<Option<ServerConfig>>>,
@@ -114,6 +116,7 @@ impl AppBridge {
             rt,
             client,
             base_url,
+            home: cli.resolved_home(),
             shell: Arc::new(ShellStore::new()),
             thread: Arc::new(ThreadStore::new()),
             config: Arc::new(Mutex::new(None)),
@@ -258,6 +261,11 @@ impl AppBridge {
 
     fn touch(&self) {
         self.changed.notify_one();
+    }
+
+    /// The data directory this window runs on.
+    pub fn home(&self) -> &Path {
+        &self.home
     }
 
     pub fn base_url(&self) -> &str {

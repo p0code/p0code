@@ -26,7 +26,7 @@ pub mod worktrees;
 
 pub(crate) use shell::icon_path as section_icon_path;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use p0_protocol::RuntimeMode;
 use serde::{Deserialize, Serialize};
@@ -137,8 +137,10 @@ fn default_red_green() -> String {
     "red-green".to_owned()
 }
 
+const PREFS_FILE: &str = "native-client.json";
+
 /// Preferences the web app keeps per client (its `ClientSettings`); the native client keeps them
-/// in a file of its own.
+/// in the home it runs on, as the desktop app keeps `client-settings.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LocalPrefs {
@@ -185,6 +187,9 @@ pub struct LocalPrefs {
     pub proactive_panels_enabled: bool,
     #[serde(default = "default_true")]
     pub pull_request_links_open_in_app: bool,
+    /// Where [`LocalPrefs::save`] writes.
+    #[serde(skip)]
+    pub file: Option<PathBuf>,
 }
 
 impl Default for LocalPrefs {
@@ -215,24 +220,50 @@ impl Default for LocalPrefs {
             diff_color_scheme: default_red_green(),
             proactive_panels_enabled: true,
             pull_request_links_open_in_app: true,
+            file: None,
         }
     }
 }
 
 impl LocalPrefs {
-    pub fn path() -> Option<PathBuf> {
-        dirs::config_dir().map(|d| d.join("p0code").join("native-client.json"))
+    pub fn load(home: &Path) -> Self {
+        // Where every home's preferences were kept before each home had its own.
+        let shared = dirs::config_dir().map(|d| d.join("p0code").join(PREFS_FILE));
+        Self::load_from(home.join(PREFS_FILE), shared)
     }
 
-    pub fn load() -> Self {
-        Self::path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default()
+    fn load_from(file: PathBuf, shared: Option<PathBuf>) -> Self {
+        let read = |path: &Path| {
+            let raw = std::fs::read_to_string(path).ok()?;
+            serde_json::from_str::<Self>(&raw).ok()
+        };
+        let mut prefs = if file.exists() {
+            read(&file).unwrap_or_default()
+        } else {
+            shared
+                .and_then(|path| read(&path))
+                .map(Self::for_a_new_home)
+                .unwrap_or_default()
+        };
+        prefs.file = Some(file);
+        prefs
+    }
+
+    /// Settings follow the user to a home that has none; what the window showed does not, so a
+    /// new home starts with its sidebar showing.
+    fn for_a_new_home(self) -> Self {
+        let fresh = Self::default();
+        Self {
+            sidebar_hidden: fresh.sidebar_hidden,
+            details_card_hidden: fresh.details_card_hidden,
+            settled_expanded: fresh.settled_expanded,
+            last_thread_id: fresh.last_thread_id,
+            ..self
+        }
     }
 
     pub fn save(&self) {
-        let Some(path) = Self::path() else {
+        let Some(path) = &self.file else {
             return;
         };
         if let Some(dir) = path.parent() {
@@ -312,6 +343,36 @@ mod tests {
         assert_eq!(partial.language, None);
         assert_eq!(partial.notification_mode, "off");
         assert!(partial.confirm_thread_delete);
+    }
+
+    #[test]
+    fn a_new_home_starts_with_its_sidebar_showing() {
+        let dir = std::env::temp_dir().join(format!("p0-prefs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let shared = dir.join("shared.json");
+        let load = |home: &str| {
+            LocalPrefs::load_from(dir.join(home).join(PREFS_FILE), Some(shared.clone()))
+        };
+        assert!(!load("first").sidebar_hidden);
+
+        // An earlier session hid the sidebar, in the file every home used to share.
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &shared,
+            r#"{"theme":"dark","sidebarHidden":true,"lastThreadId":"t"}"#,
+        )
+        .unwrap();
+        let mut fresh = load("fresh");
+        assert!(!fresh.sidebar_hidden);
+        assert_eq!(fresh.last_thread_id, None);
+        assert_eq!(fresh.theme, ThemePreference::Dark);
+
+        // Hiding it in one home keeps it hidden there, and only there.
+        fresh.sidebar_hidden = true;
+        fresh.save();
+        assert!(load("fresh").sidebar_hidden);
+        assert!(!load("other").sidebar_hidden);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

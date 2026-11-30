@@ -80,6 +80,7 @@ fn device_defaults(prefs: &LocalPrefs) -> LocalPrefs {
         settled_expanded: prefs.settled_expanded,
         last_thread_id: prefs.last_thread_id.clone(),
         last_model: prefs.last_model.clone(),
+        file: prefs.file.clone(),
         ..LocalPrefs::default()
     }
 }

@@ -159,7 +159,7 @@ struct TerminalPane {
 
 impl P0App {
     pub fn new(bridge: Arc<AppBridge>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let prefs = LocalPrefs::load();
+        let prefs = LocalPrefs::load(bridge.home());
         let i18n = catalog_for(&prefs);
         let composer_input = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -997,7 +997,7 @@ pub fn run_gui(bridge: Arc<AppBridge>) {
             gpui_kit::init(cx);
             crate::theme::register_fonts(cx);
             cx.bind_keys(keybindings());
-            titlebar::install_identity(cx, &catalog_for(&LocalPrefs::load()));
+            titlebar::install_identity(cx, &catalog_for(&LocalPrefs::load(bridge.home())));
             cx.on_app_quit(move |_| {
                 on_quit.shutdown();
                 async {}
