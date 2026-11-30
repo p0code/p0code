@@ -1841,6 +1841,7 @@ export const layerWsRpc = (
           ? secretStore.value.storage
           : undefined;
         const scratchWorkspaceRoot = yield* managedFolders.scratchRoot;
+        const legacyScratchWorkspaceRoots = yield* managedFolders.legacyScratchRoots;
         const lastEventLoopStall = yield* eventLoopMonitor.latestNoticeableStall;
         const discovery = yield* resolveOpenDiscoveryForConfig({
           editors: externalLauncher.resolveAvailableEditors(),
@@ -1915,6 +1916,7 @@ export const layerWsRpc = (
             onNone: () => ({}),
             onSome: (root) => ({ scratchWorkspaceRoot: root }),
           }),
+          ...(legacyScratchWorkspaceRoots.length === 0 ? {} : { legacyScratchWorkspaceRoots }),
           newProjectsRoot: yield* managedFolders.namedProjectsRoot,
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
           serverTime: DateTime.formatIso(yield* DateTime.now),
@@ -2949,6 +2951,8 @@ export const layerWsRpc = (
         [WS_METHODS.pluginsInvoke]: (input) => pluginHost.invoke(input),
         [WS_METHODS.deployOverview]: () => deploy.overview,
         [WS_METHODS.deployLink]: (input) => deploy.link(input),
+        [WS_METHODS.deployCliStatus]: ({ pluginId }) => deploy.cliStatus(pluginId),
+        [WS_METHODS.deployCliLogin]: (input) => deploy.cliLogin(input),
         [WS_METHODS.deployUnlink]: ({ accountId }) => deploy.unlink(accountId),
         [WS_METHODS.deployUpdateAccount]: (input) => deploy.updateAccount(input),
         [WS_METHODS.deployListProjects]: ({ accountId }) => deploy.listProjects(accountId),

@@ -8240,28 +8240,18 @@
   "129164189c938942": "배포 공급자",
   "3813b894c79465cc": "{profile} 프로필의 계정과 프로필이 지정되지 않은 계정을 표시합니다.",
   "3a2e919ca921a60c": "배포 내역",
-  "1e80233b9193116f": "플러그인에서 꺼짐",
   "58b7b0e79013a091": "연결됨",
   "364cae9e608a63d4": "Sign-in expired",
   "4ad258969e361b3c": "오류",
   "fa83ec856513632c": "연결 안 됨",
-  "cb08f24f16c20636": "{provider} 계정 이름",
   "d15c8b6978f84bb0": "팀 ID(선택)",
   "3dd856f39c7357c1": "{provider} 팀 ID",
-  "8f6976097de6cd25": "액세스 토큰(선택)",
   "bd33c4006ff50a0b": "{provider} 액세스 토큰",
-  "c470de965e25e06c": "계정 추가",
-  "e176b5f17630f05b": "연결",
-  "d12f3de27e2c3e33": "{account} 액세스 토큰",
-  "19cb8f9ff8df4979": "다시 연결",
-  "ce63a11bca54e095": "연결 해제",
   "8551834f1c340cdd": "Pages",
   "2a1b75440047d80f": "Worker",
   "7c7b27a74ff7278e": "프로젝트",
-  "afdefb17101fac3a": "{project}의 배포 대상",
   "8a88e44ae853c80d": "대상 선택",
   "e9755757b8a9fdc9": "대상 없음",
-  "e944ce52b43a8a6c": "{project} 기본 환경",
   "b1cb84e4eca5b06b": "프로덕션",
   "bf0f37f53a4e2d62": "미리보기",
   "efbb8f3d8336378c": "{deployment}(으)로 롤백했습니다.",
@@ -8277,38 +8267,7 @@
   "0deabb397a585f0c": "프로젝트 루트",
   "8c74857ecf98c255": "개발",
   "f59d5b9846c2a3c6": "이 버전을 실행하는 환경에 연결하면 그곳에서 배포할 수 있습니다.",
-  "0c5c6d47c9eec1cd": "설치된 배포 공급자가 없습니다",
-  "3e68a8b268965f62": [
-    "Vercel, Cloudflare, 자체 Docker 호스트 같은 배포 대상은 플러그인으로 제공됩니다. ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "플러그인"
-    },
-    "에서 설치하고 켠 다음 여기서 계정을 연결하세요."
-  ],
-  "5486b18239ddf78e": "배포하려면 이 환경에 프로젝트를 추가하세요.",
-  "7f9c4906e0c768ca": "이 환경에서 시작한 배포가 여기에 표시됩니다.",
-  "7770f2ba0e443fb7": "계정을 연결하려면 플러그인에서 이 플러그인을 켜세요.",
-  "583bcfdd538ebd2d": "이 공급자로 배포하려면 하나 이상의 계정을 연결하세요.",
-  "7245b7d43b25b231": "다른 팀이나 프로필용 이름 있는 계정을 추가하세요.",
   "6a4c8edee7d78217": "로그인 완료",
-  "a4f401eedf02e8ef": [
-    "계정: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "8ada67f73f632595": [
-    "팀: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "0ff72af5fbb1cafa": "모든 프로필",
   "0433e5db08bed6e4": [
     {
@@ -8399,7 +8358,6 @@
     },
     "에 배포합니다."
   ],
-  "e269269163d993f6": "먼저 설정 → 배포에서 이 프로젝트의 배포 대상을 선택하세요.",
   "1e984aac74698df6": [
     "이 스레드에는 전체 액세스가 없어 배포가 승인을 기다리고 있습니다. ",
     {
@@ -13326,5 +13284,65 @@
   "27d76249d09eb69f": "검토 가이드 준비됨",
   "faa3bb26abb39c93": "검토 가이드 실패",
   "b7df38b7d8792d78": "가이드 열기",
-  "9e91e9a77b664e4e": "검토 가이드를 시작할 수 없습니다"
+  "9e91e9a77b664e4e": "검토 가이드를 시작할 수 없습니다",
+  "a6e90bbd4e60eefd": "자체 서버(Docker)",
+  "3837a204523829ef": "아직 사용할 수 없음",
+  "f55a6fbb3192eed9": "설정되지 않음",
+  "3422c3be6c74c41b": "배포 제공업체 추가",
+  "03d68ee79cd9a592": "아직 연결된 계정이 없습니다.",
+  "ec6e8564f5faaf6e": "{account}의 표시 이름",
+  "62fe78f40530ddd8": "플러그인 열기",
+  "10f436e738f270cc": "CLI 세션을 연결할 수 없습니다. 로그인된 계정을 확인하세요.",
+  "a15e7ef6da7a881d": "배포 호스트에 {cli}를 설치한 후 다시 확인하세요.",
+  "761f740f2ff20ed5": "배포 호스트에서 {cli} CLI를 확인할 수 없습니다.",
+  "885a8b3714f09e46": "{account}(으)로 로그인됨",
+  "3c90f4bc2003eb87": "{cli} CLI 확인 중…",
+  "9ec433045537acfc": "다시 확인",
+  "5c94b6e6239fbc1b": "This connection can view deploy accounts but cannot change them.",
+  "e502c0635d211c0f": "Sign in on the deploy host.",
+  "4dd2d7538700b0f4": "Team: {team}",
+  "6b4bbecf3df324fa": "Retry sign-in",
+  "73bcdc43b7e33b6f": "Use this account",
+  "9b4f6ec9e1cd5517": "Coming soon",
+  "804e0c30fc2c02d8": "Add an account on {environment}.",
+  "5562073d8e5b6142": "Hide advanced options",
+  "847a1e8519de825b": "Sign in with an access token.",
+  "8d696d70208f5f42": "Link with access token",
+  "953e842480e7b1c1": "Sign out of {account}? This removes its deploy target mappings and deployment history from this environment.",
+  "7254d7baa0d2d0ce": "Could not sign out. Try again.",
+  "9c7df6d5e2fd6c5c": "Manage {provider}",
+  "5ea335ac4402ac71": [
+    "Manage plugin-provided deploy providers in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Plugins"
+    },
+    "."
+  ],
+  "a936c4c61f0af8e6": [
+    "Provider ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "a4bc90c30b1197b0": "Target",
+  "5611037f4a821e03": "Deploy {project}",
+  "6f6e1513ec8476f9": "Choose a deploy target for this project.",
+  "be9d4ccc5ec5fb95": "Deploy target",
+  "515f8ffb80cca95b": "Default environment",
+  "cd8657582c217030": [
+    "Link or enable an account in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Deploy settings"
+    },
+    "."
+  ],
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
 }

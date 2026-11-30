@@ -138,6 +138,9 @@ import Migration0119 from "./Migrations/119_DropUnusedProviderTurnIndexes.ts";
 import Migration0120 from "./Migrations/120_PublicTunnels.ts";
 import Migration0121 from "./Migrations/121_WorkflowRunSubject.ts";
 import Migration0122 from "./Migrations/122_DeployHost.ts";
+import Migration0123 from "./Migrations/123_AuthPluginsManageScope.ts";
+import Migration0124 from "./Migrations/124_DeployCliSubject.ts";
+import Migration0125 from "./Migrations/125_DeployAccountEnabled.ts";
 
 export { migrationManifest, skippedV2Migrations };
 
@@ -264,6 +267,9 @@ const migrationsById = {
   120: Migration0120,
   121: Migration0121,
   122: Migration0122,
+  123: Migration0123,
+  124: Migration0124,
+  125: Migration0125,
 } as const;
 
 type KnownMigration = (typeof migrationsById)[keyof typeof migrationsById];

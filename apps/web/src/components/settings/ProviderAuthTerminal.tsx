@@ -13,14 +13,16 @@ export default function ProviderAuthTerminal({
 }: {
   readonly output: string;
   readonly outputOffset?: number | undefined;
-  readonly onResponse: (response: Extract<ProviderAuthResponse, { type: "terminal" }>) => void;
+  readonly onResponse?: (response: Extract<ProviderAuthResponse, { type: "terminal" }>) => void;
 }) {
   const gt = useGT();
   const [surface, setSurface] = useState<GhosttyTerminalSurface | null>(null);
   const written = useRef(0);
   const [error, setError] = useState<string | null>(null);
   // The surface captures its callbacks once at creation.
-  const respond = useStableCallback(onResponse);
+  const respond = useStableCallback(
+    (response: Extract<ProviderAuthResponse, { type: "terminal" }>) => onResponse?.(response),
+  );
   const offset = outputOffset ?? output.length;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes new auth output into the imperative Ghostty terminal surface
   useEffect(() => {
@@ -41,7 +43,7 @@ export default function ProviderAuthTerminal({
       onReply: (data) => respond({ type: "terminal", data }),
       onResize: (cols, rows) => respond({ type: "terminal", data: "", size: { cols, rows } }),
       onSelectionChange: () => {},
-      beforeKey: (event) => event.key !== "Tab",
+      beforeKey: (event) => onResponse !== undefined && event.key !== "Tab",
       onLinkActivate: (url) => {
         if (/^https?:\/\//i.test(url))
           void ensureLocalApi()

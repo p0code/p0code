@@ -1,11 +1,15 @@
 /**
- * Settings → Deploy host service. Providers are `deploy:provider` plugins storing credentials per
- * `accountId`; accounts are profile-scoped and refused when out of profile, and non-full-access
- * threads require approval. Own-server (`./ownServer.ts`) is not wired yet.
+ * Settings → Deploy host service. Provider ids resolve to a built-in (Vercel, Cloudflare) first,
+ * then a `deploy:provider` plugin. Accounts are profile-scoped; non-full-access threads need
+ * approval. Own-server (`./ownServer.ts`) is a non-functional stub and is not wired.
  */
 import {
   type AccountProfileId,
+  ALL_DEPLOY_PROVIDER_OPERATIONS,
   type DeployAccount,
+  type DeployCliLoginEvent,
+  type DeployCliLoginInput,
+  type DeployCliStatus,
   type DeployAccountRef,
   type DeployAccountSummary,
   type DeployDecideApprovalInput,
@@ -41,15 +45,18 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { PluginHost } from "../plugins/PluginHost.ts";
 import { ProjectService } from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { BuiltinDeployProviders } from "./BuiltinDeployProviders.ts";
 import { DeployStore } from "./DeployStore.ts";
 
 /** What the deploy gate and the folder check need to know about threads and projects. */
@@ -71,6 +78,10 @@ export class DeployService extends Context.Service<
   DeployService,
   {
     readonly overview: Effect.Effect<DeployOverview, DeployError>;
+    readonly cliStatus: (pluginId: string) => Effect.Effect<DeployCliStatus, DeployError>;
+    readonly cliLogin: (
+      input: DeployCliLoginInput,
+    ) => Stream.Stream<DeployCliLoginEvent, DeployError>;
     readonly link: (input: DeployLinkRpcInput) => Effect.Effect<DeployLinkRpcResult, DeployError>;
     readonly unlink: (accountId: string) => Effect.Effect<void, DeployError>;
     readonly updateAccount: (input: DeployUpdateAccountInput) => Effect.Effect<void, DeployError>;
@@ -104,23 +115,51 @@ export const redact = (text: string, secret: string | undefined): string =>
 const refOf = (account: DeployAccount): DeployAccountRef => ({
   accountId: account.id,
   ...(account.teamId === null ? {} : { teamId: account.teamId }),
+  ...(account.cliSubject === undefined ? {} : { cliSubject: account.cliSubject }),
 });
 
 const make = Effect.gen(function* () {
   const host = yield* PluginHost;
+  const builtins = yield* BuiltinDeployProviders;
   const settings = yield* ServerSettings.ServerSettingsService;
   const workspace = yield* DeployWorkspace;
   const store = yield* DeployStore;
   const random = yield* SecureRandom.SecureRandom;
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+
+  const isContained = (baseDir: string, candidate: string): boolean => {
+    const relative = path.relative(baseDir, candidate);
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  };
+
+  /** Resolves symlinks on the deepest existing ancestor so missing targets still catch escapes. */
+  const realPathLoose = (target: string): Effect.Effect<string> =>
+    Effect.suspend(function loop() {
+      const resolved = path.resolve(target);
+      return fs.realPath(resolved).pipe(
+        Effect.catch(() => {
+          const parent = path.dirname(resolved);
+          if (parent === resolved) return Effect.succeed(resolved);
+          return realPathLoose(parent).pipe(
+            Effect.map((realParent) => path.join(realParent, path.basename(resolved))),
+          );
+        }),
+      );
+    });
 
   const fail = (reason: DeployError["reason"], message: string) =>
     Effect.fail(new DeployError({ reason, message }));
 
   const providerFailed =
-    (secret?: string) =>
-    (error: PluginError): DeployError =>
-      new DeployError({ reason: "provider-failed", message: redact(error.message, secret) });
+    (secret?: string, extraSecrets: ReadonlyArray<string> = []) =>
+    (error: PluginError): DeployError => {
+      let message = redact(error.message, secret);
+      for (const value of extraSecrets) {
+        message = redact(message, value);
+      }
+      return new DeployError({ reason: "provider-failed", message });
+    };
 
   // Unreadable settings leave every account visible, as thread launches do.
   const activeProfile: Effect.Effect<AccountProfileId | null> = settings.getSettings.pipe(
@@ -128,11 +167,36 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
+  const builtinFor = (providerId: string) =>
+    builtins.find((builtin) => builtin.info.id === providerId);
+
+  /** Plugin providers whose id a built-in does not already claim. */
+  const pluginProviders = host.deployProviders.pipe(
+    Effect.map((entries) => entries.filter((entry) => builtinFor(entry.manifest.id) === undefined)),
+  );
+
+  /** The running provider for an id (built-in first, then plugins); null when off or unknown. */
+  const runningProvider = Effect.fn("DeployService.runningProvider")(function* (
+    providerId: string,
+  ) {
+    const builtin = builtinFor(providerId);
+    if (builtin !== undefined) return builtin.provider;
+    const entry = (yield* pluginProviders).find(
+      (candidate) => candidate.manifest.id === providerId,
+    );
+    return entry?.provider ?? null;
+  });
+
   const requireProvider = Effect.fn("DeployService.requireProvider")(function* (pluginId: string) {
-    const entries = yield* host.deployProviders;
+    const builtin = builtinFor(pluginId);
+    if (builtin !== undefined) return builtin.provider;
+    const entries = yield* pluginProviders;
     const entry = entries.find((candidate) => candidate.manifest.id === pluginId);
     if (entry === undefined) {
-      return yield* fail("unknown-provider", "No installed plugin provides this deploy target.");
+      return yield* fail(
+        "unknown-provider",
+        "No built-in provider or installed plugin provides this deploy target.",
+      );
     }
     if (entry.provider === null) {
       return yield* fail("provider-off", `Turn on ${entry.manifest.name} in Plugins first.`);
@@ -156,19 +220,27 @@ const make = Effect.gen(function* () {
 
   const requireAccountProvider = Effect.fn("DeployService.requireAccountProvider")(function* (
     accountId: string,
+    requireEnabled = true,
   ) {
     const account = yield* requireAccount(accountId);
+    if (requireEnabled && account.enabled === false) {
+      return yield* fail(
+        "account-disabled",
+        "Enable this deploy account in Settings → Deploy first.",
+      );
+    }
     return { account, ref: refOf(account), provider: yield* requireProvider(account.pluginId) };
   });
 
   const requireMapping = Effect.fn("DeployService.requireMapping")(function* (
     projectId: ProjectId,
+    requireEnabled = true,
   ) {
     const mapping = yield* store.getMapping(projectId);
     if (mapping === null) {
       return yield* fail("not-mapped", "Choose a deploy target for this project first.");
     }
-    return { mapping, ...(yield* requireAccountProvider(mapping.accountId)) };
+    return { mapping, ...(yield* requireAccountProvider(mapping.accountId, requireEnabled)) };
   });
 
   /**
@@ -187,27 +259,50 @@ const make = Effect.gen(function* () {
     if (projectRoot === null) {
       return yield* fail("unknown-project", "This project's folder is not known on this server.");
     }
-    const requested = input.directory ?? mapping.directory;
-    const directory = requested === undefined ? projectRoot : path.resolve(projectRoot, requested);
-    const relative = path.relative(projectRoot, directory);
-    const outside =
-      relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
-    if (outside && input.allowOutsideProject !== true) {
+    const resolvedRoot = path.resolve(projectRoot);
+    const requested = Object.hasOwn(input, "directory") ? input.directory : mapping.directory;
+    const directory =
+      requested === undefined ? resolvedRoot : path.resolve(resolvedRoot, requested);
+    const realRoot = yield* realPathLoose(resolvedRoot);
+    const realDirectory = yield* realPathLoose(directory);
+    const outside = !isContained(resolvedRoot, directory) || !isContained(realRoot, realDirectory);
+    const allowOutsideProject =
+      Object.hasOwn(input, "allowOutsideProject") && input.allowOutsideProject === true;
+    if (outside && !allowOutsideProject) {
       return yield* fail(
         "outside-project",
         `${directory} is outside the project folder. Allow deploying from outside the project to use it.`,
       );
     }
-    return { projectRoot, directory, thread };
+    return { projectRoot: realRoot, directory: realDirectory, thread };
   });
 
-  const summarizeProvider = (
+  const builtinSummaries: ReadonlyArray<DeployProviderSummary> = builtins.map(({ info, cli }) => ({
+    pluginId: info.id,
+    label: info.label,
+    icon: info.icon,
+    running: true,
+    origin: "builtin",
+    ...(cli === undefined ? {} : { cliAuth: true }),
+    version: info.version,
+    description: info.description,
+    supportedOperations: info.supportedOperations,
+    supportedTargetKinds: info.supportedTargetKinds,
+    supportedSourceKinds: info.supportedSourceKinds,
+  }));
+
+  const summarizePlugin = (
     entry: Effect.Success<typeof host.deployProviders>[number],
   ): DeployProviderSummary => ({
     pluginId: entry.manifest.id,
     label: entry.provider?.descriptor.label ?? entry.manifest.name,
     icon: entry.provider?.descriptor.icon ?? null,
     running: entry.provider !== null,
+    origin: "plugin",
+    version: entry.manifest.version,
+    description: entry.manifest.description,
+    // The plugin API requires every operation.
+    supportedOperations: ALL_DEPLOY_PROVIDER_OPERATIONS,
   });
 
   const summarizeAccount = (
@@ -226,7 +321,16 @@ const make = Effect.gen(function* () {
             }),
           ),
         )
-    ).pipe(Effect.map((status) => ({ ...account, status })));
+    ).pipe(
+      Effect.map((status) => {
+        const { cliSubject, ...details } = account;
+        return {
+          ...details,
+          ...(cliSubject === undefined ? {} : { auth: "cli" as const }),
+          status,
+        };
+      }),
+    );
 
   const runDeploy = Effect.fn("DeployService.runDeploy")(function* (input: DeployStartInput) {
     const { mapping, account, ref, provider } = yield* requireMapping(input.projectId);
@@ -299,19 +403,96 @@ const make = Effect.gen(function* () {
     return approval;
   });
 
+  const requireCli = Effect.fn("DeployService.requireCli")(function* (pluginId: string) {
+    const cli = builtinFor(pluginId)?.cli;
+    if (!cli)
+      return yield* fail("unknown-provider", "This deploy provider does not support CLI sign-in.");
+    return cli;
+  });
+
+  const requireCliAccount = Effect.fn("DeployService.requireCliAccount")(function* (input: {
+    readonly pluginId: string;
+    readonly accountId?: string;
+  }) {
+    if (input.accountId === undefined) return null;
+    const account = yield* requireAccount(input.accountId);
+    if (account.pluginId !== input.pluginId || account.cliSubject === undefined) {
+      return yield* fail(
+        "unknown-account",
+        "This account does not use this provider's CLI sign-in.",
+      );
+    }
+    return account;
+  });
+
+  const linkCli = Effect.fn("DeployService.linkCli")(function* (input: DeployLinkRpcInput) {
+    const cli = yield* requireCli(input.pluginId);
+    const existing = yield* requireCliAccount(input);
+    const current = yield* cli
+      .session(existing === null ? undefined : refOf(existing))
+      .pipe(Effect.mapError(providerFailed()));
+    const accountId = existing?.id ?? (yield* random.uuidV4());
+    const teamId = existing === null ? current.teamId : existing.teamId;
+    if (existing === null) {
+      const profile = yield* activeProfile;
+      yield* store.insertAccount({
+        id: accountId,
+        pluginId: input.pluginId,
+        label: current.label,
+        teamId,
+        cliSubject: current.subject,
+        profileIds: input.profileIds ?? (profile === null ? [] : [profile]),
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+    }
+    return {
+      accountId,
+      result: {
+        _tag: "linked" as const,
+        accountLabel: current.label,
+        ...(teamId === null ? {} : { teamId }),
+      },
+    };
+  });
+
   return DeployService.of({
+    cliStatus: Effect.fn("DeployService.cliStatus")(function* (pluginId) {
+      const cli = yield* requireCli(pluginId);
+      return yield* cli.status();
+    }),
+    cliLogin: (input) =>
+      Stream.callback<DeployCliLoginEvent, DeployError>((events) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(events, { state: "waiting" });
+          const cli = yield* requireCli(input.pluginId);
+          yield* requireCliAccount(input);
+          yield* cli
+            .login((authorizationUrl) => {
+              Queue.offerUnsafe(events, { state: "waiting", authorizationUrl });
+            })
+            .pipe(Effect.mapError(providerFailed()));
+          const { accountId, result } = yield* linkCli(input);
+          yield* Queue.offer(events, {
+            state: "linked",
+            accountId,
+            accountLabel: result.accountLabel,
+          });
+        }).pipe(
+          Effect.tap(() => Queue.end(events)),
+          Effect.asVoid,
+        ),
+      ),
     overview: Effect.gen(function* () {
       const activeProfileId = yield* activeProfile;
-      const entries = yield* host.deployProviders;
+      const entries = yield* pluginProviders;
       const visible = (yield* store.listAccounts).filter((account) =>
         isDeployAccountInProfile(account, activeProfileId),
       );
       const accounts = yield* Effect.forEach(
         visible,
         (account) =>
-          summarizeAccount(
-            account,
-            entries.find((entry) => entry.manifest.id === account.pluginId)?.provider ?? null,
+          runningProvider(account.pluginId).pipe(
+            Effect.flatMap((provider) => summarizeAccount(account, provider)),
           ),
         { concurrency: "unbounded" },
       );
@@ -322,7 +503,7 @@ const make = Effect.gen(function* () {
       }
       return {
         activeProfileId,
-        providers: entries.map(summarizeProvider),
+        providers: [...builtinSummaries, ...entries.map(summarizePlugin)],
         accounts,
         mappings,
         deployments: (yield* store.listRecords).filter((record) => shown.has(record.accountId)),
@@ -330,11 +511,18 @@ const make = Effect.gen(function* () {
       };
     }),
     link: Effect.fn("DeployService.link")(function* (input) {
+      if (input.auth === "cli") return yield* linkCli(input);
       const provider = yield* requireProvider(input.pluginId);
       let account: DeployAccount;
       let created = false;
       if (input.accountId !== undefined) {
         account = yield* requireAccount(input.accountId);
+        if (account.cliSubject !== undefined) {
+          return yield* fail(
+            "provider-failed",
+            "Sign in with the provider CLI to reconnect this account.",
+          );
+        }
         if (account.pluginId !== input.pluginId) {
           return yield* fail("unknown-account", "This account belongs to another provider.");
         }
@@ -382,11 +570,11 @@ const make = Effect.gen(function* () {
     }),
     unlink: Effect.fn("DeployService.unlink")(function* (accountId) {
       const account = yield* requireAccount(accountId);
-      const entry = (yield* host.deployProviders).find(
-        (candidate) => candidate.manifest.id === account.pluginId,
-      );
+      const known =
+        builtinFor(account.pluginId) !== undefined ||
+        (yield* pluginProviders).some((candidate) => candidate.manifest.id === account.pluginId);
       // A removed plugin took its storage with it; only the record is left to forget.
-      if (entry !== undefined) {
+      if (known && account.cliSubject === undefined) {
         const provider = yield* requireProvider(account.pluginId);
         yield* provider.unlink(refOf(account)).pipe(Effect.mapError(providerFailed()));
       }
@@ -396,6 +584,7 @@ const make = Effect.gen(function* () {
       const account = yield* requireAccount(input.accountId);
       yield* store.updateAccount(account.id, {
         ...(input.label === undefined ? {} : { label: input.label }),
+        ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
         ...(input.profileIds === undefined ? {} : { profileIds: input.profileIds }),
       });
     }),
@@ -437,14 +626,15 @@ const make = Effect.gen(function* () {
       if (held === null) {
         return yield* fail("unknown-approval", "This deploy request was already answered.");
       }
-      yield* requireAccount(held.approval.accountId);
+      if (input.approve) yield* requireAccountProvider(held.approval.accountId);
+      else yield* requireAccount(held.approval.accountId);
       if (!(yield* store.deleteApproval(input.approvalId))) {
         return yield* fail("unknown-approval", "This deploy request was already answered.");
       }
       return input.approve ? yield* runDeploy(held.request) : null;
     }),
     status: Effect.fn("DeployService.status")(function* (input) {
-      const { ref, provider } = yield* requireAccountProvider(input.accountId);
+      const { ref, provider } = yield* requireAccountProvider(input.accountId, false);
       const status = yield* provider
         .deploymentStatus({ account: ref, deploymentId: input.deploymentId })
         .pipe(Effect.mapError(providerFailed()));
@@ -458,7 +648,7 @@ const make = Effect.gen(function* () {
     }),
     logs: (input) =>
       Stream.unwrap(
-        requireAccountProvider(input.accountId).pipe(
+        requireAccountProvider(input.accountId, false).pipe(
           Effect.map(({ ref, provider }) =>
             provider
               .logs({
@@ -481,23 +671,26 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(providerFailed()));
     }),
     domains: Effect.fn("DeployService.domains")(function* (projectId) {
-      const { mapping, ref, provider } = yield* requireMapping(projectId);
+      const { mapping, ref, provider } = yield* requireMapping(projectId, false);
       return yield* provider
         .listDomains({ account: ref, target: { kind: mapping.targetKind, id: mapping.targetId } })
         .pipe(Effect.mapError(providerFailed()));
     }),
     setEnv: Effect.fn("DeployService.setEnv")(function* (input) {
       const { mapping, ref, provider } = yield* requireMapping(input.projectId);
+      const isSecret = Object.hasOwn(input, "secret") && input.secret === true;
       yield* provider
         .setEnv({
           account: ref,
           target: { kind: mapping.targetKind, id: mapping.targetId },
           environment: input.environment,
           vars: input.vars,
-          secret: input.secret ?? false,
+          secret: isSecret,
           remove: input.remove ?? [],
         })
-        .pipe(Effect.mapError(providerFailed()));
+        .pipe(
+          Effect.mapError(providerFailed(undefined, isSecret ? Object.values(input.vars) : [])),
+        );
     }),
   });
 });

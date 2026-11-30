@@ -6,27 +6,22 @@ import {
 } from "@t3tools/client-runtime/state/deploy";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
-  AccountProfile,
-  AccountProfileId,
   DeployAccountSummary,
   DeployEnvironment,
   DeployEnvTarget,
   DeployOverview,
   DeployPendingApproval,
-  DeployProviderSummary,
   DeployRecord,
   DeployTargetKind,
-  DeployWarning,
   EnvironmentId,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { AlertTriangleIcon, ExternalLinkIcon, KeyRoundIcon, RocketIcon } from "lucide-react";
-import { useState } from "react";
+import { ExternalLinkIcon, KeyRoundIcon, RocketIcon } from "lucide-react";
+import { type ComponentProps, useState } from "react";
 
-import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { deployEnvironment } from "../../state/deploy";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
@@ -47,11 +42,13 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Textarea } from "../ui/textarea";
+
+import { DeployProviderSettings } from "./DeployProviderSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 
-/** A deploy the page should open on arrival, e.g. from a thread's menu. */
-export interface DeployPreselection {
+/** A deploy the page should open on arrival, e.g. from a thread menu. */
+interface DeployPreselection {
   readonly projectId?: ProjectId;
   readonly branch?: string;
   readonly threadId?: ThreadId;
@@ -83,8 +80,14 @@ export function DeploySettingsPanel({ preselect }: { readonly preselect: DeployP
     <SettingsPageContainer>
       {connected ? (
         <EnvironmentDeploy
-          key={environment.environmentId}
+          key={JSON.stringify([
+            environment.environmentId,
+            preselect.projectId,
+            preselect.branch,
+            preselect.threadId,
+          ])}
           environmentId={environment.environmentId}
+          environmentLabel={environment.label ?? environment.environmentId}
           preselect={preselect}
         />
       ) : (
@@ -100,26 +103,20 @@ export function DeploySettingsPanel({ preselect }: { readonly preselect: DeployP
 
 function EnvironmentDeploy({
   environmentId,
+  environmentLabel,
   preselect,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly preselect: DeployPreselection;
 }) {
   const gt = useGT();
   const query = useEnvironmentQuery(deployEnvironment.overview({ environmentId, input: {} }));
-  const projects = useProjects().filter(
-    (project) => project.environmentId === environmentId && project.archivedAt == null,
+  const [closed, setClosed] = useState(false);
+  const project = useProjects().find(
+    (project) => project.environmentId === environmentId && project.id === preselect.projectId,
   );
-  const accountProfiles = useEnvironmentSettings(
-    environmentId,
-    (settings) => settings.accountProfiles,
-  );
-  const [dialog, setDialog] = useState<DeployPreselection | null>(
-    preselect.projectId === undefined ? null : preselect,
-  );
-  const [envDialogProjectId, setEnvDialogProjectId] = useState<ProjectId | null>(null);
   const overview = query.data;
-
   if (overview === null) {
     return (
       <SettingsSection title={gt("Deploy")}>
@@ -132,514 +129,146 @@ function EnvironmentDeploy({
       </SettingsSection>
     );
   }
+  return (
+    <>
+      <DeployProviderSettings
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        overview={overview}
+      />
+      {project && !closed ? (
+        <DeployDialog
+          environmentId={environmentId}
+          projectId={project.id}
+          projectTitle={project.title}
+          overview={overview}
+          {...(preselect.branch === undefined ? {} : { branch: preselect.branch })}
+          {...(preselect.threadId === undefined ? {} : { threadId: preselect.threadId })}
+          onClose={() => setClosed(true)}
+        />
+      ) : null}
+    </>
+  );
+}
 
-  if (overview.providers.length === 0) {
-    return (
-      <SettingsSection title={gt("Deploy")}>
-        <div className="space-y-2 px-4 py-4 text-sm">
-          <p className="font-medium">
-            <T>No deploy providers installed</T>
-          </p>
-          <p className="text-muted-foreground">
-            <T>
-              Deploy targets such as Vercel, Cloudflare or your own Docker hosts come from plugins.
-              Install one in <Link to="/settings/plugins">Plugins</Link>, turn it on, then link your
-              account here.
-            </T>
-          </p>
-        </div>
-      </SettingsSection>
-    );
-  }
+export function ProjectDeploySettings({
+  environmentId,
+  projectId,
+  projectTitle,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly projectTitle: string;
+}) {
+  const gt = useGT();
+  const query = useEnvironmentQuery(deployEnvironment.overview({ environmentId, input: {} }));
+  const [dialog, setDialog] = useState<"deploy" | "env" | null>(null);
+  const overview = query.data;
+  if (overview === null) return null;
 
-  const titleOf = (projectId: ProjectId) =>
-    projects.find((project) => project.id === projectId)?.title ?? projectId;
-  const accountNameOf = (accountId: string) => {
-    const account = overview.accounts.find((candidate) => candidate.id === accountId);
-    return account ? deployAccountDisplayName(account) : accountId;
+  const approvals = overview.approvals.filter((approval) => approval.projectId === projectId);
+  const deployments = overview.deployments.filter(
+    (deployment) => deployment.projectId === projectId,
+  );
+  const accountName = (id: string) => {
+    const account = overview.accounts.find((account) => account.id === id);
+    return account ? deployAccountDisplayName(account) : id;
   };
-  const activeProfileName =
-    overview.activeProfileId === null
-      ? null
-      : (accountProfiles.find((profile) => profile.id === overview.activeProfileId)?.name ??
-        overview.activeProfileId);
 
   return (
     <>
-      <SettingsSection title={gt("Deploy providers")}>
-        {activeProfileName ? (
-          <p className="px-4 py-2 text-xs text-muted-foreground">
-            {gt("Showing accounts in profile {profile} and untagged accounts.", {
-              profile: activeProfileName,
-            })}
-          </p>
-        ) : null}
-        {overview.providers.map((provider) => {
-          const providerAccounts = overview.accounts.filter(
-            (account) => account.pluginId === provider.pluginId,
-          );
-          return (
-            <ProviderSection
-              key={provider.pluginId}
-              environmentId={environmentId}
-              provider={provider}
-              accounts={providerAccounts}
-              profiles={accountProfiles}
-            />
-          );
-        })}
+      <SettingsSection title={gt("Deploy")}>
+        <ProjectRow
+          title={gt("Target")}
+          environmentId={environmentId}
+          projectId={projectId}
+          overview={overview}
+          onDeploy={() => setDialog("deploy")}
+          onEditEnv={() => setDialog("env")}
+        />
       </SettingsSection>
-
-      {overview.approvals.length > 0 ? (
+      {approvals.length > 0 ? (
         <SettingsSection title={gt("Waiting for approval")}>
-          {overview.approvals.map((approval) => (
+          {approvals.map((approval) => (
             <ApprovalRow
               key={approval.id}
               environmentId={environmentId}
               approval={approval}
-              projectTitle={titleOf(approval.projectId)}
-              accountName={accountNameOf(approval.accountId)}
+              projectTitle={projectTitle}
+              accountName={accountName(approval.accountId)}
             />
           ))}
         </SettingsSection>
       ) : null}
-
-      <SettingsSection title={gt("Projects")}>
-        {projects.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-muted-foreground">
-            <T>Add a project to this environment to deploy it.</T>
-          </p>
-        ) : (
-          projects.map((project) => (
-            <ProjectRow
-              key={project.id}
-              environmentId={environmentId}
-              projectId={project.id}
-              title={project.title}
-              overview={overview}
-              onDeploy={() => setDialog({ projectId: project.id })}
-              onEditEnv={() => setEnvDialogProjectId(project.id)}
-            />
-          ))
-        )}
-      </SettingsSection>
-
-      <SettingsSection title={gt("Deployments")}>
-        {overview.deployments.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-muted-foreground">
-            <T>Deploys started from this environment appear here.</T>
-          </p>
-        ) : (
-          overview.deployments.map((deployment) => (
+      {deployments.length > 0 ? (
+        <SettingsSection title={gt("Deployments")}>
+          {deployments.map((deployment) => (
             <DeploymentRow
-              key={`${deployment.accountId}:${deployment.deploymentId}`}
+              key={JSON.stringify([deployment.accountId, deployment.deploymentId])}
               environmentId={environmentId}
               deployment={deployment}
-              projectTitle={titleOf(deployment.projectId)}
-              accountName={accountNameOf(deployment.accountId)}
+              projectTitle={projectTitle}
+              accountName={accountName(deployment.accountId)}
             />
-          ))
-        )}
-      </SettingsSection>
-
-      {dialog?.projectId !== undefined ? (
+          ))}
+        </SettingsSection>
+      ) : null}
+      {dialog === "deploy" ? (
         <DeployDialog
           environmentId={environmentId}
-          projectId={dialog.projectId}
-          projectTitle={titleOf(dialog.projectId)}
+          projectId={projectId}
+          projectTitle={projectTitle}
           overview={overview}
-          {...(dialog.branch === undefined ? {} : { branch: dialog.branch })}
-          {...(dialog.threadId === undefined ? {} : { threadId: dialog.threadId })}
+          onClose={() => setDialog(null)}
+        />
+      ) : dialog === "env" ? (
+        <SetEnvDialog
+          environmentId={environmentId}
+          projectId={projectId}
+          projectTitle={projectTitle}
+          overview={overview}
           onClose={() => setDialog(null)}
         />
       ) : null}
-
-      {envDialogProjectId !== null ? (
-        <SetEnvDialog
-          environmentId={environmentId}
-          projectId={envDialogProjectId}
-          projectTitle={titleOf(envDialogProjectId)}
-          overview={overview}
-          onClose={() => setEnvDialogProjectId(null)}
-        />
-      ) : null}
     </>
   );
 }
 
-function AccountStatusBadge({
-  running,
-  state,
-}: {
-  readonly running: boolean;
-  readonly state: DeployAccountSummary["status"]["state"];
-}) {
+function DeployDialog(props: ComponentProps<typeof DeployRunDialog>) {
   const gt = useGT();
-  if (!running) return <Badge variant="outline">{gt("Off in Plugins")}</Badge>;
-  switch (state) {
-    case "linked":
-      return <Badge variant="success">{gt("Linked")}</Badge>;
-    case "expired":
-      return <Badge variant="warning">{gt("Sign-in expired")}</Badge>;
-    case "error":
-      return <Badge variant="error">{gt("Error", { $context: "deploy provider status" })}</Badge>;
-    case "unlinked":
-      return <Badge variant="outline">{gt("Not linked")}</Badge>;
+  const target = deployTargetFor(props.overview, props.projectId);
+  if (target !== null && isDeployAccountReady(target.account, target.provider)) {
+    return <DeployRunDialog {...props} />;
   }
-}
-
-function AccountWarnings({ warnings }: { readonly warnings: ReadonlyArray<DeployWarning> }) {
-  if (warnings.length === 0) return null;
   return (
-    <ul className="mt-1.5 space-y-1" data-testid="deploy-account-warnings">
-      {warnings.map((warning) => (
-        <li
-          key={`${warning.code}:${warning.message}`}
-          className="flex items-start gap-1.5 rounded-md bg-warning/10 px-2 py-1 text-xs text-warning-foreground"
-        >
-          <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span>{warning.message}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ProviderSection({
-  environmentId,
-  provider,
-  accounts,
-  profiles,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly provider: DeployProviderSummary;
-  readonly accounts: ReadonlyArray<DeployAccountSummary>;
-  readonly profiles: ReadonlyArray<AccountProfile>;
-}) {
-  const gt = useGT();
-  const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
-  const link = useAtomCommand(deployEnvironment.link, { label: `link ${provider.label}` });
-  const [label, setLabel] = useState("");
-  const [teamId, setTeamId] = useState("");
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
-  const [linkWarnings, setLinkWarnings] = useState<ReadonlyArray<DeployWarning>>([]);
-
-  const addAccount = async () => {
-    setBusy(true);
-    setFailure(null);
-    setLinkWarnings([]);
-    const trimmedLabel = label.trim();
-    const trimmedTeam = teamId.trim();
-    const result = await link({
-      environmentId,
-      input: {
-        pluginId: provider.pluginId,
-        ...(trimmedLabel.length > 0 ? { label: trimmedLabel } : {}),
-        ...(trimmedTeam.length > 0 ? { teamId: trimmedTeam } : {}),
-        ...(token.length > 0 ? { token } : {}),
-      },
-    });
-    setBusy(false);
-    // The token is the provider's now; drop the copy in this page.
-    setToken("");
-    if (result._tag === "Failure") {
-      setFailure(failureText(result, gt("The request failed.")));
-      return;
-    }
-    if (result.value.result._tag === "pending") {
-      setAuthorizeUrl(result.value.result.authorizeUrl);
-    } else {
-      setAuthorizeUrl(null);
-      setLabel("");
-      setTeamId("");
-      setLinkWarnings(result.value.result.warnings ?? []);
-    }
-  };
-
-  return (
-    <>
-      <SettingsRow
-        title={
-          <span className="flex items-center gap-2">
-            {provider.label}
-            {!provider.running ? <Badge variant="outline">{gt("Off in Plugins")}</Badge> : null}
-          </span>
-        }
-        description={
-          <>
-            {!provider.running ? (
-              <T>Turn this plugin on in Plugins to link an account.</T>
-            ) : accounts.length === 0 ? (
-              <T>Link one or more accounts to deploy with this provider.</T>
-            ) : (
-              <T>Add another named account for a different team or profile.</T>
-            )}
-            {authorizeUrl ? (
-              <a
-                className="mt-1 inline-flex items-center gap-1 text-foreground underline"
-                href={authorizeUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <T>Finish signing in</T>
-                <ExternalLinkIcon className="size-3" />
-              </a>
-            ) : null}
-            {failure ? (
-              <span role="alert" className="block text-destructive">
-                {failure}
-              </span>
-            ) : null}
-          </>
-        }
-        control={
-          provider.running ? (
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
-              <Input
-                size="sm"
-                className="w-32"
-                value={label}
-                disabled={!canLink || busy}
-                placeholder={gt("Account name")}
-                aria-label={gt("{provider} account name", { provider: provider.label })}
-                onChange={(event) => setLabel(event.target.value)}
-              />
-              <Input
-                size="sm"
-                className="w-28"
-                value={teamId}
-                disabled={!canLink || busy}
-                placeholder={gt("Team ID (optional)")}
-                aria-label={gt("{provider} team ID", { provider: provider.label })}
-                onChange={(event) => setTeamId(event.target.value)}
-              />
-              <Input
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                size="sm"
-                className="w-40"
-                value={token}
-                disabled={!canLink || busy}
-                placeholder={gt("Access token (optional)")}
-                aria-label={gt("{provider} access token", { provider: provider.label })}
-                onChange={(event) => setToken(event.target.value)}
-              />
-              <Button size="xs" disabled={!canLink || busy} onClick={() => void addAccount()}>
-                {accounts.length > 0 ? gt("Add account") : gt("Link")}
-              </Button>
-            </div>
-          ) : null
-        }
-      >
-        <AccountWarnings warnings={linkWarnings} />
-      </SettingsRow>
-      {accounts.map((account) => (
-        <AccountCardRow
-          key={account.id}
-          environmentId={environmentId}
-          provider={provider}
-          account={account}
-          profiles={profiles}
-        />
-      ))}
-    </>
-  );
-}
-
-function AccountCardRow({
-  environmentId,
-  provider,
-  account,
-  profiles,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly provider: DeployProviderSummary;
-  readonly account: DeployAccountSummary;
-  readonly profiles: ReadonlyArray<AccountProfile>;
-}) {
-  const gt = useGT();
-  const canManage = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
-  const link = useAtomCommand(deployEnvironment.link, { label: `relink ${provider.label}` });
-  const unlink = useAtomCommand(deployEnvironment.unlink, { label: `unlink ${provider.label}` });
-  const updateAccount = useAtomCommand(deployEnvironment.updateAccount, {
-    label: `update ${provider.label} account`,
-  });
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
-  const displayName = deployAccountDisplayName(account);
-  const linked = account.status.state === "linked";
-  const warnings = account.status.warnings ?? [];
-
-  const relink = async () => {
-    setBusy(true);
-    setFailure(null);
-    const result = await link({
-      environmentId,
-      input: {
-        pluginId: account.pluginId,
-        accountId: account.id,
-        ...(token.length > 0 ? { token } : {}),
-      },
-    });
-    setBusy(false);
-    setToken("");
-    if (result._tag === "Failure") {
-      setFailure(failureText(result, gt("The request failed.")));
-      return;
-    }
-    setAuthorizeUrl(
-      result.value.result._tag === "pending" ? result.value.result.authorizeUrl : null,
-    );
-  };
-
-  const remove = async () => {
-    setBusy(true);
-    setFailure(null);
-    const result = await unlink({ environmentId, input: { accountId: account.id } });
-    setBusy(false);
-    if (result._tag === "Failure") setFailure(failureText(result, gt("The request failed.")));
-  };
-
-  const toggleProfile = async (profileId: AccountProfileId) => {
-    setBusy(true);
-    setFailure(null);
-    const next = account.profileIds.includes(profileId)
-      ? account.profileIds.filter((id) => id !== profileId)
-      : [...account.profileIds, profileId];
-    const result = await updateAccount({
-      environmentId,
-      input: { accountId: account.id, profileIds: next },
-    });
-    setBusy(false);
-    if (result._tag === "Failure") setFailure(failureText(result, gt("The request failed.")));
-  };
-
-  const setAllProfiles = async () => {
-    if (account.profileIds.length === 0) return;
-    setBusy(true);
-    setFailure(null);
-    const result = await updateAccount({
-      environmentId,
-      input: { accountId: account.id, profileIds: [] },
-    });
-    setBusy(false);
-    if (result._tag === "Failure") setFailure(failureText(result, gt("The request failed.")));
-  };
-
-  return (
-    <SettingsRow
-      title={
-        <span className="flex flex-wrap items-center gap-2" data-testid="deploy-account-card">
-          <span>{displayName}</span>
-          <span className="text-xs font-normal text-muted-foreground">{provider.label}</span>
-          <AccountStatusBadge running={provider.running} state={account.status.state} />
-        </span>
-      }
-      description={
-        <>
-          {account.status.accountLabel && account.status.accountLabel !== displayName ? (
-            <span className="block">
-              <T>
-                Account: <Var>{account.status.accountLabel}</Var>
-              </T>
-            </span>
-          ) : null}
-          {account.teamId ? (
-            <span className="block font-mono text-xs">
-              <T>
-                Team: <Var>{account.teamId}</Var>
-              </T>
-            </span>
-          ) : null}
-          {account.status.message ? <span className="block">{account.status.message}</span> : null}
-          {authorizeUrl ? (
-            <a
-              className="mt-1 inline-flex items-center gap-1 text-foreground underline"
-              href={authorizeUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <T>Finish signing in</T>
-              <ExternalLinkIcon className="size-3" />
-            </a>
-          ) : null}
-          {failure ? (
-            <span role="alert" className="block text-destructive">
-              {failure}
-            </span>
-          ) : null}
-        </>
-      }
-      control={
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {provider.running && !linked ? (
-            <>
-              <Input
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                size="sm"
-                className="w-36"
-                value={token}
-                disabled={!canManage || busy}
-                placeholder={gt("Access token (optional)")}
-                aria-label={gt("{account} access token", { account: displayName })}
-                onChange={(event) => setToken(event.target.value)}
-              />
-              <Button size="xs" disabled={!canManage || busy} onClick={() => void relink()}>
-                {account.status.state === "expired" ? gt("Relink") : gt("Link")}
-              </Button>
-            </>
-          ) : null}
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!canManage || busy}
-            onClick={() => void remove()}
-          >
-            {gt("Unlink")}
-          </Button>
-        </div>
-      }
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
     >
-      <AccountWarnings warnings={warnings} />
-      {profiles.length > 0 ? (
-        <div className="mt-1.5 flex flex-wrap items-center gap-1">
-          <Button
-            size="xs"
-            variant={account.profileIds.length === 0 ? "secondary" : "outline"}
-            disabled={!canManage || busy}
-            onClick={() => void setAllProfiles()}
-          >
-            <T>All profiles</T>
+      <DialogPopup className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{gt("Deploy {project}", { project: props.projectTitle })}</DialogTitle>
+          <DialogDescription>{gt("Choose a deploy target for this project.")}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <ProjectRow
+            title={gt("Target")}
+            environmentId={props.environmentId}
+            projectId={props.projectId}
+            overview={props.overview}
+          />
+        </DialogPanel>
+        <DialogFooter>
+          <Button variant="outline" onClick={props.onClose}>
+            <T>Close</T>
           </Button>
-          {profiles.map((profile) => {
-            const tagged = account.profileIds.includes(profile.id);
-            return (
-              <Button
-                key={profile.id}
-                size="xs"
-                variant={tagged ? "secondary" : "outline"}
-                aria-pressed={tagged}
-                disabled={!canManage || busy}
-                onClick={() => void toggleProfile(profile.id)}
-              >
-                {profile.name}
-              </Button>
-            );
-          })}
-        </div>
-      ) : null}
-    </SettingsRow>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
-
 function ProjectRow({
   environmentId,
   projectId,
@@ -652,8 +281,8 @@ function ProjectRow({
   readonly projectId: ProjectId;
   readonly title: string;
   readonly overview: DeployOverview;
-  readonly onDeploy: () => void;
-  readonly onEditEnv: () => void;
+  readonly onDeploy?: () => void;
+  readonly onEditEnv?: () => void;
 }) {
   const gt = useGT();
   const canMap = useAtomValue(deployEnvironment.mapProject.permissionAtom(environmentId));
@@ -690,15 +319,23 @@ function ProjectRow({
               <ProjectDomains environmentId={environmentId} projectId={projectId} />
             ) : null}
           </>
-        ) : (
+        ) : readyAccounts.length > 0 ? (
           <T>Not mapped to a deploy target.</T>
+        ) : (
+          <T>
+            Link or enable an account in{" "}
+            <Link to="/settings/deploy" search={{ environmentId }} className="underline">
+              Deploy settings
+            </Link>
+            .
+          </T>
         )
       }
       control={
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Select
             value={value}
-            disabled={!canMap || readyAccounts.length === 0}
+            disabled={!canMap || (readyAccounts.length === 0 && !target)}
             onValueChange={(next) => {
               if (typeof next !== "string") return;
               const mapping =
@@ -725,11 +362,7 @@ function ProjectRow({
               void mapProject({ environmentId, input: { projectId, mapping } });
             }}
           >
-            <SelectTrigger
-              size="sm"
-              className="w-52"
-              aria-label={gt("Deploy target for {project}", { project: title })}
-            >
+            <SelectTrigger size="sm" className="w-52" aria-label={gt("Deploy target")}>
               <SelectValue>{target ? target.mapping.targetName : gt("Choose target")}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -753,7 +386,7 @@ function ProjectRow({
             <>
               <Select
                 value={target.mapping.defaultEnvironment}
-                disabled={!canMap}
+                disabled={!canMap || !targetReady}
                 onValueChange={(next) => {
                   if (next !== "preview" && next !== "production") return;
                   void mapProject({
@@ -774,11 +407,7 @@ function ProjectRow({
                   });
                 }}
               >
-                <SelectTrigger
-                  size="sm"
-                  className="w-28"
-                  aria-label={gt("Default environment for {project}", { project: title })}
-                >
+                <SelectTrigger size="sm" className="w-28" aria-label={gt("Default environment")}>
                   <SelectValue>
                     {target.mapping.defaultEnvironment === "production"
                       ? gt("Production")
@@ -790,21 +419,25 @@ function ProjectRow({
                   <SelectItem value="production">{gt("Production")}</SelectItem>
                 </SelectPopup>
               </Select>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={!canDeploy || !targetReady}
-                onClick={onEditEnv}
-              >
-                <KeyRoundIcon />
-                <T>Env vars</T>
-              </Button>
+              {onEditEnv ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={!canDeploy || !targetReady}
+                  onClick={onEditEnv}
+                >
+                  <KeyRoundIcon />
+                  <T>Env vars</T>
+                </Button>
+              ) : null}
             </>
           ) : null}
-          <Button size="xs" disabled={!canDeploy || !targetReady} onClick={onDeploy}>
-            <RocketIcon />
-            <T>Deploy</T>
-          </Button>
+          {onDeploy ? (
+            <Button size="xs" disabled={!canDeploy || !targetReady} onClick={onDeploy}>
+              <RocketIcon />
+              <T>Deploy</T>
+            </Button>
+          ) : null}
         </div>
       }
     />
@@ -1077,7 +710,7 @@ function DeployLogLines({
   );
 }
 
-function DeployDialog({
+function DeployRunDialog({
   environmentId,
   projectId,
   projectTitle,
@@ -1169,9 +802,7 @@ function DeployDialog({
                 To <Var>{target.mapping.targetName}</Var> via <Var>{target.accountName}</Var> on{" "}
                 <Var>{target.providerLabel}</Var>.
               </T>
-            ) : (
-              <T>Choose a deploy target for this project in Settings → Deploy first.</T>
-            )}
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

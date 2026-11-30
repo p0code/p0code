@@ -58,7 +58,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { resolveAppModelSelectionState } from "../../modelSelection";
-import { useProjects } from "../../state/entities";
+import { useProfileProjects, useProjects } from "../../state/entities";
 import {
   useEnvironments,
   usePrimaryEnvironmentId,
@@ -104,6 +104,7 @@ import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { AddProviderButton } from "./ProviderSettingsControls";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import {
   buildProviderEnvironmentOptions,
@@ -1033,22 +1034,9 @@ export function EnvironmentProviderSettings({
         variant="plain"
         titleAction={
           canAddProvider ? (
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  onClick={() => setIsAddInstanceDialogOpen(true)}
-                  aria-label={gt("Add provider")}
-                >
-                  <PlusIcon />
-                </Button>
-              }
-              label={
-                <>
-                  <T>Add provider</T>
-                </>
-              }
+            <AddProviderButton
+              label={gt("Add provider")}
+              onClick={() => setIsAddInstanceDialogOpen(true)}
             />
           ) : null
         }
@@ -1342,7 +1330,7 @@ function ProviderInstanceRow({
   readonly actions: ProviderInstanceRowActions;
 }) {
   const gt = useGT();
-  const allProjects = useProjects();
+  const allProjects = useProfileProjects(useProjects());
   const secretSources = useSecretSources(environmentId);
   const serverProviders = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const defaultBadge = resolveProviderInstanceBadges(

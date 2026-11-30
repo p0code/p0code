@@ -27,7 +27,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { SettingsRow } from "./settingsLayout";
+import { ProviderAccountRow } from "./ProviderSettingsControls";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -183,8 +183,7 @@ export function ProviderAuthenticationSection({
   }
 
   return (
-    <SettingsRow
-      title={gt("Account")}
+    <ProviderAccountRow
       description={
         signedIn && !active && provider.auth.email?.trim() ? (
           <span>
@@ -547,6 +546,6 @@ export function ProviderAuthenticationSection({
           ) : null}
         </>
       ) : null}
-    </SettingsRow>
+    </ProviderAccountRow>
   );
 }

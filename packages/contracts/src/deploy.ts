@@ -5,14 +5,51 @@ import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseS
 import { PluginId } from "./plugins.ts";
 
 /**
- * Deploys run through `deploy:provider` plugins. The host owns account names, profiles, mappings,
- * history and approvals; each plugin keeps credentials in its own storage keyed by `accountId`.
+ * Deploys run through built-in deploy providers (such as Vercel and Cloudflare) or third-party
+ * `deploy:provider` plugins. The host owns account names, profiles, mappings, history and
+ * approvals; credentials stay in the host's secret store keyed by provider and `accountId`.
  * Tokens only travel inward once in `DeployLinkInput` and are never stored or returned here.
  */
 
 /** Where a deployment goes. */
 export const DeployEnvironment = Schema.Literals(["preview", "production"]);
 export type DeployEnvironment = typeof DeployEnvironment.Type;
+
+/** How deployment artifacts are supplied to a provider. */
+export const DeploySourceKind = Schema.Literals(["local-build", "git"]);
+export type DeploySourceKind = typeof DeploySourceKind.Type;
+
+/** Where a deploy provider comes from. */
+export const DeployProviderOrigin = Schema.Literals(["builtin", "plugin"]);
+export type DeployProviderOrigin = typeof DeployProviderOrigin.Type;
+
+/** Operations a deploy provider can advertise support for. */
+export const DeployProviderOperation = Schema.Literals([
+  "link",
+  "unlink",
+  "status",
+  "list-projects",
+  "deploy",
+  "deployment-status",
+  "logs",
+  "rollback",
+  "list-domains",
+  "set-env",
+]);
+export type DeployProviderOperation = typeof DeployProviderOperation.Type;
+
+export const ALL_DEPLOY_PROVIDER_OPERATIONS: ReadonlyArray<DeployProviderOperation> = [
+  "link",
+  "unlink",
+  "status",
+  "list-projects",
+  "deploy",
+  "deployment-status",
+  "logs",
+  "rollback",
+  "list-domains",
+  "set-env",
+];
 
 /** Which environment a variable applies to; `development` is never deployed to. */
 export const DeployEnvTarget = Schema.Literals(["production", "preview", "development"]);
@@ -45,6 +82,7 @@ export type DeployWarning = typeof DeployWarning.Type;
 export const DeployAccountRef = Schema.Struct({
   accountId: DeployAccountId,
   teamId: Schema.optionalKey(TrimmedNonEmptyString),
+  cliSubject: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type DeployAccountRef = typeof DeployAccountRef.Type;
 
@@ -92,7 +130,7 @@ export const DeployTarget = Schema.Struct({ kind: DeployTargetKind, id: TrimmedN
 export type DeployTarget = typeof DeployTarget.Type;
 
 export const DeploySource = Schema.Struct({
-  kind: Schema.Literals(["local-build", "git"]),
+  kind: DeploySourceKind,
   branch: Schema.optionalKey(TrimmedNonEmptyString),
   /** Absolute: the project's (or the thread's worktree's) root on this machine. */
   projectRoot: Schema.optionalKey(TrimmedNonEmptyString),
@@ -193,14 +231,18 @@ export const DeployAccount = Schema.Struct({
   /** The person's name for it, e.g. "Business-A"; null shows the provider's own label. */
   label: Schema.NullOr(TrimmedNonEmptyString),
   teamId: Schema.NullOr(TrimmedNonEmptyString),
+  cliSubject: Schema.optionalKey(TrimmedNonEmptyString),
+  enabled: Schema.optionalKey(Schema.Boolean),
   /** The account profiles it shows in; empty shows it in every profile. */
   profileIds: Schema.Array(AccountProfileId),
   createdAt: IsoDateTime,
 });
 export type DeployAccount = typeof DeployAccount.Type;
 
+const { cliSubject: _cliSubject, ...publicAccountFields } = DeployAccount.fields;
 export const DeployAccountSummary = Schema.Struct({
-  ...DeployAccount.fields,
+  ...publicAccountFields,
+  auth: Schema.optionalKey(Schema.Literal("cli")),
   status: DeployProviderStatus,
 });
 export type DeployAccountSummary = typeof DeployAccountSummary.Type;
@@ -227,8 +269,21 @@ export const DeployProviderSummary = Schema.Struct({
   pluginId: PluginId,
   label: TrimmedNonEmptyString,
   icon: Schema.NullOr(Schema.String),
-  /** Off in Plugins, or failed to start: listed so the card can say so. */
+  /** Always true for built-in providers; for plugins, false when off in Plugins or failed to start. */
   running: Schema.Boolean,
+  /** Whether this provider ships built into p0code or comes from an installed/bundled plugin. */
+  origin: Schema.optionalKey(DeployProviderOrigin),
+  /** Provider version (built-in package version or plugin manifest version). */
+  version: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Short description shown in Settings → Deploy. */
+  description: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Operations the provider supports. */
+  supportedOperations: Schema.optionalKey(Schema.Array(DeployProviderOperation)),
+  cliAuth: Schema.optionalKey(Schema.Boolean),
+  /** Target kinds this provider can deploy to (e.g. `vercel-project`, `pages`, `worker`). */
+  supportedTargetKinds: Schema.optionalKey(Schema.Array(DeployTargetKind)),
+  /** Source kinds this provider accepts (e.g. `git`, `local-build`). */
+  supportedSourceKinds: Schema.optionalKey(Schema.Array(DeploySourceKind)),
 });
 export type DeployProviderSummary = typeof DeployProviderSummary.Type;
 
@@ -281,6 +336,38 @@ export type DeployOverview = typeof DeployOverview.Type;
 export const DeployAccountInput = Schema.Struct({ accountId: DeployAccountId });
 export type DeployAccountInput = typeof DeployAccountInput.Type;
 
+export const DeployCliInput = Schema.Struct({ pluginId: PluginId });
+export type DeployCliInput = typeof DeployCliInput.Type;
+
+export const DeployCliStatus = Schema.Union([
+  Schema.Struct({ state: Schema.Literals(["missing", "signed-out", "error"]) }),
+  Schema.Struct({
+    state: Schema.Literal("signed-in"),
+    label: TrimmedNonEmptyString,
+    teamId: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+]);
+export type DeployCliStatus = typeof DeployCliStatus.Type;
+
+export const DeployCliLoginInput = Schema.Struct({
+  ...DeployCliInput.fields,
+  accountId: Schema.optionalKey(DeployAccountId),
+});
+export type DeployCliLoginInput = typeof DeployCliLoginInput.Type;
+
+export const DeployCliLoginEvent = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("waiting"),
+    authorizationUrl: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    state: Schema.Literal("linked"),
+    accountId: DeployAccountId,
+    accountLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+]);
+export type DeployCliLoginEvent = typeof DeployCliLoginEvent.Type;
+
 /** Links a new account, or relinks `accountId`. */
 export const DeployLinkRpcInput = Schema.Struct({
   pluginId: PluginId,
@@ -288,6 +375,7 @@ export const DeployLinkRpcInput = Schema.Struct({
   label: Schema.optionalKey(TrimmedNonEmptyString),
   teamId: Schema.optionalKey(TrimmedNonEmptyString),
   token: Schema.optionalKey(Schema.String),
+  auth: Schema.optionalKey(Schema.Literal("cli")),
   /** Absent puts a new account in the active profile (or every profile when none is active). */
   profileIds: Schema.optionalKey(Schema.Array(AccountProfileId)),
 });
@@ -302,6 +390,7 @@ export type DeployLinkRpcResult = typeof DeployLinkRpcResult.Type;
 export const DeployUpdateAccountInput = Schema.Struct({
   accountId: DeployAccountId,
   label: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  enabled: Schema.optionalKey(Schema.Boolean),
   profileIds: Schema.optionalKey(Schema.Array(AccountProfileId)),
 });
 export type DeployUpdateAccountInput = typeof DeployUpdateAccountInput.Type;
@@ -318,7 +407,7 @@ export const DeployStartInput = Schema.Struct({
   accountId: DeployAccountId,
   /** Absent uses the mapping's default environment. */
   environment: Schema.optionalKey(DeployEnvironment),
-  sourceKind: Schema.Literals(["local-build", "git"]),
+  sourceKind: DeploySourceKind,
   branch: Schema.optionalKey(TrimmedNonEmptyString),
   /** Relative to the project root (or absolute inside it); absent uses the mapping's. */
   directory: Schema.optionalKey(TrimmedNonEmptyString),
@@ -377,6 +466,7 @@ export const DeployErrorReason = Schema.Literals([
   "unknown-provider",
   "provider-off",
   "unknown-account",
+  "account-disabled",
   "not-in-profile",
   "account-mismatch",
   "not-mapped",

@@ -1,9 +1,4 @@
-import {
-  AuthRelayConfigureScope,
-  AuthRelayReadScope,
-  type PluginManifest,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { AuthPluginsManageScope, type PluginManifest, WS_METHODS } from "@t3tools/contracts";
 import { definePlugin, PluginContext, PluginError, type PluginServices } from "@t3tools/plugin-api";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -46,7 +41,11 @@ const events: Array<string> = [];
 const revoked: Array<string> = [];
 
 const echo = definePlugin({
-  manifest: manifest("echo", ["auth:issue-device-credentials", "http:routes"], ["/api/echo/ping"]),
+  manifest: manifest(
+    "echo",
+    ["auth:issue-device-credentials", "http:routes"],
+    ["/api/echo/ping", { path: "/api/echo/webhook", auth: "none" }],
+  ),
   actions: { echo: { input: Schema.Struct({ text: Schema.String }), output: Schema.String } },
   start: Effect.gen(function* () {
     const context = yield* PluginContext;
@@ -56,6 +55,7 @@ const echo = definePlugin({
       actions: { echo: ({ text }) => Effect.succeed(text.toUpperCase()) },
       routes: {
         "/api/echo/ping": () => Effect.succeed({ status: 200, body: { pong: true } }),
+        "/api/echo/webhook": () => Effect.succeed({ status: 200, body: { webhook: true } }),
       },
     };
   }),
@@ -231,6 +231,8 @@ describe("PluginHost", () => {
         assert.strictEqual(invalid, "Invalid action input.");
         const route = yield* host.route("/api/echo/ping");
         assert.isNotNull(route);
+        const webhookRoute = yield* host.route("/api/echo/webhook");
+        assert.isNotNull(webhookRoute);
 
         revoked.length = 0;
         yield* host.setEnabled({ pluginId: "echo", enabled: false });
@@ -320,6 +322,25 @@ describe("PluginHost", () => {
         }),
     );
 
+    it.effect("rejects built-in deploy provider ids in replace and initial plugin list", () =>
+      Effect.gen(function* () {
+        const host = yield* PluginHost;
+        const fakeVercel = definePlugin({
+          manifest: manifest("vercel", []),
+          actions: {},
+          start: Effect.succeed({ actions: {} }),
+        });
+        yield* host.replace("vercel", fakeVercel);
+        assert.isUndefined(yield* snapshotOf("vercel"));
+        const err = yield* host
+          .setEnabled({ pluginId: "vercel", enabled: true })
+          .pipe(
+            Effect.match({ onFailure: (error) => error.message, onSuccess: () => "succeeded" }),
+          );
+        assert.strictEqual(err, "Unknown plugin.");
+      }),
+    );
+
     it.effect("surfaces an installed plugin that failed to load, and keeps it off", () =>
       Effect.gen(function* () {
         const host = yield* PluginHost;
@@ -340,10 +361,10 @@ describe("PluginHost", () => {
     );
   });
 
-  it("requires the administrative relay scope to manage plugins", () => {
+  it("requires the owner plugin scope for plugin RPCs and settings patches", () => {
     assert.deepStrictEqual(
       requiredScopesForRpcCall(WS_METHODS.pluginsSetEnabled, { pluginId: "echo", enabled: true }),
-      [AuthRelayConfigureScope],
+      [AuthPluginsManageScope],
     );
     assert.deepStrictEqual(
       requiredScopesForRpcCall(WS_METHODS.pluginsInvoke, {
@@ -351,16 +372,16 @@ describe("PluginHost", () => {
         action: "x",
         input: {},
       }),
-      [AuthRelayConfigureScope],
+      [AuthPluginsManageScope],
     );
     assert.deepStrictEqual(requiredScopesForRpcCall(WS_METHODS.pluginsSubscribe, {}), [
-      AuthRelayReadScope,
+      AuthPluginsManageScope,
     ]);
     assert.deepStrictEqual(
       requiredScopesForRpcCall(WS_METHODS.serverUpdateSettings, {
         patch: { plugins: { echo: { enabled: true } } },
       }),
-      [AuthRelayConfigureScope],
+      [AuthPluginsManageScope],
     );
   });
 });

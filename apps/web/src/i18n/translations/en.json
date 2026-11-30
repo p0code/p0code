@@ -8283,28 +8283,18 @@
   "129164189c938942": "Deploy providers",
   "3813b894c79465cc": "Showing accounts in profile {profile} and untagged accounts.",
   "3a2e919ca921a60c": "Deployments",
-  "1e80233b9193116f": "Off in Plugins",
   "58b7b0e79013a091": "Linked",
   "364cae9e608a63d4": "Sign-in expired",
   "4ad258969e361b3c": "Error",
   "fa83ec856513632c": "Not linked",
-  "cb08f24f16c20636": "{provider} account name",
   "d15c8b6978f84bb0": "Team ID (optional)",
   "3dd856f39c7357c1": "{provider} team ID",
-  "8f6976097de6cd25": "Access token (optional)",
   "bd33c4006ff50a0b": "{provider} access token",
-  "c470de965e25e06c": "Add account",
-  "e176b5f17630f05b": "Link",
-  "d12f3de27e2c3e33": "{account} access token",
-  "19cb8f9ff8df4979": "Relink",
-  "ce63a11bca54e095": "Unlink",
   "8551834f1c340cdd": "Pages",
   "2a1b75440047d80f": "Worker",
   "7c7b27a74ff7278e": "Project",
-  "afdefb17101fac3a": "Deploy target for {project}",
   "8a88e44ae853c80d": "Choose target",
   "e9755757b8a9fdc9": "No target",
-  "e944ce52b43a8a6c": "Default environment for {project}",
   "b1cb84e4eca5b06b": "Production",
   "bf0f37f53a4e2d62": "Preview",
   "efbb8f3d8336378c": "Rolled back to {deployment}.",
@@ -8320,38 +8310,7 @@
   "0deabb397a585f0c": "Project root",
   "8c74857ecf98c255": "Development",
   "f59d5b9846c2a3c6": "Connect an environment running this version to deploy from it.",
-  "0c5c6d47c9eec1cd": "No deploy providers installed",
-  "3e68a8b268965f62": [
-    "Deploy targets such as Vercel, Cloudflare or your own Docker hosts come from plugins. Install one in ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Plugins"
-    },
-    ", turn it on, then link your account here."
-  ],
-  "5486b18239ddf78e": "Add a project to this environment to deploy it.",
-  "7f9c4906e0c768ca": "Deploys started from this environment appear here.",
-  "7770f2ba0e443fb7": "Turn this plugin on in Plugins to link an account.",
-  "583bcfdd538ebd2d": "Link one or more accounts to deploy with this provider.",
-  "7245b7d43b25b231": "Add another named account for a different team or profile.",
   "6a4c8edee7d78217": "Finish signing in",
-  "a4f401eedf02e8ef": [
-    "Account: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "8ada67f73f632595": [
-    "Team: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "0ff72af5fbb1cafa": "All profiles",
   "0433e5db08bed6e4": [
     "Deploys to ",
@@ -8446,7 +8405,6 @@
     },
     "."
   ],
-  "e269269163d993f6": "Choose a deploy target for this project in Settings → Deploy first.",
   "1e984aac74698df6": [
     "This thread does not have Full access, so the deploy waits for your approval. It will deploy ",
     {
@@ -13403,5 +13361,65 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "a6e90bbd4e60eefd": "Own server (Docker)",
+  "3837a204523829ef": "Not available yet",
+  "f55a6fbb3192eed9": "Not set up",
+  "3422c3be6c74c41b": "Add deploy provider",
+  "03d68ee79cd9a592": "No accounts linked yet.",
+  "ec6e8564f5faaf6e": "Display name for {account}",
+  "62fe78f40530ddd8": "Open Plugins",
+  "10f436e738f270cc": "Could not link the CLI session. Check which account is signed in.",
+  "a15e7ef6da7a881d": "Install {cli} on the deploy host, then check again.",
+  "761f740f2ff20ed5": "Could not check the {cli} CLI on the deploy host.",
+  "885a8b3714f09e46": "Signed in as {account}",
+  "3c90f4bc2003eb87": "Checking the {cli} CLI…",
+  "9ec433045537acfc": "Check again",
+  "5c94b6e6239fbc1b": "This connection can view deploy accounts but cannot change them.",
+  "e502c0635d211c0f": "Sign in on the deploy host.",
+  "4dd2d7538700b0f4": "Team: {team}",
+  "6b4bbecf3df324fa": "Retry sign-in",
+  "73bcdc43b7e33b6f": "Use this account",
+  "9b4f6ec9e1cd5517": "Coming soon",
+  "804e0c30fc2c02d8": "Add an account on {environment}.",
+  "5562073d8e5b6142": "Hide advanced options",
+  "847a1e8519de825b": "Sign in with an access token.",
+  "8d696d70208f5f42": "Link with access token",
+  "953e842480e7b1c1": "Sign out of {account}? This removes its deploy target mappings and deployment history from this environment.",
+  "7254d7baa0d2d0ce": "Could not sign out. Try again.",
+  "9c7df6d5e2fd6c5c": "Manage {provider}",
+  "5ea335ac4402ac71": [
+    "Manage plugin-provided deploy providers in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Plugins"
+    },
+    "."
+  ],
+  "a936c4c61f0af8e6": [
+    "Provider ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "a4bc90c30b1197b0": "Target",
+  "5611037f4a821e03": "Deploy {project}",
+  "6f6e1513ec8476f9": "Choose a deploy target for this project.",
+  "be9d4ccc5ec5fb95": "Deploy target",
+  "515f8ffb80cca95b": "Default environment",
+  "cd8657582c217030": [
+    "Link or enable an account in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Deploy settings"
+    },
+    "."
+  ],
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
 }

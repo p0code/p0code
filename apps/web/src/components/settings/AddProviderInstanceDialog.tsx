@@ -2,8 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
-import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
@@ -36,10 +35,8 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { ChatGptConnectionButton } from "./ChatGptConnectionButton";
 import { Dialog } from "../ui/dialog";
-import { Badge } from "../ui/badge";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
-import { RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { providerClients } from "./providerDriverMeta";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
@@ -57,6 +54,7 @@ import {
   type ProviderIdentityDraft,
   type WizardNavigation,
 } from "./AddProviderInstanceDialog.logic";
+import { ProviderOptionGrid } from "./ProviderOptionGrid";
 import { AddProviderInstanceWizardSteps } from "./AddProviderInstanceWizardSteps";
 import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearchStep";
 import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthenticationStep";
@@ -92,58 +90,18 @@ function validateInstanceId(
   return null;
 }
 
-function ProviderOptionGrid({
-  options,
-  value,
-  disabled,
-  onValueChange,
-  ...labelProps
-}: {
-  readonly options: ReadonlyArray<ProviderClientDefinition>;
-  readonly value: ProviderDriverKind;
-  readonly disabled: boolean;
-  readonly onValueChange: (value: string) => void;
-  readonly "aria-label"?: string;
-  readonly "aria-labelledby"?: string;
-}) {
-  return (
-    <RadioGroup
-      {...labelProps}
-      disabled={disabled}
-      value={value}
-      onValueChange={onValueChange}
-      className="grid grid-cols-1 sm:grid-cols-2"
-    >
-      {options.map((option) => (
-        <RadioPrimitive.Root
-          key={option.driverKind}
-          value={option.driverKind}
-          className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
-        >
-          <ProviderInstanceIcon
-            driverKind={option.driverKind}
-            displayName={option.label}
-            iconClassName="size-4"
-          />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-            {option.label}
-          </span>
-          <RadioPrimitive.Indicator
-            className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-            aria-hidden
-          >
-            <CheckIcon className="size-3.5 shrink-0" />
-          </RadioPrimitive.Indicator>
-          {option.badgeLabel ? (
-            <Badge variant="warning" size="sm">
-              {option.badgeLabel}
-            </Badge>
-          ) : null}
-        </RadioPrimitive.Root>
-      ))}
-    </RadioGroup>
-  );
-}
+const providerOption = (provider: ProviderClientDefinition) => ({
+  id: provider.driverKind,
+  label: provider.label,
+  badgeLabel: provider.badgeLabel,
+  icon: (
+    <ProviderInstanceIcon
+      driverKind={provider.driverKind}
+      displayName={provider.label}
+      iconClassName="size-4"
+    />
+  ),
+});
 
 interface AddProviderInstanceDialogProps {
   readonly open: boolean;
@@ -499,7 +457,7 @@ export function AddProviderInstanceDialog({
                   {gt("Provider", { $context: "wizard step" })}
                 </div>
                 <ProviderOptionGrid
-                  options={featuredDriverOptions}
+                  options={featuredDriverOptions.map(providerOption)}
                   value={driver}
                   disabled={isPreparingRegistryAgent}
                   onValueChange={selectDriver}
@@ -523,7 +481,7 @@ export function AddProviderInstanceDialog({
                   <CollapsiblePanel animate={false}>
                     <div className="space-y-4 pt-4">
                       <ProviderOptionGrid
-                        options={moreDriverOptions}
+                        options={moreDriverOptions.map(providerOption)}
                         value={driver}
                         disabled={isPreparingRegistryAgent}
                         onValueChange={selectDriver}

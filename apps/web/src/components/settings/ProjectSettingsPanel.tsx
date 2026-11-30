@@ -39,7 +39,11 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environmen
 import { useThreadShells, waitForProjectRemoval } from "../../state/entities";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
-import { serverEnvironment } from "../../state/server";
+import {
+  primarySeparatingAccountProfileSettingsAtom,
+  profileSeparatingSettingsAtom,
+  resolveEffectiveProfileSettings,
+} from "../../state/projects";
 import {
   projectAccountProfileChoices,
   setProjectAccountProfile,
@@ -62,6 +66,7 @@ import {
   ProjectFaviconPickerDialog,
 } from "./ProjectFaviconPickerDialog";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
+import { ProjectDeploySettings } from "./DeploySettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
@@ -168,7 +173,13 @@ function ProjectAccountProfileRow({
 }) {
   const gt = useGT();
   const first = members[0]!;
-  const settings = useAtomValue(serverEnvironment.settingsValueAtom(first.environmentId));
+  const separating = useAtomValue(profileSeparatingSettingsAtom);
+  const primarySeparating = useAtomValue(primarySeparatingAccountProfileSettingsAtom);
+  const settings = resolveEffectiveProfileSettings(
+    first.environmentId,
+    separating,
+    primarySeparating,
+  );
   const choices = projectAccountProfileChoices(settings, first.id);
   if (choices === null || members.every((member) => member.isScratch)) return null;
   const assigned = choices.profiles.find((profile) => profile.id === choices.assignedId);
@@ -329,6 +340,14 @@ function ProjectDetail({
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
+  const deployCheckouts = group.memberProjects.filter((member) => {
+    const environment = environmentById.get(member.environmentId);
+    return (
+      environment?.connection.phase === "connected" &&
+      environment.serverConfig?.environment.capabilities.plugins === true
+    );
+  });
+  const deployCheckout = deployCheckouts.length === 1 ? deployCheckouts[0] : undefined;
   const editableIds = useEnvironmentsWithScope(allMembers, AuthOrchestrationOperateScope);
   const canEditGroup = group.memberProjects.every((member) =>
     editableIds.has(member.environmentId),
@@ -745,6 +764,18 @@ function ProjectDetail({
           <ProjectAccountProfileRow members={group.memberProjects} />
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
+        {deployCheckout ? (
+          <ProjectDeploySettings
+            key={deployCheckout.physicalProjectKey}
+            environmentId={deployCheckout.environmentId}
+            projectId={deployCheckout.id}
+            projectTitle={group.displayName}
+          />
+        ) : deployCheckouts.length > 1 ? (
+          <SettingsSection title={gt("Deploy")}>
+            <SettingsRow title={gt("Choose a checkout above to configure its deploy target.")} />
+          </SettingsSection>
+        ) : null}
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />

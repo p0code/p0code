@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   DESKTOP_READINESS_CHALLENGE_PARAM,
   DESKTOP_READINESS_PROOF_PATH,
@@ -24,7 +25,7 @@ import * as Ref from "effect/Ref";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as DesktopBackendService from "./DesktopBackendService.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -961,7 +962,14 @@ describe("makeLegacyNodeServiceDriver", () => {
 // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- asserts the effect completes synchronously
 const runLikeSyncIpc = <A>(effect: Effect.Effect<A>) => Effect.runSyncExit(effect);
 
-const layerService = (baseDir: string, settings: DesktopAppSettings.DesktopSettings) =>
+const layerService = (
+  baseDir: string,
+  settings: DesktopAppSettings.DesktopSettings,
+  overrides: {
+    readonly appPath?: string;
+    readonly spawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  } = {},
+) =>
   DesktopBackendService.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
@@ -971,7 +979,7 @@ const layerService = (baseDir: string, settings: DesktopAppSettings.DesktopSetti
           platform: "darwin",
           processArch: "arm64",
           appVersion: "1.2.3",
-          appPath: "/repo",
+          appPath: overrides.appPath ?? "/repo",
           isPackaged: true,
           resourcesPath: "/missing/resources",
           runningUnderArm64Translation: false,
@@ -986,6 +994,9 @@ const layerService = (baseDir: string, settings: DesktopAppSettings.DesktopSetti
         ),
         DesktopAppSettings.layerTest(settings),
         NodeServices.layer,
+        ...(overrides.spawner === undefined
+          ? []
+          : [Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, overrides.spawner)]),
         NodeCrypto.layer,
         NetService.layer,
         NodeHttpClient.layerUndici,
@@ -1195,6 +1206,59 @@ describe("DesktopBackendService.layer", () => {
       assert.equal(status.mode, "remote");
       assert.isFalse(status.running);
       assert.include(status.error ?? "", "experimental");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("gives p0d's sidecar the macOS Helper executable so Node stays out of the Dock", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped();
+      const contents = path.join(baseDir, "p0code.app", "Contents");
+      const mainExecPath = path.join(contents, "MacOS", "p0code");
+      const helperExecPath = path.join(
+        contents,
+        "Frameworks",
+        "p0code Helper.app",
+        "Contents",
+        "MacOS",
+        "p0code Helper",
+      );
+      const appPath = path.join(contents, "Resources", "app.asar");
+      const entryPath = path.join(appPath, "apps", "server", "dist", "bin.mjs");
+      const p0dPath = path.join(baseDir, "custom-p0d");
+      for (const filePath of [mainExecPath, helperExecPath, entryPath, p0dPath]) {
+        yield* fileSystem.makeDirectory(path.dirname(filePath), { recursive: true });
+        yield* fileSystem.writeFileString(filePath, FAILING_P0D, { mode: 0o755 });
+      }
+      let serve: ChildProcess.StandardCommand | undefined;
+      const spawner = ChildProcessSpawner.make((command) => {
+        if (command._tag === "StandardCommand" && command.args[0] === "serve") serve = command;
+        return Effect.succeed(makeProcessHandle({ exitCode: 1 }));
+      });
+
+      const execPathSpy = vi.spyOn(process, "execPath", "get").mockReturnValue(mainExecPath);
+      yield* Effect.gen(function* () {
+        yield* (yield* DesktopBackendService.DesktopBackendService).prepareSelectedBackend;
+      }).pipe(
+        Effect.provide(
+          layerService(
+            baseDir,
+            { ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS, backendBinaryPath: p0dPath },
+            { appPath, spawner },
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => execPathSpy.mockRestore())),
+      );
+
+      assert.isDefined(serve);
+      const args = serve.args.map(String);
+      assert.isTrue(
+        args[args.indexOf("--legacy-server") + 1]?.startsWith(
+          `"${helperExecPath}" "--title=p0code-backend" `,
+        ),
+      );
+      assert.equal(serve.options.env?.ELECTRON_RUN_AS_NODE, "1");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

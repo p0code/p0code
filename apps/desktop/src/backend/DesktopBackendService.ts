@@ -36,6 +36,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
+import { resolveHeadlessNodeExecutable } from "../app/resolveHeadlessNodeExecutable.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 
@@ -1578,7 +1579,7 @@ export const make = Effect.gen(function* () {
       return;
     }
     const legacy = makeLegacyNodeServiceDriver({
-      executablePath: process.execPath,
+      executablePath: resolveHeadlessNodeExecutable({ platform: environment.platform }),
       entryPath: environment.backendEntryPath,
       cwd: environment.backendCwd,
       stateDir: environment.stateDir,
@@ -1662,7 +1663,7 @@ export const make = Effect.gen(function* () {
       : yield* appSettings.get;
     const legacyServerCommand = legacyEntryExists
       ? p0dLegacyServerCommand({
-          executablePath: process.execPath,
+          executablePath: resolveHeadlessNodeExecutable({ platform: environment.platform }),
           isPackaged: environment.isPackaged,
           compileCachePath: environment.compileCachePath,
           entryPath: environment.backendEntryPath,

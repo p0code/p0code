@@ -166,7 +166,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.tunnelsLink]: AuthRelayReadScope,
   [WS_METHODS.tunnelsDecideRequest]: AuthRelayWriteScope,
   [WS_METHODS.tunnelsSubscribe]: AuthRelayReadScope,
-  [WS_METHODS.pluginsSubscribe]: AuthRelayReadScope,
   [WS_METHODS.pullRequestsList]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsListStats]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsFilterOptions]: AuthOrchestrationReadScope,
@@ -275,6 +274,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeServerLifecycle]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,
   // Deploy reads; the writes are in CLIENT_GUARDED_RPC_SCOPES.
+  [WS_METHODS.deployCliStatus]: AuthProvidersManageScope,
   [WS_METHODS.deployOverview]: AuthOrchestrationReadScope,
   [WS_METHODS.deployListProjects]: AuthOrchestrationReadScope,
   [WS_METHODS.deployStatus]: AuthOrchestrationReadScope,
