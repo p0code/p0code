@@ -13301,5 +13301,9 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "47046d52d9200934": "La fenêtre de contexte définit l’indicateur de contexte, en tokens comme 128k, quand le fournisseur n’en indique aucune.",
+  "82db242f36c41f16": "Fenêtre de contexte",
+  "33c60bed32ea3639": "Utilisez un nombre entier de tokens pour la fenêtre de contexte.",
+  "869900662d4946d3": "Mettez à jour le serveur pour définir les fenêtres de contexte"
 }

@@ -13316,5 +13316,9 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "47046d52d9200934": "提供方未报告时，上下文窗口（以 128k 等 token 数表示）会用于上下文指示器。",
+  "82db242f36c41f16": "上下文窗口",
+  "33c60bed32ea3639": "请为上下文窗口输入整数 token 数。",
+  "869900662d4946d3": "请更新服务器以设置上下文窗口"
 }

@@ -13302,5 +13302,9 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "47046d52d9200934": "Das Kontextfenster legt die Kontextanzeige fest, in Tokens wie 128k, wenn der Anbieter keines meldet.",
+  "82db242f36c41f16": "Kontextfenster",
+  "33c60bed32ea3639": "Gib für das Kontextfenster eine ganze Zahl an Tokens ein.",
+  "869900662d4946d3": "Server aktualisieren, um Kontextfenster festzulegen"
 }

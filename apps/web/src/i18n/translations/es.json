@@ -13296,5 +13296,9 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "47046d52d9200934": "La ventana de contexto define el medidor de contexto, en tokens como 128k, cuando el proveedor no indica ninguna.",
+  "82db242f36c41f16": "Ventana de contexto",
+  "33c60bed32ea3639": "Usa un número entero de tokens para la ventana de contexto.",
+  "869900662d4946d3": "Actualiza el servidor para definir ventanas de contexto"
 }

@@ -13316,5 +13316,9 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "47046d52d9200934": "供應商未回報時，上下文視窗（以 128k 等 token 數表示）會用於上下文量表。",
+  "82db242f36c41f16": "上下文視窗",
+  "33c60bed32ea3639": "請為上下文視窗輸入整數 token 數。",
+  "869900662d4946d3": "請更新伺服器以設定上下文視窗"
 }

@@ -13307,5 +13307,9 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "47046d52d9200934": "Kontextfönstret anger kontextmätaren, i tokens som 128k, när leverantören inte rapporterar något.",
+  "82db242f36c41f16": "Kontextfönster",
+  "33c60bed32ea3639": "Ange ett heltal tokens för kontextfönstret.",
+  "869900662d4946d3": "Uppdatera servern för att ange kontextfönster"
 }

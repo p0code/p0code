@@ -13241,5 +13241,9 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "47046d52d9200934": "プロバイダーが報告しない場合、コンテキストウィンドウ（128k などのトークン数）がコンテキストメーターに使われます。",
+  "82db242f36c41f16": "コンテキストウィンドウ",
+  "33c60bed32ea3639": "コンテキストウィンドウには整数のトークン数を入力してください。",
+  "869900662d4946d3": "コンテキストウィンドウを設定するにはサーバーを更新してください"
 }

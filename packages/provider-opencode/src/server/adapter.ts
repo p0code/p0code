@@ -54,6 +54,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { contextWindowOverride } from "@t3tools/shared/modelFamily";
 
 import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -1129,6 +1130,21 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         let nativeStreamFailure: OrchestrationV2ProviderFailure | null = null;
         const threads = new Map<string, OpenCodeThreadState>();
         const variantCache: OpenCodeRuntime.OpenCodeVariantCache = new Map();
+        // Turn usage is built synchronously, so keep the user's context window overrides current.
+        let contextWindowOverrides: Readonly<Record<string, number>> = {};
+        const settingsChanges = yield* host.settings.subscribe;
+        contextWindowOverrides = yield* host.settings.get.pipe(
+          Effect.map((settings) => settings.modelContextWindows),
+          Effect.orElseSucceed(() => ({})),
+        );
+        yield* settingsChanges.pipe(
+          Stream.runForEach((settings) =>
+            Effect.sync(() => {
+              contextWindowOverrides = settings.modelContextWindows;
+            }),
+          ),
+          Effect.forkIn(scope),
+        );
         const commandReceipts = new Map<string, Deferred.Deferred<void>>();
         const commandControllers = new Map<string, Set<AbortController>>();
         const pendingRequests = new Map<string, PendingOpenCodeRequest>();
@@ -1313,7 +1329,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                         },
                   ...openCodeContextUsage(
                     turn.usage.lastStep,
-                    variantCache.get(turn.modelSelection.model.trim())?.contextWindow,
+                    contextWindowOverride(contextWindowOverrides, turn.modelSelection.model) ??
+                      variantCache.get(turn.modelSelection.model.trim())?.contextWindow,
                     completedAt,
                   ),
                 }),

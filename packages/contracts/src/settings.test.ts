@@ -159,6 +159,15 @@ describe("ServerSettings usage price overrides", () => {
     }
   });
 
+  it("accepts only positive whole context windows", () => {
+    expect(
+      decodeServerSettingsPatch({ modelContextWindows: { "org/model-1": 131072, gone: null } }),
+    ).toEqual({ modelContextWindows: { "org/model-1": 131072, gone: null } });
+    for (const tokens of [0, -1, 1.5]) {
+      expect(() => decodeServerSettingsPatch({ modelContextWindows: { model: tokens } })).toThrow();
+    }
+  });
+
   it("ignores an invalid model filter without dropping the other settings", () => {
     const valid = { include: [{ provider: "newer-provider", model: "orbit-1" }] };
     expect(decodeServerSettings({ usageModelFilter: valid }).usageModelFilter).toEqual(valid);

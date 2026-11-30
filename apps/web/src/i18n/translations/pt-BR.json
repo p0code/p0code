@@ -13301,5 +13301,9 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "47046d52d9200934": "A janela de contexto define o medidor de contexto, em tokens como 128k, quando o provedor não informa nenhuma.",
+  "82db242f36c41f16": "Janela de contexto",
+  "33c60bed32ea3639": "Use um número inteiro de tokens para a janela de contexto.",
+  "869900662d4946d3": "Atualize o servidor para definir janelas de contexto"
 }
