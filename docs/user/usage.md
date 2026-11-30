@@ -197,8 +197,9 @@ With two or more profiles, profiles also separate projects and threads. Existing
 threads belong to your first profile until you move them; a new project belongs to the active
 profile, and only that profile lists it and its threads. Right-click a project folder and pick
 **Move to profile**, or set **Account profile** in the project's settings, to move a project.
-**No project** stays available in every profile, and its threads can be moved individually with
-**Move to profile**.
+A thread in a project follows its project, so right-clicking it offers **Move project to
+profile** instead. **No project** stays available in every profile, and its threads can be moved
+individually with **Move to profile**.
 
 When a thread hits a usage limit, its notice offers **Continue on** the profile's next account.
 Turn on **Switch accounts at usage limits** for a profile to do that without asking; switching

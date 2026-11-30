@@ -25,6 +25,7 @@ import {
   projectAccountProfile,
   routeSelectionToAccountProfile,
   threadAccountProfile,
+  threadAccountProfileMove,
 } from "./accountProfiles.ts";
 
 const now = Date.parse("2026-11-25T12:00:00.000Z");
@@ -457,6 +458,51 @@ describe("project separation", () => {
         { id: thread, projectId: unassignedProject, isScratchProject: false },
       ),
     ).toBe(true);
+  });
+
+  it("moves a thread's own profile in No project, and its whole project elsewhere", () => {
+    const thread = ThreadId.make("thread-move");
+    const filed = { ...projectSettings("personal"), threadAccountProfileIds: { [thread]: work } };
+    const profiles = filed.accountProfiles;
+
+    // "No project" (or projectless) threads move individually and show their own profile.
+    expect(
+      threadAccountProfileMove(filed, {
+        id: thread,
+        projectId: scratchProject,
+        isScratchProject: true,
+      }),
+    ).toEqual({ scope: "thread", profiles, assignedId: work });
+    expect(threadAccountProfileMove(filed, { id: thread, projectId: null })).toEqual({
+      scope: "thread",
+      profiles,
+      assignedId: work,
+    });
+
+    // A thread in a regular project follows the project, so the move targets the project and
+    // shows the project's profile, not the server's stale per-thread filing.
+    expect(
+      threadAccountProfileMove(filed, {
+        id: thread,
+        projectId: unassignedProject,
+        isScratchProject: false,
+      }),
+    ).toEqual({ scope: "project", profiles, assignedId: personalProfile });
+    expect(
+      threadAccountProfileMove(filed, {
+        id: thread,
+        projectId: workProject,
+        isScratchProject: false,
+      }),
+    ).toEqual({ scope: "project", profiles, assignedId: work });
+
+    // Nothing to offer with fewer than two profiles, or before the project is known.
+    expect(
+      threadAccountProfileMove(DEFAULT_SERVER_SETTINGS, { id: thread, projectId: null }),
+    ).toBeUndefined();
+    expect(
+      threadAccountProfileMove(filed, { id: thread, projectId: unassignedProject }),
+    ).toBeUndefined();
   });
 
   it("overlays primary profiles onto remote settings while keeping remote filing", () => {

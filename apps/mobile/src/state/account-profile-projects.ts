@@ -3,7 +3,9 @@ import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
 import {
   type EnvironmentId,
   isEnvironmentAllowedInActiveProfile,
+  type ProjectId,
   type ServerSettings,
+  type ThreadId,
 } from "@t3tools/contracts";
 import {
   isProjectInActiveAccountProfile,
@@ -43,7 +45,7 @@ export function useProfileEnvironments<T extends { readonly environmentId: Envir
 function inActiveProfileAtom<A extends { readonly environmentId: EnvironmentId }>(
   label: string,
   source: Atom.Atom<ReadonlyArray<A>>,
-  shown: (settings: ServerSettings | null, item: A) => boolean,
+  shown: (settings: ServerSettings | null, item: A, get: Atom.AtomContext) => boolean,
 ) {
   let previous: ReadonlyArray<A> = [];
   return Atom.make((get) => {
@@ -52,7 +54,7 @@ function inActiveProfileAtom<A extends { readonly environmentId: EnvironmentId }
       const settings = get(serverEnvironment.settingsValueAtom(item.environmentId));
       return (
         (settings === null || isEnvironmentAllowedInActiveProfile(settings, item.environmentId)) &&
-        shown(settings, item)
+        shown(settings, item, get)
       );
     });
     if (next.length === items.length) return (previous = items);
@@ -68,18 +70,39 @@ export const profileProjectsAtom = inActiveProfileAtom(
     isProjectInActiveAccountProfile(settings, project.id, { isScratch: project.isScratch }),
 );
 
+/** Like the web sidebar: a thread in a regular project follows that project, not its own filing. */
+function isThreadShownInProfile(
+  settings: ServerSettings | null,
+  thread: {
+    readonly environmentId: EnvironmentId;
+    readonly id: ThreadId;
+    readonly projectId: ProjectId;
+  },
+  get: Atom.AtomContext,
+) {
+  const project = get(
+    environmentProjects.projectAtom({
+      environmentId: thread.environmentId,
+      projectId: thread.projectId,
+    }),
+  );
+  return isThreadInActiveAccountProfile(settings, {
+    id: thread.id,
+    projectId: thread.projectId,
+    ...(project === null ? {} : { isScratchProject: project.isScratch === true }),
+  });
+}
+
 export const profileNavigationThreadShellsAtom = inActiveProfileAtom(
   "mobile-profile-navigation-thread-shells",
   steadyNavigationThreadShellsAtom,
-  (settings, thread) =>
-    isThreadInActiveAccountProfile(settings, { id: thread.id, projectId: thread.projectId }),
+  isThreadShownInProfile,
 );
 
 const profileVisibleThreadShellsAtom = inActiveProfileAtom(
   "mobile-profile-visible-thread-shells",
   environmentThreadShells.visibleThreadShellsAtom,
-  (settings, thread) =>
-    isThreadInActiveAccountProfile(settings, { id: thread.id, projectId: thread.projectId }),
+  isThreadShownInProfile,
 );
 
 /** Projects to browse and pick: those in each environment's active account profile. */
