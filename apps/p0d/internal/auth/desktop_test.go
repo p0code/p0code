@@ -114,6 +114,10 @@ func TestIssueDesktopSession(t *testing.T) {
 	if s.Subject != auth.DesktopSubject || s.Method != "bearer-access-token" || !slices.Equal(s.Scopes, auth.AdministrativeScopes) {
 		t.Fatalf("verified %+v", s)
 	}
+	// Only the local owner may manage plugins and approve data restores.
+	if !slices.Contains(s.Scopes, "plugins:manage") {
+		t.Fatalf("desktop session cannot manage plugins: %v", s.Scopes)
+	}
 	if d := time.Until(first.ExpiresAt); d < 29*24*time.Hour || d > 30*24*time.Hour {
 		t.Fatalf("expires in %v", d)
 	}
