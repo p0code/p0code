@@ -393,8 +393,8 @@ threads on an environment through its MCP server. See
 
 Link two T3 Code machines (beta) so agents on one can launch, message, delegate to, and manage threads on the other.
 
-Linked environments is a beta. Turn it on for both machines in **Settings →
-Labs**; on mobile, **Settings → Labs** lists each connected machine. On a
+Linked environments is a beta and is on by default. Turn it off or on per machine in
+**Settings → Labs**; on mobile, **Settings → Labs** lists each connected machine. On a
 headless server, open its address in a browser and pair to reach its **Settings
 → Labs**, or add `"linkedEnvironmentsEnabled": true` to `settings.json` in its
 `userdata` directory, such as `~/.p0code/userdata/settings.json`; a running server
