@@ -528,9 +528,14 @@ pub fn render_composer(
     let access = div()
         .flex()
         .items_center()
-        .justify_end()
+        .justify_between()
+        .gap(px(8.0))
         .px(px(8.0))
         .pt(px(8.0))
+        .child(
+            app.render_checkout(palette, cx)
+                .unwrap_or_else(|| div().into_any_element()),
+        )
         .child(crate::model_picker::permissions_trigger(
             app,
             current_runtime_mode,

@@ -11,6 +11,8 @@ pub const RPC_PROJECTS_READ_FILE: &str = "projects.readFile";
 pub const RPC_REVIEW_GET_DIFF_PREVIEW: &str = "review.getDiffPreview";
 pub const RPC_ATTACHMENTS_CREATE_UPLOAD_URL: &str = "attachments.createUploadUrl";
 pub const RPC_ASSETS_CREATE_URL: &str = "assets.createUrl";
+pub const RPC_VCS_LIST_REFS: &str = "vcs.listRefs";
+pub const RPC_VCS_SWITCH_REF: &str = "vcs.switchRef";
 
 /// `PROJECT_SEARCH_ENTRIES_MAX_LIMIT`.
 pub const SEARCH_ENTRIES_MAX_LIMIT: u32 = 200;
@@ -162,6 +164,40 @@ pub enum AssetResource {
         thread_id: String,
         path: String,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VcsListRefsInput {
+    pub cwd: String,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsListRefsResult {
+    pub refs: Vec<VcsRef>,
+    pub is_repo: bool,
+}
+
+/// A branch, local or remote.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsRef {
+    pub name: String,
+    #[serde(default)]
+    pub is_remote: bool,
+    pub current: bool,
+    pub is_default: bool,
+    /// Where the branch is checked out, if it is.
+    #[serde(default)]
+    pub worktree_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsSwitchRefInput {
+    pub cwd: String,
+    pub ref_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

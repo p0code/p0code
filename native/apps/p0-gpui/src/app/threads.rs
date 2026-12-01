@@ -165,6 +165,9 @@ impl P0App {
         self.model_picker.open = false;
         self.bridge.clear_thread();
         self.thread = self.bridge.thread_state();
+        // A draft opened again lists the refs afresh.
+        self.checkout = Default::default();
+        self.sync_checkout(cx);
         self.sync_feed(cx);
         self.focus_composer(window, cx);
     }

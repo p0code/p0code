@@ -18,12 +18,12 @@ use p0_protocol::{
     ProjectMutation, RPC_ORCHESTRATION_SUBSCRIBE_SHELL, RPC_ORCHESTRATION_SUBSCRIBE_THREAD,
     RPC_PLUGINS_SUBSCRIBE, RPC_PROJECTS_ENSURE_SCRATCH, RPC_PROJECTS_MUTATE,
     RPC_SCHEDULED_TASKS_SUBSCRIBE, RPC_SERVER_GET_DATABASE_STORAGE,
-    RPC_SERVER_GET_STORAGE_CLEANUP_REPORT, RPC_SERVER_SUBSCRIBE_CONFIG, RuntimeMode,
-    ScheduledTaskListResult, SecretRequestAnswer, SecretRequestAnswerInput, ServerConfig,
-    ServerConfigEvent, ServerProcessDiagnosticsResult, ServerRemoveKeybindingInput,
-    ServerTraceDiagnosticsResult, ServerUpsertKeybindingInput, ShellStreamItem,
-    StorageCleanupReport, SubscribeShellInput, SubscribeThreadInput, ThreadStreamItem,
-    WorkspaceStrategy,
+    RPC_SERVER_GET_STORAGE_CLEANUP_REPORT, RPC_SERVER_SUBSCRIBE_CONFIG, RPC_VCS_LIST_REFS,
+    RPC_VCS_SWITCH_REF, RuntimeMode, ScheduledTaskListResult, SecretRequestAnswer,
+    SecretRequestAnswerInput, ServerConfig, ServerConfigEvent, ServerProcessDiagnosticsResult,
+    ServerRemoveKeybindingInput, ServerTraceDiagnosticsResult, ServerUpsertKeybindingInput,
+    ShellStreamItem, StorageCleanupReport, SubscribeShellInput, SubscribeThreadInput,
+    ThreadStreamItem, VcsListRefsInput, VcsListRefsResult, VcsSwitchRefInput, WorkspaceStrategy,
 };
 use serde_json::Value;
 use tokio::runtime::Runtime;
@@ -39,6 +39,14 @@ use p0_terminal::rpc::{
     TERMINAL_ATTACH, TERMINAL_RESIZE, TERMINAL_WRITE, TerminalAttachInput,
     TerminalAttachStreamEvent, TerminalResizeInput, TerminalWriteInput,
 };
+
+/// Where and how a draft's first message starts its thread.
+pub struct NewThreadSetup {
+    pub project_id: String,
+    pub model_selection: ModelSelection,
+    pub runtime_mode: RuntimeMode,
+    pub workspace_strategy: WorkspaceStrategy,
+}
 
 pub struct AppBridge {
     rt: Runtime,
@@ -853,6 +861,45 @@ impl AppBridge {
         }
     }
 
+    pub fn list_refs(
+        &self,
+        cwd: String,
+        limit: u32,
+    ) -> impl Future<Output = Result<VcsListRefsResult, String>> + use<> {
+        let client = self.client.clone();
+        let task = self.rt.spawn(async move {
+            let input = VcsListRefsInput { cwd, limit };
+            client.request(RPC_VCS_LIST_REFS, &input).await
+        });
+        async move {
+            match task.await {
+                Ok(result) => result.map_err(|err| err.to_string()),
+                Err(err) => Err(err.to_string()),
+            }
+        }
+    }
+
+    pub fn switch_ref(
+        &self,
+        cwd: String,
+        ref_name: String,
+    ) -> impl Future<Output = Result<(), String>> + use<> {
+        let client = self.client.clone();
+        let task = self.rt.spawn(async move {
+            let input = VcsSwitchRefInput { cwd, ref_name };
+            client
+                .request::<_, Value>(RPC_VCS_SWITCH_REF, &input)
+                .await
+                .map(|_| ())
+        });
+        async move {
+            match task.await {
+                Ok(result) => result.map_err(|err| err.to_string()),
+                Err(err) => Err(err.to_string()),
+            }
+        }
+    }
+
     pub fn fetch_project_favicon(
         &self,
         cwd: String,
@@ -928,9 +975,7 @@ impl AppBridge {
     /// Starts a thread in `project_id`'s root checkout; `on_done` gets the new thread id.
     pub fn launch_thread(
         &self,
-        project_id: String,
-        model_selection: ModelSelection,
-        runtime_mode: RuntimeMode,
+        thread: NewThreadSetup,
         text: Option<String>,
         attachments: Vec<Value>,
         on_done: impl FnOnce(Result<String, String>) + Send + 'static,
@@ -938,13 +983,13 @@ impl AppBridge {
         let client = self.client.clone();
         let input = LaunchThreadInput {
             command_id: Uuid::new_v4().to_string(),
-            project_id,
+            project_id: thread.project_id,
             title: "New thread".to_owned(),
             generate_title: Some(true),
-            model_selection,
-            runtime_mode,
+            model_selection: thread.model_selection,
+            runtime_mode: thread.runtime_mode,
             interaction_mode: Default::default(),
-            workspace_strategy: WorkspaceStrategy::Root { branch: None },
+            workspace_strategy: thread.workspace_strategy,
             initial_message: text.map(|text| LaunchInitialMessage {
                 message_id: Some(Uuid::new_v4().to_string()),
                 text,

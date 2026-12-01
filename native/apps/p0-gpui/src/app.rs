@@ -18,7 +18,7 @@ use p0_i18n::{Catalog, Key};
 use p0_protocol::{ModelSelection, RuntimeMode};
 
 use crate::attachments::{AttachmentImageCache, AttachmentTray};
-use crate::bridge::AppBridge;
+use crate::bridge::{AppBridge, NewThreadSetup};
 use crate::cards::CardForms;
 use crate::completions::Completion;
 use crate::composer::render_composer;
@@ -31,6 +31,7 @@ use p0_terminal::TerminalEngine as _;
 use crate::terminal::{CELL_WIDTH, DRAWER_ROWS, SharedTerminal, key_bytes};
 use crate::theme::AppPalette;
 
+mod checkout;
 mod chrome;
 mod details;
 mod flow;
@@ -126,6 +127,7 @@ pub struct P0App {
     group_by_project: bool,
     /// The details card is open over a chat too narrow to dock it.
     details_popover: bool,
+    checkout: checkout::Checkout,
     project_icons: project_icon::IconCache,
     /// Moves a snoozed row back into the list when its wake time passes.
     wake_timer: Option<(chrono::DateTime<chrono::Utc>, gpui_kit::Task<()>)>,
@@ -232,6 +234,7 @@ impl P0App {
             titlebar_pressed: false,
             group_by_project: false,
             details_popover: false,
+            checkout: Default::default(),
             project_icons: Default::default(),
             wake_timer: None,
             hovered_row: None,
@@ -267,6 +270,7 @@ impl P0App {
         self.arm_wake_timer(cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(cx);
+        self.sync_checkout(cx);
         self.sync_visit(window);
         self.sync_feed(cx);
         self.cards.retain_pending(&self.thread);
@@ -434,15 +438,22 @@ impl P0App {
             let Some(model) = self.composer_model() else {
                 return;
             };
+            // The message stays until the new worktree has a base or the switch lands.
+            let Some(workspace) = self.launch_strategy() else {
+                return;
+            };
             let runtime_mode = self
                 .selected_runtime_mode
                 .unwrap_or_else(|| self.default_runtime_mode());
             self.launching = true;
             let outcomes = self.outcomes.clone();
             self.bridge.launch_thread(
-                project_id,
-                model,
-                runtime_mode,
+                NewThreadSetup {
+                    project_id,
+                    model_selection: model,
+                    runtime_mode,
+                    workspace_strategy: workspace,
+                },
                 Some(text),
                 attachments,
                 move |result| {
