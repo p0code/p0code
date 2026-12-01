@@ -16,6 +16,7 @@ mod math_render;
 mod md_view;
 mod model_name;
 mod model_picker;
+mod motion;
 mod palette;
 mod preview;
 mod right_panel;

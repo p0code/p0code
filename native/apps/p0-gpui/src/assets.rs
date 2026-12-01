@@ -13,6 +13,7 @@ macro_rules! bundled {
 /// Provider logos are the web app's (`ProviderInstanceIcon`, the provider packages' `icon`),
 /// one file per color scheme with the colors baked in, rendered with `img()`.
 const BUNDLED: &[(&str, &[u8])] = bundled![
+    "glyphs/dot.svg",
     "glyphs/send.svg",
     "glyphs/snap-shot.svg",
     "glyphs/stop.svg",
