@@ -522,6 +522,10 @@ export class EnvironmentAuth extends Context.Service<
     readonly authenticateMcpClient: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<McpClientSession, ServerAuthCredentialError | ServerAuthInternalError>;
+    /** True when the request carries the secret of the p0d supervisor that started this server. */
+    readonly isP0dSupervisorRequest: (
+      request: HttpServerRequest.HttpServerRequest,
+    ) => Effect.Effect<boolean>;
     /** Ends the MCP client session `token` belongs to. False when it is no live MCP client token. */
     readonly revokeMcpClientToken: (
       token: string,
@@ -789,6 +793,15 @@ export const make = Effect.gen(function* () {
   const p0dToken = process.env.P0D_INTERNAL_TOKEN;
   // @effect-diagnostics-next-line processEnvInEffect:off -- Config cannot unset a variable.
   delete process.env.P0D_INTERNAL_TOKEN;
+  const hasP0dSupervisorToken = (request: HttpServerRequest.HttpServerRequest) => {
+    const token = request.headers["x-p0d-internal-token"];
+    const encoder = new TextEncoder();
+    return (
+      !!p0dToken &&
+      token !== undefined &&
+      Mac.timingSafeEqual(encoder.encode(token), encoder.encode(p0dToken))
+    );
+  };
   const authenticateP0dUpstream = (
     request: HttpServerRequest.HttpServerRequest,
   ):
@@ -797,15 +810,9 @@ export const make = Effect.gen(function* () {
         ServerAuthInvalidCredentialError | ServerAuthInternalError
       >
     | undefined => {
-    const token = request.headers["x-p0d-internal-token"];
-    if (token === undefined) return undefined;
+    if (request.headers["x-p0d-internal-token"] === undefined) return undefined;
     const sessionId = request.headers["x-p0d-session-id"];
-    const encoder = new TextEncoder();
-    if (
-      !p0dToken ||
-      !sessionId ||
-      !Mac.timingSafeEqual(encoder.encode(token), encoder.encode(p0dToken))
-    ) {
+    if (!sessionId || !hasP0dSupervisorToken(request)) {
       return Effect.fail(
         new ServerAuthInvalidCredentialError({ diagnostic: "Invalid p0d upstream credential." }),
       );
@@ -1681,6 +1688,11 @@ export const make = Effect.gen(function* () {
     issueWebSocketTicket,
     issueStartupPairingUrl,
     authenticateMcpClient,
+    isP0dSupervisorRequest: Effect.fn("EnvironmentAuth.isP0dSupervisorRequest")(
+      function* (request) {
+        return hasP0dSupervisorToken(request);
+      },
+    ),
     revokeMcpClientToken,
     otherSessionRevocationCount: Ref.get(otherSessionRevocations),
     issueMcpClientSession,
