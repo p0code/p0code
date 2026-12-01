@@ -6,8 +6,6 @@
   <string>p0Code (GPUI)</string>
   <key>CFBundleDisplayName</key>
   <string>p0Code (GPUI)</string>
-  <key>CFBundleIdentifier</key>
-  <string>dev.p0code.gpui</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
 </dict>

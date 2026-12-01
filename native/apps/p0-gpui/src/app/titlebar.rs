@@ -212,10 +212,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_embedded_plist_names_the_app_the_way_the_ui_does() {
+    fn the_embedded_plist_names_the_app_without_claiming_a_bundle() {
         let plist = include_str!("../../macos/Info.plist");
         assert!(plist.contains(&format!("<string>{APP_NAME}</string>")));
-        assert!(plist.contains(&format!("<string>{APP_IDENTIFIER}</string>")));
+        assert!(!plist.contains("CFBundleIdentifier"));
     }
 
     #[test]
