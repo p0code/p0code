@@ -212,6 +212,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_embedded_plist_names_the_app_the_way_the_ui_does() {
+        let plist = include_str!("../../macos/Info.plist");
+        assert!(plist.contains(&format!("<string>{APP_NAME}</string>")));
+        assert!(plist.contains(&format!("<string>{APP_IDENTIFIER}</string>")));
+    }
+
+    #[test]
     fn controls_clear_the_traffic_lights_only_where_they_show() {
         assert_eq!(controls_left(true, false), 90.0);
         assert_eq!(controls_left(true, true), 12.0);

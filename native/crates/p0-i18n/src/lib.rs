@@ -94,7 +94,7 @@ define_keys! {
 }
 
 /// What the native client calls itself, so it is not taken for the Electron app.
-pub const APP_NAME: &str = "p0code (GPUI)";
+pub const APP_NAME: &str = "p0Code (GPUI)";
 
 /// Names the app [`APP_NAME`] where the shared catalogs say the product's name. Paths, protocol
 /// names and file names (`~/.p0code`, `p0code://`, `p0code.json`) are left alone.
@@ -116,8 +116,8 @@ fn brand(text: &str) -> String {
                 None => false,
             };
         if !identifier {
-            out.push_str(&text[copied..end]);
-            out.push_str(" (GPUI)");
+            out.push_str(&text[copied..start]);
+            out.push_str(APP_NAME);
             copied = end;
         }
     }
@@ -335,11 +335,11 @@ mod tests {
         let sentence = "Open pull requests in p0code";
         assert_eq!(
             Catalog::for_locale("en").tr(sentence),
-            "Open pull requests in p0code (GPUI)"
+            "Open pull requests in p0Code (GPUI)"
         );
         assert!(Catalog::for_locale("zh-TW").tr(sentence).contains(APP_NAME));
-        assert_eq!(brand("used by p0code."), "used by p0code (GPUI).");
-        assert_eq!(brand("p0code's own"), "p0code (GPUI)'s own");
+        assert_eq!(brand("used by p0code."), "used by p0Code (GPUI).");
+        assert_eq!(brand("p0code's own"), "p0Code (GPUI)'s own");
         for kept in [
             "~/.p0code/scratch",
             "p0code://thread/1",

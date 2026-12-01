@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use clap::Parser;
 
 #[derive(Debug, Clone, Parser)]
-#[command(name = "p0-gpui", about = "p0code (GPUI): the native desktop client")]
+#[command(name = "p0-gpui", about = "p0Code (GPUI): the native desktop client")]
 pub struct Cli {
     /// Data directory for p0d (defaults to ~/.p0code/userdata or $P0CODE_HOME/userdata).
     #[arg(long, value_name = "DIR")]

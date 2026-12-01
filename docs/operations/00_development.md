@@ -151,8 +151,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ```sh
 vp run --filter p0 build              # the Node server p0d runs
-native/scripts/bundle-macos.sh        # release/p0code (GPUI).app
-open "release/p0code (GPUI).app"
+native/scripts/bundle-macos.sh        # release/p0Code (GPUI).app
+open "release/p0Code (GPUI).app"
 ```
 
 The script (`--help` lists its options) builds `p0-gpui` and, with Go installed, a `p0d` that it
@@ -162,7 +162,7 @@ it, not for distribution:
 - It records this checkout's `node` and `apps/server/dist/bin.mjs` in `Info.plist`, because a
   Finder launch can find neither. Keep the checkout where it is and rebuild after moving it. Like
   any checkout build, it opens `~/.p0code/userdata` with that checkout's server; to try it on other
-  data, run `open "release/p0code (GPUI).app" --args --home /tmp/gpui-home/userdata`.
+  data, run `open "release/p0Code (GPUI).app" --args --home /tmp/gpui-home/userdata`.
 - It is signed ad hoc, so macOS ties Screen Recording and Accessibility grants to that exact build
   and asks again after a rebuild (remove the stale entry in System Settings first). Pass
   `--sign <identity>` with a certificate from your keychain to keep them across rebuilds.

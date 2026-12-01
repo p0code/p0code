@@ -1,9 +1,9 @@
 #!/bin/sh
-# Builds "p0code (GPUI).app" around the native client. See
+# Builds "p0Code (GPUI).app" around the native client. See
 # docs/operations/00_development.md#macos-app-bundle.
 set -eu
 
-APP_NAME="p0code (GPUI)"
+APP_NAME="p0Code (GPUI)"
 # Matches `APP_IDENTIFIER` in apps/p0-gpui; the Electron app is tw.yhw.p0code.
 BUNDLE_ID="dev.p0code.gpui"
 EXECUTABLE="p0-gpui"

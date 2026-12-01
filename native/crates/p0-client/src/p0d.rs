@@ -496,13 +496,13 @@ mod tests {
 
     #[test]
     fn a_mac_app_looks_in_its_resources_first() {
-        let exe = Path::new("/Applications/p0code (GPUI).app/Contents/MacOS/p0-gpui");
+        let exe = Path::new("/Applications/p0Code (GPUI).app/Contents/MacOS/p0-gpui");
         let configured = Path::new("/custom/p0d");
         let got = p0d_binary_candidates(Some(configured), Some(exe), &[], None, None);
         assert_eq!(
             got.first(),
             Some(&PathBuf::from(format!(
-                "/Applications/p0code (GPUI).app/Contents/Resources/p0d/{}",
+                "/Applications/p0Code (GPUI).app/Contents/Resources/p0d/{}",
                 binary_name()
             )))
         );
