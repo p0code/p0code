@@ -580,6 +580,49 @@ impl AppBridge {
         );
     }
 
+    pub fn pin_thread(&self, thread_id: String) {
+        self.dispatch(
+            "Pin thread",
+            OrchestrationCommand::ThreadPin {
+                command_id: Uuid::new_v4().to_string(),
+                thread_id,
+            },
+        );
+    }
+
+    pub fn unpin_thread(&self, thread_id: String) {
+        self.dispatch(
+            "Unpin thread",
+            OrchestrationCommand::ThreadUnpin {
+                command_id: Uuid::new_v4().to_string(),
+                thread_id,
+            },
+        );
+    }
+
+    /// Snoozes until `snoozed_until`, or with `None` until the user brings the thread back.
+    pub fn snooze_thread(&self, thread_id: String, snoozed_until: Option<String>) {
+        self.dispatch(
+            "Snooze thread",
+            OrchestrationCommand::ThreadSnooze {
+                command_id: Uuid::new_v4().to_string(),
+                thread_id,
+                snoozed_until,
+            },
+        );
+    }
+
+    pub fn unsnooze_thread(&self, thread_id: String) {
+        self.dispatch(
+            "Wake thread",
+            OrchestrationCommand::ThreadUnsnooze {
+                command_id: Uuid::new_v4().to_string(),
+                thread_id,
+                reason: "user".to_owned(),
+            },
+        );
+    }
+
     /// Tells the server the thread was seen up to `visited_at`. Failing to is not worth a banner.
     pub fn visit_thread(&self, thread_id: String, visited_at: String, opened: bool) {
         let client = self.client.clone();

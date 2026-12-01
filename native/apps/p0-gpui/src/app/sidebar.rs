@@ -1,6 +1,8 @@
 //! The thread sidebar, laid out like the web app's (`components/Sidebar.tsx`,
-//! `components/sidebar/SidebarThreadRow.tsx` card and slim rows, `SidebarChrome.tsx`).
+//! `components/sidebar/SidebarThreadRow.tsx` card and slim rows, `SidebarChrome.tsx`): pinned
+//! cards, active cards, then the Snoozed, Hidden and Settled shelves.
 
+use chrono::{DateTime, Local, Utc};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,6 +15,7 @@ use p0_i18n::Key;
 use p0_protocol::{ProjectShell, ThreadShell, ThreadStatus};
 use p0_theme as tokens;
 
+use super::shelves::{self, Section};
 use super::{P0App, View, flow};
 use crate::composer::provider_icon;
 use crate::settings::{SECTIONS, web_url};
@@ -61,70 +64,89 @@ fn settled_timestamp(thread: &ThreadShell) -> &str {
         .unwrap_or_else(|| thread.activity_timestamp())
 }
 
-/// Live settled threads, the most recently settled first (`sortSettledThreads`).
-fn settled_threads(threads: &[ThreadShell]) -> Vec<&ThreadShell> {
+/// One shelf's live threads in its order: soonest wake, latest hidden, latest settled.
+fn shelf_threads(threads: &[ThreadShell], shelf: Section, now: DateTime<Utc>) -> Vec<&ThreadShell> {
     let mut out: Vec<&ThreadShell> = threads
         .iter()
-        .filter(|t| flow::is_live(t) && is_settled(t))
+        .filter(|t| flow::is_live(t) && shelves::section(t, now) == shelf)
         .collect();
     out.sort_by(|a, b| {
-        settled_timestamp(b)
-            .cmp(settled_timestamp(a))
-            .then_with(|| a.id.cmp(&b.id))
+        match shelf {
+            Section::Snoozed => a.snoozed_until.cmp(&b.snoozed_until),
+            Section::Hidden => b.snoozed_at.cmp(&a.snoozed_at),
+            _ => settled_timestamp(b).cmp(settled_timestamp(a)),
+        }
+        .then_with(|| a.id.cmp(&b.id))
     });
     out
 }
 
+/// The cards of the main list: the pinned block, then the rest by latest activity.
+fn card_threads<'a>(
+    threads: impl Iterator<Item = &'a ThreadShell>,
+    now: DateTime<Utc>,
+) -> Vec<&'a ThreadShell> {
+    let mut pinned = Vec::new();
+    let mut active = Vec::new();
+    for thread in threads.filter(|t| flow::is_live(t)) {
+        match shelves::section(thread, now) {
+            Section::Pinned => pinned.push(thread),
+            Section::Active => active.push(thread),
+            _ => {}
+        }
+    }
+    shelves::sort_pinned(&mut pinned);
+    active.sort_by(|a, b| b.activity_timestamp().cmp(a.activity_timestamp()));
+    pinned.extend(active);
+    pinned
+}
+
 impl P0App {
-    /// Threads of the main list in sidebar order: pinned first, then most recently updated.
+    /// Threads of the main list in sidebar order.
     fn active_threads(&self) -> Vec<&ThreadShell> {
+        let now = Utc::now();
         if self.group_by_project {
             return self
                 .shell
                 .projects
                 .iter()
-                .flat_map(|p| self.shell.threads_for_project(&p.id))
-                .filter(|t| !is_settled(t))
+                .flat_map(|p| card_threads(self.shell.threads_for_project(&p.id).into_iter(), now))
                 .collect();
         }
-        let mut threads: Vec<&ThreadShell> = self
-            .shell
-            .threads
-            .iter()
-            .filter(|t| flow::is_live(t) && !is_settled(t))
-            .collect();
-        threads.sort_by(|a, b| {
-            b.pinned_at
-                .is_some()
-                .cmp(&a.pinned_at.is_some())
-                .then_with(|| b.activity_timestamp().cmp(a.activity_timestamp()))
-        });
-        threads
+        card_threads(self.shell.threads.iter(), now)
     }
 
-    /// The settled rows on screen: the first page when expanded, else only the open thread.
-    fn shown_settled(&self) -> Vec<&ThreadShell> {
-        let settled = settled_threads(&self.shell.threads);
-        let open = self.selected_thread_id.as_deref();
-        if self.prefs.settled_expanded {
-            settled
-                .into_iter()
-                .enumerate()
-                .filter(|(i, t)| *i < self.settled_visible || open == Some(t.id.as_str()))
-                .map(|(_, t)| t)
-                .collect()
-        } else {
-            settled
-                .into_iter()
-                .filter(|t| open == Some(t.id.as_str()))
-                .collect()
+    fn shelf_expanded(&self, shelf: Section) -> bool {
+        match shelf {
+            Section::Snoozed => self.prefs.snoozed_expanded,
+            Section::Hidden => self.prefs.hidden_expanded,
+            _ => self.prefs.settled_expanded,
         }
+    }
+
+    /// A shelf's rows on screen: all (Settled by pages) when expanded, else only the open thread.
+    fn shown_shelf(&self, shelf: Section) -> Vec<&ThreadShell> {
+        let threads = shelf_threads(&self.shell.threads, shelf, Utc::now());
+        let open = self.selected_thread_id.as_deref();
+        let expanded = self.shelf_expanded(shelf);
+        let limit = match shelf {
+            Section::Settled => self.settled_visible,
+            _ => usize::MAX,
+        };
+        threads
+            .into_iter()
+            .enumerate()
+            .filter(|(i, t)| expanded && *i < limit || open == Some(t.id.as_str()))
+            .map(|(_, t)| t)
+            .collect()
     }
 
     /// Every row in the order shown, which next and previous thread step through.
     pub(super) fn sidebar_threads(&self) -> Vec<&ThreadShell> {
         let mut threads = self.active_threads();
-        threads.extend(self.shown_settled());
+        for shelf in [Section::Snoozed, Section::Hidden, Section::Settled] {
+            threads.extend(self.shown_shelf(shelf));
+        }
         threads
     }
 
@@ -142,10 +164,14 @@ impl P0App {
             .px(px(tokens::SIDEBAR_CONTENT_INSET))
             .pb(px(tokens::SIDEBAR_CONTENT_INSET));
         let threads = self.active_threads();
-        let settled_count = settled_threads(&self.shell.threads).len();
+        let now = Utc::now();
+        let [snoozed_count, hidden_count, settled_count] =
+            [Section::Snoozed, Section::Hidden, Section::Settled]
+                .map(|shelf| shelf_threads(&self.shell.threads, shelf, now).len());
+        let shelved = snoozed_count + hidden_count + settled_count;
 
         let no_projects = self.shell.projects.is_empty();
-        if no_projects || threads.is_empty() && settled_count == 0 && !self.group_by_project {
+        if no_projects || threads.is_empty() && shelved == 0 && !self.group_by_project {
             let key = if no_projects {
                 Key::NoProjectsYet
             } else {
@@ -179,10 +205,9 @@ impl P0App {
         } else if self.group_by_project {
             for project in &self.shell.projects {
                 list = list.child(self.render_project_header(project, palette, cx));
-                for thread in self.shell.threads_for_project(&project.id) {
-                    if !is_settled(thread) {
-                        list = list.child(self.render_thread_card(thread, palette, dark, cx));
-                    }
+                let own = self.shell.threads_for_project(&project.id);
+                for thread in card_threads(own.into_iter(), now) {
+                    list = list.child(self.render_thread_card(thread, palette, dark, cx));
                 }
             }
         } else {
@@ -191,19 +216,26 @@ impl P0App {
             }
         }
 
-        // The Settled shelf sits at the bottom of a short list, as on the web.
-        if !no_projects && (settled_count > 0 || !self.shell.threads.is_empty()) {
-            list = list.child(div().flex_1()).child(self.render_settled_header(
-                settled_count,
-                palette,
-                cx,
-            ));
-            for thread in self.shown_settled() {
-                list = list.child(self.render_settled_row(thread, palette, cx));
+        // The shelves sit at the bottom of a short list, as on the web.
+        if !no_projects && (shelved > 0 || !self.shell.threads.is_empty()) {
+            list = list.child(div().flex_1());
+            for (shelf, count) in [
+                (Section::Snoozed, snoozed_count),
+                (Section::Hidden, hidden_count),
+                (Section::Settled, settled_count),
+            ] {
+                // Only Settled keeps its header when empty.
+                if count == 0 && shelf != Section::Settled {
+                    continue;
+                }
+                list = list.child(self.render_shelf_header(shelf, count, palette, cx));
+                for thread in self.shown_shelf(shelf) {
+                    list = list.child(self.render_shelf_row(thread, shelf, palette, cx));
+                }
             }
-            let hidden = settled_count.saturating_sub(self.settled_visible);
-            if self.prefs.settled_expanded && hidden > 0 {
-                list = list.child(self.render_show_more(hidden.min(SETTLED_PAGE), palette, cx));
+            let more = settled_count.saturating_sub(self.settled_visible);
+            if self.prefs.settled_expanded && more > 0 {
+                list = list.child(self.render_show_more(more.min(SETTLED_PAGE), palette, cx));
             }
         }
 
@@ -465,6 +497,7 @@ impl P0App {
         // `shouldRecedeSidebarThread`: rows step back unless they need attention.
         let recede = !active
             && thread.status != ThreadStatus::Failed
+            && !shelves::is_woke(thread, Utc::now())
             && (working || !has_unseen_completion(thread));
 
         let secondary = palette.sidebar_secondary_label;
@@ -609,15 +642,21 @@ impl P0App {
     }
 
     /// The web's `CollapsibleSectionHeader`: label, count and a chevron.
-    fn render_settled_header(
+    fn render_shelf_header(
         &self,
+        shelf: Section,
         count: usize,
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let expanded = self.prefs.settled_expanded;
+        let expanded = self.shelf_expanded(shelf);
+        let (id, label) = match shelf {
+            Section::Snoozed => ("sidebar-snoozed", "Snoozed"),
+            Section::Hidden => ("sidebar-hidden", "Hidden"),
+            _ => ("sidebar-settled", "Settled"),
+        };
         div()
-            .id("sidebar-settled")
+            .id(id)
             .flex_none()
             .h(px(32.0))
             .mx(px(2.0))
@@ -630,13 +669,19 @@ impl P0App {
             .text_size(px(tokens::TEXT_XS.size))
             .font_weight(FontWeight::MEDIUM)
             .text_color(palette.sidebar_muted_foreground)
-            .on_click(cx.listener(|this, _, window, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
                 let mut prefs = this.prefs.clone();
-                prefs.settled_expanded = !prefs.settled_expanded;
-                this.settled_visible = SETTLED_INITIAL;
+                match shelf {
+                    Section::Snoozed => prefs.snoozed_expanded = !prefs.snoozed_expanded,
+                    Section::Hidden => prefs.hidden_expanded = !prefs.hidden_expanded,
+                    _ => {
+                        prefs.settled_expanded = !prefs.settled_expanded;
+                        this.settled_visible = SETTLED_INITIAL;
+                    }
+                }
                 this.set_prefs(prefs, window, cx);
             }))
-            .child(SharedString::from(self.i18n.tr("Settled").to_owned()))
+            .child(SharedString::from(self.i18n.tr(label).to_owned()))
             .child(div().flex_1())
             .child(
                 div()
@@ -654,10 +699,11 @@ impl P0App {
             ))
     }
 
-    /// The web's slim settled row: project mark, title and when it settled.
-    fn render_settled_row(
+    /// The web's slim shelf row: project mark, title, and when it settled or wakes.
+    fn render_shelf_row(
         &self,
         thread: &ThreadShell,
+        shelf: Section,
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -675,30 +721,52 @@ impl P0App {
             self.project_icon(p, 16.0, palette)
                 .opacity(if lit { 1.0 } else { 0.4 })
         });
-        let slot = if hovered && self.server_capability("threadSettlement") {
+        let asleep = matches!(shelf, Section::Snoozed | Section::Hidden);
+        let capability = if asleep {
+            "threadSnooze"
+        } else {
+            "threadSettlement"
+        };
+        let slot = if hovered && self.server_capability(capability) {
             let id = thread.id.clone();
+            let (action, icon_name, tip) = if asleep {
+                ("wake", "alarm-clock-off", "Wake thread")
+            } else {
+                ("unsettle", "undo-2", "Un-settle thread")
+            };
             self.row_action(
-                format!("unsettle-{}", thread.id),
-                "undo-2",
+                format!("{action}-{}", thread.id),
+                icon_name,
                 14.0,
                 None,
-                "Un-settle thread",
+                tip,
                 palette,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.bridge.unsettle_thread(id.clone());
+                if asleep {
+                    this.bridge.unsnooze_thread(id.clone());
+                } else {
+                    this.bridge.unsettle_thread(id.clone());
+                }
             }))
             .into_any_element()
         } else {
+            let text = match &thread.snoozed_until {
+                Some(until) if asleep => shelves::wake_label(until, Utc::now(), &self.i18n),
+                _ => relative_time(settled_timestamp(thread), &self.i18n),
+            };
             div()
                 .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
                 .text_size(px(tokens::TEXT_XS.size))
                 .text_color(palette.sidebar_secondary_label)
-                .child(SharedString::from(relative_time(
-                    settled_timestamp(thread),
-                    &self.i18n,
-                )))
+                .when(shelf == Section::Snoozed, |d| {
+                    d.child(icon("alarm-clock", 12.0, palette.sidebar_secondary_label))
+                })
+                .child(SharedString::from(text))
                 .into_any_element()
         };
         let menu = self.thread_menu(thread, cx);
@@ -773,11 +841,31 @@ impl P0App {
         let id = thread.id.clone();
         let label = |s: &str| SharedString::from(self.i18n.tr(s).to_owned());
         let (rename, archive, delete) = (label("Rename thread"), label("Archive"), label("Delete"));
+        let pin = self.server_capability("threadPinning").then(|| {
+            let pinned = thread.pinned_at.is_some();
+            (
+                label(if pinned { "Unpin thread" } else { "Pin thread" }),
+                pinned,
+            )
+        });
         let settle = self.server_capability("threadSettlement").then(|| {
             let settled = is_settled(thread);
             (label(if settled { "Un-settle" } else { "Settle" }), settled)
         });
-        move |menu, _, _| {
+        let can_snooze = self.server_capability("threadSnooze");
+        let wake =
+            (can_snooze && shelves::is_snoozed(thread, Utc::now())).then(|| label("Wake thread"));
+        let snooze = (can_snooze && wake.is_none()).then(|| {
+            (
+                label("Snooze"),
+                !shelves::can_snooze(thread),
+                shelves::preset_settings(self.bridge.server_settings().as_ref()),
+            )
+        });
+        let open_ended = label("Until I bring it back");
+        let i18n = self.i18n.clone();
+        let clock_24h = self.prefs.timestamp_format == "24-hour";
+        move |menu, window, cx| {
             let item =
                 |text: SharedString,
                  run: fn(&mut P0App, String, &mut Window, &mut Context<P0App>)| {
@@ -786,9 +874,17 @@ impl P0App {
                         view.update(cx, |app, cx| run(app, id.clone(), window, cx));
                     })
                 };
-            let mut menu = menu
-                .min_w(px(176.0))
-                .item(item(rename.clone(), P0App::open_rename));
+            let mut menu = menu.min_w(px(176.0));
+            if let Some((text, pinned)) = &pin {
+                menu = menu.item(item(
+                    text.clone(),
+                    if *pinned {
+                        P0App::unpin_thread_asking
+                    } else {
+                        |app, id, _, _| app.bridge.pin_thread(id)
+                    },
+                ));
+            }
             if let Some((text, settled)) = &settle {
                 menu = menu.item(item(
                     text.clone(),
@@ -799,7 +895,60 @@ impl P0App {
                     },
                 ));
             }
-            menu.item(item(archive.clone(), P0App::archive_thread_asking))
+            if let Some(text) = &wake {
+                menu = menu.item(item(text.clone(), |app, id, _, _| {
+                    app.bridge.unsnooze_thread(id)
+                }));
+            }
+            if let Some((text, blocked, settings)) = &snooze {
+                if *blocked {
+                    menu = menu.item(PopupMenuItem::new(text.clone()).disabled(true));
+                } else {
+                    let (view, id) = (view.clone(), id.clone());
+                    let (settings, i18n) = (settings.clone(), i18n.clone());
+                    let open_ended = open_ended.clone();
+                    menu = menu.submenu(text.clone(), window, cx, move |menu, _, _| {
+                        let mut menu = menu.min_w(px(220.0));
+                        for preset in shelves::presets(&settings, &Local::now(), clock_24h, &i18n) {
+                            let (view, id, i18n) = (view.clone(), id.clone(), i18n.clone());
+                            let text = format!("{}  ·  {}", preset.label, preset.when);
+                            menu = menu.item(PopupMenuItem::new(text).on_click(move |_, _, cx| {
+                                // A duration starts when picked; a set time keeps what was
+                                // shown.
+                                let until = match preset.setting {
+                                    shelves::PresetSetting::After { .. } => {
+                                        shelves::resolve_preset(
+                                            &preset.setting,
+                                            &Local::now(),
+                                            clock_24h,
+                                            &i18n,
+                                        )
+                                        .map_or(preset.until, |p| p.until)
+                                    }
+                                    shelves::PresetSetting::At { .. } => preset.until,
+                                };
+                                let until =
+                                    until.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+                                view.update(cx, |app, _| {
+                                    app.bridge.snooze_thread(id.clone(), Some(until))
+                                });
+                            }));
+                        }
+                        let (view, id) = (view.clone(), id.clone());
+                        menu.separator()
+                            .item(PopupMenuItem::new(open_ended.clone()).on_click(
+                                move |_, _, cx| {
+                                    view.update(cx, |app, _| {
+                                        app.bridge.snooze_thread(id.clone(), None)
+                                    });
+                                },
+                            ))
+                    });
+                }
+            }
+            menu.separator()
+                .item(item(rename.clone(), P0App::open_rename))
+                .item(item(archive.clone(), P0App::archive_thread_asking))
                 .separator()
                 .item(item(delete.clone(), P0App::delete_thread_asking))
         }
@@ -831,6 +980,9 @@ impl P0App {
                 status("Waiting", "clock", palette.sidebar_muted_foreground)
             }
             ThreadStatus::Failed => status("Failed", "circle-alert", palette.error),
+            _ if shelves::is_woke(thread, Utc::now()) => {
+                status("Woke", "alarm-clock", palette.warning)
+            }
             _ if has_unseen_completion(thread) => status("Done", "circle-check", palette.success),
             _ => None,
         }
@@ -980,11 +1132,37 @@ mod tests {
             thread("active", json!({})),
             settled("new", "2026-01-03T00:00:00Z"),
         ];
-        let ids: Vec<&str> = settled_threads(&threads)
+        let now = Utc::now();
+        let ids = |shelf| {
+            shelf_threads(&threads, shelf, now)
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(Section::Settled), ["new", "old"]);
+    }
+
+    #[test]
+    fn pinned_cards_lead_and_shelved_threads_leave_the_list() {
+        let pinned = |id: &str, key: Option<&str>| {
+            thread(
+                id,
+                json!({"pinnedAt": "2026-01-02T00:00:00Z", "pinOrderKey": key}),
+            )
+        };
+        let threads = [
+            thread("plain", json!({"updatedAt": "2026-01-05T00:00:00Z"})),
+            pinned("second", Some("b")),
+            pinned("unordered", None),
+            pinned("first", Some("a")),
+            thread("asleep", json!({"snoozedUntil": "9000-01-01T00:00:00Z"})),
+            thread("settled", json!({"settledOverride": "settled"})),
+        ];
+        let ids: Vec<&str> = card_threads(threads.iter(), Utc::now())
             .iter()
             .map(|t| t.id.as_str())
             .collect();
-        assert_eq!(ids, ["new", "old"]);
+        assert_eq!(ids, ["first", "second", "unordered", "plain"]);
     }
 
     #[test]

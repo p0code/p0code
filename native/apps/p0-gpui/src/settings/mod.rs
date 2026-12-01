@@ -155,8 +155,10 @@ pub struct LocalPrefs {
     pub sidebar_hidden: bool,
     /// The thread details card is closed where it would dock.
     pub details_card_hidden: bool,
-    /// The sidebar's Settled shelf is open.
+    /// The sidebar's Settled, Snoozed and Hidden shelves are open.
     pub settled_expanded: bool,
+    pub snoozed_expanded: bool,
+    pub hidden_expanded: bool,
     /// The thread open when the app last closed, opened again at the next start.
     pub last_thread_id: Option<String>,
     /// The model last picked, which a new thread starts with.
@@ -208,6 +210,8 @@ impl Default for LocalPrefs {
             sidebar_hidden: false,
             details_card_hidden: false,
             settled_expanded: false,
+            snoozed_expanded: false,
+            hidden_expanded: false,
             last_thread_id: None,
             last_model: None,
             notification_mode: default_off(),
@@ -265,6 +269,8 @@ impl LocalPrefs {
             sidebar_hidden: fresh.sidebar_hidden,
             details_card_hidden: fresh.details_card_hidden,
             settled_expanded: fresh.settled_expanded,
+            snoozed_expanded: fresh.snoozed_expanded,
+            hidden_expanded: fresh.hidden_expanded,
             last_thread_id: fresh.last_thread_id,
             // These count what this home's server set.
             applied_default_theme: fresh.applied_default_theme,

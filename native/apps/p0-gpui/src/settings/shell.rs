@@ -78,6 +78,8 @@ fn device_defaults(prefs: &LocalPrefs) -> LocalPrefs {
         sidebar_hidden: prefs.sidebar_hidden,
         details_card_hidden: prefs.details_card_hidden,
         settled_expanded: prefs.settled_expanded,
+        snoozed_expanded: prefs.snoozed_expanded,
+        hidden_expanded: prefs.hidden_expanded,
         last_thread_id: prefs.last_thread_id.clone(),
         last_model: prefs.last_model.clone(),
         applied_default_theme: prefs.applied_default_theme.clone(),

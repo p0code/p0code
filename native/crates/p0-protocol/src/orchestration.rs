@@ -182,8 +182,12 @@ pub struct ThreadShell {
     pub settled_at: Option<String>,
     #[serde(rename = "snoozedUntil", default)]
     pub snoozed_until: Option<String>,
+    #[serde(rename = "snoozedAt", default)]
+    pub snoozed_at: Option<String>,
     #[serde(rename = "pinnedAt", default)]
     pub pinned_at: Option<String>,
+    #[serde(rename = "pinOrderKey", default)]
+    pub pin_order_key: Option<String>,
     #[serde(rename = "lastVisitedAt", default)]
     pub last_visited_at: Option<String>,
     #[serde(rename = "deletedAt", default)]
@@ -1337,6 +1341,38 @@ pub enum OrchestrationCommand {
         #[serde(rename = "threadId")]
         thread_id: String,
         /// `user`, the only reason a client may give.
+        reason: String,
+    },
+    #[serde(rename = "thread.pin")]
+    ThreadPin {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+    },
+    #[serde(rename = "thread.unpin")]
+    ThreadUnpin {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+    },
+    #[serde(rename = "thread.snooze")]
+    ThreadSnooze {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        /// Omitted hides the thread until the user brings it back.
+        #[serde(rename = "snoozedUntil", skip_serializing_if = "Option::is_none")]
+        snoozed_until: Option<String>,
+    },
+    #[serde(rename = "thread.unsnooze")]
+    ThreadUnsnooze {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
         reason: String,
     },
     #[serde(rename = "thread.visit")]

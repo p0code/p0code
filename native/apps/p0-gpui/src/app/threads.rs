@@ -415,6 +415,26 @@ impl P0App {
         });
     }
 
+    pub(crate) fn unpin_thread_asking(
+        &mut self,
+        thread_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.prefs.confirm_thread_unpin {
+            self.bridge.unpin_thread(thread_id);
+            return;
+        }
+        let question = self.thread_question("Unpin thread \"{title}\"?", &thread_id);
+        let detail = self
+            .i18n
+            .tr("This will move the thread out of your pinned section.")
+            .to_owned();
+        self.confirm(question, Some(detail), "Unpin", window, cx, move |this| {
+            this.bridge.unpin_thread(thread_id)
+        });
+    }
+
     fn thread_question(&self, question: &str, thread_id: &str) -> String {
         let title = self
             .shell

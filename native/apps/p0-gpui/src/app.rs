@@ -39,6 +39,7 @@ mod history;
 mod hover;
 mod palette;
 mod project_icon;
+mod shelves;
 mod sidebar;
 mod threads;
 mod titlebar;
@@ -126,6 +127,8 @@ pub struct P0App {
     /// The details card is open over a chat too narrow to dock it.
     details_popover: bool,
     project_icons: project_icon::IconCache,
+    /// Moves a snoozed row back into the list when its wake time passes.
+    wake_timer: Option<(chrono::DateTime<chrono::Utc>, gpui_kit::Task<()>)>,
     /// The sidebar row under the pointer, which shows its action.
     hovered_row: Option<String>,
     /// How many settled threads the shelf lists.
@@ -230,6 +233,7 @@ impl P0App {
             group_by_project: false,
             details_popover: false,
             project_icons: Default::default(),
+            wake_timer: None,
             hovered_row: None,
             settled_visible: sidebar::SETTLED_INITIAL,
             visit_pending: None,
@@ -260,6 +264,7 @@ impl P0App {
         self.thread = self.bridge.thread_state();
         self.adopt_server_theme(window, cx);
         self.sync_project_icons(cx);
+        self.arm_wake_timer(cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(cx);
         self.sync_visit(window);
@@ -345,6 +350,28 @@ impl P0App {
             self.i18n = catalog_for(&self.prefs);
         }
         self.apply_theme(window, cx);
+    }
+
+    /// One timer for the next snooze to run out; nothing repaints while it waits.
+    fn arm_wake_timer(&mut self, cx: &mut Context<Self>) {
+        let now = chrono::Utc::now();
+        let next = shelves::next_wake(&self.shell.threads, now);
+        if next == self.wake_timer.as_ref().map(|(at, _)| *at) {
+            return;
+        }
+        self.wake_timer = next.map(|at| {
+            let delay = (at - now).to_std().unwrap_or_default() + Duration::from_millis(250);
+            let task = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                this.update(cx, |app, cx| {
+                    app.wake_timer = None;
+                    app.arm_wake_timer(cx);
+                    cx.notify();
+                })
+                .ok();
+            });
+            (at, task)
+        });
     }
 
     /// Takes up a theme or color scheme set on the server (`t3 theme set`), once per set.
@@ -608,10 +635,21 @@ impl P0App {
             return;
         };
         let opened = self.visit_pending.as_deref() == Some(thread.id.as_str());
-        let visit = (thread.id.clone(), thread.updated_at.clone());
+        // A woken thread is seen up to its wake, which clears the Woke status.
+        let now = chrono::Utc::now();
+        let woke = shelves::is_woke(thread, now)
+            .then(|| shelves::woke_at(thread, now))
+            .flatten();
+        let seen_to = match woke {
+            Some(woke) => woke.to_owned().max(thread.updated_at.clone()),
+            None => thread.updated_at.clone(),
+        };
+        let visit = (thread.id.clone(), seen_to);
         if opened {
             self.visit_pending = None;
-        } else if !sidebar::has_unseen_completion(thread) || self.visited.as_ref() == Some(&visit) {
+        } else if !(sidebar::has_unseen_completion(thread) || woke.is_some())
+            || self.visited.as_ref() == Some(&visit)
+        {
             return;
         }
         self.visited = Some(visit.clone());
