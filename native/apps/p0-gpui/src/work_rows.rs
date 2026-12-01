@@ -1,6 +1,7 @@
 //! The work log's lines (`WorkLog.tsx`, `TimelineWorkEntryRow.tsx`): a muted icon, one line of
 //! label, the time on hover, and a detail panel under an expanded line.
 
+use gpui_kit::AnimationExt as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -11,6 +12,7 @@ use p0_protocol::{ProjectedTurnItem, RPC_ORCHESTRATION_GET_TURN_ITEM, TurnItem, 
 use crate::app::P0App;
 use crate::feed::{format_time, truncate_chars};
 use crate::md_view::{BODY_LINE, BODY_SIZE, MdStyle, highlighted};
+use crate::motion;
 use crate::theme::AppPalette;
 use crate::work_entry::{failed, group_icon, group_summary, icon, label, single_label};
 
@@ -61,6 +63,8 @@ pub struct WorkLine {
     /// Lines inside a group sit closer.
     pub grouped: bool,
     pub time: String,
+    /// The line is what the run is doing now, so light sweeps across its label.
+    pub shimmer: Option<Hsla>,
 }
 
 impl WorkLine {
@@ -74,6 +78,7 @@ impl WorkLine {
             show_chevron: true,
             grouped: false,
             time: String::new(),
+            shimmer: None,
         }
     }
 }
@@ -114,14 +119,29 @@ pub fn work_line(
         .text_size(px(BODY_SIZE))
         .line_height(px(BODY_LINE))
         .child(icon_slot(line.icon, line.icon_color))
-        .child(
-            div()
+        .child({
+            let label = div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_color(line.label_color)
-                .child(line.label),
-        );
+                .text_color(line.label_color);
+            match line.shimmer {
+                Some(lit) => {
+                    let (text, base) = (line.label, line.label_color);
+                    label
+                        .with_animation(
+                            SharedString::from(format!("shimmer-{id}")),
+                            motion::shimmer_animation(),
+                            move |label, delta| {
+                                let progress = motion::shimmer_progress(delta);
+                                label.child(motion::shimmer_text(&text, progress, base, lit))
+                            },
+                        )
+                        .into_any_element()
+                }
+                None => label.child(line.label).into_any_element(),
+            }
+        });
     if line.expanded.is_some() {
         el = el.cursor_pointer();
         if line.show_chevron {
@@ -328,6 +348,7 @@ impl P0App {
         if items.last().is_some_and(|i| failed(i)) {
             line.icon_color = palette.error;
         }
+        line.shimmer = live.map(|_| palette.foreground);
         line.expanded = Some(open);
         line.show_chevron = false;
         line.time = rows.first().map_or_else(String::new, |r| {
@@ -366,6 +387,9 @@ impl P0App {
         };
         let mut line = WorkLine::new(icon(item), text, palette);
         line.grouped = grouped;
+        if crate::timeline::status(item) == Some(TurnItemStatus::Running) {
+            line.shimmer = Some(palette.foreground);
+        }
         line.time = format_time(item.updated_at(), &self.prefs.timestamp_format, &self.i18n);
         if failed(item) {
             line.icon_color = palette.error;
@@ -406,6 +430,7 @@ impl P0App {
                                 MdStyle {
                                     text: palette.foreground,
                                     user: false,
+                                    fade_new: false,
                                 },
                                 palette,
                                 window,

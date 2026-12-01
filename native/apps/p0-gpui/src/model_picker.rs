@@ -4,10 +4,10 @@
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AppContext as _, BoxShadow, Context, Div, ElementId, Entity, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored, deferred, div,
-    hsla, point, px,
+    Anchor, Animation, AnimationExt as _, AppContext as _, BoxShadow, Context, Div, ElementId,
+    Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, anchored, deferred, div, hsla, point, px,
 };
 use p0_protocol::{ModelSelection, RuntimeMode, ServerProvider, ServerProviderModel};
 use p0_theme as tokens;
@@ -19,6 +19,7 @@ use crate::composer::{
     runtime_mode_icon, runtime_mode_label,
 };
 use crate::model_name::{model_short_name, without_qualifier};
+use crate::motion;
 use crate::settings::providers::ProviderModelPrefs;
 use crate::theme::AppPalette;
 
@@ -833,6 +834,21 @@ pub fn render_popover(
         .child(footer);
 
     // Right-aligned with the pill, which is how the web's popup lands in the composer.
+    // The web's popover: a 150ms fade (its slight scale needs a transform GPUI lacks).
+    let dark = palette.dark;
+    let popup = popup.with_animation(
+        "model-picker-in",
+        Animation::new(motion::FAST).with_easing(motion::ease_out_curve()),
+        move |popup, delta| {
+            // The shadow lags, or it would show through the surface.
+            let mut shadows = popup_shadow(dark);
+            for shadow in &mut shadows {
+                shadow.color.a *= delta * delta;
+            }
+            popup.opacity(delta).shadow(shadows)
+        },
+    );
+
     div().absolute().top_0().right_0().child(deferred(
         anchored()
             .anchor(Anchor::BottomRight)

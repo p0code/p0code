@@ -59,7 +59,7 @@ pub struct AppBridge {
     thread: Arc<ThreadStore>,
     config: Arc<Mutex<Option<ServerConfig>>>,
     usage_sources: Arc<Mutex<Vec<UsageLimitSource>>>,
-    usage_refreshing: Arc<AtomicBool>,
+    providers_refreshing: Arc<AtomicBool>,
     settings: Arc<Mutex<Option<Value>>>,
     archived_snapshot: Arc<Mutex<Option<ArchivedShellSnapshot>>>,
     peer_links: Arc<Mutex<Option<Vec<PeerLinkSummary>>>>,
@@ -133,7 +133,7 @@ impl AppBridge {
             thread: Arc::new(ThreadStore::new()),
             config: Arc::new(Mutex::new(None)),
             usage_sources: Arc::new(Mutex::new(Vec::new())),
-            usage_refreshing: Arc::default(),
+            providers_refreshing: Arc::default(),
             settings: Arc::new(Mutex::new(None)),
             archived_snapshot: Arc::new(Mutex::new(None)),
             peer_links: Arc::new(Mutex::new(None)),
@@ -1148,39 +1148,26 @@ impl AppBridge {
         );
     }
 
-    pub fn refresh_providers(&self) {
-        let client = self.client.clone();
-        let config = self.config.clone();
-        self.run(
-            "Providers",
-            async move {
-                client.refresh_providers().await?;
-                client.get_config().await
-            },
-            move |cfg| *config.lock().unwrap() = Some(cfg),
-        );
-    }
-
     /// What configured usage hubs and quota endpoints last reported.
     pub fn usage_sources(&self) -> Vec<UsageLimitSource> {
         self.usage_sources.lock().unwrap().clone()
     }
 
-    pub fn usage_refreshing(&self) -> bool {
-        self.usage_refreshing.load(Ordering::Acquire)
+    pub fn providers_refreshing(&self) -> bool {
+        self.providers_refreshing.load(Ordering::Acquire)
     }
 
-    /// Asks the server to read every provider's limits again; hub readings follow on the
-    /// config stream. One read at a time.
-    pub fn refresh_usage(&self) {
-        if self.usage_refreshing.swap(true, Ordering::AcqRel) {
+    /// Asks the server to probe every provider again, which also reads their limits; hub
+    /// readings follow on the config stream. One read at a time; `label` names a failure.
+    pub fn refresh_providers(&self, label: &'static str) {
+        if self.providers_refreshing.swap(true, Ordering::AcqRel) {
             return;
         }
         let client = self.client.clone();
         let config = self.config.clone();
         let notice = self.notice.clone();
         let changed = self.changed.clone();
-        let refreshing = self.usage_refreshing.clone();
+        let refreshing = self.providers_refreshing.clone();
         self.rt.spawn(async move {
             let read = async {
                 client.refresh_providers().await?;
@@ -1189,9 +1176,9 @@ impl AppBridge {
             match read.await {
                 Ok(cfg) => *config.lock().unwrap() = Some(cfg),
                 Err(err) => {
-                    warn!(error = %err, "refreshing usage limits failed");
+                    warn!(error = %err, "refreshing providers failed");
                     if is_user_visible(&err) {
-                        *notice.lock().unwrap() = Some(format!("Usage: {err}"));
+                        *notice.lock().unwrap() = Some(format!("{label}: {err}"));
                     }
                 }
             }

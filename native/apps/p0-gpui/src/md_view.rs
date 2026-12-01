@@ -20,6 +20,7 @@ use gpui_kit::{
 use crate::app::P0App;
 use crate::markdown::{Inline, ListMarker, Math, MdBlock, Run};
 use crate::math_render::{PADDING as MATH_PADDING, Typeset, typeset};
+use crate::motion;
 use crate::theme::AppPalette;
 
 /// `text-sm leading-relaxed` on the markdown root.
@@ -53,6 +54,8 @@ const BASELINE_BELOW_MIDDLE: f32 = 0.364;
 pub struct MdStyle {
     pub text: Hsla,
     pub user: bool,
+    /// The reply is still streaming, so each block fades in as it appears.
+    pub fade_new: bool,
 }
 
 impl MdStyle {
@@ -60,6 +63,7 @@ impl MdStyle {
         Self {
             text: palette.foreground.opacity(0.9),
             user: false,
+            fade_new: false,
         }
     }
 
@@ -67,6 +71,7 @@ impl MdStyle {
         Self {
             text: palette.message_foreground,
             user: true,
+            fade_new: false,
         }
     }
 }
@@ -1092,7 +1097,15 @@ impl P0App {
                     })
                     .into_any_element(),
             };
-            container = container.child(div().pt(px(gap)).child(el));
+            let block_slot = div().pt(px(gap)).child(el);
+            container = container.child(if style.fade_new {
+                motion::fade_in_streamed(
+                    block_slot,
+                    SharedString::from(format!("md-in-{item_id}-{ix}")),
+                )
+            } else {
+                block_slot.into_any_element()
+            });
             prev = Some(block);
         }
         container.into_any_element()

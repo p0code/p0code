@@ -351,14 +351,14 @@ impl P0App {
             .or_else(|| listed.first())
             .copied();
 
-        let refresh = ui::ghost_button(
+        let refresh = ui::refresh_button(
             palette,
             "providers-refresh",
-            "refresh-cw",
             self.text("Refresh"),
+            self.bridge.providers_refreshing(),
         )
         .on_click(cx.listener(|this, _, _, cx| {
-            this.bridge.refresh_providers();
+            this.bridge.refresh_providers("Providers");
             cx.notify();
         }));
 

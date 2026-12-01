@@ -534,7 +534,10 @@ impl P0App {
                     .child(self.render_markdown(
                         &item_id,
                         &blocks,
-                        MdStyle::assistant(palette),
+                        MdStyle {
+                            fade_new: *streaming,
+                            ..MdStyle::assistant(palette)
+                        },
                         palette,
                         window,
                         cx,

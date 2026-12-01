@@ -19,6 +19,7 @@ use super::pools::{
 };
 use crate::app::{P0App, USAGE_SIZE};
 use crate::composer::provider_icon;
+use crate::motion::{self, Hint as _};
 use crate::settings::general::USAGE_DISPLAY_MODES;
 use crate::settings::{ui, web_url};
 use crate::theme::AppPalette;
@@ -201,7 +202,7 @@ fn pace_mark(pace: Pace, id: SharedString, card: &Card) -> AnyElement {
     div()
         .id(id)
         .aria_label(tip.clone())
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .hint(tip)
         .child(ui::icon(icon, 14.0, card.palette.muted_foreground))
         .into_any_element()
 }
@@ -428,9 +429,10 @@ fn segment(
                 .child(SharedString::from((column + 1).to_string()))
         };
     bar.child(content)
+        .tooltip_show_delay(motion::TOOLTIP_DELAY)
         .tooltip(move |tooltip_window, cx| {
             let details = details.clone();
-            Tooltip::element(move |_, _| {
+            let tooltip = Tooltip::element(move |_, _| {
                 div()
                     .flex()
                     .flex_col()
@@ -451,7 +453,8 @@ fn segment(
                             .child(SharedString::from(value.clone()))
                     }))
             })
-            .build(tooltip_window, cx)
+            .build(tooltip_window, cx);
+            motion::fading_tooltip(tooltip, cx)
         })
         .into_any_element()
 }
@@ -882,7 +885,7 @@ impl P0App {
                     .child(self.text(label)),
             );
         }
-        let refreshing = self.bridge.usage_refreshing();
+        let refreshing = self.bridge.providers_refreshing();
         let refresh_label = self.text("Refresh limits");
         let mut actions = div()
             .flex_none()
@@ -903,18 +906,23 @@ impl P0App {
                     .rounded(px(tokens::CONTROL_RADIUS))
                     .map(|d| {
                         if refreshing {
-                            d.opacity(0.4)
+                            d.opacity(0.64)
                         } else {
                             d.cursor_pointer().hover(|s| s.bg(palette.row_hover))
                         }
                     })
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .hint(tip)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.usage_ui.now = chrono::Utc::now().timestamp_millis();
                         this.refresh_limits();
                         cx.notify();
                     }))
-                    .child(ui::icon("refresh-cw", 14.0, palette.foreground)),
+                    .child(motion::spinning_icon(
+                        "refresh-cw",
+                        14.0,
+                        palette.foreground,
+                        refreshing,
+                    )),
             );
         }
         div()
@@ -948,7 +956,7 @@ impl P0App {
     ) -> AnyElement {
         self.focus_modal(window, cx);
         // Countdowns restart from the moment a refresh lands.
-        let refreshing = self.bridge.usage_refreshing();
+        let refreshing = self.bridge.providers_refreshing();
         if std::mem::replace(&mut self.usage_ui.refreshing, refreshing) && !refreshing {
             self.usage_ui.now = chrono::Utc::now().timestamp_millis();
         }

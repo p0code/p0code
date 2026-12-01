@@ -16,6 +16,7 @@ use gpui_kit::{
 use p0_theme as tokens;
 
 use crate::app::P0App;
+use crate::motion;
 use crate::settings::LocalPrefs;
 use crate::theme::AppPalette;
 
@@ -254,7 +255,7 @@ impl RenderOnce for Row {
     }
 }
 
-/// The web's `Switch`: a 30×18 track with a 14px thumb.
+/// The web's `Switch`: a 30×18 track with a 14px thumb that slides over and recolors.
 pub(crate) fn switch(
     palette: &AppPalette,
     id: impl Into<ElementId>,
@@ -262,45 +263,95 @@ pub(crate) fn switch(
     label: impl Into<SharedString>,
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let id = id.into();
-    let thumb = if checked || !palette.dark {
-        palette.background
-    } else {
-        palette.muted_foreground
-    };
-    BaseSwitch::new(id.clone())
-        .checked(checked)
-        .accessibility_label(label)
-        .on_change(move |next, _, window, cx| on_change(&next, window, cx))
-        .cursor_pointer()
-        .rounded_full()
-        .border_1()
-        .border_color(Hsla::transparent_black())
-        .focus_visible(|s| s.border_color(palette.primary_accent))
-        .child(
-            SwitchTrack::new((id, "track"))
-                .checked(checked)
-                .w(px(30.0))
-                .h(px(18.0))
-                .p(px(2.0))
-                .m(px(-1.0))
-                .flex()
-                .rounded_full()
-                .bg(if checked {
-                    palette.primary
-                } else {
-                    palette.input
-                })
-                .when(checked, |d| d.justify_end())
-                .child(
-                    SwitchThumb::new(checked)
-                        .size(px(14.0))
-                        .rounded_full()
-                        .bg(thumb)
-                        .shadow(shadow_xs()),
-                ),
-        )
-        .into_any_element()
+    Switch {
+        palette: *palette,
+        id: id.into(),
+        checked,
+        label: label.into(),
+        on_change: Box::new(on_change),
+    }
+    .into_any_element()
+}
+
+/// The thumb's travel: the track less its padding and the thumb.
+const SWITCH_TRAVEL: f32 = 12.0;
+
+type OnChange = Box<dyn Fn(&bool, &mut Window, &mut App)>;
+
+#[derive(IntoElement)]
+struct Switch {
+    palette: AppPalette,
+    id: ElementId,
+    checked: bool,
+    label: SharedString,
+    on_change: OnChange,
+}
+
+impl RenderOnce for Switch {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Switch {
+            palette,
+            id,
+            checked,
+            label,
+            on_change,
+        } = self;
+        let key = |part: &str| SharedString::from(format!("{id}-{part}"));
+        // The first value is taken at once, so a page opens with its switches already set.
+        let travel = motion::ease_to(
+            key("thumb"),
+            if checked { SWITCH_TRAVEL } else { 0.0 },
+            motion::SWITCH_THUMB,
+            motion::ease_in_out(),
+            window,
+            cx,
+        );
+        let track = motion::ease_color_to(
+            key("track"),
+            if checked {
+                palette.primary
+            } else {
+                palette.input
+            },
+            motion::SWITCH_TRACK,
+            motion::ease_in_out(),
+            window,
+            cx,
+        );
+        let thumb = if checked || !palette.dark {
+            palette.background
+        } else {
+            palette.muted_foreground
+        };
+        BaseSwitch::new(id.clone())
+            .checked(checked)
+            .accessibility_label(label)
+            .on_change(move |next, _, window, cx| on_change(&next, window, cx))
+            .cursor_pointer()
+            .rounded_full()
+            .border_1()
+            .border_color(Hsla::transparent_black())
+            .focus_visible(|s| s.border_color(palette.primary_accent))
+            .child(
+                SwitchTrack::new((id, "track"))
+                    .checked(checked)
+                    .w(px(30.0))
+                    .h(px(18.0))
+                    .p(px(2.0))
+                    .m(px(-1.0))
+                    .flex()
+                    .rounded_full()
+                    .bg(track)
+                    .child(
+                        SwitchThumb::new(checked)
+                            .size(px(14.0))
+                            .ml(px(travel))
+                            .rounded_full()
+                            .bg(thumb)
+                            .shadow(shadow_xs()),
+                    ),
+            )
+    }
 }
 
 /// The web's `Select`: a 28px bordered trigger with the current label and a chevron, opening a
@@ -429,6 +480,31 @@ pub(crate) fn ghost_button(
     name: &str,
     label: impl Into<SharedString>,
 ) -> Button {
+    ghost(
+        palette,
+        id,
+        icon(name, 14.0, palette.muted_foreground),
+        label,
+    )
+}
+
+/// A ghost Refresh button whose icon turns while the refresh runs.
+pub(crate) fn refresh_button(
+    palette: &AppPalette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    refreshing: bool,
+) -> Button {
+    let glyph = motion::spinning_icon("refresh-cw", 14.0, palette.muted_foreground, refreshing);
+    ghost(palette, id, glyph, label)
+}
+
+fn ghost(
+    palette: &AppPalette,
+    id: impl Into<ElementId>,
+    glyph: impl IntoElement,
+    label: impl Into<SharedString>,
+) -> Button {
     let label = label.into();
     Button::new(id)
         .ghost()
@@ -443,7 +519,7 @@ pub(crate) fn ghost_button(
                 .gap(px(6.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(palette.foreground)
-                .child(icon(name, 14.0, palette.muted_foreground))
+                .child(glyph)
                 .child(label),
         )
 }

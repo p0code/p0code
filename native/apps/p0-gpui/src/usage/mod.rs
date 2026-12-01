@@ -65,6 +65,6 @@ impl P0App {
 
     fn refresh_limits(&mut self) {
         self.usage_ui.refreshed = Some(Instant::now());
-        self.bridge.refresh_usage();
+        self.bridge.refresh_providers("Usage");
     }
 }
