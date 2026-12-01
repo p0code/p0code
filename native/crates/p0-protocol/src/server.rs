@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::auth::{ExecutionEnvironmentDescriptor, ServerAuthDescriptor};
+use crate::usage::{UsageLimitSources, UsageLimits, lenient_option};
 
 pub const RPC_SERVER_PROBE: &str = "server.probe";
 pub const RPC_SERVER_GET_CONFIG: &str = "server.getConfig";
@@ -108,6 +109,8 @@ pub struct ServerProviderAuth {
     pub label: Option<String>,
     #[serde(default)]
     pub email: Option<String>,
+    #[serde(rename = "workspaceId", default)]
+    pub workspace_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -160,6 +163,8 @@ pub struct ServerProvider {
     pub slash_commands: Vec<ProviderSlashCommand>,
     #[serde(default)]
     pub skills: Vec<ProviderSkill>,
+    #[serde(rename = "usageLimits", default, deserialize_with = "lenient_option")]
+    pub usage_limits: Option<UsageLimits>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -643,6 +648,9 @@ pub enum ServerConfigEvent {
     SettingsUpdated { payload: SettingsUpdated },
     #[serde(rename = "keybindingsUpdated")]
     KeybindingsUpdated { payload: KeybindingsUpdated },
+    /// Only sent to subscribers that ask with `usageLimitSources`.
+    #[serde(rename = "usageLimitSourcesUpdated")]
+    UsageLimitSourcesUpdated { payload: UsageLimitSources },
     #[serde(other)]
     Other,
 }
@@ -689,7 +697,8 @@ impl ServerConfigEvent {
                     config.issues = payload.issues;
                 }
             }
-            Self::Other => {}
+            // Not part of `server.getConfig`; the caller keeps them.
+            Self::UsageLimitSourcesUpdated { .. } | Self::Other => {}
         }
     }
 }
@@ -727,7 +736,7 @@ mod config_event_tests {
         assert_eq!(settings, Some(json!({"a": 2})));
 
         // An event type this client does not know changes nothing.
-        event(json!({"version": 1, "type": "usageLimitSourcesUpdated", "payload": {}}))
+        event(json!({"version": 1, "type": "somethingNewer", "payload": {}}))
             .apply(&mut config, &mut settings);
         assert_eq!(config.unwrap().providers.len(), 1);
     }

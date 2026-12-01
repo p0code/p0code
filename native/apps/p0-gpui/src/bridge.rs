@@ -3,6 +3,7 @@
 //! idle window does no work at all.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,7 +24,8 @@ use p0_protocol::{
     SecretRequestAnswerInput, ServerConfig, ServerConfigEvent, ServerProcessDiagnosticsResult,
     ServerRemoveKeybindingInput, ServerTraceDiagnosticsResult, ServerUpsertKeybindingInput,
     ShellStreamItem, StorageCleanupReport, SubscribeShellInput, SubscribeThreadInput,
-    ThreadStreamItem, VcsListRefsInput, VcsListRefsResult, VcsSwitchRefInput, WorkspaceStrategy,
+    ThreadStreamItem, UsageLimitSource, VcsListRefsInput, VcsListRefsResult, VcsSwitchRefInput,
+    WorkspaceStrategy,
 };
 use serde_json::Value;
 use tokio::runtime::Runtime;
@@ -56,6 +58,8 @@ pub struct AppBridge {
     shell: Arc<ShellStore>,
     thread: Arc<ThreadStore>,
     config: Arc<Mutex<Option<ServerConfig>>>,
+    usage_sources: Arc<Mutex<Vec<UsageLimitSource>>>,
+    usage_refreshing: Arc<AtomicBool>,
     settings: Arc<Mutex<Option<Value>>>,
     archived_snapshot: Arc<Mutex<Option<ArchivedShellSnapshot>>>,
     peer_links: Arc<Mutex<Option<Vec<PeerLinkSummary>>>>,
@@ -128,6 +132,8 @@ impl AppBridge {
             shell: Arc::new(ShellStore::new()),
             thread: Arc::new(ThreadStore::new()),
             config: Arc::new(Mutex::new(None)),
+            usage_sources: Arc::new(Mutex::new(Vec::new())),
+            usage_refreshing: Arc::default(),
             settings: Arc::new(Mutex::new(None)),
             archived_snapshot: Arc::new(Mutex::new(None)),
             peer_links: Arc::new(Mutex::new(None)),
@@ -217,13 +223,21 @@ impl AppBridge {
 
         let config = self.config.clone();
         let settings = self.settings.clone();
+        let usage_sources = self.usage_sources.clone();
         let changed = self.changed.clone();
         self.rt.spawn(run_durable_stream(
             self.client.clone(),
             RPC_SERVER_SUBSCRIBE_CONFIG,
-            || serde_json::json!({}),
+            || serde_json::json!({ "usageLimitSources": true }),
             move |event: ServerConfigEvent| {
-                event.apply(&mut config.lock().unwrap(), &mut settings.lock().unwrap());
+                match event {
+                    ServerConfigEvent::UsageLimitSourcesUpdated { payload } => {
+                        *usage_sources.lock().unwrap() = payload.sources;
+                    }
+                    event => {
+                        event.apply(&mut config.lock().unwrap(), &mut settings.lock().unwrap());
+                    }
+                }
                 changed.notify_one();
             },
             |err| warn!(error = %err, "the server config stream failed"),
@@ -1145,6 +1159,45 @@ impl AppBridge {
             },
             move |cfg| *config.lock().unwrap() = Some(cfg),
         );
+    }
+
+    /// What configured usage hubs and quota endpoints last reported.
+    pub fn usage_sources(&self) -> Vec<UsageLimitSource> {
+        self.usage_sources.lock().unwrap().clone()
+    }
+
+    pub fn usage_refreshing(&self) -> bool {
+        self.usage_refreshing.load(Ordering::Acquire)
+    }
+
+    /// Asks the server to read every provider's limits again; hub readings follow on the
+    /// config stream. One read at a time.
+    pub fn refresh_usage(&self) {
+        if self.usage_refreshing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let client = self.client.clone();
+        let config = self.config.clone();
+        let notice = self.notice.clone();
+        let changed = self.changed.clone();
+        let refreshing = self.usage_refreshing.clone();
+        self.rt.spawn(async move {
+            let read = async {
+                client.refresh_providers().await?;
+                client.get_config().await
+            };
+            match read.await {
+                Ok(cfg) => *config.lock().unwrap() = Some(cfg),
+                Err(err) => {
+                    warn!(error = %err, "refreshing usage limits failed");
+                    if is_user_visible(&err) {
+                        *notice.lock().unwrap() = Some(format!("Usage: {err}"));
+                    }
+                }
+            }
+            refreshing.store(false, Ordering::Release);
+            changed.notify_one();
+        });
     }
 
     pub fn upsert_keybinding(&self, input: ServerUpsertKeybindingInput) {
