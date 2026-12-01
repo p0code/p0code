@@ -440,6 +440,7 @@ impl P0App {
             };
             // The message stays until the new worktree has a base or the switch lands.
             let Some(workspace) = self.launch_strategy() else {
+                self.report_blocked_launch(cx);
                 return;
             };
             let runtime_mode = self

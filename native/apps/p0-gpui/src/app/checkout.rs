@@ -73,15 +73,21 @@ fn local_pick(branch: &VcsRef, root: &str) -> Pick {
 /// The launch request for a choice, or `None` while a new worktree still lacks its base.
 fn strategy(
     mode: EnvMode,
-    refs: Option<&[VcsRef]>,
+    listed: Option<&VcsListRefsResult>,
     base: Option<&str>,
     worktree: Option<&(String, String)>,
     start_from_origin: bool,
 ) -> Option<WorkspaceStrategy> {
-    let Some(refs) = refs else {
-        // Not a repository, or none listed yet: only a new worktree has to wait.
-        return (mode == EnvMode::Local).then_some(WorkspaceStrategy::Root { branch: None });
+    let root = WorkspaceStrategy::Root { branch: None };
+    let Some(listed) = listed else {
+        // Nothing listed yet: only a new worktree has to wait.
+        return (mode == EnvMode::Local).then_some(root);
     };
+    // A folder without git has no worktrees to make, whatever the default says.
+    if !listed.is_repo {
+        return Some(root);
+    }
+    let refs = listed.refs.as_slice();
     Some(match (mode, worktree) {
         (EnvMode::Worktree, _) => WorkspaceStrategy::Worktree {
             base_ref: base.or_else(|| default_base(refs))?.to_owned(),
@@ -106,6 +112,12 @@ impl P0App {
         }
         let project = self.project(self.draft_project_id.as_deref()?)?;
         (!self.is_scratch(project)).then(|| (project.id.clone(), project.workspace_root.clone()))
+    }
+
+    /// Lists the draft's refs afresh, keeping the count that marks late answers as stale.
+    pub(super) fn refresh_checkout(&mut self, cx: &mut Context<Self>) {
+        self.checkout.project_id = None;
+        self.sync_checkout(cx);
     }
 
     /// Starts over when the draft moves to another project, and lists its refs.
@@ -200,11 +212,23 @@ impl P0App {
         }
         strategy(
             mode,
-            self.repo_refs(),
+            self.checkout.refs.as_ref(),
             self.checkout.base.as_deref(),
             self.checkout.worktree.as_ref(),
             self.start_from_origin(),
         )
+    }
+
+    /// Says why a send did nothing, unless it only has to wait, and lists the refs again.
+    pub(crate) fn report_blocked_launch(&mut self, cx: &mut Context<Self>) {
+        if self.checkout.pending {
+            return;
+        }
+        let message = "Select a base branch before sending in New worktree mode.";
+        self.bridge.set_notice(self.i18n.tr(message).to_owned());
+        if let Some((_, root)) = self.checkout_project() {
+            self.list_refs(root, cx);
+        }
     }
 
     fn pick_ref(&mut self, branch: VcsRef, cx: &mut Context<Self>) {
@@ -445,10 +469,13 @@ mod tests {
 
     #[test]
     fn the_choice_becomes_the_web_launch_strategy() {
-        let refs = [
-            branch("main", false, true, None),
-            branch("topic", true, false, Some("/repo")),
-        ];
+        let refs = VcsListRefsResult {
+            refs: vec![
+                branch("main", false, true, None),
+                branch("topic", true, false, Some("/repo")),
+            ],
+            is_repo: true,
+        };
         let local = strategy(EnvMode::Local, Some(&refs), None, None, true);
         assert_eq!(
             local,
@@ -476,6 +503,14 @@ mod tests {
         // Without refs the current checkout still launches; a new worktree waits.
         assert!(strategy(EnvMode::Local, None, None, None, true).is_some());
         assert_eq!(strategy(EnvMode::Worktree, None, None, None, true), None);
+        let folder = VcsListRefsResult {
+            refs: Vec::new(),
+            is_repo: false,
+        };
+        assert_eq!(
+            strategy(EnvMode::Worktree, Some(&folder), None, None, true),
+            Some(WorkspaceStrategy::Root { branch: None })
+        );
     }
 
     #[test]
