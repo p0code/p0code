@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"regexp"
 	"testing"
 	"time"
+
+	"p0d/internal/sidecar"
 )
 
 // TestRealLegacyServer runs p0d in front of the real Node server (apps/server). It is
@@ -64,6 +67,20 @@ func TestRealLegacyServer(t *testing.T) {
 	msg := c.next()
 	if exit := exitOf(t, msg); exit["_tag"] != "Success" {
 		t.Fatalf("server.getSettings: %v", msg)
+	}
+
+	// The idle reaper's busy check reaches the real route (an older server's 404 would read as idle).
+	st, _ := srv.Legacy().Status()
+	busyReq, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d%s", st.Port, sidecar.BusyPath), nil)
+	busyReq.Header.Set(sidecar.TokenHeader, srv.Legacy().Token)
+	busyRes, err := http.DefaultClient.Do(busyReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var busy map[string]any
+	json.NewDecoder(busyRes.Body).Decode(&busy)
+	if busyRes.StatusCode != http.StatusOK || busy["busy"] != false {
+		t.Fatalf("busy check: %d %v", busyRes.StatusCode, busy)
 	}
 
 	req, _ := http.NewRequest("GET", srv.URL()+"/api/auth/session", nil)
