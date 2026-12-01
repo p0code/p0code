@@ -255,6 +255,7 @@ impl P0App {
     fn on_bridge_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shell = self.bridge.shell_state();
         self.thread = self.bridge.thread_state();
+        self.adopt_server_theme(window, cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(cx);
         self.sync_visit(window);
@@ -311,7 +312,7 @@ impl P0App {
     }
 
     pub(crate) fn palette_colors(&self, window: &Window) -> AppPalette {
-        AppPalette::for_preference(self.prefs.theme, window.appearance())
+        AppPalette::for_choice(self.prefs.theme, &self.prefs.themes, window.appearance())
     }
 
     pub(crate) fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -322,7 +323,7 @@ impl P0App {
             ThemeMode::Light
         };
         Theme::change(mode, Some(window), cx);
-        crate::theme::apply_component_theme(dark, cx);
+        crate::theme::apply_component_theme(self.prefs.themes.variant(dark), dark, cx);
         crate::math_render::clear(cx);
         cx.notify();
     }
@@ -340,6 +341,17 @@ impl P0App {
             self.i18n = catalog_for(&self.prefs);
         }
         self.apply_theme(window, cx);
+    }
+
+    /// Takes up a theme or color scheme set on the server (`t3 theme set`), once per set.
+    fn adopt_server_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(settings) = self.bridge.server_settings() else {
+            return;
+        };
+        let mut prefs = self.prefs.clone();
+        if prefs.adopt_server_theme(&settings) {
+            self.set_prefs(prefs, window, cx);
+        }
     }
 
     pub fn pick_model(&mut self, selection: ModelSelection, cx: &mut Context<Self>) {

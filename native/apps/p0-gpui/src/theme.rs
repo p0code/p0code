@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use gpui_kit::component::Theme;
 use gpui_kit::{App, Hsla, SharedString, WindowAppearance, px, rgba};
-use p0_theme::{Palette, ThemeVariant};
+use p0_theme::{Palette, ThemeDef, ThemeVariant};
 
 /// The colors the app paints with, named after the web's Tailwind tokens they come from.
 #[derive(Debug, Clone, Copy)]
@@ -57,6 +57,8 @@ pub struct AppPalette {
     /// The theme's accent role (`--ring`), which tints focus and the sidebar art.
     pub primary_accent: Hsla,
     pub dark: bool,
+    /// Every token of the picked theme, for the surfaces this palette does not name.
+    pub variant: &'static ThemeVariant,
 }
 
 /// Color scheme setting (Appearance). `System` follows the window's appearance.
@@ -86,16 +88,63 @@ fn c(v: u32) -> Hsla {
     rgba(v).into()
 }
 
-fn variant(dark: bool) -> &'static ThemeVariant {
-    p0_theme::default_theme().variant(dark)
+/// The built-in themes picked for the two appearances, as the web stores them: one theme, and
+/// optionally another for either half (`t3code:theme` and `t3code:theme-halves`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ThemeChoice {
+    pub base: String,
+    pub light: Option<String>,
+    pub dark: Option<String>,
+}
+
+impl Default for ThemeChoice {
+    fn default() -> Self {
+        Self::of(p0_theme::DEFAULT_THEME_ID)
+    }
+}
+
+impl ThemeChoice {
+    /// One theme for both appearances.
+    pub fn of(id: &str) -> Self {
+        Self {
+            base: id.to_owned(),
+            light: None,
+            dark: None,
+        }
+    }
+
+    /// The theme one appearance paints with; an id this build lacks paints as the default.
+    pub fn theme(&self, dark: bool) -> &'static ThemeDef {
+        let half = if dark { &self.dark } else { &self.light };
+        p0_theme::theme(half.as_deref().unwrap_or(&self.base))
+    }
+
+    pub fn variant(&self, dark: bool) -> &'static ThemeVariant {
+        self.theme(dark).variant(dark)
+    }
+
+    pub fn set_half(&mut self, dark: bool, id: &str) {
+        let half = Some(id.to_owned());
+        if dark {
+            self.dark = half;
+        } else {
+            self.light = half;
+        }
+    }
 }
 
 impl AppPalette {
-    pub fn for_preference(pref: ThemePreference, appearance: WindowAppearance) -> Self {
-        Self::from_variant(variant(pref.is_dark(appearance)), pref.is_dark(appearance))
+    pub fn for_choice(
+        pref: ThemePreference,
+        choice: &ThemeChoice,
+        appearance: WindowAppearance,
+    ) -> Self {
+        let dark = pref.is_dark(appearance);
+        Self::from_variant(choice.variant(dark), dark)
     }
 
-    fn from_variant(v: &ThemeVariant, dark: bool) -> Self {
+    fn from_variant(v: &'static ThemeVariant, dark: bool) -> Self {
         let a = &v.app;
         let s = &v.sidebar;
         Self {
@@ -136,6 +185,7 @@ impl AppPalette {
             sidebar_icon: c(s.sidebar_muted_foreground).opacity(0.85),
             primary_accent: c(a.ring),
             dark,
+            variant: v,
         }
     }
 }
@@ -184,8 +234,7 @@ fn mono_font_family(cx: &App) -> Option<SharedString> {
 }
 
 /// Paints gpui-component's widgets with the web tokens. Call after `Theme::change`.
-pub fn apply_component_theme(dark: bool, cx: &mut App) {
-    let v = variant(dark);
+pub fn apply_component_theme(v: &ThemeVariant, dark: bool, cx: &mut App) {
     let mono = mono_font_family(cx);
     Theme::update(cx, |theme| {
         let a: &Palette = &v.app;
@@ -307,4 +356,25 @@ pub fn apply_component_theme(dark: bool, cx: &mut App) {
         theme.radius = px(p0_theme::CONTROL_RADIUS);
         theme.radius_lg = px(p0_theme::RADIUS_XL);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn halves_override_the_theme_for_their_appearance_only() {
+        let mut choice = ThemeChoice::of("ocean");
+        assert_eq!(choice.theme(false).id, "ocean");
+        choice.set_half(true, "iris");
+        assert_eq!(choice.theme(false).id, "ocean");
+        assert_eq!(choice.theme(true).id, "iris");
+        let palette =
+            AppPalette::for_choice(ThemePreference::Dark, &choice, WindowAppearance::Light);
+        assert_eq!(palette.variant, p0_theme::theme("iris").variant(true));
+        assert_eq!(
+            ThemeChoice::of("gone").theme(true).id,
+            p0_theme::DEFAULT_THEME_ID
+        );
+    }
 }

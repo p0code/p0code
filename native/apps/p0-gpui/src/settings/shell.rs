@@ -80,6 +80,8 @@ fn device_defaults(prefs: &LocalPrefs) -> LocalPrefs {
         settled_expanded: prefs.settled_expanded,
         last_thread_id: prefs.last_thread_id.clone(),
         last_model: prefs.last_model.clone(),
+        applied_default_theme: prefs.applied_default_theme.clone(),
+        applied_default_appearance: prefs.applied_default_appearance.clone(),
         file: prefs.file.clone(),
         ..LocalPrefs::default()
     }
@@ -89,7 +91,7 @@ fn device_defaults(prefs: &LocalPrefs) -> LocalPrefs {
 fn changed_labels(prefs: &LocalPrefs) -> Vec<&'static str> {
     let d = LocalPrefs::default();
     [
-        (prefs.theme != d.theme, "Theme"),
+        (prefs.theme != d.theme || prefs.themes != d.themes, "Theme"),
         (
             prefs.diff_color_scheme != d.diff_color_scheme,
             "Diff colors",

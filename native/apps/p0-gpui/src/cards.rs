@@ -616,7 +616,7 @@ impl P0App {
                 _ => None,
             })?;
         let thread_id = self.thread.thread_id.clone().unwrap_or_default();
-        let colors = ComposerColors::new(palette.dark);
+        let colors = ComposerColors::new(palette);
         let mut body = div()
             .id(SharedString::from(format!("question-{request_id}")))
             .max_h(px(360.0))

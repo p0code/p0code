@@ -181,11 +181,11 @@ fn thicken_rules(items: &mut [DisplayItem], pixel: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{AppPalette, ThemePreference};
+    use crate::theme::{AppPalette, ThemeChoice, ThemePreference};
     use gpui_kit::WindowAppearance;
 
     fn palette(pref: ThemePreference) -> AppPalette {
-        AppPalette::for_preference(pref, WindowAppearance::Dark)
+        AppPalette::for_choice(pref, &ThemeChoice::default(), WindowAppearance::Dark)
     }
 
     fn render(tex: &str, display: bool) -> Option<Typeset<String>> {

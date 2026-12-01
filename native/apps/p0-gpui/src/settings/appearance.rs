@@ -1,16 +1,20 @@
 //! Appearance (`/settings/appearance`): the web's three color scheme tiles, each a wireframe of
-//! the window painted with that scheme (`ThemeWireframe.tsx`).
+//! the window painted with the picked themes (`ThemeWireframe.tsx`), then the built-in themes
+//! (`ThemeSettings.tsx`). A card takes the whole theme; one of its circles takes that theme for
+//! light or dark alone.
 
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, relative, rgba,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, linear_color_stop,
+    linear_gradient, px, relative, rgba,
 };
 use p0_theme as tokens;
 
 use crate::app::P0App;
 use crate::settings::ui;
-use crate::theme::{AppPalette, ThemePreference};
+use crate::theme::{AppPalette, ThemeChoice, ThemePreference};
 
 /// The wireframe's `h-[8.75rem]`.
 const PREVIEW_HEIGHT: f32 = 140.0;
@@ -30,8 +34,8 @@ fn block(left: f32, top: f32, width: f32, height: f32, bg: Hsla) -> Div {
         .bg(bg)
 }
 
-fn wireframe(dark: bool) -> Div {
-    let theme = tokens::default_theme().variant(dark);
+fn wireframe(themes: &ThemeChoice, dark: bool) -> Div {
+    let theme = themes.variant(dark);
     let app = &theme.app;
     let (canvas, surface) = (color(app.background), color(app.card));
     let message = color(app.message);
@@ -109,7 +113,7 @@ fn wireframe(dark: bool) -> Div {
 }
 
 /// The system tile shows the light scheme on its left half and the dark one on its right.
-fn preview(pref: ThemePreference, palette: &AppPalette) -> Div {
+fn preview(pref: ThemePreference, themes: &ThemeChoice, palette: &AppPalette) -> Div {
     let frame = div()
         .w_full()
         .h(px(PREVIEW_HEIGHT))
@@ -119,8 +123,8 @@ fn preview(pref: ThemePreference, palette: &AppPalette) -> Div {
         .border_color(palette.border.opacity(0.6))
         .overflow_hidden();
     match pref {
-        ThemePreference::Light => frame.child(wireframe(false)),
-        ThemePreference::Dark => frame.child(wireframe(true)),
+        ThemePreference::Light => frame.child(wireframe(themes, false)),
+        ThemePreference::Dark => frame.child(wireframe(themes, true)),
         ThemePreference::System => {
             let half = |dark: bool| {
                 div()
@@ -136,7 +140,7 @@ fn preview(pref: ThemePreference, palette: &AppPalette) -> Div {
                             .bottom_0()
                             .w(relative(2.0))
                             .left(relative(if dark { -1.0 } else { 0.0 }))
-                            .child(wireframe(dark)),
+                            .child(wireframe(themes, dark)),
                     )
             };
             frame
@@ -190,7 +194,7 @@ impl P0App {
                         prefs.theme = pref;
                         this.set_prefs(prefs, window, cx);
                     }))
-                    .child(preview(pref, palette))
+                    .child(preview(pref, &self.prefs.themes, palette))
                     .child(
                         ui::text_xs(div())
                             .flex()
@@ -205,17 +209,155 @@ impl P0App {
                     ),
             );
         }
-        ui::page().child(
+        let mut grid = div().w_full().flex().flex_wrap().gap(px(8.0));
+        for theme in tokens::THEMES {
+            grid = grid.child(self.render_theme_card(theme, palette, cx));
+        }
+        let block = |title: &str, body: Div| {
             div()
                 .w_full()
                 .flex()
                 .flex_col()
                 .gap(px(12.0))
-                .child(ui::section(
-                    palette,
-                    self.i18n.tr("Color scheme").to_owned(),
-                ))
-                .child(tiles),
-        )
+                .child(ui::section(palette, self.i18n.tr(title).to_owned()))
+                .child(body)
+        };
+        ui::page()
+            .child(block("Color scheme", tiles))
+            .child(block("Themes", grid))
+    }
+
+    /// One appearance of a theme as a round swatch (`ThemePreviewCircle`), ringed with its sun or
+    /// moon while that appearance uses the theme. The web blurs two radial gradients; gpui has
+    /// linear ones.
+    fn render_theme_circle(
+        &self,
+        theme: &'static tokens::ThemeDef,
+        dark: bool,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let app = &theme.variant(dark).app;
+        let picked = self.prefs.themes.theme(dark).id == theme.id;
+        let tip = SharedString::from(
+            self.i18n
+                .tr(if dark {
+                    "Use for dark mode only"
+                } else {
+                    "Use for light mode only"
+                })
+                .to_owned(),
+        );
+        let swatch = div()
+            .size(px(56.0))
+            .rounded_full()
+            .border_1()
+            .border_color(if dark {
+                gpui_kit::white().opacity(0.14)
+            } else {
+                gpui_kit::black().opacity(0.1)
+            })
+            .bg(linear_gradient(
+                if dark { 320.0 } else { 140.0 },
+                linear_color_stop(color(app.ring), 0.0),
+                linear_color_stop(color(app.background), 0.75),
+            ));
+        div()
+            .id(SharedString::from(format!(
+                "theme-{}-{}",
+                theme.id,
+                if dark { "dark" } else { "light" }
+            )))
+            .relative()
+            .size(px(68.0))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_2()
+            .border_color(if picked {
+                palette.primary_accent
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .cursor_pointer()
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                let mut prefs = this.prefs.clone();
+                prefs.themes.set_half(dark, theme.id);
+                this.set_prefs(prefs, window, cx);
+            }))
+            .child(swatch)
+            .when(picked, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .right_0()
+                        .bottom_0()
+                        .size(px(20.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(palette.border)
+                        .bg(palette.background)
+                        .child(ui::icon(
+                            if dark { "moon" } else { "sun" },
+                            12.0,
+                            palette.foreground,
+                        )),
+                )
+            })
+    }
+
+    fn render_theme_card(
+        &self,
+        theme: &'static tokens::ThemeDef,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let tip = SharedString::from(self.i18n.tr("Use for both light and dark").to_owned());
+        let hover = palette.row_hover.opacity(0.1);
+        div()
+            .id(SharedString::from(format!("theme-card-{}", theme.id)))
+            // The web's `minmax(16rem, 1fr)` grid.
+            .flex_1()
+            .min_w(px(256.0))
+            .flex()
+            .flex_col()
+            .rounded(px(tokens::RADIUS_XL))
+            .border_1()
+            .border_color(palette.border.opacity(0.7))
+            .bg(palette.card.opacity(0.6))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let mut prefs = this.prefs.clone();
+                prefs.themes = ThemeChoice::of(theme.id);
+                this.set_prefs(prefs, window, cx);
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(10.0))
+                    .px(px(12.0))
+                    .pt(px(12.0))
+                    .child(self.render_theme_circle(theme, false, palette, cx))
+                    .child(self.render_theme_circle(theme, true, palette, cx)),
+            )
+            .child(
+                ui::text_sm(div())
+                    .px(px(12.0))
+                    .pt(px(8.0))
+                    .pb(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(theme.label),
+            )
     }
 }

@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use p0_protocol::RuntimeMode;
 use serde::{Deserialize, Serialize};
 
-use crate::theme::ThemePreference;
+use crate::theme::{ThemeChoice, ThemePreference};
 
 #[derive(Default)]
 pub struct SettingsUiState {
@@ -144,7 +144,12 @@ const PREFS_FILE: &str = "native-client.json";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LocalPrefs {
+    /// The color scheme.
     pub theme: ThemePreference,
+    pub themes: ThemeChoice,
+    /// The server's default theme and color scheme already taken up, so each set applies once.
+    pub applied_default_theme: Option<String>,
+    pub applied_default_appearance: Option<String>,
     /// A supported locale code; `None` follows the system.
     pub language: Option<String>,
     pub sidebar_hidden: bool,
@@ -196,6 +201,9 @@ impl Default for LocalPrefs {
     fn default() -> Self {
         Self {
             theme: ThemePreference::default(),
+            themes: ThemeChoice::default(),
+            applied_default_theme: None,
+            applied_default_appearance: None,
             language: None,
             sidebar_hidden: false,
             details_card_hidden: false,
@@ -258,8 +266,54 @@ impl LocalPrefs {
             details_card_hidden: fresh.details_card_hidden,
             settled_expanded: fresh.settled_expanded,
             last_thread_id: fresh.last_thread_id,
+            // These count what this home's server set.
+            applied_default_theme: fresh.applied_default_theme,
+            applied_default_appearance: fresh.applied_default_appearance,
             ..self
         }
+    }
+
+    /// The web's `useDefaultTheme`: the server's default theme and color scheme each apply once
+    /// per time they are set, after which local choices win. Returns whether anything changed.
+    /// A published theme the native client cannot paint is left for a later build.
+    pub fn adopt_server_theme(&mut self, settings: &serde_json::Value) -> bool {
+        let text = |key: &str| settings[key].as_str().unwrap_or_default();
+        let generation = |value: &str, set_at: &str| match (value, set_at) {
+            ("", "") => None,
+            (value, "") => Some(value.to_owned()),
+            (value, set_at) => Some(format!("{value}@{set_at}")),
+        };
+        let mut changed = false;
+        let id = text("defaultTheme");
+        if let Some(next) = generation(id, text("defaultThemeSetAt"))
+            && self.applied_default_theme.as_ref() != Some(&next)
+            && (id.is_empty() || p0_theme::THEMES.iter().any(|t| t.id == id))
+        {
+            // An empty default that was set puts the built-in default theme back.
+            self.themes = if id.is_empty() {
+                ThemeChoice::default()
+            } else {
+                ThemeChoice::of(id)
+            };
+            self.applied_default_theme = Some(next);
+            changed = true;
+        }
+        let mode = text("defaultAppearance");
+        let scheme = match mode {
+            "light" => Some(ThemePreference::Light),
+            "dark" => Some(ThemePreference::Dark),
+            "system" => Some(ThemePreference::System),
+            _ => None,
+        };
+        if let Some(scheme) = scheme
+            && let Some(next) = generation(mode, text("defaultAppearanceSetAt"))
+            && self.applied_default_appearance.as_ref() != Some(&next)
+        {
+            self.theme = scheme;
+            self.applied_default_appearance = Some(next);
+            changed = true;
+        }
+        changed
     }
 
     pub fn save(&self) {
@@ -373,6 +427,36 @@ mod tests {
         assert!(load("fresh").sidebar_hidden);
         assert!(!load("other").sidebar_hidden);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_server_theme_applies_once_per_set() {
+        let set = |theme: &str, at: &str, mode: &str| {
+            serde_json::json!({
+                "defaultTheme": theme, "defaultThemeSetAt": at,
+                "defaultAppearance": mode, "defaultAppearanceSetAt": at,
+            })
+        };
+        let mut prefs = LocalPrefs::default();
+        assert!(!prefs.adopt_server_theme(&set("", "", "")));
+
+        assert!(prefs.adopt_server_theme(&set("ocean", "1", "dark")));
+        assert_eq!(prefs.themes, ThemeChoice::of("ocean"));
+        assert_eq!(prefs.theme, ThemePreference::Dark);
+
+        // A local pick after it stays.
+        prefs.themes = ThemeChoice::of("iris");
+        prefs.theme = ThemePreference::Light;
+        assert!(!prefs.adopt_server_theme(&set("ocean", "1", "dark")));
+        assert_eq!(prefs.themes, ThemeChoice::of("iris"));
+
+        // Setting it again applies again; a published theme this build cannot paint does not.
+        assert!(prefs.adopt_server_theme(&set("ocean", "2", "")));
+        assert_eq!(prefs.themes, ThemeChoice::of("ocean"));
+        assert!(!prefs.adopt_server_theme(&set("published", "3", "")));
+        assert!(prefs.adopt_server_theme(&set("", "4", "")));
+        assert_eq!(prefs.themes, ThemeChoice::default());
+        assert_eq!(prefs.theme, ThemePreference::Light);
     }
 
     #[test]

@@ -130,8 +130,8 @@ pub struct ComposerColors {
 }
 
 impl ComposerColors {
-    pub fn new(dark: bool) -> Self {
-        let v = tokens::default_theme().variant(dark);
+    pub fn new(palette: &AppPalette) -> Self {
+        let v = palette.variant;
         let a = &v.app;
         let c = |v: u32| -> Hsla { rgba(v).into() };
         Self {
@@ -239,7 +239,7 @@ pub fn render_composer(
     palette: &AppPalette,
     cx: &mut Context<P0App>,
 ) -> impl IntoElement {
-    let colors = ComposerColors::new(palette.dark);
+    let colors = ComposerColors::new(palette);
     let thread_id = app.selected_thread_id();
     let tstate = &app.thread;
     let shell = &app.shell;

@@ -477,7 +477,7 @@ impl P0App {
         }
         // A drawer attached to the top of the composer card (`ComposerBanner.Surface`): its
         // bottom tucks behind the card's rounded corners.
-        let colors = crate::composer::ComposerColors::new(palette.dark);
+        let colors = crate::composer::ComposerColors::new(palette);
         let mut menu = div()
             .id("composer-completions")
             .mx(px(DRAWER_INSET))
