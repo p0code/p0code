@@ -380,7 +380,8 @@ impl P0App {
     }
 
     fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.palette = None;
+        // Kept while it fades out.
+        self.motion.leaving_palette = self.palette.take();
         window.focus(&self.focus, cx);
         // Over settings, the page takes the keyboard back.
         self.modal.take_focus = self.modal_open();
@@ -550,7 +551,12 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let p = self.palette.as_ref()?;
+        // A closed palette is drawn without input while it fades out.
+        let (p, interactive) = match &self.palette {
+            Some(p) => (p, true),
+            None => (self.motion.leaving_palette.as_ref()?, false),
+        };
+        let fade = self.motion.palette;
         let searching = !p.input.read(cx).value().trim().is_empty();
         let viewport = f32::from(window.viewport_size().height);
         // The web places the dialog a tenth of the way down.
@@ -648,13 +654,14 @@ impl P0App {
             .border_color(colors.foreground.opacity(0.1))
             .shadow(vec![BoxShadow {
                 // gpui spreads this wider than the browser, so it is lighter than the web's .65.
-                color: Hsla::black().opacity(0.4),
+                color: Hsla::black().opacity(0.4 * fade * fade),
                 offset: point(px(0.0), px(24.0)),
                 blur_radius: px(64.0),
                 spread_radius: px(-24.0),
                 inset: false,
             }])
             .overflow_hidden()
+            .opacity(fade)
             .on_click(|_, _, cx| cx.stop_propagation())
             // Backspace in an empty field leaves a submenu.
             .capture_action(cx.listener(|this, _: &Backspace, window, cx| {
@@ -675,15 +682,17 @@ impl P0App {
                 .id("palette-backdrop")
                 .absolute()
                 .inset_0()
-                .occlude()
                 .flex()
                 .justify_center()
                 .items_start()
                 .px(px(16.0))
                 .pt(px(top))
                 // The web also blurs what is behind; gpui cannot.
-                .bg(colors.backdrop)
-                .on_click(cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
+                .bg(colors.backdrop.opacity(colors.backdrop.a * fade))
+                .when(interactive, |d| {
+                    d.occlude()
+                        .on_click(cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
+                })
                 .child(dialog)
                 .into_any_element(),
         )

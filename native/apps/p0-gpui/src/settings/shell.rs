@@ -3,7 +3,6 @@
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, Focusable as _, FontWeight,
@@ -15,6 +14,7 @@ use p0_theme as tokens;
 
 use super::{LocalPrefs, SECTIONS, Section, find_section, ui, web_url};
 use crate::app::{P0App, SETTINGS_SIZE};
+use crate::motion::Hint as _;
 use crate::theme::AppPalette;
 
 const NAV_WIDTH: f32 = 240.0;
@@ -100,6 +100,10 @@ fn changed_labels(prefs: &LocalPrefs) -> Vec<&'static str> {
             "Diff colors",
         ),
         (prefs.language != d.language, "Language"),
+        (
+            prefs.panel_animation_duration_ms != d.panel_animation_duration_ms,
+            "Panel animations",
+        ),
         (prefs.timestamp_format != d.timestamp_format, "Time format"),
         (
             prefs.usage_display_mode != d.usage_display_mode,
@@ -518,8 +522,7 @@ impl P0App {
                     )
                     .when(rail, |d| {
                         let tip = SharedString::from(self.i18n.tr(section.label).to_owned());
-                        d.justify_center()
-                            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                        d.justify_center().hint(tip)
                     })
                     .child(
                         gpui_kit::svg()

@@ -3,7 +3,6 @@
 //! (`ThemeSettings.tsx`). A card takes the whole theme; one of its circles takes that theme for
 //! light or dark alone.
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -12,7 +11,8 @@ use gpui_kit::{
 };
 use p0_theme as tokens;
 
-use crate::app::P0App;
+use crate::app::{MAX_PANEL_ANIMATION_MS, P0App};
+use crate::motion::Hint as _;
 use crate::settings::ui;
 use crate::theme::{AppPalette, ThemeChoice, ThemePreference};
 
@@ -222,9 +222,45 @@ impl P0App {
                 .child(ui::section(palette, self.i18n.tr(title).to_owned()))
                 .child(body)
         };
+        let panels = self.panel_animation_row(palette, cx);
         ui::page()
             .child(block("Color scheme", tiles))
             .child(block("Themes", grid))
+            .child(panels)
+    }
+
+    /// The web's "Panel animations" slider, as a select over its range.
+    fn panel_animation_row(&self, palette: &AppPalette, cx: &mut Context<Self>) -> ui::Section {
+        let current = self.panel_animation_ms();
+        let mut values: Vec<u32> = (0..=MAX_PANEL_ANIMATION_MS).step_by(50).collect();
+        // The desktop app's slider moves in steps of 25.
+        if !values.contains(&current) {
+            values.push(current);
+            values.sort_unstable();
+        }
+        let options = values
+            .into_iter()
+            .map(|ms| (ms, SharedString::from(format!("{ms} ms"))))
+            .collect();
+        let pick = ui::select(
+            palette,
+            "panel-animation-duration",
+            120.0,
+            options,
+            &current,
+            cx.listener(|this, ms: &u32, window, cx| {
+                let ms = *ms;
+                this.update_prefs(|p| p.panel_animation_duration_ms = Some(ms), window, cx)
+            }),
+        );
+        self.section(palette, "Panel animations").row(
+            self.row(
+                palette,
+                "Panel animations",
+                "Set how fast panels open and close.",
+            )
+            .control(pick),
+        )
     }
 
     /// One appearance of a theme as a round swatch (`ThemePreviewCircle`), ringed with its sun or
@@ -282,7 +318,7 @@ impl P0App {
                 gpui_kit::transparent_black()
             })
             .cursor_pointer()
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .hint(tip.clone())
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 let mut prefs = this.prefs.clone();
@@ -334,7 +370,7 @@ impl P0App {
             .bg(palette.card.opacity(0.6))
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .hint(tip.clone())
             .on_click(cx.listener(move |this, _, window, cx| {
                 let mut prefs = this.prefs.clone();
                 prefs.themes = ThemeChoice::of(theme.id);

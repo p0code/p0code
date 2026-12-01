@@ -31,7 +31,8 @@ impl P0App {
             .map(|t| t.project_id.as_str())
             .or(self.draft_project_id.as_deref())
             .and_then(|id| self.project(id));
-        let sidebar_hidden = self.prefs.sidebar_hidden;
+        // The header holds the window controls once the sidebar has slid away.
+        let sidebar_hidden = self.sidebar_width() <= 0.0;
         let row = div()
             .id("chat-header")
             .relative()

@@ -279,7 +279,9 @@ impl P0App {
     }
 
     pub(crate) fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dialog.take().is_some() {
+        if let Some(dialog) = self.dialog.take() {
+            // Kept while it fades out.
+            self.motion.leaving_dialog = Some(dialog);
             self.focus_composer(window, cx);
         }
     }

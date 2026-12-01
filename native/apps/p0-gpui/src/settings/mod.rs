@@ -190,6 +190,9 @@ pub struct LocalPrefs {
     pub proactive_panels_enabled: bool,
     #[serde(default = "default_true")]
     pub pull_request_links_open_in_app: bool,
+    /// The web's `panelAnimationDurationMs`; `None` until set here, which takes the desktop
+    /// app's value for this home, or 0.
+    pub panel_animation_duration_ms: Option<u32>,
     /// Where [`LocalPrefs::save`] writes.
     #[serde(skip)]
     pub file: Option<PathBuf>,
@@ -228,6 +231,7 @@ impl Default for LocalPrefs {
             diff_color_scheme: default_red_green(),
             proactive_panels_enabled: true,
             pull_request_links_open_in_app: true,
+            panel_animation_duration_ms: None,
             file: None,
         }
     }

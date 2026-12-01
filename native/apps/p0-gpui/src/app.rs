@@ -24,6 +24,7 @@ use crate::completions::Completion;
 use crate::composer::render_composer;
 use crate::feed::FeedState;
 use crate::markdown::MarkdownCache;
+use crate::motion;
 use crate::right_panel::{PanelTab, RightPanel};
 use crate::settings::{LocalPrefs, SECTIONS};
 use p0_terminal::TerminalEngine as _;
@@ -45,11 +46,14 @@ mod shelves;
 mod sidebar;
 mod threads;
 mod titlebar;
+mod transitions;
 pub(crate) use modal::{ModalState, SETTINGS_SIZE, USAGE_SIZE};
 use palette::Palette;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
 use threads::{Dialog, Outcome};
 pub(crate) use titlebar::set_process_name;
+pub(crate) use transitions::MAX_PANEL_ANIMATION_MS;
+use transitions::MotionState;
 
 actions!(
     p0,
@@ -156,6 +160,7 @@ pub struct P0App {
     pub(crate) palette: Option<Palette>,
     pub(crate) settings_ui: crate::settings::SettingsUiState,
     pub(crate) modal: ModalState,
+    pub(crate) motion: MotionState,
     pub(crate) usage_ui: crate::usage::UsageUiState,
     terminal: Option<TerminalPane>,
     pub(crate) right_panel: RightPanel,
@@ -224,7 +229,9 @@ impl P0App {
         })
         .detach();
 
+        let motion = MotionState::new(bridge.home(), prefs.sidebar_hidden);
         let mut app = Self {
+            motion,
             shell: bridge.shell_state(),
             thread: bridge.thread_state(),
             bridge,
@@ -280,6 +287,7 @@ impl P0App {
         self.arm_wake_timer(cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(cx);
+        self.note_new_threads();
         self.sync_checkout(cx);
         self.sync_visit(window);
         self.sync_feed(cx);
@@ -296,12 +304,9 @@ impl P0App {
         &self.i18n
     }
 
+    /// The width the sidebar takes this frame, which is partway while it slides.
     pub(crate) fn sidebar_width(&self) -> f32 {
-        if self.prefs.sidebar_hidden {
-            0.0
-        } else {
-            SIDEBAR_WIDTH
-        }
+        self.motion.sidebar
     }
 
     pub(crate) fn is_launching(&self) -> bool {
@@ -544,6 +549,7 @@ impl P0App {
     fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut prefs = self.prefs.clone();
         prefs.sidebar_hidden = !prefs.sidebar_hidden;
+        self.panel_moved();
         self.set_prefs(prefs, window, cx);
     }
 
@@ -578,7 +584,10 @@ impl P0App {
     }
 
     fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.terminal.take().is_some() {
+        self.panel_moved();
+        if let Some(pane) = self.terminal.take() {
+            // The screen stays to slide away with the drawer.
+            self.motion.leaving_terminal = Some(pane);
             self.bridge.detach_terminal();
             window.focus(&self.focus, cx);
             cx.notify();
@@ -776,6 +785,11 @@ impl P0App {
             ),
         };
 
+        // The web's connection dot pings while it is trying.
+        let trying = matches!(
+            state,
+            ConnectionState::Connecting | ConnectionState::Reconnecting { .. }
+        );
         let mut chip = div()
             .flex()
             .items_center()
@@ -783,14 +797,7 @@ impl P0App {
             .min_w_0()
             .text_xs()
             .text_color(palette.muted_foreground)
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(7.0))
-                    .h(px(7.0))
-                    .rounded_full()
-                    .bg(dot_color),
-            )
+            .child(motion::status_dot(7.0, dot_color, trying))
             .child(div().truncate().child(SharedString::from(label)));
         if let Some(action) = action {
             let bridge = self.bridge.clone();
@@ -823,7 +830,7 @@ impl P0App {
         let (left, lane) = self.lane(window);
         let main = f32::from(window.viewport_size().width)
             - self.sidebar_width()
-            - self.right_panel.width();
+            - self.motion.right_panel;
         let off_center = main / 2.0 - (left + lane / 2.0);
 
         let body = if self.thread.projection.is_some() {
@@ -961,12 +968,23 @@ impl P0App {
             pane.child(div().flex_1().min_h_0().w_full().child(body))
         };
         // Last, so it stays above the feed.
-        match &self.terminal {
-            Some(t) => pane
-                .child(self.render_terminal(&t.focus, &t.shared, &palette, window, cx))
+        match self
+            .terminal
+            .as_ref()
+            .or(self.motion.leaving_terminal.as_ref())
+        {
+            Some(t) if self.motion.terminal > 0.0 => pane
+                .child(
+                    div()
+                        .w_full()
+                        .flex_none()
+                        .h(px(self.motion.terminal))
+                        .overflow_hidden()
+                        .child(self.render_terminal(&t.focus, &t.shared, &palette, window, cx)),
+                )
                 .children(details)
                 .into_any_element(),
-            None => pane.children(details).into_any_element(),
+            _ => pane.children(details).into_any_element(),
         }
     }
 }
@@ -977,8 +995,14 @@ impl Render for P0App {
         if let Some(place) = self.place() {
             self.history.visit(place);
         }
-        // A webview paints over everything the app draws, so a modal hides it.
-        self.sync_webview_visibility(self.view == View::Chat);
+        self.sample_motion(window, cx);
+        // A webview paints over everything the app draws, so a modal hides it, and so does a
+        // panel that is still sliding.
+        self.sync_webview_visibility(
+            self.view == View::Chat
+                && !self.motion.modal_visible()
+                && self.motion.right_panel >= self.right_panel.width(),
+        );
         // Whatever had focus in the modal is gone now, and shortcuts follow focus.
         if self.view == View::Chat && std::mem::take(&mut self.modal.shown) {
             let composer = self.composer_input.focus_handle(cx);
@@ -1062,19 +1086,44 @@ impl Render for P0App {
                 .flex_row()
                 .bg(palette.background)
                 .text_color(palette.foreground);
-        if !self.prefs.sidebar_hidden {
-            root = root.child(self.render_sidebar(&palette, window, cx));
+        // A sliding panel keeps its width and is clipped by its slot.
+        if self.motion.sidebar > 0.0 {
+            root = root.child(
+                div()
+                    .flex_none()
+                    .h_full()
+                    .w(px(self.motion.sidebar))
+                    .overflow_hidden()
+                    .flex()
+                    .justify_end()
+                    .child(self.render_sidebar(&palette, window, cx)),
+            );
         }
         root = root.child(self.render_chat(palette, window, cx));
-        if let Some(panel) = self.render_right_panel(&palette, window, cx) {
-            root = root.child(panel);
+        let panel_width = self.motion.right_panel;
+        if panel_width > 0.0
+            && let Some(panel) = self.render_right_panel(&palette, window, cx)
+        {
+            root = root.child(
+                div()
+                    .flex_none()
+                    .h_full()
+                    .w(px(panel_width))
+                    .overflow_hidden()
+                    .flex()
+                    .child(panel),
+            );
         }
-        match self.view {
-            View::Chat => {}
-            View::Settings(path) => {
+        let page = self
+            .motion
+            .modal_page
+            .filter(|_| self.motion.modal_visible() || self.modal_open());
+        match page {
+            Some(View::Settings(path)) => {
                 root = root.child(self.render_settings(path, &palette, window, cx));
             }
-            View::Usage => root = root.child(self.render_usage(&palette, window, cx)),
+            Some(View::Usage) => root = root.child(self.render_usage(&palette, window, cx)),
+            Some(View::Chat) | None => {}
         }
         root = root.child(hover::clear_hover_on_exit());
         if let Some(dialog) = self.render_dialog(&palette, cx) {

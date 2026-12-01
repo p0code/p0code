@@ -21,6 +21,8 @@ pub const DEFAULT_TERMINAL_ID: &str = "term-1";
 pub const CELL_WIDTH: f32 = 7.2;
 pub const LINE_HEIGHT: f32 = 16.0;
 pub const DRAWER_ROWS: u16 = 16;
+/// The drawer's rows and its padding.
+pub const DRAWER_HEIGHT: f32 = LINE_HEIGHT * DRAWER_ROWS as f32 + 28.0;
 
 /// What the UI reads; the bridge's stream task writes it.
 pub struct TerminalShared {
@@ -225,7 +227,7 @@ impl P0App {
             .track_focus(focus)
             .flex_none()
             .w_full()
-            .h(px(LINE_HEIGHT * f32::from(DRAWER_ROWS) + 28.0))
+            .h(px(DRAWER_HEIGHT))
             .border_t_1()
             .border_color(palette.border)
             .bg(palette.code_bg)

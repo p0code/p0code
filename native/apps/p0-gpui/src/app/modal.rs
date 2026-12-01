@@ -2,7 +2,6 @@
 //! rendered behind a backdrop. Esc, the close button or a press on the backdrop leaves it.
 
 use gpui_kit::component::FocusTrapElement as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, BoxShadow, Context, FocusHandle, InteractiveElement as _, IntoElement,
@@ -12,6 +11,7 @@ use gpui_kit::{
 use p0_theme as tokens;
 
 use super::{P0App, View};
+use crate::motion::Hint as _;
 use crate::settings::ui;
 use crate::theme::AppPalette;
 
@@ -161,6 +161,10 @@ impl P0App {
 
     /// Moves keyboard focus into the popup when it opens, remembering where it came from.
     pub(crate) fn focus_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A page fading out is only being drawn; focus has already left it.
+        if !self.modal_open() {
+            return;
+        }
         if !self.modal.shown {
             self.modal.opener = window.focused(cx);
         }
@@ -180,8 +184,11 @@ impl P0App {
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let interactive = self.modal_open();
+        let fade = self.motion.modal_popup;
         let shadow = BoxShadow {
-            color: gpui_kit::black().opacity(0.4),
+            // Faded faster than the popup, which would otherwise show it through.
+            color: gpui_kit::black().opacity(0.4 * fade * fade),
             offset: point(px(0.0), px(25.0)),
             blur_radius: px(50.0),
             spread_radius: px(-12.0),
@@ -195,7 +202,8 @@ impl P0App {
             .top(px(bounds.y))
             .w(px(bounds.width))
             .h(px(bounds.height))
-            .occlude()
+            .opacity(fade)
+            .when(interactive, |d| d.occlude())
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -230,10 +238,15 @@ impl P0App {
             .top_0()
             .left_0()
             .size_full()
-            .occlude()
-            .bg(palette.backdrop)
-            // A press and release both on the backdrop: a text selection that ends there is not one.
-            .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx)))
+            .bg(palette
+                .backdrop
+                .opacity(palette.backdrop.a * self.motion.modal_backdrop))
+            .when(interactive, |d| {
+                d.occlude()
+                    // A press and release both on the backdrop: a text selection that ends
+                    // there is not one.
+                    .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx)))
+            })
             .child(trapped)
             .into_any_element()
     }
@@ -256,7 +269,7 @@ impl P0App {
             .rounded(px(tokens::CONTROL_RADIUS))
             .cursor_pointer()
             .hover(|s| s.bg(palette.row_hover))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .hint(tip)
             .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx)))
             .child(ui::icon("x", 16.0, palette.foreground))
     }

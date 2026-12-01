@@ -274,7 +274,12 @@ impl P0App {
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let dialog = self.dialog.as_ref()?;
+        // A closed dialog is drawn without input while it fades out.
+        let (dialog, interactive) = match &self.dialog {
+            Some(dialog) => (dialog, true),
+            None => (self.motion.leaving_dialog.as_ref()?, false),
+        };
+        let fade = self.motion.dialog;
         let (title, input, confirm, error, busy, folder) = match dialog {
             Dialog::AddProject {
                 input, error, busy, ..
@@ -321,6 +326,7 @@ impl P0App {
             .border_1()
             .border_color(palette.border)
             .shadow(shadow(tokens::SHADOW_XS))
+            .opacity(fade)
             .child(
                 div()
                     .text_size(px(tokens::TEXT_BASE.size))
@@ -350,17 +356,19 @@ impl P0App {
                 .top_0()
                 .left_0()
                 .size_full()
-                .occlude()
                 .flex()
                 .items_center()
                 .justify_center()
                 .p(px(16.0))
-                .bg(palette.backdrop)
-                .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                    cx.stop_propagation();
-                    this.close_dialog(window, cx);
-                }))
-                .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx)))
+                .bg(palette.backdrop.opacity(palette.backdrop.a * fade))
+                .when(interactive, |d| {
+                    d.occlude()
+                        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                            cx.stop_propagation();
+                            this.close_dialog(window, cx);
+                        }))
+                        .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx)))
+                })
                 .child(card.on_click(|_, _, cx| cx.stop_propagation()))
                 .into_any_element(),
         )

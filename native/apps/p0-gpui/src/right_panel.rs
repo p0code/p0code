@@ -48,6 +48,7 @@ impl RightPanel {
 impl P0App {
     /// Shows `tab`, or hides the panel when `tab` is already showing.
     pub(crate) fn toggle_right_panel(&mut self, tab: PanelTab, cx: &mut Context<Self>) {
+        self.panel_moved();
         let panel = &mut self.right_panel;
         panel.open = !(panel.open && panel.tab == tab);
         panel.tab = tab;
@@ -56,6 +57,7 @@ impl P0App {
     }
 
     pub(crate) fn show_right_panel(&mut self, tab: PanelTab, cx: &mut Context<Self>) {
+        self.panel_moved();
         self.right_panel.open = true;
         self.right_panel.tab = tab;
         self.sync_right_panel();
@@ -99,7 +101,9 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
-        if !self.right_panel.open || self.selected_thread_id().is_none() {
+        // Still drawn while it slides shut.
+        let open = self.right_panel.open || self.motion.right_panel > 0.0;
+        if !open || self.selected_thread_id().is_none() {
             return None;
         }
         let tab = |id: &'static str, label: &str, this_tab: PanelTab, current: PanelTab| {

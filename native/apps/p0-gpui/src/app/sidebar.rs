@@ -4,7 +4,6 @@
 
 use chrono::{DateTime, Local, Utc};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
@@ -18,6 +17,8 @@ use p0_theme as tokens;
 use super::shelves::{self, Section};
 use super::{P0App, View, flow};
 use crate::composer::provider_icon;
+use crate::motion;
+use crate::motion::Hint as _;
 use crate::settings::{SECTIONS, web_url};
 use crate::theme::AppPalette;
 use p0_client::ConnectionState;
@@ -207,12 +208,14 @@ impl P0App {
                 list = list.child(self.render_project_header(project, palette, cx));
                 let own = self.shell.threads_for_project(&project.id);
                 for thread in card_threads(own.into_iter(), now) {
-                    list = list.child(self.render_thread_card(thread, palette, dark, cx));
+                    let row = self.render_thread_card(thread, palette, dark, cx);
+                    list = list.child(self.entering_row(&thread.id, ROW_HEIGHT, row));
                 }
             }
         } else {
             for thread in threads {
-                list = list.child(self.render_thread_card(thread, palette, dark, cx));
+                let row = self.render_thread_card(thread, palette, dark, cx);
+                list = list.child(self.entering_row(&thread.id, ROW_HEIGHT, row));
             }
         }
 
@@ -466,7 +469,7 @@ impl P0App {
             .cursor_pointer()
             .hover(move |s| s.text_color(hover))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .hint(tooltip.clone())
             .child(icon(icon_name, icon_size, color))
             .children(label.map(|l| SharedString::from(self.i18n.tr(l).to_owned())))
     }
@@ -630,6 +633,16 @@ impl P0App {
                 .child(meta)
                 .context_menu(menu),
         )
+    }
+
+    /// A row for a thread that just appeared fades and drops into place.
+    fn entering_row(&self, thread_id: &str, height: f32, row: impl IntoElement) -> AnyElement {
+        if self.motion.is_entering(thread_id) {
+            let id = SharedString::from(format!("row-in-{thread_id}"));
+            motion::enter_row(row, id, height)
+        } else {
+            row.into_any_element()
+        }
     }
 
     fn hover_row(&mut self, id: &str, hovered: bool, cx: &mut Context<Self>) {
@@ -1006,7 +1019,7 @@ impl P0App {
                 .rounded(px(tokens::CONTROL_RADIUS))
                 .cursor_pointer()
                 .hover(|s| s.bg(palette.sidebar_row_hover))
-                .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+                .hint(label)
                 .child(icon(name, ICON, palette.sidebar_icon))
         };
         let page = |id: &'static str, name: &str, label: &str, path: &str| {
