@@ -137,6 +137,13 @@ impl AttachmentType {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "_tag")]
 pub enum AssetResource {
+    /// The icon of the project at `cwd`; `path` only keys the caches.
+    #[serde(rename = "project-favicon")]
+    ProjectFavicon {
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
     #[serde(rename = "attachment")]
     Attachment {
         #[serde(rename = "attachmentId")]

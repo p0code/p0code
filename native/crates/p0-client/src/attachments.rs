@@ -95,28 +95,61 @@ pub async fn fetch_attachment_bytes(
     http_base_url: &str,
     attachment: &ChatAttachment,
 ) -> Result<Vec<u8>, ClientError> {
-    let input = CreateAssetUrlInput {
-        resource: AssetResource::Attachment {
-            attachment_id: attachment.id.clone(),
-            file_name: (!attachment.name.is_empty()).then(|| attachment.name.clone()),
-            mime_type: (!attachment.mime_type.is_empty()).then(|| attachment.mime_type.clone()),
-            disposition: Some("inline".to_owned()),
-        },
+    let resource = AssetResource::Attachment {
+        attachment_id: attachment.id.clone(),
+        file_name: (!attachment.name.is_empty()).then(|| attachment.name.clone()),
+        mime_type: (!attachment.mime_type.is_empty()).then(|| attachment.mime_type.clone()),
+        disposition: Some("inline".to_owned()),
     };
+    let target = asset_url(client, resource).await?;
+    let (_, bytes) = download(http_base_url, &target).await?;
+    Ok(bytes)
+}
+
+/// The last path segment the server signs for a project without a favicon.
+const NO_FAVICON: &str = "project-favicon-missing";
+
+/// The favicon of the project at `cwd` with its content type, or `None` when it has none.
+pub async fn fetch_project_favicon(
+    client: &RpcClient,
+    http_base_url: &str,
+    cwd: String,
+    path: Option<String>,
+) -> Result<Option<(String, Vec<u8>)>, ClientError> {
+    let target = asset_url(client, AssetResource::ProjectFavicon { cwd, path }).await?;
+    if target.rsplit('/').next() == Some(NO_FAVICON) {
+        return Ok(None);
+    }
+    download(http_base_url, &target).await.map(Some)
+}
+
+/// A signed URL for `resource`, relative to the server.
+async fn asset_url(client: &RpcClient, resource: AssetResource) -> Result<String, ClientError> {
+    let input = CreateAssetUrlInput { resource };
     let target: CreateAssetUrlResult = client.request(RPC_ASSETS_CREATE_URL, &input).await?;
-    let url = format!(
-        "{}{}",
-        http_base_url.trim_end_matches('/'),
-        target.relative_url
-    );
+    Ok(target.relative_url)
+}
+
+/// The bytes at a signed asset URL, with the content type the server gave them.
+async fn download(
+    http_base_url: &str,
+    relative_url: &str,
+) -> Result<(String, Vec<u8>), ClientError> {
+    let url = format!("{}{relative_url}", http_base_url.trim_end_matches('/'));
     let response = reqwest::Client::new().get(url).send().await?;
     if !response.status().is_success() {
         let status = response.status();
         return Err(ClientError::RpcFailure(format!(
-            "attachment fetch failed ({status})"
+            "asset fetch failed ({status})"
         )));
     }
-    Ok(response.bytes().await?.to_vec())
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    Ok((content_type, response.bytes().await?.to_vec()))
 }
 
 #[cfg(test)]

@@ -355,7 +355,7 @@ impl P0App {
             .font_weight(FontWeight::MEDIUM)
             .text_color(palette.sidebar_muted_foreground)
             .hover(|s| s.bg(palette.sidebar_row_hover))
-            .child(self.project_monogram(&name, 16.0, palette))
+            .child(self.project_icon(project, 16.0, palette))
             .child(
                 div()
                     .flex_1()
@@ -372,28 +372,6 @@ impl P0App {
                     }))
                     .child(icon("square-pen", 14.0, palette.sidebar_icon)),
             )
-    }
-
-    pub(super) fn project_monogram(&self, title: &str, size: f32, palette: &AppPalette) -> Div {
-        let (text, color) = tokens::project_identity(title);
-        let tint: Hsla = gpui_kit::rgba(if palette.dark {
-            color.dark
-        } else {
-            color.light
-        })
-        .into();
-        div()
-            .flex_none()
-            .size(px(size))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(size / 4.0))
-            .bg(tint.opacity(0.14))
-            .text_color(tint)
-            .text_size(px(size * 0.515625))
-            .font_weight(FontWeight::BOLD)
-            .child(SharedString::from(text))
     }
 
     fn title_of(&self, thread: &ThreadShell) -> String {
@@ -473,9 +451,8 @@ impl P0App {
         let active = self.is_open(thread);
         let hovered = self.hovered_row.as_deref() == Some(thread.id.as_str());
         let title = self.title_of(thread);
-        let project_title = self
-            .project(&thread.project_id)
-            .map(|p| self.project_label(p));
+        let project = self.project(&thread.project_id);
+        let project_title = project.map(|p| self.project_label(p));
         let status = self.top_status(thread, palette);
         let working = matches!(
             thread.status,
@@ -504,8 +481,8 @@ impl P0App {
             .items_center()
             .gap(px(6.0))
             .min_w_0();
-        if let Some(project) = &project_title {
-            top = top.child(self.project_monogram(project, 16.0, palette));
+        if let Some(project) = project {
+            top = top.child(self.project_icon(project, 16.0, palette));
         }
         if thread.pinned_at.is_some() {
             top = top.child(icon("pin", 12.0, palette.muted_foreground.opacity(0.65)));
@@ -695,7 +672,7 @@ impl P0App {
             palette.sidebar_secondary_label
         };
         let mark = self.project(&thread.project_id).map(|p| {
-            self.project_monogram(&self.project_label(p), 16.0, palette)
+            self.project_icon(p, 16.0, palette)
                 .opacity(if lit { 1.0 } else { 0.4 })
         });
         let slot = if hovered && self.server_capability("threadSettlement") {

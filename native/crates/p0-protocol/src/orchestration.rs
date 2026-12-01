@@ -40,12 +40,39 @@ pub struct SubscribeShellInput {
     pub request_completion_marker: Option<bool>,
 }
 
+/// The icon a user picked for a project (`ProjectIconOverride`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ProjectIcon {
+    Monogram {
+        text: String,
+        color: String,
+    },
+    Emoji {
+        emoji: String,
+    },
+    Lucide {
+        name: String,
+        color: String,
+        /// Older servers stored a monogram on a Lucide icon, which then wins.
+        #[serde(default, rename = "monogramText", alias = "monogram")]
+        monogram_text: Option<String>,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectShell {
     pub id: String,
     pub title: String,
     #[serde(rename = "workspaceRoot")]
     pub workspace_root: String,
+    /// The image file chosen as the project's favicon.
+    #[serde(rename = "faviconPath", default)]
+    pub favicon_path: Option<String>,
+    #[serde(rename = "projectIcon", default)]
+    pub project_icon: Option<ProjectIcon>,
     #[serde(rename = "defaultModelSelection", default)]
     pub default_model_selection: Option<ModelSelection>,
     #[serde(rename = "defaultThreadEnvMode", default)]

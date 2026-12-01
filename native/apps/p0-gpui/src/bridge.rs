@@ -810,6 +810,24 @@ impl AppBridge {
         }
     }
 
+    pub fn fetch_project_favicon(
+        &self,
+        cwd: String,
+        path: Option<String>,
+    ) -> impl Future<Output = Result<Option<(String, Vec<u8>)>, String>> + use<> {
+        let client = self.client.clone();
+        let base_url = self.base_url.clone();
+        let task = self.rt.spawn(async move {
+            p0_client::attachments::fetch_project_favicon(&client, &base_url, cwd, path).await
+        });
+        async move {
+            match task.await {
+                Ok(result) => result.map_err(|err| err.to_string()),
+                Err(err) => Err(err.to_string()),
+            }
+        }
+    }
+
     pub fn fetch_attachment_bytes(
         &self,
         attachment: p0_protocol::ChatAttachment,

@@ -112,7 +112,7 @@ impl P0App {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.start_new_thread(Some(id.clone()), window, cx)
                         }))
-                        .child(self.project_monogram(&name, 14.0, palette))
+                        .child(self.project_icon(project, 14.0, palette))
                         .child(crumb(name.into())),
                 )
                 .child(

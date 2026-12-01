@@ -38,6 +38,7 @@ mod hero;
 mod history;
 mod hover;
 mod palette;
+mod project_icon;
 mod sidebar;
 mod threads;
 mod titlebar;
@@ -124,6 +125,7 @@ pub struct P0App {
     group_by_project: bool,
     /// The details card is open over a chat too narrow to dock it.
     details_popover: bool,
+    project_icons: project_icon::IconCache,
     /// The sidebar row under the pointer, which shows its action.
     hovered_row: Option<String>,
     /// How many settled threads the shelf lists.
@@ -227,6 +229,7 @@ impl P0App {
             titlebar_pressed: false,
             group_by_project: false,
             details_popover: false,
+            project_icons: Default::default(),
             hovered_row: None,
             settled_visible: sidebar::SETTLED_INITIAL,
             visit_pending: None,
@@ -256,6 +259,7 @@ impl P0App {
         self.shell = self.bridge.shell_state();
         self.thread = self.bridge.thread_state();
         self.adopt_server_theme(window, cx);
+        self.sync_project_icons(cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(cx);
         self.sync_visit(window);
