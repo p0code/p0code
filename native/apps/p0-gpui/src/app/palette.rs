@@ -14,7 +14,7 @@ use p0_i18n::Key;
 use p0_protocol::ThreadShell;
 use p0_theme as tokens;
 
-use super::{P0App, View};
+use super::P0App;
 use crate::composer::available_models;
 use crate::palette::{
     PaletteAction, PaletteGroup, PaletteItem, PaletteMenu, sections, shortcut_label,
@@ -270,6 +270,12 @@ impl P0App {
             Some(","),
             PaletteAction::OpenSettings(SECTIONS[0].path),
         );
+        action(
+            t("Open usage"),
+            "chart-no-axes-column",
+            Some("U"),
+            PaletteAction::OpenUsage,
+        );
         action(t("Reconnect"), "refresh-cw", None, PaletteAction::Reconnect);
         if let Some(first) = items.first_mut() {
             first.strong = current.map(|(_, title)| title);
@@ -377,7 +383,7 @@ impl P0App {
         self.palette = None;
         window.focus(&self.focus, cx);
         // Over settings, the page takes the keyboard back.
-        self.settings_ui.take_focus = matches!(self.view, View::Settings(_));
+        self.modal.take_focus = self.modal_open();
         cx.notify();
     }
 
@@ -433,6 +439,17 @@ impl P0App {
             return self.palette_menu(Some(menu), window, cx);
         }
         self.close_palette(window, cx);
+        // These act on the page behind a modal, so it closes first.
+        if matches!(
+            action,
+            PaletteAction::ToggleSidebar
+                | PaletteAction::FocusComposer
+                | PaletteAction::ToggleTerminal
+                | PaletteAction::TogglePanel(_)
+                | PaletteAction::SwitchModel(_)
+        ) {
+            self.close_modal(cx);
+        }
         match action {
             PaletteAction::OpenThread(id) => self.open_thread(id, cx),
             PaletteAction::NewThreadIn(project) => self.start_new_thread(Some(project), window, cx),
@@ -440,6 +457,7 @@ impl P0App {
             PaletteAction::AddProject => self.open_add_project(window, cx),
             PaletteAction::SwitchModel(selection) => self.pick_model(selection, cx),
             PaletteAction::OpenSettings(path) => self.open_settings(path, cx),
+            PaletteAction::OpenUsage => self.open_usage(cx),
             PaletteAction::ToggleSidebar => self.toggle_sidebar(window, cx),
             PaletteAction::FocusComposer => self.focus_composer(window, cx),
             PaletteAction::ToggleTerminal => self.toggle_terminal(window, cx),

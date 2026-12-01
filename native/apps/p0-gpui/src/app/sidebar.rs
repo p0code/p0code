@@ -988,7 +988,8 @@ impl P0App {
         }
     }
 
-    /// Settings and the web's pull request, issue and usage pages, which open in the browser.
+    /// Settings and Usage open over the chat; the web's pull request and issue pages have no native
+    /// view yet, so they open in the browser.
     fn render_sidebar_footer(
         &self,
         palette: &AppPalette,
@@ -1035,12 +1036,10 @@ impl P0App {
         if self.server_capability("issues") {
             footer = footer.child(page("sidebar-issues", "circle-dot", "Issues", "/issues"));
         }
-        footer.child(page(
-            "sidebar-usage",
-            "chart-no-axes-column",
-            "Usage",
-            "/usage",
-        ))
+        footer.child(
+            button("sidebar-usage", "chart-no-axes-column", "Usage")
+                .on_click(cx.listener(|this, _, _, cx| this.open_usage(cx))),
+        )
     }
 }
 

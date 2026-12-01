@@ -8,6 +8,14 @@ pub enum Place {
     /// A new thread in the project.
     Draft(String),
     Settings(&'static str),
+    Usage,
+}
+
+impl Place {
+    /// Settings and Usage open as modals over a thread or draft.
+    fn is_modal(&self) -> bool {
+        matches!(self, Self::Settings(_) | Self::Usage)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -35,6 +43,15 @@ impl History {
             Some(current) => *current = place,
             None => self.visit(place),
         }
+    }
+
+    /// Closing a modal drops its entries, like the web's: Back then leaves the page that opened
+    /// it rather than reopening the modal.
+    pub fn leave_modal(&mut self) {
+        while self.index > 0 && self.entries.get(self.index).is_some_and(Place::is_modal) {
+            self.index -= 1;
+        }
+        self.entries.truncate(self.index + 1);
     }
 
     fn target(&self, forward: bool, exists: impl Fn(&Place) -> bool) -> Option<usize> {
@@ -83,6 +100,23 @@ mod tests {
         history.visit(Place::Settings("/settings/general"));
         assert!(!history.can_go(true, all));
         assert_eq!(history.go(false, all), Some(thread("b")));
+    }
+
+    #[test]
+    fn closing_a_modal_drops_its_entries() {
+        let mut history = History::default();
+        for place in [
+            thread("a"),
+            thread("b"),
+            Place::Settings("/settings/general"),
+            Place::Usage,
+        ] {
+            history.visit(place);
+        }
+        history.leave_modal();
+        history.visit(thread("b"));
+        assert!(!history.can_go(true, |_| true));
+        assert_eq!(history.go(false, |_| true), Some(thread("a")));
     }
 
     #[test]

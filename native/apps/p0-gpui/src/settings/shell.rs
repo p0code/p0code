@@ -3,9 +3,10 @@
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
+    AnyElement, AppContext as _, Context, Div, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, PromptLevel,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
     div, px,
@@ -13,16 +14,16 @@ use gpui_kit::{
 use p0_theme as tokens;
 
 use super::{LocalPrefs, SECTIONS, Section, find_section, ui, web_url};
-use crate::app::{P0App, View};
+use crate::app::{P0App, SETTINGS_SIZE};
 use crate::theme::AppPalette;
 
 const NAV_WIDTH: f32 = 240.0;
+const NAV_RAIL_WIDTH: f32 = 56.0;
 /// The web's readable column (`max-w-4xl`).
 const PAGE_MAX_WIDTH: f32 = 896.0;
 
 #[derive(Default)]
 pub(crate) struct ShellUiState {
-    focus: Option<FocusHandle>,
     search: Option<(Entity<InputState>, Subscription)>,
 }
 
@@ -173,20 +174,17 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let section = find_section(path).unwrap_or(&SECTIONS[0]);
-        let focus = self
-            .settings_ui
-            .shell
-            .focus
-            .get_or_insert_with(|| cx.focus_handle())
-            .clone();
-        self.settings_ui.shown = true;
-        if std::mem::take(&mut self.settings_ui.take_focus) {
-            window.focus(&focus, cx);
-        }
+        self.focus_modal(window, cx);
         let search = self.settings_search(window, cx);
+        let bounds = self.modal_bounds(window, SETTINGS_SIZE);
+        // The web's navigation is an icon rail below its `md` breakpoint.
+        let rail = f32::from(window.viewport_size().width) < 768.0;
 
-        let header = self.render_settings_header(section, palette, window, cx);
-        let nav = self.render_settings_nav(section, &search, palette, cx);
+        let header = self.render_settings_header(section, bounds.sheet, palette, cx);
+        let nav = self
+            .render_settings_nav(section, &search, rail, palette, cx)
+            .rounded_tl(px(bounds.inner_radius()))
+            .rounded_bl(px(bounds.inner_radius()));
         let body = self.render_settings_body(section, palette, window, cx);
 
         let mut column = div()
@@ -223,59 +221,69 @@ impl P0App {
         }
         let column = column.child(body);
 
-        let surface = focus.clone();
+        let surface = self.modal.focus.clone();
         let search_field = search.clone();
         let search_focus = search.read(cx).focus_handle(cx);
-        div()
+        let content = div()
             .id("settings")
-            .track_focus(&focus)
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                match event.keystroke.key.as_str() {
-                    // The first Escape in a filled search field clears it.
-                    "escape"
-                        if search_field.focus_handle(cx).is_focused(window)
-                            && !search_field.read(cx).value().is_empty() =>
-                    {
-                        search_field.update(cx, |s, cx| s.set_value("", window, cx));
-                        cx.notify();
-                    }
-                    "escape" => {
-                        this.view = View::Chat;
-                        cx.notify();
-                    }
-                    // Only from the page itself, so typing a slash into a field stays typing.
-                    "/" if surface.is_focused(window) => {
-                        window.focus(&search_focus, cx);
-                        cx.stop_propagation();
-                    }
-                    _ => {}
+            // The first Escape in a filled search field clears it, before the popup closes.
+            .on_key_down(cx.listener(move |_, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape"
+                    && search_field.focus_handle(cx).is_focused(window)
+                    && !search_field.read(cx).value().is_empty()
+                {
+                    search_field.update(cx, |s, cx| s.set_value("", window, cx));
+                    cx.notify();
+                    cx.stop_propagation();
                 }
             }))
             .flex_1()
-            .min_w_0()
-            .h_full()
+            .min_h_0()
+            .w_full()
             .flex()
-            .flex_col()
-            .bg(palette.background)
-            .child(header)
+            .child(nav)
             .child(
-                div().flex_1().min_h_0().flex().child(nav).child(
-                    div()
-                        // A new id per page starts each page at its top.
-                        .id(SharedString::from(format!(
-                            "settings-body-{}",
-                            section.path
-                        )))
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .child(column),
-                ),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(header)
+                    .child(
+                        div()
+                            // A new id per page starts each page at its top.
+                            .id(SharedString::from(format!(
+                                "settings-body-{}",
+                                section.path
+                            )))
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .child(column),
+                    ),
             )
+            .into_any_element();
+        let label = SharedString::from(self.i18n.tr("Settings").to_owned());
+        let modal = self.render_app_modal(label, bounds, content, palette, cx);
+        // Above the popup, which holds focus until a control takes it.
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .on_key_down(cx.listener(move |_, event: &KeyDownEvent, window, cx| {
+                // Only from the page itself, so typing a slash into a field stays typing.
+                if event.keystroke.key == "/" && !rail && surface.is_focused(window) {
+                    window.focus(&search_focus, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(modal)
             .into_any_element()
     }
 
@@ -299,7 +307,7 @@ impl P0App {
                         !query.trim().is_empty() && this.section_matches(s, query.trim())
                     });
                     if let Some(first) = first {
-                        this.open_settings(first.path, cx);
+                        this.select_settings_section(first.path, cx);
                     }
                 }
                 _ => {}
@@ -317,10 +325,10 @@ impl P0App {
     fn render_settings_header(
         &mut self,
         section: &'static Section,
+        sheet: bool,
         palette: &AppPalette,
-        window: &Window,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Div {
         let crumb = |text: &str| {
             ui::text_sm(div())
                 .font_weight(FontWeight::MEDIUM)
@@ -336,62 +344,40 @@ impl P0App {
             .child(
                 crumb("/")
                     .font_weight(FontWeight::NORMAL)
-                    .text_color(palette.sidebar_secondary_label),
+                    .text_color(palette.icon_muted),
             )
             .child(crumb(section.label).min_w_0().truncate());
 
         let mut actions = div().flex_none().flex().items_center().gap(px(4.0));
         if section.path == "/settings/general" {
             let unchanged = changed_labels(&self.prefs).is_empty();
+            let label = self.i18n.tr("Restore device defaults").to_owned();
+            // A sheet has room for the icon alone, as below the web's `sm`.
+            let shown = if sheet { String::new() } else { label.clone() };
             actions = actions.child(
-                ui::ghost_button(
-                    palette,
-                    "settings-restore",
-                    "rotate-ccw",
-                    self.i18n.tr("Restore device defaults").to_owned(),
-                )
-                .when(unchanged, |b| b.opacity(0.64))
-                .on_click(
-                    cx.listener(|this, _, window, cx| this.restore_device_defaults(window, cx)),
-                ),
+                ui::ghost_button(palette, "settings-restore", "rotate-ccw", shown)
+                    .accessibility_label(label)
+                    .when(unchanged, |b| b.opacity(0.64))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.restore_device_defaults(window, cx)),
+                    ),
             );
         }
-        actions = actions.child(
-            div()
-                .id("settings-close")
-                .size(px(tokens::WORKSPACE_TITLEBAR_CONTROL_SIZE))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(tokens::CONTROL_RADIUS))
-                .cursor_pointer()
-                .hover(|s| s.bg(palette.row_hover))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.view = View::Chat;
-                    cx.notify();
-                }))
-                .child(ui::icon("x", 16.0, palette.muted_foreground)),
-        );
-        let sidebar_hidden = self.prefs.sidebar_hidden;
-        let row = div()
-            .id("settings-header")
-            .relative()
+        actions = actions.child(self.render_modal_close(palette, cx));
+        // The web's `--settings-header-height`.
+        div()
             .w_full()
             .flex_none()
-            .h(px(tokens::WORKSPACE_TOPBAR_HEIGHT))
-            .px(px(20.0))
-            .when(sidebar_hidden, |d| {
-                d.pl(px(self.titlebar_inset(window)))
-                    .child(self.render_titlebar_controls(palette, window, cx))
-            })
+            .h(px(48.0))
+            .pl(px(20.0))
+            .pr(px(8.0))
             .border_b_1()
             .border_color(palette.border)
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(12.0))
             .child(breadcrumb)
-            .child(actions);
-        self.drag_region(row, cx)
+            .child(actions)
     }
 
     fn restore_device_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -430,10 +416,16 @@ impl P0App {
         &mut self,
         current: &'static Section,
         search: &Entity<InputState>,
+        rail: bool,
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let query = search.read(cx).value().to_lowercase();
+        // The rail has no search field, so it never filters.
+        let query = if rail {
+            String::new()
+        } else {
+            search.read(cx).value().to_lowercase()
+        };
         let query = query.trim();
         // Rows the web only lists when the server offers what they configure.
         let secrets = self
@@ -482,7 +474,10 @@ impl P0App {
                 if !first {
                     list = list.child(div().h(px(12.0)));
                 }
-                if let Some(heading) = section.group {
+                if rail && !first {
+                    list = list.child(div().h(px(1.0)).mb(px(8.0)).bg(palette.sidebar_border));
+                }
+                if let Some(heading) = section.group.filter(|_| !rail) {
                     list = list.child(
                         ui::text_xs(div())
                             .px(px(8.0))
@@ -518,7 +513,14 @@ impl P0App {
                     .text_color(color)
                     .when(selected, |d| d.bg(palette.sidebar_row_selected))
                     .when(!selected, |d| d.hover(|s| s.bg(palette.sidebar_row_hover)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_settings(target, cx)))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.select_settings_section(target, cx)),
+                    )
+                    .when(rail, |d| {
+                        let tip = SharedString::from(self.i18n.tr(section.label).to_owned());
+                        d.justify_center()
+                            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    })
                     .child(
                         gpui_kit::svg()
                             .path(icon_path(section.path))
@@ -530,12 +532,14 @@ impl P0App {
                                 palette.sidebar_icon
                             }),
                     )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(SharedString::from(self.i18n.tr(section.label).to_owned())),
-                    ),
+                    .when(!rail, |d| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .child(SharedString::from(self.i18n.tr(section.label).to_owned())),
+                        )
+                    }),
             );
         }
         if !any {
@@ -551,33 +555,35 @@ impl P0App {
             );
         }
 
-        let field_row = div().flex_none().child(field);
         // The search field stays put; the list scrolls under it.
         div()
             .id("settings-nav")
-            .w(px(NAV_WIDTH))
+            .w(px(if rail { NAV_RAIL_WIDTH } else { NAV_WIDTH }))
             .flex_none()
             .h_full()
             .min_h_0()
             .bg(palette.sidebar)
             .border_r_1()
-            .border_color(palette.sidebar_edge)
+            .border_color(palette.border)
             .flex()
             .flex_col()
-            .child(
-                field_row
-                    .px(px(tokens::SIDEBAR_CONTENT_INSET))
-                    .py(px(tokens::SIDEBAR_CONTENT_INSET))
-                    .border_b_1()
-                    .border_color(palette.sidebar_edge),
-            )
+            .when(!rail, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px(px(tokens::SIDEBAR_CONTENT_INSET))
+                        .pt(px(tokens::SIDEBAR_CONTENT_INSET))
+                        .pb(px(tokens::SIDEBAR_CONTENT_INSET))
+                        .child(field),
+                )
+            })
             .child(
                 div().flex_1().min_h_0().child(
                     div()
                         .id("settings-nav-list")
                         .size_full()
                         .px(px(tokens::SIDEBAR_CONTENT_INSET))
-                        .pt(px(4.0))
+                        .when(rail, |d| d.pt(px(tokens::SIDEBAR_CONTENT_INSET)))
                         .pb(px(tokens::SIDEBAR_CONTENT_INSET))
                         .child(list)
                         .overflow_y_scrollbar(),

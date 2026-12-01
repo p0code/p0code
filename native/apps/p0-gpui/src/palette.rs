@@ -16,6 +16,7 @@ pub enum PaletteAction {
     AddProject,
     SwitchModel(ModelSelection),
     OpenSettings(&'static str),
+    OpenUsage,
     ToggleSidebar,
     FocusComposer,
     ToggleTerminal,

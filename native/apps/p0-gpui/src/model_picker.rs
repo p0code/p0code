@@ -39,6 +39,15 @@ pub struct PickerState {
     search: Option<(Entity<InputState>, Subscription)>,
 }
 
+impl PickerState {
+    /// Closes the picker and the menus under the composer without moving focus.
+    pub fn close_menus(&mut self) {
+        self.open = false;
+        self.permissions_open = None;
+        self.option_open = None;
+    }
+}
+
 const RAIL_WIDTH: f32 = 44.0;
 /// `max-w-90`: the rail plus the model list.
 const LIST_WIDTH: f32 = 360.0 - RAIL_WIDTH;

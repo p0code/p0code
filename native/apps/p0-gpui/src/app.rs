@@ -38,12 +38,14 @@ mod flow;
 mod hero;
 mod history;
 mod hover;
+mod modal;
 mod palette;
 mod project_icon;
 mod shelves;
 mod sidebar;
 mod threads;
 mod titlebar;
+pub(crate) use modal::{ModalState, SETTINGS_SIZE, USAGE_SIZE};
 use palette::Palette;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
 use threads::{Dialog, Outcome};
@@ -58,6 +60,7 @@ actions!(
         PreviousThread,
         ToggleSidebar,
         OpenSettings,
+        ToggleUsage,
         NewThread,
         NewScratchThread,
         ToggleTerminal,
@@ -90,6 +93,8 @@ fn keybindings() -> Vec<KeyBinding> {
         KeyBinding::new(mod_key!("shift-o"), NewThread, None),
         KeyBinding::new(mod_key!("alt-n"), NewScratchThread, None),
         KeyBinding::new(mod_key!(","), OpenSettings, None),
+        // The web binds it `!terminalFocus`: in a terminal Ctrl+U clears the line.
+        KeyBinding::new(mod_key!("u"), ToggleUsage, Some("!Terminal")),
         KeyBinding::new(mod_key!("l"), FocusComposer, None),
         KeyBinding::new(mod_key!("j"), ToggleTerminal, None),
         KeyBinding::new(mod_key!("d"), ToggleDiff, None),
@@ -102,6 +107,7 @@ fn keybindings() -> Vec<KeyBinding> {
 pub enum View {
     Chat,
     Settings(&'static str),
+    Usage,
 }
 
 pub struct P0App {
@@ -149,6 +155,8 @@ pub struct P0App {
     composer_input: Entity<TextareaState>,
     pub(crate) palette: Option<Palette>,
     pub(crate) settings_ui: crate::settings::SettingsUiState,
+    pub(crate) modal: ModalState,
+    pub(crate) usage_ui: crate::usage::UsageUiState,
     terminal: Option<TerminalPane>,
     pub(crate) right_panel: RightPanel,
     pub(crate) attachments: AttachmentTray,
@@ -251,6 +259,8 @@ impl P0App {
             composer_input,
             palette: None,
             settings_ui: crate::settings::SettingsUiState::default(),
+            modal: ModalState::new(cx.focus_handle()),
+            usage_ui: Default::default(),
             terminal: None,
             right_panel: RightPanel::new(cx),
             attachments: AttachmentTray::default(),
@@ -672,6 +682,7 @@ impl P0App {
     fn place(&self) -> Option<history::Place> {
         match self.view {
             View::Settings(path) => Some(history::Place::Settings(path)),
+            View::Usage => Some(history::Place::Usage),
             View::Chat => self
                 .selected_thread_id
                 .clone()
@@ -684,7 +695,7 @@ impl P0App {
         match place {
             history::Place::Thread(id) => self.shell.thread_by_id(id).is_some_and(flow::is_live),
             history::Place::Draft(project) => self.project(project).is_some(),
-            history::Place::Settings(_) => true,
+            history::Place::Settings(_) | history::Place::Usage => true,
         }
     }
 
@@ -693,21 +704,27 @@ impl P0App {
         let step = history.go(forward, |place| match place {
             history::Place::Thread(id) => shell.thread_by_id(id).is_some_and(flow::is_live),
             history::Place::Draft(project) => shell.projects.iter().any(|p| &p.id == project),
-            history::Place::Settings(_) => true,
+            history::Place::Settings(_) | history::Place::Usage => true,
         });
         match step {
             Some(history::Place::Thread(id)) => self.open_thread(id, cx),
             Some(history::Place::Draft(project)) => self.open_draft(project, window, cx),
             Some(history::Place::Settings(path)) => self.open_settings(path, cx),
+            Some(history::Place::Usage) => self.open_usage(cx),
             None => {}
         }
     }
 
     pub(crate) fn open_settings(&mut self, path: &'static str, cx: &mut Context<Self>) {
-        self.view = View::Settings(path);
-        self.palette = None;
-        self.settings_ui.take_focus = true;
-        cx.notify();
+        self.open_modal(View::Settings(path), cx);
+    }
+
+    /// Another section of the open Settings page; like the web, it does not add to history.
+    pub(crate) fn select_settings_section(&mut self, path: &'static str, cx: &mut Context<Self>) {
+        if matches!(self.view, View::Settings(_)) {
+            self.history.replace(history::Place::Settings(path));
+        }
+        self.open_settings(path, cx);
     }
 
     fn render_connection_chip(
@@ -960,17 +977,26 @@ impl Render for P0App {
         if let Some(place) = self.place() {
             self.history.visit(place);
         }
+        // A webview paints over everything the app draws, so a modal hides it.
         self.sync_webview_visibility(self.view == View::Chat);
-        // Whatever had focus in settings is gone now, and shortcuts follow focus.
-        if self.view == View::Chat
-            && std::mem::take(&mut self.settings_ui.shown)
-            && !self.composer_input.focus_handle(cx).is_focused(window)
-        {
-            window.focus(&self.focus, cx);
+        // Whatever had focus in the modal is gone now, and shortcuts follow focus.
+        if self.view == View::Chat && std::mem::take(&mut self.modal.shown) {
+            let composer = self.composer_input.focus_handle(cx);
+            let opener = self.modal.opener.take().filter(|opener| {
+                *opener == composer || self.terminal.as_ref().is_some_and(|t| t.focus == *opener)
+            });
+            if !composer.is_focused(window) {
+                window.focus(opener.as_ref().unwrap_or(&self.focus), cx);
+            }
         }
         // A closed menu or dialog can leave nothing focused, which would silence shortcuts.
         if window.focused(cx).is_none() {
-            window.focus(&self.focus, cx);
+            let target = if self.modal_open() {
+                &self.modal.focus
+            } else {
+                &self.focus
+            };
+            window.focus(target, cx);
         }
         let mut root =
             div()
@@ -980,13 +1006,22 @@ impl Render for P0App {
                 .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| {
                     this.toggle_palette(window, cx)
                 }))
+                // The page behind a modal is inert: its shortcuts wait until it closes.
                 .on_action(cx.listener(|this, _: &FocusComposer, window, cx| {
-                    this.focus_composer(window, cx)
+                    if !this.modal_open() {
+                        this.focus_composer(window, cx)
+                    }
                 }))
-                .on_action(cx.listener(|this, _: &NextThread, _, cx| this.step_thread(true, cx)))
-                .on_action(
-                    cx.listener(|this, _: &PreviousThread, _, cx| this.step_thread(false, cx)),
-                )
+                .on_action(cx.listener(|this, _: &NextThread, _, cx| {
+                    if !this.modal_open() {
+                        this.step_thread(true, cx)
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &PreviousThread, _, cx| {
+                    if !this.modal_open() {
+                        this.step_thread(false, cx)
+                    }
+                }))
                 .on_action(cx.listener(|this, _: &NavigateBack, window, cx| {
                     this.go_history(false, window, cx)
                 }))
@@ -997,11 +1032,14 @@ impl Render for P0App {
                     this.open_settings("/settings/about", cx)
                 }))
                 .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
-                    this.toggle_sidebar(window, cx)
+                    if !this.modal_open() {
+                        this.toggle_sidebar(window, cx)
+                    }
                 }))
                 .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                     this.open_settings(SECTIONS[0].path, cx)
                 }))
+                .on_action(cx.listener(|this, _: &ToggleUsage, _, cx| this.toggle_usage(cx)))
                 .on_action(cx.listener(|this, _: &NewThread, window, cx| {
                     this.start_new_thread(None, window, cx)
                 }))
@@ -1009,10 +1047,14 @@ impl Render for P0App {
                     cx.listener(|this, _: &NewScratchThread, _, cx| this.start_scratch_thread(cx)),
                 )
                 .on_action(cx.listener(|this, _: &ToggleTerminal, window, cx| {
-                    this.toggle_terminal(window, cx)
+                    if !this.modal_open() {
+                        this.toggle_terminal(window, cx)
+                    }
                 }))
                 .on_action(cx.listener(|this, _: &ToggleDiff, _, cx| {
-                    this.toggle_right_panel(PanelTab::Diff, cx)
+                    if !this.modal_open() {
+                        this.toggle_right_panel(PanelTab::Diff, cx)
+                    }
                 }))
                 .relative()
                 .size_full()
@@ -1020,22 +1062,19 @@ impl Render for P0App {
                 .flex_row()
                 .bg(palette.background)
                 .text_color(palette.foreground);
+        if !self.prefs.sidebar_hidden {
+            root = root.child(self.render_sidebar(&palette, window, cx));
+        }
+        root = root.child(self.render_chat(palette, window, cx));
+        if let Some(panel) = self.render_right_panel(&palette, window, cx) {
+            root = root.child(panel);
+        }
         match self.view {
-            View::Chat => {
-                if !self.prefs.sidebar_hidden {
-                    root = root.child(self.render_sidebar(&palette, window, cx));
-                }
-                root = root.child(self.render_chat(palette, window, cx));
-                if let Some(panel) = self.render_right_panel(&palette, window, cx) {
-                    root = root.child(panel);
-                }
-            }
+            View::Chat => {}
             View::Settings(path) => {
-                if !self.prefs.sidebar_hidden {
-                    root = root.child(self.render_sidebar(&palette, window, cx));
-                }
                 root = root.child(self.render_settings(path, &palette, window, cx));
             }
+            View::Usage => root = root.child(self.render_usage(&palette, window, cx)),
         }
         root = root.child(hover::clear_hover_on_exit());
         if let Some(dialog) = self.render_dialog(&palette, cx) {
@@ -1093,6 +1132,6 @@ mod tests {
     #[test]
     fn keybindings_parse() {
         // KeyBinding::new panics on a keystroke this gpui cannot parse.
-        assert_eq!(keybindings().len(), 13);
+        assert_eq!(keybindings().len(), 14);
     }
 }

@@ -35,10 +35,6 @@ use crate::theme::{ThemeChoice, ThemePreference};
 
 #[derive(Default)]
 pub struct SettingsUiState {
-    /// Set when settings open, so the page takes keyboard focus on its next render.
-    pub take_focus: bool,
-    /// The page rendered, so leaving it hands keyboard focus back to the window.
-    pub shown: bool,
     pub(crate) shell: shell::ShellUiState,
     pub archived: archived::ArchivedUiState,
     pub connections: connections::ConnectionsUiState,

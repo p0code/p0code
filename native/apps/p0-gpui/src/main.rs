@@ -24,6 +24,7 @@ mod signals;
 mod terminal;
 mod theme;
 mod timeline;
+mod usage;
 mod work_entry;
 mod work_rows;
 
