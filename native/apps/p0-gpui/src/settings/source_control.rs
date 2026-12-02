@@ -231,7 +231,7 @@ impl P0App {
 
         // Host accounts and tokens stay in the browser.
         let open_web = ui::button(palette, "sc-open-web", self.text("Open in browser"))
-            .on_click(move |_, _, cx| cx.open_url(&web_sc_url));
+            .on_click(move |_, _, cx| crate::external::open(&web_sc_url, cx));
         let hosts = self.section(palette, "Hosts & issue trackers").row(
             self.row(
                 palette,

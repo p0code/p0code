@@ -25,13 +25,13 @@ use p0_protocol::{
     RPC_SERVER_GET_HOST_RESOURCES, RPC_SERVER_GET_PROCESS_DIAGNOSTICS, RPC_SERVER_GET_SETTINGS,
     RPC_SERVER_GET_STORAGE_CLEANUP_REPORT, RPC_SERVER_GET_TRACE_DIAGNOSTICS, RPC_SERVER_PROBE,
     RPC_SERVER_RECLAIM_DATABASE_SPACE, RPC_SERVER_REFRESH_PROVIDERS, RPC_SERVER_REMOVE_KEYBINDING,
-    RPC_SERVER_RUN_STORAGE_CLEANUP, RPC_SERVER_UPDATE_SETTINGS, RPC_SERVER_UPSERT_KEYBINDING,
-    RequestId, RpcClientFrame, RpcExit, RpcServerFrame, SOCKET_FRAME_PARTS_QUERY_PARAM,
-    ScheduledTaskListResult, SecretRequestAnswerInput, ServerConfig,
-    ServerKeybindingMutationResult, ServerProbeResult, ServerProcessDiagnosticsResult,
-    ServerRemoveKeybindingInput, ServerTraceDiagnosticsResult, ServerUpsertKeybindingInput,
-    ShellStreamItem, StorageCleanupReport, SubscribeShellInput, SubscribeThreadInput,
-    ThreadStreamItem, decode_server_frame, encode_client_frame,
+    RPC_SERVER_RETRY_RESOURCE_TELEMETRY, RPC_SERVER_RUN_STORAGE_CLEANUP,
+    RPC_SERVER_UPDATE_SETTINGS, RPC_SERVER_UPSERT_KEYBINDING, RequestId, RpcClientFrame, RpcExit,
+    RpcServerFrame, SOCKET_FRAME_PARTS_QUERY_PARAM, ScheduledTaskListResult,
+    SecretRequestAnswerInput, ServerConfig, ServerKeybindingMutationResult, ServerProbeResult,
+    ServerProcessDiagnosticsResult, ServerRemoveKeybindingInput, ServerTraceDiagnosticsResult,
+    ServerUpsertKeybindingInput, ShellStreamItem, StorageCleanupReport, SubscribeShellInput,
+    SubscribeThreadInput, ThreadStreamItem, decode_server_frame, encode_client_frame,
 };
 use rand::RngExt as _;
 use serde::Serialize;
@@ -465,6 +465,13 @@ impl RpcClient {
 
     pub async fn get_host_resources(&self) -> Result<HostResourcesSnapshot, ClientError> {
         self.request(RPC_SERVER_GET_HOST_RESOURCES, &json!({}))
+            .await
+    }
+
+    /// Asks the server to start its resource monitor again. A monitor that was missing when
+    /// the server started stays marked unavailable, even once it is built, until this.
+    pub async fn retry_resource_telemetry(&self) -> Result<Value, ClientError> {
+        self.request(RPC_SERVER_RETRY_RESOURCE_TELEMETRY, &json!({}))
             .await
     }
 

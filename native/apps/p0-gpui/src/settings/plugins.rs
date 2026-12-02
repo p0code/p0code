@@ -70,7 +70,7 @@ impl P0App {
         }
 
         let open_web = ui::button(palette, "plugins-open-web", self.text("Open in browser"))
-            .on_click(move |_, _, cx| cx.open_url(&web));
+            .on_click(move |_, _, cx| crate::external::open(&web, cx));
         let shop = self.section(palette, "Plugin shop").row(
             self.row(
                 palette,

@@ -100,7 +100,7 @@ impl P0App {
         }));
         let web = web_url(self.bridge.base_url(), "/settings/connections");
         let open_web = ui::button(palette, "conn-open-web", self.text("Open in browser"))
-            .on_click(move |_, _, cx| cx.open_url(&web));
+            .on_click(move |_, _, cx| crate::external::open(&web, cx));
         let mut linked = self
             .section(palette, "Linked environments")
             .action(refresh)

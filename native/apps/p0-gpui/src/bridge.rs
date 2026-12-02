@@ -484,7 +484,13 @@ impl AppBridge {
         let pd = self.process_diagnostics.clone();
         self.run(
             "Process diagnostics",
-            async move { c2.get_process_diagnostics().await },
+            async move {
+                // A resource monitor that was missing stays unavailable on the server until it
+                // is asked to try again, so Refresh does. Servers without the method refuse; the
+                // diagnostics still load.
+                let _ = c2.retry_resource_telemetry().await;
+                c2.get_process_diagnostics().await
+            },
             move |snap| *pd.lock().unwrap() = Some(snap),
         );
         let c3 = self.client.clone();

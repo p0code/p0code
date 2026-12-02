@@ -122,7 +122,7 @@ impl WebSlot {
             // Native callbacks may fire while the app is borrowed; queue onto its executor.
             let app = cx.to_async();
             let open_external = move |url: String| {
-                app.spawn(async move |cx| cx.update(|cx| cx.open_url(&url)))
+                app.spawn(async move |cx| cx.update(|cx| crate::external::open(&url, cx)))
                     .detach();
             };
             match NativeWebView::new(

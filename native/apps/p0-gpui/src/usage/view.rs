@@ -729,7 +729,7 @@ fn external_link(index: usize, link: &ExternalLink, card: &Card) -> Div {
             "external-link",
             card.i18n.tr("Manage usage").to_owned(),
         )
-        .on_click(move |_, _, cx| cx.open_url(&url)),
+        .on_click(move |_, _, cx| crate::external::open(&url, cx)),
     )
 }
 
@@ -982,7 +982,7 @@ impl P0App {
                     )
                     .child(
                         ui::button(palette, "usage-open-web", self.text("Open in browser"))
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                            .on_click(move |_, _, cx| crate::external::open(&url, cx)),
                     )
             }
         };

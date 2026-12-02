@@ -91,7 +91,7 @@ impl P0App {
             "external-link",
             self.text("Create / edit in browser"),
         )
-        .on_click(move |_, _, cx| cx.open_url(&web_tasks_url));
+        .on_click(move |_, _, cx| crate::external::open(&web_tasks_url, cx));
         let mut section = self.section(palette, "Scheduled tasks").action(edit);
         if list.tasks.is_empty() {
             section = section.row(self.row(

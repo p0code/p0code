@@ -26,6 +26,7 @@ pub const RPC_SERVER_GET_DATABASE_STORAGE: &str = "server.getDatabaseStorage";
 pub const RPC_SERVER_RECLAIM_DATABASE_SPACE: &str = "server.reclaimDatabaseSpace";
 pub const RPC_SERVER_GET_HOST_RESOURCES: &str = "server.getHostResources";
 pub const RPC_SERVER_GET_PROCESS_DIAGNOSTICS: &str = "server.getProcessDiagnostics";
+pub const RPC_SERVER_RETRY_RESOURCE_TELEMETRY: &str = "server.retryResourceTelemetry";
 pub const RPC_SERVER_GET_TRACE_DIAGNOSTICS: &str = "server.getTraceDiagnostics";
 pub const RPC_SCHEDULED_TASKS_SUBSCRIBE: &str = "scheduledTasks.subscribe";
 pub const RPC_SCHEDULED_TASKS_SET_ENABLED: &str = "scheduledTasks.setEnabled";

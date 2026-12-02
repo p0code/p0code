@@ -134,7 +134,7 @@ pub fn open_link(url: &str, cx: &mut App) {
             .is_ok()
     });
     if !opened {
-        cx.open_url(url);
+        crate::external::open(url, cx);
     }
 }
 
@@ -220,13 +220,13 @@ impl P0App {
                 let target = current
                     .filter(|u| policy::page_may_navigate(u) && u != "about:blank")
                     .unwrap_or_else(|| url.to_string());
-                cx.open_url(&target);
+                crate::external::open(&target, cx);
             }
             Content::Document { source, .. } => {
                 let mint = self.mint_asset_url(source);
                 cx.spawn(async move |_, cx| {
                     if let Ok(url) = mint.await {
-                        cx.update(|cx| cx.open_url(url.as_str()));
+                        cx.update(|cx| crate::external::open(url.as_str(), cx));
                     }
                 })
                 .detach();

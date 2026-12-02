@@ -263,7 +263,7 @@ impl P0App {
                             .label(self.i18n.tr("Open in browser").to_owned())
                             .compact()
                             .outline()
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                            .on_click(move |_, _, cx| crate::external::open(&url, cx)),
                     );
                 }
                 let open = *secret_status == SecretRequestStatus::Pending

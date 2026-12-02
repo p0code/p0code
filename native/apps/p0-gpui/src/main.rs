@@ -9,6 +9,7 @@ mod completions;
 mod composer;
 mod diff_panel;
 mod explorer;
+mod external;
 mod feed;
 mod markdown;
 mod math_delims;

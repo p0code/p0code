@@ -73,7 +73,7 @@ impl P0App {
             "external-link",
             self.text("Edit scripts & icons in browser"),
         )
-        .on_click(move |_, _, cx| cx.open_url(&web_projects_url));
+        .on_click(move |_, _, cx| crate::external::open(&web_projects_url, cx));
 
         let mut projects = self.section(palette, "Projects").action(edit);
         if shell.projects.is_empty() {

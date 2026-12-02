@@ -25,7 +25,8 @@ impl P0App {
         url: String,
     ) -> ui::Row {
         self.row(palette, title, description).control(
-            ui::button(palette, id, self.text(action)).on_click(move |_, _, cx| cx.open_url(&url)),
+            ui::button(palette, id, self.text(action))
+                .on_click(move |_, _, cx| crate::external::open(&url, cx)),
         )
     }
 

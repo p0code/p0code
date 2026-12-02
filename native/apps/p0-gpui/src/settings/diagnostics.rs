@@ -52,7 +52,7 @@ impl P0App {
             "diag-open-web",
             self.text("Charts & export in browser"),
         )
-        .on_click(move |_, _, cx| cx.open_url(&web_diag_url));
+        .on_click(move |_, _, cx| crate::external::open(&web_diag_url, cx));
 
         let host = match self.bridge.host_resources() {
             None => ui::muted_row(palette, loading()),

@@ -134,7 +134,7 @@ impl P0App {
                         "labs-workflows-open",
                         self.text("Open Workflows in browser"),
                     )
-                    .on_click(move |_, _, cx| cx.open_url(&workflows_url)),
+                    .on_click(move |_, _, cx| crate::external::open(&workflows_url, cx)),
                 );
             rows.push(self.row(palette, "Skipped runs kept", "").control(control));
         }

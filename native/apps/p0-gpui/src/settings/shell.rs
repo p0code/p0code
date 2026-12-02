@@ -651,7 +651,7 @@ impl P0App {
                                 "settings-open-web",
                                 self.i18n.tr("Open in browser").to_owned(),
                             )
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                            .on_click(move |_, _, cx| crate::external::open(&url, cx)),
                         ),
                     )
                     .into_any_element()

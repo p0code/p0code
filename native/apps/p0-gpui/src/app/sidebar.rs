@@ -1265,7 +1265,7 @@ impl P0App {
         };
         let page = |id: &'static str, name: &str, label: &str, path: &str| {
             let url = web_url(self.bridge.base_url(), path);
-            button(id, name, label).on_click(move |_, _, cx| cx.open_url(&url))
+            button(id, name, label).on_click(move |_, _, cx| crate::external::open(&url, cx))
         };
         let mut footer =
             div()

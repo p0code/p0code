@@ -127,7 +127,7 @@ impl P0App {
         }
 
         let open_web = ui::button(palette, "access-open-web", self.text("Open in browser"))
-            .on_click(move |_, _, cx| cx.open_url(&web_access_url));
+            .on_click(move |_, _, cx| crate::external::open(&web_access_url, cx));
         let sessions = self.section(palette, "Pairing & sessions").row(
             self.row(
                 palette,
