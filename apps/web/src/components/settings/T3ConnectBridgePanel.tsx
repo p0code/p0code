@@ -14,7 +14,8 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentScope } from "../../state/session";
 import { hostOf } from "../../state/t3Connect";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { SettingsRow } from "./settingsLayout";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
@@ -154,9 +155,11 @@ export function T3ConnectBridgePanel({ environmentId }: { readonly environmentId
   );
 
   return (
-    <SettingsSection
+    <FoldedSettingsSection
+      id="t3-connect-bridge"
       title={gt("Unofficial T3 Connect bridge")}
-      titleAction={
+      summary={statusTitle(status, gt)}
+      control={
         <Switch
           aria-label={gt("Unofficial T3 Connect bridge")}
           checked={status.enabled}
@@ -257,6 +260,6 @@ export function T3ConnectBridgePanel({ environmentId }: { readonly environmentId
           </form>
         </DisclosureRow>
       ) : null}
-    </SettingsSection>
+    </FoldedSettingsSection>
   );
 }

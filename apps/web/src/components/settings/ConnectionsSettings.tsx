@@ -1783,21 +1783,7 @@ function ConnectionsSettingsContent({
 
   return (
     <SettingsPageContainer>
-      {primaryEnvironment?.serverConfig?.environment.capabilities.t3Connect ? (
-        <T3ConnectBridgePanel
-          key={primaryEnvironment.environmentId}
-          environmentId={primaryEnvironment.environmentId}
-        />
-      ) : null}
-      {primaryEnvironment?.serverConfig?.environment.capabilities.selfRelay ? (
-        <SelfRelaySettings environmentId={primaryEnvironment.environmentId} />
-      ) : null}
-      {desktopBridge ? (
-        <SettingsSection id="this-app" title={gt("This app")}>
-          <LocalEnvironmentSetting />
-        </SettingsSection>
-      ) : null}
-      {desktopBridge ? <DesktopBackendSettings /> : null}
+      {/* The machines come first; one-time setup follows them, folded. */}
       <SettingsSection
         {...searchableSetting("remote-environments")}
         title={gt("Environments")}
@@ -1891,6 +1877,21 @@ function ConnectionsSettingsContent({
             />
           ))
         : null}
+      {desktopBridge ? (
+        <SettingsSection id="this-app" title={gt("This app")}>
+          <LocalEnvironmentSetting />
+        </SettingsSection>
+      ) : null}
+      {desktopBridge ? <DesktopBackendSettings /> : null}
+      {primaryEnvironment?.serverConfig?.environment.capabilities.t3Connect ? (
+        <T3ConnectBridgePanel
+          key={primaryEnvironment.environmentId}
+          environmentId={primaryEnvironment.environmentId}
+        />
+      ) : null}
+      {primaryEnvironment?.serverConfig?.environment.capabilities.selfRelay ? (
+        <SelfRelaySettings environmentId={primaryEnvironment.environmentId} />
+      ) : null}
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
     </SettingsPageContainer>
