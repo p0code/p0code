@@ -20,7 +20,7 @@ var version = "dev"
 
 const usage = `usage:
   p0d serve --home <dir> [--host 127.0.0.1] [--port 0] [--ready-file <path>] [--legacy-server <cmd>]
-            [--desktop-bootstrap-secret-file <path>]
+            [--desktop-bootstrap-secret-file <path>] [--exit-with-parent <pid>]
   p0d version
   p0d service install|uninstall|start|stop|status
 `
@@ -59,6 +59,7 @@ func serve(args []string) error {
 	legacy := fs.String("legacy-server", "", "command that starts the legacy Node server")
 	legacyIdle := fs.Duration("legacy-idle-timeout", 5*time.Minute, "stop the legacy server after it is unused this long")
 	desktopSecret := fs.String("desktop-bootstrap-secret-file", "", "mode-0600 file with the GUI's base64url desktop secret; enables native desktop sign-in")
+	exitWithParent := fs.Int("exit-with-parent", 0, "shut down when this process id no longer exists, so a GUI that crashed leaves no p0d behind")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -81,9 +82,24 @@ func serve(args []string) error {
 	logger.Printf("listening on %s", s.URL())
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	if *exitWithParent > 0 {
+		go watchParent(*exitWithParent, parentPollInterval, stop)
+	}
 	<-stop
 	logger.Printf("shutting down")
 	return s.Close()
+}
+
+const parentPollInterval = 2 * time.Second
+
+// watchParent asks p0d to shut down, as a SIGTERM would, once the process that started it is gone.
+func watchParent(pid int, every time.Duration, stop chan<- os.Signal) {
+	for range time.Tick(every) {
+		if processGone(pid) {
+			stop <- syscall.SIGTERM
+			return
+		}
+	}
 }
 
 // splitCommand splits a command line on whitespace, honoring single and double quotes.

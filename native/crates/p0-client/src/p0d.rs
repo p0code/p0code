@@ -41,6 +41,12 @@ pub struct P0dLaunchConfig {
     pub log_file: PathBuf,
     /// `--legacy-server` command, already quoted for p0d's splitter.
     pub legacy_server: Option<String>,
+    /// The legacy server was named by the user or the app bundle rather than guessed from a
+    /// checkout, so a running `p0d` started with another one is a mismatch worth reporting.
+    pub legacy_server_explicit: bool,
+    /// `--exit-with-parent`: a `p0d` this client starts stops when this process dies without
+    /// stopping it, instead of staying behind unowned.
+    pub exit_with_parent: Option<u32>,
     pub startup_timeout: Duration,
 }
 
@@ -56,6 +62,8 @@ impl P0dLaunchConfig {
             host: "127.0.0.1".to_owned(),
             port: 0,
             legacy_server: None,
+            legacy_server_explicit: false,
+            exit_with_parent: cfg!(unix).then(std::process::id),
             startup_timeout: Duration::from_secs(30),
         }
     }
@@ -79,6 +87,10 @@ impl P0dLaunchConfig {
             args.push("--legacy-server".into());
             args.push(legacy.into());
         }
+        if let Some(parent) = self.exit_with_parent {
+            args.push("--exit-with-parent".into());
+            args.push(parent.to_string().into());
+        }
         args
     }
 }
@@ -90,6 +102,7 @@ pub struct P0dProcess {
     bootstrap_secret: Option<String>,
     child: Option<Child>,
     ready_file: Option<PathBuf>,
+    mismatch: Option<String>,
 }
 
 impl P0dProcess {
@@ -102,7 +115,12 @@ impl P0dProcess {
 
         if let Some(existing) = read_healthy(&http, &cfg.ready_file).await {
             info!(url = %existing.url, pid = existing.pid, "attached to existing p0d");
+            let mismatch = attach_mismatch(&cfg, existing.pid);
+            if let Some(reason) = &mismatch {
+                warn!(pid = existing.pid, %reason, "attached p0d was started differently");
+            }
             return Ok(Self {
+                mismatch,
                 url: existing.url,
                 pid: existing.pid,
                 // The running p0d only knows the secret it read at start; never rotate it here.
@@ -116,6 +134,21 @@ impl P0dProcess {
     }
 
     async fn spawn(cfg: P0dLaunchConfig, http: &reqwest::Client) -> Result<Self, ClientError> {
+        match Self::spawn_once(cfg.clone(), http).await {
+            // A p0d that predates `--exit-with-parent` refuses it and exits; start it without.
+            Err(ClientError::Process(_))
+                if cfg.exit_with_parent.is_some()
+                    && log_tail_mentions(&cfg.log_file, "exit-with-parent") =>
+            {
+                let mut cfg = cfg;
+                cfg.exit_with_parent = None;
+                Self::spawn_once(cfg, http).await
+            }
+            other => other,
+        }
+    }
+
+    async fn spawn_once(cfg: P0dLaunchConfig, http: &reqwest::Client) -> Result<Self, ClientError> {
         if cfg.legacy_server.is_some()
             && cfg.home_dir.file_name().and_then(|n| n.to_str()) != Some("userdata")
         {
@@ -164,6 +197,7 @@ impl P0dProcess {
             bootstrap_secret: Some(secret),
             child: Some(child),
             ready_file: None,
+            mismatch: None,
         };
         let pid = handle.pid;
 
@@ -209,6 +243,12 @@ impl P0dProcess {
 
     pub fn spawned(&self) -> bool {
         self.child.is_some()
+    }
+
+    /// Why an attached `p0d` is not the one this app would have started, if it is not: another
+    /// binary, or another sidecar than the one asked for. Never set for one this handle spawned.
+    pub fn mismatch(&self) -> Option<&str> {
+        self.mismatch.as_deref()
     }
 
     pub fn bootstrap_secret(&self) -> Option<&str> {
@@ -416,6 +456,101 @@ pub fn repo_roots() -> Vec<PathBuf> {
     roots
 }
 
+fn log_tail_mentions(log: &Path, needle: &str) -> bool {
+    let Ok(text) = std::fs::read(log) else {
+        return false;
+    };
+    let tail = &text[text.len().saturating_sub(4096)..];
+    String::from_utf8_lossy(tail).contains(needle)
+}
+
+/// What `ps` reports of a running process: its executable and its command line.
+fn running_command(pid: u32) -> Option<(PathBuf, String)> {
+    #[cfg(unix)]
+    {
+        let ps = |field: &str| {
+            let out = std::process::Command::new("ps")
+                .args(["-ww", "-o", field, "-p", &pid.to_string()])
+                .output()
+                .ok()?;
+            out.status
+                .success()
+                .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        };
+        let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
+            .ok()
+            .or_else(|| ps("comm=").map(PathBuf::from))?;
+        Some((exe, ps("args=")?))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Whether two files are one build: the same file, or copies with the same bytes.
+fn same_build(a: &Path, b: &Path) -> bool {
+    use sha2::{Digest as _, Sha256};
+    if let (Ok(a), Ok(b)) = (a.canonicalize(), b.canonicalize())
+        && a == b
+    {
+        return true;
+    }
+    let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
+        return false;
+    };
+    x.len() == y.len()
+        && matches!((std::fs::read(a), std::fs::read(b)),
+            (Ok(x), Ok(y)) if Sha256::digest(&x) == Sha256::digest(&y))
+}
+
+/// What is different between the `p0d` already serving this home and the one this app would
+/// start. `running_exe` and `running_args` are what `ps` says of the daemon.
+pub fn describe_mismatch(
+    cfg: &P0dLaunchConfig,
+    running_exe: &Path,
+    running_args: &str,
+    expected: Option<&Path>,
+) -> Option<String> {
+    let mut reasons = Vec::new();
+    // Two copies of one build are the same daemon; sharing a home across apps is supported.
+    if let Some(expected) = expected
+        && !same_build(running_exe, expected)
+    {
+        reasons.push(format!(
+            "it is {}, not the build this app would start ({})",
+            running_exe.display(),
+            expected.display(),
+        ));
+    }
+    if cfg.legacy_server_explicit
+        && let Some(command) = &cfg.legacy_server
+        && !running_args.contains(command.as_str())
+    {
+        reasons.push(
+            "it runs a different Node server than the one this app was told to use".to_owned(),
+        );
+    }
+    let home = format!("--home {}", cfg.home_dir.display());
+    if !running_args.is_empty() && !running_args.contains(&home) {
+        reasons.push("it serves another data folder".to_owned());
+    }
+    (!reasons.is_empty()).then(|| reasons.join("; "))
+}
+
+fn attach_mismatch(cfg: &P0dLaunchConfig, pid: u32) -> Option<String> {
+    let (exe, args) = running_command(pid)?;
+    let expected = find_p0d_binary(&p0d_binary_candidates(
+        cfg.configured_binary.as_deref(),
+        std::env::current_exe().ok().as_deref(),
+        &repo_roots(),
+        dirs_home().as_deref(),
+        std::env::var_os("PATH").as_deref(),
+    ));
+    describe_mismatch(cfg, &exe, &args, expected.as_deref())
+}
+
 /// Quotes for p0d's `--legacy-server` splitter: inside double quotes only `\"` and `\\` escape.
 pub fn format_legacy_server_command(argv: &[&str]) -> String {
     argv.iter()
@@ -556,8 +691,50 @@ mod tests {
                 "--desktop-bootstrap-secret-file",
                 "/h/userdata/secrets/desktop-bootstrap-secret",
                 "--legacy-server",
-                "\"node\""
+                "\"node\"",
+                "--exit-with-parent",
+                &std::process::id().to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn a_daemon_of_another_build_or_sidecar_is_reported() {
+        let dir = std::env::temp_dir().join(format!("p0d-mismatch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let ours = write("ours", b"build one");
+        let copy = write("copy", b"build one");
+        let older = write("older", b"build 0");
+
+        let mut cfg = P0dLaunchConfig::for_home("/h/userdata");
+        cfg.legacy_server = Some("\"node\" \"/app/bin.mjs\"".to_owned());
+        cfg.legacy_server_explicit = true;
+        let args = "p0d serve --home /h/userdata --legacy-server \"node\" \"/app/bin.mjs\"";
+        // A copy of the same build is the same daemon.
+        assert_eq!(describe_mismatch(&cfg, &copy, args, Some(&ours)), None);
+        let other_build = describe_mismatch(&cfg, &older, args, Some(&ours)).unwrap();
+        assert!(other_build.contains("not the build this app would start"));
+        let other_sidecar = describe_mismatch(
+            &cfg,
+            &ours,
+            "p0d serve --home /h/userdata --legacy-server \"node\" \"/old/bin.mjs\"",
+            Some(&ours),
+        );
+        assert!(other_sidecar.unwrap().contains("different Node server"));
+        let other_home =
+            describe_mismatch(&cfg, &ours, "p0d serve --home /x/userdata", Some(&ours));
+        assert!(other_home.unwrap().contains("another data folder"));
+        // A guessed sidecar is not held against a daemon that was given another.
+        cfg.legacy_server_explicit = false;
+        assert_eq!(
+            describe_mismatch(&cfg, &ours, "p0d serve --home /h/userdata", Some(&ours)),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

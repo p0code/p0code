@@ -124,6 +124,16 @@ impl AppBridge {
         };
         let client = rt.block_on(async { RpcClient::connect(ClientConfig::new(&base_url, auth)) });
 
+        // A p0d that was already serving this home but was started differently is easy to take
+        // for a bug of this app, so say so.
+        let attach_notice = p0d.as_ref().and_then(|p0d| {
+            p0d.mismatch().map(|reason| {
+                format!(
+                    "Attached to a p0d (pid {}) that was started differently: {reason}. If loading or sign-in fails, quit that p0d and start the app again.",
+                    p0d.pid()
+                )
+            })
+        });
         let bridge = Arc::new(Self {
             rt,
             client,
@@ -144,7 +154,7 @@ impl AppBridge {
             host_resources: Arc::new(Mutex::new(None)),
             process_diagnostics: Arc::new(Mutex::new(None)),
             trace_diagnostics: Arc::new(Mutex::new(None)),
-            notice: Arc::new(Mutex::new(None)),
+            notice: Arc::new(Mutex::new(attach_notice)),
             changed: Arc::new(Notify::new()),
             thread_task: Mutex::new(None),
             terminal_task: Mutex::new(None),
@@ -1405,6 +1415,7 @@ async fn resolve_connection(
 
     let mut cfg = P0dLaunchConfig::for_home(&home);
     cfg.configured_binary = cli.p0d_bin.clone();
+    cfg.legacy_server_explicit = cli.legacy_server.is_some();
     cfg.legacy_server = cli
         .legacy_server
         .clone()
