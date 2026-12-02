@@ -69,7 +69,7 @@ pub(super) fn action_button(
 }
 
 impl P0App {
-    fn tr(&self, s: &str) -> String {
+    pub(super) fn tr(&self, s: &str) -> String {
         self.i18n.tr(s).to_owned()
     }
 

@@ -53,6 +53,7 @@ mod threads;
 mod titlebar;
 mod toasts;
 mod transitions;
+mod welcome;
 pub(crate) use modal::{ModalState, SETTINGS_SIZE, USAGE_SIZE};
 use palette::Palette;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
@@ -155,6 +156,7 @@ pub struct P0App {
     notifier: notify::ThreadNotifier,
     notify_timer: Option<(i64, gpui_kit::Task<()>)>,
     toasts: toasts::Toasts,
+    welcome: welcome::Welcome,
     toast_timer: Option<gpui_kit::Task<()>>,
     /// The window has focus, which is when toasts are shown and their clocks run.
     window_active: bool,
@@ -278,6 +280,7 @@ impl P0App {
             notifier: Default::default(),
             notify_timer: None,
             toasts: Default::default(),
+            welcome: Default::default(),
             toast_timer: None,
             window_active: true,
             hovered_row: None,
@@ -310,6 +313,7 @@ impl P0App {
 
     fn on_bridge_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shell = self.bridge.shell_state();
+        self.settle_onboarding();
         self.thread = self.bridge.thread_state();
         self.adopt_server_theme(window, cx);
         self.sync_project_icons(cx);
@@ -920,7 +924,11 @@ impl P0App {
             && self.draft_project_id.is_none()
             && self.shell.synchronized
         {
-            self.render_no_projects(&palette, cx)
+            if self.welcome_visible() {
+                self.render_welcome(&palette, cx)
+            } else {
+                self.render_no_projects(&palette, cx)
+            }
         } else {
             let text = if self.selected_thread_id.is_some() {
                 self.i18n.get(Key::LoadingMessages).to_owned()

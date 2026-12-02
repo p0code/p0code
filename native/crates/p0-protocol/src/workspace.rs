@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 pub const RPC_PROJECTS_LIST_ENTRIES: &str = "projects.listEntries";
 pub const RPC_PROJECTS_ENSURE_SCRATCH: &str = "projects.ensureScratch";
 pub const RPC_PROJECTS_MUTATE: &str = "projects.mutate";
+pub const RPC_AGENT_SESSIONS_SCAN: &str = "agentSessions.scan";
+pub const RPC_AGENT_SESSIONS_IMPORT: &str = "agentSessions.import";
 pub const RPC_PROJECTS_SEARCH_ENTRIES: &str = "projects.searchEntries";
 pub const RPC_PROJECTS_READ_FILE: &str = "projects.readFile";
 pub const RPC_REVIEW_GET_DIFF_PREVIEW: &str = "review.getDiffPreview";

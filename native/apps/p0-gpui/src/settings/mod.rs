@@ -178,6 +178,8 @@ pub struct LocalPrefs {
     /// The web's `sidebarWorkingShelfEnabled`.
     #[serde(default = "default_true")]
     pub sidebar_working_shelf_enabled: bool,
+    /// When first-run setup finished or was found unnecessary (the web's `onboardingCompletedAt`).
+    pub onboarding_completed_at: Option<String>,
     /// The thread open when the app last closed, opened again at the next start.
     pub last_thread_id: Option<String>,
     /// The model last picked, which a new thread starts with.
@@ -239,6 +241,7 @@ impl Default for LocalPrefs {
             last_enabled_project_grouping_mode: default_grouping(),
             sidebar_project_sort_order: default_project_order(),
             sidebar_working_shelf_enabled: true,
+            onboarding_completed_at: None,
             last_thread_id: None,
             last_model: None,
             notification_mode: default_off(),
@@ -300,6 +303,7 @@ impl LocalPrefs {
             snoozed_expanded: fresh.snoozed_expanded,
             hidden_expanded: fresh.hidden_expanded,
             working_expanded: fresh.working_expanded,
+            onboarding_completed_at: fresh.onboarding_completed_at,
             last_thread_id: fresh.last_thread_id,
             // These count what this home's server set.
             applied_default_theme: fresh.applied_default_theme,
