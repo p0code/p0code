@@ -110,7 +110,8 @@ it.live(
             description: "Fixture",
             unofficial: true,
             capabilities: ["http:routes"],
-            httpRoutes: ["/api/cli-fixture/ping"],
+            // Public, so the test calls it like a browser would; route auth is covered in plugins/http.test.ts.
+            httpRoutes: [{ path: "/api/cli-fixture/ping", auth: "none" }],
             externalServices: [],
           };
           await NodeFSP.mkdir(dir);

@@ -796,7 +796,8 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       const binDir = path.join(baseDir, "bin");
       yield* fs.makeDirectory(binDir);
       yield* fs.symlink(path.join(versionsDir, "1.1.0", "p0"), path.join(binDir, "p0"));
-      const ownDir = path.join(versionsDir, "1.0.0");
+      // The real directory, also on macOS, whose temp directory is a link into /private.
+      const ownDir = path.join(yield* fs.realPath(versionsDir), "1.0.0");
       if (recorded) {
         yield* fs.writeFileString(
           path.join(baseDir, "runtime", "launchers"),

@@ -282,8 +282,7 @@ starts the binary you set.
   as on a GitHub release. The release's update files (`latest.yml`, `latest-mac.yml`,
   `latest-linux.yml`, `latest-linux-arm64.yml`, and their `nightly` versions if you allow nightly)
   and the desktop installers they list go at the URL's root. The release's `p0-*` archives and
-  `SHA256SUMS` go under `v<version>/`. A `p0` run through `npx` comes from npm, so pin it with your
-  package tooling.
+  `SHA256SUMS` go under `v<version>/`.
 - `allowNightly: false`: the nightly channel is unavailable.
 
 ## What a policy does not cover

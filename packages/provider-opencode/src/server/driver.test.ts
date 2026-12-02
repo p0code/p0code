@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { afterAll, beforeAll, vi } from "vite-plus/test";
 import {
   DEFAULT_SERVER_SETTINGS,
   ProviderInstanceId,
@@ -88,6 +89,17 @@ const layer = Layer.mergeAll(
   ),
   Layer.succeed(OpenCodeRuntime.OpenCodeRuntime, openCode2Runtime),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+// Keep the host's OpenCode login out: the driver reads it for usage limits and would fetch them.
+const isolatedDataHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-opencode-data-"));
+beforeAll(() => {
+  vi.stubEnv("XDG_DATA_HOME", isolatedDataHome);
+  vi.stubEnv("OPENCODE_AUTH_CONTENT", "");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  NodeFS.rmSync(isolatedDataHome, { recursive: true, force: true });
+});
 
 const create = (config: Partial<OpenCodeSettings>, http: HttpClient.HttpClient, enabled = true) =>
   OpenCodeDriver.create({

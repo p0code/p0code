@@ -101,6 +101,10 @@ describe("V2 preview upgrade", () => {
         [119, "DropUnusedProviderTurnIndexes"],
         [120, "PublicTunnels"],
         [121, "WorkflowRunSubject"],
+        [122, "DeployHost"],
+        [123, "AuthPluginsManageScope"],
+        [124, "DeployCliSubject"],
+        [125, "DeployAccountEnabled"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -245,6 +249,10 @@ describe("V2 preview upgrade", () => {
         [119, "DropUnusedProviderTurnIndexes"],
         [120, "PublicTunnels"],
         [121, "WorkflowRunSubject"],
+        [122, "DeployHost"],
+        [123, "AuthPluginsManageScope"],
+        [124, "DeployCliSubject"],
+        [125, "DeployAccountEnabled"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
