@@ -2,10 +2,14 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
+use crate::home::{self, HomeEnv};
+
 #[derive(Debug, Clone, Parser)]
 #[command(name = "p0-gpui", about = "p0Code (GPUI): the native desktop client")]
 pub struct Cli {
-    /// Data directory for p0d (defaults to ~/.p0code/userdata or $P0CODE_HOME/userdata).
+    /// Data directory of this app (`<base>/userdata`). Defaults to `$P0CODE_GPUI_HOME/userdata`,
+    /// then `~/.p0code-gpui/userdata`: never the main p0Code app's `~/.p0code`, and an inherited
+    /// `$P0CODE_HOME` is ignored. The main app's folders are refused.
     #[arg(long, value_name = "DIR")]
     pub home: Option<PathBuf>,
 
@@ -32,22 +36,20 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// Resolves the userdata directory, matching Electron's `DesktopStatePaths.ts`:
-    /// `$P0CODE_HOME/userdata` -> `$T3CODE_HOME/userdata` -> `~/.p0code/userdata`.
+    /// The userdata directory this run uses, once [`Cli::resolve_home`] has checked it.
     pub fn resolved_home(&self) -> PathBuf {
-        if let Some(home) = &self.home {
-            return home.clone();
-        }
-        if let Ok(env_home) = std::env::var("P0CODE_HOME").or_else(|_| std::env::var("T3CODE_HOME"))
-        {
-            let trimmed = env_home.trim();
-            if !trimmed.is_empty() {
-                return PathBuf::from(trimmed).join("userdata");
-            }
-        }
-        dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".p0code")
-            .join("userdata")
+        self.home.clone().unwrap_or_else(|| {
+            home::resolve(None, &HomeEnv::from_process()).unwrap_or_else(|_| PathBuf::from("."))
+        })
+    }
+
+    /// Settles the home (see [`home::resolve`]) and refuses the main app's, so nothing after this
+    /// has to ask again.
+    pub fn resolve_home(&mut self) -> Result<(), home::SharesMainHome> {
+        self.home = Some(home::resolve(
+            self.home.as_deref(),
+            &HomeEnv::from_process(),
+        )?);
+        Ok(())
     }
 }

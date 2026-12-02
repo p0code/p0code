@@ -1,6 +1,7 @@
-//! Spawning and attaching to the native Go daemon `p0d`, the same way the Electron app does
-//! (`apps/desktop/src/backend/DesktopBackendService.ts`), so both GUIs pointed at one home share
-//! one `p0d`: the same ready file, secret file, log file, binary lookup order and `serve` flags.
+//! Spawning and attaching to the native Go daemon `p0d`, the way the Electron app does
+//! (`apps/desktop/src/backend/DesktopBackendService.ts`): the same ready file, secret file, log
+//! file and `serve` flags, in whatever home the caller names. `p0-gpui` gives it a home of its own
+//! rather than the Electron app's, so the two never share a `p0d` or sign each other out.
 //!
 //! `p0-gpui` never spawns `apps/server` directly; `p0d` owns the lazy Node sidecar.
 
@@ -157,16 +158,9 @@ impl P0dProcess {
                 cfg.home_dir.display()
             )));
         }
-        let binary = find_p0d_binary(&p0d_binary_candidates(
-            cfg.configured_binary.as_deref(),
-            std::env::current_exe().ok().as_deref(),
-            &repo_roots(),
-            dirs_home().as_deref(),
-            std::env::var_os("PATH").as_deref(),
-        ))
-        .ok_or_else(|| {
+        let binary = expected_binary(&cfg).ok_or_else(|| {
             ClientError::Process(
-                "no p0d binary found; build it with `cd apps/p0d && go build`, install it to ~/.p0code/bin, or pass --p0d-bin".to_owned(),
+                "no p0d binary found; build it with `cd apps/p0d && go build`, put it in the bin folder beside userdata, or pass --p0d-bin".to_owned(),
             )
         })?;
 
@@ -185,6 +179,7 @@ impl P0dProcess {
             .env_remove("T3CODE_PORT")
             .env_remove("T3CODE_MODE")
             .env_remove("T3CODE_HOST");
+        apply_home_env(&mut cmd, &cfg.home_dir);
 
         info!(binary = %binary.display(), home = %cfg.home_dir.display(), "spawning p0d");
         let child = cmd.spawn().map_err(|err| {
@@ -299,6 +294,37 @@ fn terminate(pid: u32) {
 #[cfg(not(unix))]
 fn terminate(_pid: u32) {}
 
+/// Points everything `p0d` starts (the Node sidecar and the terminals and agents it runs) at this
+/// home. The environment this app inherited may belong to the main p0Code app, which sets its own
+/// `P0CODE_HOME` in the terminals it spawns; left alone it would send them to that data.
+fn apply_home_env(cmd: &mut Command, home_dir: &Path) {
+    let base = home_dir.parent().unwrap_or(home_dir);
+    for name in ["P0CODE_HOME", "T3CODE_HOME", "P0CODE_GPUI_HOME"] {
+        cmd.env(name, base);
+    }
+    // What the app that started this one had open; none of it is this home's.
+    for name in [
+        "T3CODE_THREAD_ID",
+        "T3CODE_WORKTREE_PATH",
+        "T3CODE_DEV_AUTH_TOKEN",
+        "T3CODE_BOOTSTRAP_FD",
+    ] {
+        cmd.env_remove(name);
+    }
+}
+
+/// The `p0d` this app would start for `cfg`, if any is installed.
+fn expected_binary(cfg: &P0dLaunchConfig) -> Option<PathBuf> {
+    find_p0d_binary(&p0d_binary_candidates(
+        cfg.configured_binary.as_deref(),
+        std::env::current_exe().ok().as_deref(),
+        &repo_roots(),
+        cfg.home_dir.parent(),
+        std::env::var_os("PATH").as_deref(),
+        dirs_home().as_deref(),
+    ))
+}
+
 fn open_log(path: &Path) -> Result<std::fs::File, ClientError> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -355,16 +381,18 @@ fn go_target(os: &str, arch: &str) -> String {
     format!("{goos}-{goarch}")
 }
 
-/// Electron's `p0dBinaryCandidates` order: the bundled binary, the configured path,
-/// `~/.p0code/bin`, a dev checkout's `apps/p0d/dist/<os>-<arch>`, then `PATH`. "Bundled" is
-/// `Contents/Resources` in a macOS `.app` (see `native/scripts/bundle-macos.sh`), else next to
-/// the executable.
+/// Where to look for `p0d`: the bundled binary, the configured path, `<native base>/bin`, a dev
+/// checkout's `apps/p0d/dist/<os>-<arch>`, then `PATH`. "Bundled" is `Contents/Resources` in a
+/// macOS `.app` (see `native/scripts/bundle-macos.sh`), else next to the executable. Last, only
+/// when nothing else exists, comes the main app's `~/.p0code/bin`: a binary is read, never its
+/// data, and the process gets this app's home.
 pub fn p0d_binary_candidates(
     configured: Option<&Path>,
     current_exe: Option<&Path>,
     repo_roots: &[PathBuf],
-    home: Option<&Path>,
+    native_base: Option<&Path>,
     path_env: Option<&std::ffi::OsStr>,
+    user_home: Option<&Path>,
 ) -> Vec<PathBuf> {
     let name = binary_name();
     let mut out: Vec<PathBuf> = Vec::new();
@@ -385,8 +413,8 @@ pub fn p0d_binary_candidates(
     if let Some(path) = configured {
         push(path.to_path_buf());
     }
-    if let Some(home) = home {
-        push(home.join(".p0code").join("bin").join(name));
+    if let Some(base) = native_base {
+        push(base.join("bin").join(name));
     }
     for root in repo_roots {
         push(
@@ -401,6 +429,9 @@ pub fn p0d_binary_candidates(
         for dir in std::env::split_paths(path_env) {
             push(dir.join(name));
         }
+    }
+    if let Some(home) = user_home {
+        push(home.join(".p0code").join("bin").join(name));
     }
     out
 }
@@ -524,9 +555,12 @@ pub fn describe_mismatch(
             expected.display(),
         ));
     }
+    // Which Node runs the server is no difference; which server script (and flags) does.
     if cfg.legacy_server_explicit
         && let Some(command) = &cfg.legacy_server
-        && !running_args.contains(command.as_str())
+        && let rest = command_after_program(command)
+        && !rest.is_empty()
+        && !running_args.contains(rest)
     {
         reasons.push(
             "it runs a different Node server than the one this app was told to use".to_owned(),
@@ -541,14 +575,30 @@ pub fn describe_mismatch(
 
 fn attach_mismatch(cfg: &P0dLaunchConfig, pid: u32) -> Option<String> {
     let (exe, args) = running_command(pid)?;
-    let expected = find_p0d_binary(&p0d_binary_candidates(
-        cfg.configured_binary.as_deref(),
-        std::env::current_exe().ok().as_deref(),
-        &repo_roots(),
-        dirs_home().as_deref(),
-        std::env::var_os("PATH").as_deref(),
-    ));
-    describe_mismatch(cfg, &exe, &args, expected.as_deref())
+    describe_mismatch(cfg, &exe, &args, expected_binary(cfg).as_deref())
+}
+
+/// A `--legacy-server` command without its first word, the program it runs.
+fn command_after_program(command: &str) -> &str {
+    let command = command.trim_start();
+    let end = if let Some(quoted) = command.strip_prefix('"') {
+        let mut escaped = false;
+        let mut close = quoted.len();
+        for (i, c) in quoted.char_indices() {
+            match c {
+                '\\' if !escaped => escaped = true,
+                '"' if !escaped => {
+                    close = i + 1;
+                    break;
+                }
+                _ => escaped = false,
+            }
+        }
+        1 + close
+    } else {
+        command.find(char::is_whitespace).unwrap_or(command.len())
+    };
+    command[end.min(command.len())..].trim()
 }
 
 /// Quotes for p0d's `--legacy-server` splitter: inside double quotes only `\"` and `\\` escape.
@@ -601,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn candidates_follow_electron_order() {
+    fn candidates_prefer_this_app_and_read_the_main_one_last() {
         let exe = Path::new("/opt/p0code/p0-gpui");
         let roots = vec![PathBuf::from("/src/p0code")];
         let path_env = std::env::join_paths(["/usr/local/bin", "/usr/bin"]).unwrap();
@@ -609,17 +659,19 @@ mod tests {
             Some(Path::new("/custom/p0d")),
             Some(exe),
             &roots,
-            Some(Path::new("/home/u")),
+            Some(Path::new("/home/u/.p0code-gpui")),
             Some(&path_env),
+            Some(Path::new("/home/u")),
         );
         let expected: Vec<PathBuf> = [
             "/opt/p0code/resources/p0d/p0d".to_owned(),
             "/opt/p0code/p0d".to_owned(),
             "/custom/p0d".to_owned(),
-            "/home/u/.p0code/bin/p0d".to_owned(),
+            "/home/u/.p0code-gpui/bin/p0d".to_owned(),
             format!("/src/p0code/apps/p0d/dist/{}/p0d", dist_target()),
             "/usr/local/bin/p0d".to_owned(),
             "/usr/bin/p0d".to_owned(),
+            "/home/u/.p0code/bin/p0d".to_owned(),
         ]
         .into_iter()
         .map(PathBuf::from)
@@ -633,7 +685,7 @@ mod tests {
     fn a_mac_app_looks_in_its_resources_first() {
         let exe = Path::new("/Applications/p0Code (GPUI).app/Contents/MacOS/p0-gpui");
         let configured = Path::new("/custom/p0d");
-        let got = p0d_binary_candidates(Some(configured), Some(exe), &[], None, None);
+        let got = p0d_binary_candidates(Some(configured), Some(exe), &[], None, None, None);
         assert_eq!(
             got.first(),
             Some(&PathBuf::from(format!(
@@ -665,6 +717,33 @@ mod tests {
             format_legacy_server_command(&["/a b/node", "x\"y", "c\\d"]),
             r#""/a b/node" "x\"y" "c\\d""#
         );
+    }
+
+    #[test]
+    fn the_program_of_a_server_command_is_set_aside() {
+        assert_eq!(
+            command_after_program(r#""/a b/node" "--x" "/s.mjs""#),
+            r#""--x" "/s.mjs""#
+        );
+        assert_eq!(command_after_program(r#""we\"ird" "y""#), r#""y""#);
+        assert_eq!(command_after_program("node /s.mjs --web"), "/s.mjs --web");
+        assert_eq!(command_after_program(r#""node""#), "");
+    }
+
+    #[test]
+    fn what_p0d_starts_gets_this_home_not_an_inherited_one() {
+        let mut cmd = Command::new("p0d");
+        cmd.env("P0CODE_HOME", "/main").env("T3CODE_THREAD_ID", "t");
+        apply_home_env(&mut cmd, Path::new("/n/.p0code-gpui/userdata"));
+        let envs: std::collections::HashMap<_, _> = cmd
+            .as_std()
+            .get_envs()
+            .map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(Path::new)))
+            .collect();
+        for name in ["P0CODE_HOME", "T3CODE_HOME", "P0CODE_GPUI_HOME"] {
+            assert_eq!(envs[name], Some(Path::new("/n/.p0code-gpui")), "{name}");
+        }
+        assert_eq!(envs["T3CODE_THREAD_ID"], None);
     }
 
     #[test]
@@ -729,6 +808,14 @@ mod tests {
         let other_home =
             describe_mismatch(&cfg, &ours, "p0d serve --home /x/userdata", Some(&ours));
         assert!(other_home.unwrap().contains("another data folder"));
+        // The same server run by another Node is the same sidecar.
+        let other_node = describe_mismatch(
+            &cfg,
+            &ours,
+            "p0d serve --home /h/userdata --legacy-server \"/opt/node22/bin/node\" \"/app/bin.mjs\"",
+            Some(&ours),
+        );
+        assert_eq!(other_node, None);
         // A guessed sidecar is not held against a daemon that was given another.
         cfg.legacy_server_explicit = false;
         assert_eq!(

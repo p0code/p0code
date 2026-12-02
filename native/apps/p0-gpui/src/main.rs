@@ -12,6 +12,8 @@ mod diff_panel;
 mod explorer;
 mod external;
 mod feed;
+mod home;
+mod instance;
 mod markdown;
 mod math_delims;
 mod math_render;
@@ -36,6 +38,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::bridge::AppBridge;
 use crate::cli::Cli;
+use crate::instance::InstanceLock;
 
 fn main() {
     // Before anything reads it: a bare binary takes its macOS menu bar name from here.
@@ -48,7 +51,19 @@ fn main() {
         )
         .init();
 
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    if let Err(err) = cli.resolve_home() {
+        eprintln!("p0-gpui: {err}");
+        std::process::exit(2);
+    }
+    // Held until the process ends, smoke runs included: a second sign-in would revoke the first.
+    let _instance = match InstanceLock::acquire(&cli.resolved_home()) {
+        Ok(lock) => lock,
+        Err(err) => {
+            eprintln!("p0-gpui: {err}");
+            std::process::exit(3);
+        }
+    };
 
     if cli.smoke {
         if let Err(err) = AppBridge::run_smoke(&cli) {
