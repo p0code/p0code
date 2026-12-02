@@ -224,6 +224,73 @@ pub fn mono_family() -> SharedString {
         .unwrap_or_else(|| "monospace".into())
 }
 
+/// The web terminal's own monospace faces (`DEFAULT_TERMINAL_FONT_FAMILY`), concrete names only.
+const TERMINAL_FACES: &[&str] = &[
+    "SF Mono",
+    "SFMono-Regular",
+    "Menlo",
+    "Consolas",
+    "Liberation Mono",
+];
+
+/// `TERMINAL_GLYPH_FALLBACKS`: the families that carry powerline and Nerd Font icons.
+const GLYPH_FALLBACKS: &[&str] = &[
+    "Symbols Nerd Font Mono",
+    "Symbols Nerd Font",
+    "JetBrainsMono Nerd Font",
+    "JetBrainsMono NF",
+    "FiraCode Nerd Font",
+    "Hack Nerd Font",
+    "MesloLGS NF",
+    "CaskaydiaCove Nerd Font",
+    "PowerlineSymbols",
+];
+
+/// A terminal's font: a family, and the ones that supply the glyphs it lacks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TerminalFont {
+    pub family: SharedString,
+    pub fallbacks: Vec<String>,
+}
+
+/// The terminal font as the web picks it: the user's `fontFamilyTerminal` list, then the
+/// platform's monospace faces, then the Nerd Font families, keeping those `installed`. The first
+/// of them is the family and the rest are its fallbacks, so a prompt's icons come from a Nerd
+/// Font whatever the text face is.
+pub fn terminal_font(configured: &str, installed: &[String]) -> TerminalFont {
+    let has = |name: &str| installed.iter().any(|f| f.eq_ignore_ascii_case(name));
+    let mut chosen: Vec<String> = Vec::new();
+    let wanted = configured
+        .split(',')
+        .map(|name| name.trim().trim_matches(['"', '\'']).to_owned())
+        .filter(|name| !name.is_empty())
+        .chain(TERMINAL_FACES.iter().map(|name| (*name).to_owned()))
+        .chain(GLYPH_FALLBACKS.iter().map(|name| (*name).to_owned()));
+    for name in wanted {
+        if has(&name) && !chosen.iter().any(|c| c.eq_ignore_ascii_case(&name)) {
+            chosen.push(name);
+        }
+    }
+    let family = if chosen.is_empty() {
+        SharedString::from("monospace")
+    } else {
+        SharedString::from(chosen.remove(0))
+    };
+    TerminalFont {
+        family,
+        fallbacks: chosen,
+    }
+}
+
+static INSTALLED_FONTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// The terminal font for the user's setting. The installed families are listed once, since the
+/// platform's list is long.
+pub fn current_terminal_font(configured: &str, cx: &App) -> TerminalFont {
+    let installed = INSTALLED_FONTS.get_or_init(|| cx.text_system().all_font_names());
+    terminal_font(configured, installed)
+}
+
 /// The first family in the web's mono stack that the platform has, like the browser picks it.
 fn mono_font_family(cx: &App) -> Option<SharedString> {
     let installed = cx.text_system().all_font_names();
@@ -360,6 +427,20 @@ pub fn apply_component_theme(v: &ThemeVariant, dark: bool, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_terminal_font_takes_the_users_face_then_nerd_glyph_fallbacks() {
+        let installed = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        let system = installed(&["Menlo", "Hack Nerd Font", "Symbols Nerd Font Mono", "Arial"]);
+        let font = super::terminal_font("\"Fira Code\", Menlo", &system);
+        assert_eq!(font.family.as_ref(), "Menlo");
+        assert_eq!(font.fallbacks, ["Symbols Nerd Font Mono", "Hack Nerd Font"]);
+        // A configured Nerd Font that is installed leads.
+        let font = super::terminal_font("Hack Nerd Font", &system);
+        assert_eq!(font.family.as_ref(), "Hack Nerd Font");
+        assert_eq!(font.fallbacks, ["Menlo", "Symbols Nerd Font Mono"]);
+        assert_eq!(super::terminal_font("", &[]).family.as_ref(), "monospace");
+    }
+
     use super::*;
 
     #[test]

@@ -77,6 +77,21 @@ impl NativeWebView {
         self.0.url().ok()
     }
 
+    /// Where the OS put the view, in the same logical pixels.
+    pub fn bounds(&self) -> Option<LogicalRect> {
+        let rect = self.0.bounds().ok()?;
+        let (position, size) = (
+            rect.position.to_logical::<f64>(1.0),
+            rect.size.to_logical::<f64>(1.0),
+        );
+        Some(LogicalRect {
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+        })
+    }
+
     pub fn set_bounds(&self, bounds: LogicalRect) {
         let _ = self.0.set_bounds(bounds.into());
     }

@@ -11,6 +11,9 @@ use gpui_kit::{App, Bounds, IntoElement, Pixels, Styled as _, Window, canvas};
 /// window there, which a GPUI window is not.
 pub const EMBEDDED: bool = cfg!(any(target_os = "macos", target_os = "windows"));
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+const REASSERT_PAINTS: u8 = 3;
+
 #[derive(Clone, Default)]
 pub struct WebSlot(Rc<RefCell<Inner>>);
 
@@ -28,6 +31,9 @@ struct ViewState {
     view: super::native::NativeWebView,
     bounds: Option<super::native::LogicalRect>,
     visible: bool,
+    /// Paints left in which the frame and visibility are set again whether or not they look
+    /// changed: AppKit may place a new child view before GPUI's layout has settled.
+    reassert: u8,
 }
 
 impl WebSlot {
@@ -127,10 +133,12 @@ impl WebSlot {
                 open_external,
             ) {
                 Ok(view) => {
+                    tracing::info!(?rect, "preview webview created");
                     inner.view = Some(ViewState {
                         view,
                         bounds: Some(rect),
                         visible: true,
+                        reassert: REASSERT_PAINTS,
                     });
                 }
                 Err(err) => {
@@ -148,13 +156,19 @@ impl WebSlot {
             {
                 failed = Some(err);
             }
-            if v.bounds != Some(rect) {
+            let settling = v.reassert > 0;
+            if settling || v.bounds != Some(rect) {
                 v.bounds = Some(rect);
                 v.view.set_bounds(rect);
             }
-            if !v.visible {
+            if settling || !v.visible {
                 v.visible = true;
                 v.view.set_visible(true);
+            }
+            if settling {
+                v.reassert -= 1;
+                // What the OS ended up with, for a report when the panel stays empty.
+                tracing::info!(?rect, applied = ?v.view.bounds(), url = ?v.view.url(), "preview webview placed");
             }
         }
         if failed.is_some() {

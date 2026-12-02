@@ -203,12 +203,20 @@ impl P0App {
             let term = shared.lock().unwrap();
             (term.engine.snapshot(), term.status.clone())
         };
+        let configured = self
+            .bridge()
+            .server_settings()
+            .and_then(|s| s["fontFamilyTerminal"].as_str().map(ToOwned::to_owned))
+            .unwrap_or_default();
+        let font = crate::theme::current_terminal_font(&configured, cx);
         let mut grid = div()
             .flex()
             .flex_col()
-            .font_family("monospace")
+            .font_family(font.family)
             .text_xs()
             .line_height(px(LINE_HEIGHT));
+        grid.text_style().font_fallbacks =
+            Some(gpui_kit::FontFallbacks::from_fonts(font.fallbacks));
         for (ix, cells) in screen.rows.iter().enumerate() {
             let cursor = (screen.cursor.visible
                 && screen.cursor.row as usize == ix
