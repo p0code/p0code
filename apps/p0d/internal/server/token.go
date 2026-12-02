@@ -65,12 +65,12 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request) {
 	s.desktopFailures.reset(peer)
 
 	client := clientMetadata(r, form)
-	issued, err := s.auth.IssueDesktopSession(client)
+	issued, err := s.auth.IssueDesktopSession(client, s.desktopSockets.ids()...)
 	if errors.Is(err, auth.ErrStateUninitialized) && s.legacy != nil {
 		// Only a brand-new home gets here: the legacy server's startup migrations create the schema.
 		if _, release, acquireErr := s.legacy.Acquire(r.Context()); acquireErr == nil {
 			release()
-			issued, err = s.auth.IssueDesktopSession(client)
+			issued, err = s.auth.IssueDesktopSession(client, s.desktopSockets.ids()...)
 		}
 	}
 	if err != nil {

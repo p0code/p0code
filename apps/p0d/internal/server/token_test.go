@@ -92,6 +92,33 @@ func TestDesktopExchangeOpensSocketWithoutLegacy(t *testing.T) {
 	}
 }
 
+func TestDesktopSignInSparesConnectedApps(t *testing.T) {
+	h := startDesktop(t, true)
+	signIn := func() string {
+		res, body := h.exchange(desktopForm(h.secret.Token(time.Now())), nil)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("exchange: %d %v", res.StatusCode, body)
+		}
+		return body["access_token"].(string)
+	}
+
+	connected := signIn()
+	c := h.dial("", connected)
+	c.send(`{"_tag":"Request","id":0,"tag":"server.probe","payload":{},"headers":[]}`)
+	c.next()
+	idle := signIn()
+	latest := signIn()
+
+	for name, token := range map[string]string{"connected": connected, "latest": latest} {
+		if _, err := h.srv.auth.VerifySessionToken(token); err != nil {
+			t.Errorf("%s session: %v", name, err)
+		}
+	}
+	if _, err := h.srv.auth.VerifySessionToken(idle); err == nil {
+		t.Error("a session with no open socket outlived the next sign-in")
+	}
+}
+
 func TestTokenRequestsForwardedUnchanged(t *testing.T) {
 	h := startDesktop(t, true)
 	valid := h.secret.Token(time.Now())

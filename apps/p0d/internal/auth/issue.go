@@ -59,8 +59,9 @@ func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z")
 
 // IssueDesktopSession mirrors exchanging a desktop-bootstrap grant without DPoP: a 30 day
 // bearer session that revokes the subject's earlier live bearer sessions in the same
-// transaction (replaceActiveForSubjectAndMethod).
-func (a *Authenticator) IssueDesktopSession(client ClientMetadata) (*Issued, error) {
+// transaction (replaceActiveForSubjectAndMethod). Unlike the legacy server it spares the
+// sessions in `connected`, so two desktop apps open at once do not sign each other out.
+func (a *Authenticator) IssueDesktopSession(client ClientMetadata, connected ...string) (*Issued, error) {
 	db, err := a.writer()
 	if err != nil {
 		return nil, err
@@ -91,9 +92,16 @@ func (a *Authenticator) IssueDesktopSession(client ClientMetadata) (*Issued, err
 		return nil, stateError(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE auth_sessions SET revoked_at = ?
-		WHERE subject = ? AND method = ? AND revoked_at IS NULL AND expires_at > ?`,
-		iso(now), DesktopSubject, method, iso(now)); err != nil {
+	revoke := `UPDATE auth_sessions SET revoked_at = ?
+		WHERE subject = ? AND method = ? AND revoked_at IS NULL AND expires_at > ?`
+	args := []any{iso(now), DesktopSubject, method, iso(now)}
+	if len(connected) > 0 {
+		revoke += " AND session_id NOT IN (?" + strings.Repeat(", ?", len(connected)-1) + ")"
+		for _, id := range connected {
+			args = append(args, id)
+		}
+	}
+	if _, err := tx.Exec(revoke, args...); err != nil {
 		return nil, stateError(err)
 	}
 	if _, err := tx.Exec(`INSERT INTO auth_sessions (session_id, subject, scopes, method, client_label,
