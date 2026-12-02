@@ -162,24 +162,23 @@ puts in `Contents/Resources`, where the app looks first. The bundle is for the m
 it, not for distribution:
 
 - It records this checkout's `node` and `apps/server/dist/bin.mjs` in `Info.plist`, because a
-  Finder launch can find neither. Keep the checkout where it is and rebuild after moving it. Like
-  any checkout build, it opens `~/.p0code/userdata` with that checkout's server; to try it on other
-  data, run `open "release/p0Code (GPUI).app" --args --home /tmp/gpui-home/userdata`.
+  Finder launch can find neither. Keep the checkout where it is and rebuild after moving it. It
+  opens its own data in `~/.p0code-gpui/userdata` (see below) with that checkout's server; to try
+  it on other data, run `open "release/p0Code (GPUI).app" --args --home /tmp/gpui-home/userdata`.
 - It is signed ad hoc, so macOS ties Screen Recording and Accessibility grants to that exact build
   and asks again after a rebuild (remove the stale entry in System Settings first). Pass
   `--sign <identity>` with a certificate from your keychain to keep them across rebuilds.
 - Its bundle identifier is `dev.p0code.gpui`, so it installs beside the Electron app.
 
-A `p0d` the app spawns exits when the app dies (`--exit-with-parent`), and an app that attaches to a `p0d` that is a different build, serves another data folder or runs a different explicitly named Node server shows a banner saying so; quit that `p0d` or pass `--home`, `--p0d-bin` and `--legacy-server` to match it.
+A `p0d` the app spawns exits when the app dies (`--exit-with-parent`), and an app that attaches to a `p0d` that is a different build, serves another data folder or runs a different explicitly named Node server script shows a dismissible banner saying so; quit that `p0d` or pass `--home`, `--p0d-bin` and `--legacy-server` to match it.
 
-`p0-gpui` finds and starts `p0d` the way the desktop app does (same binary lookup, `--home`, ready
-file and `secrets/desktop-bootstrap-secret`), so both apps pointed at one home share one `p0d`.
-Every desktop sign-in revokes the previous desktop session: two GUIs on one `p0d` sign each other
-out, and `p0-gpui` signs back in a few times with growing delays, then waits for **Sign in here**.
+`p0-gpui` has a home of its own and never shares the main app's. It resolves `--home <dir>/userdata`, then `$P0CODE_GPUI_HOME` (the folder that holds `userdata`), then `~/.p0code-gpui/userdata`. That home has its own database, `p0d`, ready file, desktop secret, sidecar state, logs, worktrees and preferences. A `$P0CODE_HOME` inherited from a terminal the main app started is ignored, and `p0d`, its Node sidecar and the terminals and agents they run get `P0CODE_HOME`/`T3CODE_HOME` set to this home, so nothing they start writes to `~/.p0code`. `--home` pointing into `~/.p0code`, `~/.t3`, `$P0CODE_HOME` or `$T3CODE_HOME` is refused. Nothing is imported from the main app. Finding `p0d` is read-only: next to the app, `--p0d-bin`, `~/.p0code-gpui/bin`, a checkout's `apps/p0d/dist`, `PATH`, and only then the main app's `~/.p0code/bin`.
+
+Every desktop sign-in revokes the previous desktop session, so two copies of the app on one home would sign each other out. The app therefore holds an OS file lock (`p0-gpui.lock` in the home) while it runs, `--smoke` included; a second launch on the same home exits with a message naming the first. The OS releases the lock when the holder dies, so a crash or `kill -9` leaves nothing to clean up. If a signed-in session is revoked anyway, `p0-gpui` signs back in a few times with growing delays, then waits for **Sign in here**.
 
 `p0d` serves most RPCs through its Node sidecar, which needs a home named `userdata` and a server
 to run. Without a built `apps/server/dist/bin.mjs`, pass the sources. Headless smoke test (never
-point at `~/.p0code/userdata`):
+point at `~/.p0code/userdata`; the app refuses it):
 
 ```sh
 cd apps/p0d && go build -o /tmp/p0d-dev ./ && cd ../..

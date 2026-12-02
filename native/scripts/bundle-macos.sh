@@ -20,6 +20,9 @@ Usage: native/scripts/bundle-macos.sh [options]
   --icon PNG       1024px icon source (default: the desktop app's)
   --sign IDENTITY  codesign identity (default: -, ad hoc)
   --out DIR        output directory (default: release/ at the repository root)
+
+The app keeps its own data in ~/.p0code-gpui (database, p0d, logs, worktrees), apart from the
+main p0Code app's ~/.p0code. Nothing here reads or writes the main app's folder.
 EOF
 }
 
@@ -93,7 +96,7 @@ if [ "$embed_p0d" = 1 ] && [ -z "$p0d" ]; then
     bash "$root/apps/p0d/scripts/build.sh" "darwin/$arch"
     p0d="$root/apps/p0d/dist/darwin-$arch/p0d"
   else
-    warn "Go not found, so no p0d is embedded; the app needs one in ~/.p0code/bin (or pass --p0d)"
+    warn "Go not found, so no p0d is embedded; the app needs one in ~/.p0code-gpui/bin (or pass --p0d)"
     embed_p0d=0
   fi
 fi
