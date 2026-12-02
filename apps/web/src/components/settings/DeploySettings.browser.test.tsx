@@ -279,7 +279,7 @@ describe("DeploySettingsPanel", () => {
     expect(page.getByText("Own server (Docker)").elements()).toHaveLength(0);
     expect(page.getByText("Acme Web").elements()).toHaveLength(0);
 
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await expect.element(dialog.getByRole("radio", { name: "Vercel" })).toBeDisabled();
     await expect.element(dialog.getByRole("radio", { name: "Cloudflare" })).toBeDisabled();
@@ -308,7 +308,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Cloudflare" }));
     await userEvent.click(dialog.getByRole("button", { name: "Next" }));
@@ -347,7 +347,7 @@ describe("DeploySettingsPanel", () => {
       router: "/settings/deploy",
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
     await userEvent.click(dialog.getByRole("button", { name: "Next" }));
@@ -391,7 +391,7 @@ describe("DeploySettingsPanel", () => {
       router: "/settings/deploy",
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
     await userEvent.click(dialog.getByRole("button", { name: "Next" }));
@@ -404,12 +404,12 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("button", { name: "Done" })).toBeVisible();
   });
 
-  it("shows each account inline and supports enablement, profiles, rename and sign-out", async () => {
+  it("lists each account beside its settings and supports enablement, profiles, rename and sign-out", async () => {
     setup();
     await using screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    expect(page.getByRole("listbox").elements()).toHaveLength(0);
+    await expect.element(page.getByRole("listbox", { name: "Deploy accounts" })).toBeVisible();
     expect(page.getByRole("button", { name: "Deploy", exact: true }).elements()).toHaveLength(0);
     await expect.element(page.getByText("Signed in as acme-team")).toBeVisible();
     await expect.element(page.getByText("Sign-in expired")).toBeVisible();

@@ -41,20 +41,20 @@ describe("resolveTriageCommand", () => {
     ).resolves.toBe("& 'C:\\Users\\Jo O''Neil\\.t3\\bin\\p0.cmd' triage");
   });
 
-  it("falls back to npx without a usable desktop launcher", async () => {
+  it("falls back to p0 on PATH without a usable desktop launcher", async () => {
     using _warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await expect(resolveTriageCommand(undefined)).resolves.toBe("npx p0 triage");
-    await expect(resolveTriageCommand({} as DesktopBridge)).resolves.toBe("npx p0 triage");
+    await expect(resolveTriageCommand(undefined)).resolves.toBe("p0 triage");
+    await expect(resolveTriageCommand({} as DesktopBridge)).resolves.toBe("p0 triage");
     await expect(resolveTriageCommand(desktopWith(async () => notOnPath(null)))).resolves.toBe(
-      "npx p0 triage",
+      "p0 triage",
     );
     const staleWindowsPathEntry = { ...notOnPath(null), supported: true, onPath: true };
     await expect(
       resolveTriageCommand(desktopWith(async () => staleWindowsPathEntry)),
-    ).resolves.toBe("npx p0 triage");
+    ).resolves.toBe("p0 triage");
     await expect(
       resolveTriageCommand(desktopWith(() => Promise.reject(new Error("ipc closed")))),
-    ).resolves.toBe("npx p0 triage");
+    ).resolves.toBe("p0 triage");
   });
 });
 

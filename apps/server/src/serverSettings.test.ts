@@ -3452,7 +3452,12 @@ it.effect("publishes edits made before the restored settings watch is registered
                       Stream.concat(Stream.never),
                     );
                   }
-                  if (directory !== active) return fs.watch(directory, options);
+                  if (directory !== active) {
+                    // The settings directory's watch stays quiet: macOS replays the symlink made
+                    // before start to it, and that extra reload would publish ahead of the edit.
+                    options?.onReady?.();
+                    return Stream.never;
+                  }
                   if (yield* Deferred.isDone(replaced)) {
                     yield* Deferred.succeed(registering, undefined);
                     yield* Deferred.await(allowRegistration);

@@ -45,7 +45,7 @@ layer("p0code's earlier 112_DropUnusedProviderTurnIndexes", (it) => {
         yield* runMigrations();
 
         const recorded = yield* sql<{ readonly migration_id: number; readonly name: string }>`
-        SELECT migration_id, name FROM effect_sql_migrations WHERE migration_id >= 112
+        SELECT migration_id, name FROM effect_sql_migrations WHERE migration_id BETWEEN 112 AND 119
         ORDER BY migration_id
       `;
         assert.deepStrictEqual(

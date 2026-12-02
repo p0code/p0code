@@ -516,7 +516,7 @@ describe("p0 pair", () => {
           if (Exit.isFailure(exit)) {
             assert.include(
               String(Cause.squash(exit.cause)),
-              `p0@0.0.45 pair --base-dir ${baseDir}`,
+              `T3CODE_VERSION=0.0.45 sh && p0 pair --base-dir ${baseDir}`,
             );
           }
         }),
