@@ -2,7 +2,7 @@
 //! `components/sidebar/SidebarThreadRow.tsx` card and slim rows, `SidebarChrome.tsx`): pinned
 //! cards, active cards, then the Snoozed, Hidden and Settled shelves.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
 use gpui_kit::base::motion::PresenceSample;
@@ -18,7 +18,9 @@ use p0_i18n::{Catalog, Key};
 use p0_protocol::{ProjectShell, ThreadShell, ThreadStatus};
 use p0_theme as tokens;
 
+use super::inbox;
 use super::list_motion::{self, ListMotion};
+use super::order_key;
 use super::shelves::{self, Section};
 use super::{P0App, View, flow};
 use crate::a11y::Named as _;
@@ -108,27 +110,99 @@ fn shelf_threads(threads: &[ThreadShell], shelf: Section, now: DateTime<Utc>) ->
     out
 }
 
-/// The cards of the main list: the pinned block, then the rest by latest activity.
-fn card_threads<'a>(
+/// The cards of the sidebar's main list and of its Working section.
+struct Cards<'a> {
+    /// The pinned block, then the rest of the inbox.
+    main: Vec<&'a ThreadShell>,
+    working: Vec<&'a ThreadShell>,
+}
+
+/// Splits live threads into the main list and the Working section, each in the web's order:
+/// pinned by their saved order, the inbox by when each came back (or, without the Working
+/// section, by its saved order, newest first), and working threads by the last message sent.
+/// Project folders list the inbox by the last message sent, as the web's boring sidebar does.
+fn split_cards<'a>(
     threads: impl Iterator<Item = &'a ThreadShell>,
     now: DateTime<Utc>,
-) -> Vec<&'a ThreadShell> {
+    tracker: Option<&inbox::InboxTracker>,
+    by_send: bool,
+) -> Cards<'a> {
     let mut pinned = Vec::new();
     let mut active = Vec::new();
+    let mut working = Vec::new();
     for thread in threads.filter(|t| flow::is_live(t)) {
         match shelves::section(thread, now) {
             Section::Pinned => pinned.push(thread),
+            Section::Active if tracker.is_some_and(|t| t.is_working(thread)) => {
+                working.push(thread)
+            }
             Section::Active => active.push(thread),
             _ => {}
         }
     }
     shelves::sort_pinned(&mut pinned);
-    active.sort_by(|a, b| b.activity_timestamp().cmp(a.activity_timestamp()));
+    match tracker {
+        _ if by_send => inbox::sort_by_send(&mut active),
+        Some(tracker) => tracker.sort_by_return(&mut active),
+        None => order_key::sort_active_by_key(&mut active),
+    }
+    inbox::sort_by_send(&mut working);
     pinned.extend(active);
-    pinned
+    Cards {
+        main: pinned,
+        working,
+    }
 }
 
 impl P0App {
+    /// Whether running threads fold into the Working section: the setting, and not in project
+    /// folders, which already separate the work (the web's boring sidebar has none either).
+    pub(super) fn working_shelf_on(&self) -> bool {
+        self.prefs.sidebar_working_shelf_enabled && !self.group_by_project
+    }
+
+    /// Takes in the shells for the Working section, and arms the timer for the end of the next
+    /// grace period.
+    pub(super) fn observe_inbox(&mut self, cx: &mut Context<Self>) {
+        if self.working_shelf_on() {
+            self.inbox
+                .observe(&self.shell.threads, Utc::now().timestamp_millis());
+        } else {
+            self.inbox = Default::default();
+        }
+        let next = self.inbox.next_deadline();
+        if next == self.inbox_timer.as_ref().map(|(at, _)| *at) {
+            return;
+        }
+        self.inbox_timer = next.map(|at| {
+            let delay = Duration::from_millis((at - Utc::now().timestamp_millis()).max(0) as u64)
+                + Duration::from_millis(50);
+            let task = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                this.update(cx, |app, cx| {
+                    app.inbox_timer = None;
+                    app.observe_inbox(cx);
+                    cx.notify();
+                })
+                .ok();
+            });
+            (at, task)
+        });
+    }
+
+    fn cards<'a>(
+        &self,
+        threads: impl Iterator<Item = &'a ThreadShell>,
+        now: DateTime<Utc>,
+    ) -> Cards<'a> {
+        split_cards(
+            threads,
+            now,
+            self.working_shelf_on().then_some(&self.inbox),
+            self.group_by_project,
+        )
+    }
+
     /// Threads of the main list in sidebar order.
     pub(super) fn active_threads(&self) -> Vec<&ThreadShell> {
         let now = Utc::now();
@@ -137,14 +211,18 @@ impl P0App {
                 .shell
                 .projects
                 .iter()
-                .flat_map(|p| card_threads(self.shell.threads_for_project(&p.id).into_iter(), now))
+                .flat_map(|p| {
+                    self.cards(self.shell.threads_for_project(&p.id).into_iter(), now)
+                        .main
+                })
                 .collect();
         }
-        card_threads(self.shell.threads.iter(), now)
+        self.cards(self.shell.threads.iter(), now).main
     }
 
     fn shelf_expanded(&self, shelf: Section) -> bool {
         match shelf {
+            Section::Working => self.prefs.working_expanded,
             Section::Snoozed => self.prefs.snoozed_expanded,
             Section::Hidden => self.prefs.hidden_expanded,
             _ => self.prefs.settled_expanded,
@@ -153,7 +231,11 @@ impl P0App {
 
     /// A shelf's rows on screen: all (Settled by pages) when expanded, else only the open thread.
     fn shown_shelf(&self, shelf: Section) -> Vec<&ThreadShell> {
-        let threads = shelf_threads(&self.shell.threads, shelf, Utc::now());
+        let now = Utc::now();
+        let threads = match shelf {
+            Section::Working => self.cards(self.shell.threads.iter(), now).working,
+            _ => shelf_threads(&self.shell.threads, shelf, now),
+        };
         let open = self.selected_thread_id.as_deref();
         let expanded = self.shelf_expanded(shelf);
         let limit = match shelf {
@@ -185,14 +267,15 @@ impl P0App {
         if self.group_by_project {
             for project in &self.shell.projects {
                 top += 4.0 + 32.0;
-                for thread in
-                    card_threads(self.shell.threads_for_project(&project.id).into_iter(), now)
+                for thread in self
+                    .cards(self.shell.threads_for_project(&project.id).into_iter(), now)
+                    .main
                 {
                     place(thread, &mut top);
                 }
             }
         } else {
-            for thread in card_threads(self.shell.threads.iter(), now) {
+            for thread in self.cards(self.shell.threads.iter(), now).main {
                 place(thread, &mut top);
             }
         }
@@ -204,15 +287,26 @@ impl P0App {
     pub(super) fn shelf_slots(&self) -> Vec<list_motion::Slot> {
         let mut slots = Vec::new();
         let mut top = 0.0;
-        for shelf in [Section::Snoozed, Section::Hidden, Section::Settled] {
+        for shelf in [
+            Section::Working,
+            Section::Snoozed,
+            Section::Hidden,
+            Section::Settled,
+        ] {
             top += 32.0;
+            // Working threads are cards, the other shelves' threads slim rows.
+            let height = if shelf == Section::Working {
+                ROW_HEIGHT + 4.0
+            } else {
+                SLIM_ROW_HEIGHT
+            };
             for thread in self.shown_shelf(shelf) {
                 slots.push(list_motion::Slot {
                     id: shelf_row_key(shelf, &thread.id),
                     top,
-                    height: SLIM_ROW_HEIGHT,
+                    height,
                 });
-                top += SLIM_ROW_HEIGHT;
+                top += height;
             }
         }
         slots
@@ -221,7 +315,12 @@ impl P0App {
     /// Every row in the order shown, which next and previous thread step through.
     pub(super) fn sidebar_threads(&self) -> Vec<&ThreadShell> {
         let mut threads = self.active_threads();
-        for shelf in [Section::Snoozed, Section::Hidden, Section::Settled] {
+        for shelf in [
+            Section::Working,
+            Section::Snoozed,
+            Section::Hidden,
+            Section::Settled,
+        ] {
             threads.extend(self.shown_shelf(shelf));
         }
         threads
@@ -247,7 +346,8 @@ impl P0App {
         let [snoozed_count, hidden_count, settled_count] =
             [Section::Snoozed, Section::Hidden, Section::Settled]
                 .map(|shelf| shelf_threads(&self.shell.threads, shelf, now).len());
-        let shelved = snoozed_count + hidden_count + settled_count;
+        let working_count = self.cards(self.shell.threads.iter(), now).working.len();
+        let shelved = working_count + snoozed_count + hidden_count + settled_count;
 
         let no_projects = self.shell.projects.is_empty();
         if no_projects || threads.is_empty() && shelved == 0 && !self.group_by_project {
@@ -285,7 +385,7 @@ impl P0App {
             for project in &self.shell.projects {
                 list = list.child(self.render_project_header(project, palette, cx));
                 let own = self.shell.threads_for_project(&project.id);
-                for thread in card_threads(own.into_iter(), now) {
+                for thread in self.cards(own.into_iter(), now).main {
                     let row = self.render_thread_card(thread, palette, dark, false, window, cx);
                     list = list.child(moving_row(&self.motion.main, &thread.id, frame, row));
                 }
@@ -316,6 +416,7 @@ impl P0App {
         if !no_projects && (shelved > 0 || !self.shell.threads.is_empty()) {
             list = list.child(div().flex_1());
             for (shelf, count) in [
+                (Section::Working, working_count),
                 (Section::Snoozed, snoozed_count),
                 (Section::Hidden, hidden_count),
                 (Section::Settled, settled_count),
@@ -326,7 +427,13 @@ impl P0App {
                 }
                 list = list.child(self.render_shelf_header(shelf, count, palette, window, cx));
                 for thread in self.shown_shelf(shelf) {
-                    let row = self.render_shelf_row(thread, shelf, palette, window, cx);
+                    // Working threads are cards, as in the inbox they return to.
+                    let row = if shelf == Section::Working {
+                        self.render_thread_card(thread, palette, dark, false, window, cx)
+                    } else {
+                        self.render_shelf_row(thread, shelf, palette, window, cx)
+                            .into_any_element()
+                    };
                     let key = shelf_row_key(shelf, &thread.id);
                     list = list.child(moving_row(&self.motion.shelves, &key, frame, row));
                 }
@@ -793,6 +900,7 @@ impl P0App {
     ) -> impl IntoElement {
         let expanded = self.shelf_expanded(shelf);
         let (id, label) = match shelf {
+            Section::Working => ("sidebar-working", "Working"),
             Section::Snoozed => ("sidebar-snoozed", "Snoozed"),
             Section::Hidden => ("sidebar-hidden", "Hidden"),
             _ => ("sidebar-settled", "Settled"),
@@ -818,6 +926,7 @@ impl P0App {
             .on_click(cx.listener(move |this, _, window, cx| {
                 let mut prefs = this.prefs.clone();
                 match shelf {
+                    Section::Working => prefs.working_expanded = !prefs.working_expanded,
                     Section::Snoozed => prefs.snoozed_expanded = !prefs.snoozed_expanded,
                     Section::Hidden => prefs.hidden_expanded = !prefs.hidden_expanded,
                     _ => {
@@ -1556,7 +1665,8 @@ mod tests {
             thread("asleep", json!({"snoozedUntil": "9000-01-01T00:00:00Z"})),
             thread("settled", json!({"settledOverride": "settled"})),
         ];
-        let ids: Vec<&str> = card_threads(threads.iter(), Utc::now())
+        let ids: Vec<&str> = split_cards(threads.iter(), Utc::now(), None, false)
+            .main
             .iter()
             .map(|t| t.id.as_str())
             .collect();

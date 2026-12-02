@@ -81,6 +81,8 @@ fn device_defaults(prefs: &LocalPrefs) -> LocalPrefs {
         settled_expanded: prefs.settled_expanded,
         snoozed_expanded: prefs.snoozed_expanded,
         hidden_expanded: prefs.hidden_expanded,
+        working_expanded: prefs.working_expanded,
+        last_enabled_project_grouping_mode: prefs.last_enabled_project_grouping_mode.clone(),
         last_thread_id: prefs.last_thread_id.clone(),
         last_model: prefs.last_model.clone(),
         applied_default_theme: prefs.applied_default_theme.clone(),
@@ -116,6 +118,18 @@ fn changed_labels(prefs: &LocalPrefs) -> Vec<&'static str> {
         (
             prefs.in_app_notifications_enabled != d.in_app_notifications_enabled,
             "In-app notifications",
+        ),
+        (
+            prefs.sidebar_project_grouping_mode != d.sidebar_project_grouping_mode,
+            "Project Grouping",
+        ),
+        (
+            prefs.sidebar_project_sort_order != d.sidebar_project_sort_order,
+            "Project order",
+        ),
+        (
+            prefs.sidebar_working_shelf_enabled != d.sidebar_working_shelf_enabled,
+            "Working section",
         ),
         (
             prefs.diff_files_collapsed != d.diff_files_collapsed,

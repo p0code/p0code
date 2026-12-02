@@ -62,10 +62,40 @@ pub enum ProjectIcon {
     Unknown,
 }
 
+/// Where a project's repository came from, which decides what the sidebar groups together
+/// (`RepositoryIdentity`, with its `origin`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RepositoryIdentity {
+    #[serde(rename = "canonicalKey", default)]
+    pub canonical_key: String,
+    #[serde(rename = "rootPath", default)]
+    pub root_path: Option<String>,
+    #[serde(rename = "displayName", default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The repository a fork or clone came from.
+    #[serde(default)]
+    pub origin: Option<RepositoryOrigin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RepositoryOrigin {
+    #[serde(rename = "canonicalKey", default)]
+    pub canonical_key: String,
+    #[serde(rename = "displayName", default)]
+    pub display_name: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectShell {
     pub id: String,
     pub title: String,
+    /// Set once someone renames the project.
+    #[serde(rename = "hasCustomTitle", default)]
+    pub has_custom_title: Option<bool>,
+    #[serde(rename = "repositoryIdentity", default)]
+    pub repository_identity: Option<RepositoryIdentity>,
     #[serde(rename = "workspaceRoot")]
     pub workspace_root: String,
     /// The image file chosen as the project's favicon.
@@ -200,6 +230,35 @@ pub struct ThreadShell {
     pub latest_run_started_at: Option<String>,
     #[serde(rename = "latestRunCompletedAt", default)]
     pub latest_run_completed_at: Option<String>,
+    /// Without wakes and agent messages, which also use the user role.
+    #[serde(rename = "latestUserAuthoredMessageAt", default)]
+    pub latest_user_authored_message_at: Option<String>,
+    #[serde(rename = "unsettledAt", default)]
+    pub unsettled_at: Option<String>,
+    #[serde(rename = "activeOrderKey", default)]
+    pub active_order_key: Option<String>,
+    #[serde(rename = "activityRunStatus", default)]
+    pub activity_run_status: Option<ThreadStatus>,
+    #[serde(rename = "pendingBackgroundTasks", default)]
+    pub pending_background_tasks: Vec<PendingBackgroundTask>,
+    #[serde(rename = "pendingGuestMessageCount", default)]
+    pub pending_guest_message_count: u64,
+}
+
+/// Work a thread left running; only its kind and whether the agent waits on it matter here.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PendingBackgroundTask {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub awaited: Option<bool>,
+}
+
+impl PendingBackgroundTask {
+    /// The web's `backgroundWorkKindHoldsCompletion` and `awaited`.
+    pub fn holds_completion(&self) -> bool {
+        self.awaited == Some(true) || matches!(self.kind.as_str(), "subagent" | "background_task")
+    }
 }
 
 impl ThreadShell {

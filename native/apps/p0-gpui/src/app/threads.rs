@@ -12,6 +12,7 @@ use p0_protocol::{ModelSelection, ProjectShell};
 
 use super::flow::{self, Landing};
 use super::history::Place;
+use super::project_groups;
 use super::shelves;
 use super::{P0App, View};
 use crate::composer::composer_providers;
@@ -64,12 +65,46 @@ impl P0App {
         self.shell.projects.iter().find(|p| p.id == id)
     }
 
-    /// A project's name as lists show it; the scratch project reads "No project".
+    /// The grouping the user chose under Settings -> General -> Sidebar.
+    pub(crate) fn grouping_mode(&self) -> project_groups::GroupingMode {
+        project_groups::GroupingMode::from_setting(&self.prefs.sidebar_project_grouping_mode)
+    }
+
+    /// The projects a picker or the palette offers: matching repositories as one, pinned first,
+    /// archived left out, in the order chosen under Settings -> General -> Sidebar.
+    pub(crate) fn picker_groups(&self) -> Vec<project_groups::ProjectGroup<'_>> {
+        project_groups::for_pickers(
+            &self.shell.projects,
+            &self.shell.threads,
+            self.grouping_mode(),
+            project_groups::SortOrder::from_setting(&self.prefs.sidebar_project_sort_order),
+        )
+    }
+
+    /// A project's name as lists show it: a group of repositories under the name they share,
+    /// and the scratch project as "No project".
     pub(crate) fn project_label(&self, project: &ProjectShell) -> String {
         if self.is_scratch(project) {
-            self.i18n.tr("No project").to_owned()
+            return self.i18n.tr("No project").to_owned();
+        }
+        if self.grouping_mode() != project_groups::GroupingMode::Separate {
+            let groups = project_groups::build(&self.shell.projects, self.grouping_mode());
+            if let Some(group) = groups
+                .iter()
+                .find(|g| g.members.len() > 1 && g.contains(&project.id))
+            {
+                return group.label.clone();
+            }
+        }
+        project.title.clone()
+    }
+
+    /// A group's name in a picker.
+    pub(crate) fn group_label(&self, group: &project_groups::ProjectGroup<'_>) -> String {
+        if group.members.len() > 1 {
+            group.label.clone()
         } else {
-            project.title.clone()
+            self.project_label(group.representative)
         }
     }
 

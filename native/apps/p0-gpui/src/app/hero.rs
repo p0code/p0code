@@ -144,14 +144,15 @@ impl P0App {
         muted: gpui_kit::Hsla,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let projects: Vec<(String, String)> = self
-            .shell
-            .projects
-            .iter()
-            .filter(|p| p.archived_at.is_none())
-            .map(|p| (p.id.clone(), self.project_label(p)))
-            .collect();
         let current = self.draft_project_id.clone();
+        let projects: Vec<(String, String, bool)> = self
+            .picker_groups()
+            .iter()
+            .map(|g| {
+                let here = current.as_deref().is_some_and(|c| g.contains(c));
+                (g.representative.id.clone(), self.group_label(g), here)
+            })
+            .collect();
         let add = self.tr("Add project");
         let view = cx.entity();
         Button::new("hero-project")
@@ -176,11 +177,11 @@ impl P0App {
             )
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
                 menu = menu.min_w(px(224.0)).max_h(px(320.0)).scrollable(true);
-                for (id, name) in &projects {
+                for (id, name, here) in &projects {
                     let (id, view) = (id.clone(), view.clone());
                     menu = menu.item(
                         PopupMenuItem::new(SharedString::from(name.clone()))
-                            .checked(current.as_deref() == Some(id.as_str()))
+                            .checked(*here)
                             .on_click(move |_, window, cx| {
                                 view.update(cx, |app, cx| app.open_draft(id.clone(), window, cx));
                             }),

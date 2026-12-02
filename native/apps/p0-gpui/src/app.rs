@@ -40,9 +40,12 @@ mod flow;
 mod hero;
 mod history;
 mod hover;
+mod inbox;
 mod list_motion;
 mod modal;
+mod order_key;
 mod palette;
+mod project_groups;
 mod project_icon;
 mod shelves;
 mod sidebar;
@@ -143,6 +146,10 @@ pub struct P0App {
     project_icons: project_icon::IconCache,
     /// Moves a snoozed row back into the list when its wake time passes.
     wake_timer: Option<(chrono::DateTime<chrono::Utc>, gpui_kit::Task<()>)>,
+    /// Which threads are in the Working section, and when each last came back.
+    inbox: inbox::InboxTracker,
+    /// Moves a thread out of the Working section when its grace ends.
+    inbox_timer: Option<(i64, gpui_kit::Task<()>)>,
     /// The sidebar row under the pointer, which shows its action.
     hovered_row: Option<String>,
     /// The card whose snooze menu is open, which keeps its actions on screen.
@@ -256,6 +263,8 @@ impl P0App {
             checkout: Default::default(),
             project_icons: Default::default(),
             wake_timer: None,
+            inbox: Default::default(),
+            inbox_timer: None,
             hovered_row: None,
             snooze_menu_row: None,
             settled_visible: sidebar::SETTLED_INITIAL,
@@ -290,6 +299,7 @@ impl P0App {
         self.adopt_server_theme(window, cx);
         self.sync_project_icons(cx);
         self.arm_wake_timer(cx);
+        self.observe_inbox(cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(cx);
         self.sync_checkout(cx);

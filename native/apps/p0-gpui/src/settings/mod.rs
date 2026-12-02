@@ -110,6 +110,12 @@ pub fn web_url(base_url: &str, path: &str) -> String {
 fn default_true() -> bool {
     true
 }
+fn default_grouping() -> String {
+    "repository".to_owned()
+}
+fn default_project_order() -> String {
+    "updated_at".to_owned()
+}
 fn default_off() -> String {
     "off".to_owned()
 }
@@ -157,6 +163,21 @@ pub struct LocalPrefs {
     pub settled_expanded: bool,
     pub snoozed_expanded: bool,
     pub hidden_expanded: bool,
+    /// The Working section is open (it shows only the open thread while shut).
+    pub working_expanded: bool,
+    /// The web's `sidebarProjectGroupingMode`: `repository`, `repository_path` or `separate`.
+    #[serde(default = "default_grouping")]
+    pub sidebar_project_grouping_mode: String,
+    /// The grouping the switch returns to when turned back on (the web keeps it in browser
+    /// storage).
+    #[serde(default = "default_grouping")]
+    pub last_enabled_project_grouping_mode: String,
+    /// The web's `sidebarProjectSortOrder`: `updated_at`, `created_at` or `manual`.
+    #[serde(default = "default_project_order")]
+    pub sidebar_project_sort_order: String,
+    /// The web's `sidebarWorkingShelfEnabled`.
+    #[serde(default = "default_true")]
+    pub sidebar_working_shelf_enabled: bool,
     /// The thread open when the app last closed, opened again at the next start.
     pub last_thread_id: Option<String>,
     /// The model last picked, which a new thread starts with.
@@ -213,6 +234,11 @@ impl Default for LocalPrefs {
             settled_expanded: false,
             snoozed_expanded: false,
             hidden_expanded: false,
+            working_expanded: false,
+            sidebar_project_grouping_mode: default_grouping(),
+            last_enabled_project_grouping_mode: default_grouping(),
+            sidebar_project_sort_order: default_project_order(),
+            sidebar_working_shelf_enabled: true,
             last_thread_id: None,
             last_model: None,
             notification_mode: default_off(),
@@ -273,6 +299,7 @@ impl LocalPrefs {
             settled_expanded: fresh.settled_expanded,
             snoozed_expanded: fresh.snoozed_expanded,
             hidden_expanded: fresh.hidden_expanded,
+            working_expanded: fresh.working_expanded,
             last_thread_id: fresh.last_thread_id,
             // These count what this home's server set.
             applied_default_theme: fresh.applied_default_theme,

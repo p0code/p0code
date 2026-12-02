@@ -21,6 +21,13 @@ pub const TIMESTAMP_FORMATS: [(&str, &str); 3] = [
     ("24-hour", "24-hour"),
 ];
 
+/// The web's `SIDEBAR_PROJECT_SORT_ORDER_LABELS`.
+pub const PROJECT_ORDERS: [(&str, &str); 3] = [
+    ("updated_at", "Last user message"),
+    ("created_at", "Created at"),
+    ("manual", "Manual"),
+];
+
 pub const USAGE_DISPLAY_MODES: [(&str, &str); 2] = [("left", "Left"), ("used", "Used")];
 
 /// A boolean preference of this device and the web's copy for it.
@@ -121,6 +128,82 @@ impl P0App {
             )
             .rows(self.toggle_rows(palette, &IN_APP, cx));
 
+        let grouped = self.prefs.sidebar_project_grouping_mode != "separate";
+        let grouping = self.switch_of(
+            palette,
+            "setting-project-grouping",
+            "Project grouping",
+            grouped,
+            |this, on, window, cx| {
+                this.update_prefs(
+                    |p| {
+                        if !on && p.sidebar_project_grouping_mode != "separate" {
+                            p.last_enabled_project_grouping_mode =
+                                p.sidebar_project_grouping_mode.clone();
+                        }
+                        // Turning it back on returns to the mode it was last on in.
+                        p.sidebar_project_grouping_mode = if !on {
+                            "separate".to_owned()
+                        } else if p.last_enabled_project_grouping_mode == "repository_path" {
+                            "repository_path".to_owned()
+                        } else {
+                            "repository".to_owned()
+                        };
+                    },
+                    window,
+                    cx,
+                )
+            },
+            cx,
+        );
+        let order = self.select_of(
+            palette,
+            "project-order",
+            176.0,
+            &PROJECT_ORDERS.map(|(value, label)| (value.to_owned(), label)),
+            self.prefs.sidebar_project_sort_order.clone(),
+            |this, value, window, cx| {
+                this.update_prefs(|p| p.sidebar_project_sort_order = value, window, cx)
+            },
+            cx,
+        );
+        let working = self.switch_of(
+            palette,
+            "setting-working-shelf",
+            "Working section",
+            self.prefs.sidebar_working_shelf_enabled,
+            |this, on, window, cx| {
+                this.update_prefs(|p| p.sidebar_working_shelf_enabled = on, window, cx)
+            },
+            cx,
+        );
+        let sidebar = self
+            .section(palette, "Sidebar")
+            .row(
+                self.row(
+                    palette,
+                    "Project grouping",
+                    "Combine matching repositories across environments.",
+                )
+                .control(grouping),
+            )
+            .row(
+                self.row(
+                    palette,
+                    "Project order",
+                    "Order of projects in the sidebar project picker and command palette.",
+                )
+                .control(order),
+            )
+            .row(
+                self.row(
+                    palette,
+                    "Working section",
+                    "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.",
+                )
+                .control(working),
+            );
+
         let confirmations = self
             .section(palette, "Confirmations")
             .rows(self.toggle_rows(palette, &CONFIRMATIONS, cx));
@@ -192,6 +275,7 @@ impl P0App {
 
         ui::page()
             .child(notifications)
+            .child(sidebar)
             .child(confirmations)
             .child(display)
     }

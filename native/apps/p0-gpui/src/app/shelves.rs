@@ -14,6 +14,9 @@ use crate::work_entry::plural;
 pub(super) enum Section {
     Pinned,
     Active,
+    /// Active threads that are mid-run (the Working section); `section` never returns it, as the
+    /// web decides it from the live run, not from the thread's saved state.
+    Working,
     Snoozed,
     /// Snoozed with no wake time.
     Hidden,

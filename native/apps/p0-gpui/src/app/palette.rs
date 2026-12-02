@@ -281,14 +281,15 @@ impl P0App {
             first.strong = current.map(|(_, title)| title);
         }
 
-        for project in &self.shell.projects {
+        for group in self.picker_groups() {
+            let label = self.group_label(&group);
             let mut row = item(
                 PaletteGroup::Projects,
-                project.title.clone(),
-                PaletteAction::NewThreadIn(project.id.clone()),
+                label.clone(),
+                PaletteAction::NewThreadIn(group.representative.id.clone()),
             );
             row.detail = t("New thread");
-            row.project = Some(project.title.clone());
+            row.project = Some(label);
             items.push(row);
         }
         for model in models {
