@@ -74,6 +74,27 @@ export function createDeployEnvironmentAtoms<R, E>(
       concurrency: serialPerEnvironment,
       ...refreshOverview,
     });
+  const dockerApps = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:deploy:docker-apps",
+    tag: WS_METHODS.dockerList,
+    refreshIntervalMs: 5_000,
+  });
+  const dockerCommand = <
+    TTag extends typeof WS_METHODS.dockerDeploy | typeof WS_METHODS.dockerAction,
+  >(
+    label: string,
+    tag: TTag,
+  ) =>
+    createEnvironmentRpcCommand(runtime, {
+      label: `environment-data:deploy:${label}`,
+      tag,
+      scheduler: commandScheduler,
+      concurrency: serialPerEnvironment,
+      onSettled: (target, registry) =>
+        Effect.sync(() =>
+          registry.refresh(dockerApps({ environmentId: target.environmentId, input: {} })),
+        ),
+    });
   return {
     overview,
     cliStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
@@ -119,6 +140,15 @@ export function createDeployEnvironmentAtoms<R, E>(
           ),
         ),
     }),
+    /** Docker apps on the environment's own Docker Engine; polled while shown. */
+    dockerApps,
+    dockerLogs: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:deploy:docker-logs",
+      tag: WS_METHODS.dockerLogs,
+      staleTimeMs: 0,
+    }),
+    dockerDeploy: dockerCommand("docker-deploy", WS_METHODS.dockerDeploy),
+    dockerAction: dockerCommand("docker-action", WS_METHODS.dockerAction),
     link: command("link", WS_METHODS.deployLink),
     unlink: command("unlink", WS_METHODS.deployUnlink),
     updateAccount: command("update-account", WS_METHODS.deployUpdateAccount),

@@ -57,6 +57,7 @@ import {
 } from "./BuiltinDeployProviders.ts";
 import { DeployService, DeployWorkspace, layer as deployLayer, redact } from "./DeployService.ts";
 import * as DeployStore from "./DeployStore.ts";
+import { DockerDeploy } from "./docker/DockerDeploy.ts";
 import { ownServerDeployProvider } from "./ownServer.ts";
 
 const TOKEN = "tok-SECRET-4242";
@@ -1116,6 +1117,7 @@ describe("DeployService", () => {
     }),
   );
   const layerRealBuiltins = builtinsLayer.pipe(
+    Layer.provide(Layer.mock(DockerDeploy)({})),
     Layer.provide(ProcessRunner.layer),
     Layer.provide(
       Layer.mergeAll(
@@ -1128,7 +1130,7 @@ describe("DeployService", () => {
   );
 
   it.layer(layerFor([], layerRealBuiltins))((it) => {
-    it.effect("lists Vercel and Cloudflare as built-ins with their metadata", () =>
+    it.effect("lists Vercel, Cloudflare and Docker as built-ins with their metadata", () =>
       Effect.gen(function* () {
         const providers = (yield* (yield* DeployService).overview).providers;
         assert.deepStrictEqual(
@@ -1136,10 +1138,12 @@ describe("DeployService", () => {
           [
             ["vercel", "builtin", true],
             ["cloudflare", "builtin", true],
+            ["docker", "builtin", true],
           ],
         );
         assert.deepStrictEqual(providers[0]?.supportedTargetKinds, ["vercel-project"]);
         assert.deepStrictEqual(providers[1]?.supportedTargetKinds, ["pages", "worker"]);
+        assert.deepStrictEqual(providers[2]?.supportedTargetKinds, ["docker-app"]);
         assert.strictEqual(providers[0]?.version, "0.2.0");
         assert.strictEqual(providers[1]?.version, "0.3.0");
       }),

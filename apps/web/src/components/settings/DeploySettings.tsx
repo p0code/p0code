@@ -67,6 +67,8 @@ const targetKindLabel = (gt: ReturnType<typeof useGT>, kind: DeployTargetKind): 
       return gt("Worker", { $context: "deploy target kind" });
     case "vercel-project":
       return gt("Project", { $context: "deploy target kind" });
+    case "docker-app":
+      return gt("App", { $context: "deploy target kind" });
   }
 };
 

@@ -960,6 +960,8 @@
   "bace35968a82a17e": "Parcourir les fichiers de l’hôte, rechercher dans les espaces de travail et inspecter les modifications locales.",
   "9938941af8a7afc8": "Écrire des fichiers",
   "9539f815da4c2838": "Modifier les fichiers de l’espace de travail et enregistrer les plans sur le disque.",
+  "4b3cdc9cb9cce355": "Déployer des conteneurs",
+  "bd7183a318dbbf3c": "Lancer, inspecter et supprimer les déploiements Docker de cet environnement.",
   "9a6a00f2d197db82": "Voir les accès",
   "57fc904473647c8d": "Inspecter les liens d’appairage et les clients autorisés.",
   "f4ad401ab58de6b6": "Gérer les accès",

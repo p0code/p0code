@@ -8,6 +8,7 @@ import * as PublicTunnels from "./tunnels/PublicTunnels.ts";
 import * as TunnelsRpc from "./tunnels/rpc.ts";
 import { PluginHost } from "./plugins/PluginHost.ts";
 import { DeployService } from "./deploy/DeployService.ts";
+import { DockerDeploy } from "./deploy/docker/DockerDeploy.ts";
 import { SelfRelayOperationError } from "@t3tools/contracts";
 import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
@@ -1565,6 +1566,7 @@ export const layerWsRpc = (
       });
       const pluginHost = yield* PluginHost;
       const deploy = yield* DeployService;
+      const docker = yield* DockerDeploy;
       const pluginInstaller = yield* PluginInstaller.PluginInstaller;
       const pluginShop = yield* PluginShopService.PluginShop;
       const dataBackup = yield* DataBackup;
@@ -2964,6 +2966,11 @@ export const layerWsRpc = (
         [WS_METHODS.deployRollback]: (input) => deploy.rollback(input),
         [WS_METHODS.deployDomains]: ({ projectId }) => deploy.domains(projectId),
         [WS_METHODS.deploySetEnv]: (input) => deploy.setEnv(input),
+        [WS_METHODS.dockerList]: () => docker.list,
+        [WS_METHODS.dockerInspect]: ({ name }) => docker.inspect(name),
+        [WS_METHODS.dockerLogs]: (input) => docker.logs(input),
+        [WS_METHODS.dockerDeploy]: (input) => docker.deploy(input),
+        [WS_METHODS.dockerAction]: (input) => docker.act(input),
         [WS_METHODS.pullRequestsList]: (input) => pullRequests.list(input),
         [WS_METHODS.pullRequestsListStats]: (input) => pullRequests.listStats(input),
         [WS_METHODS.pullRequestsFilterOptions]: (input) => pullRequests.filterOptions(input),

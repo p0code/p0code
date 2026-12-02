@@ -139,6 +139,7 @@ import * as SelfRelay from "./selfRelay/SelfRelay.ts";
 import * as PublicTunnels from "./tunnels/PublicTunnels.ts";
 import { PluginHost } from "./plugins/PluginHost.ts";
 import { DeployService } from "./deploy/DeployService.ts";
+import { DockerDeploy } from "./deploy/docker/DockerDeploy.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
@@ -908,6 +909,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   }),
   Layer.mock(PluginHost)({}),
   Layer.mock(DeployService)({}),
+  Layer.mock(DockerDeploy)({}),
   Layer.mock(PluginInstaller)({}),
   Layer.mock(PluginShop)({ catalogUrl: "https://example.com/index.json" }),
   Layer.mock(DataBackup)({}),

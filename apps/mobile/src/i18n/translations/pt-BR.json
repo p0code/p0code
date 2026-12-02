@@ -960,6 +960,8 @@
   "bace35968a82a17e": "Navegar pelos arquivos do host, pesquisar workspaces e inspecionar alterações locais.",
   "9938941af8a7afc8": "Gravar arquivos",
   "9539f815da4c2838": "Editar arquivos do workspace e salvar planos no disco.",
+  "4b3cdc9cb9cce355": "Implantar contêineres",
+  "bd7183a318dbbf3c": "Executar, inspecionar e remover implantações Docker neste ambiente.",
   "9a6a00f2d197db82": "Ver acesso",
   "57fc904473647c8d": "Inspecionar links de pareamento e clientes autorizados.",
   "f4ad401ab58de6b6": "Gerenciar acesso",

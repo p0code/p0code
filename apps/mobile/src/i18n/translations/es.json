@@ -960,6 +960,8 @@
   "bace35968a82a17e": "Explorar archivos del host, buscar en espacios de trabajo e inspeccionar cambios locales.",
   "9938941af8a7afc8": "Escribir archivos",
   "9539f815da4c2838": "Editar archivos del espacio de trabajo y guardar planes en disco.",
+  "4b3cdc9cb9cce355": "Desplegar contenedores",
+  "bd7183a318dbbf3c": "Ejecutar, inspeccionar y eliminar despliegues de Docker en este entorno.",
   "9a6a00f2d197db82": "Ver acceso",
   "57fc904473647c8d": "Inspeccionar enlaces de emparejamiento y clientes autorizados.",
   "f4ad401ab58de6b6": "Gestionar acceso",
