@@ -854,7 +854,7 @@ const COMPACT: FleetMetrics = {
   app: 124,
   wire: 28,
   pill: 80,
-  pillGap: 22,
+  pillGap: 18,
   card: 148,
   target: 146,
   linkRun: 40,
