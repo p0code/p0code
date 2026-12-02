@@ -18,6 +18,11 @@ import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
 import { offerT3Import, runT3ImportOnTheFly } from "./DesktopT3Import.ts";
 
+const FUTURE_MIGRATION = [
+  Math.max(...migrationManifest.map(([id]) => id)) + 1,
+  "FutureT3Migration",
+] as const;
+
 const seedT3Home = (stockHome: string, migrations: ReadonlyArray<readonly [number, string]>) => {
   const userdata = NodePath.join(stockHome, "userdata");
   NodeFS.mkdirSync(userdata, { recursive: true });
@@ -50,7 +55,7 @@ it.layer(NodeServices.layer)("DesktopT3Import", (it) => {
         const stockHome = path.join(homeDirectory, ".t3");
         yield* fs.makeDirectory(path.join(baseDir, "userdata"), { recursive: true });
         yield* fs.writeFileString(path.join(baseDir, "userdata", "settings.json"), '{"mine":true}');
-        seedT3Home(stockHome, [...migrationManifest, [120, "FutureT3Migration"]]);
+        seedT3Home(stockHome, [...migrationManifest, FUTURE_MIGRATION]);
 
         const errorBoxes: Array<{ title: string; content: string }> = [];
         let relaunched = false;
@@ -110,7 +115,7 @@ it.layer(NodeServices.layer)("DesktopT3Import", (it) => {
         const stockHome = path.join(homeDirectory, ".t3");
         yield* fs.makeDirectory(path.join(baseDir, "userdata"), { recursive: true });
         yield* fs.writeFileString(path.join(baseDir, "userdata", "settings.json"), '{"mine":true}');
-        seedT3Home(stockHome, [...migrationManifest, [120, "FutureT3Migration"]]);
+        seedT3Home(stockHome, [...migrationManifest, FUTURE_MIGRATION]);
 
         let shutdownRequested = false;
 
