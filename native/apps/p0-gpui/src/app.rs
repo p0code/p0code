@@ -808,7 +808,15 @@ impl P0App {
             .text_xs()
             .text_color(palette.muted_foreground)
             .child(motion::status_dot(7.0, dot_color, trying))
-            .child(div().truncate().child(SharedString::from(label)));
+            // This one has to be read whole to be understood, so it wraps.
+            .child({
+                let text = div().min_w_0().child(SharedString::from(label));
+                if matches!(state, ConnectionState::SignedOutElsewhere { .. }) {
+                    text
+                } else {
+                    text.truncate()
+                }
+            });
         if let Some(action) = action {
             let bridge = self.bridge.clone();
             chip = chip.child(
