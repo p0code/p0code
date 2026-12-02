@@ -430,7 +430,9 @@ describe("environment theme", () => {
       }),
   );
 
-  it.live.skipIf(!symlinksSupported)(
+  // Needs inotify, which follows the watched directory's inode when its grandparent is renamed.
+  // macOS FSEvents follows the path, so only the held probe could see the change there.
+  it.live.skipIf(!symlinksSupported || HostProcess.Platform.defaultValue() !== "linux")(
     "publishes themes when a linked theme directory's original grandparent is restored between probes",
     () =>
       Effect.gen(function* () {
@@ -622,8 +624,8 @@ describe("environment theme", () => {
         assert.match(reserved.message, /not a valid theme id/);
         const unknown = yield* themes.apply({ themeId: "missing" }).pipe(Effect.flip);
         assert.match(unknown.message, /not a built-in or published theme/);
-        yield* themes.apply({ themeId: "grove" });
-        yield* themes.apply({ themeId: "grove", appearance: "dark" });
+        yield* themes.apply({ themeId: "ocean" });
+        yield* themes.apply({ themeId: "ocean", appearance: "dark" });
         yield* themes.apply({ appearance: "light" });
 
         assert.deepEqual(
@@ -633,8 +635,8 @@ describe("environment theme", () => {
         // Only a theme that was published or already exists becomes the environment theme.
         assert.deepEqual(selected, [
           { theme: "agent-look" },
-          { theme: "grove" },
-          { theme: "grove", appearance: "dark" },
+          { theme: "ocean" },
+          { theme: "ocean", appearance: "dark" },
           { appearance: "light" },
         ]);
       }),

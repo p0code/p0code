@@ -24,7 +24,7 @@ Code server, so it gives you any restart steps and does not do them itself.
 If the app won't start or in-app triage fails, run:
 
 ```sh
-npx p0 triage
+p0 triage
 ```
 
 It starts Claude Code, Codex, or Antigravity in your terminal with the same
@@ -32,8 +32,8 @@ instructions. If more than one is installed, it asks which to use. You can also
 choose explicitly:
 
 ```sh
-npx p0 triage --agent antigravity
-npx p0 triage --agent codex
+p0 triage --agent antigravity
+p0 triage --agent codex
 ```
 
 Antigravity needs Google's standalone `agy` CLI on your `PATH` and its own sign-in.

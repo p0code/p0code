@@ -210,7 +210,7 @@ The limit decides which modes p0code asks the provider for. It is not a sandbox;
 `clients` allows any subset of `desktop`, `local-browser`, and `remote` (keep `desktop` on desktop machines).
 
 - `desktop`: as the desktop app's own server.
-- `local-browser`: as a server only browsers on this machine reach, such as `npx p0`.
+- `local-browser`: as a server only browsers on this machine reach, such as `p0 serve`.
 - `remote`: reachable from phones, other computers, and app.t3.codes over the network.
 
 `remote` is the line that matters. A server reachable from the network also accepts browsers on

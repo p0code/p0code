@@ -10,22 +10,14 @@ launch p0code and configure providers afterwards.
 
 ## Command line
 
-Install the `t3` command to `~/.local/bin`:
+Install the `p0` command to `~/.local/bin` (Apple silicon macOS and x64/arm64 Linux):
 
 ```bash
-# macOS / Linux
-curl -fsSL https://t3.codes/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh
 ```
 
-```powershell
-# Windows (PowerShell)
-irm https://t3.codes/install.ps1 | iex
-```
-
-This installs the `p0` command to `~/.local/bin`. If that folder is not on your
-`PATH` yet, the installer says so and, for zsh, bash on Linux, and fish, prints
-a command to add it. On Windows, `p0` works in the same PowerShell window right
-away; add the folder to your `PATH` for new windows. If a `p0` that the
+If that folder is not on your `PATH` yet, the installer says so and, for zsh,
+bash on Linux, and fish, prints a command to add it. If a `p0` that the
 installer or the desktop app did not create is already there, it leaves that
 one alone and stops. Set `T3CODE_CHANNEL=nightly` to install the nightly train, or
 `T3CODE_VERSION` to pin an exact version.
@@ -49,12 +41,8 @@ command it names and open the pairing URL to connect to that server. Stop it
 before starting a replacement, or use a different `--base-dir` for an
 independent server.
 
-To try p0code once without installing it, run `npx p0@latest` instead (needs
-Node.js for `npx`). It offers to install the `p0` command first. If you say no,
-it asks again at the next minor release, and `npx p0 install` installs it later.
-`npx p0` always runs the version npm picked, even when a `p0` is installed. On
-the nightly train, run your installed `p0` (for example `p0 relay status`), not
-`npx p0`, which runs the latest stable release.
+p0code is not published to npm. The `p0` package there is unrelated, so do not
+run `npx p0`.
 
 ### Intel Macs
 

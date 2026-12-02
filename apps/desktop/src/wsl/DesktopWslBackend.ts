@@ -128,7 +128,7 @@ export const layer = Layer.effect(
                 Ref.set(
                   preflightErrorRef,
                   Option.some(
-                    "Another p0code server is using this distro's T3 home, or an older background service is set up for it. Stop that server or pair with it, or try `p0 update` in the distro. If the older launcher cannot update, run `p0 service uninstall` and optionally reinstall with `p0 service install` from a current CLI in the distro. Use `npx p0@latest` if `p0` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command.",
+                    "Another p0code server is using this distro's T3 home, or an older background service is set up for it. Stop that server or pair with it, or try `p0 update` in the distro. If the older launcher cannot update, run `p0 service uninstall` and optionally reinstall with `p0 service install` from a current CLI in the distro. If `p0` is missing or outdated, reinstall it in the distro with `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh`, and pass `--base-dir` with the service's T3 home to each command.",
                   ),
                 ),
               ),

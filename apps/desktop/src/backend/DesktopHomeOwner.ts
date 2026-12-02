@@ -96,7 +96,7 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
     onNone: () =>
       m(
         msg(
-          "Another p0code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `p0 update`. If the older launcher cannot update, run `p0 service uninstall` and optionally reinstall with `p0 service install` from a current CLI. Use `npx p0@latest` if `p0` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server.",
+          "Another p0code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `p0 update`. If the older launcher cannot update, run `p0 service uninstall` and optionally reinstall with `p0 service install` from a current CLI. If `p0` is missing or outdated, reinstall it with `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh`, and pass `--base-dir` with the service's T3 home to each command. Then reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server.",
         ),
       ),
     onSome: (owner) => {

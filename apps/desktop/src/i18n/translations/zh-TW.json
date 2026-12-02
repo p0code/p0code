@@ -40,7 +40,7 @@
   "8f3f7a250a9d72b6": "本次啟動 p0code 將使用 Windows 後端，並在下次啟動應用時重試 WSL。",
   "b5435aa5b470bafd": "WSL 後端無法啟動",
   "38ffde1dc485c60f": "正在回退到 Windows 後端，以便開啟 p0code。修復 WSL 發行版後，請在“設定 > 共享與訪問”中重新啟用 WSL 後端。",
-  "b8e502e6d56f98fa": "另一個 p0code 伺服器（例如後臺服務）正在使用此資料目錄，或此目錄已配置舊版後臺服務。請停止該伺服器，或嘗試 `p0 update`。如果舊版啟動器無法更新，請執行 `p0 service uninstall`，並可使用當前 CLI 執行 `p0 service install` 重新安裝。如果 `p0` 缺失或過舊，請使用 `npx p0@latest`，並在每條命令中透過 `--base-dir` 指定該服務的 T3 主目錄。然後重新開啟 p0code。你也可以設定單獨的 p0code_HOME，並與正在執行的伺服器配對。",
+  "12a335367fe40b46": "另一個 p0code 伺服器（例如後臺服務）正在使用此資料目錄，或此目錄已配置舊版後臺服務。請停止該伺服器，或嘗試 `p0 update`。如果舊版啟動器無法更新，請執行 `p0 service uninstall`，並可使用當前 CLI 執行 `p0 service install` 重新安裝。如果 `p0` 缺失或過舊，請使用 `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh` 重新安裝，並在每條命令中透過 `--base-dir` 指定該服務的 T3 主目錄。然後重新開啟 p0code。你也可以設定單獨的 p0code_HOME，並與正在執行的伺服器配對。",
   "e71c93e2200e4aea": "p0code 後臺服務正在使用此 T3 主目錄（PID {pid}，埠 {port}，版本 {version}）。請使用 `p0 service uninstall` 停止它，並透過 `--base-dir` 傳入此 T3 主目錄，然後重新開啟 p0code。你也可以設定單獨的 p0code_HOME 並與正在執行的伺服器配對。",
   "eb83cc74d563681b": "p0code 後臺服務正在使用此 T3 主目錄（PID {pid}，埠 {port}）。請使用 `p0 service uninstall` 停止它，並透過 `--base-dir` 傳入此 T3 主目錄，然後重新開啟 p0code。你也可以設定單獨的 p0code_HOME 並與正在執行的伺服器配對。",
   "a72c92014f9b1ba7": "另一個 p0code 伺服器（例如 `p0 serve`，或透過 SSH 啟動的伺服器）正在使用此 T3 主目錄（PID {pid}，埠 {port}，版本 {version}）。如果是另一臺機器上的 p0code 應用透過 SSH 啟動了它，該應用會重新啟動它：請在那裡移除或斷開該 SSH 環境，或退出該應用。然後停止該伺服器，並重新開啟 p0code。你也可以設定單獨的 p0code_HOME 並與正在執行的伺服器配對。",
