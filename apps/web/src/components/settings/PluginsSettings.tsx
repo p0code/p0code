@@ -124,11 +124,7 @@ function EnvironmentPlugins({
           onChange={snapshot.refresh}
         />
       ) : (
-        <SettingsSection title={gt("Plugin shop")}>
-          <div className="px-4 py-3">
-            <PluginShopTab environmentId={environmentId} onChange={snapshot.refresh} />
-          </div>
-        </SettingsSection>
+        <PluginShopTab environmentId={environmentId} onChange={snapshot.refresh} />
       )}
       {tab === "installed" ? (
         <>
