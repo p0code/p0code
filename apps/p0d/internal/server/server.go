@@ -60,7 +60,6 @@ type Server struct {
 
 	desktopSecret   *auth.DesktopSecret
 	desktopFailures failureLimiter
-	desktopSockets  liveSessions
 }
 
 // Start listens and serves in the background.
@@ -236,9 +235,6 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	if session.Subject == auth.DesktopSubject {
-		defer s.desktopSockets.hold(session.SessionID)()
-	}
 	go s.watchSession(ctx, conn, session)
 	conn.Serve(ctx)
 }
