@@ -14,6 +14,7 @@ use p0_i18n::{Catalog, Key};
 use p0_protocol::{ModelSelection, RuntimeMode, ServerConfig};
 use p0_theme::{self as tokens, ShadowLayer};
 
+use crate::a11y::Named as _;
 use crate::app::P0App;
 use crate::completions::CompletionKey;
 use crate::model_picker::{PickerProvider, find_model, picker_providers};
@@ -337,6 +338,7 @@ pub fn render_composer(
             });
 
     let attach = control("composer-attach-btn", palette, &colors)
+        .button_named(SharedString::from(app.i18n().tr("Attach files").to_owned()))
         .px(px(0.0))
         .w(px(28.0))
         .on_click(cx.listener(|this, _, window, cx| {
@@ -347,6 +349,7 @@ pub fn render_composer(
     // No voice input in the native client yet: the web's mic, shown disabled.
     let mic = div()
         .id("composer-mic-btn")
+        .button_named(SharedString::from(app.i18n().tr("Voice input").to_owned()))
         .flex_none()
         .size(px(28.0))
         .flex()
@@ -362,6 +365,7 @@ pub fn render_composer(
         && current_model.is_some();
     let send = div()
         .id("composer-send-btn")
+        .button_named(SharedString::from(app.i18n().tr("Send message").to_owned()))
         .flex_none()
         .size(px(32.0))
         .rounded_full()
@@ -393,6 +397,9 @@ pub fn render_composer(
     let stop = is_running.then(|| {
         div()
             .id("composer-stop-btn")
+            .button_named(SharedString::from(
+                app.i18n().tr("Stop generation").to_owned(),
+            ))
             .flex_none()
             .size(px(32.0))
             .rounded_full()

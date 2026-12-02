@@ -13,6 +13,7 @@ use p0_i18n::{APP_NAME, Catalog};
 use p0_theme as tokens;
 
 use super::{NavigateBack, NavigateForward, P0App};
+use crate::a11y::Named as _;
 use crate::theme::AppPalette;
 
 /// Distinct from the Electron app's, so window managers and settings do not mix the two up.
@@ -100,9 +101,11 @@ pub(super) fn titlebar_button(
     icon: &str,
     size: f32,
     enabled: bool,
+    label: impl Into<SharedString>,
 ) -> Stateful<Div> {
     div()
         .id(id)
+        .button_named(label)
         .size(px(tokens::WORKSPACE_TITLEBAR_CONTROL_SIZE))
         .flex()
         .flex_none()
@@ -159,22 +162,42 @@ impl P0App {
             .flex()
             .items_center()
             .child(
-                titlebar_button(palette, "sidebar-toggle", toggle_icon, 16.0, true)
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx))),
+                titlebar_button(
+                    palette,
+                    "sidebar-toggle",
+                    toggle_icon,
+                    16.0,
+                    true,
+                    self.i18n.tr("Toggle sidebar").to_owned(),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx))),
             )
             .child(div().w(px(ARROWS_GAP)))
             .child(
-                titlebar_button(palette, "navigate-back", "arrow-left", 14.0, back).on_click(
-                    cx.listener(|_, _, window, cx| {
-                        window.dispatch_action(Box::new(NavigateBack), cx)
-                    }),
-                ),
+                titlebar_button(
+                    palette,
+                    "navigate-back",
+                    "arrow-left",
+                    14.0,
+                    back,
+                    self.i18n.tr("Go back").to_owned(),
+                )
+                .on_click(cx.listener(|_, _, window, cx| {
+                    window.dispatch_action(Box::new(NavigateBack), cx)
+                })),
             )
             .child(
-                titlebar_button(palette, "navigate-forward", "arrow-right", 14.0, forward)
-                    .on_click(cx.listener(|_, _, window, cx| {
-                        window.dispatch_action(Box::new(NavigateForward), cx)
-                    })),
+                titlebar_button(
+                    palette,
+                    "navigate-forward",
+                    "arrow-right",
+                    14.0,
+                    forward,
+                    self.i18n.tr("Go forward").to_owned(),
+                )
+                .on_click(cx.listener(|_, _, window, cx| {
+                    window.dispatch_action(Box::new(NavigateForward), cx)
+                })),
             )
     }
 

@@ -11,6 +11,7 @@ use gpui_kit::{
 use p0_theme as tokens;
 
 use super::{P0App, View};
+use crate::a11y::Named as _;
 use crate::motion::Hint as _;
 use crate::settings::ui;
 use crate::theme::AppPalette;
@@ -260,7 +261,7 @@ impl P0App {
         let tip = SharedString::from(self.i18n.tr("Close (Esc)").to_owned());
         div()
             .id("app-modal-close")
-            .aria_label(SharedString::from(self.i18n.tr("Close").to_owned()))
+            .button_named(SharedString::from(self.i18n.tr("Close").to_owned()))
             .size(px(tokens::WORKSPACE_TITLEBAR_CONTROL_SIZE))
             .flex_none()
             .flex()

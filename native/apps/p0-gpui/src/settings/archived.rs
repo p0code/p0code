@@ -16,7 +16,17 @@ use crate::theme::AppPalette;
 #[derive(Default)]
 pub struct ArchivedUiState {
     requested: bool,
+    /// How many live threads there were when the list was last fetched: one more or fewer means a
+    /// thread was archived, restored or deleted, and the list is out of date.
+    live_threads: usize,
     confirm_delete_id: Option<String>,
+}
+
+impl ArchivedUiState {
+    /// The list is fetched again the next time the page draws.
+    pub fn mark_stale(&mut self) {
+        self.requested = false;
+    }
 }
 
 pub fn group_archived_threads<'a>(
@@ -57,8 +67,16 @@ impl P0App {
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.settings_ui.archived.requested {
-            self.settings_ui.archived.requested = true;
+        let live = self
+            .shell
+            .threads
+            .iter()
+            .filter(|t| t.archived_at.is_none() && t.deleted_at.is_none())
+            .count();
+        let state = &mut self.settings_ui.archived;
+        if !state.requested || state.live_threads != live {
+            state.requested = true;
+            state.live_threads = live;
             self.bridge.refresh_archived_threads();
         }
 

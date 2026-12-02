@@ -10,7 +10,8 @@ use gpui_kit::{
 use p0_protocol::{
     CHECKPOINT_DIFF_TRUNCATED_MARKER, Checkpoint, DiffPreviewInput, DiffPreviewResult,
     DiffSourceKind, FullThreadDiffInput, RPC_ORCHESTRATION_GET_FULL_THREAD_DIFF,
-    RPC_ORCHESTRATION_GET_TURN_DIFF, RPC_REVIEW_GET_DIFF_PREVIEW, ThreadTurnDiff, TurnDiffInput,
+    RPC_ORCHESTRATION_GET_TURN_DIFF, RPC_REVIEW_GET_DIFF_PREVIEW, RPC_VCS_LIST_REFS,
+    ThreadTurnDiff, TurnDiffInput, VcsListRefsInput, VcsListRefsResult,
 };
 
 use crate::app::P0App;
@@ -60,6 +61,8 @@ enum Status {
     Loading,
     Ready,
     Failed(String),
+    /// The thread's folder has no git history, so there are no diffs to show.
+    NotRepository,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,6 +145,7 @@ impl P0App {
         panel.status = Status::Loading;
         let bridge = self.bridge.clone();
         let fetch_key = key.clone();
+        let folder = panel.cwd.clone();
         cx.spawn(async move |this, cx| {
             let patch = match fetch_key.source {
                 DiffSource::Turn(turn) => bridge
@@ -186,6 +190,18 @@ impl P0App {
             let parsed = cx
                 .background_spawn(async move { patch.and_then(|p| parse_patch(&p)) })
                 .await;
+            // The server only says that loading the diff failed. When it did, ask whether the
+            // folder is a repository at all, since that is what the web tells the user.
+            let not_repo = match (&parsed, folder) {
+                (Err(_), Some(cwd)) => bridge
+                    .query::<_, VcsListRefsResult>(
+                        RPC_VCS_LIST_REFS,
+                        VcsListRefsInput { cwd, limit: 1 },
+                    )
+                    .await
+                    .is_ok_and(|listed| !listed.is_repo),
+                _ => false,
+            };
             this.update(cx, |app, cx| {
                 let panel = &mut app.right_panel.diff;
                 if panel.shown.as_ref() != Some(&fetch_key) {
@@ -200,6 +216,11 @@ impl P0App {
                         panel.truncated = truncated;
                         panel.status = Status::Ready;
                         panel.state.update(cx, |s, cx| s.set_files(files, cx));
+                    }
+                    Err(_) if not_repo => {
+                        panel.files.clear();
+                        panel.status = Status::NotRepository;
+                        panel.state.update(cx, |s, cx| s.set_files(Vec::new(), cx));
                     }
                     Err(err) => {
                         panel.files.clear();
@@ -307,6 +328,11 @@ impl P0App {
         let body = match &panel.status {
             Status::Idle | Status::Loading => notice(self.i18n.tr("Loading changes...").to_owned()),
             Status::Failed(err) => notice(err.clone()),
+            Status::NotRepository => notice(
+                self.i18n
+                    .tr("Turn diffs are unavailable because this project is not a git repository.")
+                    .to_owned(),
+            ),
             Status::Ready if panel.files.is_empty() => {
                 notice(self.i18n.tr("No net changes in this selection.").to_owned())
             }

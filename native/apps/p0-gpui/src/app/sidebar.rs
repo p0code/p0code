@@ -21,6 +21,7 @@ use p0_theme as tokens;
 use super::list_motion::{self, ListMotion};
 use super::shelves::{self, Section};
 use super::{P0App, View, flow};
+use crate::a11y::Named as _;
 use crate::composer::provider_icon;
 use crate::motion;
 use crate::motion::Hint as _;
@@ -381,9 +382,10 @@ impl P0App {
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let icon_button = |id: &'static str, name: &'static str, active: bool| {
+        let icon_button = |id: &'static str, name: &'static str, active: bool, label: &str| {
             div()
                 .id(id)
+                .button_named(SharedString::from(self.i18n.tr(label).to_owned()))
                 .size(px(tokens::WORKSPACE_TITLEBAR_CONTROL_SIZE))
                 .flex()
                 .items_center()
@@ -403,6 +405,7 @@ impl P0App {
             .child(
                 div()
                     .id("sidebar-search")
+                    .button_named(SharedString::from(self.i18n.tr("Search").to_owned()))
                     .flex_1()
                     .min_w_0()
                     .h(px(32.0))
@@ -428,19 +431,22 @@ impl P0App {
                     .flex()
                     .flex_none()
                     .child(
-                        icon_button("sidebar-projects", "folder", self.group_by_project).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.group_by_project = !this.group_by_project;
-                                cx.notify();
-                            }),
-                        ),
+                        icon_button(
+                            "sidebar-projects",
+                            "folder",
+                            self.group_by_project,
+                            "Projects",
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.group_by_project = !this.group_by_project;
+                            cx.notify();
+                        })),
                     )
                     .child(
-                        icon_button("sidebar-new-thread", "square-pen", false).on_click(
-                            cx.listener(|this, _, window, cx| {
+                        icon_button("sidebar-new-thread", "square-pen", false, "New thread")
+                            .on_click(cx.listener(|this, _, window, cx| {
                                 this.start_new_thread(None, window, cx)
-                            }),
-                        ),
+                            })),
                     ),
             )
     }
@@ -495,6 +501,7 @@ impl P0App {
             .child(
                 div()
                     .id(SharedString::from(format!("proj-new-{}", project.id)))
+                    .button_named(SharedString::from(self.i18n.tr("New thread").to_owned()))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.start_new_thread(Some(new_pid.clone()), window, cx);
@@ -551,6 +558,7 @@ impl P0App {
         let hover = palette.foreground;
         div()
             .id(SharedString::from(id))
+            .button_named(tooltip.clone())
             .flex_none()
             .h(px(20.0))
             .px(px(6.0))
@@ -715,6 +723,7 @@ impl P0App {
         let id = if ghost { "thread-ghost" } else { "thread-row" };
         let row = div()
             .id(SharedString::from(format!("{id}-{}", thread.id)))
+            .button_named(SharedString::from(self.title_of(thread)))
             .h(px(ROW_HEIGHT))
             // The web's light ring is inset; a GPUI border takes layout space, so the
             // padding gives that pixel back.
@@ -790,6 +799,10 @@ impl P0App {
         };
         div()
             .id(id)
+            .button_named(SharedString::from(format!(
+                "{} ({count})",
+                self.i18n.tr(label)
+            )))
             .flex_none()
             .h(px(32.0))
             .mx(px(2.0))
@@ -924,6 +937,7 @@ impl P0App {
         let menu = self.thread_menu(thread, palette.muted_foreground, cx);
         div()
             .id(SharedString::from(format!("thread-row-{}", thread.id)))
+            .button_named(SharedString::from(self.title_of(thread)))
             .flex_none()
             .h(px(SLIM_ROW_HEIGHT))
             .px(px(10.0))
@@ -960,6 +974,10 @@ impl P0App {
     ) -> impl IntoElement {
         div()
             .id("sidebar-settled-more")
+            .button_named(SharedString::from(
+                self.i18n
+                    .tr_format("Show {count} more", &[("count", &count.to_string())]),
+            ))
             .flex_none()
             .h(px(SLIM_ROW_HEIGHT))
             .px(px(10.0))
@@ -998,6 +1016,7 @@ impl P0App {
         let group = SharedString::from(format!("unpin-{}", thread.id));
         div()
             .id(group.clone())
+            .button_named(SharedString::from(self.i18n.tr("Unpin thread").to_owned()))
             .group(group.clone())
             .relative()
             .flex_none()
@@ -1039,6 +1058,9 @@ impl P0App {
             .map(|woke| woke.to_owned().max(thread.updated_at.clone()));
         div()
             .id(SharedString::from(format!("woke-{}", thread.id)))
+            .button_named(SharedString::from(
+                self.i18n.tr("Dismiss Woke notification").to_owned(),
+            ))
             .flex_none()
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1253,6 +1275,7 @@ impl P0App {
             let label = SharedString::from(self.i18n.tr(label).to_owned());
             div()
                 .id(id)
+                .button_named(label.clone())
                 .size(px(32.0))
                 .flex()
                 .items_center()

@@ -321,9 +321,17 @@ impl P0App {
         input
     }
 
+    /// The page's name, or any setting on it, matches the query (the web's settings search).
     fn section_matches(&self, section: &Section, query: &str) -> bool {
         self.i18n.tr(section.label).to_lowercase().contains(query)
             || section.label.to_lowercase().contains(query)
+            || !self.setting_hits(section, query).is_empty()
+    }
+
+    /// The settings on a page that match the query.
+    fn setting_hits(&self, section: &Section, query: &str) -> Vec<&'static str> {
+        let translate = |text: &str| self.i18n.tr(text).to_owned();
+        super::search::hits(query, section.path, section.label, &translate)
     }
 
     fn render_settings_header(
@@ -436,8 +444,11 @@ impl P0App {
             .bridge
             .server_config()
             .is_some_and(|config| config.feature_flags["secretProviders"].as_bool() == Some(true));
+        // Diagnostics has no row of its own; a search that finds something on it lists it.
+        let searching = !query.is_empty();
         let listed = |s: &&Section| {
-            s.path != "/settings/diagnostics" && (s.path != "/settings/secrets" || secrets)
+            (s.path != "/settings/diagnostics" || searching)
+                && (s.path != "/settings/secrets" || secrets)
         };
 
         let field = div()
@@ -544,6 +555,34 @@ impl P0App {
                         )
                     }),
             );
+            // The settings that matched, when it was not the page's own name that did.
+            let named = self.i18n.tr(section.label).to_lowercase().contains(query)
+                || section.label.to_lowercase().contains(query);
+            if searching && !rail && !named {
+                let hits = self.setting_hits(section, query);
+                let mut found = div()
+                    .flex()
+                    .flex_col()
+                    .pl(px(tokens::SIDEBAR_ROW_CONTENT_INSET + 24.0))
+                    .pr(px(tokens::SIDEBAR_ROW_CONTENT_INSET))
+                    .mb(px(4.0));
+                for title in hits.iter().take(3) {
+                    found = found.child(
+                        ui::text_xs(div())
+                            .truncate()
+                            .text_color(palette.sidebar_muted_foreground)
+                            .child(SharedString::from(self.i18n.tr(title).to_owned())),
+                    );
+                }
+                if hits.len() > 3 {
+                    found = found.child(
+                        ui::text_xs(div())
+                            .text_color(palette.sidebar_muted_foreground.opacity(0.7))
+                            .child(SharedString::from(format!("+{}", hits.len() - 3))),
+                    );
+                }
+                list = list.child(found);
+            }
         }
         if !any {
             list = list.child(

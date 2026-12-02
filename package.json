@@ -21,6 +21,8 @@
     "i18n:check": "node scripts/i18n-check.ts",
     "native-theme:generate": "node scripts/native-theme.ts",
     "native-theme:check": "node scripts/native-theme.ts --check",
+    "native-settings-search:generate": "node scripts/native-settings-search.ts",
+    "native-settings-search:check": "node scripts/native-settings-search.ts --check",
     "licenses:sync": "node scripts/sync-third-party-license-notices.ts",
     "icons:export:android": "node scripts/export-android-icons.ts",
     "build": "vp run --filter './apps/*' build",

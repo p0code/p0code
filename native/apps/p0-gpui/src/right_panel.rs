@@ -5,6 +5,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
+use crate::a11y::Named as _;
 use crate::app::P0App;
 use crate::diff_panel::DiffPanel;
 use crate::explorer::FileExplorer;
@@ -110,6 +111,7 @@ impl P0App {
             let selected = this_tab == current;
             div()
                 .id(id)
+                .button_named(SharedString::from(label.to_owned()))
                 .px(px(8.0))
                 .py(px(3.0))
                 .rounded(px(6.0))
@@ -166,6 +168,7 @@ impl P0App {
             .child(
                 div()
                     .id("right-panel-close")
+                    .button_named(SharedString::from(self.i18n.tr("Close").to_owned()))
                     .px(px(6.0))
                     .cursor_pointer()
                     .text_color(palette.muted_foreground)

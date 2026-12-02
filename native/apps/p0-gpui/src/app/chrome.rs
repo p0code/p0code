@@ -184,23 +184,44 @@ impl P0App {
             .items_center()
             .gap(px(4.0))
             .child(
-                titlebar_button(palette, "header-details", "square-menu", 16.0, true)
-                    .when(details_open, |d| d.bg(palette.row_selected))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_details(window, cx))),
+                titlebar_button(
+                    palette,
+                    "header-details",
+                    "square-menu",
+                    16.0,
+                    true,
+                    self.i18n.tr("Thread details").to_owned(),
+                )
+                .when(details_open, |d| d.bg(palette.row_selected))
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_details(window, cx))),
             )
             .child(
-                titlebar_button(palette, "header-terminal", "panel-bottom", 16.0, ready)
-                    .when(terminal_open, |d| d.bg(palette.row_selected))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx))),
+                titlebar_button(
+                    palette,
+                    "header-terminal",
+                    "panel-bottom",
+                    16.0,
+                    ready,
+                    self.i18n.tr("Toggle terminal drawer").to_owned(),
+                )
+                .when(terminal_open, |d| d.bg(palette.row_selected))
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx))),
             )
             .child(
-                titlebar_button(palette, "header-panel", "panel-right", 16.0, ready)
-                    .when(panel_open, |d| d.bg(palette.row_selected))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.selected_thread_id.is_some() {
-                            this.toggle_right_panel(PanelTab::Diff, cx)
-                        }
-                    })),
+                titlebar_button(
+                    palette,
+                    "header-panel",
+                    "panel-right",
+                    16.0,
+                    ready,
+                    self.i18n.tr("Toggle right panel").to_owned(),
+                )
+                .when(panel_open, |d| d.bg(palette.row_selected))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.selected_thread_id.is_some() {
+                        this.toggle_right_panel(PanelTab::Diff, cx)
+                    }
+                })),
             );
 
         match thread {

@@ -18,6 +18,8 @@ pub mod plugins;
 pub mod projects;
 pub mod providers;
 pub mod scheduled_tasks;
+mod search;
+mod search_index;
 mod shell;
 pub mod source_control;
 pub mod threads;

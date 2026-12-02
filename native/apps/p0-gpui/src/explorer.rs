@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use gpui_kit::StyledImage as _;
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::tree::{TreeEvent, TreeItem, TreeState, tree};
@@ -27,6 +28,36 @@ struct OpenFile {
     editor: Option<Entity<EditorState>>,
     truncated: bool,
     error: Option<String>,
+    /// An image on this machine's disk, drawn directly: the server reads files as text.
+    image: Option<std::path::PathBuf>,
+}
+
+/// Formats the viewer can draw as pictures.
+fn is_image(path: &str) -> bool {
+    const EXTENSIONS: &[&str] = &[
+        "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff",
+    ];
+    path.rsplit_once('.')
+        .is_some_and(|(_, ext)| EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
+}
+
+/// What the viewer says when the server could not return a file as text. The server's own
+/// message ("Failed to read workspace file") does not say that the file is simply not text.
+fn unreadable_message(path: &str, error: &str) -> String {
+    const BINARY: &[&str] = &[
+        "zip", "gz", "tgz", "xz", "bz2", "7z", "rar", "tar", "jar", "wasm", "so", "dylib", "dll",
+        "exe", "bin", "o", "a", "class", "pyc", "sqlite", "db", "mp3", "mp4", "mov", "wav", "ogg",
+        "ttf", "otf", "woff", "woff2", "psd", "dmg", "iso",
+    ];
+    let binary = path
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| BINARY.iter().any(|e| ext.eq_ignore_ascii_case(e)));
+    let lower = error.to_ascii_lowercase();
+    if binary || lower.contains("utf-8") || lower.contains("binary") || lower.contains("encoding") {
+        "Binary files cannot be previewed here.".to_owned()
+    } else {
+        format!("This file could not be read: {error}")
+    }
 }
 
 pub struct FileExplorer {
@@ -227,12 +258,19 @@ impl P0App {
         if explorer.open.as_ref().is_some_and(|f| f.path == path) {
             return;
         }
+        let image = is_image(&path).then(|| std::path::Path::new(&cwd).join(&path));
+        let is_picture = image.is_some();
         explorer.open = Some(OpenFile {
             path: path.clone(),
             editor: None,
             truncated: false,
             error: None,
+            image,
         });
+        if is_picture {
+            cx.notify();
+            return;
+        }
         let fetch = self.bridge.query::<_, ReadFileResult>(
             RPC_PROJECTS_READ_FILE,
             ReadFileInput {
@@ -266,7 +304,7 @@ impl P0App {
                                     .default_value(contents)
                             }));
                         }
-                        Err(err) => open.error = Some(err),
+                        Err(err) => open.error = Some(unreadable_message(&path, &err)),
                     }
                     cx.notify();
                 })
@@ -348,6 +386,17 @@ impl P0App {
             return col.child(tree_box.flex_1());
         };
         let viewer = match (&open.editor, &open.error) {
+            _ if open.image.is_some() => div()
+                .id("explorer-image")
+                .size_full()
+                .overflow_y_scroll()
+                .p(px(8.0))
+                .child(
+                    gpui_kit::img(open.image.clone().unwrap_or_default())
+                        .max_w_full()
+                        .object_fit(gpui_kit::ObjectFit::Contain),
+                )
+                .into_any_element(),
             (Some(editor), _) => Editor::new(editor)
                 .readonly(true)
                 .bordered(false)
@@ -356,8 +405,8 @@ impl P0App {
             (None, Some(err)) => div()
                 .p(px(12.0))
                 .text_sm()
-                .text_color(palette.error)
-                .child(SharedString::from(err.clone()))
+                .text_color(palette.muted_foreground)
+                .child(SharedString::from(self.i18n.tr(err).to_owned()))
                 .into_any_element(),
             (None, None) => div()
                 .p(px(12.0))
@@ -424,5 +473,20 @@ mod tests {
         assert_eq!(basename("src/util/math.rs"), "math.rs");
         assert_eq!(parent("src/util/math.rs"), "src/util");
         assert_eq!(parent("README.md"), "");
+    }
+
+    #[test]
+    fn pictures_are_drawn_and_binaries_are_named() {
+        assert!(is_image("docs/shot.PNG") && is_image("a.jpeg") && !is_image("a.svg"));
+        assert!(!is_image("png"));
+        assert_eq!(
+            unreadable_message("pkg/app.zip", "Failed to read workspace file"),
+            "Binary files cannot be previewed here."
+        );
+        assert_eq!(
+            unreadable_message("a.txt", "stream did not contain valid UTF-8"),
+            "Binary files cannot be previewed here."
+        );
+        assert!(unreadable_message("a.txt", "EACCES").contains("EACCES"));
     }
 }
