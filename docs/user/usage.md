@@ -197,7 +197,8 @@ Muse Code reports its session and weekly windows and its tier once the Muse CLI 
 Until then it shows no limits. Readings are not kept across a server restart.
 
 Antigravity reports separate 5-hour and weekly windows for Gemini models and for shared Claude and
-GPT models on Google sign-ins, including usage outside p0code. See
+GPT models on Google sign-ins through `agy usage`, which needs Antigravity 1.5.22 or newer,
+including usage outside p0code. See
 [Antigravity](./providers-antigravity.md#check-access-and-troubleshoot).
 
 API-key accounts may not report subscription limits. This also applies to Claude connections
