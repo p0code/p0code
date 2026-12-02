@@ -13311,5 +13311,7 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "98e5d6abed8c5645": "无法重新排列队列",
+  "2b5e8f313fba7164": "拖动以重新排列队列中的消息"
 }

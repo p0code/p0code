@@ -13233,5 +13233,7 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "98e5d6abed8c5645": "대기열 순서를 변경할 수 없습니다",
+  "2b5e8f313fba7164": "드래그하여 대기 중인 메시지 순서 변경"
 }

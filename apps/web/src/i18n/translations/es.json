@@ -13291,5 +13291,7 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "98e5d6abed8c5645": "No se pudo reordenar la cola",
+  "2b5e8f313fba7164": "Arrastra para reordenar el mensaje en cola"
 }

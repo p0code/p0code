@@ -13302,5 +13302,7 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "98e5d6abed8c5645": "Det gick inte att ändra ordningen i kön",
+  "2b5e8f313fba7164": "Dra för att flytta det köade meddelandet"
 }

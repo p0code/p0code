@@ -13236,5 +13236,7 @@
     },
     "."
   ],
-  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target."
+  "4b450eaae2eb0a12": "Choose a checkout above to configure its deploy target.",
+  "98e5d6abed8c5645": "キューを並べ替えられませんでした",
+  "2b5e8f313fba7164": "ドラッグしてキュー内のメッセージを並べ替える"
 }
