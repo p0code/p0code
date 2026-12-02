@@ -32,6 +32,7 @@ use p0_terminal::TerminalEngine as _;
 use crate::terminal::{CELL_WIDTH, DRAWER_ROWS, SharedTerminal, key_bytes};
 use crate::theme::AppPalette;
 
+mod calendar;
 mod checkout;
 mod chrome;
 mod details;

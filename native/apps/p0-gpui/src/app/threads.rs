@@ -38,7 +38,7 @@ pub enum Dialog {
         input: Entity<InputState>,
         _sub: Subscription,
     },
-    /// The web's `CustomSnoozeDialog`, without its calendar popover: the date is typed.
+    /// The web's `CustomSnoozeDialog`; the date can be typed or picked from a calendar.
     CustomSnooze {
         thread_id: String,
         by_date: bool,
@@ -46,6 +46,8 @@ pub enum Dialog {
         time: Entity<InputState>,
         amount: Entity<InputState>,
         unit: shelves::CustomUnit,
+        /// The month showing in the date field's calendar, while it is open.
+        calendar: Option<(i32, u32)>,
         error: Option<String>,
         _subs: Vec<Subscription>,
     },
@@ -354,6 +356,7 @@ impl P0App {
             time,
             amount,
             unit: shelves::CustomUnit::Hours,
+            calendar: None,
             error: None,
             _subs: vec![date_sub, time_sub, amount_sub],
         });

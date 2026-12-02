@@ -283,6 +283,7 @@ impl P0App {
             time,
             amount,
             unit,
+            calendar,
             ..
         } = dialog
         else {
@@ -328,10 +329,64 @@ impl P0App {
             ))
         };
         let fields = if *by_date {
+            let open = calendar.is_some();
+            let toggle = div()
+                .id("snooze-calendar")
+                .flex_none()
+                .size(px(32.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(tokens::CONTROL_RADIUS))
+                .border_1()
+                .border_color(palette.input)
+                .bg(if open {
+                    palette.row_hover
+                } else {
+                    palette.popover
+                })
+                .cursor_pointer()
+                .hover(|s| s.bg(palette.row_hover))
+                .child(
+                    svg()
+                        .path(SharedString::from("icons/calendar.svg"))
+                        .size(px(16.0))
+                        .text_color(palette.muted_foreground),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(Dialog::CustomSnooze { calendar, date, .. }) = &mut this.dialog {
+                        *calendar = match calendar {
+                            Some(_) => None,
+                            None => {
+                                let typed = date.read(cx).value().to_string();
+                                let day =
+                                    chrono::NaiveDate::parse_from_str(typed.trim(), "%Y-%m-%d")
+                                        .unwrap_or_else(|_| chrono::Local::now().date_naive());
+                                Some((chrono::Datelike::year(&day), chrono::Datelike::month(&day)))
+                            }
+                        };
+                    }
+                    cx.notify();
+                }));
             div()
                 .flex()
                 .gap(px(12.0))
-                .child(field("Date", date))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .child(label("Date"))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(6.0))
+                                .child(div().flex_1().min_w_0().child(Input::new(date)))
+                                .child(toggle),
+                        ),
+                )
                 .child(field("Time", time))
         } else {
             div()
@@ -384,6 +439,7 @@ impl P0App {
                     .child(mode("snooze-mode-duration", "Duration", !*by_date, false)),
             )
             .child(fields)
+            .children(self.render_snooze_calendar(dialog, palette, cx))
             .into_any_element()
     }
 
