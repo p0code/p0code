@@ -318,10 +318,105 @@ where
     out
 }
 
+/// What the custom snooze dialog asks for (`CustomSnoozeInput`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum CustomSnooze<'a> {
+    /// A local date as `YYYY-MM-DD` and a clock time as `HH:MM`.
+    Date {
+        date: &'a str,
+        time: &'a str,
+    },
+    Duration {
+        amount: &'a str,
+        unit: CustomUnit,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CustomUnit {
+    Minutes,
+    Hours,
+    Days,
+}
+
+fn has_shape(text: &str, shape: &str) -> bool {
+    text.len() == shape.len()
+        && text.bytes().zip(shape.bytes()).all(|(c, s)| match s {
+            b'0' => c.is_ascii_digit(),
+            _ => c == s,
+        })
+}
+
+/// `resolveCustomSnooze`: the wake time for the dialog's input, or `None` when it is malformed,
+/// names a time that does not exist (a daylight-saving gap or a rolled-over date) or is not
+/// ahead of `now`.
+pub(super) fn resolve_custom<Tz: TimeZone>(
+    input: CustomSnooze,
+    now: &DateTime<Tz>,
+) -> Option<DateTime<Utc>> {
+    let wake = match input {
+        CustomSnooze::Duration { amount, unit } => {
+            let amount: f64 = amount.trim().parse().ok()?;
+            if !amount.is_finite() || amount <= 0.0 {
+                return None;
+            }
+            let unit_ms = match unit {
+                CustomUnit::Minutes => 60_000.0,
+                CustomUnit::Hours => 3_600_000.0,
+                CustomUnit::Days => 86_400_000.0,
+            };
+            let millis = (amount * unit_ms).min(i64::MAX as f64 / 2.0) as i64;
+            now.with_timezone(&Utc)
+                .checked_add_signed(Duration::milliseconds(millis))?
+        }
+        CustomSnooze::Date { date, time } => {
+            if !has_shape(date, "0000-00-00") || !has_shape(time, "00:00") {
+                return None;
+            }
+            let date = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+            let clock = NaiveTime::parse_from_str(time, "%H:%M").ok()?;
+            now.timezone()
+                .from_local_datetime(&date.and_time(clock))
+                .earliest()?
+                .with_timezone(&Utc)
+        }
+    };
+    (wake > now.with_timezone(&Utc)).then_some(wake)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_custom_snooze_needs_a_real_time_ahead_of_now() {
+        let now = Utc.with_ymd_and_hms(2026, 3, 10, 12, 0, 0).unwrap();
+        let date = |date, time| resolve_custom(CustomSnooze::Date { date, time }, &now);
+        let after = |amount, unit| resolve_custom(CustomSnooze::Duration { amount, unit }, &now);
+        assert_eq!(
+            date("2026-03-11", "09:30"),
+            Some(Utc.with_ymd_and_hms(2026, 3, 11, 9, 30, 0).unwrap())
+        );
+        // Past, rolled over, and malformed dates are refused.
+        assert_eq!(date("2026-03-10", "11:59"), None);
+        assert_eq!(date("2026-02-30", "09:00"), None);
+        assert_eq!(date("2026-3-11", "09:00"), None);
+        assert_eq!(date("2026-03-11", "9:00"), None);
+        assert_eq!(date("2026-03-11", "24:00"), None);
+        assert_eq!(
+            after("2", CustomUnit::Hours),
+            Some(Utc.with_ymd_and_hms(2026, 3, 10, 14, 0, 0).unwrap())
+        );
+        assert_eq!(
+            after("1.5", CustomUnit::Days),
+            Some(Utc.with_ymd_and_hms(2026, 3, 12, 0, 0, 0).unwrap())
+        );
+        assert_eq!(after("0", CustomUnit::Minutes), None);
+        assert_eq!(after("-3", CustomUnit::Minutes), None);
+        assert_eq!(after("soon", CustomUnit::Minutes), None);
+        assert_eq!(after("inf", CustomUnit::Days), None);
+    }
 
     fn thread(extra: Value) -> ThreadShell {
         let mut value = json!({

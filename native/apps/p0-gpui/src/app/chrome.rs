@@ -163,7 +163,7 @@ impl P0App {
                             )
                             .dropdown_menu_with_anchor(
                                 Anchor::TopLeft,
-                                self.thread_menu(thread, cx),
+                                self.thread_menu(thread, palette.muted_foreground, cx),
                             ),
                     )
                     .into_any_element()
@@ -208,7 +208,7 @@ impl P0App {
                 .drag_region(row, cx)
                 .child(crumbs)
                 .child(controls)
-                .context_menu(self.thread_menu(thread, cx))
+                .context_menu(self.thread_menu(thread, palette.muted_foreground, cx))
                 .into_any_element(),
             None => self
                 .drag_region(row, cx)

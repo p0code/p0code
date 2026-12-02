@@ -12,6 +12,7 @@ use p0_protocol::{ModelSelection, ProjectShell};
 
 use super::flow::{self, Landing};
 use super::history::Place;
+use super::shelves;
 use super::{P0App, View};
 use crate::composer::composer_providers;
 
@@ -35,6 +36,17 @@ pub enum Dialog {
         thread_id: String,
         input: Entity<InputState>,
         _sub: Subscription,
+    },
+    /// The web's `CustomSnoozeDialog`, without its calendar popover: the date is typed.
+    CustomSnooze {
+        thread_id: String,
+        by_date: bool,
+        date: Entity<InputState>,
+        time: Entity<InputState>,
+        amount: Entity<InputState>,
+        unit: shelves::CustomUnit,
+        error: Option<String>,
+        _subs: Vec<Subscription>,
     },
 }
 
@@ -278,6 +290,41 @@ impl P0App {
         cx.notify();
     }
 
+    /// Opens the custom snooze dialog, which starts an hour ahead like the web's.
+    pub(crate) fn open_custom_snooze(
+        &mut self,
+        thread_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.palette = None;
+        let initial = chrono::Local::now() + chrono::Duration::hours(1);
+        let (amount, amount_sub) = self.dialog_input("2".to_owned(), "2".to_owned(), window, cx);
+        let (time, time_sub) = self.dialog_input(
+            "HH:MM".to_owned(),
+            initial.format("%H:%M").to_string(),
+            window,
+            cx,
+        );
+        let (date, date_sub) = self.dialog_input(
+            "YYYY-MM-DD".to_owned(),
+            initial.format("%Y-%m-%d").to_string(),
+            window,
+            cx,
+        );
+        self.dialog = Some(Dialog::CustomSnooze {
+            thread_id,
+            by_date: true,
+            date,
+            time,
+            amount,
+            unit: shelves::CustomUnit::Hours,
+            error: None,
+            _subs: vec![date_sub, time_sub, amount_sub],
+        });
+        cx.notify();
+    }
+
     pub(crate) fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(dialog) = self.dialog.take() {
             // Kept while it fades out.
@@ -312,6 +359,52 @@ impl P0App {
                 }
                 self.bridge.rename_thread(thread_id.clone(), title);
                 self.close_dialog(window, cx);
+            }
+            Some(Dialog::CustomSnooze {
+                thread_id,
+                by_date,
+                date,
+                time,
+                amount,
+                unit,
+                ..
+            }) => {
+                let (date, time, amount) = (
+                    date.read(cx).value().to_string(),
+                    time.read(cx).value().to_string(),
+                    amount.read(cx).value().to_string(),
+                );
+                let input = if *by_date {
+                    shelves::CustomSnooze::Date {
+                        date: date.trim(),
+                        time: time.trim(),
+                    }
+                } else {
+                    shelves::CustomSnooze::Duration {
+                        amount: &amount,
+                        unit: *unit,
+                    }
+                };
+                match shelves::resolve_custom(input, &chrono::Local::now()) {
+                    Some(until) => {
+                        let thread_id = thread_id.clone();
+                        let until = until.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+                        self.bridge.snooze_thread(thread_id, Some(until));
+                        self.close_dialog(window, cx);
+                    }
+                    None => {
+                        let message = self.i18n.tr(if *by_date {
+                            "Choose a valid date and time in the future."
+                        } else {
+                            "Enter a positive duration."
+                        });
+                        let message = message.to_owned();
+                        if let Some(Dialog::CustomSnooze { error, .. }) = &mut self.dialog {
+                            *error = Some(message);
+                        }
+                        cx.notify();
+                    }
+                }
             }
             None => {}
         }

@@ -3,14 +3,16 @@
 //! cards, active cards, then the Snoozed, Hidden and Settled shelves.
 
 use chrono::{DateTime, Local, Utc};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::base::motion::PresenceSample;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px, svg,
+    Anchor, AnyElement, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, svg,
 };
-use p0_i18n::Key;
+use p0_i18n::{Catalog, Key};
 use p0_protocol::{ProjectShell, ThreadShell, ThreadStatus};
 use p0_theme as tokens;
 
@@ -154,7 +156,7 @@ impl P0App {
     pub(super) fn render_sidebar(
         &self,
         palette: &AppPalette,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let dark = palette.dark;
@@ -208,13 +210,13 @@ impl P0App {
                 list = list.child(self.render_project_header(project, palette, cx));
                 let own = self.shell.threads_for_project(&project.id);
                 for thread in card_threads(own.into_iter(), now) {
-                    let row = self.render_thread_card(thread, palette, dark, cx);
+                    let row = self.render_thread_card(thread, palette, dark, window, cx);
                     list = list.child(self.entering_row(&thread.id, ROW_HEIGHT, row));
                 }
             }
         } else {
             for thread in threads {
-                let row = self.render_thread_card(thread, palette, dark, cx);
+                let row = self.render_thread_card(thread, palette, dark, window, cx);
                 list = list.child(self.entering_row(&thread.id, ROW_HEIGHT, row));
             }
         }
@@ -233,7 +235,7 @@ impl P0App {
                 }
                 list = list.child(self.render_shelf_header(shelf, count, palette, cx));
                 for thread in self.shown_shelf(shelf) {
-                    list = list.child(self.render_shelf_row(thread, shelf, palette, cx));
+                    list = list.child(self.render_shelf_row(thread, shelf, palette, window, cx));
                 }
             }
             let more = settled_count.saturating_sub(self.settled_visible);
@@ -479,6 +481,7 @@ impl P0App {
         thread: &ThreadShell,
         palette: &AppPalette,
         dark: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tid = thread.id.clone();
@@ -521,7 +524,7 @@ impl P0App {
             top = top.child(self.project_icon(project, 16.0, palette));
         }
         if thread.pinned_at.is_some() {
-            top = top.child(icon("pin", 12.0, palette.muted_foreground.opacity(0.65)));
+            top = top.child(self.pin_mark(thread, palette, cx));
         }
         top = top.child(match &project_title {
             Some(project) => meta_text(project.clone())
@@ -531,44 +534,68 @@ impl P0App {
                 .text_color(secondary),
             None => div().flex_1(),
         });
-        let can_settle = self.server_capability("threadSettlement");
-        top = top.child(if hovered && can_settle {
-            let settle_id = thread.id.clone();
-            self.row_action(
-                format!("settle-{}", thread.id),
-                "check",
-                14.0,
-                Some("Settle"),
-                "Settle thread",
-                palette,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.bridge.settle_thread(settle_id.clone());
-            }))
-            .into_any_element()
+        let label = match status {
+            Some((label, name, color)) => div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(color)
+                .child(icon(name, ICON, color))
+                .child(meta_text(label))
+                .into_any_element(),
+            None => div()
+                .flex_none()
+                .text_color(secondary)
+                .child(meta_text(relative_time(
+                    thread.activity_timestamp(),
+                    &self.i18n,
+                )))
+                .into_any_element(),
+        };
+        let woke = shelves::is_woke(thread, Utc::now());
+        let label = if woke {
+            self.dismissable_woke(thread, label, cx)
         } else {
-            match status {
-                Some((label, name, color)) => div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(color)
-                    .child(icon(name, ICON, color))
-                    .child(meta_text(label))
-                    .into_any_element(),
-                None => div()
-                    .flex_none()
-                    .text_color(secondary)
-                    .child(meta_text(relative_time(
-                        thread.activity_timestamp(),
-                        &self.i18n,
-                    )))
-                    .into_any_element(),
+            label
+        };
+        let can_settle = self.server_capability("threadSettlement");
+        let can_snooze = self.server_capability("threadSnooze") && shelves::can_snooze(thread);
+        let menu_open = self.snooze_menu_row.as_deref() == Some(thread.id.as_str());
+        let actions = (can_settle || can_snooze).then(|| {
+            let shown = motion::presence(
+                format!("row-actions-{}", thread.id),
+                hovered || menu_open,
+                motion::FAST,
+                motion::ease_in_out(),
+                window,
+                cx,
+            );
+            let mut group = div().flex_none().flex().items_center();
+            if can_snooze {
+                group = group.child(self.snooze_button(thread, palette, cx));
             }
+            if can_settle {
+                let settle_id = thread.id.clone();
+                group = group.child(
+                    self.row_action(
+                        format!("settle-{}", thread.id),
+                        "check",
+                        14.0,
+                        Some("Settle"),
+                        "Settle thread",
+                        palette,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.bridge.settle_thread(settle_id.clone());
+                    })),
+                );
+            }
+            (group.into_any_element(), shown)
         });
+        top = top.child(status_slot(label, actions, woke));
 
         let title_color = if recede {
             palette.sidebar_foreground.opacity(0.75)
@@ -592,7 +619,7 @@ impl P0App {
         meta = meta.children(self.provider_mark(thread, palette));
 
         let ring = if active && !dark { 1.0 } else { 0.0 };
-        let menu = self.thread_menu(thread, cx);
+        let menu = self.thread_menu(thread, palette.muted_foreground, cx);
         div().flex_none().py(px(2.0)).child(
             div()
                 .id(SharedString::from(format!("thread-row-{}", thread.id)))
@@ -718,6 +745,7 @@ impl P0App {
         thread: &ThreadShell,
         shelf: Section,
         palette: &AppPalette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tid = thread.id.clone();
@@ -740,49 +768,58 @@ impl P0App {
         } else {
             "threadSettlement"
         };
-        let slot = if hovered && self.server_capability(capability) {
+        let text = match &thread.snoozed_until {
+            Some(until) if asleep => shelves::wake_label(until, Utc::now(), &self.i18n),
+            _ => relative_time(settled_timestamp(thread), &self.i18n),
+        };
+        let label = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .text_size(px(tokens::TEXT_XS.size))
+            .text_color(palette.sidebar_secondary_label)
+            .when(shelf == Section::Snoozed, |d| {
+                d.child(icon("alarm-clock", 12.0, palette.sidebar_secondary_label))
+            })
+            .child(SharedString::from(text))
+            .into_any_element();
+        let actions = self.server_capability(capability).then(|| {
             let id = thread.id.clone();
             let (action, icon_name, tip) = if asleep {
                 ("wake", "alarm-clock-off", "Wake thread")
             } else {
                 ("unsettle", "undo-2", "Un-settle thread")
             };
-            self.row_action(
-                format!("{action}-{}", thread.id),
-                icon_name,
-                14.0,
-                None,
-                tip,
-                palette,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                if asleep {
-                    this.bridge.unsnooze_thread(id.clone());
-                } else {
-                    this.bridge.unsettle_thread(id.clone());
-                }
-            }))
-            .into_any_element()
-        } else {
-            let text = match &thread.snoozed_until {
-                Some(until) if asleep => shelves::wake_label(until, Utc::now(), &self.i18n),
-                _ => relative_time(settled_timestamp(thread), &self.i18n),
-            };
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(4.0))
-                .text_size(px(tokens::TEXT_XS.size))
-                .text_color(palette.sidebar_secondary_label)
-                .when(shelf == Section::Snoozed, |d| {
-                    d.child(icon("alarm-clock", 12.0, palette.sidebar_secondary_label))
-                })
-                .child(SharedString::from(text))
-                .into_any_element()
-        };
-        let menu = self.thread_menu(thread, cx);
+            let shown = motion::presence(
+                format!("row-actions-{}", thread.id),
+                hovered,
+                motion::FAST,
+                motion::ease_in_out(),
+                window,
+                cx,
+            );
+            let button = self
+                .row_action(
+                    format!("{action}-{}", thread.id),
+                    icon_name,
+                    14.0,
+                    None,
+                    tip,
+                    palette,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if asleep {
+                        this.bridge.unsnooze_thread(id.clone());
+                    } else {
+                        this.bridge.unsettle_thread(id.clone());
+                    }
+                }));
+            (button.into_any_element(), shown)
+        });
+        let slot = status_slot(label, actions, false);
+        let menu = self.thread_menu(thread, palette.muted_foreground, cx);
         div()
             .id(SharedString::from(format!("thread-row-{}", thread.id)))
             .flex_none()
@@ -843,10 +880,140 @@ impl P0App {
             )))
     }
 
+    /// A pinned row's mark. With pinning on the server it is the unpin action: the pin turns into
+    /// a crossed one under the pointer.
+    fn pin_mark(
+        &self,
+        thread: &ThreadShell,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = palette.muted_foreground.opacity(0.65);
+        if !self.server_capability("threadPinning") {
+            return icon("pin", 12.0, muted).into_any_element();
+        }
+        let id = thread.id.clone();
+        let group = SharedString::from(format!("unpin-{}", thread.id));
+        div()
+            .id(group.clone())
+            .group(group.clone())
+            .relative()
+            .flex_none()
+            .size(px(12.0))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .hint(SharedString::from(self.i18n.tr("Unpin thread").to_owned()))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.unpin_thread_asking(id.clone(), window, cx);
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .group_hover(group.clone(), |s| s.invisible())
+                    .child(icon("pin", 12.0, muted)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .invisible()
+                    .group_hover(group, |s| s.visible())
+                    .child(icon("pin-off", 12.0, palette.sidebar_foreground)),
+            )
+            .into_any_element()
+    }
+
+    /// The Woke status is a button: pressing it marks the wake as seen without opening the thread.
+    fn dismissable_woke(
+        &self,
+        thread: &ThreadShell,
+        label: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = thread.id.clone();
+        let seen_to = shelves::woke_at(thread, Utc::now())
+            .map(|woke| woke.to_owned().max(thread.updated_at.clone()));
+        div()
+            .id(SharedString::from(format!("woke-{}", thread.id)))
+            .flex_none()
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .hint(SharedString::from(
+                self.i18n.tr("Dismiss Woke notification").to_owned(),
+            ))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if let Some(seen_to) = &seen_to {
+                    this.bridge.visit_thread(id.clone(), seen_to.clone(), false);
+                }
+            }))
+            .child(label)
+            .into_any_element()
+    }
+
+    /// The clock on a hovered card: the snooze presets, as the web's `SnoozeMenuButton`. The
+    /// row keeps its actions on screen while the menu is open.
+    fn snooze_button(
+        &self,
+        thread: &ThreadShell,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let id = thread.id.clone();
+        let settings = shelves::preset_settings(self.bridge.server_settings().as_ref());
+        let i18n = self.i18n.clone();
+        let clock_24h = self.prefs.timestamp_format == "24-hour";
+        let muted = palette.muted_foreground;
+        let label = SharedString::from(self.i18n.tr("Snooze thread").to_owned());
+        let (menu_view, menu_id) = (view.clone(), id.clone());
+        div()
+            .id(SharedString::from(format!("snooze-slot-{}", thread.id)))
+            .flex_none()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new(SharedString::from(format!("snooze-{}", thread.id)))
+                    .text()
+                    .compact()
+                    .h(px(20.0))
+                    .px(px(6.0))
+                    .accessibility_label(label.clone())
+                    .tooltip(label)
+                    .tooltip_show_delay(motion::TOOLTIP_DELAY)
+                    .child(icon("clock", 12.0, muted))
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                        snooze_items(
+                            menu.min_w(px(240.0)),
+                            &menu_view,
+                            &menu_id,
+                            &settings,
+                            &i18n,
+                            clock_24h,
+                            muted,
+                        )
+                    })
+                    .on_open_change(move |open, _, cx| {
+                        let id = id.clone();
+                        view.update(cx, |app, cx| {
+                            if *open {
+                                app.snooze_menu_row = Some(id);
+                            } else if app.snooze_menu_row.as_deref() == Some(id.as_str()) {
+                                app.snooze_menu_row = None;
+                            }
+                            cx.notify();
+                        });
+                    }),
+            )
+            .into_any_element()
+    }
+
     /// A thread's actions, as the web's thread context menu lists the ones the client has.
     pub(super) fn thread_menu(
         &self,
         thread: &ThreadShell,
+        muted: Hsla,
         cx: &mut Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut gpui_kit::Context<PopupMenu>) -> PopupMenu + 'static + use<>
     {
@@ -875,7 +1042,6 @@ impl P0App {
                 shelves::preset_settings(self.bridge.server_settings().as_ref()),
             )
         });
-        let open_ended = label("Until I bring it back");
         let i18n = self.i18n.clone();
         let clock_24h = self.prefs.timestamp_format == "24-hour";
         move |menu, window, cx| {
@@ -919,43 +1085,16 @@ impl P0App {
                 } else {
                     let (view, id) = (view.clone(), id.clone());
                     let (settings, i18n) = (settings.clone(), i18n.clone());
-                    let open_ended = open_ended.clone();
                     menu = menu.submenu(text.clone(), window, cx, move |menu, _, _| {
-                        let mut menu = menu.min_w(px(220.0));
-                        for preset in shelves::presets(&settings, &Local::now(), clock_24h, &i18n) {
-                            let (view, id, i18n) = (view.clone(), id.clone(), i18n.clone());
-                            let text = format!("{}  ·  {}", preset.label, preset.when);
-                            menu = menu.item(PopupMenuItem::new(text).on_click(move |_, _, cx| {
-                                // A duration starts when picked; a set time keeps what was
-                                // shown.
-                                let until = match preset.setting {
-                                    shelves::PresetSetting::After { .. } => {
-                                        shelves::resolve_preset(
-                                            &preset.setting,
-                                            &Local::now(),
-                                            clock_24h,
-                                            &i18n,
-                                        )
-                                        .map_or(preset.until, |p| p.until)
-                                    }
-                                    shelves::PresetSetting::At { .. } => preset.until,
-                                };
-                                let until =
-                                    until.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-                                view.update(cx, |app, _| {
-                                    app.bridge.snooze_thread(id.clone(), Some(until))
-                                });
-                            }));
-                        }
-                        let (view, id) = (view.clone(), id.clone());
-                        menu.separator()
-                            .item(PopupMenuItem::new(open_ended.clone()).on_click(
-                                move |_, _, cx| {
-                                    view.update(cx, |app, _| {
-                                        app.bridge.snooze_thread(id.clone(), None)
-                                    });
-                                },
-                            ))
+                        snooze_items(
+                            menu.min_w(px(240.0)),
+                            &view,
+                            &id,
+                            &settings,
+                            &i18n,
+                            clock_24h,
+                            muted,
+                        )
                     });
                 }
             }
@@ -1054,6 +1193,128 @@ impl P0App {
                 .on_click(cx.listener(|this, _, _, cx| this.open_usage(cx))),
         )
     }
+}
+
+/// A row's status slot. The label gives way to the row's actions while the pointer is on the row;
+/// the actions take its place in the layout, and both fade over 150ms as the web's
+/// `transition-opacity` does. `pinned_label` keeps the label beside them (a Woke status stays).
+fn status_slot(
+    label: AnyElement,
+    actions: Option<(AnyElement, PresenceSample)>,
+    pinned_label: bool,
+) -> AnyElement {
+    let Some((actions, shown)) = actions.filter(|(_, shown)| shown.should_render()) else {
+        return label;
+    };
+    let fade = shown.progress;
+    let label = if pinned_label {
+        label
+    } else {
+        div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .opacity(1.0 - fade)
+            .child(label)
+            .into_any_element()
+    };
+    div()
+        .relative()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_end()
+        .child(label)
+        .child(div().opacity(fade).child(actions))
+        .into_any_element()
+}
+
+/// The snooze menu's items: the presets with their wake times, "Until I bring it back", then
+/// Custom…, which asks for a date and time or a duration.
+fn snooze_items(
+    mut menu: PopupMenu,
+    view: &Entity<P0App>,
+    id: &str,
+    settings: &[shelves::PresetSetting],
+    i18n: &Catalog,
+    clock_24h: bool,
+    muted: Hsla,
+) -> PopupMenu {
+    let entry = |label: String, when: Option<String>| {
+        let label = SharedString::from(label);
+        PopupMenuItem::element(move |_, _| {
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(16.0))
+                .child(label.clone())
+                .children(when.clone().map(|when| {
+                    div()
+                        .text_size(px(tokens::TEXT_XS.size))
+                        .text_color(muted)
+                        .child(SharedString::from(when))
+                }))
+        })
+    };
+    let snooze_until = |view: &Entity<P0App>, id: &str, until: Option<String>| {
+        let (view, id) = (view.clone(), id.to_owned());
+        move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut gpui_kit::App| {
+            view.update(cx, |app, _| {
+                app.bridge.snooze_thread(id.clone(), until.clone())
+            });
+        }
+    };
+    for preset in shelves::presets(settings, &Local::now(), clock_24h, i18n) {
+        // A duration starts when picked; a set time keeps what was shown.
+        let until = match preset.setting {
+            shelves::PresetSetting::After { .. } => {
+                shelves::resolve_preset(&preset.setting, &Local::now(), clock_24h, i18n)
+                    .map_or(preset.until, |p| p.until)
+            }
+            shelves::PresetSetting::At { .. } => preset.until,
+        };
+        let until = until.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let click = {
+            let (view, id, setting) = (view.clone(), id.to_owned(), preset.setting.clone());
+            let i18n = i18n.clone();
+            move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut gpui_kit::App| {
+                let picked = match &setting {
+                    shelves::PresetSetting::After { .. } => {
+                        shelves::resolve_preset(&setting, &Local::now(), clock_24h, &i18n)
+                            .map_or(until.clone(), |p| {
+                                p.until.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+                            })
+                    }
+                    shelves::PresetSetting::At { .. } => until.clone(),
+                };
+                view.update(cx, |app, _| {
+                    app.bridge.snooze_thread(id.clone(), Some(picked))
+                });
+            }
+        };
+        menu = menu.item(entry(preset.label, Some(preset.when)).on_click(click));
+    }
+    menu = menu.item(
+        entry(i18n.tr("Until I bring it back").to_owned(), None)
+            .on_click(snooze_until(view, id, None)),
+    );
+    let (view, id) = (view.clone(), id.to_owned());
+    menu.separator().item(
+        PopupMenuItem::new(SharedString::from(i18n.tr("Custom…").to_owned())).on_click(
+            move |_, window, cx| {
+                let (view, id) = (view.clone(), id.clone());
+                // After the menu has closed and handed focus back.
+                window.defer(cx, move |window, cx| {
+                    view.update(cx, |app, cx| app.open_custom_snooze(id, window, cx));
+                });
+            },
+        ),
+    )
 }
 
 /// The machine line of a row. The web names the thread's environment; the native client only

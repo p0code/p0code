@@ -2,7 +2,7 @@
 //! no-projects page, and the Add project and Rename dialogs.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Escape, Input};
+use gpui_kit::component::input::{Escape, Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -11,8 +11,8 @@ use gpui_kit::{
 };
 use p0_theme as tokens;
 
-use super::P0App;
 use super::threads::Dialog;
+use super::{P0App, shelves};
 use crate::composer::shadow;
 use crate::theme::AppPalette;
 
@@ -269,6 +269,123 @@ impl P0App {
         column.into_any_element()
     }
 
+    /// The custom snooze dialog's mode switch and fields.
+    fn render_custom_snooze_fields(
+        &self,
+        dialog: &Dialog,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Dialog::CustomSnooze {
+            by_date,
+            date,
+            time,
+            amount,
+            unit,
+            ..
+        } = dialog
+        else {
+            return div().into_any_element();
+        };
+        let label = |text: &str| {
+            div()
+                .text_size(px(tokens::TEXT_XS.size))
+                .text_color(palette.muted_foreground)
+                .child(SharedString::from(self.tr(text)))
+        };
+        let field = |text: &str, input: &gpui_kit::Entity<InputState>| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(label(text))
+                .child(Input::new(input))
+        };
+        let mode = |id: &'static str, text: &str, selected: bool, date: bool| {
+            action_button(palette, id, None, self.tr(text), selected)
+                .flex_1()
+                .justify_center()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(Dialog::CustomSnooze { by_date, error, .. }) = &mut this.dialog {
+                        *by_date = date;
+                        *error = None;
+                    }
+                    cx.notify();
+                }))
+        };
+        let unit_button = |id: &'static str, text: &str, value: shelves::CustomUnit| {
+            action_button(palette, id, None, self.tr(text), *unit == value).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    if let Some(Dialog::CustomSnooze { unit, error, .. }) = &mut this.dialog {
+                        *unit = value;
+                        *error = None;
+                    }
+                    cx.notify();
+                },
+            ))
+        };
+        let fields = if *by_date {
+            div()
+                .flex()
+                .gap(px(12.0))
+                .child(field("Date", date))
+                .child(field("Time", time))
+        } else {
+            div()
+                .flex()
+                .gap(px(12.0))
+                .child(field("Snooze for", amount))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .child(label("Unit"))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(4.0))
+                                .child(unit_button(
+                                    "snooze-unit-minutes",
+                                    "Minutes",
+                                    shelves::CustomUnit::Minutes,
+                                ))
+                                .child(unit_button(
+                                    "snooze-unit-hours",
+                                    "Hours",
+                                    shelves::CustomUnit::Hours,
+                                ))
+                                .child(unit_button(
+                                    "snooze-unit-days",
+                                    "Days",
+                                    shelves::CustomUnit::Days,
+                                )),
+                        ),
+                )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                label("Choose when snoozed threads return to your inbox.")
+                    .text_color(palette.muted_foreground),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(4.0))
+                    .child(mode("snooze-mode-date", "Date and time", *by_date, true))
+                    .child(mode("snooze-mode-duration", "Duration", !*by_date, false)),
+            )
+            .child(fields)
+            .into_any_element()
+    }
+
     pub(super) fn render_dialog(
         &self,
         palette: &AppPalette,
@@ -283,10 +400,44 @@ impl P0App {
         let (title, input, confirm, error, busy, folder) = match dialog {
             Dialog::AddProject {
                 input, error, busy, ..
-            } => ("Add project", input, "Add", error.clone(), *busy, true),
-            Dialog::Rename { input, .. } => ("Rename thread", input, "Rename", None, false, false),
+            } => (
+                "Add project",
+                Some(input),
+                "Add",
+                error.clone(),
+                *busy,
+                true,
+            ),
+            Dialog::Rename { input, .. } => {
+                ("Rename thread", Some(input), "Rename", None, false, false)
+            }
+            Dialog::CustomSnooze { error, .. } => {
+                ("Custom snooze", None, "Snooze", error.clone(), false, false)
+            }
         };
+        let custom = match dialog {
+            Dialog::CustomSnooze { .. } => {
+                Some(self.render_custom_snooze_fields(dialog, palette, cx))
+            }
+            _ => None,
+        };
+        let snooze_settings = matches!(dialog, Dialog::CustomSnooze { .. });
         let mut buttons = div().flex().items_center().gap(px(8.0));
+        if snooze_settings {
+            buttons = buttons.child(
+                action_button(
+                    palette,
+                    "dialog-snooze-options",
+                    Some("settings-2"),
+                    self.tr("Edit snooze options"),
+                    false,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_dialog(window, cx);
+                    this.open_settings("/settings/threads", cx);
+                })),
+            );
+        }
         if folder {
             buttons = buttons.child(
                 action_button(
@@ -341,7 +492,8 @@ impl P0App {
                         .child(SharedString::from(self.tr("Folder path"))),
                 )
             })
-            .child(Input::new(input))
+            .children(input.map(Input::new))
+            .children(custom)
             .children(error.map(|error| {
                 div()
                     .text_size(px(tokens::TEXT_XS.size))

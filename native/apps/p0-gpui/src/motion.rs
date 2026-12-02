@@ -15,7 +15,9 @@
 use std::time::Duration;
 
 use gpui_kit::base::animation::{Lerp, cubic_bezier};
-use gpui_kit::base::motion::{Easing, Presence, PresenceSample, Transition, transition};
+use gpui_kit::base::motion::{
+    Easing, Presence, PresenceSample, Transition, TransitionId, transition,
+};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, ElementId,
@@ -84,7 +86,7 @@ pub fn ease_out_curve() -> impl Fn(f32) -> f32 {
 /// How far a surface that mounts and unmounts is, 0 to 1. Render it while
 /// `should_render()`, so it can fade out after `present` turns false.
 pub fn presence(
-    id: &'static str,
+    id: impl Into<TransitionId>,
     present: bool,
     duration: Duration,
     easing: Easing,

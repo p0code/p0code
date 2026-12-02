@@ -143,6 +143,8 @@ pub struct P0App {
     wake_timer: Option<(chrono::DateTime<chrono::Utc>, gpui_kit::Task<()>)>,
     /// The sidebar row under the pointer, which shows its action.
     hovered_row: Option<String>,
+    /// The card whose snooze menu is open, which keeps its actions on screen.
+    snooze_menu_row: Option<String>,
     /// How many settled threads the shelf lists.
     settled_visible: usize,
     /// The thread opened but not yet reported as visited.
@@ -253,6 +255,7 @@ impl P0App {
             project_icons: Default::default(),
             wake_timer: None,
             hovered_row: None,
+            snooze_menu_row: None,
             settled_visible: sidebar::SETTLED_INITIAL,
             visit_pending: None,
             visited: None,
