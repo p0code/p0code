@@ -351,10 +351,11 @@ impl P0App {
 
         let no_projects = self.shell.projects.is_empty();
         if no_projects || threads.is_empty() && shelved == 0 && !self.group_by_project {
-            let key = if no_projects {
-                Key::NoProjectsYet
+            // `No threads found` is the web's answer to a search; an empty project list says so.
+            let text = if no_projects {
+                self.i18n.get(Key::NoProjectsYet)
             } else {
-                Key::NoThreadsFound
+                self.i18n.tr("No threads yet")
             };
             list = list.child(
                 div()
@@ -363,7 +364,7 @@ impl P0App {
                     .justify_center()
                     .text_xs()
                     .text_color(palette.sidebar_muted_foreground.opacity(0.75))
-                    .child(SharedString::from(self.i18n.get(key).to_owned())),
+                    .child(SharedString::from(text.to_owned())),
             );
             if no_projects && self.shell.synchronized {
                 list = list.child(
