@@ -160,8 +160,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),
   pullRequestStackActions: Schema.optionalKey(Schema.Boolean),
   serverSelfUpdate: Schema.optionalKey(ServerSelfUpdateCapability),
-  /** Server answers server.getNpmRelease using its configured npm registry. */
+  /** Server answers server.getNpmRelease. Older servers asked npm's `p0`, an unrelated package. */
   npmReleaseLookup: Schema.optionalKey(Schema.Boolean),
+  /** server.getNpmRelease reads p0code's GitHub Releases; clients trust only these answers. */
+  githubReleaseLookup: Schema.optionalKey(Schema.Boolean),
   /** Manual commands must update this install, not the host's default global prefix. */
   serverInstallation: ForwardCompatibleOptional(ServerInstallation),
   serverSelfUpdateProgress: Schema.optionalKey(Schema.Boolean),
