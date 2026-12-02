@@ -171,6 +171,83 @@ where
         .into_any_element()
 }
 
+/// `--animate-skeleton: skeleton 2.4s infinite`.
+const SKELETON_PERIOD: Duration = Duration::from_millis(2400);
+
+/// The skeleton's opacity `delta` of the way through a period: full, a four-step dip to 55% at
+/// 50%, held, and a four-step return from 92%.
+pub fn skeleton_opacity(delta: f32) -> f32 {
+    let step = |t: f32| (t * 4.0).ceil().clamp(0.0, 4.0) / 4.0;
+    match delta {
+        d if d < 0.42 => 1.0,
+        d if d < 0.5 => 1.0 - 0.45 * step((d - 0.42) / 0.08),
+        d if d < 0.92 => 0.55,
+        d => 0.55 + 0.45 * step((d - 0.92) / 0.08),
+    }
+}
+
+/// The web's `Skeleton`: a muted bar that breathes while something loads. It redraws the window
+/// at 8 frames a second for as long as it is on screen, so it belongs only where a load is
+/// under way.
+pub fn skeleton(
+    id: impl Into<ElementId>,
+    color: Hsla,
+    width: gpui_kit::Length,
+    height: f32,
+    pill: bool,
+) -> AnyElement {
+    let bar = div()
+        .h(px(height))
+        .w(width)
+        .flex_none()
+        .bg(color.opacity(0.15));
+    let bar = if pill {
+        bar.rounded_full()
+    } else {
+        bar.rounded(px(4.0))
+    };
+    bar.with_animation(
+        id,
+        Animation::new(SKELETON_PERIOD).repeat().with_max_fps(8.0),
+        |bar, delta| bar.opacity(skeleton_opacity(delta)),
+    )
+    .into_any_element()
+}
+
+/// `WorkHistorySkeleton`: three rows, each a small block and a bar, while a list loads.
+pub fn skeleton_rows(id: &str, color: Hsla) -> gpui_kit::Div {
+    let widths = [0.4, 0.6, 1.0 / 3.0];
+    let mut rows = div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .px(px(4.0))
+        .py(px(12.0));
+    for (ix, width) in widths.into_iter().enumerate() {
+        rows = rows.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(skeleton(
+                    SharedString::from(format!("{id}-block-{ix}")),
+                    color,
+                    px(12.0).into(),
+                    12.0,
+                    false,
+                ))
+                .child(skeleton(
+                    SharedString::from(format!("{id}-bar-{ix}")),
+                    color,
+                    gpui_kit::relative(width).into(),
+                    10.0,
+                    true,
+                )),
+        );
+    }
+    rows
+}
+
 /// A Lucide icon that turns once a second while `spinning`.
 pub fn spinning_icon(name: &str, size: f32, color: Hsla, spinning: bool) -> Svg {
     let icon = svg()
@@ -317,6 +394,16 @@ mod tests {
         let half = Rgba::from(mix_color(red, blue, 0.5));
         // An HSL mix would land on green.
         assert!(half.g < 0.01 && (half.r - 0.5).abs() < 0.01 && (half.b - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_skeleton_breathes_in_four_steps_each_way() {
+        assert_eq!(skeleton_opacity(0.0), 1.0);
+        assert_eq!(skeleton_opacity(0.41), 1.0);
+        assert!((skeleton_opacity(0.45) - 0.775).abs() < 0.001);
+        assert_eq!(skeleton_opacity(0.7), 0.55);
+        assert!(skeleton_opacity(0.95) > 0.55 && skeleton_opacity(0.95) < 1.0);
+        assert_eq!(skeleton_opacity(0.999), 1.0);
     }
 
     #[test]

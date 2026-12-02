@@ -326,7 +326,19 @@ impl P0App {
                 .into_any_element()
         };
         let body = match &panel.status {
-            Status::Idle | Status::Loading => notice(self.i18n.tr("Loading changes...").to_owned()),
+            Status::Idle => notice(self.i18n.tr("Loading changes...").to_owned()),
+            // Only while a load is under way: the bars redraw the window as they breathe.
+            Status::Loading => div()
+                .id("diff-loading")
+                .flex_1()
+                .aria_label(SharedString::from(
+                    self.i18n.tr("Loading changes...").to_owned(),
+                ))
+                .child(crate::motion::skeleton_rows(
+                    "diff-loading",
+                    palette.muted_foreground,
+                ))
+                .into_any_element(),
             Status::Failed(err) => notice(err.clone()),
             Status::NotRepository => notice(
                 self.i18n

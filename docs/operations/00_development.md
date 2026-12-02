@@ -137,6 +137,8 @@ sudo apt-get install build-essential clang mold pkg-config cmake \
   libxcursor-dev libxi-dev libasound2-dev libvulkan1 mesa-vulkan-drivers
 ```
 
+The native Settings search reads `native/apps/p0-gpui/src/settings/search_index.rs`, generated from `apps/web/src/components/settings/settingsSearch.ts`; after adding or renaming a setting in that list run `vp run native-settings-search:generate` (`native-settings-search:check` fails when it is stale).
+
 Design tokens in `native/crates/p0-theme/src/generated.rs` are generated from the web app's theme sources; after changing `apps/web/src/index.css`, the built-in theme palettes or project icon colors, or upgrading `@pierre/diffs` (code block syntax colors), run `vp run native-theme:generate` (CI runs `native-theme:check`).
 
 Run tests and clippy from `native/`:
@@ -167,6 +169,8 @@ it, not for distribution:
   and asks again after a rebuild (remove the stale entry in System Settings first). Pass
   `--sign <identity>` with a certificate from your keychain to keep them across rebuilds.
 - Its bundle identifier is `dev.p0code.gpui`, so it installs beside the Electron app.
+
+A `p0d` the app spawns exits when the app dies (`--exit-with-parent`), and an app that attaches to a `p0d` that is a different build, serves another data folder or runs a different explicitly named Node server shows a banner saying so; quit that `p0d` or pass `--home`, `--p0d-bin` and `--legacy-server` to match it.
 
 `p0-gpui` finds and starts `p0d` the way the desktop app does (same binary lookup, `--home`, ready
 file and `secrets/desktop-bootstrap-secret`), so both apps pointed at one home share one `p0d`.
