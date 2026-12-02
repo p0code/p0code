@@ -9,11 +9,13 @@ import {
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpFailure,
+  type RuntimeMode,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import { clampRuntimeMode, runtimeModeRank } from "./delegatedTaskModes.ts";
 
 const coordinators = new Set<string>();
 const expandedCoordinators = new Set<string>();
@@ -25,11 +27,34 @@ export const markReviewThread = (scope: McpInvocationScope, threadId: string) =>
 export const isJudgeReviewer = (scope: McpInvocationScope) =>
   scope.thread !== undefined && reviewers.has(coordinatorKey(scope, scope.thread.threadId));
 
+/** A coordinator thread whose one convene_judges launch is still ahead of it. */
+export const isLaunchingJudgeCoordinator = (threadId: string) =>
+  [...coordinators].some((key) => key.endsWith(`:${threadId}`) && !expandedCoordinators.has(key));
+
 export const judgeToolEnabled = () => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || (scope.thread !== undefined && !isJudgeReviewer(scope));
 };
+
+/**
+ * Auto means "review without prompting". Below Auto, providers ask before shell reads such as
+ * `git diff`, so a provider without Auto takes the narrowest mode above it instead.
+ * The caller's mode still caps the result.
+ */
+export function judgeRuntimeMode(
+  setting: RuntimeMode,
+  callerMode: RuntimeMode,
+  supported: ReadonlyArray<RuntimeMode> | undefined,
+): RuntimeMode {
+  const wanted =
+    setting === "auto" && supported !== undefined && supported.length > 0
+      ? (supported
+          .filter((mode) => runtimeModeRank(mode) >= runtimeModeRank("auto"))
+          .toSorted((left, right) => runtimeModeRank(left) - runtimeModeRank(right))[0] ?? setting)
+      : setting;
+  return clampRuntimeMode(wanted, callerMode, supported);
+}
 
 const encodePanelRequest = Schema.encodeSync(Schema.fromJsonString(PanelInput));
 
@@ -77,6 +102,8 @@ export function resolveJudges(
 export function makeJudgePanel(deps: {
   settings: Effect.Effect<ServerSettings, OrchestratorMcpFailure>;
   providers: Effect.Effect<ReadonlyArray<ServerProvider>>;
+  /** The calling thread's runtime mode; a child it starts can never run broader. */
+  callerRuntimeMode: Effect.Effect<RuntimeMode, OrchestratorMcpFailure>;
   delegate: (
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
@@ -100,7 +127,16 @@ export function makeJudgePanel(deps: {
             "Only this panel's coordinator may launch its judges; reviewers cannot create panels.",
         });
       const settings = yield* deps.settings;
-      const resolved = resolveJudges(input.members ?? settings.judges, yield* deps.providers);
+      const providers = yield* deps.providers;
+      const callerRuntimeMode = yield* deps.callerRuntimeMode;
+      const runtimeModeOn = (providerInstanceId: string | undefined) =>
+        judgeRuntimeMode(
+          settings.judgeRuntimeMode,
+          callerRuntimeMode,
+          providers.find((provider) => provider.instanceId === providerInstanceId)
+            ?.supportedRuntimeModes,
+        );
+      const resolved = resolveJudges(input.members ?? settings.judges, providers);
       const available = resolved.flatMap((entry) =>
         entry.target ? [{ ...entry, target: entry.target }] : [],
       );
@@ -125,8 +161,8 @@ export function makeJudgePanel(deps: {
                 title: `Judge ${index + 1}: ${entry.member.model}`,
                 target: entry.target,
                 role: "review",
-                interactionMode: "plan",
-                runtimeMode: "approval-required",
+                interactionMode: "inherit",
+                runtimeMode: runtimeModeOn(entry.target.providerInstanceId),
                 isolation: "shared",
                 mode: "async",
                 ...(input.clientRequestId
@@ -165,8 +201,8 @@ export function makeJudgePanel(deps: {
         title: "Judges panel",
         task: `Coordinate an independent panel of judges. Do not edit files or implement fixes. First call convene_judges with this exact JSON: ${request}\nWait for ALL launched judges to finish using existing completion notifications; do not poll or finish while children are working. If a judge fails, report that explicitly. Do not launch replacements. Then return ONE aggregated report to your parent: deduplicate findings by underlying issue, group by severity P0/P1/P2/P3, include concrete file:line evidence and the models that agreed. Preserve disagreements and single-judge findings. Include skipped or failed models and say explicitly if no actionable findings were found. The parent agent should validate findings, fix real issues, and run relevant tests.\nUnavailable judges skipped before launch: ${skipped.join(", ") || "none"}.\nReviewer rubric: ${settings.judgeInstructions}`,
         role: "review",
-        interactionMode: "plan",
-        runtimeMode: "approval-required",
+        interactionMode: "inherit",
+        runtimeMode: runtimeModeOn(scope.thread?.providerInstanceId),
         isolation: "shared",
         mode: "async",
         ...(input.clientRequestId ? { clientRequestId: input.clientRequestId } : {}),

@@ -35,6 +35,7 @@ import {
   ChatImageAttachment,
   CheckpointId,
   ClaudeSettings,
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -101,6 +102,7 @@ import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
+import { makeJudgePanel } from "../../mcp/JudgePanelService.ts";
 import { ClaudeExecutableFileCheck } from "../../provider/Drivers/ClaudeExecutable.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -1337,6 +1339,187 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
         decision: "accept",
       });
       assert.equal((yield* Fiber.join(decision))?.behavior, "allow");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("lets a judge coordinator launch its judges without asking", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-judge-coordinator-",
+      });
+      let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
+      const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+        settings: DEFAULT_CLAUDE_SETTINGS,
+        environment: {},
+        attachmentsDir,
+        fileSystem,
+        path: yield* Path.Path,
+        random: yield* SecureRandom.SecureRandom,
+        idAllocator,
+        queryRunner: {
+          allocateSessionId: Effect.succeed("native-thread-claude-judge-coordinator"),
+          open: (input) =>
+            Effect.sync(() => {
+              openedOptions = input.options;
+              return {
+                messages: Stream.never,
+                offer: () => Effect.void,
+                setModel: () => Effect.void,
+                applyFlagSettings: () => Effect.void,
+                setPermissionMode: () => Effect.void,
+                renameSession: () => Effect.void,
+                backgroundTasks: () => Effect.succeed(false),
+                mcpServerStatus: Effect.succeed([]),
+                readMcpResource: () => Effect.die("unexpected MCP resource read"),
+                callMcpTool: () => Effect.die("unexpected MCP tool call"),
+                mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+                mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+                reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+                listPermissionRules: Effect.die("unexpected permission rules read"),
+                stopTask: () => Effect.void,
+                interrupt: Effect.void,
+                close: Effect.void,
+              };
+            }),
+          forkSession: () => Effect.die("unused"),
+          subagentLaunchToolUseId: () => Effect.succeed(null),
+          subagentModel: () => Effect.succeed(null),
+          assertComplete: Effect.void,
+        },
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+        cwd: "/workspace",
+      });
+      const threadId = ThreadId.make("thread-claude-judge-coordinator");
+      yield* makeJudgePanel({
+        settings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+        providers: Effect.succeed([
+          {
+            instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+            driver: ProviderDriverKind.make("claudeAgent"),
+            enabled: true,
+            installed: true,
+            version: "test",
+            status: "ready",
+            auth: { status: "authenticated" },
+            checkedAt: "2026-11-25T00:00:00.000Z",
+            models: [
+              { slug: "claude-opus-5-5", name: "Opus", isCustom: false, capabilities: null },
+            ],
+            slashCommands: [],
+            skills: [],
+          },
+        ]),
+        callerRuntimeMode: Effect.succeed("approval-required"),
+        delegate: () =>
+          Effect.succeed({
+            taskId: NodeId.make("judge-coordinator-task"),
+            childThreadId: threadId,
+            childRunId: null,
+            childNodeId: NodeId.make("judge-coordinator-node"),
+            status: "running",
+            workState: "working",
+            hasPendingChildRuns: false,
+            latestTerminalRunId: null,
+            latestTerminalStatus: null,
+            latestTerminalSummary: null,
+            latestTerminalResultContextTransferId: null,
+            providerInstanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+            model: "claude-opus-5-5",
+            summary: null,
+            resultContextTransferId: null,
+            hasPendingQuestion: false,
+            pendingApproval: null,
+            waitTimedOut: false,
+          }),
+      }).convene(
+        {
+          environmentId: EnvironmentId.make("judge-test"),
+          requestNamespace: "judge-test",
+          thread: {
+            threadId: ThreadId.make("thread-judge-parent"),
+            providerSessionId: "judge-parent",
+            providerInstanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        },
+        {
+          members: [
+            {
+              providerInstanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+              model: "claude-opus-5-5",
+              enabled: true,
+            },
+          ],
+        },
+      );
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-judge-coordinator"),
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy,
+      });
+      const now = yield* DateTime.now;
+      yield* runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId,
+          providerThread,
+          now,
+          attemptId: RunAttemptId.make("attempt-claude-judge-coordinator"),
+          text: "Coordinate the judges.",
+          attachments: [],
+          runtimePolicy,
+        }),
+      );
+      const canUseTool = openedOptions?.canUseTool;
+      assert.isFunction(canUseTool);
+      const ask = (toolInput: Record<string, unknown>, toolUseID: string) =>
+        Effect.promise(() =>
+          canUseTool!(
+            ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD.replace("*", "convene_judges"),
+            toolInput,
+            {
+              signal: new AbortController().signal,
+              toolUseID,
+              requestId: `request-${toolUseID}`,
+            },
+          ),
+        );
+      const launch = yield* ask({ asCoordinator: true, members: [] }, "tool-judge-launch");
+      assert.equal(launch?.behavior, "allow");
+
+      const requestEvent = yield* runtime.events.pipe(
+        Stream.filter((event) => event.type === "runtime_request.updated"),
+        Stream.runHead,
+        Effect.forkScoped,
+      );
+      const decision = yield* ask({}, "tool-judge-other").pipe(Effect.forkScoped);
+      const first = yield* Effect.raceFirst(
+        Fiber.join(requestEvent).pipe(Effect.map(() => "request" as const)),
+        Fiber.join(decision).pipe(Effect.map(() => "decision" as const)),
+      );
+      assert.equal(first, "request", "a call without asCoordinator skipped the approval");
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

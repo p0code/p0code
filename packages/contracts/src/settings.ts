@@ -1507,6 +1507,9 @@ export const ServerSettings = Schema.Struct({
       ),
     ),
   ),
+  judgeRuntimeMode: RuntimeMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed<RuntimeMode>("auto")),
+  ),
 
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -2172,6 +2175,7 @@ export const ServerSettingsPatch = Schema.Struct({
   judges: Schema.optionalKey(Schema.Array(JudgeMember)),
   judgeInstructions: Schema.optionalKey(Schema.String),
   judgeDefaultScope: Schema.optionalKey(Schema.String),
+  judgeRuntimeMode: Schema.optionalKey(RuntimeMode),
   reviewGuidesEnabled: Schema.optionalKey(Schema.Boolean),
   reviewGuideModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   reviewGuideInstructions: Schema.optionalKey(TrimmedString),
