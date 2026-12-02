@@ -19,13 +19,13 @@ use p0_protocol::{
     ProjectMutation, RPC_ORCHESTRATION_SUBSCRIBE_SHELL, RPC_ORCHESTRATION_SUBSCRIBE_THREAD,
     RPC_PLUGINS_SUBSCRIBE, RPC_PROJECTS_ENSURE_SCRATCH, RPC_PROJECTS_MUTATE,
     RPC_SCHEDULED_TASKS_SUBSCRIBE, RPC_SERVER_GET_DATABASE_STORAGE,
-    RPC_SERVER_GET_STORAGE_CLEANUP_REPORT, RPC_SERVER_SUBSCRIBE_CONFIG, RPC_VCS_LIST_REFS,
-    RPC_VCS_SWITCH_REF, RuntimeMode, ScheduledTaskListResult, SecretRequestAnswer,
-    SecretRequestAnswerInput, ServerConfig, ServerConfigEvent, ServerProcessDiagnosticsResult,
-    ServerRemoveKeybindingInput, ServerTraceDiagnosticsResult, ServerUpsertKeybindingInput,
-    ShellStreamItem, StorageCleanupReport, SubscribeShellInput, SubscribeThreadInput,
-    ThreadStreamItem, UsageLimitSource, VcsListRefsInput, VcsListRefsResult, VcsSwitchRefInput,
-    WorkspaceStrategy,
+    RPC_SERVER_GET_STORAGE_CLEANUP_REPORT, RPC_SERVER_SUBSCRIBE_CONFIG, RPC_VCS_CREATE_REF,
+    RPC_VCS_LIST_REFS, RPC_VCS_SWITCH_REF, RuntimeMode, ScheduledTaskListResult,
+    SecretRequestAnswer, SecretRequestAnswerInput, ServerConfig, ServerConfigEvent,
+    ServerProcessDiagnosticsResult, ServerRemoveKeybindingInput, ServerTraceDiagnosticsResult,
+    ServerUpsertKeybindingInput, ShellStreamItem, StorageCleanupReport, SubscribeShellInput,
+    SubscribeThreadInput, ThreadStreamItem, UsageLimitSource, VcsCreateRefInput, VcsListRefsInput,
+    VcsListRefsResult, VcsSwitchRefInput, WorkspaceStrategy,
 };
 use serde_json::Value;
 use tokio::runtime::Runtime;
@@ -924,6 +924,32 @@ impl AppBridge {
             let input = VcsSwitchRefInput { cwd, ref_name };
             client
                 .request::<_, Value>(RPC_VCS_SWITCH_REF, &input)
+                .await
+                .map(|_| ())
+        });
+        async move {
+            match task.await {
+                Ok(result) => result.map_err(|err| err.to_string()),
+                Err(err) => Err(err.to_string()),
+            }
+        }
+    }
+
+    /// Creates a branch and checks it out (`vcs.createRef` with `switchRef`).
+    pub fn create_ref(
+        &self,
+        cwd: String,
+        ref_name: String,
+    ) -> impl Future<Output = Result<(), String>> + use<> {
+        let client = self.client.clone();
+        let task = self.rt.spawn(async move {
+            let input = VcsCreateRefInput {
+                cwd,
+                ref_name,
+                switch_ref: true,
+            };
+            client
+                .request::<_, Value>(RPC_VCS_CREATE_REF, &input)
                 .await
                 .map(|_| ())
         });

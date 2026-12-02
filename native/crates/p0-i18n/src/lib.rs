@@ -291,7 +291,30 @@ fn parse_catalog(raw: &str) -> HashMap<String, String> {
     let parsed: HashMap<String, serde_json::Value> = serde_json::from_str(raw).unwrap_or_default();
     parsed
         .into_iter()
-        .filter_map(|(id, value)| Some((id, value.as_str()?.to_owned())))
+        .filter_map(|(id, value)| Some((id, template(&value)?)))
+        .collect()
+}
+
+/// A catalog entry as text. JSX entries (`<T>Create "<Var>name</Var>"</T>`) are arrays of text and
+/// variables; they read as `Create "{_gt_value_1}"` so native code can fill them with
+/// [`Catalog::tr_format`]. Entries that wrap elements (`<span>`) have no plain-text form.
+fn template(value: &serde_json::Value) -> Option<String> {
+    let parts = match value {
+        serde_json::Value::String(text) => return Some(text.clone()),
+        serde_json::Value::Array(parts) => parts,
+        _ => return None,
+    };
+    parts
+        .iter()
+        .map(|part| match part {
+            serde_json::Value::String(text) => Some(text.clone()),
+            serde_json::Value::Object(map)
+                if map.len() == 3 && map.get("v")?.as_str() == Some("v") =>
+            {
+                Some(format!("{{{}}}", map.get("k")?.as_str()?))
+            }
+            _ => None,
+        })
         .collect()
 }
 
@@ -311,6 +334,18 @@ mod tests {
         assert!(
             missing.is_empty(),
             "keys missing from apps/web/src/i18n/translations/en.json: {missing:?}"
+        );
+    }
+
+    #[test]
+    fn jsx_entries_with_variables_read_as_templates() {
+        let en = Catalog::for_locale("en");
+        assert_eq!(
+            en.tr_format(
+                "Create new ref \"{_gt_value_1}\"",
+                &[("_gt_value_1", "topic")]
+            ),
+            "Create new ref \"topic\""
         );
     }
 

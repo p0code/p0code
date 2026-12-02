@@ -1,17 +1,22 @@
 //! Where a new thread works, under its composer: the current checkout or a new worktree, and
 //! the branch (`BranchToolbar` and `BranchToolbar.logic.ts` in the web app).
 
+use gpui_kit::AppContext as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _,
-    div, px, svg,
+    Anchor, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Window, anchored, deferred, div, point, px, svg,
 };
 use p0_protocol::{VcsListRefsResult, VcsRef, WorkspaceStrategy};
 use p0_theme as tokens;
 
 use super::{P0App, flow};
 use crate::theme::AppPalette;
+use gpui_kit::Entity;
 
 /// `GIT_LIST_BRANCHES_MAX_LIMIT`.
 pub(crate) const REF_LIMIT: u32 = 200;
@@ -38,6 +43,28 @@ pub(super) struct Checkout {
     start_from_origin: Option<bool>,
     /// Dropped refs from before this are stale.
     generation: u64,
+    /// The branch picker's search box while the picker is open.
+    picker: Option<(Entity<InputState>, Subscription)>,
+}
+
+/// The web's `shouldIncludeBranchPickerItem` for a ref: the query as typed, or with its
+/// whitespace turned into dashes, as a new ref's name would be.
+fn matches_query(name: &str, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return true;
+    }
+    let name = name.to_lowercase();
+    name.contains(&query) || name.contains(&sanitize_new_ref_name(&query))
+}
+
+/// The web's `sanitizeNewRefName`: only whitespace Git rejects becomes a dash.
+fn sanitize_new_ref_name(raw: &str) -> String {
+    raw.trim()
+        .split([' ', '\t', '\n', '\r', '\x0c', '\x0b'])
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 fn current_ref(refs: &[VcsRef]) -> Option<&VcsRef> {
@@ -272,6 +299,264 @@ impl P0App {
     }
 
     /// The branch control's text (`resolveBranchTriggerLabel`).
+    fn branch_query(&self, cx: &Context<Self>) -> String {
+        self.checkout
+            .picker
+            .as_ref()
+            .map(|(input, _)| input.read(cx).value().to_string())
+            .unwrap_or_default()
+    }
+
+    fn toggle_branch_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.checkout.picker.is_some() {
+            self.close_branch_picker(window, cx);
+            return;
+        }
+        let placeholder = self.i18n.tr("Search refs...").to_owned();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let sub =
+            cx.subscribe_in(
+                &input,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter { .. } => this.pick_first_ref(window, cx),
+                    _ => {}
+                },
+            );
+        window.focus(&gpui_kit::Focusable::focus_handle(&input, cx), cx);
+        self.checkout.picker = Some((input, sub));
+        cx.notify();
+    }
+
+    fn close_branch_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.checkout.picker.take().is_some() {
+            self.focus_composer_input(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// What the web's picker offers beside the matching refs: a new ref named by the query, unless
+    /// that name exists or the choice is a worktree's base.
+    fn new_ref_name(&self, refs: &[VcsRef], query: &str) -> Option<String> {
+        let name = sanitize_new_ref_name(query);
+        (self.env_mode() == EnvMode::Local
+            && !name.is_empty()
+            && !refs.iter().any(|r| r.name == name))
+        .then_some(name)
+    }
+
+    fn pick_first_ref(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.branch_query(cx);
+        let Some(refs) = self.repo_refs().map(<[VcsRef]>::to_vec) else {
+            return;
+        };
+        let first = refs
+            .iter()
+            .find(|r| matches_query(&r.name, &query))
+            .cloned();
+        match (first, self.new_ref_name(&refs, &query)) {
+            (Some(branch), _) => {
+                self.pick_ref(branch, cx);
+                self.close_branch_picker(window, cx);
+            }
+            (None, Some(name)) => self.create_ref(name, window, cx),
+            (None, None) => {}
+        }
+    }
+
+    fn create_ref(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, root)) = self.checkout_project() else {
+            return;
+        };
+        self.close_branch_picker(window, cx);
+        self.checkout.worktree = None;
+        self.checkout.pending = true;
+        let generation = self.checkout.generation;
+        let create = self.bridge.create_ref(root.clone(), name);
+        cx.spawn(async move |this, cx| {
+            let result = create.await;
+            this.update(cx, |app, cx| {
+                if app.checkout.generation != generation {
+                    return;
+                }
+                if let Err(err) = result {
+                    app.bridge.set_notice(format!(
+                        "{} {err}",
+                        app.i18n.tr("Failed to create and switch ref.")
+                    ));
+                }
+                app.list_refs(root, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn render_branch_panel(
+        &self,
+        refs: &[VcsRef],
+        mode: EnvMode,
+        picked: Option<String>,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some((input, _)) = &self.checkout.picker else {
+            return div().into_any_element();
+        };
+        let query = self.branch_query(cx);
+        let shown: Vec<&VcsRef> = refs
+            .iter()
+            .filter(|r| matches_query(&r.name, &query))
+            .collect();
+        let create = self.new_ref_name(refs, &query);
+        let row = |id: SharedString| {
+            div()
+                .id(id)
+                .w_full()
+                .min_h(px(32.0))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(tokens::RADIUS_MD))
+                .cursor_pointer()
+                .text_size(px(tokens::TEXT_SM.size))
+                .text_color(palette.foreground)
+                .hover(|s| s.bg(palette.row_hover))
+        };
+        let check = |on: bool| {
+            div().w(px(14.0)).flex_none().children(on.then(|| {
+                svg()
+                    .path(SharedString::from("icons/check.svg"))
+                    .size(px(14.0))
+                    .text_color(palette.foreground)
+            }))
+        };
+        let mut list = div()
+            .id("branch-list")
+            .max_h(px(224.0))
+            .overflow_y_scroll()
+            .p(px(4.0))
+            .flex()
+            .flex_col();
+        if mode == EnvMode::Worktree {
+            let on = self.start_from_origin();
+            list = list.child(
+                row(SharedString::from("branch-from-origin"))
+                    .child(check(on))
+                    .child(SharedString::from(
+                        self.i18n.tr("Start from remote").to_owned(),
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.checkout.start_from_origin = Some(!on);
+                        cx.notify();
+                    })),
+            );
+        }
+        for (ix, branch) in shown.iter().enumerate() {
+            let tag = if branch.current {
+                Some("current")
+            } else if branch.worktree_path.is_some() {
+                Some("worktree")
+            } else if branch.is_remote {
+                Some("remote")
+            } else {
+                branch.is_default.then_some("default")
+            };
+            let on = picked.as_deref() == Some(branch.name.as_str());
+            let target = (*branch).clone();
+            list = list.child(
+                row(SharedString::from(format!("branch-ref-{ix}")))
+                    .child(check(on))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(SharedString::from(branch.name.clone())),
+                    )
+                    .children(tag.map(|tag| {
+                        div()
+                            .flex_none()
+                            .text_size(px(tokens::TEXT_XS.size))
+                            .text_color(palette.muted_foreground)
+                            .child(SharedString::from(self.i18n.tr(tag).to_owned()))
+                    }))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.pick_ref(target.clone(), cx);
+                        this.close_branch_picker(window, cx);
+                    })),
+            );
+        }
+        if let Some(name) = create {
+            let label = self.i18n.tr_format(
+                "Create new ref \"{_gt_value_1}\"",
+                &[("_gt_value_1", &name)],
+            );
+            list = list.child(
+                row(SharedString::from("branch-create"))
+                    .child(SharedString::from(label))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.create_ref(name.clone(), window, cx)
+                    })),
+            );
+        } else if shown.is_empty() {
+            list = list.child(
+                div()
+                    .py(px(12.0))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(tokens::TEXT_SM.size))
+                    .text_color(palette.muted_foreground)
+                    .child(SharedString::from(
+                        self.i18n.tr("No refs found.").to_owned(),
+                    )),
+            );
+        }
+        let panel = div()
+            .id("branch-picker")
+            .occlude()
+            .w(px(280.0))
+            .flex()
+            .flex_col()
+            .rounded(px(tokens::RADIUS_LG))
+            .bg(palette.popover)
+            .border_1()
+            .border_color(palette.border)
+            .shadow(crate::model_picker::popup_shadow(palette.dark))
+            .on_mouse_down_out(
+                cx.listener(|this, _, window, cx| this.close_branch_picker(window, cx)),
+            )
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                cx.stop_propagation();
+                this.close_branch_picker(window, cx);
+            }))
+            .child(
+                div()
+                    .p(px(4.0))
+                    .border_b_1()
+                    .border_color(palette.border.opacity(0.7))
+                    .font_weight(FontWeight::NORMAL)
+                    .child(Input::new(input)),
+            )
+            .child(list);
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .child(deferred(
+                anchored()
+                    .anchor(Anchor::TopLeft)
+                    .offset(point(px(0.0), px(32.0)))
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(panel),
+            ))
+            .into_any_element()
+    }
+
     fn branch_label(&self, mode: EnvMode, refs: &[VcsRef]) -> String {
         let current = current_ref(refs).map(|r| r.name.as_str());
         match mode {
@@ -387,57 +672,14 @@ impl P0App {
                 .clone()
                 .or_else(|| default_base(&refs).map(str::to_owned)),
         };
-        let from_origin = (mode == EnvMode::Worktree).then(|| {
-            (
-                SharedString::from(self.i18n.tr("Start from remote").to_owned()),
-                self.start_from_origin(),
-            )
-        });
-        let tags = ["current", "worktree", "remote", "default"]
-            .map(|tag| (tag, self.i18n.tr(tag).to_owned()));
-        let view = cx.entity();
-        let branch_menu = trigger("checkout-branch", "git-branch", label)
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, _, _| {
-                menu = menu.min_w(px(280.0)).max_h(px(320.0)).scrollable(true);
-                if let Some((text, checked)) = &from_origin {
-                    let (view, checked) = (view.clone(), *checked);
-                    menu = menu
-                        .item(PopupMenuItem::new(text.clone()).checked(checked).on_click(
-                            move |_, _, cx| {
-                                view.update(cx, |app, cx| {
-                                    app.checkout.start_from_origin = Some(!checked);
-                                    cx.notify();
-                                });
-                            },
-                        ))
-                        .separator();
-                }
-                for branch in &refs {
-                    // The web's one badge per ref.
-                    let tag = if branch.current {
-                        Some("current")
-                    } else if branch.worktree_path.is_some() {
-                        Some("worktree")
-                    } else if branch.is_remote {
-                        Some("remote")
-                    } else {
-                        branch.is_default.then_some("default")
-                    };
-                    let text = match tag.and_then(|t| tags.iter().find(|(id, _)| *id == t)) {
-                        Some((_, tag)) => format!("{}  ·  {tag}", branch.name),
-                        None => branch.name.clone(),
-                    };
-                    let checked = picked.as_deref() == Some(branch.name.as_str());
-                    let (view, branch) = (view.clone(), branch.clone());
-                    menu = menu.item(
-                        PopupMenuItem::new(SharedString::from(text))
-                            .checked(checked)
-                            .on_click(move |_, _, cx| {
-                                view.update(cx, |app, cx| app.pick_ref(branch.clone(), cx));
-                            }),
-                    );
-                }
-                menu
+        let picker_open = self.checkout.picker.is_some();
+        let branch_button = trigger("checkout-branch", "git-branch", label)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_branch_picker(window, cx)));
+        let branch_menu = div()
+            .relative()
+            .child(branch_button)
+            .when(picker_open, |d| {
+                d.child(self.render_branch_panel(&refs, mode, picked, palette, cx))
             });
 
         Some(
@@ -511,6 +753,19 @@ mod tests {
             strategy(EnvMode::Worktree, Some(&folder), None, None, true),
             Some(WorkspaceStrategy::Root { branch: None })
         );
+    }
+
+    #[test]
+    fn the_search_matches_names_as_typed_or_as_a_new_ref_would_be_spelled() {
+        assert!(matches_query("feature/login", ""));
+        assert!(matches_query("feature/login", "LOGIN"));
+        assert!(matches_query("feature/new-login", "new login"));
+        assert!(!matches_query("main", "feature"));
+        assert_eq!(
+            sanitize_new_ref_name("  my  topic\tbranch "),
+            "my-topic-branch"
+        );
+        assert_eq!(sanitize_new_ref_name("a b"), "a-b");
     }
 
     #[test]

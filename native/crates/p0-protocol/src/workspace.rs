@@ -15,6 +15,7 @@ pub const RPC_ATTACHMENTS_CREATE_UPLOAD_URL: &str = "attachments.createUploadUrl
 pub const RPC_ASSETS_CREATE_URL: &str = "assets.createUrl";
 pub const RPC_VCS_LIST_REFS: &str = "vcs.listRefs";
 pub const RPC_VCS_SWITCH_REF: &str = "vcs.switchRef";
+pub const RPC_VCS_CREATE_REF: &str = "vcs.createRef";
 
 /// `PROJECT_SEARCH_ENTRIES_MAX_LIMIT`.
 pub const SEARCH_ENTRIES_MAX_LIMIT: u32 = 200;
@@ -200,6 +201,14 @@ pub struct VcsRef {
 pub struct VcsSwitchRefInput {
     pub cwd: String,
     pub ref_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsCreateRefInput {
+    pub cwd: String,
+    pub ref_name: String,
+    pub switch_ref: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
