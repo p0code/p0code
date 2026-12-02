@@ -318,22 +318,23 @@ pub fn render_composer(
     if current.is_some_and(|m| m.is_fast(current_model.as_ref())) {
         pill = pill.child(icon("icons/zap.svg", 12.0, palette.warning));
     }
-    let pill_slot = div()
-        .relative()
-        .flex_none()
-        .child(pill)
-        .when(app.model_picker_open(), |d| {
-            d.child(crate::model_picker::render_popover(
-                app,
-                &providers,
-                &prefs,
-                current_model.as_ref(),
-                current_runtime_mode,
-                palette,
-                &colors,
-                cx,
-            ))
-        });
+    let pill_slot =
+        div()
+            .relative()
+            .flex_none()
+            .child(pill)
+            .when(app.model_picker_visible(), |d| {
+                d.child(crate::model_picker::render_popover(
+                    app,
+                    &providers,
+                    &prefs,
+                    current_model.as_ref(),
+                    current_runtime_mode,
+                    palette,
+                    &colors,
+                    cx,
+                ))
+            });
 
     let attach = control("composer-attach-btn", palette, &colors)
         .px(px(0.0))

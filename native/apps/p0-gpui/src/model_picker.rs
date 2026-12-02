@@ -4,10 +4,10 @@
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, Animation, AnimationExt as _, AppContext as _, BoxShadow, Context, Div, ElementId,
-    Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, anchored, deferred, div, hsla, point, px,
+    Anchor, AppContext as _, BoxShadow, Context, Div, ElementId, Entity, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored, deferred, div,
+    hsla, point, px,
 };
 use p0_protocol::{ModelSelection, RuntimeMode, ServerProvider, ServerProviderModel};
 use p0_theme as tokens;
@@ -19,7 +19,6 @@ use crate::composer::{
     runtime_mode_icon, runtime_mode_label,
 };
 use crate::model_name::{model_short_name, without_qualifier};
-use crate::motion;
 use crate::settings::providers::ProviderModelPrefs;
 use crate::theme::AppPalette;
 
@@ -46,6 +45,20 @@ impl PickerState {
         self.open = false;
         self.permissions_open = None;
         self.option_open = None;
+    }
+
+    /// A fresh rail tab and menus for the next opening.
+    fn reset_view(&mut self) {
+        self.tab = None;
+        self.legacy_open = false;
+        self.permissions_open = None;
+        self.option_open = None;
+    }
+
+    /// Drops what the popover needed once it has faded out.
+    pub fn release(&mut self) {
+        self.search = None;
+        self.reset_view();
     }
 }
 
@@ -374,11 +387,8 @@ impl P0App {
             return;
         }
         self.model_picker.open = open;
-        self.model_picker.tab = None;
-        self.model_picker.legacy_open = false;
-        self.model_picker.permissions_open = None;
-        self.model_picker.option_open = None;
         if open {
+            self.model_picker.reset_view();
             let placeholder = self.i18n.tr("Search models...").to_owned();
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
             let sub = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
@@ -391,7 +401,9 @@ impl P0App {
             window.focus(&gpui_kit::Focusable::focus_handle(&input, cx), cx);
             self.model_picker.search = Some((input, sub));
         } else {
-            self.model_picker.search = None;
+            // The popover is still drawn while it fades out, so its state stays until then.
+            self.model_picker.permissions_open = None;
+            self.model_picker.option_open = None;
             self.focus_composer_input(window, cx);
         }
         cx.notify();
@@ -816,9 +828,10 @@ pub fn render_popover(
         cx,
     ));
 
+    let interactive = app.model_picker.open;
     let popup = div()
         .id("model-picker-menu")
-        .occlude()
+        .when(interactive, |d| d.occlude())
         .flex()
         .flex_col()
         .overflow_hidden()
@@ -827,27 +840,23 @@ pub fn render_popover(
         .border_1()
         .border_color(palette.border)
         .shadow(popup_shadow(palette.dark))
-        .on_mouse_down_out(
-            cx.listener(|this, _, window, cx| this.set_model_picker_open(false, window, cx)),
-        )
+        .when(interactive, |d| {
+            d.on_mouse_down_out(
+                cx.listener(|this, _, window, cx| this.set_model_picker_open(false, window, cx)),
+            )
+        })
         .child(body)
         .child(footer);
 
     // Right-aligned with the pill, which is how the web's popup lands in the composer.
-    // The web's popover: a 150ms fade (its slight scale needs a transform GPUI lacks).
-    let dark = palette.dark;
-    let popup = popup.with_animation(
-        "model-picker-in",
-        Animation::new(motion::FAST).with_easing(motion::ease_out_curve()),
-        move |popup, delta| {
-            // The shadow lags, or it would show through the surface.
-            let mut shadows = popup_shadow(dark);
-            for shadow in &mut shadows {
-                shadow.color.a *= delta * delta;
-            }
-            popup.opacity(delta).shadow(shadows)
-        },
-    );
+    // The web's popover: a 150ms fade in and out (its slight scale needs a transform GPUI lacks).
+    let fade = app.motion.picker;
+    // The shadow lags, or it would show through the surface.
+    let mut shadows = popup_shadow(palette.dark);
+    for shadow in &mut shadows {
+        shadow.color.a *= fade * fade;
+    }
+    let popup = popup.opacity(fade).shadow(shadows);
 
     div().absolute().top_0().right_0().child(deferred(
         anchored()

@@ -2,6 +2,8 @@
 //! `components/sidebar/SidebarThreadRow.tsx` card and slim rows, `SidebarChrome.tsx`): pinned
 //! cards, active cards, then the Snoozed, Hidden and Settled shelves.
 
+use std::time::Instant;
+
 use chrono::{DateTime, Local, Utc};
 use gpui_kit::base::motion::PresenceSample;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -16,6 +18,7 @@ use p0_i18n::{Catalog, Key};
 use p0_protocol::{ProjectShell, ThreadShell, ThreadStatus};
 use p0_theme as tokens;
 
+use super::list_motion::{self, ListMotion};
 use super::shelves::{self, Section};
 use super::{P0App, View, flow};
 use crate::composer::provider_icon;
@@ -39,6 +42,26 @@ fn icon(name: &str, size: f32, color: Hsla) -> impl IntoElement {
         .flex_none()
         .size(px(size))
         .text_color(color)
+}
+
+/// A shelf row's id in list motion.
+fn shelf_row_key(shelf: Section, thread_id: &str) -> String {
+    format!("{shelf:?}:{thread_id}")
+}
+
+/// A row drawn where list motion has it: sliding to its place, or fading in.
+fn moving_row(motion: &ListMotion, id: &str, now: Instant, row: impl IntoElement) -> AnyElement {
+    let (offset, opacity) = (motion.offset(id, now), motion.opacity(id, now));
+    if offset == 0.0 && opacity >= 1.0 {
+        return row.into_any_element();
+    }
+    div()
+        .flex_none()
+        .relative()
+        .top(px(offset))
+        .opacity(opacity)
+        .child(row)
+        .into_any_element()
 }
 
 /// The web's `thread.settledOverride === "settled"`.
@@ -106,7 +129,7 @@ fn card_threads<'a>(
 
 impl P0App {
     /// Threads of the main list in sidebar order.
-    fn active_threads(&self) -> Vec<&ThreadShell> {
+    pub(super) fn active_threads(&self) -> Vec<&ThreadShell> {
         let now = Utc::now();
         if self.group_by_project {
             return self
@@ -144,6 +167,56 @@ impl P0App {
             .collect()
     }
 
+    /// Where the card list puts each row, for list motion. A card is its 78px with 2px above and
+    /// below; in project groups a 4px gap and a 32px header come before each group.
+    pub(super) fn main_slots(&self) -> Vec<list_motion::Slot> {
+        let now = Utc::now();
+        let mut slots = Vec::new();
+        let mut top = 0.0;
+        let mut place = |thread: &ThreadShell, top: &mut f32| {
+            slots.push(list_motion::Slot {
+                id: thread.id.clone(),
+                top: *top,
+                height: ROW_HEIGHT + 4.0,
+            });
+            *top += ROW_HEIGHT + 4.0;
+        };
+        if self.group_by_project {
+            for project in &self.shell.projects {
+                top += 4.0 + 32.0;
+                for thread in
+                    card_threads(self.shell.threads_for_project(&project.id).into_iter(), now)
+                {
+                    place(thread, &mut top);
+                }
+            }
+        } else {
+            for thread in card_threads(self.shell.threads.iter(), now) {
+                place(thread, &mut top);
+            }
+        }
+        slots
+    }
+
+    /// The shelf rows, each keyed by its shelf: a thread that settles leaves one list and joins
+    /// another.
+    pub(super) fn shelf_slots(&self) -> Vec<list_motion::Slot> {
+        let mut slots = Vec::new();
+        let mut top = 0.0;
+        for shelf in [Section::Snoozed, Section::Hidden, Section::Settled] {
+            top += 32.0;
+            for thread in self.shown_shelf(shelf) {
+                slots.push(list_motion::Slot {
+                    id: shelf_row_key(shelf, &thread.id),
+                    top,
+                    height: SLIM_ROW_HEIGHT,
+                });
+                top += SLIM_ROW_HEIGHT;
+            }
+        }
+        slots
+    }
+
     /// Every row in the order shown, which next and previous thread step through.
     pub(super) fn sidebar_threads(&self) -> Vec<&ThreadShell> {
         let mut threads = self.active_threads();
@@ -160,7 +233,9 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let dark = palette.dark;
+        let frame = self.motion.now();
         let mut list = div()
+            .relative()
             .flex()
             .flex_col()
             .min_h_full()
@@ -210,14 +285,29 @@ impl P0App {
                 list = list.child(self.render_project_header(project, palette, cx));
                 let own = self.shell.threads_for_project(&project.id);
                 for thread in card_threads(own.into_iter(), now) {
-                    let row = self.render_thread_card(thread, palette, dark, window, cx);
-                    list = list.child(self.entering_row(&thread.id, ROW_HEIGHT, row));
+                    let row = self.render_thread_card(thread, palette, dark, false, window, cx);
+                    list = list.child(moving_row(&self.motion.main, &thread.id, frame, row));
                 }
             }
         } else {
             for thread in threads {
-                let row = self.render_thread_card(thread, palette, dark, window, cx);
-                list = list.child(self.entering_row(&thread.id, ROW_HEIGHT, row));
+                let row = self.render_thread_card(thread, palette, dark, false, window, cx);
+                list = list.child(moving_row(&self.motion.main, &thread.id, frame, row));
+            }
+        }
+
+        // Rows that just left fade out where they stood.
+        for (exit, top, opacity) in self.motion.main.leaving(frame) {
+            if let Some(thread) = self.motion.ghosts.get(&exit.id) {
+                list = list.child(
+                    div()
+                        .absolute()
+                        .top(px(top))
+                        .left(px(tokens::SIDEBAR_CONTENT_INSET))
+                        .right(px(tokens::SIDEBAR_CONTENT_INSET))
+                        .opacity(opacity)
+                        .child(self.render_thread_card(thread, palette, dark, true, window, cx)),
+                );
             }
         }
 
@@ -233,9 +323,11 @@ impl P0App {
                 if count == 0 && shelf != Section::Settled {
                     continue;
                 }
-                list = list.child(self.render_shelf_header(shelf, count, palette, cx));
+                list = list.child(self.render_shelf_header(shelf, count, palette, window, cx));
                 for thread in self.shown_shelf(shelf) {
-                    list = list.child(self.render_shelf_row(thread, shelf, palette, window, cx));
+                    let row = self.render_shelf_row(thread, shelf, palette, window, cx);
+                    let key = shelf_row_key(shelf, &thread.id);
+                    list = list.child(moving_row(&self.motion.shelves, &key, frame, row));
                 }
             }
             let more = settled_count.saturating_sub(self.settled_visible);
@@ -481,13 +573,14 @@ impl P0App {
         thread: &ThreadShell,
         palette: &AppPalette,
         dark: bool,
+        ghost: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let tid = thread.id.clone();
         let hover_id = thread.id.clone();
         let active = self.is_open(thread);
-        let hovered = self.hovered_row.as_deref() == Some(thread.id.as_str());
+        let hovered = !ghost && self.hovered_row.as_deref() == Some(thread.id.as_str());
         let title = self.title_of(thread);
         let project = self.project(&thread.project_id);
         let project_title = project.map(|p| self.project_label(p));
@@ -563,7 +656,7 @@ impl P0App {
         let can_settle = self.server_capability("threadSettlement");
         let can_snooze = self.server_capability("threadSnooze") && shelves::can_snooze(thread);
         let menu_open = self.snooze_menu_row.as_deref() == Some(thread.id.as_str());
-        let actions = (can_settle || can_snooze).then(|| {
+        let actions = (!ghost && (can_settle || can_snooze)).then(|| {
             let shown = motion::presence(
                 format!("row-actions-{}", thread.id),
                 hovered || menu_open,
@@ -619,57 +712,56 @@ impl P0App {
         meta = meta.children(self.provider_mark(thread, palette));
 
         let ring = if active && !dark { 1.0 } else { 0.0 };
-        let menu = self.thread_menu(thread, palette.muted_foreground, cx);
-        div().flex_none().py(px(2.0)).child(
-            div()
-                .id(SharedString::from(format!("thread-row-{}", thread.id)))
-                .h(px(ROW_HEIGHT))
-                // The web's light ring is inset; a GPUI border takes layout space, so the
-                // padding gives that pixel back.
-                .px(px(tokens::SIDEBAR_ROW_CONTENT_INSET - ring))
-                .py(px(tokens::SIDEBAR_CONTENT_INSET - ring))
-                .rounded(px(tokens::RADIUS_MD))
-                .cursor_pointer()
-                .when(active, |d| {
-                    d.bg(palette.sidebar_row_active).when(!dark, |d| {
-                        d.border_1()
-                            .border_color(palette.sidebar_border.opacity(0.7))
-                    })
+        let id = if ghost { "thread-ghost" } else { "thread-row" };
+        let row = div()
+            .id(SharedString::from(format!("{id}-{}", thread.id)))
+            .h(px(ROW_HEIGHT))
+            // The web's light ring is inset; a GPUI border takes layout space, so the
+            // padding gives that pixel back.
+            .px(px(tokens::SIDEBAR_ROW_CONTENT_INSET - ring))
+            .py(px(tokens::SIDEBAR_CONTENT_INSET - ring))
+            .rounded(px(tokens::RADIUS_MD))
+            .when(active, |d| {
+                d.bg(palette.sidebar_row_active).when(!dark, |d| {
+                    d.border_1()
+                        .border_color(palette.sidebar_border.opacity(0.7))
                 })
-                .when(!active, |d| d.hover(|s| s.bg(palette.sidebar_row_hover)))
-                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    this.hover_row(&hover_id, *hovered, cx)
-                }))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_thread(tid.clone(), cx)))
-                .child(top)
-                .child(
-                    div()
-                        .mt(px(4.0))
-                        .h(px(20.0))
-                        .truncate()
-                        .text_size(px(tokens::TEXT_SM.size))
-                        .line_height(px(tokens::TEXT_SM.line_height))
-                        .font_weight(if recede {
-                            FontWeight::NORMAL
-                        } else {
-                            FontWeight::MEDIUM
-                        })
-                        .text_color(title_color)
-                        .child(SharedString::from(title)),
-                )
-                .child(meta)
-                .context_menu(menu),
-        )
-    }
-
-    /// A row for a thread that just appeared fades and drops into place.
-    fn entering_row(&self, thread_id: &str, height: f32, row: impl IntoElement) -> AnyElement {
-        if self.motion.is_entering(thread_id) {
-            let id = SharedString::from(format!("row-in-{thread_id}"));
-            motion::enter_row(row, id, height)
-        } else {
-            row.into_any_element()
+            })
+            .child(top)
+            .child(
+                div()
+                    .mt(px(4.0))
+                    .h(px(20.0))
+                    .truncate()
+                    .text_size(px(tokens::TEXT_SM.size))
+                    .line_height(px(tokens::TEXT_SM.line_height))
+                    .font_weight(if recede {
+                        FontWeight::NORMAL
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(title_color)
+                    .child(SharedString::from(title)),
+            )
+            .child(meta);
+        // A row that is leaving is only a picture of what it was.
+        if ghost {
+            return div().flex_none().py(px(2.0)).child(row).into_any_element();
         }
+        let menu = self.thread_menu(thread, palette.muted_foreground, cx);
+        div()
+            .flex_none()
+            .py(px(2.0))
+            .child(
+                row.cursor_pointer()
+                    .when(!active, |d| d.hover(|s| s.bg(palette.sidebar_row_hover)))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        this.hover_row(&hover_id, *hovered, cx)
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_thread(tid.clone(), cx)))
+                    .context_menu(menu),
+            )
+            .into_any_element()
     }
 
     fn hover_row(&mut self, id: &str, hovered: bool, cx: &mut Context<Self>) {
@@ -687,6 +779,7 @@ impl P0App {
         shelf: Section,
         count: usize,
         palette: &AppPalette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let expanded = self.shelf_expanded(shelf);
@@ -728,14 +821,23 @@ impl P0App {
                     .font_weight(FontWeight::NORMAL)
                     .child(SharedString::from(count.to_string())),
             )
-            .child(icon(
-                if expanded {
-                    "chevron-down"
-                } else {
-                    "chevron-right"
-                },
+            // The web turns one chevron a quarter (`transition-transform`) rather than swapping two.
+            .child(motion::turned_icon(
+                "chevron-down",
                 12.0,
                 palette.sidebar_muted_foreground,
+                motion::ease_to(
+                    format!("shelf-chevron-{id}"),
+                    if expanded {
+                        0.0
+                    } else {
+                        -std::f32::consts::FRAC_PI_2
+                    },
+                    motion::FAST,
+                    motion::ease_in_out(),
+                    window,
+                    cx,
+                ),
             ))
     }
 

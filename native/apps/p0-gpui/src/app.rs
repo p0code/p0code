@@ -39,6 +39,7 @@ mod flow;
 mod hero;
 mod history;
 mod hover;
+mod list_motion;
 mod modal;
 mod palette;
 mod project_icon;
@@ -290,7 +291,6 @@ impl P0App {
         self.arm_wake_timer(cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(cx);
-        self.note_new_threads();
         self.sync_checkout(cx);
         self.sync_visit(window);
         self.sync_feed(cx);
@@ -332,6 +332,11 @@ impl P0App {
 
     pub fn selected_runtime_mode(&self) -> Option<RuntimeMode> {
         self.selected_runtime_mode
+    }
+
+    /// Whether the picker is on screen, which includes fading out.
+    pub fn model_picker_visible(&self) -> bool {
+        self.model_picker.open || self.motion.picker > 0.0
     }
 
     pub fn model_picker_open(&self) -> bool {

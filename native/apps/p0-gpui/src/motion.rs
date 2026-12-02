@@ -46,8 +46,6 @@ pub const SHIMMER_STEPS: u32 = 30;
 pub const SHIMMER_PASSES: u32 = 3;
 /// Base UI's tooltip open delay, which the web leaves at its default.
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(600);
-/// `Sidebar.motion.ts`: rows entering the list.
-pub const LIST: Duration = FAST;
 /// Each frame of a loop presents the whole window, so loops run no faster than they need to: a
 /// spinner reads as smooth at 30, and the web steps its ping at 10 (`steps(8)` over 0.8s).
 const SPIN_FPS: f32 = 30.0;
@@ -173,21 +171,6 @@ where
         .into_any_element()
 }
 
-/// A row new to the sidebar: it fades in while dropping up to its own height, at most 40px.
-pub fn enter_row(row: impl IntoElement, id: impl Into<ElementId>, height: f32) -> AnyElement {
-    let travel = height.min(40.0);
-    div()
-        .flex_none()
-        .relative()
-        .child(row)
-        .with_animation(
-            id,
-            Animation::new(LIST).with_easing(css_ease_out()),
-            move |row, delta| row.opacity(delta).top(px(-travel * (1.0 - delta))),
-        )
-        .into_any_element()
-}
-
 /// A Lucide icon that turns once a second while `spinning`.
 pub fn spinning_icon(name: &str, size: f32, color: Hsla, spinning: bool) -> Svg {
     let icon = svg()
@@ -202,6 +185,16 @@ pub fn spinning_icon(name: &str, size: f32, color: Hsla, spinning: bool) -> Svg 
         TimedTransformation::rotation(SPIN_PERIOD, Transformation::default())
             .with_max_fps(SPIN_FPS),
     )
+}
+
+/// A Lucide icon turned `angle` radians clockwise, as the web's `rotate-*` classes turn a chevron.
+pub fn turned_icon(name: &str, size: f32, color: Hsla, angle: f32) -> Svg {
+    svg()
+        .path(SharedString::from(format!("icons/{name}.svg")))
+        .flex_none()
+        .size(px(size))
+        .text_color(color)
+        .with_transformation(Transformation::rotate(gpui_kit::radians(angle)))
 }
 
 /// A status dot; while `pinging` a ring bursts out of it every two seconds, as the web's

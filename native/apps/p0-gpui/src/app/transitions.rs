@@ -2,12 +2,14 @@
 //! entering the sidebar. Sampled once at the start of each render; a value only asks for another
 //! frame while it is moving.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{Context, Window};
+use p0_protocol::ThreadShell;
 
+use super::list_motion::{self, ListMotion};
 use super::{Dialog, P0App, Palette, SIDEBAR_WIDTH, TerminalPane, View};
 use crate::motion;
 use crate::right_panel::RIGHT_PANEL_WIDTH;
@@ -25,6 +27,7 @@ pub(crate) struct MotionState {
     pub palette: f32,
     pub leaving_palette: Option<Palette>,
     pub dialog: f32,
+    pub picker: f32,
     pub leaving_dialog: Option<Dialog>,
     /// Widths and height as drawn this frame, on their way to open or closed.
     pub sidebar: f32,
@@ -34,8 +37,14 @@ pub(crate) struct MotionState {
     panel_toggled: Option<Instant>,
     /// What the desktop app's client settings in this home say, until set here.
     desktop_panel_ms: u32,
-    known_threads: Option<HashSet<String>>,
-    entering: HashMap<String, Instant>,
+    /// The sidebar's cards and its shelf rows, and the rows a card list has just lost.
+    pub main: ListMotion,
+    pub shelves: ListMotion,
+    pub ghosts: HashMap<String, ThreadShell>,
+    pub frame: Option<Instant>,
+    list_key: Option<(bool, bool, bool, bool, usize)>,
+    /// The cards on screen as last laid out, for drawing one that then leaves.
+    cached: Vec<ThreadShell>,
 }
 
 /// `panelAnimationDurationMs` from the desktop app's `client-settings.json`, which keeps the
@@ -60,12 +69,17 @@ impl MotionState {
         Self {
             sidebar: if sidebar_hidden { 0.0 } else { SIDEBAR_WIDTH },
             desktop_panel_ms: desktop_panel_ms(home),
+            shelves: ListMotion::new(list_motion::Config {
+                moves: false,
+                exits: false,
+            }),
             ..Self::default()
         }
     }
 
-    pub fn is_entering(&self, thread_id: &str) -> bool {
-        self.entering.contains_key(thread_id)
+    /// The instant this frame is drawn for.
+    pub fn now(&self) -> Instant {
+        self.frame.unwrap_or_else(Instant::now)
     }
 
     /// Whether anything is still drawn over the chat from a modal.
@@ -126,6 +140,18 @@ impl P0App {
         if !palette.should_render() {
             self.motion.leaving_palette = None;
         }
+        let picker = motion::presence(
+            "model-picker",
+            self.model_picker.open,
+            motion::FAST,
+            motion::ease_out(),
+            window,
+            cx,
+        );
+        self.motion.picker = picker.progress;
+        if !picker.should_render() {
+            self.model_picker.release();
+        }
         let dialog = motion::presence(
             "dialog",
             self.dialog.is_some(),
@@ -169,26 +195,54 @@ impl P0App {
         if self.motion.terminal <= 0.0 || self.terminal.is_some() {
             self.motion.leaving_terminal = None;
         }
+        self.sample_list_motion(window, cx);
     }
 
-    /// Marks threads that appeared since the last look, so their rows fade in. The first
-    /// listing is not news.
-    pub(crate) fn note_new_threads(&mut self) {
+    /// Works out which sidebar rows moved, arrived or left since the last frame, and asks for
+    /// another frame only while one is still moving.
+    fn sample_list_motion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        self.motion.frame = Some(now);
         if !self.shell.synchronized {
             return;
         }
-        let now = Instant::now();
-        // Long enough to outlast the fade, so the row is not cut back to a plain one early.
-        self.motion
-            .entering
-            .retain(|_, at| now.duration_since(*at) < Duration::from_secs(1));
-        let current: HashSet<String> = self.shell.threads.iter().map(|t| t.id.clone()).collect();
-        if let Some(known) = &self.motion.known_threads {
-            for id in current.difference(known) {
-                self.motion.entering.insert(id.clone(), now);
-            }
+        let animate = !cx.reduce_motion();
+        // Regrouping or opening a shelf rearranges everything at once; that is not motion.
+        let key = (
+            self.group_by_project,
+            self.prefs.snoozed_expanded,
+            self.prefs.hidden_expanded,
+            self.prefs.settled_expanded,
+            self.settled_visible,
+        );
+        if self.motion.list_key != Some(key) {
+            self.motion.list_key = Some(key);
+            self.motion.main.reset();
+            self.motion.shelves.reset();
         }
-        self.motion.known_threads = Some(current);
+        let slots = self.main_slots();
+        if self.motion.main.differs(&slots) {
+            // A row that leaves is drawn from what it was, not from where it went.
+            let before = std::mem::take(&mut self.motion.cached);
+            for id in self.motion.main.update(slots, now, animate) {
+                if let Some(thread) = before.iter().find(|t| t.id == id) {
+                    self.motion.ghosts.insert(id, thread.clone());
+                }
+            }
+            self.motion.cached = self.active_threads().into_iter().cloned().collect();
+        }
+        let slots = self.shelf_slots();
+        if self.motion.shelves.differs(&slots) {
+            self.motion.shelves.update(slots, now, animate);
+        }
+        self.motion.main.settle(now);
+        self.motion.shelves.settle(now);
+        if !self.motion.main.exiting() {
+            self.motion.ghosts.clear();
+        }
+        if self.motion.main.active(now) || self.motion.shelves.active(now) {
+            window.request_animation_frame();
+        }
     }
 }
 
