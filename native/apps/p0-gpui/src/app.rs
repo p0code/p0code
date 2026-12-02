@@ -16,6 +16,7 @@ use gpui_kit::{
 use p0_client::{ConnectionState, ShellState, ThreadState};
 use p0_i18n::{Catalog, Key};
 use p0_protocol::{ModelSelection, RuntimeMode};
+use p0_theme as tokens;
 
 use crate::attachments::{AttachmentImageCache, AttachmentTray};
 use crate::bridge::{AppBridge, NewThreadSetup};
@@ -920,25 +921,40 @@ impl P0App {
             .child(header);
         if let Some(notice) = self.bridge.notice() {
             let bridge = self.bridge.clone();
+            // The docked details card floats over the pane's right edge, below the header; keep
+            // the text and the dismiss button clear of it.
+            let card_clearance = if self.details_docked(window) {
+                tokens::THREAD_DETAILS_PANEL_WIDTH + 2.0 * tokens::WORKSPACE_GUTTER
+            } else {
+                0.0
+            };
             pane = pane.child(
                 div()
                     .flex_none()
-                    .px(px(16.0))
+                    .w_full()
+                    .pl(px(16.0))
+                    .pr(px(16.0 + card_clearance))
                     .py(px(6.0))
                     .bg(palette.error_surface)
                     .border_b_1()
                     .border_color(palette.error)
                     .flex()
-                    .items_center()
-                    .justify_between()
+                    .items_start()
                     .gap(px(8.0))
                     .text_xs()
                     .text_color(palette.error)
-                    .child(div().min_w_0().child(SharedString::from(notice)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .whitespace_normal()
+                            .child(SharedString::from(notice)),
+                    )
                     .child(
                         div()
                             .id("dismiss-notice")
                             .flex_none()
+                            .px(px(4.0))
                             .cursor_pointer()
                             .on_click(cx.listener(move |_, _, _, _| bridge.clear_notice()))
                             .child("✕"),
