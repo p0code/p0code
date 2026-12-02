@@ -49,7 +49,7 @@ fn has_pending_question(thread: &ThreadShell) -> bool {
 
 /// The thread's runtime status (`shellRuntime`): `None` for a thread that never ran, and idle
 /// while background work the agent waits on holds the run open.
-fn runtime_status(thread: &ThreadShell) -> Option<ThreadStatus> {
+pub(super) fn runtime_status(thread: &ThreadShell) -> Option<ThreadStatus> {
     let holds = thread
         .pending_background_tasks
         .iter()

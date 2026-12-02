@@ -16,7 +16,6 @@ use gpui_kit::{
 use p0_client::{ConnectionState, ShellState, ThreadState};
 use p0_i18n::{Catalog, Key};
 use p0_protocol::{ModelSelection, RuntimeMode};
-use p0_theme as tokens;
 
 use crate::attachments::{AttachmentImageCache, AttachmentTray};
 use crate::bridge::{AppBridge, NewThreadSetup};
@@ -43,6 +42,7 @@ mod hover;
 mod inbox;
 mod list_motion;
 mod modal;
+mod notify;
 mod order_key;
 mod palette;
 mod project_groups;
@@ -51,6 +51,7 @@ mod shelves;
 mod sidebar;
 mod threads;
 mod titlebar;
+mod toasts;
 mod transitions;
 pub(crate) use modal::{ModalState, SETTINGS_SIZE, USAGE_SIZE};
 use palette::Palette;
@@ -150,6 +151,13 @@ pub struct P0App {
     inbox: inbox::InboxTracker,
     /// Moves a thread out of the Working section when its grace ends.
     inbox_timer: Option<(i64, gpui_kit::Task<()>)>,
+    /// Which threads have been told of, and what to tell next.
+    notifier: notify::ThreadNotifier,
+    notify_timer: Option<(i64, gpui_kit::Task<()>)>,
+    toasts: toasts::Toasts,
+    toast_timer: Option<gpui_kit::Task<()>>,
+    /// The window has focus, which is when toasts are shown and their clocks run.
+    window_active: bool,
     /// The sidebar row under the pointer, which shows its action.
     hovered_row: Option<String>,
     /// The card whose snooze menu is open, which keeps its actions on screen.
@@ -210,6 +218,8 @@ impl P0App {
             this.apply_theme(window, cx);
         });
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
+            this.window_active = window.is_window_active();
+            this.toast_tick(cx);
             if window.is_window_active() {
                 this.sync_visit(window);
             } else {
@@ -265,6 +275,11 @@ impl P0App {
             wake_timer: None,
             inbox: Default::default(),
             inbox_timer: None,
+            notifier: Default::default(),
+            notify_timer: None,
+            toasts: Default::default(),
+            toast_timer: None,
+            window_active: true,
             hovered_row: None,
             snooze_menu_row: None,
             settled_visible: sidebar::SETTLED_INITIAL,
@@ -300,6 +315,8 @@ impl P0App {
         self.sync_project_icons(cx);
         self.arm_wake_timer(cx);
         self.observe_inbox(cx);
+        self.sync_notifications(cx);
+        self.surface_errors(cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(cx);
         self.sync_checkout(cx);
@@ -509,6 +526,10 @@ impl P0App {
     }
 
     pub(crate) fn open_thread(&mut self, thread_id: String, cx: &mut Context<Self>) {
+        self.close_toasts_where(
+            |spec| spec.thread.as_deref() == Some(thread_id.as_str()),
+            cx,
+        );
         self.view = View::Chat;
         self.dialog = None;
         self.draft_project_id = None;
@@ -920,7 +941,7 @@ impl P0App {
         };
 
         let details = self.render_details_card(&palette, window, cx);
-        let mut pane = div()
+        let pane = div()
             .relative()
             .flex_1()
             .min_w_0()
@@ -929,48 +950,6 @@ impl P0App {
             .flex_col()
             .bg(palette.background)
             .child(header);
-        if let Some(notice) = self.bridge.notice() {
-            let bridge = self.bridge.clone();
-            // The docked details card floats over the pane's right edge, below the header; keep
-            // the text and the dismiss button clear of it.
-            let card_clearance = if self.details_docked(window) {
-                tokens::THREAD_DETAILS_PANEL_WIDTH + 2.0 * tokens::WORKSPACE_GUTTER
-            } else {
-                0.0
-            };
-            pane = pane.child(
-                div()
-                    .flex_none()
-                    .w_full()
-                    .pl(px(16.0))
-                    .pr(px(16.0 + card_clearance))
-                    .py(px(6.0))
-                    .bg(palette.error_surface)
-                    .border_b_1()
-                    .border_color(palette.error)
-                    .flex()
-                    .items_start()
-                    .gap(px(8.0))
-                    .text_xs()
-                    .text_color(palette.error)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .whitespace_normal()
-                            .child(SharedString::from(notice)),
-                    )
-                    .child(
-                        div()
-                            .id("dismiss-notice")
-                            .flex_none()
-                            .px(px(4.0))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |_, _, _, _| bridge.clear_notice()))
-                            .child("✕"),
-                    ),
-            );
-        }
         self.sync_terminal_size(window);
         // The composer's own 16px padding sits outside the lane.
         let drawer = self.render_question_drawer(&palette, window, cx);
@@ -1175,6 +1154,9 @@ impl Render for P0App {
         }
         if let Some(overlay) = self.render_palette(&palette, window, cx) {
             root = root.child(overlay);
+        }
+        if let Some(toasts) = self.render_toasts(&palette, window, cx) {
+            root = root.child(toasts);
         }
         root
     }

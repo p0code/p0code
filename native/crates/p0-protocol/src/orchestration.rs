@@ -243,11 +243,25 @@ pub struct ThreadShell {
     pub pending_background_tasks: Vec<PendingBackgroundTask>,
     #[serde(rename = "pendingGuestMessageCount", default)]
     pub pending_guest_message_count: u64,
+    /// `usage_limit` when the last failure is a usage limit.
+    #[serde(rename = "lastErrorClass", default)]
+    pub last_error_class: Option<String>,
+    /// The run waits on a child thread, which is still this turn.
+    #[serde(rename = "blockedOnThreadWait", default)]
+    pub blocked_on_thread_wait: bool,
+    /// The user stopped the latest run.
+    #[serde(rename = "latestRunStopRequested", default)]
+    pub latest_run_stop_requested: bool,
+    /// The latest run answers a background-work progress wake, like a Monitor line.
+    #[serde(rename = "latestRunBackgroundWake", default)]
+    pub latest_run_background_wake: bool,
 }
 
 /// Work a thread left running; only its kind and whether the agent waits on it matter here.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct PendingBackgroundTask {
+    #[serde(rename = "taskId", default)]
+    pub task_id: String,
     #[serde(default)]
     pub kind: String,
     #[serde(default)]

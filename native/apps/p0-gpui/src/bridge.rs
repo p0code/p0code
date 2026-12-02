@@ -775,6 +775,11 @@ impl AppBridge {
         self.touch();
     }
 
+    /// Takes the message the app shows as an error toast.
+    pub fn take_notice(&self) -> Option<String> {
+        self.notice.lock().unwrap().take()
+    }
+
     pub fn clear_notice(&self) {
         *self.notice.lock().unwrap() = None;
         self.touch();
