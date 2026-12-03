@@ -5,12 +5,13 @@ import { DockerDeploy } from "../../../deploy/docker/DockerDeploy.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { DockerToolkit } from "./tools.ts";
 
-// Starting containers runs code as this machine's user, like a full-access thread does.
+// Containers run code outside any sandbox, and their logs can carry an app's secrets.
+const reads = "read Docker apps";
 const deploys = "deploy Docker containers";
 
 export const layer = McpToolAccess.toLayer(DockerToolkit, {
-  docker_list: McpToolAccess.reads(() => DockerDeploy.use((docker) => docker.list)),
-  docker_inspect: McpToolAccess.reads((input) =>
+  docker_list: McpToolAccess.reachesHost(reads, () => DockerDeploy.use((docker) => docker.list)),
+  docker_inspect: McpToolAccess.reachesHost(reads, (input) =>
     DockerDeploy.use((docker) =>
       Effect.all({
         detail: docker.inspect(input.name),
@@ -18,7 +19,7 @@ export const layer = McpToolAccess.toLayer(DockerToolkit, {
       }),
     ),
   ),
-  docker_deploy: McpToolAccess.writesOwnerWork(deploys, (input) =>
+  docker_deploy: McpToolAccess.reachesHost(deploys, (input) =>
     Effect.gen(function* () {
       const docker = yield* DockerDeploy;
       const { image, projectId } = input;
@@ -44,7 +45,7 @@ export const layer = McpToolAccess.toLayer(DockerToolkit, {
       });
     }),
   ),
-  docker_control: McpToolAccess.writesOwnerWork(deploys, (input) =>
+  docker_control: McpToolAccess.reachesHost(deploys, (input) =>
     DockerDeploy.use((docker) => docker.act({ name: input.name, action: input.action })),
   ),
 });

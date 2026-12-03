@@ -71,6 +71,7 @@ it to a narrower token only when that token may run containers on the machine.
 ## Agents
 
 Agents get four tools: `docker_list`, `docker_inspect` (state, health check results, CPU, memory,
-network, and the newest log lines), `docker_deploy`, and `docker_control`. Deploying and controlling
-apps needs a thread with Full access. Pass `environmentId` to work with a linked environment's
-Docker apps; changing them there also needs a link with full access.
+network, and the newest log lines), `docker_deploy`, and `docker_control`. All four need a thread
+with Full access, because containers run outside its sandbox and their logs can hold secrets. Pass
+`environmentId` to work with a linked environment's Docker apps; that also needs a link with full
+access. Reaching a Docker app through Settings → Deploy needs `deploy:operate` too.
