@@ -653,9 +653,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             enabled: true,
           },
         };
+        const modelContextWindows = { "deepseek-ai/DeepSeek-V4.1-Flash-1017": 1_000_000 };
         const saved = yield* serverSettings.updateSettings({
           usageModelAliases,
           usageLimitSources,
+          modelContextWindows,
         });
         const updated = yield* serverSettings.updateSettings({
           storageCleanup: { worktreeSettledAfterDays: 0, worktreeKeepWhen: "any-local-files" },
@@ -664,13 +666,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const persisted = yield* readPersisted;
         assert.deepStrictEqual(persisted.usagePriceOverrides, { "example-model": prices });
         assert.deepStrictEqual(persisted.usageModelAliases, usageModelAliases);
+        assert.deepStrictEqual(persisted.modelContextWindows, modelContextWindows);
         assert.deepStrictEqual(persisted.usageLimitSources, usageLimitSources);
         assert.equal(persisted.storageCleanup.worktreeSettledAfterDays, 0);
         assert.equal(persisted.storageCleanup.worktreeKeepWhen, "any-local-files");
 
-        yield* serverSettings.updateSettings({ usagePriceOverrides: { "example-model": null } });
+        yield* serverSettings.updateSettings({
+          usagePriceOverrides: { "example-model": null },
+          modelContextWindows: { "deepseek-ai/DeepSeek-V4.1-Flash-1017": null },
+        });
         const restored = yield* readPersisted;
         assert.deepStrictEqual(restored.usagePriceOverrides, {});
+        assert.deepStrictEqual(restored.modelContextWindows, {});
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );

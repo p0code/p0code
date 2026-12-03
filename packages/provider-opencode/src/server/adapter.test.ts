@@ -22,6 +22,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type ProviderOptionSelection,
+  DEFAULT_SERVER_SETTINGS,
 } from "@t3tools/contracts";
 import { OpenCodeSettings } from "../settings.ts";
 import * as Effect from "effect/Effect";
@@ -59,6 +60,10 @@ import {
 } from "./adapter.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
+const TEST_HOST_SETTINGS = {
+  get: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+  subscribe: Effect.succeed(Stream.empty),
+};
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const decodeOpenCodeSettings = Schema.decodeEffect(OpenCodeSettings);
 const OPEN_CODE_TEST_SETTINGS = Schema.decodeSync(OpenCodeSettings)({
@@ -229,6 +234,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
       paths: { cwd: "/workspace" },
       resolveAttachmentPath: () => null,
       compatibility: () => Effect.undefined,
+      settings: TEST_HOST_SETTINGS,
       ...host,
     } as unknown as ProviderHost.ProviderHost["Service"]),
   );
@@ -3849,6 +3855,7 @@ describe("OpenCodeAdapterV2", () => {
           paths: { cwd: "/workspace" },
           resolveAttachmentPath: () => null,
           compatibility: () => Effect.undefined,
+          settings: TEST_HOST_SETTINGS,
         } as unknown as ProviderHost.ProviderHost["Service"]),
       );
       const threadId = ThreadId.make("thread-opencode-admission-race");
@@ -4495,6 +4502,7 @@ describe("OpenCodeAdapterV2", () => {
           paths: { cwd: "/workspace" },
           resolveAttachmentPath: () => null,
           compatibility: () => Effect.undefined,
+          settings: TEST_HOST_SETTINGS,
         } as unknown as ProviderHost.ProviderHost["Service"]),
       );
       const threadId = ThreadId.make("thread-opencode-initial-stop");

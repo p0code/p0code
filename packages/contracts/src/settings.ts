@@ -1786,6 +1786,11 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
 
+  /** Context window tokens for models whose provider reports none; keys match like price overrides. */
+  modelContextWindows: Schema.Record(TrimmedNonEmptyString, PositiveInt).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
 });
@@ -2208,6 +2213,10 @@ export const ServerSettingsPatch = Schema.Struct({
 
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
+  ),
+
+  modelContextWindows: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, Schema.NullOr(PositiveInt)),
   ),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;

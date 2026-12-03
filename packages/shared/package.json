@@ -695,6 +695,10 @@
     "./canonicalJson": {
       "types": "./src/canonicalJson.ts",
       "import": "./src/canonicalJson.ts"
+    },
+    "./modelFamily": {
+      "types": "./src/modelFamily.ts",
+      "import": "./src/modelFamily.ts"
     }
   },
   "scripts": {

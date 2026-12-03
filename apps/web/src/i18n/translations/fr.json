@@ -13344,5 +13344,9 @@
   "b7df38b7d8792d78": "Ouvrir le guide",
   "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
   "98e5d6abed8c5645": "Impossible de réordonner la file d’attente",
-  "2b5e8f313fba7164": "Faites glisser pour réordonner le message en attente"
+  "2b5e8f313fba7164": "Faites glisser pour réordonner le message en attente",
+  "47046d52d9200934": "La fenêtre de contexte définit l’indicateur de contexte, en tokens comme 128k, quand le fournisseur n’en indique aucune.",
+  "82db242f36c41f16": "Fenêtre de contexte",
+  "33c60bed32ea3639": "Utilisez un nombre entier de tokens pour la fenêtre de contexte.",
+  "869900662d4946d3": "Mettez à jour le serveur pour définir les fenêtres de contexte"
 }

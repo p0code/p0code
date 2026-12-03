@@ -13344,5 +13344,9 @@
   "b7df38b7d8792d78": "Abrir guia",
   "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
   "98e5d6abed8c5645": "Não foi possível reordenar a fila",
-  "2b5e8f313fba7164": "Arraste para reordenar a mensagem na fila"
+  "2b5e8f313fba7164": "Arraste para reordenar a mensagem na fila",
+  "47046d52d9200934": "A janela de contexto define o medidor de contexto, em tokens como 128k, quando o provedor não informa nenhuma.",
+  "82db242f36c41f16": "Janela de contexto",
+  "33c60bed32ea3639": "Use um número inteiro de tokens para a janela de contexto.",
+  "869900662d4946d3": "Atualize o servidor para definir janelas de contexto"
 }

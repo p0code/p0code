@@ -13359,5 +13359,9 @@
   "b7df38b7d8792d78": "Open guide",
   "9e91e9a77b664e4e": "Could not start a review guide",
   "98e5d6abed8c5645": "Could not reorder the queue",
-  "2b5e8f313fba7164": "Drag to reorder queued message"
+  "2b5e8f313fba7164": "Drag to reorder queued message",
+  "47046d52d9200934": "Context window sets the context meter, in tokens such as 128k, when the provider reports none.",
+  "82db242f36c41f16": "Context window",
+  "33c60bed32ea3639": "Use a whole number of tokens for the context window.",
+  "869900662d4946d3": "Update server to set context windows"
 }

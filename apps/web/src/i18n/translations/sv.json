@@ -13350,5 +13350,9 @@
   "b7df38b7d8792d78": "Öppna guiden",
   "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
   "98e5d6abed8c5645": "Det gick inte att ändra ordningen i kön",
-  "2b5e8f313fba7164": "Dra för att flytta det köade meddelandet"
+  "2b5e8f313fba7164": "Dra för att flytta det köade meddelandet",
+  "47046d52d9200934": "Kontextfönstret anger kontextmätaren, i tokens som 128k, när leverantören inte rapporterar något.",
+  "82db242f36c41f16": "Kontextfönster",
+  "33c60bed32ea3639": "Ange ett heltal tokens för kontextfönstret.",
+  "869900662d4946d3": "Uppdatera servern för att ange kontextfönster"
 }
