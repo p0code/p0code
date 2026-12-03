@@ -119,7 +119,8 @@ export const PluginSignInState = Schema.Union([
   Schema.TaggedStruct("signedOut", { message: Schema.optional(TrimmedNonEmptyString) }),
   /** Waiting for the person to approve at `verificationUrl`, entering `userCode` if asked. */
   Schema.TaggedStruct("pending", {
-    verificationUrl: TrimmedNonEmptyString,
+    /** Settings links to it, so only https is accepted. */
+    verificationUrl: TrimmedNonEmptyString.check(Schema.isPattern(/^https:\/\//)),
     userCode: TrimmedNonEmptyString,
     expiresAt: Schema.optional(TrimmedNonEmptyString),
   }),

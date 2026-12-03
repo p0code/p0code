@@ -11,6 +11,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  formatQuotaBalance,
   type LimitAccount,
   displayLimitWindows,
   cursorUsageWindowDetails,
@@ -2732,5 +2733,12 @@ describe("tightestSubscriptionWindow", () => {
         usageLimits: { ...limits([]), unavailable: { reason: "probeFailed" } },
       }),
     ).toBeNull();
+  });
+});
+
+describe("formatQuotaBalance", () => {
+  it("formats the amount in its own currency", () => {
+    expect(formatQuotaBalance({ amount: 12.5, currency: "USD" })).toContain("12.50");
+    expect(formatQuotaBalance({ amount: 12.5, currency: "USD" })).toMatch(/\$|USD/);
   });
 });

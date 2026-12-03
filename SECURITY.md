@@ -75,8 +75,8 @@ a sandbox.
 
 The host refuses a brokered API unless the manifest declares its capability:
 `agent:instructions`, `auth:issue-device-credentials`, `orchestration:read-activity`,
-`usage:read`, `http:routes`, and `data:backup`. Disabling a plugin closes its scope and
-revokes the sessions and pairing links it issued. `network:outbound` and
+`usage:read`, `usage:limit-source`, `http:routes`, and `data:backup`. Disabling a plugin
+closes its scope and revokes the sessions and pairing links it issued. `network:outbound` and
 `process:spawn` are declarations only; the host cannot stop either in-process, and
 `process:spawn` means a real child process with the same access.
 

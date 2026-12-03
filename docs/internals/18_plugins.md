@@ -41,6 +41,26 @@ plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never
   `PluginAgentInstructions` so orchestration layers built before `PluginHost` read live plugin
   state without a layer cycle.
 
+- **Usage limit sources are opt-in.** A plugin declaring `usage:limit-source` may expose a
+  `usageLimits` effect returning `HttpQuotaAccount`s: quota windows and an optional money
+  `balance` (amount plus ISO 4217 currency). `PluginHost` lends running sources to
+  [`UsageLimitSources`](../../apps/server/src/usage/UsageLimitSources.ts) through
+  `PluginUsageLimitSources`, the same late binding as agent instructions. Each becomes a source
+  `plugin:<id>` with the `http` shape, so every client that shows HTTP quota sources shows it. The
+  host decodes the accounts, times a read out after 10 seconds, re-reads on the provider refresh
+  interval and one second after any plugin change (for example `reportStatus`), and shows a failed
+  read's message as the source's error.
+
+- **Sign-in is a manifest flag, not a capability.** A manifest with `signIn: true` gets a generic
+  panel in Settings → Plugins that calls the plugin's `signIn.status`, `signIn.start` and
+  `signIn.signOut` actions (`PLUGIN_SIGN_IN_ACTIONS`), each taking `{}` and returning a
+  `PluginSignInState`: signed out (with an optional message), pending (an approval URL and a user
+  code, as in an RFC 8628 device flow), or signed in. These are ordinary plugin actions, so they
+  need `plugins:manage`. The plugin keeps its credentials in `PluginContext.storage`; the host
+  never sees them. The panel re-reads the state whenever the plugin's status line changes, so a
+  plugin reports a finished sign-in with `reportStatus`. A plugin with its own settings panel does
+  not get this one.
+
 - **Deploy providers are plugins; the host owns the rest.** A plugin built with
   `defineDeployProvider` declares `deploy:provider` and keeps each account's credentials in its own
   `PluginContext.storage` keyed by the host-issued `accountId`; [`DeployService`](../../apps/server/src/deploy/DeployService.ts)
