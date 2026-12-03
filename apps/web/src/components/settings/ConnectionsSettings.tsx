@@ -1,5 +1,5 @@
 import { T3ConnectBridgePanel } from "./T3ConnectBridgePanel";
-import { T3ConnectDevices } from "./T3ConnectDevices";
+import { T3ConnectDeviceRows, T3ConnectRefreshButton } from "./T3ConnectDevices";
 import { publicOriginAdvertisedEndpoint } from "./pairingUrls";
 import { useT3ConnectBridgeHostedAppUrl } from "./useT3ConnectBridgeHostedAppUrl";
 import { SelfRelaySettings } from "./SelfRelaySettings";
@@ -1811,6 +1811,7 @@ function ConnectionsSettingsContent({
             {savedServerUpdateTargets.length > 0 ? (
               <ServerUpdatesAction targets={savedServerUpdateTargets} variant="ghost-muted" />
             ) : null}
+            <T3ConnectRefreshButton />
             {/* Actions on several machines at once, such as linking several, go here. */}
             <AddEnvironmentDialog
               key={`${addPrefill?.environmentId ?? "any"}:${addBackendHost}`}
@@ -1861,11 +1862,13 @@ function ConnectionsSettingsContent({
             ))}
           </>
         )}
+        <T3ConnectDeviceRows
+          savedEnvironmentIds={
+            new Set(environments.map((environment) => environment.environmentId))
+          }
+          onPair={setAddPrefill}
+        />
       </SettingsSection>
-      <T3ConnectDevices
-        savedEnvironmentIds={new Set(environments.map((environment) => environment.environmentId))}
-        onAdd={setAddPrefill}
-      />
 
       {environmentsView === "list"
         ? peerLinkHosts.map((environment, index) => (
