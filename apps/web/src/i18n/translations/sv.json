@@ -3112,10 +3112,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "på datorn som öppnade den här sidan"
-      ],
+      "c": [" ", "på datorn som öppnade den här sidan"],
       "i": 2,
       "t": "span"
     }
@@ -3127,10 +3124,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· den som kör den får den här åtkomsten"
-      ],
+      "c": [" ", "· den som kör den får den här åtkomsten"],
       "i": 2,
       "t": "span"
     }
@@ -8211,7 +8205,6 @@
   "03d68ee79cd9a592": "Inga konton länkade ännu.",
   "aea940c95ef946b1": "Aktivera {provider}",
   "9b4f6ec9e1cd5517": "Coming soon",
-  "a6e90bbd4e60eefd": "Egen server (Docker)",
   "804e0c30fc2c02d8": "Add an account on {environment}.",
   "5562073d8e5b6142": "Hide advanced options",
   "2757a250104b4b7e": "Avancerat",
@@ -11535,7 +11528,6 @@
   "de10b503d478f420": "Parkoppla…",
   "900f10cc3e6a04bd": "Uppdatera T3 Connect",
   "3bb2cd5cac4a5f37": "Online",
-  "19d4b890532a5103": "Added",
   "83729e5228731819": "Slutpunkt för spårningar",
   "8739ffcda2007458": "Slutpunkt för mätvärden",
   "5c90c5ba936fb908": "Slutpunkt för loggar",
@@ -13377,13 +13369,6 @@
   "b5bac17734b14770": "Saldo",
   "4b3cdc9cb9cce355": "Driftsätta containrar",
   "bd7183a318dbbf3c": "Kör, inspektera och ta bort Docker-driftsättningar i den här miljön.",
-  "9b947c837e3756c0": "Urklipps-API:t är inte tillgängligt vid kopiering av omstartskommandot.",
-  "4321f91645a6516a": "Kunde inte kopiera omstartskommandot till urklipp.",
-  "bee440d0da53841c": "Omstartskommandot kopierades",
-  "dcaf1cd9d3e43b1f": "Stoppa p0 på {serverLabel} och starta sedan om med `{command}` med samma underkommando och alternativ. Det här uppdaterar inte ett installerat p0-kommando.",
-  "b3ba2b8e2eb87795": "Kopiera omstartskommando",
-  "314cdccee9c14774": "Den här servern stöder inte registeruppslag. Uppdatera den innan du byter spår.",
-  "22da1d00403ab2fd": "Kunde inte kontrollera den här miljöns npm-register. Kontrollera anslutningen och registerinställningarna.",
   "e147f3ae639cc926": "Docker på den här datorn",
   "bcc321e8c85de688": "Fjärrserver (SSH)",
   "cc6e2baddd06ebf7": "App",
@@ -13408,34 +13393,5 @@
   "1bc9e950a90ac82f": "Driftsätter…",
   "0b368305b31a99a7": "Driftsätt app",
   "c1b27cad36ba9390": "Driftsätt igen",
-  "58c9024be4791706": "Avbild",
-  "61be2702b0487b69": "Verified publisher",
-  "bb82a60980e8ea92": "Official",
-  "67f7439638ec898d": "Community",
-  "9aee74354c4630de": "by",
-  "8e96e844c031d3e0": "Plugin",
-  "6ebedc256a83bdf1": "No compatible version",
-  "e79641526dfb0f28": "Repo",
-  "158fabd808756e03": "What the shop checks, and what it does not",
-  "20370c433d758842": "Catalog entries are metadata only. p0code downloads the bundle, checks its checksum and manifest, refuses a different plugin API, and asks you to consent to every capability before any code runs. Verified means the repo is owned by p0code. It is not a security audit.",
-  "d2cde35caed17b64": [
-    "Showing the catalog from",
-    " ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "."
-  ],
-  "a8be41b9de3db0b0": "Size",
-  "546af09c7510bc49": "License",
-  "fe3950a5a487ed9d": "Capabilities",
-  "f52a93c7232fdd60": "Versions",
-  "66e9ad0e3e79eb39": "Inofficiell. Låter T3 Code-appar inloggade med ditt T3-konto nå den här miljön och skickar pushnotiser till mobilappen från butiken. Inte end-to-end-krypterad: Cloudflare avslutar TLS för tunneln, och T3:s relä ser dina enheter, anslutningsmetadata och trådrubriker i notiser.",
-  "6fa695d3a822bb9e": "Logga in på T3 Connect",
-  "554126d3acde6871": "Pushnotiser",
-  "f11927f7e42b8f1d": "Öppna T3 Code på webben",
-  "9f3126cbc5f8231f": "Kunde inte hitta den senaste versionen av {label} i miljöns npm-register.",
-  "4244795bad10c855": "granskare svärm panel modeller granskning instruktioner"
+  "58c9024be4791706": "Avbild"
 }

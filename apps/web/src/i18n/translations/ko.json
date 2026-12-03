@@ -3111,10 +3111,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "(이 페이지를 연 컴퓨터)"
-      ],
+      "c": [" ", "(이 페이지를 연 컴퓨터)"],
       "i": 2,
       "t": "span"
     }
@@ -3126,10 +3123,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
-      ],
+      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"],
       "i": 2,
       "t": "span"
     }
@@ -8171,7 +8165,6 @@
   "03d68ee79cd9a592": "아직 연결된 계정이 없습니다.",
   "aea940c95ef946b1": "{provider} 사용",
   "9b4f6ec9e1cd5517": "Coming soon",
-  "a6e90bbd4e60eefd": "자체 서버(Docker)",
   "804e0c30fc2c02d8": "Add an account on {environment}.",
   "5562073d8e5b6142": "Hide advanced options",
   "2757a250104b4b7e": "고급",
@@ -11482,7 +11475,6 @@
   "de10b503d478f420": "페어링…",
   "900f10cc3e6a04bd": "T3 Connect 새로 고침",
   "3bb2cd5cac4a5f37": "Online",
-  "19d4b890532a5103": "Added",
   "83729e5228731819": "추적 엔드포인트",
   "8739ffcda2007458": "메트릭 엔드포인트",
   "5c90c5ba936fb908": "로그 엔드포인트",
@@ -13308,13 +13300,6 @@
   "b5bac17734b14770": "잔액",
   "4b3cdc9cb9cce355": "컨테이너 배포",
   "bd7183a318dbbf3c": "이 환경의 Docker 배포를 실행, 확인, 삭제합니다.",
-  "9b947c837e3756c0": "다시 실행 명령을 복사하는 중 클립보드 API를 사용할 수 없습니다.",
-  "4321f91645a6516a": "다시 실행 명령을 클립보드에 복사하지 못했습니다.",
-  "bee440d0da53841c": "다시 실행 명령 복사됨",
-  "dcaf1cd9d3e43b1f": "{serverLabel}에서 t3를 중지한 다음 같은 하위 명령과 옵션으로 `{command}`을(를) 사용해 다시 실행하세요. 설치된 p0 명령은 업데이트되지 않습니다.",
-  "b3ba2b8e2eb87795": "다시 실행 명령 복사",
-  "314cdccee9c14774": "이 서버는 레지스트리 조회를 지원하지 않습니다. 트랙을 전환하기 전에 업데이트하세요.",
-  "22da1d00403ab2fd": "이 환경의 npm 레지스트리를 확인할 수 없습니다. 연결 및 레지스트리 설정을 확인하세요.",
   "e147f3ae639cc926": "이 컴퓨터의 Docker",
   "bcc321e8c85de688": "원격 서버(SSH)",
   "cc6e2baddd06ebf7": "앱",
@@ -13339,34 +13324,5 @@
   "1bc9e950a90ac82f": "배포 중…",
   "0b368305b31a99a7": "앱 배포",
   "c1b27cad36ba9390": "다시 배포",
-  "58c9024be4791706": "이미지",
-  "61be2702b0487b69": "Verified publisher",
-  "bb82a60980e8ea92": "Official",
-  "67f7439638ec898d": "Community",
-  "9aee74354c4630de": "by",
-  "8e96e844c031d3e0": "Plugin",
-  "6ebedc256a83bdf1": "No compatible version",
-  "e79641526dfb0f28": "Repo",
-  "158fabd808756e03": "What the shop checks, and what it does not",
-  "20370c433d758842": "Catalog entries are metadata only. p0code downloads the bundle, checks its checksum and manifest, refuses a different plugin API, and asks you to consent to every capability before any code runs. Verified means the repo is owned by p0code. It is not a security audit.",
-  "d2cde35caed17b64": [
-    "Showing the catalog from",
-    " ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "."
-  ],
-  "a8be41b9de3db0b0": "Size",
-  "546af09c7510bc49": "License",
-  "fe3950a5a487ed9d": "Capabilities",
-  "f52a93c7232fdd60": "Versions",
-  "66e9ad0e3e79eb39": "비공식입니다. T3 계정으로 로그인한 T3 Code 앱이 이 환경에 연결할 수 있고, 스토어 모바일 앱에 푸시 알림을 보냅니다. 종단 간 암호화가 아닙니다. 터널의 TLS는 Cloudflare에서 종료되며, T3 릴레이는 기기, 연결 메타데이터, 알림의 스레드 제목을 볼 수 있습니다.",
-  "6fa695d3a822bb9e": "T3 Connect에 로그인",
-  "554126d3acde6871": "푸시 알림",
-  "f11927f7e42b8f1d": "T3 Code 웹 열기",
-  "9f3126cbc5f8231f": "이 환경의 npm 레지스트리에서 최신 {label} 릴리스를 찾을 수 없습니다.",
-  "4244795bad10c855": "심사자 무리 패널 모델 검토 지침"
+  "58c9024be4791706": "이미지"
 }

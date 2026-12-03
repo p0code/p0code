@@ -3113,10 +3113,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "auf dem Computer, der diese Seite geöffnet hat"
-      ],
+      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"],
       "i": 2,
       "t": "span"
     }
@@ -3128,10 +3125,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· wer es ausführt, erhält diesen Zugriff"
-      ],
+      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"],
       "i": 2,
       "t": "span"
     }
@@ -8206,7 +8200,6 @@
   "03d68ee79cd9a592": "Noch keine Konten verknüpft.",
   "aea940c95ef946b1": "{provider} aktivieren",
   "9b4f6ec9e1cd5517": "Coming soon",
-  "a6e90bbd4e60eefd": "Eigener Server (Docker)",
   "804e0c30fc2c02d8": "Add an account on {environment}.",
   "5562073d8e5b6142": "Hide advanced options",
   "2757a250104b4b7e": "Erweitert",
@@ -11530,7 +11523,6 @@
   "de10b503d478f420": "Koppeln…",
   "900f10cc3e6a04bd": "T3 Connect aktualisieren",
   "3bb2cd5cac4a5f37": "Online",
-  "19d4b890532a5103": "Added",
   "83729e5228731819": "Traces-Endpunkt",
   "8739ffcda2007458": "Metriken-Endpunkt",
   "5c90c5ba936fb908": "Logs-Endpunkt",
@@ -13372,13 +13364,6 @@
   "b5bac17734b14770": "Guthaben",
   "4b3cdc9cb9cce355": "Container bereitstellen",
   "bd7183a318dbbf3c": "Docker-Bereitstellungen in dieser Umgebung ausführen, prüfen und entfernen.",
-  "9b947c837e3756c0": "Die Zwischenablage-API ist beim Kopieren des Neustart-Befehls nicht verfügbar.",
-  "4321f91645a6516a": "Der Neustart-Befehl konnte nicht in die Zwischenablage kopiert werden.",
-  "bee440d0da53841c": "Neustart-Befehl kopiert",
-  "dcaf1cd9d3e43b1f": "Stoppe p0 auf {serverLabel} und starte es dann mit `{command}` und demselben Unterbefehl und denselben Optionen neu. Ein installierter p0-Befehl wird dadurch nicht aktualisiert.",
-  "b3ba2b8e2eb87795": "Neustart-Befehl kopieren",
-  "314cdccee9c14774": "Dieser Server unterstützt keine Registry-Abfragen. Aktualisiere ihn, bevor du den Kanal wechselst.",
-  "22da1d00403ab2fd": "Die npm-Registry dieser Umgebung konnte nicht geprüft werden. Prüfe die Verbindung und die Registry-Einstellungen.",
   "e147f3ae639cc926": "Docker auf diesem Rechner",
   "bcc321e8c85de688": "Entfernter Server (SSH)",
   "cc6e2baddd06ebf7": "App",
@@ -13403,34 +13388,5 @@
   "1bc9e950a90ac82f": "Wird bereitgestellt…",
   "0b368305b31a99a7": "App bereitstellen",
   "c1b27cad36ba9390": "Erneut bereitstellen",
-  "58c9024be4791706": "Image",
-  "61be2702b0487b69": "Verified publisher",
-  "bb82a60980e8ea92": "Official",
-  "67f7439638ec898d": "Community",
-  "9aee74354c4630de": "by",
-  "8e96e844c031d3e0": "Plugin",
-  "6ebedc256a83bdf1": "No compatible version",
-  "e79641526dfb0f28": "Repo",
-  "158fabd808756e03": "What the shop checks, and what it does not",
-  "20370c433d758842": "Catalog entries are metadata only. p0code downloads the bundle, checks its checksum and manifest, refuses a different plugin API, and asks you to consent to every capability before any code runs. Verified means the repo is owned by p0code. It is not a security audit.",
-  "d2cde35caed17b64": [
-    "Showing the catalog from",
-    " ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "."
-  ],
-  "a8be41b9de3db0b0": "Size",
-  "546af09c7510bc49": "License",
-  "fe3950a5a487ed9d": "Capabilities",
-  "f52a93c7232fdd60": "Versions",
-  "66e9ad0e3e79eb39": "Inoffiziell. T3-Code-Apps, die mit deinem T3-Konto angemeldet sind, erreichen diese Umgebung, und die mobile App aus dem Store erhält Push-Benachrichtigungen. Nicht Ende-zu-Ende-verschlüsselt: Cloudflare beendet TLS für den Tunnel, und T3s Relay sieht deine Geräte, Verbindungsmetadaten und Thread-Titel in Benachrichtigungen.",
-  "6fa695d3a822bb9e": "Bei T3 Connect anmelden",
-  "554126d3acde6871": "Push-Benachrichtigungen",
-  "f11927f7e42b8f1d": "T3 Code im Web öffnen",
-  "9f3126cbc5f8231f": "Die neueste Version von {label} wurde in der npm-Registry dieser Umgebung nicht gefunden.",
-  "4244795bad10c855": "Prüfer Schwarm Gremium Modelle Review Anweisungen"
+  "58c9024be4791706": "Image"
 }

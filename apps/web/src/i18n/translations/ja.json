@@ -3110,10 +3110,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "(このページを開いたコンピューター上)"
-      ],
+      "c": [" ", "(このページを開いたコンピューター上)"],
       "i": 2,
       "t": "span"
     }
@@ -3125,10 +3122,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· 実行した人にこのアクセス権が付与されます"
-      ],
+      "c": [" ", "· 実行した人にこのアクセス権が付与されます"],
       "i": 2,
       "t": "span"
     }
@@ -8169,7 +8163,6 @@
   "03d68ee79cd9a592": "リンクされたアカウントはまだありません。",
   "aea940c95ef946b1": "{provider} を有効にする",
   "9b4f6ec9e1cd5517": "Coming soon",
-  "a6e90bbd4e60eefd": "自分のサーバー（Docker）",
   "804e0c30fc2c02d8": "Add an account on {environment}.",
   "5562073d8e5b6142": "Hide advanced options",
   "2757a250104b4b7e": "詳細設定",
@@ -11482,7 +11475,6 @@
   "de10b503d478f420": "ペアリング…",
   "900f10cc3e6a04bd": "T3 Connect を更新",
   "3bb2cd5cac4a5f37": "Online",
-  "19d4b890532a5103": "Added",
   "83729e5228731819": "トレースのエンドポイント",
   "8739ffcda2007458": "メトリクスのエンドポイント",
   "5c90c5ba936fb908": "ログのエンドポイント",
@@ -13311,13 +13303,6 @@
   "b5bac17734b14770": "残高",
   "4b3cdc9cb9cce355": "コンテナをデプロイ",
   "bd7183a318dbbf3c": "この環境の Docker デプロイを実行、確認、削除します。",
-  "9b947c837e3756c0": "再起動コマンドをコピーする際にクリップボード API を利用できませんでした。",
-  "4321f91645a6516a": "再起動コマンドをクリップボードにコピーできませんでした。",
-  "bee440d0da53841c": "再起動コマンドをコピーしました",
-  "dcaf1cd9d3e43b1f": "{serverLabel} で p0 を停止してから、同じサブコマンドとオプションで `{command}` を使って再起動してください。インストール済みの p0 コマンドは更新されません。",
-  "b3ba2b8e2eb87795": "再起動コマンドをコピー",
-  "314cdccee9c14774": "このサーバーはレジストリの検索をサポートしていません。トラックを切り替える前に更新してください。",
-  "22da1d00403ab2fd": "この環境の npm レジストリを確認できませんでした。接続とレジストリの設定を確認してください。",
   "e147f3ae639cc926": "このマシンの Docker",
   "bcc321e8c85de688": "リモートサーバー（SSH）",
   "cc6e2baddd06ebf7": "アプリ",
@@ -13342,34 +13327,5 @@
   "1bc9e950a90ac82f": "デプロイ中…",
   "0b368305b31a99a7": "アプリをデプロイ",
   "c1b27cad36ba9390": "再デプロイ",
-  "58c9024be4791706": "イメージ",
-  "61be2702b0487b69": "Verified publisher",
-  "bb82a60980e8ea92": "Official",
-  "67f7439638ec898d": "Community",
-  "9aee74354c4630de": "by",
-  "8e96e844c031d3e0": "Plugin",
-  "6ebedc256a83bdf1": "No compatible version",
-  "e79641526dfb0f28": "Repo",
-  "158fabd808756e03": "What the shop checks, and what it does not",
-  "20370c433d758842": "Catalog entries are metadata only. p0code downloads the bundle, checks its checksum and manifest, refuses a different plugin API, and asks you to consent to every capability before any code runs. Verified means the repo is owned by p0code. It is not a security audit.",
-  "d2cde35caed17b64": [
-    "Showing the catalog from",
-    " ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "."
-  ],
-  "a8be41b9de3db0b0": "Size",
-  "546af09c7510bc49": "License",
-  "fe3950a5a487ed9d": "Capabilities",
-  "f52a93c7232fdd60": "Versions",
-  "66e9ad0e3e79eb39": "非公式です。T3 アカウントでサインインした T3 Code アプリからこの環境に接続でき、ストア版モバイルアプリにプッシュ通知を送ります。エンドツーエンド暗号化ではありません。トンネルの TLS は Cloudflare で終端され、T3 のリレーはデバイス、接続のメタデータ、通知内のスレッド名を見ることができます。",
-  "6fa695d3a822bb9e": "T3 Connect にサインイン",
-  "554126d3acde6871": "プッシュ通知",
-  "f11927f7e42b8f1d": "T3 Code Web を開く",
-  "9f3126cbc5f8231f": "この環境の npm レジストリで {label} の最新リリースが見つかりませんでした。",
-  "4244795bad10c855": "審査員 群衆 パネル モデル レビュー 指示"
+  "58c9024be4791706": "イメージ"
 }
