@@ -21,6 +21,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
+  AuthRelayConfigureScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
   AuthTerminalOperateScope,
@@ -151,6 +152,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverRelayStatus]: AuthRelayReadScope,
+  // Lists the account's machines and their addresses, which only managing the bridge shows.
+  [WS_METHODS.t3ConnectListDevices]: AuthRelayConfigureScope,
   [WS_METHODS.serverRelayLink]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayUnlink]: AuthRelayWriteScope,
   [WS_METHODS.serverExposePort]: AuthRelayWriteScope,

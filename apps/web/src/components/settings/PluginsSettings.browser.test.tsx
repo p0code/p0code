@@ -44,10 +44,6 @@ vi.mock("./ObsidianSharedMemoryPanel", () => ({
   ObsidianSharedMemoryDisclosure: () => null,
   ObsidianSharedMemoryPanel: () => null,
 }));
-vi.mock("./T3ConnectBridgePanel", () => ({
-  T3ConnectBridgeDisclosure: () => null,
-  T3ConnectBridgePanel: () => null,
-}));
 
 vi.mock("./settingsLayout", () => ({
   SettingsPageContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,

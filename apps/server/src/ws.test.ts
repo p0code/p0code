@@ -1,3 +1,4 @@
+import { BridgeService } from "./t3Connect/BridgeService.ts";
 import { PluginInstaller } from "./plugins/installer.ts";
 import { PluginShop } from "./plugins/shop.ts";
 import { DataBackup } from "./persistence/DataBackup.ts";
@@ -907,6 +908,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
     registerServerPort: () => undefined,
   }),
   Layer.mock(PluginHost)({}),
+  Layer.mock(BridgeService)({ routeSecret: "unused" }),
   Layer.mock(DeployService)({}),
   Layer.mock(PluginInstaller)({}),
   Layer.mock(PluginShop)({ catalogUrl: "https://example.com/index.json" }),

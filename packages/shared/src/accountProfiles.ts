@@ -337,6 +337,36 @@ export function threadAccountProfile(
   );
 }
 
+/**
+ * What "Move to profile" on a thread moves. A "No project" thread moves on its own; a thread in a
+ * regular project follows that project, so the move takes the whole project. Undefined when there
+ * is no choice: fewer than two profiles, an unknown project, or a "No project" folder pinned to a
+ * profile.
+ */
+export function threadAccountProfileMove(
+  settings: ThreadProfileSettings | null | undefined,
+  thread: ProfiledThread,
+):
+  | {
+      readonly scope: "thread" | "project";
+      readonly profiles: ReadonlyArray<AccountProfile>;
+      readonly assignedId: AccountProfileId | null;
+    }
+  | undefined {
+  if (settings == null || settings.accountProfiles.length < 2) return undefined;
+  const profiles = settings.accountProfiles;
+  if (thread.projectId !== null && thread.isScratchProject === false) {
+    const assignedId = projectAccountProfile(settings, thread.projectId)?.id ?? null;
+    return { scope: "project", profiles, assignedId };
+  }
+  if (thread.projectId !== null && thread.isScratchProject !== true) return undefined;
+  if (thread.projectId !== null && explicitProjectAccountProfile(settings, thread.projectId)) {
+    return undefined;
+  }
+  const assignedId = threadAccountProfile(settings, thread)?.id ?? null;
+  return { scope: "thread", profiles, assignedId };
+}
+
 function shownUnderActiveProfile(
   settings: Pick<ServerSettings, "accountProfiles" | "activeAccountProfileId">,
   assigned: AccountProfile | undefined,

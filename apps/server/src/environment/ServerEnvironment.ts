@@ -222,6 +222,7 @@ export const make = Effect.gen(function* () {
       connectionProbe: true,
       selfRelay: true,
       plugins: true,
+      t3Connect: true,
       threadLimitRecoveryPreference: true,
       threadOpenEndedSnooze: true,
       attachmentUploads: true,
