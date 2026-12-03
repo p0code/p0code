@@ -9402,10 +9402,6 @@
   "5cdacf538fb66959": "Удалить плагин?",
   "219aef1fe73fd0d4": "Код плагина будет удалён. Данные и секреты сохранятся, если вы явно не выберете их удаление.",
   "f6226b88dc9641d0": "Также навсегда удалить данные и секреты плагина",
-  "61be2702b0487b69": "Verified publisher",
-  "bb82a60980e8ea92": "Official",
-  "67f7439638ec898d": "Community",
-  "9aee74354c4630de": "by",
   "f84879ada73428c9": "Installed",
   "d2ddf02127f8abf1": "Несовместимо",
   "08f54865b364957d": "Обновить",
@@ -9413,25 +9409,10 @@
   "09b739f584a09a2b": "Search plugins",
   "8d0f8a876890fd3a": "All categories",
   "e44870bff2865e77": "Category",
-  "8e96e844c031d3e0": "Plugin",
   "5946130c1e667507": "Screenshot of {name}",
-  "6ebedc256a83bdf1": "No compatible version",
   "8a893b9f40272d1a": "latest",
   "115c69de3202f664": "Открыть",
-  "e79641526dfb0f28": "Repo",
-  "158fabd808756e03": "What the shop checks, and what it does not",
-  "20370c433d758842": "Catalog entries are metadata only. p0code downloads the bundle, checks its checksum and manifest, refuses a different plugin API, and asks you to consent to every capability before any code runs. Verified means the repo is owned by p0code. It is not a security audit.",
   "9bcbbdbfc831a97e": "Installed only",
-  "d2cde35caed17b64": [
-    "Showing the catalog from",
-    " ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "."
-  ],
   "1325d96dacd3f724": [
     {
       "i": 1,
@@ -9442,10 +9423,6 @@
   ],
   "45333ce1140c212a": "Loading the shop…",
   "90bf2fc7bc9f493d": "No plugins match these filters.",
-  "a8be41b9de3db0b0": "Size",
-  "546af09c7510bc49": "License",
-  "fe3950a5a487ed9d": "Capabilities",
-  "f52a93c7232fdd60": "Versions",
   "169d7abc9569cca3": "Remove this plugin? Its code is deleted; data and secrets stay unless you purge them.",
   "cc0e82d6578ff61e": "Uninstall",
   "c1b7649ac731ed07": "Плагины",
@@ -13349,5 +13326,37 @@
   "47046d52d9200934": "Окно контекста задаёт индикатор контекста в токенах, например 128k, если провайдер его не сообщает.",
   "82db242f36c41f16": "Окно контекста",
   "33c60bed32ea3639": "Укажите для окна контекста целое число токенов.",
-  "869900662d4946d3": "Обновите сервер, чтобы задавать окна контекста"
+  "869900662d4946d3": "Обновите сервер, чтобы задавать окна контекста",
+  "5f398a69e6f6f257": "Refresh the shop",
+  "fb0a18990fc42eb7": "Not compatible with this p0code version",
+  "f77934c7bc772dee": "{name}, installed",
+  "570fec46fc77f289": "Shop plugins",
+  "c4fd95ab739a0bdd": "Plugin details",
+  "3fd2e849a2630828": "Verified: the repository is owned by p0code",
+  "59375313b87b2aee": "{name} is installed",
+  "87bb4b7751ebff79": "Version {installed} is installed. Version {latest} is available.",
+  "6b33fdb484081778": "Version {installed} is installed.",
+  "4e5d0eebed0ac6b3": [
+    "Showing the catalog from ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "e47ee13f8c417c3a": "Shop plugins are not audited. p0code checks every download and asks before any plugin code runs.",
+  "12cf38749d105839": "Source repository",
+  "c8d6296584b7a685": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c6842edc17a7aa6f": "This plugin asks for no special permissions.",
+  "91da449790ce46a1": "Version history",
+  "015ebeec8582e81a": "Read usage totals",
+  "5fd52a3b162c8d7a": "Back up and restore your data",
+  "e36bbc6ecac4c87f": "See agent activity",
+  "8334e96ea2fdfbe9": "Pair devices",
+  "975256b7246a7e4d": "Run programs on the server",
+  "63c23658578df1fb": "Connect to external services",
+  "3ca5e2272070e601": "Expose web endpoints",
+  "7989815cc35a23c3": "Add agent instructions",
+  "6047ec39a11fde25": "Deploy your projects"
 }
