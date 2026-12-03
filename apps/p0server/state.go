@@ -26,6 +26,9 @@ type credential struct {
 	Hash    string    `json:"hash"`
 	Expires time.Time `json:"expires,omitempty"`
 	Session bool      `json:"session,omitempty"`
+	// Set on portal sessions created through the OAuth provider.
+	Email    string `json:"email,omitempty"`
+	Username string `json:"username,omitempty"`
 }
 type revision struct {
 	Image    string
@@ -35,8 +38,21 @@ type revision struct {
 	Env      map[string]string
 	At       time.Time
 }
+
+// One entry per change made to an app, newest last.
+type event struct {
+	Action string    `json:"action"`
+	Image  string    `json:"image"`
+	At     time.Time `json:"at"`
+}
+type adminList struct {
+	Emails    []string `json:"emails"`
+	Usernames []string `json:"usernames"`
+}
 type app struct {
-	SignInKey string `json:",omitempty"`
+	History   []event `json:",omitempty"`
+	label     string  // history name for the change in progress
+	SignInKey string  `json:",omitempty"`
 	Subdomain string
 	ID        string
 	Current   revision
@@ -44,6 +60,7 @@ type app struct {
 }
 type state struct {
 	Provider    signInProvider `json:",omitzero"`
+	Admins      adminList      `json:",omitzero"`
 	AuthEpoch   string         `json:",omitempty"`
 	Config      config
 	Apps        map[string]app

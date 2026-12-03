@@ -4,95 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>p0server</title>
-    <link rel="stylesheet" href="/style.css" />
-    <script src="/app.js" defer></script>
   </head>
   <body>
-    <main>
-      <header>
-        <h1>p0server</h1>
-        <button id="refresh" hidden>Refresh apps</button>
-      </header>
-      <p id="status" role="status"></p>
-      <form id="login" hidden>
-        <h2>Sign in</h2>
-        <label
-          >Pair code
-          <input name="code" required autocapitalize="characters" autocomplete="one-time-code"
-        /></label>
-        <button>Sign in</button>
-      </form>
-      <div id="dashboard" hidden>
-        <form id="provider">
-          <h2>App sign-in provider</h2>
-          <label>Callback URL <input name="redirectUri" readonly /></label>
-          <div class="fields">
-            <label
-              >Provider
-              <select name="type">
-                <option value="">None</option>
-                <option value="oidc">OpenID Connect</option>
-                <option value="github">GitHub</option>
-              </select></label
-            >
-            <label>OIDC issuer URL <input name="issuer" type="url" /></label>
-            <label>Client ID <input name="clientId" /></label>
-            <label
-              >Client secret
-              <input
-                name="clientSecret"
-                type="password"
-                autocomplete="new-password"
-                placeholder="Leave blank to keep saved secret"
-            /></label>
-            <label
-              >Allowed emails <textarea name="emails" rows="2" spellcheck="false"></textarea>
-            </label>
-            <label
-              >Allowed email domains
-              <textarea name="domains" rows="2" spellcheck="false"></textarea>
-            </label>
-            <label
-              >Allowed GitHub usernames
-              <textarea name="usernames" rows="2" spellcheck="false"></textarea>
-            </label>
-          </div>
-          <p>Enter one allow-list entry per line. An empty list allows nobody.</p>
-          <button>Save sign-in settings</button>
-        </form>
-        <form id="deploy">
-          <h2>Deploy an image</h2>
-          <div class="fields">
-            <label
-              >App name
-              <input name="name" required maxlength="48" pattern="[a-z0-9][a-z0-9\-]{0,47}"
-            /></label>
-            <label>Image <input name="image" required placeholder="traefik/whoami" /></label>
-            <label
-              >Container port
-              <input name="port" type="number" min="1" max="65535" placeholder="From image"
-            /></label>
-            <label
-              >Subdomain
-              <input name="subdomain" maxlength="127" placeholder="App name, or api.shop"
-            /></label>
-          </div>
-          <label
-            >Environment variables (KEY=value, one per line)
-            <textarea name="env" rows="3" spellcheck="false"></textarea>
-          </label>
-          <label><input name="requireSignIn" type="checkbox" /> Require sign-in</label>
-          <button>Deploy</button>
-        </form>
-        <section>
-          <h2>Apps</h2>
-          <div id="apps"></div>
-        </section>
-        <section id="log-panel" hidden>
-          <h2 id="log-title"></h2>
-          <pre id="logs"></pre>
-        </section>
-      </div>
-    </main>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -61,7 +61,7 @@ func cli(args []string) error {
 	if dir == "" {
 		return errors.New("data directory cannot be empty")
 	}
-	s := service{store: store{dir: dir}, docker: docker{run: run}, run: run, listen: defaultListen}
+	s := service{store: store{dir: dir}, docker: docker{run: run}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}}
 	switch rest[0] {
 	case "serve":
 		return s.serve(rest[1:])
@@ -137,6 +137,7 @@ func (s service) serve(args []string) error {
 	stop := make(chan struct{})
 	defer close(stop)
 	go s.reconcile(stop)
+	go s.metrics.run()
 	server := http.Server{Addr: s.listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 6 * time.Minute, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
 	return server.ListenAndServe()
 }

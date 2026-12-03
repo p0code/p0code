@@ -12,7 +12,7 @@ import /etc/caddy/conf.d/*.caddy
 
 Caddy’s admin endpoint must be enabled and reachable locally. The `p0server` user needs to be able to read the main Caddyfile and any imports it uses. For public HTTPS, ensure Caddy can obtain certificates for the chosen hostnames.
 
-Build on a machine with Go 1.27.1. From the repo root, run the command for your VPS architecture.
+Build on a machine with Go 1.27.1 and the repo's Node and pnpm setup, after `pnpm install`. From the repo root, run the command for your VPS architecture.
 
 ```sh
 apps/p0server/scripts/build.sh arm64 /tmp/p0s-linux-arm64
@@ -40,16 +40,29 @@ Enter an app name and an image such as `traefik/whoami` in the dashboard. If the
 
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
 
+## The web panel
+
+- **Overview** charts CPU, memory and network for the last hour or day, and shows disk use and uptime. History is kept in memory, so restarting p0server starts the charts over.
+- **Apps** deploys images. Each app has a page with logs, resource use, environment variables and a history of changes. Saving variables recreates the container from the same image; **Roll back** restores the previous ones.
+- **Containers** lists every container on the server. You can start, stop, restart and read logs for ones p0server did not deploy. It cannot remove them.
+- **Sites** lists every name Caddy serves and checks each HTTPS certificate. Sites from your own Caddyfile are read only.
+
+API tokens can deploy and control apps. Containers, sites, server statistics and the portal's environment editor need a browser sign-in.
+
+## Sign into the panel with OAuth
+
+Set up a provider as described below, then add accounts under **Settings → Panel administrators**: verified emails, or GitHub usernames. The sign-in page then offers the provider as well as a pair code. There are no roles: every administrator has full control. The app visitor list never grants panel access, and an empty administrator list means pair codes only. Removing an administrator ends their sessions. Pair codes keep working if the provider breaks.
+
 ## Require sign-in for an app
 
-App sign-in needs TLS, a published admin hostname, and a provider. Sign in to the dashboard with a pairing code and copy the callback URL shown under **App sign-in provider**. It looks like `https://deploy.apps.example.com/auth/callback`.
+App sign-in needs TLS, a published admin hostname, and a provider. Sign in to the panel with a pairing code and copy the callback URL shown under **Settings**. It looks like `https://deploy.apps.example.com/auth/callback`.
 
 - For **Google**, configure your project's audience and consent screen in Google Auth Platform. If your app is in testing, add the accounts that should be able to test it. Create an OAuth client of type **Web application** and paste the callback URL under **Authorized redirect URIs**. In p0server, choose **OpenID Connect**, enter `https://accounts.google.com` as the issuer, and paste the client ID and secret. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
 - For **GitHub**, open **Settings → Developer settings → OAuth Apps** and register a new OAuth app. Use the admin portal URL as the homepage and paste the callback URL into **Authorization callback URL**. Generate a client secret, then choose **GitHub** in p0server and paste the client ID and secret. [Register a GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
 
-Enter one allowed email address, email domain, or GitHub username per line in the corresponding field. Domains match exactly. For example, `example.com` does not include `team.example.com`. Only verified emails qualify, and an empty allow list blocks everyone. The saved client secret stays hidden. Leave the secret blank when editing the allow list to keep the existing secret.
+Under **App visitors**, enter one allowed email address, email domain, or GitHub username per line in the corresponding field. Domains match exactly. For example, `example.com` does not include `team.example.com`. Only verified emails qualify, and an empty allow list blocks everyone. The saved client secret stays hidden. Leave the secret blank when editing the allow list to keep the existing secret.
 
-Select **Require sign-in** when deploying, or use **Require sign-in** in the app's dashboard row. The setting is off for new apps by default and stays in place across restarts, redeploys, and rollbacks. Users sign in separately for each app and can sign out at `/__p0s/logout` on that app. A successful sign-in opens the app's home page. Sessions expire after eight hours, when p0server restarts, or when the provider settings or allow list change. To remove the provider or clear the admin hostname, first turn off sign-in for all protected apps.
+Select **Require sign-in** when deploying, or on the app's page. The setting is off for new apps by default and stays in place across restarts, redeploys, and rollbacks. Users sign in separately for each app and can sign out at `/__p0s/logout` on that app. A successful sign-in opens the app's home page. Sessions expire after eight hours, when p0server restarts, or when the provider settings or either account list change. To remove the provider or clear the admin hostname, first turn off sign-in for all protected apps.
 
 If you move the admin hostname or change the base domain, update the callback URL in your provider's settings and make sure TLS works at the new addresses. Users will need to sign in again. Protected apps stay gated while you make the change.
 

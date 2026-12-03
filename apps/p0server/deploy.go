@@ -95,10 +95,11 @@ func (st *state) available(label, name string) error {
 }
 
 type service struct {
-	store  store
-	docker docker
-	listen string
-	run    command
+	store   store
+	docker  docker
+	listen  string
+	run     command
+	metrics *metrics
 }
 
 // An explicit redirect, because a wildcard http:// site elsewhere in the Caddyfile
@@ -266,6 +267,7 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 		return err
 	}
 	a.Current = revision
+	a.label = "deploy"
 	return s.change(ctx, st, i.Name, "replace", a)
 }
 
@@ -278,12 +280,14 @@ func (s service) action(ctx context.Context, st *state, name, action string) err
 	case "start", "stop", "restart", "remove":
 		return s.change(ctx, st, name, action, a)
 	case "redeploy":
+		a.label = action
 		previous := a.Current
 		if err := s.docker.image(ctx, &a.Current); err != nil {
 			return err
 		}
 		a.Previous = &previous
 	case "rollback":
+		a.label = action
 		if a.Previous == nil {
 			return errors.New("no previous deployment")
 		}
@@ -297,8 +301,36 @@ func (s service) action(ctx context.Context, st *state, name, action string) err
 	return s.change(ctx, st, name, "replace", a)
 }
 
+// Recreates the container from the same image with a new environment.
+func (s service) setEnv(ctx context.Context, st *state, name string, env map[string]string) error {
+	a, ok := st.Apps[name]
+	if !ok {
+		return errMissing
+	}
+	check := deployInput{Name: name, Source: source{Kind: "image", Image: a.Current.Image}, Env: env}
+	if err := check.validate(); err != nil {
+		return err
+	}
+	previous := a.Current
+	a.Previous = &previous
+	a.Current.Env, a.Current.At = env, time.Now().UTC()
+	a.label = "environment"
+	return s.change(ctx, st, name, "replace", a)
+}
+
+func (a *app) record(action string) {
+	a.History = append(slices.Clone(a.History), event{Action: action, Image: a.Current.Image, At: time.Now().UTC()})
+	if extra := len(a.History) - 20; extra > 0 {
+		a.History = a.History[extra:]
+	}
+}
+
 func (s service) change(ctx context.Context, st *state, name, action string, next app) (err error) {
 	old, exists := st.Apps[name]
+	label := next.label
+	if label == "" {
+		label = action
+	}
 	var wasRunning, renamed, changed, quiesced bool
 	var created string
 	if exists {
@@ -370,6 +402,7 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 				return err
 			}
 			next.ID = created
+			next.record(label)
 			st.Apps[name] = next
 		}
 	default:
@@ -377,6 +410,8 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		if err = s.docker.mutate(ctx, action, old.ID); err != nil {
 			return err
 		}
+		next.record(label)
+		st.Apps[name] = next
 	}
 	if err = s.apply(ctx, st); err != nil {
 		return err

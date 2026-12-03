@@ -85,8 +85,20 @@ func (s service) providerSettings(w http.ResponseWriter, r *http.Request) {
 				apiError(w, 403, "failed", errors.New("invalid origin"))
 				return nil
 			}
-			var p signInProvider
-			if err := decode(w, r, &p); err != nil {
+			var input struct {
+				signInProvider
+				// Left out, the current admin list is kept.
+				Admins *adminList `json:"admins"`
+			}
+			if err := decode(w, r, &input); err != nil {
+				return err
+			}
+			p := input.signInProvider
+			admins := st.Admins
+			if input.Admins != nil {
+				admins = *input.Admins
+			}
+			if err := admins.normalize(); err != nil {
 				return err
 			}
 			if p.Type == "" {
@@ -124,7 +136,8 @@ func (s service) providerSettings(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			st.Provider, st.AuthEpoch = p, secret()
+			st.revokeAdmins(p, admins)
+			st.Provider, st.Admins, st.AuthEpoch = p, admins, secret()
 			if err := st.validateSignIn(); err != nil {
 				return err
 			}
@@ -136,8 +149,9 @@ func (s service) providerSettings(w http.ResponseWriter, r *http.Request) {
 		public.ClientSecret = ""
 		respond(w, 200, struct {
 			signInProvider
-			RedirectURI string `json:"redirectUri"`
-		}{public, admin + callbackPath})
+			Admins      adminList `json:"admins"`
+			RedirectURI string    `json:"redirectUri"`
+		}{public, st.Admins, admin + callbackPath})
 		return nil
 	})
 	if err != nil {
@@ -180,6 +194,8 @@ func (st state) destination(name string) (destination, bool) {
 }
 
 type loginRecord struct {
+	admin                                     bool
+	epoch                                     string
 	dest                                      destination
 	browser, callbackBrowser, verifier, nonce string
 	identity                                  identity
@@ -234,6 +250,8 @@ type signIn struct {
 	store                                store
 	client                               *http.Client
 	starts, callbacks, tickets, sessions loginRecords
+	// Separate so anonymous admin attempts cannot crowd out app sign-ins.
+	admins loginRecords
 }
 
 func (s service) registerSignIn(mux *http.ServeMux) {
@@ -244,6 +262,7 @@ func (s service) registerSignIn(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+providerPath, s.providerSettings)
 	mux.HandleFunc("POST "+providerPath, s.providerSettings)
 	mux.HandleFunc("GET /auth/start", auth.portal)
+	mux.HandleFunc("GET /auth/admin", auth.adminStart)
 	mux.HandleFunc("GET "+callbackPath, auth.portal)
 	mux.HandleFunc("/__p0s/", auth.app)
 }
@@ -377,6 +396,9 @@ func (s *signIn) portal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	browser := cookieValue(r, oauthCookie)
+	if s.adminFinish(ctx, w, r, st, browser) {
+		return
+	}
 	state := r.URL.Query().Get("state")
 	code := r.URL.Query().Get("code")
 	if browser == "" || state == "" || code == "" {

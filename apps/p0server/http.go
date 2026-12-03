@@ -20,7 +20,7 @@ import (
 const cookieName = "__Host-p0s"
 const appPath = "/api/deploy/docker/apps"
 
-//go:embed web/*
+//go:embed all:web/dist
 var web embed.FS
 
 type rateLimit struct {
@@ -155,11 +155,15 @@ func (s service) pair(w http.ResponseWriter, r *http.Request, browser bool) {
 		return
 	}
 	if browser {
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: c.Expires})
+		portalCookie(w, token, c.Expires)
 		respond(w, 200, map[string]bool{"ok": true})
 	} else {
 		respond(w, 200, map[string]string{"token": token})
 	}
+}
+
+func portalCookie(w http.ResponseWriter, token string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: expires})
 }
 
 func authorized(r *http.Request, st *state) (bool, bool) {
@@ -203,15 +207,7 @@ func (s service) handler() http.Handler {
 			s.pair(w, r, path == "/api/auth/login")
 		})
 	}
-	for path, file := range map[string]string{"/login": "index.html", "/style.css": "style.css", "/app.js": "app.js"} {
-		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-			data, _ := web.ReadFile("web/" + file)
-			contentType := map[string]string{"index.html": "text/html; charset=utf-8", "style.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8"}[file]
-			w.Header().Set("Content-Type", contentType)
-			_, _ = w.Write(data)
-		})
-	}
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/login", http.StatusFound) })
+	s.registerPortal(mux)
 	for _, route := range []string{"GET " + appPath, "POST " + appPath, "GET " + appPath + "/{name}", "GET " + appPath + "/{name}/logs", "POST " + appPath + "/{name}/actions"} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			handled := false
@@ -255,7 +251,7 @@ func (s service) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -369,24 +365,7 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			}
 			lines = n
 		}
-		data, err := s.docker.call(ctx, "logs", "--timestamps", "--tail", strconv.Itoa(lines), "--", a.ID)
-		if err != nil {
-			return nil, err
-		}
-		const maxBytes = 128 << 10
-		truncated := len(data) > maxBytes
-		if truncated {
-			data = data[len(data)-maxBytes:]
-		}
-		result := []string{}
-		if len(data) > 0 {
-			result = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-		}
-		if len(result) > lines {
-			result = result[len(result)-lines:]
-			truncated = true
-		}
-		return map[string]any{"lines": result, "truncated": truncated}, nil
+		return s.docker.logs(ctx, a.ID, lines)
 	}
 	checks := []map[string]any{}
 	if c.State.Health != nil {
