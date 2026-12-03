@@ -36,7 +36,7 @@ The service listens on `127.0.0.1:3780`. It owns `/etc/caddy/conf.d/p0server.cad
 
 ## Deploy and operate apps
 
-Enter an app name and an image such as `traefik/whoami` in the dashboard. If the image exposes a TCP port, you can leave the port blank. Otherwise enter the app's listening port. You can choose a subdomain or accept the app name. Each subdomain must be a unique lowercase DNS label. The admin hostname is reserved.
+Enter an app name and an image such as `traefik/whoami` in the dashboard. If the image exposes a TCP port, you can leave the port blank. Otherwise enter the app's listening port. You can choose a subdomain or accept the app name. A subdomain is one or two lowercase names, such as `web` or `api.shop`, and must be unique. The admin hostname is reserved.
 
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
 

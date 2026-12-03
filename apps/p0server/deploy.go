@@ -13,8 +13,10 @@ import (
 )
 
 var (
-	appPattern         = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
-	labelPattern       = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	appPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+	labelPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	// One label (web) or two (api.shop), so the wildcard DNS record can carry groups.
+	subdomainPattern   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)?$`)
 	imagePattern       = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,254}$`)
 	imageIDPattern     = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 	containerIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -54,7 +56,7 @@ func (i deployInput) validate() error {
 }
 
 func validDomain(domain string) bool {
-	if len(domain) > 189 || !strings.Contains(domain, ".") {
+	if len(domain) > 125 || !strings.Contains(domain, ".") {
 		return false
 	}
 	for _, label := range strings.Split(domain, ".") {
@@ -77,8 +79,8 @@ func (c config) url(label string) string {
 }
 
 func (st *state) available(label, name string) error {
-	if !labelPattern.MatchString(label) {
-		return errors.New("subdomain must be one lowercase DNS label")
+	if !subdomainPattern.MatchString(label) {
+		return errors.New("subdomain must be one or two lowercase DNS labels, such as web or api.shop")
 	}
 	if label == st.Config.Admin {
 		return errConflict

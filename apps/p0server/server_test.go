@@ -99,10 +99,13 @@ func TestPairAndOrigin(t *testing.T) {
 
 func TestSubdomains(t *testing.T) {
 	st := state{Config: config{Admin: "admin"}, Apps: map[string]app{"one": {Subdomain: "taken"}}}
-	for _, bad := range []string{"", "-one", "one-", "a.b", "a\nb", "a{}", strings.Repeat("a", 64), "UPPER"} {
+	for _, bad := range []string{"", "-one", "one-", "a.b.c", ".a", "a.", "a..b", "a b", "a\nb", "a{}", strings.Repeat("a", 64), "UPPER"} {
 		if st.available(bad, "") == nil {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+	if err := st.available("api.shop", ""); err != nil {
+		t.Fatal(err)
 	}
 	for _, label := range []string{"admin", "taken"} {
 		if !errors.Is(st.available(label, "other"), errConflict) {
