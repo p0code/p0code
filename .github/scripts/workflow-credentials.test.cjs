@@ -38,12 +38,20 @@ test("releases publish nothing to npm, whose `p0` is an unrelated package", () =
   }
 });
 
-test("releases run only on standard GitHub-hosted runners", () => {
-  const hosted = new Set(["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"]);
+test("releases use Blacksmith only where someone is waiting, never on the schedule", () => {
+  const github = ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"];
+  const blacksmith = [
+    "blacksmith-4vcpu-ubuntu-2404",
+    "blacksmith-4vcpu-ubuntu-2404-arm",
+    "blacksmith-6vcpu-macos-26",
+  ];
+  const choice = /^\$\{\{ github\.event_name == 'schedule' && '(\S+)' \|\| '(\S+)' \}\}$/;
   for (const path of ["workflows/release.yml", "workflows/release-desktop.yml"]) {
-    for (const [, runner] of read(path).matchAll(/^ +(?:runs-on|runner): (\S+)$/gm)) {
-      if (runner.startsWith("${{")) continue;
-      assert.ok(hosted.has(runner), `${path}: ${runner}`);
+    for (const [, runner] of read(path).matchAll(/^ +(?:runs-on|runner): (\S.*)$/gm)) {
+      if (runner.startsWith("${{ inputs.")) continue;
+      const [, scheduled = runner, started] = choice.exec(runner) ?? [];
+      assert.ok(github.includes(scheduled), `${path}: ${runner}`);
+      if (started !== undefined) assert.ok(blacksmith.includes(started), `${path}: ${runner}`);
     }
   }
 });
