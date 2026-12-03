@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  type HttpQuotaAccount,
   type ModelSelection,
   type ServerSettings,
   type ProjectId,
@@ -390,6 +391,13 @@ export interface LimitAccount {
     readonly input: ProviderConsumeResetCreditInput;
   } | null;
   readonly limits: ServerProviderUsageLimits;
+}
+
+/** A quota account's money balance in the host's locale, such as "$12.34". */
+export function formatQuotaBalance(balance: NonNullable<HttpQuotaAccount["balance"]>): string {
+  return new Intl.NumberFormat(undefined, { style: "currency", currency: balance.currency }).format(
+    balance.amount,
+  );
 }
 
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {

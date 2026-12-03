@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import type {
   DataSnapshotManifest,
+  HttpQuotaAccount,
   PendingRestore,
   EnvironmentId,
   ExecutionEnvironmentDescriptor,
@@ -47,7 +48,13 @@ export class PluginError extends Schema.TaggedError<PluginError>()("PluginError"
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
-export { DataSnapshotManifest, PendingRestore } from "@t3tools/contracts";
+export {
+  DataSnapshotManifest,
+  PendingRestore,
+  PLUGIN_SIGN_IN_ACTIONS,
+  PluginSignInState,
+} from "@t3tools/contracts";
+export type { HttpQuotaAccount } from "@t3tools/contracts";
 
 /** The plugin API this server speaks. A manifest asking for a higher one is refused at load. */
 export const PLUGIN_API_VERSION = 1;
@@ -179,6 +186,11 @@ export interface PluginInstance<Actions extends PluginActionSchemas> {
   readonly routes?: Readonly<Record<string, PluginRouteHandler>>;
   /** Optional text appended to every agent turn; requires `agent:instructions`. */
   readonly agentInstructions?: Effect.Effect<string | null>;
+  /**
+   * Accounts shown with usage limits; requires `usage:limit-source`. The host reads it on its
+   * provider refresh interval and whenever the plugin's status changes.
+   */
+  readonly usageLimits?: Effect.Effect<ReadonlyArray<HttpQuotaAccount>, PluginError>;
 }
 
 /** What the host runs. Built by `definePlugin`, which owns decoding at the wire. */
@@ -194,6 +206,7 @@ export interface StartedPlugin {
   readonly invoke: (action: string, input: unknown) => Effect.Effect<unknown, PluginError>;
   readonly routes: ReadonlyMap<string, PluginRouteHandler>;
   readonly agentInstructions?: Effect.Effect<string | null>;
+  readonly usageLimits?: Effect.Effect<ReadonlyArray<HttpQuotaAccount>, PluginError>;
   /** Present for plugins built with `defineDeployProvider`; every call is schema-checked. */
   readonly deployProvider?: StartedDeployProvider;
 }
@@ -244,6 +257,14 @@ function instanceStarter<Actions extends PluginActionSchemas>(
         new PluginError({ message: "Capability agent:instructions is not declared." }),
       );
     }
+    if (
+      instance.usageLimits !== undefined &&
+      !manifest.capabilities.includes("usage:limit-source")
+    ) {
+      return Effect.fail(
+        new PluginError({ message: "Capability usage:limit-source is not declared." }),
+      );
+    }
     const invoke = (action: string, input: unknown) => {
       const codec = codecs.get(action);
       const handler = Object.hasOwn(instance.actions, action)
@@ -272,6 +293,7 @@ function instanceStarter<Actions extends PluginActionSchemas>(
       ...(instance.agentInstructions === undefined
         ? {}
         : { agentInstructions: instance.agentInstructions }),
+      ...(instance.usageLimits === undefined ? {} : { usageLimits: instance.usageLimits }),
     } satisfies StartedPlugin);
   };
 }

@@ -13359,5 +13359,8 @@
   "63c23658578df1fb": "Connect to external services",
   "3ca5e2272070e601": "Expose web endpoints",
   "7989815cc35a23c3": "Add agent instructions",
-  "6047ec39a11fde25": "Deploy your projects"
+  "6047ec39a11fde25": "Deploy your projects",
+  "3c281c535a2f61ee": "Pode mostrar leituras de cota e saldo ao lado dos seus limites de uso.",
+  "248848b0c7d5a92f": "Mostrar limites de uso",
+  "b5bac17734b14770": "Saldo"
 }

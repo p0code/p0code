@@ -17,9 +17,11 @@ import {
   BundledPlugins,
   layer as pluginHostLayer,
   layerAgentInstructions,
+  layerUsageLimitSources,
   PluginAgentInstructions,
   PluginHost,
   PluginHostBindings,
+  PluginUsageLimitSources,
 } from "./PluginHost.ts";
 
 const manifest = (
@@ -83,6 +85,36 @@ const undeclaredAdvisor = definePlugin({
     actions: {},
     agentInstructions: Effect.succeed("<forbidden>nope</forbidden>"),
   }),
+});
+
+const meterAccount = {
+  id: "workspace",
+  label: "Workspace",
+  windows: [{ id: "5h", kind: "session" as const, label: "5 hours", usedPercent: 12 }],
+  balance: { amount: 4.5, currency: "USD" },
+};
+
+const meter = definePlugin({
+  manifest: manifest("meter", ["usage:limit-source"]),
+  actions: {},
+  start: Effect.succeed({ actions: {}, usageLimits: Effect.succeed([meterAccount]) }),
+});
+
+const lyingMeter = definePlugin({
+  manifest: manifest("lying-meter", ["usage:limit-source"]),
+  actions: {},
+  start: Effect.succeed({
+    actions: {},
+    usageLimits: Effect.succeed([
+      { ...meterAccount, windows: [{ ...meterAccount.windows[0]!, usedPercent: 150 }] },
+    ]),
+  }),
+});
+
+const undeclaredMeter = definePlugin({
+  manifest: manifest("undeclared-meter", []),
+  actions: {},
+  start: Effect.succeed({ actions: {}, usageLimits: Effect.succeed([meterAccount]) }),
 });
 
 const routesWithoutCapability = definePlugin({
@@ -177,6 +209,9 @@ const layerHost = pluginHostLayer.pipe(
           undeclaredAdvisor,
           routesWithoutCapability,
           undeclaredRoute,
+          meter,
+          lyingMeter,
+          undeclaredMeter,
         ],
         failures: [
           {
@@ -188,7 +223,7 @@ const layerHost = pluginHostLayer.pipe(
     ),
   ),
   Layer.provide(layerBindings),
-  Layer.provideMerge(layerAgentInstructions),
+  Layer.provideMerge(Layer.merge(layerAgentInstructions, layerUsageLimitSources)),
   Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
 );
 
@@ -320,6 +355,34 @@ describe("PluginHost", () => {
           assert.deepStrictEqual(yield* host.agentInstructions, []);
           assert.deepStrictEqual(yield* slot.read, []);
         }),
+    );
+
+    it.effect("lends usage limit sources only from running plugins declaring the capability", () =>
+      Effect.gen(function* () {
+        const host = yield* PluginHost;
+        const slot = yield* PluginUsageLimitSources;
+        assert.deepStrictEqual(yield* slot.current, []);
+
+        yield* host.setEnabled({ pluginId: "meter", enabled: true });
+        yield* host.setEnabled({ pluginId: "lying-meter", enabled: true });
+        yield* host.setEnabled({ pluginId: "undeclared-meter", enabled: true });
+        assert.strictEqual((yield* snapshotOf("undeclared-meter"))?.state, "failed");
+        const sources = yield* slot.current;
+        assert.deepStrictEqual(
+          sources.map((source) => source.pluginId),
+          ["meter", "lying-meter"],
+        );
+        assert.deepStrictEqual(yield* sources[0]!.read, [meterAccount]);
+        const refused = yield* sources[1]!.read.pipe(
+          Effect.match({ onFailure: (error) => error.message, onSuccess: () => "succeeded" }),
+        );
+        assert.strictEqual(refused, "The plugin reported invalid usage limits.");
+
+        yield* host.setEnabled({ pluginId: "meter", enabled: false });
+        yield* host.setEnabled({ pluginId: "lying-meter", enabled: false });
+        yield* host.setEnabled({ pluginId: "undeclared-meter", enabled: false });
+        assert.deepStrictEqual(yield* slot.current, []);
+      }),
     );
 
     it.effect("rejects built-in deploy provider ids in replace and initial plugin list", () =>
