@@ -365,6 +365,31 @@ describe("DeployService", () => {
     );
   });
 
+  it.layer(layerFor([]))((it) => {
+    it.effect("knows which requests reach Docker, so they can ask for its scope", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const store = yield* DeployStore.DeployStore;
+        yield* store.insertAccount({
+          id: "docker-account",
+          pluginId: "docker",
+          label: null,
+          teamId: null,
+          profileIds: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+        });
+        assert.isTrue(yield* deploy.usesDocker({ accountId: "docker-account" }));
+        assert.isFalse(yield* deploy.usesDocker({ accountId: "someone-else" }));
+        assert.isFalse(yield* deploy.usesDocker({ projectId: PROJECT }));
+        yield* store.setMapping({
+          projectId: PROJECT,
+          ...target("docker-account", { targetKind: "pages" }),
+        });
+        assert.isTrue(yield* deploy.usesDocker({ projectId: PROJECT }));
+      }),
+    );
+  });
+
   it.layer(layerFor([fakeProvider, offProvider]))((it) => {
     it.effect("links several named accounts of one provider, each expiring on its own", () =>
       Effect.gen(function* () {
@@ -1143,7 +1168,8 @@ describe("DeployService", () => {
         );
         assert.deepStrictEqual(providers[0]?.supportedTargetKinds, ["vercel-project"]);
         assert.deepStrictEqual(providers[1]?.supportedTargetKinds, ["pages", "worker"]);
-        assert.deepStrictEqual(providers[2]?.supportedTargetKinds, ["docker-app"]);
+        // Older clients reject the overview if this names `docker-app`.
+        assert.deepStrictEqual(providers[2]?.supportedTargetKinds, []);
         assert.strictEqual(providers[0]?.version, "0.2.0");
         assert.strictEqual(providers[1]?.version, "0.3.0");
       }),

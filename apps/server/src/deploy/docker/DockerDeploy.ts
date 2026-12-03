@@ -260,6 +260,49 @@ const make = Effect.gen(function* () {
         ? fail("invalid", "Variable values cannot contain line breaks or NUL.")
         : Effect.void;
 
+  /**
+   * Starts `spec` in place of `current`, which is only stopped and set aside until the new
+   * container is up. A failed start puts it back, so a bad deploy never takes the app down.
+   */
+  const swap = Effect.fn("DockerDeploy.swap")(function* (
+    current: DockerContainer,
+    spec: DockerRunSpec,
+  ) {
+    // App names have no dots, so this cannot be another app's container.
+    const aside = `${spec.name}.old`;
+    const leftover = yield* engine.inspect(aside).pipe(Effect.mapError(fromEngine));
+    if (Option.isSome(leftover) && leftover.value.labels[LABEL_APP] === current.labels[LABEL_APP]) {
+      yield* engine.remove(leftover.value.id).pipe(Effect.mapError(fromEngine));
+    }
+    yield* engine.rename(current.id, aside).pipe(Effect.mapError(fromEngine));
+    const wasUp = current.state === "running" || current.state === "restarting";
+    const restore = Effect.gen(function* () {
+      // A failed `docker run` can leave a created container holding the name.
+      yield* engine.remove(spec.name).pipe(Effect.ignore);
+      yield* engine.rename(current.id, spec.name);
+      if (wasUp) yield* engine.start(current.id);
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logError("Could not restore the previous Docker container", {
+          container: aside,
+          error: error.message,
+        }),
+      ),
+    );
+    const id = yield* Effect.gen(function* () {
+      // The old container has to let go of its port before the new one binds it.
+      if (wasUp) yield* engine.stop(current.id);
+      return yield* engine.run(spec);
+    }).pipe(
+      Effect.onError(() => restore),
+      Effect.mapError(fromEngine),
+    );
+    yield* engine
+      .remove(current.id)
+      .pipe(Effect.catch((error) => Effect.logWarning(error.message, { container: aside })));
+    return id;
+  });
+
   /** Pulls or builds, then swaps the container. Call with the lock held. */
   const replace = Effect.fn("DockerDeploy.replace")(function* (
     name: string,
@@ -331,9 +374,9 @@ const make = Effect.gen(function* () {
         [LABEL_AT]: DateTime.formatIso(now),
       },
     };
-    // The image is ready, so the old container only stops once the new one can start.
-    if (current !== null) yield* engine.remove(current.id).pipe(Effect.mapError(fromEngine));
-    const id = yield* engine.run(spec).pipe(Effect.mapError(fromEngine));
+    const id = yield* current === null
+      ? engine.run(spec).pipe(Effect.mapError(fromEngine))
+      : swap(current, spec);
     yield* Effect.logInfo("Docker app deployed", { app: name, image: spec.image });
     // Builds pile up otherwise; keep the running image and the one `rollback` returns to.
     yield* engine.removeImages(`${LABEL_APP}=${name}`, [info.value.id, previous]);

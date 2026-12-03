@@ -81,6 +81,7 @@ export class DockerEngine extends Context.Service<
     readonly run: (spec: DockerRunSpec) => Failing<string>;
     readonly start: (nameOrId: string) => Failing<void>;
     readonly stop: (nameOrId: string) => Failing<void>;
+    readonly rename: (nameOrId: string, name: string) => Failing<void>;
     readonly remove: (nameOrId: string) => Failing<void>;
     /** Removes images carrying `label` except the `keep` ids. Images still in use stay. */
     readonly removeImages: (label: string, keep: ReadonlyArray<string>) => Effect.Effect<void>;
@@ -438,6 +439,9 @@ const make = Effect.gen(function* () {
     }),
     stop: Effect.fn("DockerEngine.stop")(function* (nameOrId) {
       yield* checked(["stop", "--time", "10", "--", nameOrId], { timeout: "1 minute" });
+    }),
+    rename: Effect.fn("DockerEngine.rename")(function* (nameOrId, name) {
+      yield* checked(["rename", "--", nameOrId, name]);
     }),
     remove: Effect.fn("DockerEngine.remove")(function* (nameOrId) {
       // `--volumes` drops the container's anonymous volumes; a new container never reuses them.

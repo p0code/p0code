@@ -36,7 +36,9 @@ export const DOCKER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
     "rollback",
     "list-domains",
   ],
-  supportedTargetKinds: ["docker-app"],
+  // Left empty on purpose: this list reaches every client with the overview, and clients from
+  // before `docker-app` reject the whole overview when they see it.
+  supportedTargetKinds: [],
   supportedSourceKinds: ["local-build"],
 };
 

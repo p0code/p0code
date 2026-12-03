@@ -30,6 +30,9 @@ const USAGE: DockerUsage = {
   pids: 3,
 };
 
+/** A host port the fake engine refuses to bind. */
+const TAKEN_PORT = 9;
+
 /** An in-memory Docker Engine: containers by name, images by reference. */
 const makeFakeEngine = () => {
   const containers = new Map<string, DockerContainer>();
@@ -68,6 +71,9 @@ const makeFakeEngine = () => {
         if (containers.has(spec.name)) {
           return yield* new DockerEngineError({ message: "Conflict", unavailable: false });
         }
+        if (spec.port?.host === TAKEN_PORT) {
+          return yield* new DockerEngineError({ message: "port is taken", unavailable: false });
+        }
         runs.push(spec);
         const image =
           images.get(spec.image) ?? [...images.values()].find((i) => i.id === spec.image);
@@ -104,6 +110,14 @@ const makeFakeEngine = () => {
         const found = byNameOrId(key);
         if (!found) return Effect.fail(missing(key));
         containers.set(found.name, { ...found, state: "exited", exitCode: 143 });
+        return Effect.void;
+      }),
+    rename: (key, name) =>
+      Effect.suspend(() => {
+        const found = byNameOrId(key);
+        if (!found || containers.has(name)) return Effect.fail(missing(key));
+        containers.delete(found.name);
+        containers.set(name, { ...found, name });
         return Effect.void;
       }),
     remove: (key) =>
@@ -233,6 +247,23 @@ describe("DockerDeploy", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("keeps the running container when its replacement cannot start", () => {
+    const { fake, layer } = setup({ accounts: [dockerAccount] });
+    return Effect.gen(function* () {
+      const docker = yield* DockerDeploy.DockerDeploy;
+      const source = { _tag: "image", image: "nginx:1.27" } as const;
+      const first = yield* docker.deploy({ name: "web", source });
+      assert.strictEqual(
+        yield* reasonOf(docker.deploy({ name: "web", source, hostPort: TAKEN_PORT })),
+        "failed",
+      );
+      const kept = fake.containers.get("p0code-web");
+      assert.strictEqual(kept?.id.slice(0, 12), first.containerId);
+      assert.strictEqual(kept?.state, "running");
+      assert.strictEqual(fake.containers.size, 1);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("never touches containers it did not create", () => {
     const { fake, layer } = setup({ accounts: [dockerAccount] });
