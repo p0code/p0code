@@ -192,7 +192,9 @@ func TestRoutesAndRollback(t *testing.T) {
 	statuses[oldID] = "exited"
 	st.Config.TLS, st.Config.Admin = true, "admin"
 	route = string(s.snippet(ctx, &st, ""))
-	if !strings.Contains(route, "admin.apps.example.com {\n reverse_proxy "+defaultListen) || !strings.Contains(route, "one.apps.example.com {\n respond \"App unavailable\" 503") || strings.Contains(route, "http://") {
+	if !strings.Contains(route, "admin.apps.example.com {\n reverse_proxy "+defaultListen) || !strings.Contains(route, "one.apps.example.com {\n respond \"App unavailable\" 503") ||
+		!strings.Contains(route, "http://one.apps.example.com {\n redir https://one.apps.example.com{uri} 308") ||
+		!strings.Contains(route, "http://admin.apps.example.com {\n redir https://admin.apps.example.com{uri} 308") {
 		t.Fatal(route)
 	}
 	statuses[oldID] = "running"

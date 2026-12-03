@@ -101,6 +101,15 @@ type service struct {
 	run    command
 }
 
+// An explicit redirect, because a wildcard http:// site elsewhere in the Caddyfile
+// would otherwise take plain HTTP requests before Caddy's automatic redirect.
+func redirect(routes *strings.Builder, c config, label string) {
+	if c.TLS {
+		host := label + "." + c.BaseDomain
+		fmt.Fprintf(routes, "http://%s {\n redir https://%s{uri} 308\n}\n", host, host)
+	}
+}
+
 func (s service) snippet(ctx context.Context, st *state, unavailable string) []byte {
 	var routes strings.Builder
 	routes.WriteString("# Managed by p0server\n")
@@ -108,6 +117,7 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 		return []byte(routes.String())
 	}
 	if st.Config.Admin != "" {
+		redirect(&routes, st.Config, st.Config.Admin)
 		fmt.Fprintf(&routes, "%s {\n reverse_proxy %s {\n  header_up -X-P0s-*\n }\n}\n", strings.TrimPrefix(st.Config.url(st.Config.Admin), "https://"), s.listen)
 	}
 	names := make([]string, 0, len(st.Apps))
@@ -118,6 +128,7 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 	for _, name := range names {
 		a := st.Apps[name]
 		address := strings.TrimPrefix(st.Config.url(a.Subdomain), "https://")
+		redirect(&routes, st.Config, a.Subdomain)
 		fmt.Fprintf(&routes, "%s {\n", address)
 		port := 0
 		if name != unavailable {
@@ -413,12 +424,17 @@ func (s service) checkHosts(ctx context.Context, st *state) error {
 			}
 		}
 	}
+	// With TLS each name has two routes: the app and its HTTP redirect.
+	want := 1
+	if st.Config.TLS {
+		want = 2
+	}
 	check := func(label string) error {
 		host := label + "." + st.Config.BaseDomain
 		switch n := hosts[host]; {
-		case n > 1:
+		case n > want:
 			return errConflict
-		case n == 0:
+		case n < want:
 			return fmt.Errorf("hostname %s is missing from adapted Caddy config; check the snippet import", host)
 		}
 		return nil
