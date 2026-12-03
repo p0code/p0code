@@ -31,6 +31,8 @@ function machine(
         serverVersion,
         capabilities: {
           repositoryIdentity: true,
+          selfRelay: true,
+          plugins: true,
           ...(selfUpdate ? { serverSelfUpdate: selfUpdate } : {}),
           ...(selfUpdate === "desktop-managed"
             ? { desktopAppUpdate: true, desktopAppChannelSwitch: true }
@@ -55,7 +57,12 @@ function withoutDesktopControl(base: UpdateEverythingMachine): UpdateEverythingM
       ...base.serverConfig!,
       environment: {
         ...base.serverConfig!.environment,
-        capabilities: { repositoryIdentity: true, serverSelfUpdate: "desktop-managed" },
+        capabilities: {
+          repositoryIdentity: true,
+          selfRelay: true,
+          plugins: true,
+          serverSelfUpdate: "desktop-managed",
+        },
       },
     },
   };
@@ -185,6 +192,30 @@ describe("collectServerUpdateTargets", () => {
         "0.0.50-nightly.20261028.1",
       ).skipped.map((entry) => entry.label),
     ).toEqual(["off", "no-nightly"]);
+  });
+});
+
+describe("stock T3 Code servers", () => {
+  const base = machine("stock", "0.1.11", "desktop-managed");
+  const stock: UpdateEverythingMachine = {
+    ...base,
+    serverConfig: {
+      ...base.serverConfig!,
+      environment: {
+        ...base.serverConfig!.environment,
+        capabilities: {
+          repositoryIdentity: true,
+          serverSelfUpdate: "desktop-managed",
+          desktopAppUpdate: true,
+        },
+      },
+    },
+  };
+
+  it("are never offered a p0code update", () => {
+    const { targets, skipped } = collectServerUpdateTargets([stock], "0.2.6");
+    expect(targets).toEqual([]);
+    expect(skipped.map((entry) => entry.reason)).toEqual(["runs T3 Code, not p0code"]);
   });
 });
 
