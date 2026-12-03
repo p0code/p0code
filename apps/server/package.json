@@ -1,6 +1,6 @@
 {
   "name": "p0",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -48,7 +48,6 @@
     "@t3tools/plugin-api": "workspace:*",
     "@t3tools/plugin-backup": "workspace:*",
     "@t3tools/plugin-obsidian-shared-memory": "workspace:*",
-    "@t3tools/plugin-t3-connect-bridge": "workspace:*",
     "@t3tools/provider-acp": "workspace:*",
     "@t3tools/provider-acp-registry": "workspace:*",
     "@t3tools/provider-core": "workspace:*",

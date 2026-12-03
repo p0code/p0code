@@ -1,11 +1,9 @@
+import { makeAgentActivity } from "../orchestration-v2/AgentActivity.ts";
 import { DataBackup } from "../persistence/DataBackup.ts";
 import {
   AuthStandardClientScopes,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
   type PluginCapability,
   type PluginManifest,
-  type ThreadId,
   type UsageBucket,
   UsageSummaryInput,
 } from "@t3tools/contracts";
@@ -15,11 +13,6 @@ import {
   type PluginServices,
   type UsageDailyTotal,
 } from "@t3tools/plugin-api";
-import {
-  projectThreadAwarenessV2,
-  turnItemCanChangeUserWait,
-} from "@t3tools/shared/agentAwareness";
-import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -50,43 +43,6 @@ import { routeSecret } from "./routeSecret.ts";
 
 /** Sessions and links a plugin mints carry this subject, so disabling it can end them. */
 const pluginSubject = (pluginId: string) => `plugin:${pluginId}`;
-
-const ALWAYS_PUBLISHED = new Set<string>([
-  "thread.created",
-  "thread.archived",
-  "thread.unarchived",
-  "thread.deleted",
-  "thread.metadata-updated",
-  "thread.settled",
-  "thread.model-selection-updated",
-  "thread.provider-switched",
-  "run.created",
-  "run.updated",
-  "runtime-request.updated",
-  "subagent.updated",
-  "provider-thread.updated",
-]);
-
-/** Events that can change what a phone shows for a thread; the rest would only add load. */
-function canChangeAgentActivity(
-  event: Pick<OrchestrationV2DomainEvent, "type"> & { readonly payload?: unknown },
-): boolean {
-  if (ALWAYS_PUBLISHED.has(event.type)) return true;
-  if (event.type !== "turn-item.updated") return false;
-  const payload = event.payload;
-  return (
-    isTurnItemPayload(payload) &&
-    (turnItemUpdateCanEndBackgroundWork(payload) || turnItemCanChangeUserWait(payload))
-  );
-}
-
-function isTurnItemPayload(
-  payload: unknown,
-): payload is Pick<OrchestrationV2TurnItem, "type" | "status"> {
-  return (
-    typeof payload === "object" && payload !== null && "type" in payload && "status" in payload
-  );
-}
 
 const hostError = (message: string) => (cause: unknown) => new PluginError({ message, cause });
 
@@ -167,32 +123,7 @@ export const layer = Layer.effect(
       ),
     );
 
-    const readActivity = Effect.fn("PluginHostBindings.readActivity")(function* (
-      threadId: ThreadId,
-    ) {
-      const environmentId = yield* environment.getEnvironmentId;
-      const snapshot = yield* threads.getAgentAwarenessSnapshot(threadId);
-      const thread = snapshot.threads[0];
-      if (thread === undefined || thread.archivedAt !== null) return null;
-      const project = yield* projects.getById(thread.projectId);
-      if (Option.isNone(project)) return null;
-      return projectThreadAwarenessV2({ environmentId, project: project.value, thread });
-    });
-
-    const activeThreadIds = Effect.gen(function* () {
-      const environmentId = yield* environment.getEnvironmentId;
-      const snapshot = yield* threads.getAgentAwarenessSnapshot();
-      const ids: Array<ThreadId> = [];
-      for (const thread of snapshot.threads) {
-        const project = yield* projects.getById(thread.projectId);
-        if (Option.isNone(project)) continue;
-        const state = projectThreadAwarenessV2({ environmentId, project: project.value, thread });
-        if (state !== null && state.phase !== "completed" && state.phase !== "failed") {
-          ids.push(thread.id);
-        }
-      }
-      return ids;
-    });
+    const activity = makeAgentActivity(environment, threads, projects);
 
     const contextFor = Effect.fn("PluginHostBindings.contextFor")(function* (
       manifest: PluginManifest,
@@ -274,14 +205,12 @@ export const layer = Layer.effect(
           : { issueCredential: () => refused, revokeAll: refused },
         agentActivity: declared("orchestration:read-activity")
           ? {
-              changes: threads.streamDomainEvents.pipe(
-                Stream.filter(canChangeAgentActivity),
-                Stream.map((event) => event.threadId),
-                Stream.catchCause(() => Stream.empty),
-              ),
+              changes: activity.changes,
               read: (threadId) =>
-                readActivity(threadId).pipe(Effect.mapError(hostError("Could not read activity."))),
-              activeThreadIds: activeThreadIds.pipe(
+                activity
+                  .read(threadId)
+                  .pipe(Effect.mapError(hostError("Could not read activity."))),
+              activeThreadIds: activity.activeThreadIds.pipe(
                 Effect.mapError(hostError("Could not read activity.")),
               ),
             }

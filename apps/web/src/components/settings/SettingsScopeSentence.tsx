@@ -5,7 +5,11 @@ import { Fragment, useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
-import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
+import {
+  useEnvironments,
+  usePrimaryEnvironmentId,
+  type EnvironmentPresentation,
+} from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
@@ -60,11 +64,15 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/about",
 ]);
 
+/** Sign-ins here live on one machine, so these pages never span "All environments". */
+const SETTINGS_ONE_ENVIRONMENT_PATHS: ReadonlySet<string> = new Set(["/settings/deploy"]);
+
 interface SettingsScopeMenuProps {
   readonly value: SettingsScopeSearch;
   readonly groups: readonly SidebarProjectSnapshot[];
   readonly environments: readonly EnvironmentPresentation[];
   readonly singleEnvironment: boolean;
+  readonly requireEnvironment?: boolean;
   readonly onChange: (next: SettingsScopeSearch) => void;
 }
 
@@ -76,6 +84,7 @@ export function SettingsScopeSentence() {
   const props: SettingsScopeMenuProps = {
     value: scope.search,
     singleEnvironment: scope.singleEnvironment,
+    requireEnvironment: SETTINGS_ONE_ENVIRONMENT_PATHS.has(pathname),
     groups: scope.groups,
     environments,
     onChange: scope.selectScope,
@@ -85,7 +94,10 @@ export function SettingsScopeSentence() {
   const project = <ProjectScopeMenu {...props} />;
   const environment = <EnvironmentScopeMenu {...props} />;
   const checkout = <CheckoutScopeMenu {...props} />;
-  const onEnvironment = scope.search.machine || scope.scope.kind === "checkout";
+  const onEnvironment =
+    scope.search.machine ||
+    scope.scope.kind === "checkout" ||
+    SETTINGS_ONE_ENVIRONMENT_PATHS.has(pathname);
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
       {onEnvironment && hasCheckouts ? (
@@ -290,13 +302,19 @@ function EnvironmentScopeMenu({
   environments,
   onChange,
   singleEnvironment,
+  requireEnvironment = false,
 }: SettingsScopeMenuProps) {
   const messages = useMessages();
   const gt = useGT();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolved = resolveSettingsScope(value, groups, environments, messages);
   const environmentValue = environmentAxisValue(
     value,
-    resolved.kind === "checkout" ? resolved.environmentId : null,
+    resolved.kind === "checkout"
+      ? resolved.environmentId
+      : requireEnvironment
+        ? primaryEnvironmentId
+        : null,
   );
   const selected = environments.find(
     (environment) => environment.environmentId === environmentValue,
@@ -333,7 +351,7 @@ function EnvironmentScopeMenu({
       onChange={(next) => onChange(selectEnvironmentAxis(value, next))}
       searchLabel={gt("Search environments")}
       allOption={
-        singleEnvironment
+        singleEnvironment || requireEnvironment
           ? null
           : {
               value: ALL_ENVIRONMENTS_VALUE,

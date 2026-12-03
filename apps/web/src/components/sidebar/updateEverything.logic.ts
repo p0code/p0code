@@ -15,6 +15,7 @@ import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
+  isStockT3Server,
   resolveServerSelfUpdateCapability,
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
@@ -77,6 +78,7 @@ export interface SkippedMachine {
 // Desktop servers without the desktop control fd (older apps, WSL backends: wsl.exe cannot pass
 // fds) cannot be updated from here, and their desktop app is not necessarily the stale part.
 const UPDATE_ON_THAT_MACHINE = msg("update p0code on that machine");
+const STOCK_T3 = msg("runs T3 Code, not p0code");
 
 /** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
  * Desktop-managed servers use their own feed. Each server's updater checks that it can install the
@@ -94,14 +96,20 @@ export function collectServerUpdateTargets(
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
+    const stock = config !== null && isStockT3Server(config);
     if (
       config !== null &&
+      !stock &&
       resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
     ) {
       continue;
     }
     const skip = (reason: string) =>
       skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
+    if (stock) {
+      skip(resolve(STOCK_T3));
+      continue;
+    }
     const unavailable = unavailableReason(machine, resolve);
     if (config === null || unavailable !== null) {
       skip(unavailable ?? resolve(msg("not connected")));
@@ -353,6 +361,10 @@ export function collectChannelSwitchTargets(
         ? {}
         : { targetDatabaseMigration: release.databaseMigration }),
     });
+    if (config !== null && isStockT3Server(config)) {
+      skip(resolve(STOCK_T3));
+      continue;
+    }
     const serverVersion = config?.environment.serverVersion;
     const sameTrack = serverVersion !== undefined && isOnTrack(serverVersion, release.channel);
     if (
@@ -424,6 +436,7 @@ export function awaitsTrackSwitch(
   return (
     !machine.hostedByThisApp &&
     config !== null &&
+    !isStockT3Server(config) &&
     !isOnTrack(config.environment.serverVersion, channel) &&
     !("skip" in trackSwitchMove(config, false, m))
   );

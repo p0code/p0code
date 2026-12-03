@@ -17,5 +17,6 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 - **Side panel vs. main view**: On web and desktop, subagents open as a tab in the right panel by default (`Cmd`/`Ctrl`-click or middle-click opens in the main view). Change the default in **Settings → Chat → Open subagents and side chats in**.
 - **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.
 - **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
+- **Judges panel**: Judges and their coordinator run at the permission mode set in **Settings → Threads → Judges** (Auto by default), lowered to the permission mode of the thread that starts the panel. Auto and Full access skip approval prompts; judges are only told to inspect, not prevented from editing. A provider without Auto uses Full access instead.
 - **PR watching**: Subagents cannot watch pull requests—the parent thread watches PRs instead.
 - **Linked machines**: Delegating to a linked machine runs a regular thread on that host and wakes the parent when done; you can watch it live (read-only) without pairing directly ([Read a linked machine's threads](./remote-access.md#read-a-linked-machines-threads)).

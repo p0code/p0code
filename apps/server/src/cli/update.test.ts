@@ -574,7 +574,7 @@ it.layer(NodeServices.layer)("p0 update with a background service", (it) => {
       yield* fs.makeDirectory(runtime.versionDir, { recursive: true });
       yield* fs.writeFileString(runtime.entryPath, "");
       yield* fs.writeFileString(runtime.sentinelPath, `${version}\n`);
-      const unitPath = path.join(baseDir, "t3code.service");
+      const unitPath = path.join(baseDir, "p0code.service");
       const logPath = path.join(baseDir, "boot-service.log");
       // An earlier `p0 update` pointed the service at this version without restarting it.
       const service = Layer.mock(BootService.BootService, {
@@ -713,7 +713,7 @@ it.layer(NodeServices.layer)("p0 update checks the database before switching", (
           supported: true,
           installed: false,
           current: false,
-          unitPath: path.join(baseDir, "t3code.service"),
+          unitPath: path.join(baseDir, "p0code.service"),
           logPath: path.join(baseDir, "boot-service.log"),
         }),
       });

@@ -91,6 +91,10 @@ Linux needs systemd user services. Setup enables lingering so p0code starts at
 boot and keeps running after logout. If this needs administrator permission,
 setup prints a recovery command before changing the service.
 
+> Note: Earlier releases named the service `t3code` (`com.t3tools.t3code.service` on macOS),
+> which clashes with stock T3 Code. If p0code installed that service, remove it with your
+> system's service manager, then run `p0 service install`. Leave it alone if it runs T3 Code.
+
 > Note: Signing out of T3 Connect does not stop or uninstall the background service.
 
 ## Keep the server responsive under memory pressure (Linux)
@@ -128,7 +132,7 @@ logout.
 | `linger-disabled`                      | Run `sudo loginctl enable-linger "$(id -un)"` (or `ssh -t your-server '...'`), then retry setup as your normal user. Never run T3 Code as root. |
 | `linger-unavailable`                   | Check `loginctl show-user "$(id -un)" --property=Linger` and verify `systemd-logind`.                                                           |
 | `user-manager-unavailable`             | Run `systemctl --user status` in a login session to verify systemd user support.                                                                |
-| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status t3code.service`, then run `t3 service install`.                                                      |
+| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status p0code.service`, then run `t3 service install`.                                                      |
 | `restart-pending`                      | Run `t3 service restart` to switch to the newly installed version.                                                                              |
 
 ```sh
@@ -149,14 +153,14 @@ administrator access, run `p0 serve` in a terminal and keep that session open.
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `linger-unavailable`                    | Run `loginctl show-user "$(id -un)" --property=Linger` and check that systemd-logind is available.                             |
 | `user-manager-unavailable`              | Run `systemctl --user status` in a login session for the service user; check your distribution's systemd user-session support. |
-| `service-disabled` or `service-stopped` | Read the log and, on Linux, `systemctl --user status t3code.service`, then use the repair command printed by p0code.           |
+| `service-disabled` or `service-stopped` | Read the log and, on Linux, `systemctl --user status p0code.service`, then use the repair command printed by p0code.           |
 | `restart-pending`                       | A newer version is installed but the service still runs the previous one. Run `p0 service restart`.                            |
 
 On macOS, check **System Settings → General → Login Items** if the service no
 longer starts at login. If agent work cannot access Desktop, Documents, or
 Downloads, it may need Full Disk Access for the `p0` executable listed in
 `ProgramArguments` in
-`~/Library/LaunchAgents/com.t3tools.t3code.service.plist`.
+`~/Library/LaunchAgents/tw.yhw.p0code.service.plist`.
 
 For failures after linking a relay, see
 [Remote access](./remote-access.md#self-hosted-relay).

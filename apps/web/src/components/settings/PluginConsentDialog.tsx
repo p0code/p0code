@@ -1,7 +1,6 @@
 import type { PluginManifest } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
 
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -12,7 +11,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { pluginCapabilityCopy } from "./pluginCapabilityCopy";
+import { pluginCapabilityCopy, pluginCapabilityLabel } from "./pluginCapabilityCopy";
 
 /** The one consent dialog every install path shows before plugin code can run. */
 export function PluginConsentDialog({
@@ -70,8 +69,10 @@ export function PluginConsentDialog({
               <ul className="space-y-2 text-muted-foreground">
                 {manifest.capabilities.map((capability) => (
                   <li key={capability}>
-                    <Badge variant="outline">{capability}</Badge>
-                    <p className="mt-1">{m(pluginCapabilityCopy[capability])}</p>
+                    <p className="font-medium text-foreground">
+                      {m(pluginCapabilityLabel[capability])}
+                    </p>
+                    <p className="mt-0.5">{m(pluginCapabilityCopy[capability])}</p>
                   </li>
                 ))}
               </ul>

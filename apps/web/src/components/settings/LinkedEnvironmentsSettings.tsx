@@ -562,8 +562,7 @@ export function LinkEnvironmentDialog({
                 {machine !== null ? (
                   <span className="block text-xs text-muted-foreground">
                     <T>
-                      This app has no address for <Var>{machine.label}</Var> that another machine
-                      can reach. Enter its https or Tailscale address.
+                      Enter an https or Tailscale address for <Var>{machine.label}</Var>.
                     </T>
                   </span>
                 ) : null}
@@ -593,8 +592,8 @@ export function LinkEnvironmentDialog({
                 {machine !== null ? (
                   <span className="block text-xs text-muted-foreground">
                     <T>
-                      Create a link on <Var>{machine.label}</Var>: Settings → Sharing & access →
-                      Authorized clients → Create link, then paste its code here.
+                      This app cannot create one there. Get it from Sharing & access on{" "}
+                      <Var>{machine.label}</Var>.
                     </T>
                   </span>
                 ) : null}

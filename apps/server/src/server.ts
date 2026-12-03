@@ -1,3 +1,5 @@
+import * as T3ConnectBridge from "./t3Connect/BridgeService.ts";
+import * as T3ConnectHttp from "./t3Connect/http.ts";
 import * as PluginInstaller from "./plugins/installer.ts";
 import * as PluginShop from "./plugins/shop.ts";
 import * as DataBackup from "./persistence/DataBackup.ts";
@@ -916,6 +918,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     PluginHttp.layer,
+    T3ConnectHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
@@ -1240,7 +1243,15 @@ const layerMakeServer = Layer.unwrap(
         ),
       ),
       Layer.provide(PluginShop.layer),
-      Layer.provideMerge(layerPluginHost),
+      Layer.provideMerge(
+        Layer.merge(
+          layerPluginHost,
+          T3ConnectBridge.layer.pipe(
+            Layer.provide(layerServerSettings),
+            Layer.provide(ServerSecretStore.layer),
+          ),
+        ),
+      ),
       Layer.provideMerge(
         DataBackup.layer.pipe(Layer.provide(layerServerRestart), Layer.provide(layerLauncher)),
       ),

@@ -30,6 +30,7 @@ import { isUsagePriceEdit, USAGE_PRICE_FIELDS } from "./usagePriceForm";
 import {
   isEmptyUsagePriceDraft,
   usageAliasCell,
+  usageContextWindowCell,
   usagePriceCell,
   usagePriceTableChanges,
   usagePriceTableErrors,
@@ -64,6 +65,10 @@ const priceTargetsAtom = Atom.make((get): readonly UsagePriceTarget[] =>
       aliases:
         environment.serverConfig?.environment.capabilities.usageModelAliases === true
           ? (settings?.usageModelAliases ?? null)
+          : null,
+      contextWindows:
+        environment.serverConfig?.environment.capabilities.modelContextWindows === true
+          ? (settings?.modelContextWindows ?? null)
           : null,
       unavailable:
         environment.connection.phase !== "connected"
@@ -116,7 +121,8 @@ export function UsagePriceOverrides({
     selected.some(
       (environment) =>
         Object.hasOwn(environment.prices ?? {}, initialModel) ||
-        Object.hasOwn(environment.aliases ?? {}, initialModel),
+        Object.hasOwn(environment.aliases ?? {}, initialModel) ||
+        Object.hasOwn(environment.contextWindows ?? {}, initialModel),
     )
       ? []
       : [{ id: "new:initial", model: initialModel, isNew: true, values: {} }],
@@ -131,6 +137,7 @@ export function UsagePriceOverrides({
       selected.flatMap((environment) => [
         ...Object.keys(environment.prices ?? {}),
         ...Object.keys(environment.aliases ?? {}),
+        ...Object.keys(environment.contextWindows ?? {}),
       ]),
     ),
   ].sort();
@@ -176,6 +183,7 @@ export function UsagePriceOverrides({
       errors.set(draft.id, gt("This model already has a row. Edit its prices there."));
     else if (
       (draft.alias ?? "").trim() === "" &&
+      (draft.contextWindow ?? "").trim() === "" &&
       Object.values(draft.values).every((value) => value.trim() === "")
     )
       awaitingPrice.add(draft.id);
@@ -219,7 +227,12 @@ export function UsagePriceOverrides({
     cell.placeholder !== gt("Unavailable") &&
     value === cell.value;
   const updateOrDropDraft = (draft: UsagePriceDraft) => {
-    if (!draft.isNew && Object.keys(draft.values).length === 0 && draft.alias === undefined)
+    if (
+      !draft.isNew &&
+      Object.keys(draft.values).length === 0 &&
+      draft.alias === undefined &&
+      draft.contextWindow === undefined
+    )
       setDrafts((previous) => previous.filter((entry) => entry.id !== draft.id));
     else updateDraft(draft);
   };
@@ -239,6 +252,13 @@ export function UsagePriceOverrides({
         : { ...rest, alias: value },
     );
   };
+  const editContextWindow = (row: UsagePriceDraft, value: string) => {
+    const { contextWindow: _contextWindow, ...rest } = row;
+    const original = usageContextWindowCell(selected, row.model, messages);
+    updateOrDropDraft(
+      matchesSaved(row, original, value) ? rest : { ...rest, contextWindow: value },
+    );
+  };
   const save = async (retry = false) => {
     if (pending) return;
     const destinations = retry ? failedDestinations : selected;
@@ -252,6 +272,7 @@ export function UsagePriceOverrides({
           ...destination,
           prices: null,
           aliases: null,
+          contextWindows: null,
           unavailable: gt("Environment removed"),
         },
     );
@@ -377,13 +398,14 @@ export function UsagePriceOverrides({
           ) : (
             <>
               <div className="min-w-0 overflow-hidden rounded-lg border border-border">
-                <Table className="min-w-180 table-fixed" aria-label={gt("Custom model prices")}>
+                <Table className="min-w-200 table-fixed" aria-label={gt("Custom model prices")}>
                   <colgroup>
-                    <col className="w-[22%]" />
-                    <col className="w-[18%]" />
+                    <col className="w-[20%]" />
+                    <col className="w-[16%]" />
                     {USAGE_PRICE_FIELDS.map((field) => (
                       <col key={field.key} />
                     ))}
+                    <col className="w-[13%]" />
                     <col className="w-10" />
                   </colgroup>
                   <TableHeader>
@@ -397,6 +419,9 @@ export function UsagePriceOverrides({
                       {USAGE_PRICE_FIELDS.map((field) => (
                         <TableHead key={field.key}>{messages(field.label)}</TableHead>
                       ))}
+                      <TableHead>
+                        <T>Context window</T>
+                      </TableHead>
                       <TableHead>
                         <Button
                           size="icon-xs"
@@ -417,7 +442,7 @@ export function UsagePriceOverrides({
                   <TableBody>
                     {rows.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={7} className="text-center whitespace-normal">
+                        <TableCell colSpan={8} className="text-center whitespace-normal">
                           <p className="py-6 text-muted-foreground">
                             {selected.some((environment) => environment.prices === null)
                               ? gt("Some environment prices are unavailable.")
@@ -428,6 +453,7 @@ export function UsagePriceOverrides({
                     ) : (
                       rows.map((row) => {
                         const aliasCell = usageAliasCell(selected, row.model, messages);
+                        const contextCell = usageContextWindowCell(selected, row.model, messages);
                         const alias = (row.alias ?? aliasCell.value).trim();
                         const error = awaitingPrice.has(row.id) ? undefined : errors.get(row.id);
                         return (
@@ -471,7 +497,7 @@ export function UsagePriceOverrides({
                               ) : null}
                             </TableCell>
                             {row.removed ? (
-                              <TableCell colSpan={5}>
+                              <TableCell colSpan={6}>
                                 <span className="text-muted-foreground">
                                   <T>Automatic pricing after saving</T>
                                 </span>
@@ -539,6 +565,26 @@ export function UsagePriceOverrides({
                                   </TableCell>
                                 );
                               })
+                            )}
+                            {row.removed ? null : (
+                              <TableCell>
+                                <Input
+                                  size="compact"
+                                  inputMode="numeric"
+                                  aria-label={gt("Context window for {model}", {
+                                    model: row.model || gt("new model"),
+                                  })}
+                                  value={row.contextWindow ?? contextCell.value}
+                                  placeholder={
+                                    row.isNew ? gt("Automatic") : contextCell.placeholder
+                                  }
+                                  autoComplete="off"
+                                  spellCheck={false}
+                                  disabled={locked}
+                                  font="mono"
+                                  onChange={(event) => editContextWindow(row, event.target.value)}
+                                />
+                              </TableCell>
                             )}
                             <TableCell>
                               <Tooltip>
@@ -608,6 +654,7 @@ export function UsagePriceOverrides({
                 {gt(
                   "Blank cache rates use the input price. Enter 0 for free tokens. A mapped model’s usage counts as the model it maps to.",
                 )}
+                {` ${gt("Context window sets the context meter, in tokens such as 128k, when the provider reports none.")}`}
                 {selected.length > 1
                   ? ` ${gt("Mixed cells keep each environment’s rate until you edit them.")}`
                   : ""}

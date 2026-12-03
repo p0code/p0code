@@ -17,7 +17,7 @@ import { serverEnvironment } from "~/state/server";
 import { authEnvironment } from "~/state/auth";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { SettingsSection } from "./settingsLayout";
+import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -96,7 +96,11 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
     }
   };
   return (
-    <SettingsSection id="self-relay" title={gt("Self-hosted relay")}>
+    <FoldedSettingsSection
+      id="self-relay"
+      title={gt("Self-hosted relay")}
+      summary={status.data?.linked ? status.data.slug : null}
+    >
       <div className="space-y-4 px-3 py-3 sm:px-4">
         <p className="text-sm text-muted-foreground">
           <T>
@@ -384,6 +388,6 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
           </div>
         ) : null}
       </div>
-    </SettingsSection>
+    </FoldedSettingsSection>
   );
 }
