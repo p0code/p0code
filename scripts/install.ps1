@@ -202,7 +202,7 @@ if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version)) {
     } catch {
       $status = $_.Exception.Response.StatusCode.value__
       if ($status -eq 404) {
-        Fail "p0 $version has no release archive for win32-$arch; releases before the self-contained CLI can only be installed with 'npm install -g p0@$version'"
+        Fail "p0 $version has no release archive for win32-$arch; see https://github.com/$repo/releases"
       }
       throw
     }

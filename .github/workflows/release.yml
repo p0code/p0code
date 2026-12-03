@@ -1,22 +1,26 @@
 name: Release
 
+# Two channels: Prod (`stable`) from a vX.Y.Z tag or a stable dispatch, and
+# Nightly (`nightly`) from a dispatch or the daily schedule, built from main.
 on:
   push:
     tags:
       - "v*.*.*"
       - "!v*-nightly.*"
       - "!v*-preview.*"
+  schedule:
+    # 18:00 UTC. Skipped when main has no new commits since the last nightly.
+    - cron: "0 18 * * *"
   workflow_dispatch:
     inputs:
       channel:
         description: "Release channel"
         required: false
-        default: preview
+        default: nightly
         type: choice
         options:
-          - preview
-          - stable
           - nightly
+          - stable
       version:
         description: "Stable version (for example 1.2.3). Builds the dispatched commit; empty builds the latest nightly's commit and version."
         required: false
@@ -27,23 +31,25 @@ on:
 # never blocks them. Running publishers are never canceled, and queue: max
 # keeps every pending run instead of the default newest-wins single slot.
 concurrency:
-  group: release-${{ (inputs.channel == 'nightly' || inputs.channel == 'preview') && 'nightly' || 'stable' }}
+  group: release-${{ github.event_name == 'push' && 'stable' || inputs.channel || 'nightly' }}
   cancel-in-progress: false
   queue: max
 
+env:
+  # A tag push is Prod; a schedule is Nightly; a dispatch picks.
+  RELEASE_CHANNEL: ${{ github.event_name == 'push' && 'stable' || inputs.channel || 'nightly' }}
+
 permissions:
-  # The Windows desktop jobs read this run's artifact list to wait for the
-  # Linux CLI archive they embed (see release-desktop.yml).
-  actions: read
   contents: read
   id-token: none
 
 jobs:
-  # Picks the commit every later job builds. Tag pushes, nightlies, previews and
-  # stable dispatches with a version build the triggering commit. A stable
-  # dispatch without a version builds the commit of the latest published
-  # nightly. Every later job needs this one, so the repository guard here
-  # keeps the whole pipeline off other forks.
+  # Picks the commit every later job builds. Tag pushes, nightlies and stable
+  # dispatches with a version build the triggering commit. A stable dispatch
+  # without a version builds the commit of the latest published nightly. A
+  # scheduled nightly with nothing new picks no commit, which skips the rest.
+  # Every later job needs this one, so the repository guard here keeps the
+  # whole pipeline off other forks.
   resolve_commit:
     name: Resolve release commit
     if: github.repository == 'p0code/p0code'
@@ -62,7 +68,6 @@ jobs:
         name: Resolve release commit
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
-          DISPATCH_CHANNEL: ${{ inputs.channel }}
           DISPATCH_VERSION: ${{ inputs.version }}
         with:
           # Every call here is a read; retry GitHub's transient 5xx and dropped connections.
@@ -72,14 +77,16 @@ jobs:
               assertCommitOnDefaultBranch,
               assertReleaseSource,
               resolveLatestNightlyCommit,
+              shouldReleaseNightly,
             } = require('./.github/scripts/check-nightly-release.cjs');
 
-            const dispatchChannel = process.env.DISPATCH_CHANNEL || 'preview';
-            const releaseChannel = context.eventName === 'workflow_dispatch' ? dispatchChannel : 'stable';
+            const releaseChannel = process.env.RELEASE_CHANNEL;
 
             await assertReleaseSource({ github, context, releaseChannel });
 
-            if (context.eventName === 'workflow_dispatch' && dispatchChannel === 'stable' && !process.env.DISPATCH_VERSION) {
+            if (context.eventName === 'schedule' && !(await shouldReleaseNightly({ github, context, core }))) {
+              core.setOutput('ref', '');
+            } else if (context.eventName === 'workflow_dispatch' && releaseChannel === 'stable' && !process.env.DISPATCH_VERSION) {
               const { tag, sha, version } = await resolveLatestNightlyCommit({ github, context, core });
               await assertCommitOnDefaultBranch({ github, context, sha });
               core.notice(`Stable release builds ${sha}, the commit shipped by ${tag}.`);
@@ -92,7 +99,7 @@ jobs:
   preflight:
     name: Preflight
     needs: [resolve_commit]
-    if: needs.resolve_commit.result == 'success'
+    if: needs.resolve_commit.result == 'success' && needs.resolve_commit.outputs.ref != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -102,7 +109,6 @@ jobs:
       release_name: ${{ steps.release_meta.outputs.name }}
       short_sha: ${{ steps.release_meta.outputs.short_sha }}
       previous_tag: ${{ steps.previous_tag.outputs.previous_tag }}
-      cli_dist_tag: ${{ steps.release_meta.outputs.cli_dist_tag }}
       is_prerelease: ${{ steps.release_meta.outputs.is_prerelease }}
       make_latest: ${{ steps.release_meta.outputs.make_latest }}
       ref: ${{ needs.resolve_commit.outputs.ref }}
@@ -129,14 +135,13 @@ jobs:
         name: Resolve release version
         shell: bash
         env:
-          DISPATCH_CHANNEL: ${{ github.event.inputs.channel }}
           DISPATCH_VERSION: ${{ github.event.inputs.version }}
           NIGHTLY_VERSION: ${{ needs.resolve_commit.outputs.nightly_version }}
           NIGHTLY_DATE: ${{ github.run_started_at }}
           NIGHTLY_SHA: ${{ needs.resolve_commit.outputs.ref }}
           NIGHTLY_RUN_NUMBER: ${{ github.run_number }}
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${DISPATCH_CHANNEL:-preview}" == "nightly" ]]; then
+          if [[ "$RELEASE_CHANNEL" == "nightly" ]]; then
             nightly_date="$(date -u -d "$NIGHTLY_DATE" +%Y%m%d)"
 
             node scripts/resolve-nightly-release.ts \
@@ -146,26 +151,6 @@ jobs:
               --github-output
 
             echo "release_channel=nightly" >> "$GITHUB_OUTPUT"
-            echo "cli_dist_tag=nightly" >> "$GITHUB_OUTPUT"
-            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
-            echo "make_latest=false" >> "$GITHUB_OUTPUT"
-          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${DISPATCH_CHANNEL:-preview}" == "preview" ]]; then
-            # Test train: exercises the release flow up to a draft release for
-            # a commit end users must never receive.
-            # Same versioning as nightly under its own prerelease identifier.
-            # A preview release stays a draft (see "Publish prerelease"), its
-            # desktop builds carry no update feed, no updater manifest is
-            # attached, and npm gets nothing, so no install can be offered one.
-            nightly_date="$(date -u -d "$NIGHTLY_DATE" +%Y%m%d)"
-
-            node scripts/resolve-nightly-release.ts \
-              --channel preview \
-              --date "$nightly_date" \
-              --run-number "$NIGHTLY_RUN_NUMBER" \
-              --sha "$NIGHTLY_SHA" \
-              --github-output
-
-            echo "release_channel=preview" >> "$GITHUB_OUTPUT"
             echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
             echo "make_latest=false" >> "$GITHUB_OUTPUT"
           else
@@ -189,7 +174,6 @@ jobs:
             echo "version=$version" >> "$GITHUB_OUTPUT"
             echo "tag=v$version" >> "$GITHUB_OUTPUT"
             echo "name=p0code v$version" >> "$GITHUB_OUTPUT"
-            echo "cli_dist_tag=latest" >> "$GITHUB_OUTPUT"
             if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
               echo "make_latest=true" >> "$GITHUB_OUTPUT"
@@ -385,8 +369,6 @@ jobs:
     if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    outputs:
-      npm_launcher_artifact_id: ${{ steps.npm_launcher.outputs.artifact-id }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -434,7 +416,7 @@ jobs:
       # and apps/desktop/dist-electron the Electron main. build:desktop:bundle
       # skips the Linux browser secret helper, which this artifact does not
       # carry; each Linux package job compiles its own per arch.
-      # The release channel is already stable, nightly, or preview. Builds in
+      # The release channel is already stable or nightly. Builds in
       # other repositories report "dev" telemetry.
       - name: Build JS bundle
         env:
@@ -462,30 +444,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # publish_cli publishes this exact tarball, so the trusted publisher
-      # needs no workspace checkout or install. It is version-matched here.
-      - name: Build the npm launcher
-        run: node scripts/build-npm-launcher.ts --version "${{ needs.preflight.outputs.version }}" --output-dir npm-packages
-
-      # GitHub allows a failed-jobs rerun for 30 days. publish_cli downloads
-      # this upload by its ID, which a publish_cli-only rerun keeps.
-      - name: Upload the npm launcher
-        id: npm_launcher
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: npm-launcher
-          path: npm-packages/p0.tgz
-          if-no-files-found: error
-          retention-days: 30
-
   # One job per platform and architecture (see release-desktop.yml), each
-  # gated only on the JS bundle. Windows targets build on Linux and run their
-  # native checks on a Windows runner of their own architecture.
-  # The Windows jobs also embed the same-arch Linux CLI archive as the WSL
-  # runtime; they wait for that artifact partway through instead of for the
-  # whole Linux job. Every job builds the desktop app; all but macOS x64 also
-  # build the CLI archive for their platform, so a target either ships fully or
-  # not at all.
+  # gated only on the JS bundle. Every job builds the desktop app and the CLI
+  # archive for its platform, so a target either ships fully or not at all.
+  # p0code ships macOS arm64 and Linux only: no macOS x64 (no CLI archive
+  # there) and no Windows.
   desktop_mac_arm64:
     name: Desktop macOS arm64
     needs: [preflight, build_bundle]
@@ -505,31 +468,6 @@ jobs:
       resource_key: darwin-arm64
       cli_archive: true
       launch_check: true
-      # desktop_mac_x64 saves the shared pnpm store; this job finishes last.
-      save_pnpm_store: false
-
-  desktop_mac_x64:
-    name: Desktop macOS x64
-    needs: [preflight, build_bundle]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.build_bundle.result == 'success' }}
-    uses: ./.github/workflows/release-desktop.yml
-    secrets: inherit
-    with:
-      version: ${{ needs.preflight.outputs.version }}
-      ref: ${{ needs.preflight.outputs.ref }}
-      release_channel: ${{ needs.preflight.outputs.release_channel }}
-      label: macOS x64
-      runner: macos-26
-      platform: mac
-      target: dmg
-      arch: x64
-      rust_target: x86_64-apple-darwin
-      resource_key: darwin-x64
-      launch_check: true
-      # No CLI archive: Node single-executables are unsupported on x64 macOS
-      # (the SEA docs list macOS as arm64 only) and the built binary segfaults
-      # on start. The x64 desktop app is Electron and unaffected.
-      cli_archive: false
 
   desktop_linux_x64:
     name: Desktop Linux x64
@@ -572,51 +510,6 @@ jobs:
       resource_key: linux-arm64
       cli_archive: true
 
-  # The Windows jobs start with the other platforms and wait for the same-arch
-  # Linux CLI archive after their other setup. Packaging is mostly CPU and
-  # small-file work, which Linux runners do faster than Windows ones, so both
-  # Windows targets build and sign on Linux and only the native checks run on
-  # Windows.
-  desktop_win_x64:
-    name: Desktop Windows x64
-    needs: [preflight, build_bundle]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.build_bundle.result == 'success' }}
-    uses: ./.github/workflows/release-desktop.yml
-    secrets: inherit
-    with:
-      version: ${{ needs.preflight.outputs.version }}
-      ref: ${{ needs.preflight.outputs.ref }}
-      release_channel: ${{ needs.preflight.outputs.release_channel }}
-      label: Windows x64
-      runner: ubuntu-24.04
-      verify_runner: windows-2025
-      platform: win
-      target: nsis
-      arch: x64
-      rust_target: x86_64-pc-windows-msvc
-      resource_key: win32-x64
-      cli_archive: true
-
-  desktop_win_arm64:
-    name: Desktop Windows arm64
-    needs: [preflight, build_bundle]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.build_bundle.result == 'success' }}
-    uses: ./.github/workflows/release-desktop.yml
-    secrets: inherit
-    with:
-      version: ${{ needs.preflight.outputs.version }}
-      ref: ${{ needs.preflight.outputs.ref }}
-      release_channel: ${{ needs.preflight.outputs.release_channel }}
-      label: Windows arm64
-      runner: ubuntu-24.04
-      verify_runner: windows-11-arm
-      platform: win
-      target: nsis
-      arch: arm64
-      rust_target: aarch64-pc-windows-msvc
-      resource_key: win32-arm64
-      cli_archive: true
-
   release:
     name: Publish GitHub Release
     needs:
@@ -627,13 +520,10 @@ jobs:
         test_web,
         test_server,
         desktop_mac_arm64,
-        desktop_mac_x64,
         desktop_linux_x64,
         desktop_linux_arm64,
-        desktop_win_x64,
-        desktop_win_arm64,
       ]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -673,49 +563,42 @@ jobs:
           merge-multiple: true
           path: release-assets
 
-      # Installers verify archives against this file, so it is written from the
-      # signed bytes that get uploaded, never from an earlier stage.
-      - name: Write CLI archive checksums
+      # Servers read this to check a track switch against their database
+      # (apps/server/src/cloud/npmRelease.ts).
+      - name: Write release manifest
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            const { BUILD_MIGRATION_HEAD } = await import("./packages/shared/src/migrationManifest.ts");
+            const manifest = { version: process.env.RELEASE_VERSION, databaseMigration: BUILD_MIGRATION_HEAD };
+            writeFileSync("release-assets/release.json", JSON.stringify(manifest) + "\n");
+          '
+          cat release-assets/release.json
+
+      # Installers verify archives against this file, and the macOS app verifies
+      # its DMG update against it, so it is written from the signed bytes that
+      # get uploaded, never from an earlier stage.
+      - name: Write release checksums
         shell: bash
         run: |
           set -euo pipefail
           cd release-assets
+          # electron-builder's config dump, not a release file.
+          rm -f builder-debug.yml
           shopt -s nullglob
-          archives=(p0-*.tar.gz p0-*.zip)
+          archives=(p0-*.tar.gz)
           if [[ ${#archives[@]} -eq 0 ]]; then
             echo "No CLI archives were produced." >&2
             exit 1
           fi
-          sha256sum "${archives[@]}" > SHA256SUMS
+          sha256sum "${archives[@]}" *.dmg *.zip *.AppImage *.deb *.rpm > SHA256SUMS
           cat SHA256SUMS
 
-      # The desktop build omits the publish config for preview versions, so
-      # electron-builder emits no updater manifests for them. Refuse to publish
-      # if one shows up anyway: a `latest*.yml` or `nightly*.yml` on a preview
-      # release is what would let a stable or nightly install update onto it.
-      - name: Refuse updater metadata on preview releases
-        if: needs.preflight.outputs.release_channel == 'preview'
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob extglob
-          # builder-debug.yml is electron-builder's config dump, not a feed.
-          updater_files=(release-assets/!(builder-debug).yml release-assets/*.blockmap)
-          if [[ ${#updater_files[@]} -ne 0 ]]; then
-            printf 'Preview releases must not carry updater metadata, found: %s\n' "${updater_files[*]}" >&2
-            exit 1
-          fi
-
-      # electron-updater reads one manifest per platform and channel and picks
-      # the file entry whose name carries the running arch. Require every
-      # platform's two build jobs to have produced matching metadata before
-      # merging it, so a successful release can never strand one architecture.
-      - name: Merge desktop updater manifests
-        if: needs.preflight.outputs.release_channel != 'preview'
-        run: node scripts/merge-release-update-manifests.ts release-assets
-
-      # Updater manifests and blockmaps are what electron-updater consumes.
-      # They are only listed for channels an updater is meant to follow.
+      # Updater manifests (`latest*.yml` / `nightly*.yml`) and blockmaps are
+      # what electron-updater consumes. The macOS arm64 manifest needs no merge
+      # because there is no x64 build to pair it with.
       - id: release_files
         name: Resolve release asset list
         shell: bash
@@ -727,20 +610,18 @@ jobs:
             echo 'release-assets/*.AppImage'
             echo 'release-assets/*.deb'
             echo 'release-assets/*.rpm'
-            echo 'release-assets/*.exe'
-            if [[ "${{ needs.preflight.outputs.release_channel }}" != "preview" ]]; then
-              echo 'release-assets/*.blockmap'
-              echo 'release-assets/*.yml'
-            fi
+            echo 'release-assets/*.blockmap'
+            echo 'release-assets/*.yml'
             echo 'release-assets/*.tar.gz'
             echo 'release-assets/SHA256SUMS'
+            echo 'release-assets/release.json'
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
       # A short model summary over GitHub's full list. Without OPENAI_API_KEY or a
       # notes file, the release falls back to GitHub's generated notes.
       - name: Write release notes
-        if: needs.preflight.outputs.release_channel != 'preview' && needs.preflight.outputs.previous_tag != ''
+        if: needs.preflight.outputs.previous_tag != ''
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -761,24 +642,6 @@ jobs:
           if [[ -f release-notes.md ]]; then
             cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
           fi
-
-      # A preview release gets a warning instead of generated notes. Generated
-      # notes would list every commit since the previous preview, which is
-      # unmerged branch history no one should read as a changelog, and would
-      # make the release look like any other build to someone browsing the
-      # releases page.
-      - name: Write preview release notes
-        if: needs.preflight.outputs.release_channel == 'preview'
-        shell: bash
-        run: |
-          cat > release-notes.md <<'EOF'
-          > [!WARNING]
-          > **This is a preview build. Do not install it unless you know exactly why you are here.**
-          >
-          > Preview builds are cut by maintainers from unreleased branches to exercise the release pipeline. They can be broken, receive no fixes, are never offered as updates, and are not supported. If you want p0code, install the [latest release](https://github.com/p0code/p0code/releases/latest) or a nightly instead.
-
-          Built from `${{ needs.preflight.outputs.ref }}`.
-          EOF
 
       - name: Publish release
         if: needs.preflight.outputs.previous_tag != ''
@@ -804,8 +667,7 @@ jobs:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ needs.preflight.outputs.ref }}
           name: ${{ needs.preflight.outputs.release_name }}
-          generate_release_notes: ${{ needs.preflight.outputs.release_channel != 'preview' }}
-          body_path: ${{ needs.preflight.outputs.release_channel == 'preview' && 'release-notes.md' || '' }}
+          generate_release_notes: true
           prerelease: ${{ needs.preflight.outputs.is_prerelease }}
           draft: ${{ needs.preflight.outputs.is_prerelease }}
           make_latest: ${{ needs.preflight.outputs.make_latest }}
@@ -816,10 +678,8 @@ jobs:
       # The action keeps a stable release a draft until its assets finish uploading, but publishes a
       # prerelease first. Desktop clients update connected servers from the CLI archives as soon as
       # they see the release, so a prerelease also goes public only once every asset is attached.
-      # Previews stay drafts, because a draft has no git tag. releases.atom lists the 10 newest tags,
-      # a day's `preview` tags can sort above its `nightly` ones, and older updaters find nightlies only there.
       - name: Publish prerelease
-        if: needs.preflight.outputs.is_prerelease == 'true' && needs.preflight.outputs.release_channel != 'preview'
+        if: needs.preflight.outputs.is_prerelease == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -892,89 +752,8 @@ jobs:
             echo "::warning::releases.atom could not be read, so this run did not check it."
             exit 0
           fi
-          echo "::error::The first nightly in releases.atom is not $RELEASE_TAG. Nightly installs older than 0.1.10-nightly.20261112.4603 cannot reach it, and neither can later builds that do not read the pointer when the feed names an older nightly. A preview from a branch not rebased onto main is the usual cause. See docs/operations/03_release.md#update-feed."
+          echo "::error::The first nightly in releases.atom is not $RELEASE_TAG. Nightly installs older than 0.1.10-nightly.20261112.4603 cannot reach it, and neither can later builds that do not read the pointer when the feed names an older nightly. Stray tags pushed after it are the usual cause. See docs/operations/03_release.md#update-feed."
           exit 1
-
-  # The npm package is a launcher that downloads this version's CLI archive
-  # from the GitHub Release, so it publishes only once that release exists. A
-  # preview release stays a draft, whose files are not public, so a preview
-  # never publishes the launcher. Without the NPM_TOKEN secret every step skips.
-  publish_cli:
-    name: Publish CLI to npm
-    needs: [preflight, build_bundle, release]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' && needs.preflight.outputs.release_channel != 'preview' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    # Restrict this environment to main and v* tags in the repository settings.
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-    steps:
-      - name: Skip without an npm token
-        if: env.NPM_TOKEN == ''
-        run: echo "::notice::NPM_TOKEN is not set, so the npm launcher is not published."
-
-      # Only what setup-ci-deps reads to install the project's Node and npm.
-      - name: Checkout
-        if: env.NPM_TOKEN != ''
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: ${{ needs.preflight.outputs.ref }}
-          sparse-checkout: |
-            /.github/actions/setup-ci-deps/
-            /package.json
-            /pnpm-workspace.yaml
-          sparse-checkout-cone-mode: false
-
-      - name: Setup Node.js
-        if: env.NPM_TOKEN != ''
-        uses: ./.github/actions/setup-ci-deps
-        with:
-          install: "false"
-
-      # Bind to build_bundle's exact upload: a name lookup takes the newest
-      # same-name artifact, and an empty ID downloads every artifact in the
-      # run. A later same-name upload hides this ID, so the download fails.
-      - name: Check the npm launcher artifact ID
-        if: env.NPM_TOKEN != ''
-        env:
-          ARTIFACT_ID: ${{ needs.build_bundle.outputs.npm_launcher_artifact_id }}
-        run: |
-          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::build_bundle gave no valid npm-launcher artifact ID: '$ARTIFACT_ID'." >&2
-            exit 1
-          fi
-
-      - name: Download the npm launcher
-        if: env.NPM_TOKEN != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.build_bundle.outputs.npm_launcher_artifact_id }}
-          path: npm-packages
-          digest-mismatch: error
-
-      - name: Check the npm launcher version
-        if: env.NPM_TOKEN != ''
-        env:
-          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
-        run: |
-          built="$(tar -xzOf npm-packages/p0.tgz package/package.json | jq -r .version)"
-          if [[ "$built" != "$RELEASE_VERSION" ]]; then
-            echo "::error::npm-launcher holds p0@$built, expected p0@$RELEASE_VERSION." >&2
-            exit 1
-          fi
-
-      - name: Publish the npm launcher
-        if: env.NPM_TOKEN != ''
-        env:
-          DIST_TAG: ${{ needs.preflight.outputs.cli_dist_tag }}
-        run: |
-          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
-          # The ./ keeps npm from reading the path as a GitHub owner/repo spec.
-          npm publish --access public --tag "$DIST_TAG" --provenance ./npm-packages/p0.tgz
 
   # Commits the version bump as the Release App when RELEASE_APP_ID and
   # RELEASE_APP_PRIVATE_KEY are set, else as github-actions[bot]. It installs

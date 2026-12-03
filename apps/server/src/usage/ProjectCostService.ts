@@ -176,25 +176,31 @@ const make = Effect.gen(function* () {
     { readonly atMs: number; readonly breakdown: CostBreakdown }
   >();
 
-  // The turn's reported model wins over the thread's current one, which can change mid-thread.
-  // Turn input counts include cache reads and writes, so uncached input is the remainder.
-  // Local commands and turns without counts are skipped. The thread columns repeat the sums
-  // for one thread so a single pass answers both; an empty thread id matches nothing.
+  // Uncached input is the remainder after cache reads and writes; local commands are skipped.
+  // Thread columns cover the thread plus every subagent thread under it; an empty id matches none.
   const readModelTokens = (input: ProjectCostInput) =>
     sql<ModelTokenRow>`
+      WITH RECURSIVE family(thread_id) AS (
+        SELECT ${input.threadId ?? ""}
+        UNION
+        SELECT child.thread_id
+        FROM orchestration_v2_projection_threads child
+        JOIN family ON json_extract(child.payload_json, '$.lineage.parentThreadId') = family.thread_id
+      )
       SELECT
         model,
-        SUM(MAX(0, input - cached - created)) AS uncachedInputTokens,
-        SUM(cached) AS cachedInputTokens,
-        SUM(created) AS cacheCreationTokens,
-        SUM(output) AS outputTokens,
-        SUM(CASE WHEN thread_id = ${input.threadId ?? ""} THEN MAX(0, input - cached - created) ELSE 0 END) AS threadUncachedInputTokens,
-        SUM(CASE WHEN thread_id = ${input.threadId ?? ""} THEN cached ELSE 0 END) AS threadCachedInputTokens,
-        SUM(CASE WHEN thread_id = ${input.threadId ?? ""} THEN created ELSE 0 END) AS threadCacheCreationTokens,
-        SUM(CASE WHEN thread_id = ${input.threadId ?? ""} THEN output ELSE 0 END) AS threadOutputTokens
+        SUM(CASE WHEN in_project THEN MAX(0, input - cached - created) ELSE 0 END) AS uncachedInputTokens,
+        SUM(CASE WHEN in_project THEN cached ELSE 0 END) AS cachedInputTokens,
+        SUM(CASE WHEN in_project THEN created ELSE 0 END) AS cacheCreationTokens,
+        SUM(CASE WHEN in_project THEN output ELSE 0 END) AS outputTokens,
+        SUM(CASE WHEN is_family THEN MAX(0, input - cached - created) ELSE 0 END) AS threadUncachedInputTokens,
+        SUM(CASE WHEN is_family THEN cached ELSE 0 END) AS threadCachedInputTokens,
+        SUM(CASE WHEN is_family THEN created ELSE 0 END) AS threadCacheCreationTokens,
+        SUM(CASE WHEN is_family THEN output ELSE 0 END) AS threadOutputTokens
       FROM (
         SELECT
-          pt.thread_id AS thread_id,
+          th.project_id = ${input.projectId} AS in_project,
+          pt.thread_id IN (SELECT thread_id FROM family) AS is_family,
           COALESCE(
             json_extract(pt.payload_json, '$.model'),
             json_extract(pt.payload_json, '$.turnTokenUsage.models[0]'),
@@ -206,7 +212,7 @@ const make = Effect.gen(function* () {
           COALESCE(json_extract(pt.payload_json, '$.turnTokenUsage.outputTokens'), 0) AS output
         FROM orchestration_v2_projection_threads th
         JOIN orchestration_v2_projection_provider_turns pt ON pt.thread_id = th.thread_id
-        WHERE th.project_id = ${input.projectId}
+        WHERE (th.project_id = ${input.projectId} OR pt.thread_id IN (SELECT thread_id FROM family))
           AND json_extract(pt.payload_json, '$.turnTokenUsage.usageStatus') IN ('complete', 'partial')
           AND COALESCE(json_extract(pt.payload_json, '$.turnTokenUsage.localCommand'), 0) = 0
       )

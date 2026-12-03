@@ -36,7 +36,9 @@ const configFor = (environmentId: EnvironmentId | null, supported = true) =>
       serverVersion: version,
       capabilities: {
         repositoryIdentity: true,
-        ...(supported ? { npmReleaseLookup: true } : {}),
+        // Servers before GitHub lookups answered from npm's unrelated `p0`.
+        npmReleaseLookup: true,
+        ...(supported ? { githubReleaseLookup: true } : {}),
       },
     },
     auth: {
@@ -131,7 +133,7 @@ it.effect("resolves track metadata through a supporting server when there is no 
   }),
 );
 
-it.effect("does not call an unsupported RPC or fetch public npm for an older primary server", () =>
+it.effect("does not trust an older primary server that looks releases up on npm", () =>
   Effect.gen(function* () {
     const query = setup(false);
     using fetch = vi
@@ -160,7 +162,7 @@ it.effect("does not call an unsupported RPC or fetch public npm for an older pri
 );
 
 it("only displays the safe release error, not arbitrary transport diagnostics", () => {
-  const error = new ServerNpmReleaseError({ reason: "Install npm on the server's PATH." });
+  const error = new ServerNpmReleaseError({ reason: "GitHub Releases could not be reached." });
   expect(npmReleaseFailureMessage(Cause.fail(error))).toBe(error.message);
   expect(
     npmReleaseFailureMessage(Cause.fail(new Error("sensitive transport details"))),

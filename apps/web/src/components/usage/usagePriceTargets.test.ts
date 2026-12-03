@@ -13,6 +13,7 @@ const target = (id: string, overrides: Partial<UsagePriceTarget> = {}): UsagePri
   label: id,
   prices: { example: price },
   aliases: {},
+  contextWindows: {},
   unavailable: null,
   ...overrides,
 });
@@ -124,6 +125,29 @@ describe("model price writes", () => {
     expect(onResult).toHaveBeenCalledWith("old", {
       status: "failed",
       error: "Update server to map models",
+    });
+  });
+
+  it("sends context windows with the other changes and reports servers that cannot store them", async () => {
+    const write = vi.fn(async () => ({ _tag: "Success" as const }));
+    const onResult = vi.fn();
+    const changes = [{ model: "example", contextWindow: 1_000_000 }];
+    await writeUsagePrices({
+      targets: [target("current"), target("old", { contextWindows: null })],
+      changes: new Map([
+        [EnvironmentId.make("current"), changes],
+        [EnvironmentId.make("old"), changes],
+      ]),
+      write,
+      onResult,
+    });
+    expect(write).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "current",
+      input: { patch: { modelContextWindows: { example: 1_000_000 } } },
+    });
+    expect(onResult).toHaveBeenCalledWith("old", {
+      status: "failed",
+      error: "Update server to set context windows",
     });
   });
 });

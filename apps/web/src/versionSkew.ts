@@ -5,6 +5,7 @@ import type {
   ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
+import { APP_INSTALL_SCRIPT_URL } from "@t3tools/shared/appRepository";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
@@ -82,10 +83,20 @@ export function resolveVersionMismatch(
   };
 }
 
+/** A stock T3 Code server: neither capability exists upstream, and every p0code release sends
+ * both. Its version numbers are T3's, and updating it would not turn it into p0code. */
+export function isStockT3Server(serverConfig: {
+  readonly environment: Pick<ServerConfig["environment"], "capabilities">;
+}): boolean {
+  const { selfRelay, plugins } = serverConfig.environment.capabilities;
+  return selfRelay !== true && plugins !== true;
+}
+
 export function resolveServerConfigVersionMismatch(
   serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
   resolve: MessageResolver = m,
 ): VersionMismatch | null {
+  if (serverConfig && isStockT3Server(serverConfig)) return null;
   return resolveVersionMismatch(serverConfig?.environment.serverVersion, APP_VERSION, resolve);
 }
 
@@ -106,16 +117,13 @@ export function manualServerUpdateCommand(
   installation?: ServerInstallation,
 ): string {
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  if (installation?.kind === "npm-global") {
-    return `npm install --global --prefix ${quote(installation.prefix)} p0@${targetVersion}`;
-  }
   if (installation?.kind === "t3-launcher") {
     // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
     return `${quote(installation.launcher)} update --base-dir ${quote(installation.baseDir)} ${targetVersion}`;
   }
-  const runner =
-    installation?.kind === "pnpm-dlx" ? "pnpm dlx" : installation?.kind === "bunx" ? "bunx" : "npx";
-  return `${runner} p0@${targetVersion}`;
+  // Never `p0` from npm: that name belongs to an unrelated package. The install script
+  // installs this release's CLI archive from GitHub Releases.
+  return `curl -fsSL ${APP_INSTALL_SCRIPT_URL} | T3CODE_VERSION=${quote(targetVersion)} sh`;
 }
 
 export function buildVersionMismatchDismissalKey(

@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 
 import type { UsageRecord, UsageSpeed } from "@t3tools/provider-core/server/usage";
+import { modelFamilyCandidates, modelFamilyName } from "@t3tools/shared/modelFamily";
 
 export interface TokenRates {
   readonly inputCostPerToken: number;
@@ -325,6 +326,72 @@ function resolveRate(table: RateTable, model: string): ModelRate | null {
   return table.get(key) ?? null;
 }
 
+// Free entries (zero input and output) would hide the cost of a paid custom endpoint.
+function isPaid(rate: ModelRate): boolean {
+  return rate.inputCostPerToken > 0 || rate.outputCostPerToken > 0;
+}
+
+const familyIndexes = new WeakMap<RateTable, ReadonlyMap<string, readonly [string, ModelRate][]>>();
+
+function familyIndex(table: RateTable): ReadonlyMap<string, readonly [string, ModelRate][]> {
+  let index = familyIndexes.get(table);
+  if (index === undefined) {
+    const families = new Map<string, [string, ModelRate][]>();
+    for (const [key, rate] of table) {
+      if (!isPaid(rate)) continue;
+      const family = modelFamilyName(key);
+      const members = families.get(family);
+      if (members === undefined) families.set(family, [[key, rate]]);
+      else members.push([key, rate]);
+    }
+    index = families;
+    familyIndexes.set(table, index);
+  }
+  return index;
+}
+
+const resolvedFamilyRates = new WeakMap<RateTable, Map<string, ModelRate | null>>();
+
+/**
+ * Estimates an unlisted model, such as a custom endpoint's `org/Model-V4.1-Flash-1017`, from listed
+ * models of its family: the same name without prefixes or a build tag, else its major version.
+ * The model maker's own entry wins; otherwise the upper median of resellers avoids both the
+ * cheapest outlier and an understated cost.
+ */
+export function lookupFamilyRate(table: RateTable, model: string): ModelRate | null {
+  let resolved = resolvedFamilyRates.get(table);
+  if (resolved === undefined) {
+    resolved = new Map();
+    resolvedFamilyRates.set(table, resolved);
+  }
+  let rate = resolved.get(model);
+  if (rate === undefined) {
+    rate = resolveFamilyRate(table, model);
+    resolved.set(model, rate);
+  }
+  return rate;
+}
+
+function resolveFamilyRate(table: RateTable, model: string): ModelRate | null {
+  const bareName = bareModelName(stripVariantSuffix(normalizeRateKey(model)));
+  if (bareName.length === 0 || UNPRICEABLE_MODELS.has(bareName)) return null;
+  const index = familyIndex(table);
+  for (const family of modelFamilyCandidates(stripVariantSuffix(model))) {
+    const listed = table.get(family);
+    if (listed !== undefined && isPaid(listed)) return listed;
+    const members = index.get(family);
+    if (members === undefined) continue;
+    const firstParty = members.filter(([key]) => FIRST_PARTY_PROVIDERS.has(key.split("/")[0]!));
+    const ranked = (firstParty.length > 0 ? firstParty : members).toSorted(
+      ([aKey, a], [bKey, b]) =>
+        a.inputCostPerToken + a.outputCostPerToken - (b.inputCostPerToken + b.outputCostPerToken) ||
+        aKey.localeCompare(bKey),
+    );
+    return ranked[Math.floor(ranked.length / 2)]![1];
+  }
+  return null;
+}
+
 export type PricedRecord = Pick<
   UsageRecord,
   "model" | "rateModel" | "totals" | "cacheCreation1hTokens" | "speed" | "reportedCostUsd"
@@ -332,7 +399,7 @@ export type PricedRecord = Pick<
 
 function recordRate(table: RateTable, record: PricedRecord): ModelRate | null {
   const rate = record.rateModel === undefined ? null : lookupRate(table, record.rateModel);
-  return rate ?? lookupRate(table, record.model);
+  return rate ?? lookupRate(table, record.model) ?? lookupFamilyRate(table, record.model);
 }
 
 export interface PricedUsage {

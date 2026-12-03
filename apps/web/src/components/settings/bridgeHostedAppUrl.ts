@@ -1,4 +1,4 @@
-import type { BridgeStatus } from "@t3tools/plugin-t3-connect-bridge/actions";
+import type { BridgeStatus } from "@t3tools/contracts";
 
 /**
  * The hosted app a running bridge opens, or null when it cannot back a pairing QR. A failed
@@ -6,6 +6,7 @@ import type { BridgeStatus } from "@t3tools/plugin-t3-connect-bridge/actions";
  * be broken even if one is configured.
  */
 export function hostedAppUrlFromBridgeStatus(status: BridgeStatus | null): string | null {
-  if (status === null || status.error !== null || status.tunnel === "failed") return null;
+  if (status === null || !status.enabled || status.error !== null || status.tunnel === "failed")
+    return null;
   return status.config.hostedAppUrl.trim() || null;
 }

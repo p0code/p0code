@@ -1,26 +1,74 @@
 # Release Runbook
 
-Unified release workflow: `.github/workflows/release.yml`. Beta is a product label, not a release channel—channels remain `stable` and `nightly` (plus `preview` for maintainer test builds).
+Everything ships from `.github/workflows/release.yml` to [GitHub Releases](https://github.com/p0code/p0code/releases). There are two channels:
 
-## Channels and triggers
+| Channel             | Version                        | Trigger                                                                   | GitHub release           |
+| ------------------- | ------------------------------ | ------------------------------------------------------------------------- | ------------------------ |
+| **Prod** (`stable`) | `X.Y.Z`                        | push a `vX.Y.Z` tag, or dispatch `channel=stable`                         | published, marked latest |
+| **Nightly**         | `X.Y.Z-nightly.YYYYMMDD.<run>` | dispatch `channel=nightly`, or the daily 18:00 UTC schedule (from `main`) | prerelease, never latest |
 
-- **Stable (`channel=stable` on `main`, or pushing a `vX.Y.Z` tag):** Manual dispatch promotes the **latest published nightly commit** (not `main` HEAD) using its base version unless overridden. Pushing a `vX.Y.Z` tag ships that exact commit. Finalization commits version bumps to `main` using `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`.
-- **Nightly (manual `channel=nightly` on `main`):** There is no automatic schedule. A nightly publishes a GitHub prerelease, the `nightly` desktop updater channel and the `nightly` npm dist-tag. It does not bump versions on `main`.
-- **Preview (`channel=preview`, any branch—default dispatch channel):** Exercises build, signing, notarization, and smoke tests into a **draft** GitHub release and skips npm. **Never publish a preview draft or push a test tag**—there is no dry-run tag path (any non-nightly `v*` tag publishes stable), and published preview tags hide nightlies from the update feed. Rebase onto `main` before dispatching `preview`.
-- **PR macOS previews:** Applying the `preview:mac` label triggers a two-workflow split (`desktop-macos-preview.yml` builds the untrusted JS bundle; `desktop-macos-preview-publish.yml` checks author trust, packages/signs using `main`, and publishes to rolling `desktop-preview`). One-shot per commit; label is removed automatically.
+Each release carries the macOS arm64 DMG and zip, Linux x64/arm64 AppImage, deb and rpm, their updater manifests (`latest*.yml` or `nightly*.yml`) and blockmaps, the `p0-<version>-<platform>.tar.gz` CLI archives (darwin-arm64, linux-x64, linux-arm64), `SHA256SUMS`, and `release.json` (the server's database migration head, read before a track switch). There is no macOS x64, Windows, mobile or npm build. Nothing is published to npm: `p0` on npm is an unrelated package, so never install, publish or look up `p0` there.
+
+Prod installs only ever see Prod: the desktop updaters and `scripts/install.sh` select by version format, and GitHub's "latest" is set only for plain `X.Y.Z` releases.
+
+## Cut a Nightly
+
+```sh
+gh workflow run release.yml -R p0code/p0code --ref main -f channel=nightly
+```
+
+The schedule does the same once a day, and skips when `main` has no commits since the last nightly or one was published in the last six hours. Nightly versions are one patch above the version in `apps/desktop/package.json`, so after Prod `0.2.5` nightlies are `0.2.6-nightly.*`.
+
+## Cut Prod
+
+Either promote the newest nightly (builds that nightly's commit as its `X.Y.Z`):
+
+```sh
+gh workflow run release.yml -R p0code/p0code --ref main -f channel=stable
+```
+
+or tag the commit you want:
+
+```sh
+git tag v0.2.6 && git push origin v0.2.6
+```
+
+After a Prod release, `finalize` commits the version bump to `main` as `github-actions[bot]` (or the Release App when `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY` are set).
+
+## Signing
+
+Without secrets, builds are unsigned (macOS CLI archives are signed ad hoc) and the macOS app updates itself through the GitHub-release updater, which checks the DMG against `SHA256SUMS`. To sign and notarize, set the secrets `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE`, and the variable `APPLE_TEAM_ID`. `OPENAI_API_KEY` is optional and only summarizes release notes.
+
+## Put a Linux server on the updatable service
+
+The desktop's **Update machines** can update a remote server only when the `p0 service` launcher runs it. Anything else (a hand-written systemd unit, `p0d`, `p0 serve` in tmux) reports "needs a manual update".
+
+As the user that should own the server (not root):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh
+# Nightly instead: ... | T3CODE_CHANNEL=nightly sh
+sudo loginctl enable-linger "$(id -un)"   # keep the user service running after logout and at boot
+~/.local/bin/p0 service install
+~/.local/bin/p0 service status
+```
+
+The service uses `~/.p0code` (or `P0CODE_HOME`), the same data directory as other installs. Moving from a hand-made unit: stop and disable that unit first (`systemctl stop`/`disable` it, and remove it so it cannot start again), then run the commands above against the same home; pair again if the client asks.
+
+`p0d` cannot be updated this way yet: `p0d service` is not implemented, and the Node server it starts as a sidecar has no launcher, so it reports no self-update capability.
 
 ## Critical release invariants
 
-- **Server self-update ordering:** Connected servers update to the exact client version by downloading the GitHub Release CLI archive (or `npx p0@<version>`). Keep the release graph order strictly: `release` (CLI archives + `SHA256SUMS` + desktop installers) → `publish_cli` (`p0` npm launcher). Never publish the npm launcher before the archives exist.
-- **Standalone CLI archives & Node pin:** `engines.node` in root `package.json` must stay exact (Node SEA builds reject mismatches). There is no macOS x64 CLI archive (SEA is unsupported there; x64 desktop uses Electron).
+- **Server self-update ordering:** Connected servers update to the exact client version by downloading the release's CLI archive. The `release` job publishes a prerelease only after every asset is attached.
+- **Standalone CLI archives & Node pin:** `engines.node` in root `package.json` must stay exact (Node SEA builds reject mismatches). There is no macOS x64 CLI archive (SEA is unsupported there).
 - **Smoke fixture:** `scripts/fixtures/desktop-launch` is intentionally an old SQLite snapshot to verify forward migrations on packaged builds—never regenerate it on schema changes.
 
 ## Update feed
 
 Nightly installs check `releases.atom` (the 10 newest git tags), then the `update-feed` release's `nightly.json` pointer, then the GitHub API as fallback. **Never delete the `update-feed` release.**
 
-- If `Check the update feed` fails because stray/preview tags pushed the newest nightly out of `releases.atom`, delete the unneeded tags (`git push origin :refs/tags/<tag>`—converting a release to draft keeps its tag).
-- **To pull a bad nightly:** delete its release and tag, run `gh release delete-asset update-feed nightly.json` (so installs fall back until the next tick rewrites it), and move npm's `nightly` dist-tag back with `npm dist-tag add p0@<last-good> nightly`.
+- If `Check the update feed` fails because stray tags pushed the newest nightly out of `releases.atom`, delete the unneeded tags (`git push origin :refs/tags/<tag>`—converting a release to draft keeps its tag).
+- **To pull a bad nightly:** delete its release and tag, and run `gh release delete-asset update-feed nightly.json` so installs fall back until the next nightly rewrites it.
 
 ## Relay
 
@@ -36,30 +84,3 @@ push or a pull request: every mobile workflow is `workflow_dispatch` only, and t
 macOS mobile native lint in CI runs only when CI is dispatched.
 
 - **Store binaries:** this fork keeps the development and preview mobile tooling (preview builds, OTA updates and native client installs) but does not publish builds to the App Store, TestFlight or Google Play.
-
-## Windows payload topology and update validation
-
-Windows packages the bundled server and its unpacked native modules in `resources/server.asar` (+ `server.asar.unpacked`) and embeds the matching-architecture Linux CLI archive as `resources/wsl-runtime.tar.gz` + SHA-256 sidecar (passed via `--wsl-runtime`). Avoid whole-package smart unpacking (keeps unpacked file counts and NSIS differential blockmaps bounded). `scripts/build-desktop-artifact.ts` enforces all structural, native-load, and WSL archive checks at build time.
-
-## One-time credentials setup
-
-### npm OIDC trusted publishing
-
-Configure `p0` on npm with GitHub Actions Trusted Publishing for `.github/workflows/release.yml` (the workflow publishes only the `p0` launcher tarball via `npm publish --provenance`). Set the publisher's environment to `production`, which `publish_cli` declares.
-
-### Apple signing and notarization (macOS)
-
-- **Secrets:** `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE` (base64 profile for `com.t3tools.t3code` with Associated Domains).
-- **Variables:** `APPLE_TEAM_ID`, optional `T3CODE_PASSKEY_RP_DOMAINS`.
-- The packager only enables passkey entitlements (`keychain-access-groups`, `com.apple.developer.web-browser.public-key-credential`) present in the provisioning profile; regenerate and re-upload `MACOS_PROVISIONING_PROFILE` after Apple approves managed capabilities. Complete Apple's Associated Domains / AASA setup per [Relay setup](./02_relay-setup.md#desktop-passkeys).
-
-### Azure Trusted Signing (Windows)
-
-Set secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME`, `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME`, and `AZURE_TRUSTED_SIGNING_PUBLISHER_NAME` with an Entra service principal granted Trusted Signing permissions.
-
-## Ongoing stable release checklist
-
-1. Verify the latest nightly (desktop launch, `npm view p0@<version> version`, remote server update + DB migration smoke test).
-2. Dispatch **Release** on `main` with `channel=stable` (leave `version` blank unless overriding the nightly's base version).
-3. Confirm `Resolve release commit` matches the verified nightly, then verify `release` and `publish_cli` both succeed.
-4. Smoke-test the published artifacts.

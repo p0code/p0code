@@ -5,6 +5,7 @@ import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
 import {
   cacheSavingsUsd,
   createOverrideRateTable,
+  lookupFamilyRate,
   lookupRate,
   parseRateTable,
   priceUsage,
@@ -426,5 +427,68 @@ describe("usage pricing", () => {
     });
 
     expect(lookupRate(table, "example-model")).toBeNull();
+  });
+  describe("family fallback for unlisted models", () => {
+    const priced = (input: number, output: number) => ({
+      input_cost_per_token: input * 1e-6,
+      output_cost_per_token: output * 1e-6,
+    });
+    const table = parseRateTable({
+      "coralbricks/deepseek-v4.1-flash": priced(0.01, 1.2),
+      "sail/deepseek-ai/DeepSeek-V4.1-Flash": priced(0.09, 0.3),
+      "azure_ai/deepseek-v4-flash": priced(0.19, 0.51),
+      "fireworks_ai/deepseek-v4-flash": priced(0.14, 0.28),
+      "dashscope/deepseek-v4-flash-0731": priced(0.2, 0.4),
+      "dashscope/deepseek-v4-pro": priced(2.4, 4.8),
+      "deepseek-v3-2-251201": priced(0, 0),
+      "deepseek/deepseek-v3.2": priced(0.28, 0.4),
+      "kyma/deepseek-v3.2": priced(0.5, 1),
+      "provider-a/example-model": priced(1, 5),
+    });
+    const inputPerMillion = (model: string) => {
+      const rate = lookupFamilyRate(table, model);
+      return rate === null ? null : rate.inputCostPerToken * 1e6;
+    };
+
+    it("prices a custom endpoint's dated build at its listed family", () => {
+      // Upper median of the two V4.1 Flash resellers.
+      expect(inputPerMillion("wandb/deepseek-ai/DeepSeek-V4.1-Flash-1017")).toBeCloseTo(0.01);
+      expect(
+        priceUsage(table, record("wandb/deepseek-ai/DeepSeek-V4.1-Flash-1017")).costSource,
+      ).toBe("modelPriced");
+      expect(lookupRate(table, "wandb/deepseek-ai/DeepSeek-V4.1-Flash-1017")).toBeNull();
+    });
+
+    it("widens to the major version and keeps the flash/pro variant", () => {
+      // V4.2 Flash is unlisted, so the median V4 Flash reseller (the dated build included) prices it.
+      expect(inputPerMillion("org/DeepSeek-V4.2-Flash")).toBeCloseTo(0.2);
+      expect(inputPerMillion("org/DeepSeek-V4.2-Pro-1101")).toBeCloseTo(2.4);
+    });
+
+    it("prefers the model maker's own entry and skips free entries", () => {
+      expect(inputPerMillion("custom/DeepSeek-V3.2-0101")).toBeCloseTo(0.28);
+    });
+
+    it("leaves versionless, generic and unrelated names unpriced", () => {
+      for (const model of ["custom/example-model", "opus", "custom/qwen-9.9-max", "synthetic"]) {
+        expect(lookupFamilyRate(table, model)).toBeNull();
+        expect(priceUsage(table, record(model)).costSource).toBe("unpriced");
+      }
+    });
+
+    it("never replaces a custom price or an exact listing", () => {
+      const overrides = createOverrideRateTable({
+        "custom/DeepSeek-V4.1-Flash-1017": {
+          inputCostPerMillionTokens: 1,
+          outputCostPerMillionTokens: 1,
+        },
+      });
+      expect(priceUsage(table, record("custom/DeepSeek-V4.1-Flash-1017"), overrides).costUsd).toBe(
+        4,
+      );
+      expect(priceUsage(table, record("fireworks_ai/deepseek-v4-flash")).costUsd).toBeCloseTo(
+        (0.14 * 3 + 0.28) * 1,
+      );
+    });
   });
 });

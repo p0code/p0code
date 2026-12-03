@@ -1,3 +1,4 @@
+import { APP_INSTALL_SCRIPT_URL } from "@t3tools/shared/appRepository";
 import { AppHomeConfig } from "@t3tools/shared/appHome";
 import {
   type AuthEnvironmentScope,
@@ -576,7 +577,7 @@ export const pairCommand = Command.make("pair", {
         return yield* new IncompatibleServerProtocolError({
           serverVersion: target.descriptor.serverVersion,
           serverProtocolVersion,
-          pairCommand: `npx p0@${target.descriptor.serverVersion} pair${baseDirArgs}`,
+          pairCommand: `curl -fsSL ${APP_INSTALL_SCRIPT_URL} | T3CODE_VERSION=${target.descriptor.serverVersion} sh && p0 pair${baseDirArgs}`,
         });
       }
 

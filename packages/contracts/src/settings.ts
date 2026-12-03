@@ -1507,6 +1507,9 @@ export const ServerSettings = Schema.Struct({
       ),
     ),
   ),
+  judgeRuntimeMode: RuntimeMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed<RuntimeMode>("auto")),
+  ),
 
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1660,7 +1663,7 @@ export const ServerSettings = Schema.Struct({
    * Beta: links to the user's other machines, both ways. Off refuses new links, calls over links
    * and tasks on another machine; tasks already running there finish.
    */
-  linkedEnvironmentsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  linkedEnvironmentsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Beta: durable workflows from the workflows folder of the T3 home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Skipped top-level runs kept per workflow; older ones are deleted. */
@@ -1783,6 +1786,11 @@ export const ServerSettings = Schema.Struct({
   ),
 
   usageModelAliases: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+
+  /** Context window tokens for models whose provider reports none; keys match like price overrides. */
+  modelContextWindows: Schema.Record(TrimmedNonEmptyString, PositiveInt).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
 
@@ -2172,6 +2180,7 @@ export const ServerSettingsPatch = Schema.Struct({
   judges: Schema.optionalKey(Schema.Array(JudgeMember)),
   judgeInstructions: Schema.optionalKey(Schema.String),
   judgeDefaultScope: Schema.optionalKey(Schema.String),
+  judgeRuntimeMode: Schema.optionalKey(RuntimeMode),
   reviewGuidesEnabled: Schema.optionalKey(Schema.Boolean),
   reviewGuideModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   reviewGuideInstructions: Schema.optionalKey(TrimmedString),
@@ -2208,6 +2217,10 @@ export const ServerSettingsPatch = Schema.Struct({
 
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
+  ),
+
+  modelContextWindows: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, Schema.NullOr(PositiveInt)),
   ),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;

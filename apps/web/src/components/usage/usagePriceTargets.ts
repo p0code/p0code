@@ -12,13 +12,16 @@ export interface UsagePriceTarget {
   readonly label: string;
   readonly prices: Readonly<Record<string, UsageModelPriceOverride>> | null;
   readonly aliases: Readonly<Record<string, string>> | null;
+  /** Context window tokens per model; `null` when the server cannot store them. */
+  readonly contextWindows: Readonly<Record<string, number>> | null;
   readonly unavailable: string | null;
 }
 
-/** `null` removes the model's custom price or mapping. */
+/** `null` removes the model's custom price, mapping or context window. */
 export type UsagePriceChange =
   | { readonly model: string; readonly price: UsageModelPriceOverride | null }
-  | { readonly model: string; readonly alias: string | null };
+  | { readonly model: string; readonly alias: string | null }
+  | { readonly model: string; readonly contextWindow: number | null };
 
 export type UsagePriceWriteResult =
   | { readonly status: "saved" }
@@ -44,10 +47,15 @@ export async function writeUsagePrices(input: {
       const aliases = changes.flatMap((change) =>
         "alias" in change ? [[change.model, change.alias] as const] : [],
       );
+      const contextWindows = changes.flatMap((change) =>
+        "contextWindow" in change ? [[change.model, change.contextWindow] as const] : [],
+      );
       if (target.unavailable !== null) {
         result = { status: "failed", error: target.unavailable };
       } else if (aliases.length > 0 && target.aliases === null) {
         result = { status: "failed", error: m(msg("Update server to map models")) };
+      } else if (contextWindows.length > 0 && target.contextWindows === null) {
+        result = { status: "failed", error: m(msg("Update server to set context windows")) };
       } else {
         try {
           const saved =
@@ -62,6 +70,9 @@ export async function writeUsagePrices(input: {
                         : {}),
                       ...(aliases.length > 0
                         ? { usageModelAliases: Object.fromEntries(aliases) }
+                        : {}),
+                      ...(contextWindows.length > 0
+                        ? { modelContextWindows: Object.fromEntries(contextWindows) }
                         : {}),
                     },
                   },

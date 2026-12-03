@@ -9,11 +9,10 @@ import {
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { msg } from "gt-react";
 import {
-  explicitProjectAccountProfile,
   nextAccountProfile,
   type ProfileFilteringSettings,
   projectAccountProfile,
-  threadAccountProfile,
+  threadAccountProfileMove,
 } from "@t3tools/shared/accountProfiles";
 
 import { m } from "../i18n/messages";
@@ -113,34 +112,35 @@ export async function setProjectAccountProfile(
   );
 }
 
-type AccountProfileChoices = NonNullable<ReturnType<typeof projectAccountProfileChoices>>;
+type AccountProfileChoices = NonNullable<ReturnType<typeof projectAccountProfileChoices>> & {
+  /** Set by thread menus; "project" means the pick moves the thread's whole project. */
+  readonly scope?: "thread" | "project";
+};
 
 /**
- * The thread's own profile choices; offered only for "No project" (scratch) threads, since
- * every other project belongs to one profile and places its threads.
+ * The thread's "Move to profile" choices. A "No project" thread moves on its own; a thread in a
+ * regular project follows that project, so its menu moves the project.
  */
 export function readThreadAccountProfileChoices(
   threadRef: ScopedThreadRef,
   projectId: ProjectId | null,
 ): AccountProfileChoices | null {
-  const settings = readEffectiveAccountProfileSettings(appAtomRegistry, threadRef.environmentId);
-  if (settings == null || settings.accountProfiles.length < 2) return null;
-  if (projectId !== null) {
-    const project = appAtomRegistry.get(
-      environmentProjects.projectAtom({ environmentId: threadRef.environmentId, projectId }),
-    );
-    if (!project?.isScratch) return null;
-    if (explicitProjectAccountProfile(settings, projectId) !== undefined) return null;
-  }
-  return {
-    profiles: settings.accountProfiles,
-    assignedId:
-      threadAccountProfile(settings, {
+  const project =
+    projectId === null
+      ? null
+      : appAtomRegistry.get(
+          environmentProjects.projectAtom({ environmentId: threadRef.environmentId, projectId }),
+        );
+  return (
+    threadAccountProfileMove(
+      readEffectiveAccountProfileSettings(appAtomRegistry, threadRef.environmentId),
+      {
         id: threadRef.threadId,
         projectId,
-        isScratchProject: true,
-      })?.id ?? null,
-  };
+        isScratchProject: project == null ? undefined : project.isScratch === true,
+      },
+    ) ?? null
+  );
 }
 
 export async function setThreadAccountProfile(
@@ -166,7 +166,8 @@ export function accountProfileMenuItem(
 ): ContextMenuItem<AccountProfileMenuId> {
   return {
     id: "move-to-profile",
-    label: m(msg("Move to profile")),
+    label:
+      choices.scope === "project" ? m(msg("Move project to profile")) : m(msg("Move to profile")),
     children: choices.profiles.map((profile) => ({
       id: `profile:${profile.id}` as const,
       label: profile.name,

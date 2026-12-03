@@ -57,6 +57,9 @@ function makeMockDetachedHandle(input: MockSpawnResult & { readonly onUnref?: ()
   });
 }
 
+const isHostApplication = (path: string) =>
+  path === "/Applications" || path.startsWith("/Applications/");
+
 const layerTest = (input: {
   readonly platform: NodeJS.Platform;
   readonly env?: Record<string, string>;
@@ -93,7 +96,8 @@ const layerTest = (input: {
           NodeServices.layer,
           layerSpawner,
           input.path ? Layer.succeed(Path.Path, input.path) : Layer.empty,
-          // Reveal fixtures name paths that do not exist on the test host.
+          // Reveal fixtures name paths that do not exist on the test host, and the host's own
+          // macOS apps stay out of editor discovery.
           Layer.effect(
             FileSystem.FileSystem,
             Effect.map(FileSystem.FileSystem, (fileSystem) => ({
@@ -101,7 +105,27 @@ const layerTest = (input: {
               exists: (path: string) =>
                 input.existingPaths?.includes(path)
                   ? Effect.succeed(true)
-                  : fileSystem.exists(path),
+                  : isHostApplication(path)
+                    ? Effect.succeed(false)
+                    : fileSystem.exists(path),
+              readDirectory: ((path, options) =>
+                isHostApplication(path)
+                  ? Effect.succeed([])
+                  : fileSystem.readDirectory(
+                      path,
+                      options,
+                    )) satisfies FileSystem.FileSystem["readDirectory"],
+              stat: (path: string) =>
+                isHostApplication(path)
+                  ? Effect.fail(
+                      PlatformError.systemError({
+                        _tag: "NotFound",
+                        module: "FileSystem",
+                        method: "stat",
+                        pathOrDescriptor: path,
+                      }),
+                    )
+                  : fileSystem.stat(path),
             })),
           ).pipe(Layer.provide(NodeServices.layer)),
         ),

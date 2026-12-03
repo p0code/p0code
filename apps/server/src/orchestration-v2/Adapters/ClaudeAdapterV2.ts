@@ -170,6 +170,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
+import { isLaunchingJudgeCoordinator } from "../../mcp/JudgePanelService.ts";
 import {
   claudeProgramReader,
   claudeProgramWasReplaced,
@@ -2907,6 +2908,7 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
+const CLAUDE_CONVENE_JUDGES_TOOL = `mcp__${CLAUDE_T3_MCP_SERVER}__convene_judges`;
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -13455,6 +13457,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               behavior: "deny",
               message:
                 "The client captured your proposed plan. Stop here and wait for the user's feedback or implementation request in a later turn.",
+              toolUseID: callbackOptions.toolUseID,
+            } satisfies PermissionResult;
+          }
+
+          // The server already admits only this coordinator's one launch; asking adds nothing.
+          if (
+            toolName === CLAUDE_CONVENE_JUDGES_TOOL &&
+            toolInput.asCoordinator === true &&
+            isLaunchingJudgeCoordinator(context.input.threadId)
+          ) {
+            return {
+              behavior: "allow",
+              updatedInput: toolInput,
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           }

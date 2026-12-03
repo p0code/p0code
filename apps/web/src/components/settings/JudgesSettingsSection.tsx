@@ -1,7 +1,7 @@
 import { newMessageId } from "../../lib/utils";
 import { DEFAULT_JUDGES, ProviderInstanceId, type JudgeMember } from "@t3tools/contracts";
 import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useEnvironmentProviders } from "../../state/environments";
@@ -9,15 +9,19 @@ import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { getAppModelOptionsForInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { SettingsSection, SettingsRow } from "./settingsLayout";
 
 export function JudgesSettingsSection() {
   const gt = useGT();
+  const m = useMessages();
   const settings = useScopedSettings();
+  const PermissionIcon = runtimeModeConfig[settings.judgeRuntimeMode].icon;
   const update = useUpdateScopedSettings();
   const { environment, scope } = useSettingsScope();
   const providersByEnvironment = useEnvironmentProviders();
@@ -166,6 +170,45 @@ export function JudgesSettingsSection() {
             aria-label={gt("Reviewer instructions")}
             className="min-h-36 w-full sm:w-96"
           />
+        }
+      />
+      <SettingsRow
+        title={gt("Judge permissions")}
+        description={gt(
+          "Applies to the panel coordinator and every judge, never above the permissions of the thread that starts the panel. Auto and Full access skip approval prompts and rely on the instruction that judges only inspect and never edit. A provider without Auto uses Full access when that thread allows it.",
+        )}
+        control={
+          <Select
+            disabled={disabled}
+            value={settings.judgeRuntimeMode}
+            onValueChange={(value) => {
+              if (value) update({ judgeRuntimeMode: value });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt("Judge permissions")}>
+              <PermissionIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <SelectValue>{m(runtimeModeConfig[settings.judgeRuntimeMode].label)}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {runtimeModeOptions.map((mode) => {
+                const option = runtimeModeConfig[mode];
+                const Icon = option.icon;
+                return (
+                  <SelectItem key={mode} value={mode} className="min-w-64">
+                    <div className="grid gap-0.5">
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                        {m(option.label)}
+                      </span>
+                      <span className="text-xs leading-4 text-muted-foreground">
+                        {m(option.description)}
+                      </span>
+                    </div>
+                  </SelectItem>
+                );
+              })}
+            </SelectPopup>
+          </Select>
         }
       />
       <SettingsRow

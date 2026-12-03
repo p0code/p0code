@@ -60,6 +60,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pluginsRollback]: AuthPluginsManageScope,
   [WS_METHODS.pluginsSetEnabled]: AuthPluginsManageScope,
   [WS_METHODS.pluginsInvoke]: AuthPluginsManageScope,
+  [WS_METHODS.t3ConnectSubscribe]: AuthRelayConfigureScope,
+  [WS_METHODS.t3ConnectInvoke]: AuthRelayConfigureScope,
   // Deploy: linking stores a provider credential (in the plugin's storage), as a provider
   // sign-in does; mapping a project is a setting; deploying, rolling back and setting a
   // project's variables change what runs in production, as operating a thread does.

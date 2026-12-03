@@ -148,7 +148,10 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-skills-" });
+      // Resolved, since workspaces are matched by real path (macOS tmp is under /private).
+      const tempDir = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-skills-" }),
+      );
       const configDir = path.join(tempDir, "claude-home");
       const workspace = path.join(tempDir, "workspace");
       const nestedWorkspace = path.join(workspace, "packages", "app");
@@ -545,7 +548,8 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
         ["pstack-copy", "pstack", "copied"],
         ["tools", "tools", "synced-tool"],
         ["a_b", undefined, "renamed"],
-        ["PSTACK", "PSTACK", "shouted"],
+        // A later generation, so it gets its own folder on case-insensitive disks (macOS).
+        ["PSTACK~g2", "PSTACK", "shouted"],
       ] as const) {
         yield* writeSkill(path.join(bucket, directory, "skills"), skill, "# Synced");
         if (prefix === undefined) continue;
@@ -559,7 +563,14 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
         path.join(bucket, "manifest.json"),
         JSON.stringify({
           plugins: ["pstack", "pstack-copy", "tools", "a:b. ", "PSTACK", "no-id"].map(
-            (name, index) => (name === "no-id" ? { name } : { pluginId: `plugin_0${index}`, name }),
+            (name, index) =>
+              name === "no-id"
+                ? { name }
+                : {
+                    pluginId: `plugin_0${index}`,
+                    name,
+                    ...(name === "PSTACK" ? { generation: 2 } : {}),
+                  },
           ),
         }),
       );
