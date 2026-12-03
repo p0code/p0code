@@ -103,7 +103,8 @@ const MAX_ENV_VARS = 200;
 
 const toApp = (container: DockerContainer): DockerApp => {
   const labels = container.labels;
-  const host = container.port?.host ?? null;
+  // A pinned host port stays configured on a stopped container, where nothing listens.
+  const host = container.state === "running" ? (container.port?.host ?? null) : null;
   return {
     name: labels[LABEL_APP] ?? container.name,
     containerId: container.id.slice(0, 12),

@@ -368,6 +368,7 @@ describe("DockerDeploy", () => {
 
       const stopped = yield* docker.act({ name: "web", action: "stop" });
       assert.strictEqual(stopped?.state, "exited");
+      assert.isNull(stopped?.localUrl);
       assert.isNull((yield* docker.inspect("web")).usage);
       assert.isNull(yield* docker.act({ name: "web", action: "remove" }));
       assert.strictEqual(fake.containers.size, 0);
