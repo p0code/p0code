@@ -11,6 +11,7 @@ import {
   type ProjectId,
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
+  type ServerConfig,
   ServerSettings,
   type T3ProjectFile,
   type ServerSettingsPatch,
@@ -29,6 +30,7 @@ import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
+import { isStockT3Server } from "../../versionSkew";
 
 import type { ResolvedSettingsScope } from "./settingsScope";
 
@@ -40,6 +42,7 @@ interface ScopedSettingsEnvironment {
   readonly connection: { readonly phase: EnvironmentConnectionPhase };
   readonly serverConfig: {
     readonly settings: ServerSettings;
+    readonly environment?: Pick<ServerConfig["environment"], "capabilities">;
   } | null;
 }
 
@@ -243,6 +246,12 @@ interface ScopedServerWrite {
   readonly label: string;
   readonly patch: ServerSettingsPatch;
   readonly previous: ServerSettings;
+  readonly stockT3?: "skip" | "explain";
+}
+
+function stockT3Write(config: ScopedSettingsEnvironment["serverConfig"], explicit = false) {
+  if (!config?.environment || !isStockT3Server({ environment: config.environment })) return {};
+  return { stockT3: explicit ? ("explain" as const) : ("skip" as const) };
 }
 
 function projectOverrideWrites(
@@ -268,6 +277,7 @@ function projectOverrideWrites(
       environmentId: member.environmentId,
       label: environment.label,
       previous: settings,
+      ...stockT3Write(environment.serverConfig, scope.kind === "checkout"),
       patch: {
         projectSettingsOverrides: {
           ...existing?.patch.projectSettingsOverrides,
@@ -370,6 +380,7 @@ export function planScopedSettingsPatch(
                   environmentId: environment.environmentId,
                   label: environment.label,
                   previous,
+                  ...stockT3Write(environment.serverConfig, scope.kind === "environment"),
                   patch: forDestination(
                     previous,
                     previous.worktreeCleanup != null &&
@@ -482,6 +493,7 @@ export function planProjectOverridesClear(
       environmentId,
       label: environment.label,
       previous: settings,
+      ...stockT3Write(environment.serverConfig),
       patch: {
         projectSettingsOverrides: {
           ...existing?.patch.projectSettingsOverrides,
@@ -659,22 +671,34 @@ async function persistScopedSettingsPlan(
   const writes = results.map((result, index) =>
     result.status === "fulfilled" ? result.value.write : plan.serverWrites[index]!,
   );
-  const saved = (index: number) => {
+  const outcomes = writes.map((write, index) => {
     const result = results[index];
-    return (
-      result?.status === "fulfilled" &&
-      result.value.result._tag === "Success" &&
-      droppedSettingKeys(writes[index]!, result.value.result.value).length === 0
-    );
-  };
+    if (result?.status !== "fulfilled" || result.value.result._tag !== "Success") return "failed";
+    const value = result.value.result.value;
+    const dropped = droppedSettingKeys(write, value);
+    if (dropped.length === 0) return "saved";
+    if (write.stockT3 === "skip") {
+      return value &&
+        Object.keys(write.patch).some((key) => {
+          const setting = key as keyof ServerSettings;
+          return !Equal.equals(write.previous[setting], value[setting]);
+        })
+        ? "saved"
+        : "skipped";
+    }
+    return "unsupported";
+  });
   const failedEnvironments = writes.flatMap((environment, index) => {
-    if (saved(index)) return [];
+    if (outcomes[index] === "saved" || outcomes[index] === "skipped") return [];
     const result = results[index];
     if (result?.status === "fulfilled" && result.value.result._tag === "Success") {
       return [
         {
           ...environment,
-          message: m(msg("This environment does not support this setting. Update p0code on it.")),
+          message:
+            environment.stockT3 === "explain"
+              ? m(msg("runs T3 Code, not p0code"))
+              : m(msg("This environment does not support this setting. Update p0code on it.")),
         },
       ];
     }
@@ -694,7 +718,7 @@ async function persistScopedSettingsPlan(
       },
     ];
   });
-  const savedEnvironments = writes.filter((_, index) => saved(index));
+  const savedEnvironments = writes.filter((_, index) => outcomes[index] === "saved");
   return {
     failedEnvironments,
     savedEnvironments,

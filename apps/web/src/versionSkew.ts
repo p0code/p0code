@@ -85,7 +85,9 @@ export function resolveVersionMismatch(
 
 /** A stock T3 Code server: neither capability exists upstream, and every p0code release sends
  * both. Its version numbers are T3's, and updating it would not turn it into p0code. */
-export function isStockT3Server(serverConfig: Pick<ServerConfig, "environment">): boolean {
+export function isStockT3Server(serverConfig: {
+  readonly environment: Pick<ServerConfig["environment"], "capabilities">;
+}): boolean {
   const { selfRelay, plugins } = serverConfig.environment.capabilities;
   return selfRelay !== true && plugins !== true;
 }
