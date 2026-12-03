@@ -818,7 +818,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
 );
 
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
-  Layer.provideMerge(PluginHost.layerAgentInstructions),
+  Layer.provideMerge(
+    Layer.merge(PluginHost.layerAgentInstructions, PluginHost.layerUsageLimitSources),
+  ),
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
   Layer.provideMerge(

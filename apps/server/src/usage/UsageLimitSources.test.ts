@@ -19,6 +19,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as PluginHost from "../plugins/PluginHost.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
 
@@ -180,6 +181,81 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
         shouldRunScopeWork: () => Effect.succeed(false),
       }),
       Layer.succeed(HttpClient.HttpClient, client),
+      NodeCrypto.layer,
+    ]),
+  );
+});
+
+it.effect("lists running plugins' sources and re-reads them when a plugin changes", () => {
+  let usedPercent = 12;
+  const account = () => ({
+    id: "workspace",
+    label: "Workspace",
+    windows: [{ id: "5h", kind: "session" as const, label: "5 hours", usedPercent }],
+    balance: { amount: 4.5, currency: "USD" },
+  });
+  return Effect.gen(function* () {
+    const slot = yield* PluginHost.PluginUsageLimitSources;
+    yield* slot.attach(
+      Effect.succeed([
+        { pluginId: "meter", label: "Meter", read: Effect.sync(() => [account()]) },
+        {
+          pluginId: "signed-out",
+          label: "Signed out",
+          read: Effect.fail({ message: "Sign in under Settings → Plugins." }),
+        },
+      ]),
+    );
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    expect(yield* sources.current).toMatchObject([
+      {
+        id: "plugin:meter",
+        kind: "http",
+        label: "Meter",
+        pluginId: "meter",
+        accounts: [],
+        quotaAccounts: [account()],
+      },
+      {
+        id: "plugin:signed-out",
+        pluginId: "signed-out",
+        error: "Sign in under Settings → Plugins.",
+      },
+    ]);
+    const published = yield* sources.current;
+    expect(() =>
+      encodeConfigEvent({
+        version: 1,
+        type: "usageLimitSourcesUpdated",
+        payload: { sources: published },
+      }),
+    ).not.toThrow();
+
+    usedPercent = 40;
+    // Let the forked change listener subscribe before the plugin reports a change.
+    yield* Effect.yieldNow;
+    yield* slot.notify;
+    yield* TestClock.adjust("1 second");
+    expect((yield* sources.current)[0]?.quotaAccounts?.[0]?.windows[0]).toMatchObject({
+      usedPercent: 40,
+    });
+  }).pipe(
+    Effect.provide([
+      PluginHost.layerUsageLimitSources,
+      ServerSettings.layerTest({}),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("Unexpected network request")),
+      ),
       NodeCrypto.layer,
     ]),
   );

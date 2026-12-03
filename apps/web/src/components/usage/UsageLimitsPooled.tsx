@@ -6,6 +6,7 @@ import {
   displayLimitWindows,
   displayPoolUsagePercent,
   displayUsagePercent,
+  formatQuotaBalance,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
@@ -780,6 +781,12 @@ export function UsageLimitsPooled({
                   </div>
                 );
               })}
+              {account.balance ? (
+                <div className="flex justify-between gap-3 text-sm text-muted-foreground">
+                  <span>{gt("Balance", { $context: "money left on an account" })}</span>
+                  <span className="tabular-nums">{formatQuotaBalance(account.balance)}</span>
+                </div>
+              ) : null}
             </div>
           ))}
         </section>
