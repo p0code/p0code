@@ -1,0 +1,404 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+var (
+	appPattern         = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+	labelPattern       = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	imagePattern       = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,254}$`)
+	imageIDPattern     = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+	containerIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	envPattern         = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	errConflict        = errors.New("subdomain already in use")
+	errMissing         = errors.New("app not found")
+)
+
+type source struct {
+	Kind  string `json:"_tag"`
+	Image string `json:"image"`
+}
+type deployInput struct {
+	Name      string            `json:"name"`
+	Source    source            `json:"source"`
+	Port      *int              `json:"port"`
+	HostPort  *int              `json:"hostPort"`
+	Env       map[string]string `json:"env"`
+	Subdomain *string           `json:"subdomain"`
+}
+
+func (i deployInput) validate() error {
+	if !appPattern.MatchString(i.Name) || i.Source.Kind != "image" || !imagePattern.MatchString(i.Source.Image) {
+		return errors.New("invalid app name or image source")
+	}
+	for _, p := range []*int{i.Port, i.HostPort} {
+		if p != nil && (*p < 1 || *p > 65535) {
+			return errors.New("invalid port")
+		}
+	}
+	for key, value := range i.Env {
+		if !envPattern.MatchString(key) || strings.ContainsAny(value, "\r\n\x00") {
+			return errors.New("invalid environment variable")
+		}
+	}
+	return nil
+}
+
+func validDomain(domain string) bool {
+	if len(domain) > 189 || !strings.Contains(domain, ".") {
+		return false
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if !labelPattern.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c config) url(label string) string {
+	if label == "" || c.BaseDomain == "" {
+		return ""
+	}
+	scheme := "http://"
+	if c.TLS {
+		scheme = "https://"
+	}
+	return scheme + label + "." + c.BaseDomain
+}
+
+func (st *state) available(label, name string) error {
+	if !labelPattern.MatchString(label) {
+		return errors.New("subdomain must be one lowercase DNS label")
+	}
+	if label == st.Config.Admin {
+		return errConflict
+	}
+	for other, a := range st.Apps {
+		if other != name && a.Subdomain == label {
+			return errConflict
+		}
+	}
+	return nil
+}
+
+type service struct {
+	store  store
+	docker docker
+	listen string
+	run    command
+}
+
+func (s service) snippet(ctx context.Context, st *state, unavailable string) []byte {
+	var routes strings.Builder
+	routes.WriteString("# Managed by p0server\n")
+	if st.Config.BaseDomain == "" {
+		return []byte(routes.String())
+	}
+	if st.Config.Admin != "" {
+		fmt.Fprintf(&routes, "%s {\n reverse_proxy %s\n}\n", strings.TrimPrefix(st.Config.url(st.Config.Admin), "https://"), s.listen)
+	}
+	names := make([]string, 0, len(st.Apps))
+	for name := range st.Apps {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		a := st.Apps[name]
+		address := strings.TrimPrefix(st.Config.url(a.Subdomain), "https://")
+		fmt.Fprintf(&routes, "%s {\n", address)
+		port := 0
+		if name != unavailable {
+			c, err := s.docker.inspect(ctx, name, a.ID)
+			if err == nil && c.State.Status == "running" {
+				port = c.port(a.Current.Port)
+			}
+		}
+		if port != 0 {
+			fmt.Fprintf(&routes, " reverse_proxy 127.0.0.1:%d\n", port)
+		} else {
+			routes.WriteString(" respond \"App unavailable\" 503\n")
+		}
+		routes.WriteString("}\n")
+	}
+	return []byte(routes.String())
+}
+
+func (s service) caddy(ctx context.Context, st *state, action string) error {
+	out, err := s.run(ctx, "caddy", action, "--config", st.CaddyConfig, "--adapter", "caddyfile")
+	if err == nil {
+		return nil
+	}
+	message := strings.ToLower(string(out))
+	if strings.Contains(message, "ambiguous site") || strings.Contains(message, "duplicate site") {
+		return errConflict
+	}
+	return fmt.Errorf("caddy %s failed: %s", action, strings.TrimSpace(string(out)))
+}
+
+func (s service) apply(ctx context.Context, st *state) error {
+	return s.applySnippet(ctx, st, s.snippet(ctx, st, ""))
+}
+
+func (s service) applySnippet(ctx context.Context, st *state, snippet []byte) error {
+	previous, err := os.ReadFile(st.Snippet)
+	if err != nil {
+		return fmt.Errorf("read Caddy snippet: %w", err)
+	}
+	// The service owns this file. It only needs read access to the containing directory.
+	restore := func(reload bool) error {
+		if err := os.WriteFile(st.Snippet, previous, 0644); err != nil {
+			return err
+		}
+		if reload {
+			repair, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			return s.caddy(repair, st, "reload")
+		}
+		return nil
+	}
+	if err := os.WriteFile(st.Snippet, snippet, 0644); err != nil {
+		return errors.Join(err, restore(false))
+	}
+	if err := s.caddy(ctx, st, "validate"); err != nil {
+		return errors.Join(err, restore(false))
+	}
+	if err := s.checkHosts(ctx, st); err != nil {
+		return errors.Join(err, restore(false))
+	}
+	if err := s.caddy(ctx, st, "reload"); err != nil {
+		return errors.Join(err, restore(true))
+	}
+	if err := s.store.save(st); err != nil {
+		return errors.Join(err, restore(true))
+	}
+	return nil
+}
+
+func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
+	if err := i.validate(); err != nil {
+		return err
+	}
+	if st.Config.BaseDomain == "" {
+		return errors.New("set base-domain before deploying")
+	}
+	a, exists := st.Apps[i.Name]
+	revision := revision{Image: i.Source.Image, At: time.Now().UTC()}
+	if exists {
+		revision.Port, revision.HostPort, revision.Env = a.Current.Port, a.Current.HostPort, a.Current.Env
+		if revision.Image != a.Current.Image {
+			revision.Port = 0
+		}
+		previous := a.Current
+		a.Previous = &previous
+	} else {
+		a.Subdomain = i.Name
+	}
+	if i.Subdomain != nil {
+		a.Subdomain = *i.Subdomain
+	}
+	if err := st.available(a.Subdomain, i.Name); err != nil {
+		return err
+	}
+	if i.Port != nil {
+		revision.Port = *i.Port
+	}
+	if i.HostPort != nil {
+		revision.HostPort = *i.HostPort
+	}
+	if i.Env != nil {
+		revision.Env = i.Env
+	}
+	if err := s.docker.image(ctx, &revision); err != nil {
+		return err
+	}
+	a.Current = revision
+	return s.change(ctx, st, i.Name, "replace", a)
+}
+
+func (s service) action(ctx context.Context, st *state, name, action string) error {
+	a, ok := st.Apps[name]
+	if !ok {
+		return errMissing
+	}
+	switch action {
+	case "start", "stop", "restart", "remove":
+		return s.change(ctx, st, name, action, a)
+	case "redeploy":
+		previous := a.Current
+		if err := s.docker.image(ctx, &a.Current); err != nil {
+			return err
+		}
+		a.Previous = &previous
+	case "rollback":
+		if a.Previous == nil {
+			return errors.New("no previous deployment")
+		}
+		previous := a.Current
+		a.Current = *a.Previous
+		a.Previous = &previous
+	default:
+		return errors.New("invalid action")
+	}
+	a.Current.At = time.Now().UTC()
+	return s.change(ctx, st, name, "replace", a)
+}
+
+func (s service) change(ctx context.Context, st *state, name, action string, next app) (err error) {
+	old, exists := st.Apps[name]
+	var wasRunning, renamed, changed, quiesced bool
+	var created string
+	if exists {
+		c, err := s.docker.inspect(ctx, name, old.ID)
+		if err != nil {
+			return err
+		}
+		wasRunning = c.State.Status == "running" || c.State.Status == "restarting"
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		repair, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		if created != "" {
+			err = errors.Join(err, s.docker.mutate(repair, "rm", created))
+		}
+		if renamed {
+			_, renameErr := s.docker.call(repair, "rename", "--", old.ID, "p0code-"+name)
+			err = errors.Join(err, renameErr)
+		}
+		if exists {
+			st.Apps[name] = old
+			if changed {
+				restore := "stop"
+				if wasRunning {
+					restore = "start"
+				}
+				err = errors.Join(err, s.docker.mutate(repair, restore, old.ID))
+			}
+		} else {
+			delete(st.Apps, name)
+		}
+		if quiesced || changed || created != "" {
+			// Docker can assign another port when a container is restarted.
+			err = errors.Join(err, s.apply(repair, st))
+		}
+	}()
+	if wasRunning && action != "start" && old.Current.Port != 0 {
+		// Unpublish before Docker can release a port that another process might reuse.
+		if err = s.applySnippet(ctx, st, s.snippet(ctx, st, name)); err != nil {
+			return err
+		}
+		quiesced = true
+	}
+	switch action {
+	case "replace", "remove":
+		if wasRunning {
+			changed = true
+			if err = s.docker.mutate(ctx, "stop", old.ID); err != nil {
+				return err
+			}
+		}
+		if exists {
+			if _, err = s.docker.call(ctx, "rename", "--", old.ID, "p0s-backup-"+old.ID); err != nil {
+				return err
+			}
+			renamed = true
+		}
+		if action == "remove" {
+			delete(st.Apps, name)
+		} else {
+			created, err = s.docker.create(ctx, s.store.dir, name, next)
+			if err != nil {
+				return err
+			}
+			if err = s.docker.mutate(ctx, "start", created); err != nil {
+				return err
+			}
+			next.ID = created
+			st.Apps[name] = next
+		}
+	default:
+		changed = true
+		if err = s.docker.mutate(ctx, action, old.ID); err != nil {
+			return err
+		}
+	}
+	if err = s.apply(ctx, st); err != nil {
+		return err
+	}
+	if exists && (action == "replace" || action == "remove") {
+		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if cleanupErr := s.docker.mutate(cleanup, "rm", old.ID); cleanupErr != nil {
+			// State is already committed. Leave a diagnostic for the operator.
+			fmt.Fprintf(os.Stderr, "p0s: committed %s for %s, could not remove old container %s\n", action, name, old.ID)
+		}
+	}
+	return nil
+}
+
+// Caddy permits the same hostname on separate listeners. Reserve it across
+// listeners and verify that the main config actually imports our snippet.
+func (s service) checkHosts(ctx context.Context, st *state) error {
+	if st.Config.Admin == "" && len(st.Apps) == 0 {
+		return nil
+	}
+	output, err := s.run(ctx, "caddy", "adapt", "--config", st.CaddyConfig, "--adapter", "caddyfile")
+	if err != nil {
+		return errors.New("caddy adapt failed")
+	}
+	var adapted struct {
+		Apps struct {
+			HTTP struct {
+				Servers map[string]struct {
+					Routes []struct{ Match []struct{ Host []string } }
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(output, &adapted); err != nil {
+		return fmt.Errorf("read adapted Caddy config: %w", err)
+	}
+	hosts := map[string]int{}
+	for _, server := range adapted.Apps.HTTP.Servers {
+		for _, route := range server.Routes {
+			for _, matcher := range route.Match {
+				for _, host := range matcher.Host {
+					hosts[strings.ToLower(strings.TrimSuffix(host, "."))]++
+				}
+			}
+		}
+	}
+	check := func(label string) error {
+		host := label + "." + st.Config.BaseDomain
+		switch n := hosts[host]; {
+		case n > 1:
+			return errConflict
+		case n == 0:
+			return fmt.Errorf("hostname %s is missing from adapted Caddy config; check the snippet import", host)
+		}
+		return nil
+	}
+	if st.Config.Admin != "" {
+		if err := check(st.Config.Admin); err != nil {
+			return err
+		}
+	}
+	for _, app := range st.Apps {
+		if err := check(app.Subdomain); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -1,0 +1,123 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+const defaultSnippet = "/etc/caddy/conf.d/p0server.caddy"
+const defaultConfig = "/etc/caddy/Caddyfile"
+
+type config struct {
+	BaseDomain string `json:"base-domain"`
+	TLS        bool   `json:"tls"`
+	Admin      string `json:"admin-subdomain"`
+}
+type credential struct {
+	ID      string    `json:"id"`
+	Label   string    `json:"label,omitempty"`
+	Hash    string    `json:"hash"`
+	Expires time.Time `json:"expires,omitempty"`
+	Session bool      `json:"session,omitempty"`
+}
+type revision struct {
+	Image    string
+	ImageID  string
+	Port     int
+	HostPort int
+	Env      map[string]string
+	At       time.Time
+}
+type app struct {
+	Subdomain string
+	ID        string
+	Current   revision
+	Previous  *revision
+}
+type state struct {
+	Config      config
+	Apps        map[string]app
+	Codes       []credential
+	Tokens      []credential
+	Snippet     string
+	CaddyConfig string
+	Listen      string
+}
+type store struct{ dir string }
+
+func lockFile(path string, flags int) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = syscall.Flock(int(f.Fd()), flags); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+func (s store) access(fn func(*state) error) error {
+	if err := os.MkdirAll(s.dir, 0700); err != nil {
+		return err
+	}
+	unlock, err := lockFile(filepath.Join(s.dir, "state.lock"), syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	path := filepath.Join(s.dir, "state.json")
+	st := state{Apps: map[string]app{}, Snippet: defaultSnippet, CaddyConfig: defaultConfig}
+	data, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(data, &st); err != nil {
+			return fmt.Errorf("read state: %w", err)
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return err
+	}
+	return fn(&st)
+}
+
+func (s store) save(st *state) error {
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicWrite(filepath.Join(s.dir, "state.json"), data, 0600)
+}
+
+func atomicWrite(path string, data []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".p0server-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if err := f.Chmod(mode); err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func digest(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
+}
