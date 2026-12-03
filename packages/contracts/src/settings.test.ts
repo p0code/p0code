@@ -601,9 +601,20 @@ it("defaults the judges panel for existing settings and preserves explicit membe
     options: [{ id: "reasoningEffort", value: "high" }],
   });
   expect(settings.judgeInstructions).toBe("Review security");
+  expect(defaults.judgeRuntimeMode).toBe("auto");
+  expect(decodeServerSettings({ judgeRuntimeMode: "full-access" }).judgeRuntimeMode).toBe(
+    "full-access",
+  );
   expect(decodeServerSettings({ judges: [] }).judges).toEqual([]);
-  expect(decodeServerSettingsPatch({ judges: [], judgeDefaultScope: "Diff" })).toEqual({
+  expect(
+    decodeServerSettingsPatch({
+      judges: [],
+      judgeDefaultScope: "Diff",
+      judgeRuntimeMode: "full-access",
+    }),
+  ).toEqual({
     judges: [],
     judgeDefaultScope: "Diff",
+    judgeRuntimeMode: "full-access",
   });
 });

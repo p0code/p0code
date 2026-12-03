@@ -546,7 +546,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "judges",
     title: msg("Judges"),
     to: "/settings/threads",
-    searchTerms: [msg("reviewers swarm panel models review instructions")],
+    searchTerms: [msg("reviewers swarm panel models review instructions permissions approvals")],
   },
   {
     id: "auto-resume-limited-threads",

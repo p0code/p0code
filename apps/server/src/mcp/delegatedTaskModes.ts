@@ -66,11 +66,24 @@ export function resolveRuntimeMode(
       }),
     );
   }
-  return Effect.succeed(
+  return Effect.succeed(clampRuntimeMode(resolved, resolved, supported));
+}
+
+/** `mode` lowered to `ceiling`, then to the broadest mode a provider offers at or below it. */
+export function clampRuntimeMode(
+  mode: RuntimeMode,
+  ceiling: RuntimeMode,
+  supported: ReadonlyArray<RuntimeMode> | undefined,
+): RuntimeMode {
+  const capped = runtimeModeRank(mode) > runtimeModeRank(ceiling) ? ceiling : mode;
+  if (supported === undefined || supported.length === 0 || supported.includes(capped)) {
+    return capped;
+  }
+  return (
     supported
-      .filter((mode) => runtimeModeRank(mode) <= runtimeModeRank(resolved))
+      .filter((candidate) => runtimeModeRank(candidate) <= runtimeModeRank(capped))
       .toSorted((left, right) => runtimeModeRank(right) - runtimeModeRank(left))[0] ??
-      "approval-required",
+    "approval-required"
   );
 }
 
