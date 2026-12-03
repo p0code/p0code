@@ -23,6 +23,43 @@
         <button>Sign in</button>
       </form>
       <div id="dashboard" hidden>
+        <form id="provider">
+          <h2>App sign-in provider</h2>
+          <label>Callback URL <input name="redirectUri" readonly /></label>
+          <div class="fields">
+            <label
+              >Provider
+              <select name="type">
+                <option value="">None</option>
+                <option value="oidc">OpenID Connect</option>
+                <option value="github">GitHub</option>
+              </select></label
+            >
+            <label>OIDC issuer URL <input name="issuer" type="url" /></label>
+            <label>Client ID <input name="clientId" /></label>
+            <label
+              >Client secret
+              <input
+                name="clientSecret"
+                type="password"
+                autocomplete="new-password"
+                placeholder="Leave blank to keep saved secret"
+            /></label>
+            <label
+              >Allowed emails <textarea name="emails" rows="2" spellcheck="false"></textarea>
+            </label>
+            <label
+              >Allowed email domains
+              <textarea name="domains" rows="2" spellcheck="false"></textarea>
+            </label>
+            <label
+              >Allowed GitHub usernames
+              <textarea name="usernames" rows="2" spellcheck="false"></textarea>
+            </label>
+          </div>
+          <p>Enter one allow-list entry per line. An empty list allows nobody.</p>
+          <button>Save sign-in settings</button>
+        </form>
         <form id="deploy">
           <h2>Deploy an image</h2>
           <div class="fields">
@@ -44,6 +81,7 @@
             >Environment variables (KEY=value, one per line)
             <textarea name="env" rows="3" spellcheck="false"></textarea>
           </label>
+          <label><input name="requireSignIn" type="checkbox" /> Require sign-in</label>
           <button>Deploy</button>
         </form>
         <section>

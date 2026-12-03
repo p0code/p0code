@@ -186,7 +186,7 @@ func TestRoutesAndRollback(t *testing.T) {
 	s := service{store: store{dir: dir}, run: fake, docker: docker{run: fake}, listen: defaultListen}
 	ctx := context.Background()
 	route := string(s.snippet(ctx, &st, ""))
-	if !strings.Contains(route, "http://one.apps.example.com {\n reverse_proxy 127.0.0.1:32001") {
+	if !strings.Contains(route, "  reverse_proxy 127.0.0.1:32001 {") {
 		t.Fatal(route)
 	}
 	statuses[oldID] = "exited"

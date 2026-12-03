@@ -36,12 +36,15 @@ type revision struct {
 	At       time.Time
 }
 type app struct {
+	SignInKey string `json:",omitempty"`
 	Subdomain string
 	ID        string
 	Current   revision
 	Previous  *revision
 }
 type state struct {
+	Provider    signInProvider `json:",omitzero"`
+	AuthEpoch   string         `json:",omitempty"`
 	Config      config
 	Apps        map[string]app
 	Codes       []credential
@@ -73,18 +76,27 @@ func (s store) access(fn func(*state) error) error {
 		return err
 	}
 	defer unlock()
+	st, err := s.read()
+	if err != nil {
+		return err
+	}
+	return fn(&st)
+}
+
+// Atomic state replacement lets auth read committed configuration without the deployment lock.
+func (s store) read() (state, error) {
 	path := filepath.Join(s.dir, "state.json")
 	st := state{Apps: map[string]app{}, Snippet: defaultSnippet, CaddyConfig: defaultConfig}
 	data, err := os.ReadFile(path)
 	switch {
 	case err == nil:
 		if err := json.Unmarshal(data, &st); err != nil {
-			return fmt.Errorf("read state: %w", err)
+			return state{}, fmt.Errorf("read state: %w", err)
 		}
 	case !errors.Is(err, os.ErrNotExist):
-		return err
+		return state{}, err
 	}
-	return fn(&st)
+	return st, nil
 }
 
 func (s store) save(st *state) error {

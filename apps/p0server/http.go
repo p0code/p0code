@@ -191,6 +191,7 @@ func authorized(r *http.Request, st *state) (bool, bool) {
 func (s service) handler() http.Handler {
 	mux := http.NewServeMux()
 	limit := new(rateLimit)
+	s.registerSignIn(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { respond(w, 200, map[string]string{"status": "ok"}) })
 	for _, path := range []string{"/api/auth/pair", "/api/auth/login"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -260,23 +261,24 @@ func (s service) handler() http.Handler {
 }
 
 type appView struct {
-	Name         string    `json:"name"`
-	ContainerID  string    `json:"containerId"`
-	Image        string    `json:"image"`
-	SourceKind   string    `json:"sourceKind"`
-	State        string    `json:"state"`
-	Health       string    `json:"health"`
-	RestartCount int       `json:"restartCount"`
-	DeployedAt   time.Time `json:"deployedAt"`
-	Port         *int      `json:"port"`
-	LocalURL     *string   `json:"localUrl"`
-	CanRollback  bool      `json:"canRollback"`
-	Subdomain    string    `json:"subdomain"`
-	URL          string    `json:"url"`
+	RequireSignIn bool      `json:"requireSignIn"`
+	Name          string    `json:"name"`
+	ContainerID   string    `json:"containerId"`
+	Image         string    `json:"image"`
+	SourceKind    string    `json:"sourceKind"`
+	State         string    `json:"state"`
+	Health        string    `json:"health"`
+	RestartCount  int       `json:"restartCount"`
+	DeployedAt    time.Time `json:"deployedAt"`
+	Port          *int      `json:"port"`
+	LocalURL      *string   `json:"localUrl"`
+	CanRollback   bool      `json:"canRollback"`
+	Subdomain     string    `json:"subdomain"`
+	URL           string    `json:"url"`
 }
 
 func view(st *state, name string, a app, c container) appView {
-	v := appView{Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
+	v := appView{RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
 	if v.State == "" {
 		v.State = "dead"
 	}
@@ -329,12 +331,22 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	}
 	if r.Method == http.MethodPost {
 		var body struct {
-			Action string `json:"action"`
+			Action        string `json:"action"`
+			RequireSignIn *bool  `json:"requireSignIn"`
 		}
 		if err := decode(w, r, &body); err != nil {
 			return nil, err
 		}
-		if err := s.action(ctx, st, name, body.Action); err != nil {
+		if body.Action == "sign-in" {
+			if body.RequireSignIn == nil {
+				return nil, errors.New("requireSignIn is required")
+			}
+			a.setSignIn(*body.RequireSignIn)
+			st.Apps[name] = a
+			if err := s.apply(ctx, st); err != nil {
+				return nil, err
+			}
+		} else if err := s.action(ctx, st, name, body.Action); err != nil {
 			return nil, err
 		}
 		if body.Action == "remove" {

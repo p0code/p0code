@@ -40,6 +40,19 @@ Enter an app name and an image such as `traefik/whoami` in the dashboard. If the
 
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
 
+## Require sign-in for an app
+
+App sign-in needs TLS, a published admin hostname, and a provider. Sign in to the dashboard with a pairing code and copy the callback URL shown under **App sign-in provider**. It looks like `https://deploy.apps.example.com/auth/callback`.
+
+- For **Google**, configure your project's audience and consent screen in Google Auth Platform. If your app is in testing, add the accounts that should be able to test it. Create an OAuth client of type **Web application** and paste the callback URL under **Authorized redirect URIs**. In p0server, choose **OpenID Connect**, enter `https://accounts.google.com` as the issuer, and paste the client ID and secret. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
+- For **GitHub**, open **Settings → Developer settings → OAuth Apps** and register a new OAuth app. Use the admin portal URL as the homepage and paste the callback URL into **Authorization callback URL**. Generate a client secret, then choose **GitHub** in p0server and paste the client ID and secret. [Register a GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
+
+Enter one allowed email address, email domain, or GitHub username per line in the corresponding field. Domains match exactly. For example, `example.com` does not include `team.example.com`. Only verified emails qualify, and an empty allow list blocks everyone. The saved client secret stays hidden. Leave the secret blank when editing the allow list to keep the existing secret.
+
+Select **Require sign-in** when deploying, or use **Require sign-in** in the app's dashboard row. The setting is off for new apps by default and stays in place across restarts, redeploys, and rollbacks. Users sign in separately for each app and can sign out at `/__p0s/logout` on that app. A successful sign-in opens the app's home page. Sessions expire after eight hours, when p0server restarts, or when the provider settings or allow list change. To remove the provider or clear the admin hostname, first turn off sign-in for all protected apps.
+
+If you move the admin hostname or change the base domain, update the callback URL in your provider's settings and make sure TLS works at the new addresses. Users will need to sign in again. Protected apps stay gated while you make the change.
+
 ## Script the API
 
 Create a token and save it when it is printed. Use `token list` to find an ID and `token revoke ID` to revoke it.
@@ -59,10 +72,12 @@ curl --fail-with-body https://deploy.apps.example.com/api/deploy/docker/apps \
   -d '{"name":"hello","source":{"_tag":"image","image":"traefik/whoami"},"port":80}'
 ```
 
+Set `"requireSignIn": true` in the deploy body to enable sign-in. Omitting the field keeps the current setting on redeploy. To change the setting without rebuilding the container, send `{"action":"sign-in","requireSignIn":true}` to the app's actions endpoint.
+
 Use `GET /api/deploy/docker/apps` to list apps, `GET /api/deploy/docker/apps/hello` to inspect, or append `/logs?lines=200` for logs. Send `{"action":"restart"}` to `POST /api/deploy/docker/apps/hello/actions` for a lifecycle action. A script can also exchange a fresh pairing code at `POST /api/auth/pair` with `{"code":"..."}` and read the `token` field. Use HTTPS or the local loopback listener for credentials.
 
 ## Local state
 
-The default data directory is `/var/lib/p0server`. Run CLI commands as the service user. State is readable only by that user and root. It stores hashes for credentials and stores app environment values for rollback and redeploy. Use `--data-dir` or `P0S_DATA_DIR` consistently for the CLI and daemon if you choose a different directory. Custom Caddy paths can be set with `p0s serve --caddy-snippet PATH --caddy-config PATH`. Create the writable snippet and add its import before first starting the daemon with those paths.
+The default data directory is `/var/lib/p0server`. Run CLI commands as the service user. State is readable only by that user and root. It stores hashes for credentials, the OAuth client secret, and app environment values for rollback and redeploy. Use `--data-dir` or `P0S_DATA_DIR` consistently for the CLI and daemon if you choose a different directory. Custom Caddy paths can be set with `p0s serve --caddy-snippet PATH --caddy-config PATH`. Create the writable snippet and add its import before first starting the daemon with those paths.
 
 Anyone with a p0server token or admin session can run Docker images on the VPS. Treat this as privileged access and deploy images you trust.

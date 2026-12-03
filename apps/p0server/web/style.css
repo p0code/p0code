@@ -46,8 +46,13 @@ label {
   gap: 0.25rem;
   margin-bottom: 0.75rem;
 }
+label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
 button,
 input,
+select,
 textarea {
   font: inherit;
   padding: 0.4rem 0.65rem;

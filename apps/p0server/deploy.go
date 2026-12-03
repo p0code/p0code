@@ -30,12 +30,13 @@ type source struct {
 	Image string `json:"image"`
 }
 type deployInput struct {
-	Name      string            `json:"name"`
-	Source    source            `json:"source"`
-	Port      *int              `json:"port"`
-	HostPort  *int              `json:"hostPort"`
-	Env       map[string]string `json:"env"`
-	Subdomain *string           `json:"subdomain"`
+	RequireSignIn *bool             `json:"requireSignIn"`
+	Name          string            `json:"name"`
+	Source        source            `json:"source"`
+	Port          *int              `json:"port"`
+	HostPort      *int              `json:"hostPort"`
+	Env           map[string]string `json:"env"`
+	Subdomain     *string           `json:"subdomain"`
 }
 
 func (i deployInput) validate() error {
@@ -107,7 +108,7 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 		return []byte(routes.String())
 	}
 	if st.Config.Admin != "" {
-		fmt.Fprintf(&routes, "%s {\n reverse_proxy %s\n}\n", strings.TrimPrefix(st.Config.url(st.Config.Admin), "https://"), s.listen)
+		fmt.Fprintf(&routes, "%s {\n reverse_proxy %s {\n  header_up -X-P0s-*\n }\n}\n", strings.TrimPrefix(st.Config.url(st.Config.Admin), "https://"), s.listen)
 	}
 	names := make([]string, 0, len(st.Apps))
 	for name := range st.Apps {
@@ -126,7 +127,25 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 			}
 		}
 		if port != 0 {
-			fmt.Fprintf(&routes, " reverse_proxy 127.0.0.1:%d\n", port)
+			routes.WriteString(" route {\n  request_header -X-P0s-*\n")
+			if a.SignInKey != "" {
+				fmt.Fprintf(&routes, `  @sign_in path /__p0s/login /__p0s/finish /__p0s/logout
+  reverse_proxy @sign_in %s {
+   header_up X-P0s-App %s
+  }
+  forward_auth %s {
+   uri /__p0s/check
+   header_up X-P0s-App %s
+   copy_headers X-P0s-Email X-P0s-Username
+  }
+`, s.listen, name, s.listen, name)
+			}
+			fmt.Fprintf(&routes, `  reverse_proxy 127.0.0.1:%d {
+   header_up Cookie "(^|;[ \t]*)__Host-p0s(-app|-flow|-oauth)?[ \t]*=[^;]*" ""
+   header_down Set-Cookie "^[ \t]*__Host-p0s(-app|-flow|-oauth)?[ \t]*=.*$" ""
+  }
+ }
+`, port)
 		} else {
 			routes.WriteString(" respond \"App unavailable\" 503\n")
 		}
@@ -152,6 +171,9 @@ func (s service) apply(ctx context.Context, st *state) error {
 }
 
 func (s service) applySnippet(ctx context.Context, st *state, snippet []byte) error {
+	if err := st.validateSignIn(); err != nil {
+		return err
+	}
 	previous, err := os.ReadFile(st.Snippet)
 	if err != nil {
 		return fmt.Errorf("read Caddy snippet: %w", err)
@@ -205,8 +227,11 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 	} else {
 		a.Subdomain = i.Name
 	}
-	if i.Subdomain != nil {
+	if i.Subdomain != nil && *i.Subdomain != a.Subdomain {
 		a.Subdomain = *i.Subdomain
+		if a.SignInKey != "" {
+			a.SignInKey = secret()
+		}
 	}
 	if err := st.available(a.Subdomain, i.Name); err != nil {
 		return err
@@ -219,6 +244,12 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 	}
 	if i.Env != nil {
 		revision.Env = i.Env
+	}
+	if i.RequireSignIn != nil {
+		a.setSignIn(*i.RequireSignIn)
+	}
+	if a.SignInKey != "" && !st.signInReady() {
+		return errSignInConfig
 	}
 	if err := s.docker.image(ctx, &revision); err != nil {
 		return err

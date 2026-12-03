@@ -257,6 +257,7 @@ func (s service) configCLI(args []string) error {
 		if len(args) != 3 || args[0] != "set" {
 			return errors.New("usage: p0s config get | set KEY VALUE")
 		}
+		previous := st.Config
 		key, value := args[1], args[2]
 		switch key {
 		case "base-domain":
@@ -286,6 +287,9 @@ func (s service) configCLI(args []string) error {
 			st.Config.Admin = value
 		default:
 			return errors.New("unknown config key")
+		}
+		if previous != st.Config {
+			st.AuthEpoch = secret()
 		}
 		if st.Listen != "" {
 			s.listen = st.Listen

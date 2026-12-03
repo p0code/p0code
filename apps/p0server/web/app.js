@@ -1,5 +1,8 @@
 "use strict";
 const find = (id) => document.getElementById(id);
+const providerPath = "/api/auth/provider";
+const allowLists = ["emails", "domains", "usernames"];
+let providerLoaded = false;
 const base = "/api/deploy/docker/apps";
 
 async function request(path, body) {
@@ -52,6 +55,10 @@ async function refresh() {
     find("refresh").hidden = true;
     return;
   }
+  if (!providerLoaded) {
+    showProvider(await request(providerPath));
+    providerLoaded = true;
+  }
   find("login").hidden = true;
   find("dashboard").hidden = false;
   find("refresh").hidden = false;
@@ -99,6 +106,14 @@ async function refresh() {
         find("log-panel").hidden = false;
       }),
     );
+    controls.append(
+      button(app.requireSignIn ? "Turn off sign-in" : "Require sign-in", async () => {
+        if (app.requireSignIn && !confirm("Make " + app.name + " accessible without sign-in?"))
+          return;
+        await request(path + "/actions", { action: "sign-in", requireSignIn: !app.requireSignIn });
+        await refresh();
+      }),
+    );
     row.append(controls);
     apps.append(row);
   }
@@ -121,6 +136,7 @@ find("deploy").addEventListener("submit", (event) => {
       name: fields.get("name"),
       source: { _tag: "image", image: fields.get("image") },
     };
+    if (fields.has("requireSignIn")) body.requireSignIn = true;
     if (fields.get("port")) body.port = Number(fields.get("port"));
     if (fields.get("subdomain")) body.subdomain = fields.get("subdomain");
     if (fields.get("env")) {
@@ -140,3 +156,39 @@ find("deploy").addEventListener("submit", (event) => {
 
 find("refresh").addEventListener("click", () => task(find("refresh"), refresh));
 task(null, refresh);
+
+function showProvider(provider) {
+  const fields = find("provider").elements;
+  for (const name of ["type", "issuer", "clientId", "redirectUri"]) {
+    fields[name].value = provider[name];
+  }
+  fields.clientSecret.value = "";
+  for (const name of allowLists) fields[name].value = (provider[name] || []).join("\n");
+  updateProviderFields();
+}
+
+function updateProviderFields() {
+  const fields = find("provider").elements;
+  fields.issuer.disabled = fields.type.value !== "oidc";
+  fields.usernames.disabled = fields.type.value !== "github";
+}
+
+find("provider").elements.type.addEventListener("change", updateProviderFields);
+find("provider").addEventListener("submit", (event) => {
+  event.preventDefault();
+  task(event.submitter, async () => {
+    const fields = new FormData(event.target);
+    const body = {};
+    for (const name of ["type", "issuer", "clientId", "clientSecret"]) {
+      body[name] = fields.get(name) || "";
+    }
+    for (const name of allowLists) {
+      body[name] = (fields.get(name) || "")
+        .split(/\r?\n/)
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+    }
+    showProvider(await request(providerPath, body));
+    find("status").textContent = "Sign-in settings saved.";
+  });
+});
