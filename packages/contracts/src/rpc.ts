@@ -65,6 +65,17 @@ import {
   DeploymentStatus,
 } from "./deploy.ts";
 import {
+  DockerAppActionInput,
+  DockerAppDetail,
+  DockerAppInput,
+  DockerAppList,
+  DockerDeployError,
+  DockerDeployInput,
+  DockerLogsInput,
+  DockerLogsResult,
+  DockerApp,
+} from "./dockerDeploy.ts";
+import {
   PublicTunnel,
   PublicTunnelCreateInput,
   PublicTunnelCreateResult,
@@ -825,6 +836,11 @@ export const WS_METHODS = {
   deployRollback: "deploy.rollback",
   deployDomains: "deploy.domains",
   deploySetEnv: "deploy.setEnv",
+  dockerList: "docker.list",
+  dockerInspect: "docker.inspect",
+  dockerLogs: "docker.logs",
+  dockerDeploy: "docker.deploy",
+  dockerAction: "docker.action",
 
   pullRequestsList: "pullRequests.list",
   pullRequestsListStats: "pullRequests.listStats",
@@ -1695,6 +1711,36 @@ const WsDeploySetEnvRpc = Rpc.make(WS_METHODS.deploySetEnv, {
   payload: DeploySetEnvInput,
   success: Schema.Void,
   error: DeployRpcError,
+});
+
+const DockerRpcError = Schema.Union([DockerDeployError, EnvironmentAuthorizationError]);
+/** Docker deploys on this environment's own Docker Engine; all need `deploy:operate`. */
+const WsDockerListRpc = Rpc.make(WS_METHODS.dockerList, {
+  payload: Schema.Struct({}),
+  success: DockerAppList,
+  error: DockerRpcError,
+});
+const WsDockerInspectRpc = Rpc.make(WS_METHODS.dockerInspect, {
+  payload: DockerAppInput,
+  success: DockerAppDetail,
+  error: DockerRpcError,
+});
+const WsDockerLogsRpc = Rpc.make(WS_METHODS.dockerLogs, {
+  payload: DockerLogsInput,
+  success: DockerLogsResult,
+  error: DockerRpcError,
+});
+/** Creates an app or replaces its container; returns once the new container started. */
+const WsDockerDeployRpc = Rpc.make(WS_METHODS.dockerDeploy, {
+  payload: DockerDeployInput,
+  success: DockerApp,
+  error: DockerRpcError,
+});
+/** `remove` answers null; every other action answers the app as it is afterwards. */
+const WsDockerActionRpc = Rpc.make(WS_METHODS.dockerAction, {
+  payload: DockerAppActionInput,
+  success: Schema.NullOr(DockerApp),
+  error: DockerRpcError,
 });
 
 const WsServerReportClientActivityRpc = Rpc.make(WS_METHODS.serverReportClientActivity, {
@@ -3123,6 +3169,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeployRollbackRpc,
   WsDeployDomainsRpc,
   WsDeploySetEnvRpc,
+  WsDockerListRpc,
+  WsDockerInspectRpc,
+  WsDockerLogsRpc,
+  WsDockerDeployRpc,
+  WsDockerActionRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,

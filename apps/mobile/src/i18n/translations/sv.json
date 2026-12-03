@@ -960,6 +960,8 @@
   "bace35968a82a17e": "Bläddra bland värdens filer, söka i arbetsytor och granska lokala ändringar.",
   "9938941af8a7afc8": "Skriva filer",
   "9539f815da4c2838": "Redigera filer i arbetsytan och spara planer på disk.",
+  "4b3cdc9cb9cce355": "Driftsätta containrar",
+  "bd7183a318dbbf3c": "Kör, inspektera och ta bort Docker-driftsättningar i den här miljön.",
   "9a6a00f2d197db82": "Visa åtkomst",
   "57fc904473647c8d": "Granska parkopplingslänkar och auktoriserade klienter.",
   "f4ad401ab58de6b6": "Hantera åtkomst",

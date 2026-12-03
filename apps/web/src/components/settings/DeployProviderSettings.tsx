@@ -13,6 +13,7 @@ import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
   AlertTriangleIcon,
+  ContainerIcon,
   EllipsisIcon,
   LogOutIcon,
   PlusIcon,
@@ -36,6 +37,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { DeployCliSignIn } from "./DeployCliSignIn";
+import { DockerAppsSettings } from "./DockerAppsSettings";
 import { ProviderOptionGrid } from "./ProviderOptionGrid";
 import {
   AddProviderButton,
@@ -51,6 +53,8 @@ function DeployProviderIcon({ id, icon }: { readonly id: string; readonly icon?:
       return <VercelIcon className="size-4" aria-hidden />;
     case "cloudflare":
       return <CloudflareIcon className="size-4" aria-hidden />;
+    case "docker":
+      return <ContainerIcon className="size-4" aria-hidden />;
     case "p0deploy":
       return <ServerIcon className="size-4" aria-hidden />;
     default:
@@ -156,16 +160,21 @@ export function DeployProviderSettings({
         detailLabel={gt("Deploy account settings")}
         detail={
           selected ? (
-            <DeployAccountCard
-              key={selected.id}
-              environmentId={environmentId}
-              account={selected}
-              profiles={profiles}
-              provider={overview.providers.find(
-                (provider) => provider.pluginId === selected.pluginId,
-              )}
-              extraWarnings={linkWarnings[selected.id] ?? []}
-            />
+            <>
+              <DeployAccountCard
+                key={selected.id}
+                environmentId={environmentId}
+                account={selected}
+                profiles={profiles}
+                provider={overview.providers.find(
+                  (provider) => provider.pluginId === selected.pluginId,
+                )}
+                extraWarnings={linkWarnings[selected.id] ?? []}
+              />
+              {selected.pluginId === "docker" && selected.enabled !== false ? (
+                <DockerAppsSettings environmentId={environmentId} />
+              ) : null}
+            </>
           ) : (
             <SettingsRow title={gt("Not set up")} description={gt("No accounts linked yet.")} />
           )
@@ -268,9 +277,12 @@ function AddDeployProviderDialog({
   const options = [
     option("vercel", "Vercel"),
     option("cloudflare", "Cloudflare"),
-    option("p0deploy", gt("Own server (Docker)"), null, true),
+    option("docker", gt("Docker on this machine")),
+    option("p0deploy", gt("Remote server (SSH)"), null, true),
     ...providers
-      .filter((provider) => !["vercel", "cloudflare", "p0deploy"].includes(provider.pluginId))
+      .filter(
+        (provider) => !["vercel", "cloudflare", "docker", "p0deploy"].includes(provider.pluginId),
+      )
       .map((provider) => option(provider.pluginId, provider.label, provider.icon)),
   ];
   const finishLink: OnLinked = (accountId, label, warnings) => {

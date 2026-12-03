@@ -602,7 +602,8 @@ Some permissions also give a client indirect access. With `terminal:operate`,
 a client can run commands that read or change any files the server’s OS account
 can access, even when the pairing link omits file permissions. With
 `relay:configure`, a client can replace the trusted issuer of pairing
-credentials. Grant these permissions only to clients you trust with those
+credentials. With `deploy:operate`, a client can run
+[Docker containers](docker-deploys.md) on the host. Grant these permissions only to clients you trust with those
 capabilities.
 
 To disconnect a relay, unlink it on the host in **Settings → Sharing & access** (web and desktop)

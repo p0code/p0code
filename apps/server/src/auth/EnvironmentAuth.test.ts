@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   authScopeResponse,
   AuthAdministrativeClientScopes,
+  AuthDeployOperateScope,
   AuthOrchestrationReadScope,
   AuthPluginsManageScope,
   AuthRelayConfigureScope,
@@ -31,6 +32,11 @@ import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+
+// The standard grant before migration 126 added `deploy:operate`.
+const legacyStandardScopes = AuthStandardClientScopes.filter(
+  (scope) => scope !== AuthDeployOperateScope,
+);
 
 const TEST_SERVER_PORT = 13_773;
 
@@ -574,10 +580,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           const auth = yield* EnvironmentAuth.EnvironmentAuth;
           const sessions = yield* SessionStore.SessionStore;
           const links = yield* PairingGrantStore.PairingGrantStore;
-          const legacyOwnerScopes = [...AuthStandardClientScopes, AuthRelayConfigureScope];
+          const legacyOwnerScopes = [...legacyStandardScopes, AuthRelayConfigureScope];
+          // 123 adds plugins:manage to owner grants; 126 adds deploy:operate wherever
+          // terminal:operate already is, paired grants included.
+          const migratedOwnerScopes = [
+            ...legacyOwnerScopes,
+            AuthPluginsManageScope,
+            AuthDeployOperateScope,
+          ];
           const owner = yield* sessions.issue({
             subject: "desktop-bootstrap",
-            scopes: AuthStandardClientScopes,
+            scopes: legacyStandardScopes,
           });
           const browser = yield* sessions.issue({
             subject: "administrative-bootstrap",
@@ -599,27 +612,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 
           const verifyBearer = (token: string) =>
             auth.authenticateHttpRequest(makeBearerRequest(token));
-          expect((yield* verifyBearer(owner.token)).scopes).toEqual(AuthStandardClientScopes);
+          expect((yield* verifyBearer(owner.token)).scopes).toEqual(legacyStandardScopes);
 
           yield* runMigrations();
 
           expect((yield* verifyBearer(owner.token)).scopes).toEqual([
-            ...AuthStandardClientScopes,
+            ...legacyStandardScopes,
             AuthPluginsManageScope,
+            AuthDeployOperateScope,
           ]);
           expect(
             (yield* auth.authenticateHttpRequest(
               makeCookieRequest(sessions.cookieName, browser.token),
             )).scopes,
-          ).toEqual(AuthAdministrativeClientScopes);
+          ).toEqual(migratedOwnerScopes);
           expect((yield* verifyBearer(narrowed.token)).scopes).toEqual([
             AuthOrchestrationReadScope,
           ]);
-          expect((yield* verifyBearer(paired.token)).scopes).toEqual(legacyOwnerScopes);
+          expect((yield* verifyBearer(paired.token)).scopes).toEqual([
+            ...legacyOwnerScopes,
+            AuthDeployOperateScope,
+          ]);
           expect(
             (yield* auth.createBrowserSession(startup.credential, requestMetadata)).response
               .permissions,
-          ).toEqual(AuthAdministrativeClientScopes);
+          ).toEqual(migratedOwnerScopes);
         }).pipe(
           Effect.provide(
             layerEnvironmentAuth(
@@ -641,7 +658,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           const sessions = yield* SessionStore.SessionStore;
           const links = yield* PairingGrantStore.PairingGrantStore;
           const sql = yield* SqlClient.SqlClient;
-          const legacyOwnerScopes = [...AuthStandardClientScopes, AuthRelayConfigureScope];
+          const legacyOwnerScopes = [...legacyStandardScopes, AuthRelayConfigureScope];
           const legacyOwnerJson = JSON.stringify(legacyOwnerScopes);
 
           const devParent = yield* sessions.issue({
@@ -703,12 +720,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 
           const verifyBearer = (token: string) =>
             auth.authenticateHttpRequest(makeBearerRequest(token));
-          expect((yield* verifyBearer(devParent.token)).scopes).toEqual(
-            AuthAdministrativeClientScopes,
-          );
-          expect((yield* verifyBearer(devChild.token)).scopes).toEqual(
-            AuthAdministrativeClientScopes,
-          );
+          const migratedOwnerScopes = [
+            ...legacyOwnerScopes,
+            AuthPluginsManageScope,
+            AuthDeployOperateScope,
+          ];
+          expect((yield* verifyBearer(devParent.token)).scopes).toEqual(migratedOwnerScopes);
+          expect((yield* verifyBearer(devChild.token)).scopes).toEqual(migratedOwnerScopes);
           expect((yield* verifyBearer(relayConfigureOnly.token)).scopes).toEqual([
             AuthRelayConfigureScope,
           ]);

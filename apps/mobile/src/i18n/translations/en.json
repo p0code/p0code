@@ -960,6 +960,8 @@
   "bace35968a82a17e": "Browse host files, search workspaces, and inspect local changes.",
   "9938941af8a7afc8": "Write files",
   "9539f815da4c2838": "Edit workspace files and save plans to disk.",
+  "4b3cdc9cb9cce355": "Deploy containers",
+  "bd7183a318dbbf3c": "Run, inspect, and remove Docker deploys on this environment.",
   "9a6a00f2d197db82": "View access",
   "57fc904473647c8d": "Inspect pairing links and authorized clients.",
   "f4ad401ab58de6b6": "Manage access",

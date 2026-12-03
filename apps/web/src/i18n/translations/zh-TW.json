@@ -3116,7 +3116,10 @@
       "v": "v"
     },
     {
-      "c": [" ", "位於開啟此頁面的計算機上"],
+      "c": [
+        " ",
+        "位於開啟此頁面的計算機上"
+      ],
       "i": 2,
       "t": "span"
     }
@@ -3128,7 +3131,10 @@
       "v": "v"
     },
     {
-      "c": [" ", "· 執行它的任何人都會獲得此訪問許可權"],
+      "c": [
+        " ",
+        "· 執行它的任何人都會獲得此訪問許可權"
+      ],
       "i": 2,
       "t": "span"
     }
@@ -13377,5 +13383,68 @@
   "6047ec39a11fde25": "Deploy your projects",
   "3c281c535a2f61ee": "可在使用額度旁顯示配額與餘額。",
   "248848b0c7d5a92f": "顯示使用額度",
-  "b5bac17734b14770": "餘額"
+  "b5bac17734b14770": "餘額",
+  "4b3cdc9cb9cce355": "部署容器",
+  "bd7183a318dbbf3c": "在此環境執行、檢查及移除 Docker 部署。",
+  "9b947c837e3756c0": "複製重新啟動命令時剪貼簿 API 不可用。",
+  "4321f91645a6516a": "無法將重新啟動命令複製到剪貼簿。",
+  "bee440d0da53841c": "已複製重啟命令",
+  "dcaf1cd9d3e43b1f": "在 {serverLabel} 上停止 p0，然後使用相同的子命令和選項透過 `{command}` 重新啟動。這不會更新已安裝的 p0 命令。",
+  "b3ba2b8e2eb87795": "複製重啟命令",
+  "314cdccee9c14774": "此伺服器不支援查詢倉庫。請先更新，再切換通道。",
+  "22da1d00403ab2fd": "無法檢查此環境的 npm 倉庫。請檢查連線和倉庫設定。",
+  "e147f3ae639cc926": "這台電腦上的 Docker",
+  "bcc321e8c85de688": "遠端伺服器（SSH）",
+  "cc6e2baddd06ebf7": "應用程式",
+  "c62c3df5a7199cf6": "應用程式",
+  "3aba1dd0d0c218b8": "Docker 未執行",
+  "0cb26f3215110f33": "尚無應用程式。",
+  "db85feb911ec5c31": "已停止",
+  "f7bfb35d603584ab": "重新啟動中",
+  "3fa9bcfa7a486afd": "已建立",
+  "8f59a65019994198": "失敗",
+  "b50fec7fe3340d1c": "狀態異常",
+  "8b97beef365befc3": "啟動中",
+  "686326954dba050b": "執行中",
+  "dab7507c1f0cc768": "要移除 {app} 嗎？它的容器和建置的映像檔會被刪除。",
+  "57a932b017e5cb8e": "{count, plural, other {重新啟動 {count} 次}}",
+  "a065abd3bfb391a3": "管理 {app}",
+  "bcc9a4b1c42d2680": "啟動",
+  "28553eab86669871": "尚無紀錄。",
+  "d018fe815f152888": "映像檔",
+  "2b61a7e851a93bbf": "{project} 的 Dockerfile",
+  "9265d47bf06aedad": "依映像檔設定",
+  "1bc9e950a90ac82f": "部署中…",
+  "0b368305b31a99a7": "部署應用程式",
+  "c1b27cad36ba9390": "重新部署",
+  "58c9024be4791706": "映像檔",
+  "61be2702b0487b69": "Verified publisher",
+  "bb82a60980e8ea92": "Official",
+  "67f7439638ec898d": "Community",
+  "9aee74354c4630de": "by",
+  "8e96e844c031d3e0": "Plugin",
+  "6ebedc256a83bdf1": "No compatible version",
+  "e79641526dfb0f28": "Repo",
+  "158fabd808756e03": "What the shop checks, and what it does not",
+  "20370c433d758842": "Catalog entries are metadata only. p0code downloads the bundle, checks its checksum and manifest, refuses a different plugin API, and asks you to consent to every capability before any code runs. Verified means the repo is owned by p0code. It is not a security audit.",
+  "d2cde35caed17b64": [
+    "Showing the catalog from",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "a8be41b9de3db0b0": "Size",
+  "546af09c7510bc49": "License",
+  "fe3950a5a487ed9d": "Capabilities",
+  "f52a93c7232fdd60": "Versions",
+  "66e9ad0e3e79eb39": "非官方。讓以你的 T3 帳號登入的 T3 Code App 連到這個環境，並傳送推播通知到商店版行動 App。並非端對端加密：通道的 TLS 由 Cloudflare 終止，T3 的中繼伺服器可看到你的裝置、連線中繼資料，以及通知中的對話串標題。",
+  "6fa695d3a822bb9e": "登入 T3 Connect",
+  "554126d3acde6871": "推播通知",
+  "f11927f7e42b8f1d": "開啟 T3 Code 網頁版",
+  "9f3126cbc5f8231f": "無法在此環境的 npm 倉庫中找到最新的 {label} 版本。",
+  "4244795bad10c855": "審查者 群組 小組 模型 審查 指示"
 }

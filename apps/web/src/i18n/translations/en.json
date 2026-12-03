@@ -3114,7 +3114,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3126,7 +3129,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -13377,5 +13383,68 @@
   "6047ec39a11fde25": "Deploy your projects",
   "3c281c535a2f61ee": "Can show quota and balance readings beside your usage limits.",
   "248848b0c7d5a92f": "Show usage limits",
-  "b5bac17734b14770": "Balance"
+  "b5bac17734b14770": "Balance",
+  "4b3cdc9cb9cce355": "Deploy containers",
+  "bd7183a318dbbf3c": "Run, inspect, and remove Docker deploys on this environment.",
+  "9b947c837e3756c0": "Clipboard API is unavailable while copying relaunch command.",
+  "4321f91645a6516a": "Failed to copy relaunch command to the clipboard.",
+  "bee440d0da53841c": "Relaunch command copied",
+  "dcaf1cd9d3e43b1f": "Stop p0 on {serverLabel}, then relaunch with `{command}` using the same subcommand and options. This does not update an installed p0 command.",
+  "b3ba2b8e2eb87795": "Copy relaunch command",
+  "314cdccee9c14774": "This server does not support registry lookups. Update it before switching tracks.",
+  "22da1d00403ab2fd": "Could not check this environment's npm registry. Check the connection and registry settings.",
+  "e147f3ae639cc926": "Docker on this machine",
+  "bcc321e8c85de688": "Remote server (SSH)",
+  "cc6e2baddd06ebf7": "App",
+  "c62c3df5a7199cf6": "Apps",
+  "3aba1dd0d0c218b8": "Docker is not running",
+  "0cb26f3215110f33": "No apps yet.",
+  "db85feb911ec5c31": "Stopped",
+  "f7bfb35d603584ab": "Restarting",
+  "3fa9bcfa7a486afd": "Created",
+  "8f59a65019994198": "Failed",
+  "b50fec7fe3340d1c": "Unhealthy",
+  "8b97beef365befc3": "Starting",
+  "686326954dba050b": "Running",
+  "dab7507c1f0cc768": "Remove {app}? Its container and built images are deleted.",
+  "57a932b017e5cb8e": "{count, plural, one {{count} restart} other {{count} restarts}}",
+  "a065abd3bfb391a3": "Manage {app}",
+  "bcc9a4b1c42d2680": "Start",
+  "28553eab86669871": "No log lines yet.",
+  "d018fe815f152888": "Image",
+  "2b61a7e851a93bbf": "{project} Dockerfile",
+  "9265d47bf06aedad": "From the image",
+  "1bc9e950a90ac82f": "Deploying…",
+  "0b368305b31a99a7": "Deploy app",
+  "c1b27cad36ba9390": "Redeploy",
+  "58c9024be4791706": "Image",
+  "61be2702b0487b69": "Verified publisher",
+  "bb82a60980e8ea92": "Official",
+  "67f7439638ec898d": "Community",
+  "9aee74354c4630de": "by",
+  "8e96e844c031d3e0": "Plugin",
+  "6ebedc256a83bdf1": "No compatible version",
+  "e79641526dfb0f28": "Repo",
+  "158fabd808756e03": "What the shop checks, and what it does not",
+  "20370c433d758842": "Catalog entries are metadata only. p0code downloads the bundle, checks its checksum and manifest, refuses a different plugin API, and asks you to consent to every capability before any code runs. Verified means the repo is owned by p0code. It is not a security audit.",
+  "d2cde35caed17b64": [
+    "Showing the catalog from",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "a8be41b9de3db0b0": "Size",
+  "546af09c7510bc49": "License",
+  "fe3950a5a487ed9d": "Capabilities",
+  "f52a93c7232fdd60": "Versions",
+  "66e9ad0e3e79eb39": "Unofficial. Lets T3 Code apps signed in to your T3 account reach this environment and sends push notifications to the store mobile app. Not end-to-end encrypted: Cloudflare ends TLS for the tunnel, and T3's relay sees your devices, connection metadata, and thread titles in notifications.",
+  "6fa695d3a822bb9e": "Sign in to T3 Connect",
+  "554126d3acde6871": "Push notifications",
+  "f11927f7e42b8f1d": "Open T3 Code web",
+  "9f3126cbc5f8231f": "Could not find the latest {label} release in this environment's npm registry.",
+  "4244795bad10c855": "reviewers swarm panel models review instructions"
 }

@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
   AuthAccessWriteScope,
+  AuthDeployOperateScope,
   AuthFilesystemReadScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
@@ -73,6 +74,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.deployDecideApproval]: AuthOrchestrationOperateScope,
   [WS_METHODS.deployRollback]: AuthOrchestrationOperateScope,
   [WS_METHODS.deploySetEnv]: AuthOrchestrationOperateScope,
+  // Docker deploys run containers on this machine, so they have their own scope a narrow
+  // token (CI, scripts) can hold without operating threads.
+  [WS_METHODS.dockerDeploy]: AuthDeployOperateScope,
+  [WS_METHODS.dockerAction]: AuthDeployOperateScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,

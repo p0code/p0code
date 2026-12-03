@@ -3113,7 +3113,10 @@
       "v": "v"
     },
     {
-      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"],
+      "c": [
+        " ",
+        "auf dem Computer, der diese Seite geöffnet hat"
+      ],
       "i": 2,
       "t": "span"
     }
@@ -3125,7 +3128,10 @@
       "v": "v"
     },
     {
-      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"],
+      "c": [
+        " ",
+        "· wer es ausführt, erhält diesen Zugriff"
+      ],
       "i": 2,
       "t": "span"
     }
@@ -13363,5 +13369,68 @@
   "6047ec39a11fde25": "Deploy your projects",
   "3c281c535a2f61ee": "Kann Kontingent- und Guthabenstände neben deinen Nutzungslimits anzeigen.",
   "248848b0c7d5a92f": "Nutzungslimits anzeigen",
-  "b5bac17734b14770": "Guthaben"
+  "b5bac17734b14770": "Guthaben",
+  "4b3cdc9cb9cce355": "Container bereitstellen",
+  "bd7183a318dbbf3c": "Docker-Bereitstellungen in dieser Umgebung ausführen, prüfen und entfernen.",
+  "9b947c837e3756c0": "Die Zwischenablage-API ist beim Kopieren des Neustart-Befehls nicht verfügbar.",
+  "4321f91645a6516a": "Der Neustart-Befehl konnte nicht in die Zwischenablage kopiert werden.",
+  "bee440d0da53841c": "Neustart-Befehl kopiert",
+  "dcaf1cd9d3e43b1f": "Stoppe p0 auf {serverLabel} und starte es dann mit `{command}` und demselben Unterbefehl und denselben Optionen neu. Ein installierter p0-Befehl wird dadurch nicht aktualisiert.",
+  "b3ba2b8e2eb87795": "Neustart-Befehl kopieren",
+  "314cdccee9c14774": "Dieser Server unterstützt keine Registry-Abfragen. Aktualisiere ihn, bevor du den Kanal wechselst.",
+  "22da1d00403ab2fd": "Die npm-Registry dieser Umgebung konnte nicht geprüft werden. Prüfe die Verbindung und die Registry-Einstellungen.",
+  "e147f3ae639cc926": "Docker auf diesem Rechner",
+  "bcc321e8c85de688": "Entfernter Server (SSH)",
+  "cc6e2baddd06ebf7": "App",
+  "c62c3df5a7199cf6": "Apps",
+  "3aba1dd0d0c218b8": "Docker läuft nicht",
+  "0cb26f3215110f33": "Noch keine Apps.",
+  "db85feb911ec5c31": "Gestoppt",
+  "f7bfb35d603584ab": "Startet neu",
+  "3fa9bcfa7a486afd": "Erstellt",
+  "8f59a65019994198": "Fehlgeschlagen",
+  "b50fec7fe3340d1c": "Fehlerhaft",
+  "8b97beef365befc3": "Startet",
+  "686326954dba050b": "Läuft",
+  "dab7507c1f0cc768": "{app} entfernen? Container und erstellte Images werden gelöscht.",
+  "57a932b017e5cb8e": "{count, plural, one {{count} Neustart} other {{count} Neustarts}}",
+  "a065abd3bfb391a3": "{app} verwalten",
+  "bcc9a4b1c42d2680": "Starten",
+  "28553eab86669871": "Noch keine Logzeilen.",
+  "d018fe815f152888": "Image",
+  "2b61a7e851a93bbf": "Dockerfile von {project}",
+  "9265d47bf06aedad": "Aus dem Image",
+  "1bc9e950a90ac82f": "Wird bereitgestellt…",
+  "0b368305b31a99a7": "App bereitstellen",
+  "c1b27cad36ba9390": "Erneut bereitstellen",
+  "58c9024be4791706": "Image",
+  "61be2702b0487b69": "Verified publisher",
+  "bb82a60980e8ea92": "Official",
+  "67f7439638ec898d": "Community",
+  "9aee74354c4630de": "by",
+  "8e96e844c031d3e0": "Plugin",
+  "6ebedc256a83bdf1": "No compatible version",
+  "e79641526dfb0f28": "Repo",
+  "158fabd808756e03": "What the shop checks, and what it does not",
+  "20370c433d758842": "Catalog entries are metadata only. p0code downloads the bundle, checks its checksum and manifest, refuses a different plugin API, and asks you to consent to every capability before any code runs. Verified means the repo is owned by p0code. It is not a security audit.",
+  "d2cde35caed17b64": [
+    "Showing the catalog from",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "a8be41b9de3db0b0": "Size",
+  "546af09c7510bc49": "License",
+  "fe3950a5a487ed9d": "Capabilities",
+  "f52a93c7232fdd60": "Versions",
+  "66e9ad0e3e79eb39": "Inoffiziell. T3-Code-Apps, die mit deinem T3-Konto angemeldet sind, erreichen diese Umgebung, und die mobile App aus dem Store erhält Push-Benachrichtigungen. Nicht Ende-zu-Ende-verschlüsselt: Cloudflare beendet TLS für den Tunnel, und T3s Relay sieht deine Geräte, Verbindungsmetadaten und Thread-Titel in Benachrichtigungen.",
+  "6fa695d3a822bb9e": "Bei T3 Connect anmelden",
+  "554126d3acde6871": "Push-Benachrichtigungen",
+  "f11927f7e42b8f1d": "T3 Code im Web öffnen",
+  "9f3126cbc5f8231f": "Die neueste Version von {label} wurde in der npm-Registry dieser Umgebung nicht gefunden.",
+  "4244795bad10c855": "Prüfer Schwarm Gremium Modelle Review Anweisungen"
 }

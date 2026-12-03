@@ -1,0 +1,16 @@
+[Unit]
+Description=p0server Docker deploy service
+After=docker.service caddy.service
+Requires=docker.service caddy.service
+
+[Service]
+User=p0server
+Group=p0server
+SupplementaryGroups=docker
+ExecStart=/usr/local/bin/p0s serve
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

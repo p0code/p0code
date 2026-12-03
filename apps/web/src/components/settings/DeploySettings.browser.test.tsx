@@ -276,7 +276,7 @@ describe("DeploySettingsPanel", () => {
       router: "/settings/deploy",
     });
     await expect.element(page.getByText("Not set up")).toBeVisible();
-    expect(page.getByText("Own server (Docker)").elements()).toHaveLength(0);
+    expect(page.getByText("Docker on this machine").elements()).toHaveLength(0);
     expect(page.getByText("Acme Web").elements()).toHaveLength(0);
 
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
@@ -284,7 +284,7 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("radio", { name: "Vercel" })).toBeDisabled();
     await expect.element(dialog.getByRole("radio", { name: "Cloudflare" })).toBeDisabled();
     await expect
-      .element(dialog.getByRole("radio", { name: /Own server \(Docker\)/ }))
+      .element(dialog.getByRole("radio", { name: "Docker on this machine" }))
       .toBeDisabled();
     await expect.element(dialog.getByText("Coming soon")).toBeVisible();
     await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();

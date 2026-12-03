@@ -20,6 +20,17 @@ import {
   PublicTunnelVisitsResult,
 } from "./publicTunnels.ts";
 import { PortSchema } from "./baseSchemas.ts";
+import {
+  DockerApp,
+  DockerAppAction,
+  DockerAppDetail,
+  DockerAppList,
+  DockerAppName,
+  DockerDeployError,
+  DockerDeployInput,
+  DockerLogsResult,
+  DOCKER_LOG_LINES_MAX,
+} from "./dockerDeploy.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -703,6 +714,65 @@ class EnvironmentPullRequestsHttpApi extends HttpApiGroup.make("pullRequests").a
   }).middleware(EnvironmentAuthenticatedAuth),
 ) {}
 
+const DockerHttpErrors = [
+  DockerDeployError,
+  EnvironmentAuthInvalidError,
+  EnvironmentScopeRequiredError,
+  EnvironmentInternalError,
+] as const;
+const DockerAppParams = Schema.Struct({ name: DockerAppName });
+
+/** Docker deploys over HTTP for scripts and CI; every route needs `deploy:operate`. */
+class EnvironmentDockerHttpApi extends HttpApiGroup.make("docker")
+  .add(
+    HttpApiEndpoint.get("list", "/api/deploy/docker/apps", {
+      headers: OptionalBearerHeaders,
+      success: DockerAppList,
+      error: DockerHttpErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("deploy", "/api/deploy/docker/apps", {
+      headers: OptionalBearerHeaders,
+      payload: DockerDeployInput,
+      success: DockerApp,
+      error: DockerHttpErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("inspect", "/api/deploy/docker/apps/:name", {
+      headers: OptionalBearerHeaders,
+      params: DockerAppParams,
+      success: DockerAppDetail,
+      error: DockerHttpErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("logs", "/api/deploy/docker/apps/:name/logs", {
+      headers: OptionalBearerHeaders,
+      params: DockerAppParams,
+      query: Schema.Struct({
+        lines: Schema.optionalKey(
+          Schema.NumberFromString.check(
+            Schema.isInt(),
+            Schema.isBetween({ minimum: 1, maximum: DOCKER_LOG_LINES_MAX }),
+          ),
+        ),
+      }),
+      success: DockerLogsResult,
+      error: DockerHttpErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("action", "/api/deploy/docker/apps/:name/actions", {
+      headers: OptionalBearerHeaders,
+      params: DockerAppParams,
+      payload: Schema.Struct({ action: DockerAppAction }),
+      success: Schema.NullOr(DockerApp),
+      error: DockerHttpErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentVoiceBodyLimit extends HttpApiMiddleware.Service<EnvironmentVoiceBodyLimit>()(
   "EnvironmentVoiceBodyLimit",
   { error: EnvironmentRequestInvalidError },
@@ -1026,6 +1096,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMcpOAuthHttpApi)
   .add(EnvironmentOrchestrationHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
+  .add(EnvironmentDockerHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentSelfRelayHttpApi)
