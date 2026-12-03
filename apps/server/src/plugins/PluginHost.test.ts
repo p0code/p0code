@@ -111,6 +111,12 @@ const lyingMeter = definePlugin({
   }),
 });
 
+const crashingMeter = definePlugin({
+  manifest: manifest("crashing-meter", ["usage:limit-source"]),
+  actions: {},
+  start: Effect.succeed({ actions: {}, usageLimits: Effect.die(new TypeError("bad response")) }),
+});
+
 const undeclaredMeter = definePlugin({
   manifest: manifest("undeclared-meter", []),
   actions: {},
@@ -211,6 +217,7 @@ const layerHost = pluginHostLayer.pipe(
           undeclaredRoute,
           meter,
           lyingMeter,
+          crashingMeter,
           undeclaredMeter,
         ],
         failures: [
@@ -377,6 +384,18 @@ describe("PluginHost", () => {
           Effect.match({ onFailure: (error) => error.message, onSuccess: () => "succeeded" }),
         );
         assert.strictEqual(refused, "The plugin reported invalid usage limits.");
+
+        yield* host.setEnabled({ pluginId: "crashing-meter", enabled: true });
+        const crashed = (yield* slot.current).find(
+          (source) => source.pluginId === "crashing-meter",
+        );
+        assert.strictEqual(
+          yield* crashed!.read.pipe(
+            Effect.match({ onFailure: (error) => error.message, onSuccess: () => "succeeded" }),
+          ),
+          "The plugin stopped unexpectedly.",
+        );
+        yield* host.setEnabled({ pluginId: "crashing-meter", enabled: false });
 
         yield* host.setEnabled({ pluginId: "meter", enabled: false });
         yield* host.setEnabled({ pluginId: "lying-meter", enabled: false });

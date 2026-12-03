@@ -63,5 +63,9 @@ describe("PluginSignInState", () => {
     ).toMatchObject({ _tag: "pending" });
     expect(() => decodeSignIn({ ...pending, verificationUrl: "javascript:alert(1)" })).toThrow();
     expect(() => decodeSignIn({ ...pending, verificationUrl: "http://example.test" })).toThrow();
+    expect(() => decodeSignIn({ ...pending, verificationUrl: "https://" })).toThrow();
+    expect(() =>
+      decodeSignIn({ ...pending, verificationUrl: "https://good.test@evil.test/device" }),
+    ).toThrow();
   });
 });

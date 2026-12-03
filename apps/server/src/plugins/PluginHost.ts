@@ -168,7 +168,9 @@ const isEnabled = (settings: PluginSettings, id: string) =>
 
 const failureMessage = (cause: Cause.Cause<{ readonly message: string }>) => {
   const failure = cause.reasons.find(Cause.isFailReason);
-  return failure?.error.message ?? "The plugin stopped unexpectedly.";
+  // Plugin code is untyped at run time, so a failure may carry no message at all.
+  const message: unknown = failure?.error?.message;
+  return typeof message === "string" ? message : "The plugin stopped unexpectedly.";
 };
 
 const make = Effect.gen(function* () {
@@ -407,12 +409,14 @@ const make = Effect.gen(function* () {
         {
           pluginId: plugin.manifest.id,
           label: plugin.manifest.name,
-          read: reader.pipe(
+          // A defect in one plugin must not stop the host refreshing every other source.
+          read: Effect.suspend(() => reader).pipe(
             Effect.flatMap((accounts) =>
               decodeQuotaAccounts(accounts).pipe(
                 Effect.mapError(() => ({ message: "The plugin reported invalid usage limits." })),
               ),
             ),
+            Effect.catchCause((cause) => Effect.fail({ message: failureMessage(cause) })),
           ),
         },
       ];

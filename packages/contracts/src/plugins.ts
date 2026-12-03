@@ -115,12 +115,23 @@ export const PLUGIN_SIGN_IN_ACTIONS = {
   signOut: "signIn.signOut",
 } as const;
 
+/** Credentials in a URL can disguise which host it really opens. */
+const isPlainHttpsUrl = (value: string) => {
+  // `new URL`, not `URL.parse`: mobile decodes this too and its runtime may lack the latter.
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+};
+
 export const PluginSignInState = Schema.Union([
   Schema.TaggedStruct("signedOut", { message: Schema.optional(TrimmedNonEmptyString) }),
   /** Waiting for the person to approve at `verificationUrl`, entering `userCode` if asked. */
   Schema.TaggedStruct("pending", {
-    /** Settings links to it, so only https is accepted. */
-    verificationUrl: TrimmedNonEmptyString.check(Schema.isPattern(/^https:\/\//)),
+    /** Settings links to it, so only a plain https address is accepted. */
+    verificationUrl: TrimmedNonEmptyString.check(Schema.makeFilter(isPlainHttpsUrl)),
     userCode: TrimmedNonEmptyString,
     expiresAt: Schema.optional(TrimmedNonEmptyString),
   }),
