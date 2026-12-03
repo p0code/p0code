@@ -960,6 +960,8 @@
   "bace35968a82a17e": "Browse host files, search workspaces, and inspect local changes.",
   "9938941af8a7afc8": "Write files",
   "9539f815da4c2838": "Edit workspace files and save plans to disk.",
+  "4b3cdc9cb9cce355": "Deploy containers",
+  "bd7183a318dbbf3c": "Run, inspect, and remove Docker deploys on this environment.",
   "9a6a00f2d197db82": "View access",
   "57fc904473647c8d": "Inspect pairing links and authorized clients.",
   "f4ad401ab58de6b6": "Manage access",
@@ -5455,5 +5457,6 @@
   "ad208e3e32c85029": "Hide all",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "b5bac17734b14770": "Balance"
 }

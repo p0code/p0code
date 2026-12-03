@@ -52,3 +52,7 @@ node_modules/
 
 /packages/ssh/.ssh-launcher-test-*/
 release-backend/
+
+# The p0server portal build is embedded by Go; only the placeholder is tracked.
+apps/p0server/web/dist/*
+!apps/p0server/web/dist/.gitkeep

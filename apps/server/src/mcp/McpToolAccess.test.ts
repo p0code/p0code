@@ -144,6 +144,7 @@ const ProbeToolkit = Toolkit.make(
   }),
   Tool.make("writes_environment", probe),
   Tool.make("writes_owner_work", probe),
+  Tool.make("reaches_host", probe),
 );
 const ran = Effect.succeed({ ran: "ran" });
 const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
@@ -163,6 +164,7 @@ const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
   ),
   writes_environment: McpToolAccess.writesEnvironment(() => ran),
   writes_owner_work: McpToolAccess.writesOwnerWork("drive owner work", () => ran),
+  reaches_host: McpToolAccess.reachesHost("run containers", () => ran),
 };
 const layerProbeHandlers = McpToolAccess.toLayer(ProbeToolkit, probeHandlers);
 
@@ -203,6 +205,7 @@ export const refusedAtCompileTime = () => {
       starts_threads: unchecked,
       writes_environment: unchecked,
       writes_owner_work: unchecked,
+      reaches_host: unchecked,
     }),
   );
 };
@@ -351,6 +354,15 @@ it.effect.each([
   ["writes_owner_work", fullAccessLinkedClient, {}, "ran"],
   ["writes_owner_work", atCeilingClient, {}, "ran"],
   ["writes_environment", atCeilingClient, {}, "capability_denied"],
+
+  ["reaches_host", fullAccess, {}, "ran"],
+  ["reaches_host", fullAccessClient, {}, "ran"],
+  ["reaches_host", supervised, {}, "capability_denied"],
+  ["reaches_host", plan, {}, "capability_denied"],
+  ["reaches_host", atCeilingClient, {}, "capability_denied"],
+  ["reaches_host", readOnlyClient, {}, "capability_denied"],
+  ["reaches_host", linkedClient, {}, "capability_denied"],
+  ["reaches_host", fullAccessLinkedClient, {}, "ran"],
 ] as const)("%s from %o with %o: %s", ([tool, scope, args, expected]) =>
   call(tool, scope, args).pipe(
     Effect.map((outcome) => expect(outcome).toBe(expected)),

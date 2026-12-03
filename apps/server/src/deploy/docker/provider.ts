@@ -1,0 +1,197 @@
+/**
+ * The built-in `docker` deploy provider: Docker Engine on this machine, in the shape Settings →
+ * Deploy and project mappings already use. Linking only checks that Docker answers; it stores no
+ * credential. A project mapped to a Docker app builds that project's Dockerfile.
+ */
+import {
+  DOCKER_DEPLOY_PROVIDER_ID,
+  type DeploymentState,
+  type DockerApp,
+  DockerAppName,
+  type DockerDeployError,
+} from "@t3tools/contracts";
+import { checkDeployProvider, type DeployProvider, PluginError } from "@t3tools/plugin-api";
+import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
+import { DockerDeploy } from "./DockerDeploy.ts";
+
+export const DOCKER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
+  id: DOCKER_DEPLOY_PROVIDER_ID,
+  label: "Docker",
+  icon: "container",
+  version: "1.0.0",
+  description: "Run apps as containers on this machine's Docker Engine.",
+  supportedOperations: [
+    "link",
+    "unlink",
+    "status",
+    "list-projects",
+    "deploy",
+    "deployment-status",
+    "logs",
+    "rollback",
+    "list-domains",
+  ],
+  // Left empty on purpose: this list reaches every client with the overview, and clients from
+  // before `docker-app` reject the whole overview when they see it.
+  supportedTargetKinds: [],
+  supportedSourceKinds: ["local-build"],
+};
+
+const LOG_LINES = 500;
+
+const pluginError = (error: DockerDeployError) => new PluginError({ message: error.message });
+const isAppName = Schema.is(DockerAppName);
+
+const stateOf = (app: DockerApp): DeploymentState => {
+  if (app.state === "running") {
+    return app.health === "starting" ? "building" : app.health === "unhealthy" ? "error" : "ready";
+  }
+  return app.state === "created" || app.state === "restarting" ? "building" : "error";
+};
+
+export const makeDockerDeployProvider = Effect.gen(function* () {
+  const docker = yield* DockerDeploy;
+  const path = yield* Path.Path;
+
+  const appByContainer = (containerId: string) =>
+    docker.list.pipe(
+      Effect.mapError(pluginError),
+      Effect.map((list) => list.apps.find((app) => app.containerId === containerId.slice(0, 12))),
+    );
+
+  const requireName = (id: string): Effect.Effect<string, PluginError> =>
+    isAppName(id)
+      ? Effect.succeed(id)
+      : Effect.fail(
+          new PluginError({
+            message: "Docker app names use lowercase letters, digits and dashes (max 48).",
+          }),
+        );
+
+  const provider: DeployProvider = {
+    link: () =>
+      docker.engineStatus.pipe(
+        Effect.flatMap((status) =>
+          status.available
+            ? Effect.succeed({
+                _tag: "linked" as const,
+                accountLabel: `Docker ${status.version ?? ""} on this machine`.replace("  ", " "),
+              })
+            : Effect.fail(
+                new PluginError({ message: status.message ?? "Docker is not available." }),
+              ),
+        ),
+      ),
+    unlink: () => Effect.void,
+    status: () =>
+      docker.engineStatus.pipe(
+        Effect.map((status) => ({
+          state: status.available ? ("linked" as const) : ("error" as const),
+          accountLabel: status.available ? `Docker ${status.version ?? ""}`.trim() : null,
+          message: status.message,
+        })),
+      ),
+    listProjects: () =>
+      docker.list.pipe(
+        Effect.mapError(pluginError),
+        Effect.map((list) =>
+          list.apps.map((app) => ({
+            id: app.name,
+            name: app.name,
+            kind: "docker-app" as const,
+            ...(app.localUrl === null ? {} : { url: app.localUrl }),
+          })),
+        ),
+      ),
+    deploy: Effect.fn("DockerDeployProvider.deploy")(function* (input) {
+      const name = yield* requireName(input.target.id);
+      const context = input.source.directory ?? input.source.projectRoot;
+      if (input.source.kind !== "local-build" || context === undefined) {
+        return yield* new PluginError({
+          message: "Docker deploys build the project's Dockerfile.",
+        });
+      }
+      // DeployService resolved the folder and kept it inside the project unless the person
+      // allowed one outside, as it does for every provider.
+      const app = yield* docker
+        .deploySource(
+          name,
+          {
+            kind: "project",
+            context,
+            dockerfile: path.join(context, "Dockerfile"),
+            projectId: null,
+          },
+          input.envVars === undefined ? {} : { env: input.envVars },
+        )
+        .pipe(Effect.mapError(pluginError));
+      return {
+        deploymentId: app.containerId,
+        ...(app.localUrl === null ? {} : { url: app.localUrl }),
+      };
+    }),
+    deploymentStatus: (input) =>
+      appByContainer(input.deploymentId).pipe(
+        Effect.map((app) =>
+          app === undefined
+            ? {
+                deploymentId: input.deploymentId,
+                state: "canceled" as const,
+                message: "This container was replaced or removed.",
+              }
+            : {
+                deploymentId: input.deploymentId,
+                state: stateOf(app),
+                ...(app.localUrl === null ? {} : { url: app.localUrl }),
+              },
+        ),
+      ),
+    logs: (input) =>
+      Stream.unwrap(
+        appByContainer(input.deploymentId).pipe(
+          Effect.flatMap((app) =>
+            app === undefined
+              ? Effect.fail(new PluginError({ message: "This container was replaced or removed." }))
+              : docker
+                  .logs({ name: app.name, lines: LOG_LINES })
+                  .pipe(Effect.mapError(pluginError)),
+          ),
+          Effect.map((result) => Stream.fromIterable(result.lines)),
+        ),
+      ),
+    rollback: (input) =>
+      requireName(input.target.id).pipe(
+        Effect.flatMap((name) =>
+          docker.act({ name, action: "rollback" }).pipe(Effect.mapError(pluginError)),
+        ),
+        Effect.flatMap((app) =>
+          app === null
+            ? Effect.fail(new PluginError({ message: "The app was removed." }))
+            : Effect.succeed({
+                deploymentId: app.containerId,
+                ...(app.localUrl === null ? {} : { url: app.localUrl }),
+              }),
+        ),
+      ),
+    listDomains: () => Effect.succeed([]),
+    setEnv: () =>
+      Effect.fail(
+        new PluginError({
+          message: "Docker apps take their variables with each deploy; pass them when deploying.",
+        }),
+      ),
+  };
+  return checkDeployProvider(
+    {
+      id: DOCKER_PROVIDER_INFO.id,
+      label: DOCKER_PROVIDER_INFO.label,
+      icon: DOCKER_PROVIDER_INFO.icon,
+    },
+    provider,
+  );
+});

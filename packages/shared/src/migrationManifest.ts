@@ -133,6 +133,7 @@ export const migrationManifest: Array<readonly [number, string]> = [
   [123, "AuthPluginsManageScope"],
   [124, "DeployCliSubject"],
   [125, "DeployAccountEnabled"],
+  [126, "AuthDeployOperateScope"],
 ];
 
 export const FIRST_V2_MIGRATION_ID = 55;

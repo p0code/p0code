@@ -1,0 +1,232 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPairAndOrigin(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	code := newCode()
+	if err := s.store.access(func(st *state) error {
+		st.Config = config{BaseDomain: "apps.example.com", TLS: true, Admin: "admin"}
+		st.Codes = []credential{{Hash: digest(strings.ReplaceAll(code, "-", "")), Expires: time.Now().Add(time.Minute)}, {Hash: digest("EXPIRED"), Expires: time.Now().Add(-time.Minute)}}
+		return s.store.save(st)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	call := func(method, path, body, origin, bearer string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "https://admin.apps.example.com"+path, strings.NewReader(body))
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	good := "https://admin.apps.example.com"
+	bad := "https://sibling.apps.example.com"
+	body := fmt.Sprintf(`{"code":%q}`, strings.ToLower(code))
+	want := func(rec *httptest.ResponseRecorder, status int) {
+		t.Helper()
+		if rec.Code != status {
+			t.Fatalf("status %d, want %d: %s", rec.Code, status, rec.Body)
+		}
+	}
+	want(call("GET", appPath+"/missing", "", "", "", nil), 401)
+	want(call("POST", "/api/auth/pair", `{"code":"EXPIRED"}`, "", "", nil), 401)
+	want(call("POST", "/api/auth/login", body, bad, "", nil), 403)
+	login := call("POST", "/api/auth/login", body, good, "", nil)
+	want(login, 200)
+	cookies := login.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatal("missing cookie")
+	}
+	c := cookies[0]
+	if c.Name != cookieName || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.Domain != "" {
+		t.Fatalf("unsafe cookie: %v", c)
+	}
+	want(call("POST", "/api/auth/pair", body, "", "", nil), 401)
+	want(call("POST", appPath+"/missing/actions", `{"action":"stop"}`, bad, "", c), 403)
+	want(call("POST", appPath+"/missing/actions", `{"action":"stop"}`, "", "", c), 403)
+	want(call("POST", appPath+"/missing/actions", `{"action":"stop"}`, good, "", c), 404)
+	want(call("GET", appPath+"/missing", "", "", c.Value, nil), 401)
+	code = newCode()
+	if err := s.store.access(func(st *state) error {
+		st.Codes = append(st.Codes, credential{Hash: digest(strings.ReplaceAll(code, "-", "")), Expires: time.Now().Add(time.Minute)})
+		return s.store.save(st)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	paired := call("POST", "/api/auth/pair", fmt.Sprintf(`{"code":%q}`, code), "", "", nil)
+	want(paired, 200)
+	var reply map[string]string
+	if err := json.Unmarshal(paired.Body.Bytes(), &reply); err != nil || reply["token"] == "" {
+		t.Fatal("missing bearer token")
+	}
+	want(call("POST", appPath+"/missing/actions", `{"action":"stop"}`, "", reply["token"], nil), 404)
+	file := filepath.Join(s.store.dir, "state.json")
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("state permissions: %v %v", info, err)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil || strings.Contains(string(raw), code) || strings.Contains(string(raw), reply["token"]) || strings.Contains(string(raw), c.Value) {
+		t.Fatal("credentials persisted in cleartext")
+	}
+	for i := 0; i < 20; i++ {
+		paired = call("POST", "/api/auth/pair", body, "", "", nil)
+	}
+	want(paired, 429)
+}
+
+func TestSubdomains(t *testing.T) {
+	st := state{Config: config{Admin: "admin"}, Apps: map[string]app{"one": {Subdomain: "taken"}}}
+	for _, bad := range []string{"", "-one", "one-", "a.b.c", ".a", "a.", "a..b", "a b", "a\nb", "a{}", strings.Repeat("a", 64), "UPPER"} {
+		if st.available(bad, "") == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	if err := st.available("api.shop", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"admin", "taken"} {
+		if !errors.Is(st.available(label, "other"), errConflict) {
+			t.Errorf("missed conflict for %q", label)
+		}
+	}
+	if err := st.available("taken", "one"); err != nil {
+		t.Fatal(err)
+	}
+	if validDomain("example.com\n{}") || !validDomain("apps.example.com") {
+		t.Fatal("base-domain validation")
+	}
+}
+
+func TestRoutesAndRollback(t *testing.T) {
+	const oldID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const newID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const imageID = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "p0server.caddy")
+	before := "# old snippet\n"
+	if err := os.WriteFile(path, []byte(before), 0600); err != nil {
+		t.Fatal(err)
+	}
+	st := state{Config: config{BaseDomain: "apps.example.com"}, Apps: map[string]app{"one": {ID: oldID, Subdomain: "one", Current: revision{Port: 80}}}, Snippet: path}
+	statuses := map[string]string{oldID: "running"}
+	fail := "reload"
+	failAt := 1
+	reloads := 0
+	fake := func(_ context.Context, bin string, args ...string) ([]byte, error) {
+		if bin == "caddy" {
+			if args[0] == "adapt" {
+				return []byte(`{"apps":{"http":{"servers":{"test":{"routes":[{"match":[{"host":["one.apps.example.com"]}]}]}}}}}`), nil
+			}
+			if args[0] == "reload" {
+				reloads++
+			}
+			if args[0] == fail && (fail != "reload" || reloads == failAt) {
+				fail = ""
+				if args[0] == "validate" {
+					return []byte("ambiguous site definition"), errors.New("exit 1")
+				}
+				return nil, errors.New("reload failed")
+			}
+			return nil, nil
+		}
+		id := args[len(args)-1]
+		switch args[0] {
+		case "container":
+			name := "one"
+			port := "32001"
+			if id == newID {
+				name = "two"
+				port = "32002"
+			}
+			return fmt.Appendf(nil, `[{"Id":%q,"State":{"Status":%q},"Config":{"Labels":{"dev.p0code.deploy.app":%q}},"NetworkSettings":{"Ports":{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":%q}]}}}]`, id, statuses[id], name, port), nil
+		case "pull":
+			return nil, nil
+		case "image":
+			return fmt.Appendf(nil, `[{"Id":%q,"Config":{"ExposedPorts":{"80/tcp":{}}}}]`, imageID), nil
+		case "create":
+			if strings.Contains(strings.Join(args, " "), "private-value") {
+				t.Error("env leaked into argv")
+			}
+			statuses[newID] = "created"
+			return []byte(newID), nil
+		case "start":
+			statuses[id] = "running"
+		case "stop":
+			statuses[id] = "exited"
+		case "rm":
+			delete(statuses, id)
+		default:
+			t.Fatalf("unexpected command %s %v", bin, args)
+		}
+		return nil, nil
+	}
+	s := service{store: store{dir: dir}, run: fake, docker: docker{run: fake}, listen: defaultListen}
+	ctx := context.Background()
+	route := string(s.snippet(ctx, &st, ""))
+	if !strings.Contains(route, "  reverse_proxy 127.0.0.1:32001 {") {
+		t.Fatal(route)
+	}
+	statuses[oldID] = "exited"
+	st.Config.TLS, st.Config.Admin = true, "admin"
+	route = string(s.snippet(ctx, &st, ""))
+	if !strings.Contains(route, "admin.apps.example.com {\n reverse_proxy "+defaultListen) || !strings.Contains(route, "one.apps.example.com {\n respond \"App unavailable\" 503") ||
+		!strings.Contains(route, "http://one.apps.example.com {\n redir https://one.apps.example.com{uri} 308") ||
+		!strings.Contains(route, "http://admin.apps.example.com {\n redir https://admin.apps.example.com{uri} 308") {
+		t.Fatal(route)
+	}
+	statuses[oldID] = "running"
+	st.Config.TLS, st.Config.Admin = false, ""
+	if err := s.apply(ctx, &st); err == nil || reloads != 2 {
+		t.Fatalf("reload recovery: %v, reloads: %d", err, reloads)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != before {
+		t.Fatalf("snippet restore: %s, %v", data, err)
+	}
+	if err := s.apply(ctx, &st); err != nil {
+		t.Fatal(err)
+	}
+	fail = "validate"
+	err = s.deploy(ctx, &st, deployInput{Name: "two", Source: source{Kind: "image", Image: "example/app"}, Env: map[string]string{"SECRET": "private-value"}})
+	if !errors.Is(err, errConflict) || statuses[newID] != "" || len(st.Apps) != 1 {
+		t.Fatalf("deploy rollback: %v, %v, %v", err, statuses, st.Apps)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "127.0.0.1:32001") || strings.Contains(string(data), "two.apps") {
+		t.Fatalf("unexpected snippet: %s, %v", data, err)
+	}
+	fail = "reload"
+	failAt = reloads + 2
+	if err := s.action(ctx, &st, "one", "stop"); err == nil || statuses[oldID] != "running" {
+		t.Fatalf("stop rollback: %v, %v", err, statuses)
+	}
+	if err := s.action(ctx, &st, "one", "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if route := string(s.snippet(ctx, &st, "")); !strings.Contains(route, "503") || strings.Contains(route, "reverse_proxy") {
+		t.Fatal(route)
+	}
+}

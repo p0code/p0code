@@ -1,0 +1,302 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const defaultListen = "127.0.0.1:3780"
+
+func sortedNames(apps map[string]app) []string {
+	names := make([]string, 0, len(apps))
+	for name := range apps {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func main() {
+	if err := cli(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "p0s:", err)
+		os.Exit(1)
+	}
+}
+
+func cli(args []string) error {
+	dir := os.Getenv("P0S_DATA_DIR")
+	if dir == "" {
+		dir = "/var/lib/p0server"
+	}
+	rest := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--data-dir" {
+			i++
+			if i == len(args) {
+				return errors.New("--data-dir requires a value")
+			}
+			dir = args[i]
+		} else if value, ok := strings.CutPrefix(args[i], "--data-dir="); ok {
+			dir = value
+		} else {
+			rest = append(rest, args[i])
+		}
+	}
+	if len(rest) == 0 || rest[0] == "--help" || rest[0] == "-h" {
+		fmt.Println("Usage: p0s [--data-dir PATH] serve | pair | token | config")
+		return nil
+	}
+	if dir == "" {
+		return errors.New("data directory cannot be empty")
+	}
+	s := service{store: store{dir: dir}, docker: docker{run: run}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}}
+	switch rest[0] {
+	case "serve":
+		return s.serve(rest[1:])
+	case "pair":
+		return s.pairCLI(rest[1:])
+	case "token":
+		return s.tokenCLI(rest[1:])
+	case "config":
+		return s.configCLI(rest[1:])
+	}
+	return errors.New("unknown command")
+}
+
+func (s service) serve(args []string) error {
+	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	listen := flags.String("listen", defaultListen, "loopback address")
+	snippet := flags.String("caddy-snippet", "", "owned snippet path")
+	caddyConfig := flags.String("caddy-config", "", "main Caddyfile path")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	address, err := netip.ParseAddrPort(*listen)
+	if err != nil || !address.Addr().IsLoopback() || address.Port() == 0 || flags.NArg() != 0 {
+		return errors.New("serve requires a numeric loopback address and port")
+	}
+	s.listen = address.String()
+	if err := os.MkdirAll(s.store.dir, 0700); err != nil {
+		return err
+	}
+	unlock, err := lockFile(filepath.Join(s.store.dir, "serve.lock"), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		return fmt.Errorf("lock daemon: %w", err)
+	}
+	defer unlock()
+	err = s.store.access(func(st *state) error {
+		// Keep CLI config updates on the same Caddy instance and listener.
+		if *snippet != "" {
+			p, err := filepath.Abs(*snippet)
+			if err != nil {
+				return err
+			}
+			st.Snippet = p
+		}
+		if *caddyConfig != "" {
+			p, err := filepath.Abs(*caddyConfig)
+			if err != nil {
+				return err
+			}
+			st.CaddyConfig = p
+		}
+		if st.Snippet == st.CaddyConfig {
+			return errors.New("Caddy snippet and main config must be separate files")
+		}
+		snippetInfo, err := os.Lstat(st.Snippet)
+		if err != nil {
+			return err
+		}
+		configInfo, err := os.Stat(st.CaddyConfig)
+		if err != nil {
+			return err
+		}
+		if !snippetInfo.Mode().IsRegular() || os.SameFile(snippetInfo, configInfo) {
+			return errors.New("Caddy snippet must be a separate regular file")
+		}
+		st.Listen = s.listen
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		return s.apply(ctx, st)
+	})
+	if err != nil {
+		return err
+	}
+	stop := make(chan struct{})
+	defer close(stop)
+	go s.reconcile(stop)
+	go s.metrics.run()
+	server := http.Server{Addr: s.listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 6 * time.Minute, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
+	return server.ListenAndServe()
+}
+
+func (s service) reconcile(stop <-chan struct{}) {
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+			err := s.store.access(func(st *state) error {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				old, err := os.ReadFile(st.Snippet)
+				if err != nil {
+					return err
+				}
+				next := s.snippet(ctx, st, "")
+				if bytes.Equal(old, next) {
+					return nil
+				}
+				return s.applySnippet(ctx, st, next)
+			})
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "p0s: reconcile routes:", err)
+			}
+		}
+	}
+}
+
+func (s service) pairCLI(args []string) error {
+	flags := flag.NewFlagSet("pair", flag.ContinueOnError)
+	ttl := flags.Duration("ttl", 10*time.Minute, "code lifetime")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *ttl <= 0 || *ttl > 30*time.Minute || flags.NArg() != 0 {
+		return errors.New("pair TTL must be between 0 and 30 minutes")
+	}
+	code := newCode()
+	url := ""
+	err := s.store.access(func(st *state) error {
+		active := st.Codes[:0]
+		for _, c := range st.Codes {
+			if time.Now().Before(c.Expires) {
+				active = append(active, c)
+			}
+		}
+		st.Codes = append(active, credential{Hash: digest(strings.ReplaceAll(code, "-", "")), Expires: time.Now().Add(*ttl)})
+		url = st.Config.url(st.Config.Admin)
+		return s.store.save(st)
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println(code)
+	if url != "" {
+		fmt.Println(url + "/login")
+	}
+	return nil
+}
+
+func (s service) tokenCLI(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: p0s token create | list | revoke ID")
+	}
+	return s.store.access(func(st *state) error {
+		switch args[0] {
+		case "create":
+			flags := flag.NewFlagSet("token create", flag.ContinueOnError)
+			label := flags.String("label", "", "token label")
+			if err := flags.Parse(args[1:]); err != nil {
+				return err
+			}
+			if flags.NArg() != 0 || len(*label) > 128 {
+				break
+			}
+			c, token := issue(st, *label, false)
+			if err := s.store.save(st); err != nil {
+				return err
+			}
+			fmt.Println(token)
+			fmt.Fprintln(os.Stderr, "Token ID:", c.ID)
+			return nil
+		case "list":
+			if len(args) != 1 {
+				break
+			}
+			for _, c := range st.Tokens {
+				if c.Expires.IsZero() || time.Now().Before(c.Expires) {
+					fmt.Printf("%s\t%q\n", c.ID, c.Label)
+				}
+			}
+			return nil
+		case "revoke":
+			if len(args) != 2 {
+				break
+			}
+			for i, c := range st.Tokens {
+				if c.ID == args[1] {
+					st.Tokens = append(st.Tokens[:i], st.Tokens[i+1:]...)
+					return s.store.save(st)
+				}
+			}
+			return errors.New("token ID not found")
+		}
+		return errors.New("usage: p0s token create [--label LABEL] | list | revoke ID")
+	})
+}
+
+func (s service) configCLI(args []string) error {
+	return s.store.access(func(st *state) error {
+		if len(args) == 1 && args[0] == "get" {
+			return json.NewEncoder(os.Stdout).Encode(st.Config)
+		}
+		if len(args) != 3 || args[0] != "set" {
+			return errors.New("usage: p0s config get | set KEY VALUE")
+		}
+		previous := st.Config
+		key, value := args[1], args[2]
+		switch key {
+		case "base-domain":
+			if !validDomain(value) {
+				return errors.New("invalid base domain")
+			}
+			st.Config.BaseDomain = value
+		case "tls":
+			if value != "on" && value != "off" {
+				return errors.New("tls must be on or off")
+			}
+			if value == "off" && st.Config.Admin != "" {
+				return errors.New("clear admin-subdomain before disabling TLS")
+			}
+			st.Config.TLS = value == "on"
+		case "admin-subdomain":
+			if value != "" {
+				if !st.Config.TLS || st.Config.BaseDomain == "" {
+					return errors.New("admin-subdomain requires TLS and a base domain")
+				}
+				if value != st.Config.Admin {
+					if err := st.available(value, ""); err != nil {
+						return err
+					}
+				}
+			}
+			st.Config.Admin = value
+		default:
+			return errors.New("unknown config key")
+		}
+		if previous != st.Config {
+			st.AuthEpoch = secret()
+		}
+		if st.Listen != "" {
+			s.listen = st.Listen
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		return s.apply(ctx, st)
+	})
+}

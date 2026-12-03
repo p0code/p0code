@@ -13,6 +13,9 @@ import * as PluginHost from "./plugins/PluginHost.ts";
 import * as BuiltinDeployProviders from "./deploy/BuiltinDeployProviders.ts";
 import * as DeployService from "./deploy/DeployService.ts";
 import * as DeployStore from "./deploy/DeployStore.ts";
+import * as DockerDeploy from "./deploy/docker/DockerDeploy.ts";
+import * as DockerEngine from "./deploy/docker/DockerEngine.ts";
+import * as DockerHttp from "./deploy/docker/http.ts";
 import * as PluginHostBindings from "./plugins/bindings.ts";
 import * as PluginHttp from "./plugins/http.ts";
 import * as PluginRegistry from "./plugins/registry.ts";
@@ -818,7 +821,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
 );
 
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
-  Layer.provideMerge(PluginHost.layerAgentInstructions),
+  Layer.provideMerge(
+    Layer.merge(PluginHost.layerAgentInstructions, PluginHost.layerUsageLimitSources),
+  ),
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
   Layer.provideMerge(
@@ -904,6 +909,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(TunnelsRpc.layer),
       Layer.provide(OrchestrationHttp.layer),
       Layer.provide(PullRequestHttp.layer),
+      Layer.provide(DockerHttp.layer),
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
@@ -1237,9 +1243,11 @@ const layerMakeServer = Layer.unwrap(
       Layer.provide(PluginInstaller.layer),
       Layer.provideMerge(
         DeployService.layer.pipe(
+          Layer.provide(BuiltinDeployProviders.layer),
+          Layer.provideMerge(DockerDeploy.layer),
+          Layer.provide(DockerEngine.layer),
           Layer.provide(DeployService.layerWorkspace),
           Layer.provide(DeployStore.layer),
-          Layer.provide(BuiltinDeployProviders.layer),
         ),
       ),
       Layer.provide(PluginShop.layer),

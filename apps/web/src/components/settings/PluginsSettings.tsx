@@ -20,6 +20,7 @@ import {
 } from "./ObsidianSharedMemoryPanel";
 import { pluginCapabilityCopy } from "./pluginCapabilityCopy";
 import { PluginInstaller } from "./PluginInstaller";
+import { PluginSignInPanel } from "./PluginSignInPanel";
 import { PluginShopTab } from "./PluginShopTab";
 import { pluginInstallError } from "./pluginInstall.logic";
 
@@ -194,6 +195,13 @@ function PluginSection({
         ) : null}
         {plugin.state === "running" && panel?.Panel ? (
           <panel.Panel environmentId={environmentId} />
+        ) : null}
+        {plugin.state === "running" && !panel?.Panel && plugin.manifest.signIn ? (
+          <PluginSignInPanel
+            key={plugin.message ?? ""}
+            environmentId={environmentId}
+            pluginId={plugin.manifest.id}
+          />
         ) : null}
       </div>
     </SettingsSection>

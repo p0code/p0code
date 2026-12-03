@@ -1,5 +1,5 @@
 /**
- * Built-in deploy providers (Vercel, Cloudflare). Secrets live under `deploy-builtin:<id>:<key>`,
+ * Built-in deploy providers (Vercel, Cloudflare, Docker). Secrets live under `deploy-builtin:<id>:<key>`,
  * isolated from `plugin-<id>-*`. Reads perform a one-time read-through copy from legacy plugin
  * secrets without deleting them, so already-linked accounts keep working across upgrades.
  */
@@ -25,6 +25,7 @@ import * as Option from "effect/Option";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as DeployCli from "./DeployCli.ts";
+import { DOCKER_PROVIDER_INFO, makeDockerDeployProvider } from "./docker/provider.ts";
 
 export interface BuiltinDeployProviderInfo {
   readonly id: string;
@@ -55,6 +56,7 @@ export const BUILTIN_DEPLOY_SECRET_PREFIX = "deploy-builtin:";
 export const BUILTIN_DEPLOY_PROVIDER_IDS: ReadonlyArray<string> = [
   VERCEL_PROVIDER_INFO.id,
   CLOUDFLARE_PROVIDER_INFO.id,
+  DOCKER_PROVIDER_INFO.id,
 ];
 
 export const isBuiltinDeployProviderId = (id: string): boolean =>
@@ -134,9 +136,11 @@ export const layer = Layer.effect(
       storage: secretStorage(secrets, CLOUDFLARE_PROVIDER_INFO.id),
       cliSession: cloudflareCli.session,
     });
+    const docker = yield* makeDockerDeployProvider;
     return BuiltinDeployProviders.of([
       { info: VERCEL_PROVIDER_INFO, provider: vercel, cli: vercelCli },
       { info: CLOUDFLARE_PROVIDER_INFO, provider: cloudflare, cli: cloudflareCli },
+      { info: DOCKER_PROVIDER_INFO, provider: docker },
     ]);
   }),
 );

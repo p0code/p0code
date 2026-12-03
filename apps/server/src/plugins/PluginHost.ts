@@ -1,4 +1,5 @@
 import {
+  HttpQuotaAccount,
   type PluginInfo,
   type PluginInvokeInput,
   type PluginManifest,
@@ -23,6 +24,8 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -84,6 +87,49 @@ export const layerAgentInstructions = Layer.effect(
   }),
 );
 
+export interface PluginUsageLimitSource {
+  readonly pluginId: string;
+  readonly label: string;
+  /** Decoded at the host boundary; fails with the plugin's own message. */
+  readonly read: Effect.Effect<ReadonlyArray<HttpQuotaAccount>, { readonly message: string }>;
+}
+
+/**
+ * Late-bound reader for running plugins' usage limit sources, so `UsageLimitSources` (built far
+ * below `PluginHost`) can list them without a layer cycle. `changes` fires on every plugin change.
+ */
+export class PluginUsageLimitSources extends Context.Service<
+  PluginUsageLimitSources,
+  {
+    readonly current: Effect.Effect<ReadonlyArray<PluginUsageLimitSource>>;
+    readonly changes: Stream.Stream<void>;
+    readonly attach: (
+      current: Effect.Effect<ReadonlyArray<PluginUsageLimitSource>>,
+    ) => Effect.Effect<void>;
+    readonly notify: Effect.Effect<void>;
+  }
+>()("p0/plugins/PluginHost/PluginUsageLimitSources") {}
+
+export const layerUsageLimitSources = Layer.effect(
+  PluginUsageLimitSources,
+  Effect.gen(function* () {
+    const reader = yield* Ref.make<Effect.Effect<ReadonlyArray<PluginUsageLimitSource>>>(
+      Effect.succeed([]),
+    );
+    const pubsub = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
+    return PluginUsageLimitSources.of({
+      current: Effect.flatten(Ref.get(reader)),
+      changes: Stream.fromPubSub(pubsub),
+      attach: Effect.fn("PluginUsageLimitSources.attach")(function* (next) {
+        yield* Ref.set(reader, next);
+      }),
+      notify: PubSub.publish(pubsub, undefined).pipe(Effect.asVoid),
+    });
+  }),
+);
+
+const decodeQuotaAccounts = Schema.decodeUnknownEffect(Schema.Array(HttpQuotaAccount));
+
 export class PluginHost extends Context.Service<
   PluginHost,
   {
@@ -122,7 +168,9 @@ const isEnabled = (settings: PluginSettings, id: string) =>
 
 const failureMessage = (cause: Cause.Cause<{ readonly message: string }>) => {
   const failure = cause.reasons.find(Cause.isFailReason);
-  return failure?.error.message ?? "The plugin stopped unexpectedly.";
+  // Plugin code is untyped at run time, so a failure may carry no message at all.
+  const message: unknown = failure?.error?.message;
+  return typeof message === "string" ? message : "The plugin stopped unexpectedly.";
 };
 
 const make = Effect.gen(function* () {
@@ -351,6 +399,38 @@ const make = Effect.gen(function* () {
         provider: running.get(plugin.manifest.id)?.started.deployProvider ?? null,
       })),
   );
+
+  const usageLimitSources = Effect.sync(() =>
+    plugins.flatMap((plugin): ReadonlyArray<PluginUsageLimitSource> => {
+      if (!plugin.manifest.capabilities.includes("usage:limit-source")) return [];
+      const reader = running.get(plugin.manifest.id)?.started.usageLimits;
+      if (reader === undefined) return [];
+      return [
+        {
+          pluginId: plugin.manifest.id,
+          label: plugin.manifest.name,
+          // A defect in one plugin must not stop the host refreshing every other source.
+          read: Effect.suspend(() => reader).pipe(
+            Effect.flatMap((accounts) =>
+              decodeQuotaAccounts(accounts).pipe(
+                Effect.mapError(() => ({ message: "The plugin reported invalid usage limits." })),
+              ),
+            ),
+            Effect.catchCause((cause) => Effect.fail({ message: failureMessage(cause) })),
+          ),
+        },
+      ];
+    }),
+  );
+  const usageSlot = yield* Effect.serviceOption(PluginUsageLimitSources);
+  if (Option.isSome(usageSlot)) {
+    yield* usageSlot.value.attach(usageLimitSources);
+    yield* Effect.addFinalizer(() => usageSlot.value.attach(Effect.succeed([])));
+    yield* SubscriptionRef.changes(snapshotRef).pipe(
+      Stream.runForEach(() => usageSlot.value.notify),
+      Effect.forkScoped,
+    );
+  }
 
   const instructionsSlot = yield* Effect.serviceOption(PluginAgentInstructions);
   if (Option.isSome(instructionsSlot)) {

@@ -6,6 +6,7 @@ import {
   authScopeRequiredResponse,
   AssetCreateUrlInput,
   AuthAccessReadScope,
+  AuthDeployOperateScope,
   ServerSettingsPatch,
   ProviderInstanceMutation,
   requiredScopesForServerSettingsPatch,
@@ -283,6 +284,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.deployStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.deployLogs]: AuthOrchestrationReadScope,
   [WS_METHODS.deployDomains]: AuthOrchestrationReadScope,
+  // Container logs and state can carry an app's secrets, so reads need the Docker scope too.
+  [WS_METHODS.dockerList]: AuthDeployOperateScope,
+  [WS_METHODS.dockerInspect]: AuthDeployOperateScope,
+  [WS_METHODS.dockerLogs]: AuthDeployOperateScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
 
 export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope {

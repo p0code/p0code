@@ -960,6 +960,8 @@
   "bace35968a82a17e": "Parcourir les fichiers de l’hôte, rechercher dans les espaces de travail et inspecter les modifications locales.",
   "9938941af8a7afc8": "Écrire des fichiers",
   "9539f815da4c2838": "Modifier les fichiers de l’espace de travail et enregistrer les plans sur le disque.",
+  "4b3cdc9cb9cce355": "Déployer des conteneurs",
+  "bd7183a318dbbf3c": "Lancer, inspecter et supprimer les déploiements Docker de cet environnement.",
   "9a6a00f2d197db82": "Voir les accès",
   "57fc904473647c8d": "Inspecter les liens d’appairage et les clients autorisés.",
   "f4ad401ab58de6b6": "Gérer les accès",
@@ -5447,5 +5449,6 @@
   "ad208e3e32c85029": "Tout masquer",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Appels d’outils dans la discussion",
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "b5bac17734b14770": "Solde"
 }

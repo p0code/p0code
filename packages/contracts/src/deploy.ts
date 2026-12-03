@@ -59,7 +59,12 @@ export const DeployEnvVars = Schema.Record(Schema.String, Schema.String);
 export type DeployEnvVars = typeof DeployEnvVars.Type;
 
 /** What a provider project is, so nothing has to guess from an id prefix. */
-export const DeployTargetKind = Schema.Literals(["pages", "worker", "vercel-project"]);
+export const DeployTargetKind = Schema.Literals([
+  "pages",
+  "worker",
+  "vercel-project",
+  "docker-app",
+]);
 export type DeployTargetKind = typeof DeployTargetKind.Type;
 
 /** One linked account of a provider, made by the host when someone links it. */
