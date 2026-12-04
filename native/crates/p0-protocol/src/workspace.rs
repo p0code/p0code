@@ -16,6 +16,8 @@ pub const RPC_ASSETS_CREATE_URL: &str = "assets.createUrl";
 pub const RPC_VCS_LIST_REFS: &str = "vcs.listRefs";
 pub const RPC_VCS_SWITCH_REF: &str = "vcs.switchRef";
 pub const RPC_VCS_CREATE_REF: &str = "vcs.createRef";
+pub const RPC_GIT_RESOLVE_PULL_REQUEST: &str = "git.resolvePullRequest";
+pub const RPC_GIT_PREPARE_PULL_REQUEST_THREAD: &str = "git.preparePullRequestThread";
 
 /// `PROJECT_SEARCH_ENTRIES_MAX_LIMIT`.
 pub const SEARCH_ENTRIES_MAX_LIMIT: u32 = 200;
@@ -346,4 +348,56 @@ pub enum ProjectMutation {
 pub struct EnsureScratchProjectResult {
     #[serde(rename = "projectId")]
     pub project_id: String,
+}
+
+/// `GitPullRequestRefInput`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GitPullRequestRefInput {
+    pub cwd: String,
+    pub reference: String,
+}
+
+/// `GitResolvedPullRequest`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedPullRequest {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub base_branch: String,
+    pub head_branch: String,
+    /// `open`, `closed` or `merged`.
+    pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitResolvePullRequestResult {
+    pub pull_request: ResolvedPullRequest,
+}
+
+/// `GitPreparePullRequestThreadInput`: `mode` is `local` or `worktree`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPreparePullRequestThreadInput {
+    pub cwd: String,
+    pub reference: String,
+    pub mode: String,
+}
+
+/// `GitPreparePullRequestThreadResult`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPreparePullRequestThreadResult {
+    pub pull_request: ResolvedPullRequest,
+    pub branch: String,
+    pub worktree_path: Option<String>,
+    /// False when local work kept a reused worktree off the pull request's head; absent on
+    /// older servers, which always reached it.
+    #[serde(default = "default_true")]
+    pub is_on_pull_request_head: bool,
+}
+
+fn default_true() -> bool {
+    true
 }

@@ -471,6 +471,11 @@ impl P0App {
             Dialog::CustomSnooze { error, .. } => {
                 ("Custom snooze", None, "Snooze", error.clone(), false, false)
             }
+            Dialog::CheckoutPullRequest(d) => ("", Some(&d.input), "", None, false, false),
+        };
+        let pull_request = match dialog {
+            Dialog::CheckoutPullRequest(d) => Some(d),
+            _ => None,
         };
         let custom = match dialog {
             Dialog::CustomSnooze { .. } => {
@@ -509,17 +514,50 @@ impl P0App {
                 ),
             );
         }
-        buttons = buttons
-            .child(div().flex_1())
-            .child(
-                action_button(palette, "dialog-cancel", None, self.tr("Cancel"), false)
-                    .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx))),
-            )
-            .child(
+        buttons = buttons.child(div().flex_1()).child(
+            action_button(palette, "dialog-cancel", None, self.tr("Cancel"), false)
+                .when(pull_request.is_some_and(|d| d.preparing.is_some()), |d| {
+                    d.opacity(0.64)
+                })
+                .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx))),
+        );
+        buttons = if let Some(d) = pull_request {
+            let ready = d.can_check_out(cx);
+            let mode_button = |id: &'static str, mode: &'static str, primary: bool| {
+                action_button(
+                    palette,
+                    id,
+                    None,
+                    self.pull_request_button_label(d, mode),
+                    primary,
+                )
+                .when(!ready, |b| b.opacity(0.64))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.check_out_pull_request(mode, window, cx)
+                }))
+            };
+            buttons
+                .child(mode_button("dialog-pr-local", "local", false))
+                .child(mode_button("dialog-pr-worktree", "worktree", true))
+        } else {
+            buttons.child(
                 action_button(palette, "dialog-confirm", None, self.tr(confirm), true)
                     .when(busy, |d| d.opacity(0.64))
                     .on_click(cx.listener(|this, _, window, cx| this.submit_dialog(window, cx))),
-            );
+            )
+        };
+        let heading = match pull_request {
+            Some(_) => self.pull_request_heading(),
+            None => self.tr(title),
+        };
+        let field_label = match (folder, pull_request) {
+            (true, _) => Some(self.tr("Folder path")),
+            (_, Some(_)) => Some(self.pull_request_field_label()),
+            _ => None,
+        };
+        let pull_request_body = pull_request
+            .map(|d| self.render_pull_request_body(d, palette, cx))
+            .unwrap_or_default();
         let card = div()
             .id("dialog-card")
             .occlude()
@@ -539,17 +577,16 @@ impl P0App {
                 div()
                     .text_size(px(tokens::TEXT_BASE.size))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(SharedString::from(self.tr(title))),
+                    .child(SharedString::from(heading)),
             )
-            .when(folder, |d| {
-                d.child(
-                    div()
-                        .text_size(px(tokens::TEXT_XS.size))
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(self.tr("Folder path"))),
-                )
-            })
+            .children(field_label.map(|label| {
+                div()
+                    .text_size(px(tokens::TEXT_XS.size))
+                    .text_color(palette.muted_foreground)
+                    .child(SharedString::from(label))
+            }))
             .children(input.map(Input::new))
+            .children(pull_request_body)
             .children(custom)
             .children(error.map(|error| {
                 div()

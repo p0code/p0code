@@ -14,6 +14,7 @@ use gpui_kit::{
 use p0_protocol::{VcsListRefsResult, VcsRef, WorkspaceStrategy};
 use p0_theme as tokens;
 
+use super::pull_request::parse_reference;
 use super::{P0App, flow};
 use crate::theme::AppPalette;
 use gpui_kit::Entity;
@@ -132,6 +133,32 @@ fn strategy(
 }
 
 impl P0App {
+    /// The folder the draft's project works in, when it has git to check a pull request out in.
+    pub(super) fn checkout_root(&self) -> Option<String> {
+        self.checkout_project().map(|(_, root)| root)
+    }
+
+    /// Puts a checked-out pull request's branch on the draft: the project folder when it was
+    /// checked out there, else the worktree it got.
+    pub(super) fn use_pull_request_checkout(
+        &mut self,
+        branch: String,
+        worktree_path: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.checkout.mode = Some(EnvMode::Local);
+        match worktree_path {
+            Some(path) => self.checkout.worktree = Some((path, branch)),
+            None => {
+                self.checkout.worktree = None;
+                if let Some(root) = self.checkout_root() {
+                    self.list_refs(root, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
     /// The project a draft is in, unless it is the scratch project, which has no git.
     fn checkout_project(&self) -> Option<(String, String)> {
         if self.selected_thread_id.is_some() {
@@ -348,6 +375,12 @@ impl P0App {
 
     fn pick_first_ref(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.branch_query(cx);
+        // The pull request row leads the list, so Enter takes it.
+        if let Some(reference) = parse_reference(&query) {
+            self.close_branch_picker(window, cx);
+            self.open_pull_request_dialog(reference, window, cx);
+            return;
+        }
         let Some(refs) = self.repo_refs().map(<[VcsRef]>::to_vec) else {
             return;
         };
@@ -453,6 +486,43 @@ impl P0App {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.checkout.start_from_origin = Some(!on);
                         cx.notify();
+                    })),
+            );
+        }
+        if let Some(reference) = parse_reference(&query) {
+            list = list.child(
+                row(SharedString::from("branch-checkout-pull-request"))
+                    .child(
+                        svg()
+                            .path(SharedString::from("icons/git-pull-request.svg"))
+                            .flex_none()
+                            .size(px(14.0))
+                            .text_color(palette.muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .py(px(4.0))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(SharedString::from(self.pull_request_heading())),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(tokens::TEXT_XS.size))
+                                    .text_color(palette.muted_foreground)
+                                    .child(SharedString::from(reference.clone())),
+                            ),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.close_branch_picker(window, cx);
+                        this.open_pull_request_dialog(reference.clone(), window, cx);
                     })),
             );
         }

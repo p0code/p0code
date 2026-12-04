@@ -38,6 +38,8 @@ pub enum Dialog {
         input: Entity<InputState>,
         _sub: Subscription,
     },
+    /// The web's `PullRequestThreadDialog`, opened from the branch picker.
+    CheckoutPullRequest(Box<super::pr_dialog::PullRequestDialog>),
     /// The web's `CustomSnoozeDialog`; the date can be typed or picked from a calendar.
     CustomSnooze {
         thread_id: String,
@@ -364,6 +366,10 @@ impl P0App {
     }
 
     pub(crate) fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A checkout in flight cannot be cancelled from here.
+        if matches!(&self.dialog, Some(Dialog::CheckoutPullRequest(d)) if d.preparing.is_some()) {
+            return;
+        }
         if let Some(dialog) = self.dialog.take() {
             // Kept while it fades out.
             self.motion.leaving_dialog = Some(dialog);
@@ -397,6 +403,9 @@ impl P0App {
                 }
                 self.bridge.rename_thread(thread_id.clone(), title);
                 self.close_dialog(window, cx);
+            }
+            Some(Dialog::CheckoutPullRequest(_)) => {
+                self.check_out_pull_request("worktree", window, cx)
             }
             Some(Dialog::CustomSnooze {
                 thread_id,
