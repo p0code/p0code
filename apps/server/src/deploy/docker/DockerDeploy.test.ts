@@ -19,6 +19,7 @@ import {
   parseSize,
   parseStats,
   runArgs,
+  toContainer,
 } from "./DockerEngine.ts";
 
 const USAGE: DockerUsage = {
@@ -481,5 +482,22 @@ describe("DockerEngine helpers", () => {
       "2026-01-01T00:00:02.000Z err a",
       "2026-01-01T00:00:03.000Z out b",
     ]);
+  });
+});
+
+describe("published port", () => {
+  it("is the published one, not the first exposed one", () => {
+    const binding = [{ HostIp: "127.0.0.1", HostPort: "32768" }];
+    const raw = {
+      Id: "c1",
+      Name: "/web",
+      Image: "sha256:x",
+      Config: { Image: "nginx", Labels: {}, Env: [] },
+      State: { Status: "running", ExitCode: 0, Error: "" },
+      RestartCount: 0,
+      NetworkSettings: { Ports: { "80/tcp": null, "443/tcp": binding } },
+      HostConfig: { PortBindings: { "443/tcp": binding } },
+    };
+    assert.deepStrictEqual(toContainer(raw).port, { container: 443, host: 32768 });
   });
 });

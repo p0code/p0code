@@ -205,16 +205,19 @@ const HEALTH = new Set<string>(["healthy", "unhealthy", "starting"]);
 const firstPort = (
   bindings: typeof PortBindings.Type | undefined,
 ): { readonly container: number; readonly host: number | null } | null => {
+  // Docker lists every exposed port, published or not, so a published one wins.
+  let unpublished: { readonly container: number; readonly host: null } | null = null;
   for (const [key, hosts] of Object.entries(bindings ?? {})) {
     const container = Number.parseInt(key, 10);
     if (!Number.isInteger(container) || !key.endsWith("/tcp")) continue;
     const host = Number.parseInt(hosts?.[0]?.HostPort ?? "", 10);
-    return { container, host: Number.isInteger(host) && host > 0 ? host : null };
+    if (Number.isInteger(host) && host > 0) return { container, host };
+    unpublished ??= { container, host: null };
   }
-  return null;
+  return unpublished;
 };
 
-const toContainer = (raw: typeof InspectedContainer.Type): DockerContainer => {
+export const toContainer = (raw: typeof InspectedContainer.Type): DockerContainer => {
   const live = firstPort(raw.NetworkSettings.Ports);
   const configured = firstPort(raw.HostConfig.PortBindings);
   const health = raw.State.Health?.Status ?? "none";
@@ -235,7 +238,8 @@ const toContainer = (raw: typeof InspectedContainer.Type): DockerContainer => {
     restartCount: raw.RestartCount,
     exitCode: raw.State.ExitCode,
     error: raw.State.Error ?? "",
-    port: live ?? configured,
+    // A stopped container has no live bindings, only the ones it was configured with.
+    port: live?.host == null ? (configured ?? live) : live,
   };
 };
 

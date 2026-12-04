@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - reads and writes the real roles file
+
 import { expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -11,12 +13,16 @@ import {
   type OrchestratorMcpDelegateTaskResult,
   type ServerProvider,
 } from "@t3tools/contracts";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import {
   isLaunchingJudgeCoordinator,
   judgeRuntimeMode,
   makeJudgePanel,
+  persistJudgeRoles,
   resolveJudges,
 } from "./JudgePanelService.ts";
 
@@ -205,3 +211,66 @@ it("keeps judges at or below the caller and steps Auto up only where a provider 
     judgeRuntimeMode("auto-accept-edits", "full-access", ["approval-required", "full-access"]),
   ).toBe("approval-required");
 });
+
+it.effect("keeps the picked panel across a restart and launches it once", () =>
+  Effect.gen(function* () {
+    const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "judge-roles-"));
+    const file = NodePath.join(directory, "judge-roles.json");
+    persistJudgeRoles(file);
+    const launched: OrchestratorMcpDelegateTaskInput[] = [];
+    const options = [{ id: "reasoningEffort", value: "high" }];
+    const panel = makeJudgePanel({
+      settings: Effect.succeed({
+        ...DEFAULT_SERVER_SETTINGS,
+        judges: [
+          {
+            providerInstanceId: ProviderInstanceId.make("configured"),
+            model: "gpt-6.1-sol",
+            options,
+            enabled: true,
+          },
+        ],
+      }),
+      providers: Effect.succeed([provider("configured"), provider("picked")]),
+      callerRuntimeMode: Effect.succeed("full-access"),
+      delegate: (_, input) => {
+        launched.push(input);
+        return Effect.succeed({ ...result, childThreadId: ThreadId.make("restarted") });
+      },
+    });
+    const picked = {
+      providerInstanceId: ProviderInstanceId.make("picked"),
+      model: "gpt-6.1-sol",
+      enabled: true,
+    };
+    yield* panel.convene(scope, { members: [picked], focus: "Auth" });
+    // The coordinator runs on the picked judge and can still see its own tool.
+    expect(launched[0]?.target?.providerInstanceId).toBe("picked");
+    expect(launched[0]?.role).toBe("general");
+
+    persistJudgeRoles(file);
+    expect(isLaunchingJudgeCoordinator("restarted")).toBe(true);
+    launched.length = 0;
+    const coordinator = {
+      ...scope,
+      thread: { ...scope.thread!, threadId: ThreadId.make("restarted") },
+    };
+    // It drops the member list; the stored panel still wins.
+    const [first, second] = yield* Effect.all(
+      [
+        panel.convene(coordinator, { asCoordinator: true }).pipe(Effect.result),
+        panel.convene(coordinator, { asCoordinator: true }).pipe(Effect.result),
+      ],
+      { concurrency: "unbounded" },
+    );
+    expect([first._tag, second._tag].toSorted()).toEqual(["Failure", "Success"]);
+    expect(launched.map((task) => task.target?.providerInstanceId)).toEqual(["picked"]);
+
+    // A judge named only by model keeps its configured instance and options.
+    launched.length = 0;
+    yield* panel.convene(scope, { members: [{ model: "gpt-6.1-sol", enabled: true }] });
+    expect(launched[0]?.target?.providerInstanceId).toBe("configured");
+    expect(launched[0]?.target?.options).toEqual(options);
+    NodeFS.rmSync(directory, { recursive: true, force: true });
+  }),
+);

@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - roles are read synchronously by tool listing
+import * as NodeFS from "node:fs";
+
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import { McpInvocationContext } from "./McpInvocationContext.ts";
@@ -17,19 +20,57 @@ import * as Effect from "effect/Effect";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { clampRuntimeMode, runtimeModeRank } from "./delegatedTaskModes.ts";
 
-const coordinators = new Set<string>();
-const expandedCoordinators = new Set<string>();
+interface Coordinator {
+  /** The panel the main agent asked for. The coordinator launches this, whatever it passes. */
+  readonly request: OrchestratorMcpConveneJudgesInput;
+  readonly expanded: boolean;
+}
+const coordinators = new Map<string, Coordinator>();
 const reviewers = new Set<string>();
+const encodeRoles = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+let rolesFile: string | undefined;
+// Roles are read synchronously while listing tools, so they live in memory and are mirrored to disk.
+const saveRoles = () => {
+  if (rolesFile === undefined) return;
+  try {
+    NodeFS.writeFileSync(
+      rolesFile,
+      encodeRoles({
+        coordinators: [...coordinators].slice(-MAX_SAVED_ROLES),
+        reviewers: [...reviewers].slice(-MAX_SAVED_ROLES),
+      }),
+    );
+  } catch {
+    // A panel still works until the next restart.
+  }
+};
+/** Reloads the roles saved in `file`, so a restart does not strand a running panel. */
+export const persistJudgeRoles = (file: string) => {
+  rolesFile = file;
+  coordinators.clear();
+  reviewers.clear();
+  try {
+    const saved = decodeRoles(NodeFS.readFileSync(file, "utf8"));
+    for (const [key, coordinator] of saved.coordinators) coordinators.set(key, coordinator);
+    for (const key of saved.reviewers) reviewers.add(key);
+  } catch {
+    // Nothing saved yet, or unreadable.
+  }
+};
 const coordinatorKey = (scope: McpInvocationScope, threadId: string) =>
   `${scope.environmentId}:${threadId}`;
-export const markReviewThread = (scope: McpInvocationScope, threadId: string) =>
+export const markReviewThread = (scope: McpInvocationScope, threadId: string) => {
   reviewers.add(coordinatorKey(scope, threadId));
+  saveRoles();
+};
 export const isJudgeReviewer = (scope: McpInvocationScope) =>
   scope.thread !== undefined && reviewers.has(coordinatorKey(scope, scope.thread.threadId));
 
 /** A coordinator thread whose one convene_judges launch is still ahead of it. */
 export const isLaunchingJudgeCoordinator = (threadId: string) =>
-  [...coordinators].some((key) => key.endsWith(`:${threadId}`) && !expandedCoordinators.has(key));
+  [...coordinators].some(
+    ([key, coordinator]) => key.endsWith(`:${threadId}`) && !coordinator.expanded,
+  );
 
 export const judgeToolEnabled = () => {
   const fiber = Fiber.getCurrent();
@@ -57,6 +98,38 @@ export function judgeRuntimeMode(
 }
 
 const encodePanelRequest = Schema.encodeSync(Schema.fromJsonString(PanelInput));
+const MAX_SAVED_ROLES = 500;
+const decodeRoles = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      coordinators: Schema.Array(
+        Schema.Tuple([
+          Schema.String,
+          Schema.Struct({ request: PanelInput, expanded: Schema.Boolean }),
+        ]),
+      ),
+      reviewers: Schema.Array(Schema.String),
+    }),
+  ),
+);
+
+/** A judge picked by name keeps the instance and options the owner configured for it. */
+const withConfigured = (member: JudgeMember, configured: ReadonlyArray<JudgeMember>) => {
+  const match = configured.find(
+    (judge) =>
+      judge.model === member.model &&
+      (member.providerInstanceId
+        ? judge.providerInstanceId === member.providerInstanceId
+        : !member.driverKind || judge.driverKind === member.driverKind),
+  );
+  const providerInstanceId = member.providerInstanceId ?? match?.providerInstanceId;
+  const options = member.options ?? match?.options;
+  return {
+    ...member,
+    ...(providerInstanceId ? { providerInstanceId } : {}),
+    ...(options ? { options } : {}),
+  };
+};
 
 export function resolveJudges(
   members: ReadonlyArray<JudgeMember>,
@@ -115,17 +188,18 @@ export function makeJudgePanel(deps: {
       input: OrchestratorMcpConveneJudgesInput,
     ) {
       const key = scope.thread ? coordinatorKey(scope, scope.thread.threadId) : undefined;
+      const own = key === undefined ? undefined : coordinators.get(key);
       if (
         isJudgeReviewer(scope) ||
-        (input.asCoordinator &&
-          (key === undefined || !coordinators.has(key) || expandedCoordinators.has(key))) ||
-        (!input.asCoordinator && key !== undefined && coordinators.has(key))
+        (input.asCoordinator && (own === undefined || own.expanded)) ||
+        (!input.asCoordinator && own !== undefined)
       )
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
           message:
             "Only this panel's coordinator may launch its judges; reviewers cannot create panels.",
         });
+      const panel = input.asCoordinator && own ? own.request : input;
       const settings = yield* deps.settings;
       const providers = yield* deps.providers;
       const callerRuntimeMode = yield* deps.callerRuntimeMode;
@@ -136,7 +210,10 @@ export function makeJudgePanel(deps: {
           providers.find((provider) => provider.instanceId === providerInstanceId)
             ?.supportedRuntimeModes,
         );
-      const resolved = resolveJudges(input.members ?? settings.judges, providers);
+      const resolved = resolveJudges(
+        panel.members?.map((member) => withConfigured(member, settings.judges)) ?? settings.judges,
+        providers,
+      );
       const available = resolved.flatMap((entry) =>
         entry.target ? [{ ...entry, target: entry.target }] : [],
       );
@@ -149,9 +226,17 @@ export function makeJudgePanel(deps: {
           message:
             "No enabled judges have an available provider and model. Configure Judges in Settings.",
         });
-      const focus = input.focus ?? settings.judgeDefaultScope;
-      if (input.asCoordinator) {
-        if (key) expandedCoordinators.add(key);
+      const focus = panel.focus ?? settings.judgeDefaultScope;
+      if (input.asCoordinator && key !== undefined && own !== undefined) {
+        // Claim the one launch before yielding, so two calls cannot both fan out.
+        if (coordinators.get(key)?.expanded !== false)
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "This panel's judges are already launching.",
+          });
+        coordinators.set(key, { ...own, expanded: true });
+        saveRoles();
+        const requestId = panel.clientRequestId ?? input.clientRequestId;
         const tasks = yield* Effect.forEach(
           available,
           (entry, index) =>
@@ -165,9 +250,7 @@ export function makeJudgePanel(deps: {
                 runtimeMode: runtimeModeOn(entry.target.providerInstanceId),
                 isolation: "shared",
                 mode: "async",
-                ...(input.clientRequestId
-                  ? { clientRequestId: `${input.clientRequestId}:judge:${index}` }
-                  : {}),
+                ...(requestId ? { clientRequestId: `${requestId}:judge:${index}` } : {}),
               })
               .pipe(Effect.result),
           { concurrency: "unbounded" },
@@ -175,6 +258,9 @@ export function makeJudgePanel(deps: {
         for (const result of tasks)
           if (result._tag === "Success" && result.success.childThreadId !== null)
             reviewers.add(coordinatorKey(scope, result.success.childThreadId));
+        // Nothing launched: leave the coordinator able to try again.
+        if (tasks.every((result) => result._tag === "Failure")) coordinators.set(key, own);
+        saveRoles();
         return {
           tasks: tasks.flatMap((result) => (result._tag === "Success" ? [result.success] : [])),
           skipped: [
@@ -191,18 +277,23 @@ export function makeJudgePanel(deps: {
         ...entry.member,
         providerInstanceId: entry.target.providerInstanceId,
       }));
-      const request = encodePanelRequest({
+      const request = {
         members,
         focus,
         asCoordinator: true,
         ...(input.clientRequestId ? { clientRequestId: input.clientRequestId } : {}),
-      });
+      } satisfies OrchestratorMcpConveneJudgesInput;
+      const requestJson = encodePanelRequest(request);
+      // A panel picked for this call stays off the caller's account, coordinator included.
+      const picked = input.members ? available[0]?.target : undefined;
       const coordinator = yield* deps.delegate(scope, {
         title: "Judges panel",
-        task: `Coordinate an independent panel of judges. Do not edit files or implement fixes. First call convene_judges with this exact JSON: ${request}\nWait for ALL launched judges to finish using existing completion notifications; do not poll or finish while children are working. If a judge fails, report that explicitly. Do not launch replacements. Then return ONE aggregated report to your parent: deduplicate findings by underlying issue, group by severity P0/P1/P2/P3, include concrete file:line evidence and the models that agreed. Preserve disagreements and single-judge findings. Include skipped or failed models and say explicitly if no actionable findings were found. The parent agent should validate findings, fix real issues, and run relevant tests.\nUnavailable judges skipped before launch: ${skipped.join(", ") || "none"}.\nReviewer rubric: ${settings.judgeInstructions}`,
-        role: "review",
+        task: `Coordinate an independent panel of judges. Do not edit files or implement fixes. First call convene_judges with this exact JSON: ${requestJson}\nWait for ALL launched judges to finish using existing completion notifications; do not poll or finish while children are working. If a judge fails, report that explicitly. Do not launch replacements. Then return ONE aggregated report to your parent: deduplicate findings by underlying issue, group by severity P0/P1/P2/P3, include concrete file:line evidence and the models that agreed. Preserve disagreements and single-judge findings. Include skipped or failed models and say explicitly if no actionable findings were found. The parent agent should validate findings, fix real issues, and run relevant tests.\nUnavailable judges skipped before launch: ${skipped.join(", ") || "none"}.\nReviewer rubric: ${settings.judgeInstructions}`,
+        // Not "review": that would hide convene_judges from the coordinator itself.
+        role: "general",
+        ...(picked ? { target: picked } : {}),
         interactionMode: "inherit",
-        runtimeMode: runtimeModeOn(scope.thread?.providerInstanceId),
+        runtimeMode: runtimeModeOn(picked?.providerInstanceId ?? scope.thread?.providerInstanceId),
         isolation: "shared",
         mode: "async",
         ...(input.clientRequestId ? { clientRequestId: input.clientRequestId } : {}),
@@ -212,8 +303,11 @@ export function makeJudgePanel(deps: {
           code: "orchestration_error",
           message: "Judge coordinator did not create a child thread.",
         });
-      reviewers.delete(coordinatorKey(scope, coordinator.childThreadId));
-      coordinators.add(coordinatorKey(scope, coordinator.childThreadId));
+      coordinators.set(coordinatorKey(scope, coordinator.childThreadId), {
+        request,
+        expanded: false,
+      });
+      saveRoles();
       return { tasks: [coordinator], skipped };
     }),
   };
