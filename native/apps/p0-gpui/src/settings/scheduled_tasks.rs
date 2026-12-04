@@ -11,7 +11,7 @@ use gpui_kit::{
 use serde_json::Value;
 
 use crate::app::P0App;
-use crate::settings::{ui, web_url};
+use crate::settings::{ui, web_control, web_url};
 use crate::theme::AppPalette;
 
 #[derive(Default)]
@@ -73,7 +73,7 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.bridge.ensure_scheduled_tasks_subscribed();
-        let web_tasks_url = web_url(self.bridge.base_url(), "/settings/scheduled-tasks");
+        let web_tasks_url = web_url(self.bridge.server(), "/settings/scheduled-tasks");
         let Some(list) = self.bridge.scheduled_tasks() else {
             return self.loading_note(palette);
         };
@@ -85,13 +85,15 @@ impl P0App {
             .map(|p| (p.id.as_str(), p.title.as_str()))
             .collect();
 
-        let edit = ui::ghost_button(
-            palette,
-            "sched-open-web",
-            "external-link",
-            self.text("Create / edit in browser"),
-        )
-        .on_click(move |_, _, cx| crate::external::open(&web_tasks_url, cx));
+        let edit = web_control(web_tasks_url, |url| {
+            ui::ghost_button(
+                palette,
+                "sched-open-web",
+                "external-link",
+                self.text("Create / edit in browser"),
+            )
+            .on_click(move |_, _, cx| crate::external::open(&url, cx))
+        });
         let mut section = self.section(palette, "Scheduled tasks").action(edit);
         if list.tasks.is_empty() {
             section = section.row(self.row(

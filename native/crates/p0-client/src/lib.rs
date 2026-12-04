@@ -2,6 +2,7 @@ pub mod attachments;
 pub mod auth;
 pub mod error;
 pub mod p0d;
+pub mod server;
 pub mod stores;
 pub mod sync;
 pub mod user_input;
@@ -14,6 +15,7 @@ pub use auth::{
 };
 pub use error::ClientError;
 pub use p0d::{P0dLaunchConfig, P0dProcess, ReadyFilePayload};
+pub use server::ServerAddress;
 pub use stores::{ShellState, ShellStore, ThreadState, ThreadStore};
 pub use sync::{run_durable_stream, wait_until_connected};
 pub use ws::{ClientConfig, ConnectionState, RpcClient, Subscription, revoked_session_retry_delay};

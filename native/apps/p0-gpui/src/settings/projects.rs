@@ -8,7 +8,7 @@ use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Shared
 use serde_json::{Value, json};
 
 use crate::app::P0App;
-use crate::settings::{ui, web_url};
+use crate::settings::{ui, web_control, web_url};
 use crate::theme::AppPalette;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +52,7 @@ impl P0App {
         };
         let ps = ProjectsServerSettings::from_json(&settings);
         let shell = self.bridge.shell_state();
-        let web_projects_url = web_url(self.bridge.base_url(), "/settings/projects");
+        let web_projects_url = web_url(self.bridge.server(), "/settings/projects");
 
         let mut thread_counts: HashMap<&str, usize> = HashMap::new();
         for t in &shell.threads {
@@ -67,13 +67,15 @@ impl P0App {
             ps.default_auto_pull,
             cx,
         );
-        let edit = ui::ghost_button(
-            palette,
-            "proj-open-web",
-            "external-link",
-            self.text("Edit scripts & icons in browser"),
-        )
-        .on_click(move |_, _, cx| crate::external::open(&web_projects_url, cx));
+        let edit = web_control(web_projects_url, |url| {
+            ui::ghost_button(
+                palette,
+                "proj-open-web",
+                "external-link",
+                self.text("Edit scripts & icons in browser"),
+            )
+            .on_click(move |_, _, cx| crate::external::open(&url, cx))
+        });
 
         let mut projects = self.section(palette, "Projects").action(edit);
         if shell.projects.is_empty() {

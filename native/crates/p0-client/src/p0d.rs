@@ -4,28 +4,40 @@
 //! rather than the Electron app's, so the two never share a `p0d` or sign each other out.
 //!
 //! `p0-gpui` never spawns `apps/server` directly; `p0d` owns the lazy Node sidecar.
+//!
+//! On Unix, unlike Electron, the `p0d` this module starts opens no network port: it serves a
+//! filesystem socket (`--socket`) and the socket's permissions are the sign-in.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use tokio::process::{Child, Command};
 use tracing::{info, warn};
 
 use crate::auth::{ensure_desktop_secret_file, read_desktop_secret_file};
 use crate::error::ClientError;
+use crate::server::ServerAddress;
 
 const READY_FILE_NAME: &str = "p0d-ready.json";
 const LOG_ROTATE_BYTES: u64 = 10 * 1024 * 1024;
+/// A socket address holds about 104 bytes (macOS), so a deeper home gets a shorter path.
+const MAX_SOCKET_PATH: usize = 100;
 /// p0d gives its Node sidecar up to 10 seconds to stop before it exits itself.
 const STOP_GRACE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadyFilePayload {
     pub pid: u32,
+    /// `0` and an empty `url` when the server is on a socket.
+    #[serde(default)]
     pub port: u16,
+    #[serde(default)]
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub socket: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -38,6 +50,9 @@ pub struct P0dLaunchConfig {
     /// `0` picks a free port, as Electron does on loopback.
     pub port: u16,
     pub ready_file: PathBuf,
+    /// `--socket`: serve here instead of `host` and `port`, with no desktop secret. The default
+    /// on Unix; `None` uses a network port.
+    pub socket: Option<PathBuf>,
     pub secret_file: PathBuf,
     pub log_file: PathBuf,
     /// `--legacy-server` command, already quoted for p0d's splitter.
@@ -57,6 +72,7 @@ impl P0dLaunchConfig {
         Self {
             configured_binary: None,
             ready_file: home_dir.join(READY_FILE_NAME),
+            socket: cfg!(unix).then(|| socket_path(&home_dir)),
             secret_file: home_dir.join("secrets").join("desktop-bootstrap-secret"),
             log_file: home_dir.join("logs").join("p0d.log"),
             home_dir,
@@ -75,15 +91,22 @@ impl P0dLaunchConfig {
             "serve".into(),
             "--home".into(),
             self.home_dir.clone().into(),
-            "--host".into(),
-            self.host.clone().into(),
-            "--port".into(),
-            self.port.to_string().into(),
-            "--ready-file".into(),
-            self.ready_file.clone().into(),
-            "--desktop-bootstrap-secret-file".into(),
-            self.secret_file.clone().into(),
         ];
+        if let Some(socket) = &self.socket {
+            args.push("--socket".into());
+            args.push(socket.into());
+        } else {
+            args.push("--host".into());
+            args.push(self.host.clone().into());
+            args.push("--port".into());
+            args.push(self.port.to_string().into());
+        }
+        args.push("--ready-file".into());
+        args.push(self.ready_file.clone().into());
+        if self.socket.is_none() {
+            args.push("--desktop-bootstrap-secret-file".into());
+            args.push(self.secret_file.clone().into());
+        }
         if let Some(legacy) = &self.legacy_server {
             args.push("--legacy-server".into());
             args.push(legacy.into());
@@ -98,7 +121,7 @@ impl P0dLaunchConfig {
 
 /// Handle to either an attached or child-spawned `p0d` daemon.
 pub struct P0dProcess {
-    url: String,
+    address: ServerAddress,
     pid: u32,
     bootstrap_secret: Option<String>,
     child: Option<Child>,
@@ -114,18 +137,29 @@ impl P0dProcess {
             .timeout(Duration::from_secs(2))
             .build()?;
 
-        if let Some(existing) = read_healthy(&http, &cfg.ready_file).await {
-            info!(url = %existing.url, pid = existing.pid, "attached to existing p0d");
-            let mismatch = attach_mismatch(&cfg, existing.pid);
+        if let Some((existing, address)) = read_healthy(&cfg, &http).await {
+            info!(server = %address, pid = existing.pid, "attached to existing p0d");
+            let mut mismatch = attach_mismatch(&cfg, existing.pid);
+            if cfg.socket.is_some() && address.socket().is_none() {
+                let reason = "it listens on a network port instead of this app's socket";
+                mismatch = Some(match mismatch {
+                    Some(other) => format!("{reason}; {other}"),
+                    None => reason.to_owned(),
+                });
+            }
             if let Some(reason) = &mismatch {
                 warn!(pid = existing.pid, %reason, "attached p0d was started differently");
             }
+            // The running p0d only knows the secret it read at start; never rotate it here.
+            let bootstrap_secret = match address {
+                ServerAddress::Url(_) => read_desktop_secret_file(&cfg.secret_file),
+                ServerAddress::Socket(_) => None,
+            };
             return Ok(Self {
                 mismatch,
-                url: existing.url,
+                address,
                 pid: existing.pid,
-                // The running p0d only knows the secret it read at start; never rotate it here.
-                bootstrap_secret: read_desktop_secret_file(&cfg.secret_file),
+                bootstrap_secret,
                 child: None,
                 ready_file: None,
             });
@@ -138,6 +172,20 @@ impl P0dProcess {
         // The log is shared between runs, so only what this start adds counts.
         let logged = std::fs::metadata(&cfg.log_file).map_or(0, |m| m.len());
         match Self::spawn_once(cfg.clone(), http).await {
+            // No falling back to a network port: say what is wrong instead.
+            Err(ClientError::Process(_))
+                if cfg.socket.is_some()
+                    && log_since_mentions(
+                        &cfg.log_file,
+                        logged,
+                        "flag provided but not defined: -socket",
+                    ) =>
+            {
+                Err(ClientError::Process(format!(
+                    "the p0d binary is too old for this app: it has no --socket. Rebuild it with `cd apps/p0d && go build`, or pass a newer one with --p0d-bin. See {}",
+                    cfg.log_file.display()
+                )))
+            }
             // A p0d that predates `--exit-with-parent` refuses it and exits; start it without.
             Err(ClientError::Process(_))
                 if cfg.exit_with_parent.is_some()
@@ -172,7 +220,10 @@ impl P0dProcess {
 
         std::fs::create_dir_all(&cfg.home_dir)?;
         let _ = std::fs::remove_file(&cfg.ready_file);
-        let secret = ensure_desktop_secret_file(&cfg.secret_file)?;
+        let secret = match &cfg.socket {
+            Some(_) => None,
+            None => Some(ensure_desktop_secret_file(&cfg.secret_file)?),
+        };
         let log = open_log(&cfg.log_file)?;
 
         let mut cmd = Command::new(&binary);
@@ -193,9 +244,9 @@ impl P0dProcess {
         })?;
         // Owned by a handle from here on, so abandoning this future mid-startup stops p0d too.
         let mut handle = Self {
-            url: String::new(),
+            address: ServerAddress::Url(String::new()),
             pid: child.id().unwrap_or_default(),
-            bootstrap_secret: Some(secret),
+            bootstrap_secret: secret,
             child: Some(child),
             ready_file: None,
             mismatch: None,
@@ -216,9 +267,12 @@ impl P0dProcess {
                     cfg.log_file.display()
                 )));
             }
-            if let Some(ready) = read_healthy(http, &cfg.ready_file).await {
-                info!(url = %ready.url, pid, "p0d is ready");
-                handle.url = ready.url;
+            // A p0d asked for a socket answers on one.
+            if let Some((_, address)) = read_healthy(&cfg, http).await
+                && address.socket() == cfg.socket.as_deref()
+            {
+                info!(server = %address, pid, "p0d is ready");
+                handle.address = address;
                 handle.ready_file = Some(cfg.ready_file);
                 return Ok(handle);
             }
@@ -234,8 +288,8 @@ impl P0dProcess {
         }
     }
 
-    pub fn url(&self) -> &str {
-        &self.url
+    pub fn address(&self) -> &ServerAddress {
+        &self.address
     }
 
     pub fn pid(&self) -> u32 {
@@ -346,9 +400,62 @@ fn open_log(path: &Path) -> Result<std::fs::File, ClientError> {
         .open(path)?)
 }
 
-async fn read_healthy(http: &reqwest::Client, ready_file: &Path) -> Option<ReadyFilePayload> {
-    let payload = read_ready_file(ready_file)?;
-    probe_healthz(http, &payload.url).await.then_some(payload)
+/// The server the ready file names, if it answers. A socket is only used when it is the one
+/// `cfg` would ask for and sits in a folder no one else can open.
+async fn read_healthy(
+    cfg: &P0dLaunchConfig,
+    http: &reqwest::Client,
+) -> Option<(ReadyFilePayload, ServerAddress)> {
+    let payload = read_ready_file(&cfg.ready_file)?;
+    let address = match &payload.socket {
+        Some(socket) if cfg.socket.as_ref() == Some(socket) && is_private_socket(socket) => {
+            ServerAddress::Socket(socket.clone())
+        }
+        None if !payload.url.is_empty() => ServerAddress::Url(payload.url.clone()),
+        _ => return None,
+    };
+    let healthy = match address.socket() {
+        None => probe_healthz(http, address.http_base()).await,
+        Some(_) => {
+            let client = address
+                .client_builder()
+                .timeout(Duration::from_secs(2))
+                .build()
+                .ok()?;
+            probe_healthz(&client, address.http_base()).await
+        }
+    };
+    healthy.then_some((payload, address))
+}
+
+/// Where `p0d` listens for a home: inside it, unless that is too long for a socket address.
+pub fn socket_path(home_dir: &Path) -> PathBuf {
+    let preferred = home_dir.join("run").join("p0d.sock");
+    if preferred.as_os_str().len() <= MAX_SOCKET_PATH {
+        return preferred;
+    }
+    let digest = Sha256::digest(home_dir.as_os_str().as_encoded_bytes());
+    let name: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    std::env::temp_dir()
+        .join(format!("p0d-{name}"))
+        .join("p0d.sock")
+}
+
+/// Whether only this user can reach `socket`: the temp-folder path could be squatted.
+#[cfg(unix)]
+fn is_private_socket(socket: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    // SAFETY: `getuid` has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    socket
+        .parent()
+        .and_then(|dir| std::fs::symlink_metadata(dir).ok())
+        .is_some_and(|dir| dir.is_dir() && dir.uid() == uid && dir.mode() & 0o077 == 0)
+}
+
+#[cfg(not(unix))]
+fn is_private_socket(_socket: &Path) -> bool {
+    false
 }
 
 fn read_ready_file(path: &Path) -> Option<ReadyFilePayload> {
@@ -757,8 +864,56 @@ mod tests {
     }
 
     #[test]
+    fn a_socket_replaces_the_port_and_the_secret() {
+        let mut cfg = P0dLaunchConfig::for_home("/h/userdata");
+        cfg.socket = Some(socket_path(&cfg.home_dir));
+        cfg.exit_with_parent = None;
+        assert_eq!(
+            cfg.serve_args(),
+            [
+                "serve",
+                "--home",
+                "/h/userdata",
+                "--socket",
+                "/h/userdata/run/p0d.sock",
+                "--ready-file",
+                "/h/userdata/p0d-ready.json",
+            ]
+        );
+        assert_eq!(
+            P0dLaunchConfig::for_home("/h/userdata").socket.is_some(),
+            cfg!(unix)
+        );
+    }
+
+    #[test]
+    fn a_deep_home_gets_a_socket_path_that_fits() {
+        let deep = Path::new("/h").join("d".repeat(200)).join("userdata");
+        let path = socket_path(&deep);
+        assert!(path.starts_with(std::env::temp_dir()), "{path:?}");
+        assert_eq!(path, socket_path(&deep));
+        assert_ne!(path, socket_path(&deep.join("other")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_in_a_folder_others_can_open_is_not_used() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("p0d-private-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let set =
+            |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        set(0o700);
+        assert!(is_private_socket(&dir.join("p0d.sock")));
+        set(0o755);
+        assert!(!is_private_socket(&dir.join("p0d.sock")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn serve_args_match_electron() {
         let mut cfg = P0dLaunchConfig::for_home("/h/userdata");
+        cfg.socket = None;
         cfg.legacy_server = Some("\"node\"".to_owned());
         let args: Vec<String> = cfg
             .serve_args()

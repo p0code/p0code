@@ -2,7 +2,7 @@
 #![cfg(unix)]
 
 use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -28,11 +28,28 @@ async fn healthz() -> u16 {
     port
 }
 
+fn healthz_on_socket(path: &Path) {
+    let listener = tokio::net::UnixListener::bind(path).unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = [0u8; 1024];
+                let _ = socket.read(&mut request).await;
+                let _ = socket
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .await;
+            });
+        }
+    });
+}
+
 /// A shell script as the p0d binary: it records its PID, optionally reports ready, and waits.
 fn fake_p0d(dir: &Path, ready_port: Option<u16>) -> (P0dLaunchConfig, PathBuf) {
     let home = dir.join("userdata");
     std::fs::create_dir_all(&home).unwrap();
     let mut cfg = P0dLaunchConfig::for_home(&home);
+    // The fake daemon reports a network port; the socket case has its own test.
+    cfg.socket = None;
     let pid_file = dir.join("pid");
     let ready = ready_port.map_or_else(String::new, |port| {
         format!(
@@ -102,6 +119,37 @@ async fn shutdown_stops_a_spawned_p0d_and_leaves_an_attached_one() {
 
     spawned.shutdown().await;
     wait_until_stopped(pid).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_p0d_on_a_socket_is_reached_without_a_port_or_secret() {
+    let dir = temp_dir("sock");
+    let (mut cfg, _) = fake_p0d(&dir, None);
+    // Short, because a socket address is.
+    let socket_dir = PathBuf::from(format!("/tmp/p0s-{}", std::process::id()));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&socket_dir)
+        .unwrap();
+    let socket = socket_dir.join("p0d.sock");
+    healthz_on_socket(&socket);
+    cfg.socket = Some(socket.clone());
+    std::fs::write(
+        &cfg.ready_file,
+        format!(
+            "{{\"pid\":{},\"port\":0,\"url\":\"\",\"socket\":\"{}\"}}",
+            std::process::id(),
+            socket.display()
+        ),
+    )
+    .unwrap();
+
+    let attached = P0dProcess::attach_or_spawn(cfg).await.unwrap();
+    assert!(!attached.spawned());
+    assert_eq!(attached.address().socket(), Some(socket.as_path()));
+    assert_eq!(attached.bootstrap_secret(), None);
+    std::fs::remove_dir_all(socket_dir).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
 

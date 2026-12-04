@@ -14,6 +14,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, Global, IntoElement, ParentElement as _, SharedString,
     Styled as _, Subscription, WeakEntity, Window, div, px,
 };
+use p0_client::ServerAddress;
 use p0_protocol::{
     AssetResource, ChatAttachment, CreateAssetUrlInput, CreateAssetUrlResult, RPC_ASSETS_CREATE_URL,
 };
@@ -114,6 +115,11 @@ impl PreviewPanel {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct AssetsUrl {
+    url: String,
+}
+
 /// Lets chat links, rendered by free functions with only `&mut App`, reach the Preview tab.
 pub struct LinkTarget {
     pub app: WeakEntity<P0App>,
@@ -141,7 +147,7 @@ pub fn open_link(url: &str, cx: &mut App) {
 impl P0App {
     /// Opens `text` in the Preview tab when the policy allows it; refusals show in the tab.
     pub(crate) fn open_preview(&mut self, text: &str, origin: Origin, cx: &mut Context<Self>) {
-        let base = self.bridge.base_url().to_owned();
+        let base = self.bridge.server().http_base().to_owned();
         let preview = &mut self.right_panel.preview;
         match policy::resolve(text, &base, origin) {
             Ok(url) => preview.show_page(url),
@@ -196,7 +202,14 @@ impl P0App {
         &self,
         source: &DocSource,
     ) -> impl Future<Output = Result<Url, String>> + use<> {
-        let base = self.bridge.base_url().to_owned();
+        // The webview and the browser cannot open a socket file, so `p0d` is asked for an
+        // address that serves signed asset URLs and nothing else.
+        let base = match self.bridge.server() {
+            ServerAddress::Url(url) => Ok(url.clone()),
+            ServerAddress::Socket(_) => Err(self
+                .bridge
+                .query::<_, AssetsUrl>("p0d.assetsUrl", serde_json::json!({}))),
+        };
         let fetch = self.bridge.query::<_, CreateAssetUrlResult>(
             RPC_ASSETS_CREATE_URL,
             CreateAssetUrlInput {
@@ -205,6 +218,10 @@ impl P0App {
         );
         async move {
             let signed = fetch.await?;
+            let base = match base {
+                Ok(url) => url,
+                Err(assets) => assets.await?.url,
+            };
             policy::asset_url(&base, &signed.relative_url)
                 .ok_or_else(|| "unexpected asset URL".to_owned())
         }

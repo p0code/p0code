@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use p0_theme as tokens;
 
-use super::{LocalPrefs, SECTIONS, Section, find_section, ui, web_url};
+use super::{LocalPrefs, SECTIONS, Section, find_section, ui, web_control, web_url};
 use crate::app::{P0App, SETTINGS_SIZE};
 use crate::motion::Hint as _;
 use crate::theme::AppPalette;
@@ -701,21 +701,21 @@ impl P0App {
             "/settings/diagnostics" => self.render_diagnostics(palette, cx).into_any_element(),
             super::LICENSES_PATH => self.render_licenses(palette, window, cx).into_any_element(),
             _ => {
-                let url = web_url(self.bridge.base_url(), section.path);
+                let url = web_url(self.bridge.server(), section.path);
                 ui::section(palette, self.i18n.tr(section.label).to_owned())
                     .row(
                         ui::row(
                             palette,
                             self.i18n.tr("Not in the native client yet.").to_owned(),
                         )
-                        .control(
+                        .control(web_control(url, |url| {
                             ui::button(
                                 palette,
                                 "settings-open-web",
                                 self.i18n.tr("Open in browser").to_owned(),
                             )
-                            .on_click(move |_, _, cx| crate::external::open(&url, cx)),
-                        ),
+                            .on_click(move |_, _, cx| crate::external::open(&url, cx))
+                        })),
                     )
                     .into_any_element()
             }

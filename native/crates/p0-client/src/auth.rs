@@ -41,6 +41,8 @@ pub enum AuthMode {
     },
     /// Pre-issued bearer token (e.g., for attaching to an existing dev server).
     BearerToken(String),
+    /// Nothing to present: the server is a filesystem socket only its owner can open.
+    SocketOwner,
     /// Remote DPoP pairing (ES256 keypair in OS keychain + single-use DPoP proofs).
     /// Out of scope for Phase 1; see `native/apps/p0-gpui/PARITY.md`.
     Dpop { key_id: String },
@@ -259,6 +261,7 @@ pub async fn issue_bearer_token(
             Ok(token.access_token)
         }
         AuthMode::BearerToken(token) => Ok(token.clone()),
+        AuthMode::SocketOwner => Ok(String::new()),
         AuthMode::Dpop { .. } => Err(ClientError::Unimplemented(
             "Remote DPoP pairing is not implemented yet; see native/apps/p0-gpui/PARITY.md",
         )),

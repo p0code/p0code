@@ -53,7 +53,7 @@ impl P0App {
             return self.loading_note(palette);
         };
         let acc = AccessServerSettings::from_json(&settings);
-        let web_access_url = web_url(self.bridge.base_url(), "/settings/access");
+        let web_access_url = web_url(self.bridge.server(), "/settings/access");
         let auth_policy = self
             .bridge
             .server_config()
@@ -126,21 +126,23 @@ impl P0App {
             );
         }
 
-        let open_web = ui::button(palette, "access-open-web", self.text("Open in browser"))
-            .on_click(move |_, _, cx| crate::external::open(&web_access_url, cx));
-        let sessions = self.section(palette, "Pairing & sessions").row(
-            self.row(
-                palette,
-                "Devices, pairing & relay",
-                "Pair phones/browsers, manage signed-in sessions, and configure relay servers in the web app.",
+        let sessions = web_access_url.map(|url| {
+            let open_web = ui::button(palette, "access-open-web", self.text("Open in browser"))
+                .on_click(move |_, _, cx| crate::external::open(&url, cx));
+            self.section(palette, "Pairing & sessions").row(
+                self.row(
+                    palette,
+                    "Devices, pairing & relay",
+                    "Pair phones/browsers, manage signed-in sessions, and configure relay servers in the web app.",
+                )
+                .control(open_web),
             )
-            .control(open_web),
-        );
+        });
 
         ui::page()
             .child(access)
             .child(tunnels)
-            .child(sessions)
+            .children(sessions)
             .into_any_element()
     }
 }

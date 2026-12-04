@@ -4,6 +4,7 @@
 //! The read loop never awaits a consumer. Bounded per-request queues acknowledge chunks only
 //! after consumption; a peer exceeding the queue budget fails that stream explicitly.
 
+use crate::server::ServerAddress;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -86,7 +87,7 @@ pub enum ConnectionState {
 
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
-    pub http_base_url: String,
+    pub server: ServerAddress,
     pub auth: AuthMode,
     pub ping_interval: Duration,
     pub liveness_timeout: Duration,
@@ -96,9 +97,9 @@ pub struct ClientConfig {
 }
 
 impl ClientConfig {
-    pub fn new(http_base_url: impl Into<String>, auth: AuthMode) -> Self {
+    pub fn new(server: impl Into<ServerAddress>, auth: AuthMode) -> Self {
         Self {
-            http_base_url: http_base_url.into(),
+            server: server.into(),
             auth,
             ping_interval: DEFAULT_PING_INTERVAL,
             liveness_timeout: DEFAULT_LIVENESS_TIMEOUT,
@@ -518,17 +519,51 @@ pub fn build_ws_url(http_base_url: &str) -> Result<Url, ClientError> {
     Ok(url)
 }
 
+/// Opens the socket and serves it until it closes; the instant is when it connected.
+async fn connect_and_run(
+    req: http::Request<()>,
+    config: &ClientConfig,
+    cmd_rx: &mut mpsc::UnboundedReceiver<ActorCmd>,
+    state_tx: &watch::Sender<ConnectionState>,
+) -> Result<(SessionOutcome, Instant), tokio_tungstenite::tungstenite::Error> {
+    #[cfg(unix)]
+    if let Some(path) = config.server.socket() {
+        let stream = tokio::net::UnixStream::connect(path).await?;
+        let (ws_stream, _) = tokio_tungstenite::client_async(req, stream).await?;
+        return Ok(serve_connected(ws_stream, config, cmd_rx, state_tx).await);
+    }
+    let (ws_stream, _) = tokio_tungstenite::connect_async(req).await?;
+    Ok(serve_connected(ws_stream, config, cmd_rx, state_tx).await)
+}
+
+async fn serve_connected<S>(
+    ws_stream: tokio_tungstenite::WebSocketStream<S>,
+    config: &ClientConfig,
+    cmd_rx: &mut mpsc::UnboundedReceiver<ActorCmd>,
+    state_tx: &watch::Sender<ConnectionState>,
+) -> (SessionOutcome, Instant)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let connected_at = Instant::now();
+    info!(server = %config.server, "connected to p0d WebSocket");
+    let _ = state_tx.send(ConnectionState::Connected);
+    (run_session(ws_stream, config, cmd_rx).await, connected_at)
+}
+
 async fn run_supervisor(
     config: ClientConfig,
     mut cmd_rx: mpsc::UnboundedReceiver<ActorCmd>,
     state_tx: watch::Sender<ConnectionState>,
 ) {
-    let http = reqwest::Client::builder()
+    let http = config
+        .server
+        .client_builder()
         .timeout(Duration::from_secs(10))
         .build()
         .unwrap_or_default();
 
-    let ws_url = match build_ws_url(&config.http_base_url) {
+    let ws_url = match build_ws_url(config.server.http_base()) {
         Ok(u) => u,
         Err(err) => {
             let _ = state_tx.send(ConnectionState::AuthFailed(err.to_string()));
@@ -556,35 +591,37 @@ async fn run_supervisor(
         let fresh_token = token.is_none();
         let bearer = match &token {
             Some(t) => t.clone(),
-            None => match issue_bearer_token(&http, &config.http_base_url, &config.auth).await {
-                Ok(t) => {
-                    token = Some(t.clone());
-                    t
-                }
-                Err(ClientError::Unimplemented(msg)) => {
-                    let _ = state_tx.send(ConnectionState::AuthFailed(msg.to_owned()));
-                    drain_until_shutdown(&mut cmd_rx).await;
-                    return;
-                }
-                Err(err) => {
-                    attempt = attempt.saturating_add(1);
-                    let delay = match &err {
-                        ClientError::RateLimited { retry_after } => *retry_after,
-                        _ => backoff_delay(attempt),
-                    };
-                    warn!(error = %err, attempt, delay_ms = delay.as_millis() as u64, "sign-in failed; retrying");
-                    let _ = state_tx.send(ConnectionState::Reconnecting {
-                        attempt,
-                        next_retry_ms: delay.as_millis() as u64,
-                        last_error: err.to_string(),
-                    });
-                    if wait_retry_or_shutdown(&mut cmd_rx, delay).await == Wake::Shutdown {
-                        let _ = state_tx.send(ConnectionState::Disconnected);
+            None => {
+                match issue_bearer_token(&http, config.server.http_base(), &config.auth).await {
+                    Ok(t) => {
+                        token = Some(t.clone());
+                        t
+                    }
+                    Err(ClientError::Unimplemented(msg)) => {
+                        let _ = state_tx.send(ConnectionState::AuthFailed(msg.to_owned()));
+                        drain_until_shutdown(&mut cmd_rx).await;
                         return;
                     }
-                    continue;
+                    Err(err) => {
+                        attempt = attempt.saturating_add(1);
+                        let delay = match &err {
+                            ClientError::RateLimited { retry_after } => *retry_after,
+                            _ => backoff_delay(attempt),
+                        };
+                        warn!(error = %err, attempt, delay_ms = delay.as_millis() as u64, "sign-in failed; retrying");
+                        let _ = state_tx.send(ConnectionState::Reconnecting {
+                            attempt,
+                            next_retry_ms: delay.as_millis() as u64,
+                            last_error: err.to_string(),
+                        });
+                        if wait_retry_or_shutdown(&mut cmd_rx, delay).await == Wake::Shutdown {
+                            let _ = state_tx.send(ConnectionState::Disconnected);
+                            return;
+                        }
+                        continue;
+                    }
                 }
-            },
+            }
         };
 
         let mut req = match ws_url.as_str().into_client_request() {
@@ -595,19 +632,15 @@ async fn run_supervisor(
                 return;
             }
         };
-        if let Ok(header) = HeaderValue::from_str(&format!("Bearer {bearer}")) {
+        if !bearer.is_empty()
+            && let Ok(header) = HeaderValue::from_str(&format!("Bearer {bearer}"))
+        {
             req.headers_mut()
                 .insert(http::header::AUTHORIZATION, header);
         }
 
-        let reason = match tokio_tungstenite::connect_async(req).await {
-            Ok((ws_stream, _)) => {
-                let connected_at = Instant::now();
-                info!(url = %ws_url, "connected to p0d WebSocket");
-                let _ = state_tx.send(ConnectionState::Connected);
-
-                let outcome = run_session(ws_stream, &config, &mut cmd_rx).await;
-
+        let reason = match connect_and_run(req, &config, &mut cmd_rx, &state_tx).await {
+            Ok((outcome, connected_at)) => {
                 if connected_at.elapsed() >= HEALTHY_RESET_AFTER {
                     attempt = 0;
                     revocations = 0;

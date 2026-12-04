@@ -13,7 +13,7 @@ use gpui_kit::{
 use serde_json::{Value, json};
 
 use crate::app::P0App;
-use crate::settings::{ui, web_url};
+use crate::settings::{ui, web_control, web_url};
 use crate::theme::AppPalette;
 
 #[derive(Default)]
@@ -443,14 +443,16 @@ impl P0App {
             devices = devices.row(ui::muted_row(palette, error.clone()));
         }
 
-        let web = web_url(self.bridge.base_url(), "/settings/devices");
-        let add = ui::ghost_button(
-            palette,
-            "devices-add-source",
-            "external-link",
-            self.text("Add source"),
-        )
-        .on_click(move |_, _, cx| crate::external::open(&web, cx));
+        let web = web_url(self.bridge.server(), "/settings/devices");
+        let add = web_control(web, |url| {
+            ui::ghost_button(
+                palette,
+                "devices-add-source",
+                "external-link",
+                self.text("Add source"),
+            )
+            .on_click(move |_, _, cx| crate::external::open(&url, cx))
+        });
         let mut sources = self.section(palette, "Device sources").action(add);
         sources = sources.row(self.local_source_row(palette, local, &state, cx));
         for (index, (kind, host)) in configured_hosts(&settings).into_iter().enumerate() {

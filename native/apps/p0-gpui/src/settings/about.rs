@@ -68,35 +68,39 @@ impl P0App {
                     c.environment.label,
                     c.environment.platform.os,
                     c.environment.platform.arch,
-                    self.bridge.base_url()
+                    self.bridge.server()
                 )
             })
             .unwrap_or_else(|| self.i18n.tr("Not connected").to_owned());
-        let url = |path: &str| web_url(self.bridge.base_url(), path);
+        let url = |path: &str| web_url(self.bridge.server(), path);
 
-        let app = self
+        let mut app = self
             .section(palette, "App")
             .row(
                 self.row(palette, "Version", "Current version of the application.")
                     .control(version_control),
             )
-            .row(ui::row(palette, self.text("Server")).description(server))
-            .row(self.link_row(
+            .row(ui::row(palette, self.text("Server")).description(server));
+        if let Some(url) = url("/welcome") {
+            app = app.row(self.link_row(
                 palette,
                 "about-open-welcome",
                 "Welcome page",
                 "See your agents, import projects, and set up your phone.",
                 "Open",
-                url("/welcome"),
-            ))
-            .row(self.link_row(
+                url,
+            ));
+        }
+        if let Some(url) = url("/settings/about") {
+            app = app.row(self.link_row(
                 palette,
                 "about-open-web",
                 "Updates & desktop backend",
                 "Native client self-updates are not built in yet. Manage server updates or inspect backend details in the web app.",
                 "Open in browser",
-                url("/settings/about"),
+                url,
             ));
+        }
         let legal = self
             .section(palette, "Legal")
             .row(self.row(

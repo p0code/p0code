@@ -80,7 +80,7 @@ impl P0App {
             return self.loading_note(palette);
         };
         let sc = SourceControlServerSettings::from_json(&settings);
-        let web_sc_url = web_url(self.bridge.base_url(), "/settings/source-control");
+        let web_sc_url = web_url(self.bridge.server(), "/settings/source-control");
 
         let merge_method = self.select_of(
             palette,
@@ -230,21 +230,23 @@ impl P0App {
         }
 
         // Host accounts and tokens stay in the browser.
-        let open_web = ui::button(palette, "sc-open-web", self.text("Open in browser"))
-            .on_click(move |_, _, cx| crate::external::open(&web_sc_url, cx));
-        let hosts = self.section(palette, "Hosts & issue trackers").row(
-            self.row(
-                palette,
-                "GitHub, GitLab & trackers",
-                "Manage host CLI discovery, OAuth sign-ins, and personal access tokens in the web app.",
+        let hosts = web_sc_url.map(|url| {
+            let open_web = ui::button(palette, "sc-open-web", self.text("Open in browser"))
+                .on_click(move |_, _, cx| crate::external::open(&url, cx));
+            self.section(palette, "Hosts & issue trackers").row(
+                self.row(
+                    palette,
+                    "GitHub, GitLab & trackers",
+                    "Manage host CLI discovery, OAuth sign-ins, and personal access tokens in the web app.",
+                )
+                .control(open_web),
             )
-            .control(open_web),
-        );
+        });
 
         ui::page()
             .child(repositories)
             .child(commits)
-            .child(hosts)
+            .children(hosts)
             .into_any_element()
     }
 }

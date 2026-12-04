@@ -11,7 +11,7 @@ use gpui_kit::{
 use serde_json::{Value, json};
 
 use crate::app::P0App;
-use crate::settings::{ui, web_url};
+use crate::settings::{ui, web_control, web_url};
 use crate::theme::AppPalette;
 
 const DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT: u64 = 500;
@@ -109,7 +109,7 @@ impl P0App {
                 })
                 .clone();
             let saved = input.clone();
-            let workflows_url = web_url(self.bridge.base_url(), "/workflows");
+            let workflows_url = web_url(self.bridge.server(), "/workflows");
             let control = div()
                 .flex()
                 .items_center()
@@ -128,14 +128,14 @@ impl P0App {
                         }),
                     ),
                 )
-                .child(
+                .child(web_control(workflows_url, |url| {
                     ui::button(
                         palette,
                         "labs-workflows-open",
                         self.text("Open Workflows in browser"),
                     )
-                    .on_click(move |_, _, cx| crate::external::open(&workflows_url, cx)),
-                );
+                    .on_click(move |_, _, cx| crate::external::open(&url, cx))
+                }));
             rows.push(self.row(palette, "Skipped runs kept", "").control(control));
         }
 

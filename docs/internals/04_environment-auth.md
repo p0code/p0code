@@ -143,6 +143,17 @@ Each environment hashes the value into its own database record and keeps indepen
 signing keys, and revocation state. Normal credentials always take precedence: a rejected normal
 credential never falls back to the reusable dev credential.
 
+## `p0d` on a filesystem socket
+
+`p0d serve --socket` has no network listener, and a request on the socket that carries no credential
+acts as the owner with administrative scopes. The socket's `0700` folder is therefore the whole
+sign-in ([`socket_unix.go`](../../apps/p0d/internal/server/socket_unix.go)): never forward raw
+connections into it or put it somewhere shared. Anything that already runs as the same OS user can
+open it, as it could read the desktop bootstrap secret. The loopback listener `p0d` opens for
+webviews and browsers serves signed asset URLs without a session
+([`socket.go`](../../apps/p0d/internal/server/socket.go)); widening it would hand that port the
+owner's rights or a way around them.
+
 ## The environment is the filesystem boundary
 
 Projects are organizational boundaries, not filesystem sandboxes. `filesystem:read` permits reading

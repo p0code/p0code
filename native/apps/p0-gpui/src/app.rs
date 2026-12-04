@@ -246,7 +246,7 @@ impl P0App {
         let link_app = cx.entity().downgrade();
         cx.set_global(crate::preview::LinkTarget {
             app: link_app,
-            server_base: bridge.base_url().to_owned(),
+            server_base: bridge.server().http_base().to_owned(),
         });
         let waiter = bridge.clone();
         cx.spawn_in(window, async move |this, cx| {

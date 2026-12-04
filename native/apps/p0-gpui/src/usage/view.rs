@@ -21,7 +21,7 @@ use crate::app::{P0App, USAGE_SIZE};
 use crate::composer::provider_icon;
 use crate::motion::{self, Hint as _};
 use crate::settings::general::USAGE_DISPLAY_MODES;
-use crate::settings::{ui, web_url};
+use crate::settings::{ui, web_control, web_url};
 use crate::theme::AppPalette;
 
 /// The web's `max-w-5xl` page column.
@@ -967,7 +967,7 @@ impl P0App {
         let body = match self.usage_ui.tab {
             UsageTab::Limits => self.usage_limits(palette, width, cx),
             _ => {
-                let url = web_url(self.bridge.base_url(), "/usage");
+                let url = web_url(self.bridge.server(), "/usage");
                 div()
                     .w_full()
                     .flex()
@@ -980,10 +980,10 @@ impl P0App {
                             .text_color(palette.muted_foreground)
                             .child(self.text("Not in the native client yet.")),
                     )
-                    .child(
+                    .child(web_control(url, |url| {
                         ui::button(palette, "usage-open-web", self.text("Open in browser"))
-                            .on_click(move |_, _, cx| crate::external::open(&url, cx)),
-                    )
+                            .on_click(move |_, _, cx| crate::external::open(&url, cx))
+                    }))
             }
         };
         let content = div()

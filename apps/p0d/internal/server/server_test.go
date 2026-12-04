@@ -84,6 +84,11 @@ func runFakeLegacy() {
 			"forwardedFor":  r.Header.Get("X-Forwarded-For"),
 		})
 	})
+	mux.HandleFunc("/api/assets/", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]string{
+			"session": r.Header.Get("X-P0d-Session-Id"), "authorization": r.Header.Get("Authorization"),
+		})
+	})
 	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusTeapot)

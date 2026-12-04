@@ -10,7 +10,7 @@ use p0_client::ConnectionState;
 use serde_json::Value;
 
 use crate::app::P0App;
-use crate::settings::{ui, web_url};
+use crate::settings::{ui, web_control, web_url};
 use crate::theme::AppPalette;
 
 #[derive(Default)]
@@ -54,7 +54,7 @@ impl P0App {
             .as_ref()
             .map(|c| c.environment.label.clone())
             .unwrap_or_else(|| self.i18n.tr("Local environment").to_owned());
-        let mut details = vec![state, self.bridge.base_url().to_owned()];
+        let mut details = vec![state, self.bridge.server().to_string()];
         if let Some(c) = &config {
             details.extend([
                 format!(
@@ -84,7 +84,11 @@ impl P0App {
             palette,
             "linkedEnvironmentsEnabled",
             "Linked environments",
-            "Remote DPoP pairing and adding new peer links are managed in the web app.",
+            if self.bridge.server().socket().is_none() {
+                "Remote DPoP pairing and adding new peer links are managed in the web app."
+            } else {
+                ""
+            },
             enabled,
             cx,
         );
@@ -98,9 +102,11 @@ impl P0App {
             this.bridge.refresh_peer_links();
             cx.notify();
         }));
-        let web = web_url(self.bridge.base_url(), "/settings/connections");
-        let open_web = ui::button(palette, "conn-open-web", self.text("Open in browser"))
-            .on_click(move |_, _, cx| crate::external::open(&web, cx));
+        let web = web_url(self.bridge.server(), "/settings/connections");
+        let open_web = web_control(web, |url| {
+            ui::button(palette, "conn-open-web", self.text("Open in browser"))
+                .on_click(move |_, _, cx| crate::external::open(&url, cx))
+        });
         let mut linked = self
             .section(palette, "Linked environments")
             .action(refresh)

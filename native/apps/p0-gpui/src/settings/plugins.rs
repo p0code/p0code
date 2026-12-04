@@ -16,7 +16,7 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.bridge.ensure_plugins_subscribed();
-        let web = web_url(self.bridge.base_url(), "/settings/plugins");
+        let web = web_url(self.bridge.server(), "/settings/plugins");
         let Some(plugins) = self.bridge.plugins() else {
             return self.loading_note(palette);
         };
@@ -69,17 +69,22 @@ impl P0App {
             installed = installed.row(row);
         }
 
-        let open_web = ui::button(palette, "plugins-open-web", self.text("Open in browser"))
-            .on_click(move |_, _, cx| crate::external::open(&web, cx));
-        let shop = self.section(palette, "Plugin shop").row(
-            self.row(
-                palette,
-                "Plugins",
-                "Plugin shop, installer, and per-plugin panels open in the web app.",
+        let shop = web.map(|url| {
+            let open_web = ui::button(palette, "plugins-open-web", self.text("Open in browser"))
+                .on_click(move |_, _, cx| crate::external::open(&url, cx));
+            self.section(palette, "Plugin shop").row(
+                self.row(
+                    palette,
+                    "Plugins",
+                    "Plugin shop, installer, and per-plugin panels open in the web app.",
+                )
+                .control(open_web),
             )
-            .control(open_web),
-        );
+        });
 
-        ui::page().child(installed).child(shop).into_any_element()
+        ui::page()
+            .child(installed)
+            .children(shop)
+            .into_any_element()
     }
 }

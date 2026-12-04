@@ -10,7 +10,7 @@ use p0_protocol::{
     RPC_ATTACHMENTS_CREATE_UPLOAD_URL,
 };
 
-use crate::{ClientError, RpcClient};
+use crate::{ClientError, RpcClient, ServerAddress};
 
 /// The MIME type the web app would send for `name`, by extension.
 pub fn mime_for_name(name: &str) -> &'static str {
@@ -40,7 +40,7 @@ pub fn mime_for_name(name: &str) -> &'static str {
 /// Uploads `bytes` as `name` and returns the element `message.dispatch` takes.
 pub async fn upload_attachment(
     client: &RpcClient,
-    http_base_url: &str,
+    server: &ServerAddress,
     name: String,
     mime_type: String,
     bytes: Vec<u8>,
@@ -62,13 +62,10 @@ pub async fn upload_attachment(
     let target: CreateUploadUrlResult = client
         .request(RPC_ATTACHMENTS_CREATE_UPLOAD_URL, &input)
         .await?;
-    let url = format!(
-        "{}{}",
-        http_base_url.trim_end_matches('/'),
-        target.relative_url
-    );
-    let response = reqwest::Client::new()
-        .post(url)
+    let response = server
+        .client_builder()
+        .build()?
+        .post(server.http_url(&target.relative_url))
         .header(reqwest::header::CONTENT_TYPE, &mime_type)
         .body(bytes)
         .send()
@@ -92,7 +89,7 @@ pub async fn upload_attachment(
 /// Requests a signed inline asset URL for `attachment` and downloads its raw bytes.
 pub async fn fetch_attachment_bytes(
     client: &RpcClient,
-    http_base_url: &str,
+    server: &ServerAddress,
     attachment: &ChatAttachment,
 ) -> Result<Vec<u8>, ClientError> {
     let resource = AssetResource::Attachment {
@@ -102,7 +99,7 @@ pub async fn fetch_attachment_bytes(
         disposition: Some("inline".to_owned()),
     };
     let target = asset_url(client, resource).await?;
-    let (_, bytes) = download(http_base_url, &target).await?;
+    let (_, bytes) = download(server, &target).await?;
     Ok(bytes)
 }
 
@@ -112,7 +109,7 @@ const NO_FAVICON: &str = "project-favicon-missing";
 /// The favicon of the project at `cwd` with its content type, or `None` when it has none.
 pub async fn fetch_project_favicon(
     client: &RpcClient,
-    http_base_url: &str,
+    server: &ServerAddress,
     cwd: String,
     path: Option<String>,
 ) -> Result<Option<(String, Vec<u8>)>, ClientError> {
@@ -120,7 +117,7 @@ pub async fn fetch_project_favicon(
     if target.rsplit('/').next() == Some(NO_FAVICON) {
         return Ok(None);
     }
-    download(http_base_url, &target).await.map(Some)
+    download(server, &target).await.map(Some)
 }
 
 /// Why a public file could not be fetched.
@@ -133,16 +130,13 @@ pub enum StaticFetchError {
 
 /// A public file the web bundle serves from the server's root, such as the license manifest.
 pub async fn fetch_static_text(
-    http_base_url: &str,
+    server: &ServerAddress,
     path: &str,
 ) -> Result<String, StaticFetchError> {
-    let url = format!(
-        "{}/{}",
-        http_base_url.trim_end_matches('/'),
-        path.trim_start_matches('/')
-    );
+    let url = server.http_url(path);
     let transport = |err: reqwest::Error| StaticFetchError::Transport(err.to_string());
-    let response = reqwest::Client::builder()
+    let response = server
+        .client_builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(transport)?
@@ -165,11 +159,11 @@ async fn asset_url(client: &RpcClient, resource: AssetResource) -> Result<String
 
 /// The bytes at a signed asset URL, with the content type the server gave them.
 async fn download(
-    http_base_url: &str,
+    server: &ServerAddress,
     relative_url: &str,
 ) -> Result<(String, Vec<u8>), ClientError> {
-    let url = format!("{}{relative_url}", http_base_url.trim_end_matches('/'));
-    let response = reqwest::Client::new().get(url).send().await?;
+    let url = server.http_url(relative_url);
+    let response = server.client_builder().build()?.get(url).send().await?;
     if !response.status().is_success() {
         let status = response.status();
         return Err(ClientError::RpcFailure(format!(

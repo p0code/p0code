@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use p0_client::{
     AuthMode, ClientConfig, ClientError, ConnectionState, P0dLaunchConfig, P0dProcess, RpcClient,
-    ShellState, ShellStore, ThreadState, ThreadStore, read_desktop_secret_file, run_durable_stream,
-    wait_until_connected,
+    ServerAddress, ShellState, ShellStore, ThreadState, ThreadStore, read_desktop_secret_file,
+    run_durable_stream, wait_until_connected,
 };
 use p0_protocol::{
     ApprovalDecision, ArchivedShellSnapshot, DatabaseStorageStatus, DispatchMode,
@@ -56,7 +56,7 @@ pub struct NewThreadSetup {
 pub struct AppBridge {
     rt: Runtime,
     client: RpcClient,
-    base_url: String,
+    server: ServerAddress,
     home: PathBuf,
     shell: Arc<ShellStore>,
     thread: Arc<ThreadStore>,
@@ -131,12 +131,13 @@ impl AppBridge {
                 signal = signals.received() => Err(signal),
             }
         });
-        let (base_url, auth, p0d) = match connected {
+        let (server, auth, p0d) = match connected {
             Ok(connected) => connected?,
             // Dropping the abandoned startup stopped the p0d it had spawned.
             Err(signal) => std::process::exit(128 + signal),
         };
-        let client = rt.block_on(async { RpcClient::connect(ClientConfig::new(&base_url, auth)) });
+        let client =
+            rt.block_on(async { RpcClient::connect(ClientConfig::new(server.clone(), auth)) });
 
         // A p0d that was already serving this home but was started differently is easy to take
         // for a bug of this app, so say so.
@@ -151,7 +152,7 @@ impl AppBridge {
         let bridge = Arc::new(Self {
             rt,
             client,
-            base_url,
+            server,
             home: cli.resolved_home(),
             shell: Arc::new(ShellStore::new()),
             thread: Arc::new(ThreadStore::new()),
@@ -316,8 +317,8 @@ impl AppBridge {
         &self.home
     }
 
-    pub fn base_url(&self) -> &str {
-        &self.base_url
+    pub fn server(&self) -> &ServerAddress {
+        &self.server
     }
 
     pub fn connection_state(&self) -> ConnectionState {
@@ -974,9 +975,9 @@ impl AppBridge {
         bytes: Vec<u8>,
     ) -> impl Future<Output = Result<p0_protocol::ChatAttachment, String>> + use<> {
         let client = self.client.clone();
-        let base_url = self.base_url.clone();
+        let server = self.server.clone();
         let task = self.rt.spawn(async move {
-            p0_client::attachments::upload_attachment(&client, &base_url, name, mime_type, bytes)
+            p0_client::attachments::upload_attachment(&client, &server, name, mime_type, bytes)
                 .await
         });
         async move {
@@ -1107,9 +1108,9 @@ impl AppBridge {
         path: Option<String>,
     ) -> impl Future<Output = Result<Option<(String, Vec<u8>)>, String>> + use<> {
         let client = self.client.clone();
-        let base_url = self.base_url.clone();
+        let server = self.server.clone();
         let task = self.rt.spawn(async move {
-            p0_client::attachments::fetch_project_favicon(&client, &base_url, cwd, path).await
+            p0_client::attachments::fetch_project_favicon(&client, &server, cwd, path).await
         });
         async move {
             match task.await {
@@ -1124,9 +1125,9 @@ impl AppBridge {
         attachment: p0_protocol::ChatAttachment,
     ) -> impl Future<Output = Result<Vec<u8>, String>> + use<> {
         let client = self.client.clone();
-        let base_url = self.base_url.clone();
+        let server = self.server.clone();
         let task = self.rt.spawn(async move {
-            p0_client::attachments::fetch_attachment_bytes(&client, &base_url, &attachment).await
+            p0_client::attachments::fetch_attachment_bytes(&client, &server, &attachment).await
         });
         async move {
             match task.await {
@@ -1142,10 +1143,10 @@ impl AppBridge {
         path: &'static str,
     ) -> impl Future<Output = Result<String, p0_client::attachments::StaticFetchError>> + use<>
     {
-        let base_url = self.base_url.clone();
+        let server = self.server.clone();
         let task = self
             .rt
-            .spawn(async move { p0_client::attachments::fetch_static_text(&base_url, path).await });
+            .spawn(async move { p0_client::attachments::fetch_static_text(&server, path).await });
         async move {
             match task.await {
                 Ok(result) => result,
@@ -1556,9 +1557,9 @@ impl AppBridge {
             .build()?;
         rt.block_on(async move {
             let started = std::time::Instant::now();
-            let (base_url, auth, mut p0d) = resolve_connection(cli).await?;
+            let (server, auth, mut p0d) = resolve_connection(cli).await?;
             let spawned = p0d.as_ref().is_some_and(P0dProcess::spawned);
-            let client = RpcClient::connect(ClientConfig::new(base_url.clone(), auth));
+            let client = RpcClient::connect(ClientConfig::new(server.clone(), auth));
             let result = async {
                 client.wait_connected(Duration::from_secs(20)).await?;
                 let probe = client.probe().await?;
@@ -1577,7 +1578,7 @@ impl AppBridge {
                 }
                 let snap = store.snapshot();
                 println!(
-                    "p0-gpui smoke ok: url={base_url} p0d={} providers={} projects={} threads={} archived={} sequence={} elapsed_ms={}",
+                    "p0-gpui smoke ok: server={server} p0d={} providers={} projects={} threads={} archived={} sequence={} elapsed_ms={}",
                     if spawned { "spawned" } else { "attached" },
                     cfg.providers.len(),
                     snap.projects.len(),
@@ -1621,7 +1622,7 @@ fn is_local_url(url: &str) -> bool {
 
 async fn resolve_connection(
     cli: &Cli,
-) -> Result<(String, AuthMode, Option<P0dProcess>), ClientError> {
+) -> Result<(ServerAddress, AuthMode, Option<P0dProcess>), ClientError> {
     let home = cli.resolved_home();
     let local_bootstrap = |secret: String| AuthMode::LocalBootstrap {
         secret,
@@ -1647,7 +1648,7 @@ async fn resolve_connection(
                     })?
             }
         };
-        return Ok((url.clone(), auth, None));
+        return Ok((url.into(), auth, None));
     }
 
     let mut cfg = P0dLaunchConfig::for_home(&home);
@@ -1658,17 +1659,22 @@ async fn resolve_connection(
         .clone()
         .or_else(p0_client::p0d::default_legacy_server_command);
     let p0d = P0dProcess::attach_or_spawn(cfg).await?;
+    let server = p0d.address().clone();
+    // Opening the socket is the sign-in; only a network port needs the secret.
+    if server.socket().is_some() {
+        return Ok((server, AuthMode::SocketOwner, Some(p0d)));
+    }
     let secret = p0d
         .bootstrap_secret()
         .map(ToOwned::to_owned)
         .ok_or_else(|| {
             ClientError::Auth(format!(
                 "p0d at {} runs without a readable desktop secret in {}",
-                p0d.url(),
+                server,
                 home.join("secrets").display()
             ))
         })?;
-    Ok((p0d.url().to_owned(), local_bootstrap(secret), Some(p0d)))
+    Ok((server, local_bootstrap(secret), Some(p0d)))
 }
 
 #[cfg(test)]

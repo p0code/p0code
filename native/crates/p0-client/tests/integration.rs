@@ -734,17 +734,13 @@ async fn live_p0d_bootstrap_auth_and_probe() {
     cfg.configured_binary = Some(bin.into());
 
     let mut proc = p0_client::P0dProcess::attach_or_spawn(cfg).await.unwrap();
-    let secret = proc
-        .bootstrap_secret()
-        .expect("spawned p0d must carry bootstrap secret")
-        .to_owned();
+    // The socket is the sign-in: p0d was given no secret.
+    assert!(proc.bootstrap_secret().is_none());
+    assert!(proc.address().socket().is_some());
 
     let client = RpcClient::connect(ClientConfig::new(
-        proc.url().to_owned(),
-        AuthMode::LocalBootstrap {
-            secret,
-            client_label: "p0-gpui-live-test".to_owned(),
-        },
+        proc.address().clone(),
+        AuthMode::SocketOwner,
     ));
     client
         .wait_connected(Duration::from_secs(10))
@@ -775,18 +771,11 @@ async fn live_p0d_settings_roundtrip() {
     cfg.legacy_server = Some(legacy);
 
     let mut proc = p0_client::P0dProcess::attach_or_spawn(cfg).await.unwrap();
-    let secret = proc
-        .bootstrap_secret()
-        .expect("spawned p0d must carry bootstrap secret")
-        .to_owned();
+    // The socket is the sign-in: p0d was given no secret.
+    assert!(proc.bootstrap_secret().is_none());
+    assert!(proc.address().socket().is_some());
 
-    let mut client_cfg = ClientConfig::new(
-        proc.url().to_owned(),
-        AuthMode::LocalBootstrap {
-            secret,
-            client_label: "p0-gpui-settings-test".to_owned(),
-        },
-    );
+    let mut client_cfg = ClientConfig::new(proc.address().clone(), AuthMode::SocketOwner);
     client_cfg.request_timeout = Duration::from_secs(60);
     let client = RpcClient::connect(client_cfg);
     client
@@ -1173,4 +1162,75 @@ async fn durable_stream_resubscribes_from_cursor_after_reconnect() {
     task.abort();
     client.shutdown().await;
     server_task.abort();
+}
+
+/// Against a real `p0d` and Node server: files move over the socket, and the address `p0d` opens
+/// for a webview serves signed assets and nothing else.
+#[tokio::test]
+async fn live_p0d_socket_moves_files() {
+    let (Ok(bin), Ok(legacy)) = (
+        std::env::var("P0D_TEST_BIN"),
+        std::env::var("P0D_LEGACY_SERVER"),
+    ) else {
+        return;
+    };
+    // Short, because a socket address is.
+    let root = std::env::temp_dir().join(format!("p0s-{}", std::process::id()));
+    let home = root.join("userdata");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut cfg = p0_client::P0dLaunchConfig::for_home(&home);
+    cfg.configured_binary = Some(bin.into());
+    cfg.legacy_server = Some(legacy);
+    let mut proc = p0_client::P0dProcess::attach_or_spawn(cfg).await.unwrap();
+    let server = proc.address().clone();
+    assert!(server.socket().is_some());
+
+    let client = RpcClient::connect(ClientConfig::new(server.clone(), AuthMode::SocketOwner));
+    client
+        .wait_connected(Duration::from_secs(45))
+        .await
+        .unwrap();
+    let attachment = p0_client::attachments::upload_attachment(
+        &client,
+        &server,
+        "note.txt".to_owned(),
+        "text/plain".to_owned(),
+        b"over the socket".to_vec(),
+    )
+    .await
+    .unwrap();
+    let bytes = p0_client::attachments::fetch_attachment_bytes(&client, &server, &attachment)
+        .await
+        .unwrap();
+    assert_eq!(bytes, b"over the socket");
+
+    let assets: serde_json::Value = client
+        .request("p0d.assetsUrl", &serde_json::json!({}))
+        .await
+        .unwrap();
+    let base = assets["url"].as_str().unwrap().to_owned();
+    assert!(base.starts_with("http://127.0.0.1:"), "{base}");
+    let signed: serde_json::Value = client
+        .request(
+            "assets.createUrl",
+            &serde_json::json!({
+                "resource": { "_tag": "attachment", "attachmentId": attachment.id }
+            }),
+        )
+        .await
+        .unwrap();
+    let http = reqwest::Client::new();
+    let url = format!("{base}{}", signed["relativeUrl"].as_str().unwrap());
+    let fetched = http.get(url).send().await.unwrap();
+    assert!(fetched.status().is_success(), "{}", fetched.status());
+    assert_eq!(fetched.bytes().await.unwrap().as_ref(), b"over the socket");
+    for path in ["/api/auth/session", "/healthz", "/ws"] {
+        let status = http.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(status.status().as_u16(), 404, "{path}");
+    }
+
+    client.shutdown().await;
+    proc.shutdown().await;
+    assert!(!server.socket().unwrap().exists(), "the socket file stayed");
+    let _ = std::fs::remove_dir_all(&root);
 }

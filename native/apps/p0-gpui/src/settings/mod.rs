@@ -36,6 +36,8 @@ pub(crate) use shell::icon_path as section_icon_path;
 
 use std::path::{Path, PathBuf};
 
+use gpui_kit::{AnyElement, Empty, IntoElement};
+use p0_client::ServerAddress;
 use p0_protocol::RuntimeMode;
 use serde::{Deserialize, Serialize};
 
@@ -120,9 +122,24 @@ pub fn find_section(path: &str) -> Option<&'static Section> {
     SECTIONS.iter().find(|s| s.path == path)
 }
 
-/// The web app's page for a section, served by the same `p0d`.
-pub fn web_url(base_url: &str, path: &str) -> String {
-    format!("{}{path}", base_url.trim_end_matches('/'))
+/// The web app's page for a section, served by the same `p0d`. `None` when that `p0d` is on a
+/// filesystem socket, which a browser cannot open: pages leave their web links out.
+pub fn web_url(server: &ServerAddress, path: &str) -> Option<String> {
+    match server {
+        ServerAddress::Url(_) => Some(server.http_url(path)),
+        ServerAddress::Socket(_) => None,
+    }
+}
+
+/// The control `make` builds for a web link, or nothing without one.
+pub fn web_control<E: IntoElement>(
+    url: Option<String>,
+    make: impl FnOnce(String) -> E,
+) -> AnyElement {
+    match url {
+        Some(url) => make(url).into_any_element(),
+        None => Empty.into_any_element(),
+    }
 }
 
 fn default_true() -> bool {
@@ -519,8 +536,8 @@ mod tests {
     #[test]
     fn web_url_joins_without_double_slash() {
         assert_eq!(
-            web_url("http://127.0.0.1:3773/", "/settings/labs"),
-            "http://127.0.0.1:3773/settings/labs"
+            web_url(&"http://127.0.0.1:3773/".into(), "/settings/labs").as_deref(),
+            Some("http://127.0.0.1:3773/settings/labs")
         );
     }
 }

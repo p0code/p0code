@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::app::P0App;
 use crate::settings::maintenance::format_bytes;
-use crate::settings::{ui, web_url};
+use crate::settings::{ui, web_control, web_url};
 use crate::theme::AppPalette;
 
 #[derive(Default)]
@@ -42,17 +42,19 @@ impl P0App {
             self.settings_ui.diagnostics.requested = true;
             self.bridge.refresh_diagnostics();
         }
-        let web_diag_url = web_url(self.bridge.base_url(), "/settings/diagnostics");
+        let web_diag_url = web_url(self.bridge.server(), "/settings/diagnostics");
         let loading = || self.i18n.get(p0_i18n::Key::Loading).to_owned();
 
         let refresh = ui::ghost_button(palette, "diag-refresh", "refresh-cw", self.text("Refresh"))
             .on_click(cx.listener(|this, _, _, _| this.bridge.refresh_diagnostics()));
-        let open_web = ui::button(
-            palette,
-            "diag-open-web",
-            self.text("Charts & export in browser"),
-        )
-        .on_click(move |_, _, cx| crate::external::open(&web_diag_url, cx));
+        let open_web = web_control(web_diag_url, |url| {
+            ui::button(
+                palette,
+                "diag-open-web",
+                self.text("Charts & export in browser"),
+            )
+            .on_click(move |_, _, cx| crate::external::open(&url, cx))
+        });
 
         let host = match self.bridge.host_resources() {
             None => ui::muted_row(palette, loading()),
