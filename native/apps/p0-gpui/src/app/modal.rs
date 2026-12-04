@@ -127,11 +127,16 @@ impl ModalState {
 
 impl P0App {
     pub(crate) fn modal_open(&self) -> bool {
-        self.view != View::Chat
+        matches!(self.view, View::Settings(_) | View::Usage)
     }
 
     /// Opens a modal page over the chat, closing what would paint above it.
     pub(crate) fn open_modal(&mut self, view: View, cx: &mut Context<Self>) {
+        self.pages.behind = match self.view {
+            View::Page(kind) => Some(kind),
+            View::Settings(_) | View::Usage => self.pages.behind,
+            View::Chat => None,
+        };
         self.view = view;
         self.palette = None;
         self.details_popover = false;
@@ -145,7 +150,7 @@ impl P0App {
         if !self.modal_open() {
             return;
         }
-        self.view = View::Chat;
+        self.view = self.pages.behind.take().map_or(View::Chat, View::Page);
         self.history.leave_modal();
         cx.notify();
     }

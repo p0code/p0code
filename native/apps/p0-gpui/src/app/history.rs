@@ -9,6 +9,8 @@ pub enum Place {
     Draft(String),
     Settings(&'static str),
     Usage,
+    /// Pull requests, issues or workflows in the main pane.
+    Page(super::PageKind),
 }
 
 impl Place {

@@ -14,7 +14,7 @@ use p0_i18n::Key;
 use p0_protocol::ThreadShell;
 use p0_theme as tokens;
 
-use super::P0App;
+use super::{P0App, PageKind};
 use crate::composer::available_models;
 use crate::palette::{
     PaletteAction, PaletteGroup, PaletteItem, PaletteMenu, sections, shortcut_label,
@@ -270,6 +270,16 @@ impl P0App {
             Some(","),
             PaletteAction::OpenSettings(SECTIONS[0].path),
         );
+        for kind in PageKind::ALL {
+            if self.page_reachable(kind) {
+                action(
+                    t(kind.palette_title()),
+                    kind.icon(),
+                    None,
+                    PaletteAction::OpenPage(kind),
+                );
+            }
+        }
         action(
             t("Open usage"),
             "chart-no-axes-column",
@@ -460,6 +470,10 @@ impl P0App {
             PaletteAction::SwitchModel(selection) => self.pick_model(selection, cx),
             PaletteAction::OpenSettings(path) => self.open_settings(path, cx),
             PaletteAction::OpenUsage => self.open_usage(cx),
+            PaletteAction::OpenPage(kind) => {
+                self.close_modal(cx);
+                self.open_page(kind, window, cx)
+            }
             PaletteAction::ToggleSidebar => self.toggle_sidebar(window, cx),
             PaletteAction::FocusComposer => self.focus_composer(window, cx),
             PaletteAction::ToggleTerminal => self.toggle_terminal(window, cx),

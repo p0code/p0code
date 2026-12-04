@@ -46,6 +46,7 @@ mod list_motion;
 mod modal;
 mod notify;
 mod order_key;
+mod pages;
 mod palette;
 mod pr_dialog;
 mod project_groups;
@@ -60,6 +61,7 @@ mod toasts;
 mod transitions;
 mod welcome;
 pub(crate) use modal::{ModalState, SETTINGS_SIZE, USAGE_SIZE};
+pub(crate) use pages::PageKind;
 use palette::Palette;
 pub(crate) use pull_request::readable_rpc_error;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
@@ -125,6 +127,8 @@ pub enum View {
     Chat,
     Settings(&'static str),
     Usage,
+    /// A full page in the main pane (pull requests, issues, workflows).
+    Page(PageKind),
 }
 
 pub struct P0App {
@@ -191,6 +195,7 @@ pub struct P0App {
     pub(crate) modal: ModalState,
     pub(crate) motion: MotionState,
     pub(crate) usage_ui: crate::usage::UsageUiState,
+    pages: pages::Pages,
     terminal: Option<TerminalPane>,
     pub(crate) right_panel: RightPanel,
     pub(crate) attachments: AttachmentTray,
@@ -309,6 +314,7 @@ impl P0App {
             settings_ui: crate::settings::SettingsUiState::default(),
             modal: ModalState::new(cx.focus_handle()),
             usage_ui: Default::default(),
+            pages: Default::default(),
             terminal: None,
             right_panel: RightPanel::new(cx),
             attachments: AttachmentTray::default(),
@@ -745,6 +751,7 @@ impl P0App {
         match self.view {
             View::Settings(path) => Some(history::Place::Settings(path)),
             View::Usage => Some(history::Place::Usage),
+            View::Page(kind) => Some(history::Place::Page(kind)),
             View::Chat => self
                 .selected_thread_id
                 .clone()
@@ -757,7 +764,7 @@ impl P0App {
         match place {
             history::Place::Thread(id) => self.shell.thread_by_id(id).is_some_and(flow::is_live),
             history::Place::Draft(project) => self.project(project).is_some(),
-            history::Place::Settings(_) | history::Place::Usage => true,
+            history::Place::Settings(_) | history::Place::Usage | history::Place::Page(_) => true,
         }
     }
 
@@ -766,13 +773,14 @@ impl P0App {
         let step = history.go(forward, |place| match place {
             history::Place::Thread(id) => shell.thread_by_id(id).is_some_and(flow::is_live),
             history::Place::Draft(project) => shell.projects.iter().any(|p| &p.id == project),
-            history::Place::Settings(_) | history::Place::Usage => true,
+            history::Place::Settings(_) | history::Place::Usage | history::Place::Page(_) => true,
         });
         match step {
             Some(history::Place::Thread(id)) => self.open_thread(id, cx),
             Some(history::Place::Draft(project)) => self.open_draft(project, window, cx),
             Some(history::Place::Settings(path)) => self.open_settings(path, cx),
             Some(history::Place::Usage) => self.open_usage(cx),
+            Some(history::Place::Page(kind)) => self.open_page(kind, window, cx),
             None => {}
         }
     }
@@ -1139,9 +1147,18 @@ impl Render for P0App {
                     .child(self.render_sidebar(&palette, window, cx)),
             );
         }
-        root = root.child(self.render_chat(palette, window, cx));
+        let page_view = match self.view {
+            View::Page(kind) => Some(kind),
+            View::Settings(_) | View::Usage => self.pages.behind,
+            View::Chat => None,
+        };
+        root = match page_view {
+            Some(kind) => root.child(self.render_page(kind, palette, window, cx)),
+            None => root.child(self.render_chat(palette, window, cx)),
+        };
         let panel_width = self.motion.right_panel;
         if panel_width > 0.0
+            && page_view.is_none()
             && let Some(panel) = self.render_right_panel(&palette, window, cx)
         {
             root = root.child(
@@ -1163,7 +1180,7 @@ impl Render for P0App {
                 root = root.child(self.render_settings(path, &palette, window, cx));
             }
             Some(View::Usage) => root = root.child(self.render_usage(&palette, window, cx)),
-            Some(View::Chat) | None => {}
+            Some(View::Chat) | Some(View::Page(_)) | None => {}
         }
         root = root.child(hover::clear_hover_on_exit());
         if let Some(dialog) = self.render_dialog(&palette, cx) {
