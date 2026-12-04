@@ -11,6 +11,7 @@ import {
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import * as NetService from "@t3tools/shared/Net";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Context from "effect/Context";
 import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -747,6 +748,7 @@ export interface MakeLegacyNodeServiceDriverInput {
   /** Returns the preferred port when free, else another free one. */
   readonly pickPort: (preferred: number) => Effect.Effect<number, BackendServiceDriverError>;
   readonly killProcess?: (pid: number) => Effect.Effect<void>;
+  readonly isProcessAlive?: (pid: number) => Effect.Effect<boolean>;
   readonly waitTimeout?: Duration.Duration;
   readonly pollInterval?: Duration.Duration;
 }
@@ -760,6 +762,16 @@ const defaultKillProcess = (pid: number): Effect.Effect<void> =>
     }
   });
 
+const defaultIsProcessAlive = (pid: number): Effect.Effect<boolean> =>
+  Effect.sync(() => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
 /**
  * Pluggable Node-server implementation of `BackendServiceDriver`.
  * Allows `local-service` mode to run today's Node server as a detached process that survives
@@ -769,6 +781,7 @@ export function makeLegacyNodeServiceDriver(
   input: MakeLegacyNodeServiceDriverInput,
 ): BackendServiceDriver {
   const killProcess = input.killProcess ?? defaultKillProcess;
+  const isProcessAlive = input.isProcessAlive ?? defaultIsProcessAlive;
   const waitTimeout = input.waitTimeout ?? SERVICE_START_WAIT_TIMEOUT;
   const pollInterval = input.pollInterval ?? SERVICE_START_POLL_INTERVAL;
   const provesIdentity = (url: URL) =>
@@ -942,16 +955,6 @@ export function makeLegacyNodeServiceDriver(
     },
   );
 
-  const ensureRunning: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = Effect.gen(
-    function* () {
-      const current = yield* probeStatus;
-      if (current.running && current.url !== null) {
-        return current;
-      }
-      return yield* start;
-    },
-  );
-
   const stop: Effect.Effect<void, BackendServiceDriverError> = Effect.gen(function* () {
     const own = yield* readOwnService;
     // A dead service's recorded pid may since belong to an unrelated process.
@@ -966,6 +969,42 @@ export function makeLegacyNodeServiceDriver(
     function* () {
       yield* stop.pipe(Effect.ignore);
       return yield* start;
+    },
+  );
+
+  /**
+   * Stops a service older than this app and waits for it to exit, since it holds the home's
+   * lock until then. False when it would not go, so the caller keeps using it.
+   */
+  const retire = Effect.fn("desktop.backendService.retireOutdated")(function* (pid: number) {
+    yield* killProcess(pid);
+    const exited = yield* isProcessAlive(pid).pipe(
+      Effect.repeat({ until: (alive) => !alive, schedule: Schedule.spaced(pollInterval) }),
+      Effect.timeoutOption(waitTimeout),
+      Effect.map(Option.isSome),
+    );
+    if (exited) {
+      yield* input.fileSystem.remove(input.readyFilePath, { force: true }).pipe(Effect.ignore);
+    }
+    return exited;
+  });
+
+  const ensureRunning: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = Effect.gen(
+    function* () {
+      const own = yield* readOwnService;
+      if (Option.isNone(own)) return yield* start;
+      // The service outlives the app, so an updated app would otherwise keep the old server.
+      // Only ever upward: an older app must not replace a newer server and its database.
+      const { version, pid } = own.value.readyFile ?? { version: null, pid: null };
+      if (version && pid !== null && compareSemverVersions(input.version, version) > 0) {
+        yield* logServiceInfo("replacing a local backend service older than the app", {
+          from: version,
+          to: input.version,
+        });
+        if (yield* retire(pid)) return yield* start;
+        yield* logServiceInfo("the older local backend service did not exit; keeping it", { pid });
+      }
+      return yield* probeStatus;
     },
   );
 

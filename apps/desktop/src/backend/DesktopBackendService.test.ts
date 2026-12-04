@@ -631,8 +631,29 @@ describe("makeLegacyNodeServiceDriver", () => {
       assert.equal(reattached.url?.href, "http://127.0.0.1:51234/");
       assert.equal(spawned.length, 1);
 
-      yield* driver.stop;
+      // An updated app replaces the older server; an older app leaves a newer one alone.
+      const appAt = (version: string) =>
+        DesktopBackendService.makeLegacyNodeServiceDriver({
+          ...legacyDriverInput,
+          version,
+          fileSystem,
+          spawner,
+          httpClient: world.httpClient,
+          mac,
+          random,
+          killProcess: (pid) => Effect.sync(() => void killedPids.push(pid)),
+          isProcessAlive: () => Effect.succeed(false),
+        });
+      yield* appAt("0.0.0").ensureRunning;
+      assert.deepEqual(killedPids, []);
+      assert.equal(spawned.length, 1);
+      const updated = yield* appAt("999.0.0").ensureRunning;
       assert.deepEqual(killedPids, [5511]);
+      assert.equal(spawned.length, 2);
+      assert.equal(updated.version, "999.0.0");
+
+      yield* driver.stop;
+      assert.deepEqual(killedPids, [5511, 5511]);
     }).pipe(Effect.provide(NodeCrypto.layer)),
   );
 
