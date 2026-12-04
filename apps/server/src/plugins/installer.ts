@@ -85,7 +85,7 @@ export const hostPackagePaths = (
         } catch {}
         dir = NodePath.dirname(dir);
       }
-      throw new Error(`Cannot resolve host external ${name}.`);
+      return [];
     }),
   );
 };
