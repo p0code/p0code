@@ -42,7 +42,8 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), r.Body))
 	form, ok := desktopExchangeForm(r, body)
-	if !ok || !isLoopbackRequest(r) {
+	// A web page can reach loopback too; its guesses must not use up the desktop's attempts.
+	if !ok || !isLoopbackRequest(r) || isForeignWebOrigin(r.Header.Get("Origin")) {
 		s.serveProxy(w, r)
 		return
 	}
@@ -122,6 +123,21 @@ func isLoopbackRequest(r *http.Request) bool {
 		}
 	}
 	return true
+}
+
+// isForeignWebOrigin reports whether origin is a page served from somewhere other than this
+// machine. No Origin, or an app's own scheme, is not a web page.
+func isForeignWebOrigin(origin string) bool {
+	if origin == "null" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	host := u.Hostname()
+	ip := net.ParseIP(host)
+	return !strings.EqualFold(host, "localhost") && (ip == nil || !ip.IsLoopback())
 }
 
 // clientMetadata mirrors deriveAuthClientMetadata in apps/server/src/auth/utils.ts.

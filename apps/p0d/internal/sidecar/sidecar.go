@@ -229,6 +229,9 @@ func (m *Manager) start() (*process, error) {
 		return nil, fmt.Errorf("start legacy server: %w", err)
 	}
 	m.Logger.Printf("started legacy server pid %d on 127.0.0.1:%d", cmd.Process.Pid, port)
+	if err := tieToParent(cmd.Process); err != nil {
+		m.Logger.Printf("the legacy server will outlive a killed p0d: %v", err)
+	}
 	p := &process{cmd: cmd, port: port, ready: make(chan struct{}), exited: make(chan struct{})}
 	m.proc = p
 	go func() {

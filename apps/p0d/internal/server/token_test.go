@@ -112,6 +112,8 @@ func TestTokenRequestsForwardedUnchanged(t *testing.T) {
 		{"scoped exchange", scoped, nil},
 		{"unknown device type", badDevice, nil},
 		{"through a local reverse proxy", desktopForm(valid), http.Header{"X-Forwarded-For": {"203.0.113.9"}}},
+		{"from another site's page", desktopForm(valid), http.Header{"Origin": {"https://evil.example"}}},
+		{"from a sandboxed page", desktopForm(valid), http.Header{"Origin": {"null"}}},
 		{"through Tailscale Serve", desktopForm(valid), http.Header{"Tailscale-User-Login": {"someone"}}},
 	}
 	for _, c := range cases {
