@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::issue_data::{
     IssueComment, IssueDetail, IssueEntry, IssueList, IssueListResult, REACTIONS, TrackerGroup,
-    event_sentence, group_by_tracker, selection_wire, state_icon,
+    event_sentence, group_by_tracker, identity, selection_wire, state_icon,
 };
 use super::kit::{self, Load, Tone};
 use super::pull_requests::{merged_color, provider_name};
@@ -98,6 +98,8 @@ pub(super) struct State {
     pub body_edit: Option<AreaField>,
     pub acting: bool,
     pub notice: Option<(bool, String)>,
+    /// Whose reaction picker is open: a comment's id, or `issue`.
+    pub react_picker: Option<String>,
 }
 
 impl P0App {
@@ -270,10 +272,10 @@ impl P0App {
         let key = json!({
             "tracker": entry.tracker, "host": entry.host, "scope": entry.scope, "key": entry.key,
         });
-        let selected = entry.url.clone();
+        let selected = identity(&entry);
         self.ask::<IssueDetail, _>(cx, "issues.detail", payload, move |app, result, cx| {
             let s = &mut app.pages.issues;
-            if s.selected.as_ref().map(|e| e.url.as_str()) != Some(selected.as_str()) {
+            if s.selected.as_ref().map(identity).as_deref() != Some(selected.as_str()) {
                 return;
             }
             match result {
@@ -291,10 +293,10 @@ impl P0App {
             let _ = cx;
         });
         if linked {
-            let selected = entry.url.clone();
+            let selected = identity(&entry);
             self.ask::<Value, _>(cx, "issues.linkedThreads", key, move |app, result, _| {
                 let s = &mut app.pages.issues;
-                if s.selected.as_ref().map(|e| e.url.as_str()) != Some(selected.as_str()) {
+                if s.selected.as_ref().map(identity).as_deref() != Some(selected.as_str()) {
                     return;
                 }
                 s.linked_threads = result
@@ -653,7 +655,7 @@ impl P0App {
             ));
             return column.into_any_element();
         }
-        let selected = s.selected.as_ref().map(|e| e.url.clone());
+        let selected = s.selected.as_ref().map(identity);
         let many_groups = groups.len() > 1;
         for (gix, group) in groups.iter().enumerate() {
             column = column.child(self.render_issue_group(
@@ -806,7 +808,7 @@ impl P0App {
                 palette,
                 format!("issue-row-{gix}-{ix}"),
                 entry,
-                selected == Some(entry.url.as_str()),
+                selected == Some(identity(entry).as_str()),
                 many_groups,
                 scopes.len() > 1,
                 cx,
@@ -1329,13 +1331,9 @@ impl P0App {
             .gap(px(10.0))
             .child(title)
             .child(meta)
+            .child(people(self.i18n.tr("Labels"), self.i18n.tr("None"), labels))
             .child(people(
-                &self.i18n.tr("Labels").to_owned(),
-                self.i18n.tr("None"),
-                labels,
-            ))
-            .child(people(
-                &self.i18n.tr("Assignees").to_owned(),
+                self.i18n.tr("Assignees"),
                 self.i18n.tr("None"),
                 assignees,
             ))
@@ -1547,7 +1545,8 @@ impl P0App {
         column.into_any_element()
     }
 
-    /// The reaction pills: a pressed one is the viewer's, and pressing it takes it back.
+    /// The reaction pills: a pressed one is the viewer's, and pressing it takes it back. A plus
+    /// opens the eight reactions the tracker knows, to add one.
     fn render_reactions(
         &self,
         palette: &AppPalette,
@@ -1558,21 +1557,15 @@ impl P0App {
     ) -> AnyElement {
         let can = detail.can_react();
         let reference = detail.reference();
-        let mut row = div()
-            .w_full()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.0));
         let id_base = subject.clone().unwrap_or_else(|| "issue".to_owned());
-        for (name, glyph) in REACTIONS {
-            let current = reactions.iter().find(|r| r.content == name);
-            if current.is_none() && !can {
-                continue;
-            }
-            // A reaction nobody gave is offered as a dim pill, so one can be added.
-            let (count, mine) = current.map_or((0, false), |r| (r.count, r.viewer_has_reacted));
-            let (reference, subject) = (reference.clone(), subject.clone());
+        let picker_open = self.pages.issues.react_picker.as_deref() == Some(id_base.as_str());
+        let pill = |name: &'static str,
+                    glyph: &'static str,
+                    count: u64,
+                    mine: bool,
+                    cx: &mut Context<Self>| {
+            let (reference, subject, id_base) =
+                (reference.clone(), subject.clone(), id_base.clone());
             let mut pill = text_xs(div())
                 .id(SharedString::from(format!("react-{id_base}-{name}")))
                 .h(px(24.0))
@@ -1592,19 +1585,67 @@ impl P0App {
                 } else {
                     palette.card.opacity(0.4)
                 })
-                .opacity(if count == 0 { 0.45 } else { 1.0 })
                 .child(SharedString::from(glyph))
                 .children((count > 0).then(|| SharedString::from(count.to_string())));
             if can {
                 pill = pill
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.pages.issues.react_picker = None;
                         this.react_to_issue(reference.clone(), subject.clone(), name, !mine, cx)
                     }));
             }
-            row = row.child(pill);
+            pill
+        };
+        let mut row = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.0));
+        for (name, glyph) in REACTIONS {
+            if let Some(current) = reactions.iter().find(|r| r.content == name) {
+                row = row.child(pill(
+                    name,
+                    glyph,
+                    current.count,
+                    current.viewer_has_reacted,
+                    cx,
+                ));
+            }
         }
-        row.into_any_element()
+        if can {
+            let key = id_base.clone();
+            row = row.child(
+                ui::icon_button(
+                    palette,
+                    SharedString::from(format!("react-add-{id_base}")),
+                    "plus",
+                    self.text("Add a reaction"),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let open = this.pages.issues.react_picker.as_deref() == Some(key.as_str());
+                    this.pages.issues.react_picker = (!open).then(|| key.clone());
+                    cx.notify();
+                })),
+            );
+        }
+        let mut column = div().w_full().flex().flex_col().gap(px(6.0)).child(row);
+        if picker_open {
+            let mut choices = div().w_full().flex().flex_wrap().gap(px(6.0));
+            for (name, glyph) in REACTIONS {
+                let current = reactions.iter().find(|r| r.content == name);
+                choices = choices.child(pill(
+                    name,
+                    glyph,
+                    0,
+                    current.is_some_and(|r| r.viewer_has_reacted),
+                    cx,
+                ));
+            }
+            column = column.child(choices);
+        }
+        column.into_any_element()
     }
 
     fn render_issue_activity(
@@ -1677,31 +1718,34 @@ impl P0App {
         }
         let key = format!("{}-{}", detail.project_id, detail.key);
         let i18n = self.i18n.clone();
-        let mut prepared: Vec<(Option<IssueComment>, Option<(String, String, String)>)> =
-            Vec::new();
+        enum Prepared {
+            Comment(IssueComment),
+            Event {
+                who: String,
+                sentence: String,
+                when: String,
+            },
+        }
+        let mut prepared: Vec<Prepared> = Vec::new();
         for (_, item) in &items {
             match item {
-                Item::Comment(c) => prepared.push((Some((*c).clone()), None)),
+                Item::Comment(c) => prepared.push(Prepared::Comment((*c).clone())),
                 Item::Event(e) => {
                     let who = e
                         .actor
                         .as_ref()
                         .map_or("ghost".to_owned(), |a| a.login.clone());
                     let tr = |template: &str, vars: &[(&str, &str)]| i18n.tr_format(template, vars);
-                    prepared.push((
-                        None,
-                        Some((
-                            who,
-                            event_sentence(e, &tr),
-                            relative_time(&e.created_at, &i18n),
-                        )),
-                    ));
+                    prepared.push(Prepared::Event {
+                        who,
+                        sentence: event_sentence(e, &tr),
+                        when: relative_time(&e.created_at, &i18n),
+                    });
                 }
             }
         }
-        let reference = detail.reference();
-        for (ix, (comment, event)) in prepared.into_iter().enumerate() {
-            if let Some(comment) = comment {
+        for (ix, item) in prepared.into_iter().enumerate() {
+            if let Prepared::Comment(comment) = item {
                 let who = comment
                     .author
                     .as_ref()
@@ -1711,7 +1755,6 @@ impl P0App {
                 let reactions = comment.reactions.as_ref().map(|r| {
                     self.render_reactions(palette, detail, Some(comment.id.clone()), r, cx)
                 });
-                let _ = &reference;
                 column = column.child(
                     div()
                         .w_full()
@@ -1755,7 +1798,12 @@ impl P0App {
                                 .children(reactions),
                         ),
                 );
-            } else if let Some((who, sentence, when)) = event {
+            } else if let Prepared::Event {
+                who,
+                sentence,
+                when,
+            } = item
+            {
                 column = column.child(
                     text_xs(div())
                         .w_full()

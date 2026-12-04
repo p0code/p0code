@@ -198,6 +198,18 @@ pub(super) fn group_by_tracker(
     groups
 }
 
+/// What makes one issue one row: not its URL, which a tracker may repeat.
+pub(super) fn identity(entry: &IssueEntry) -> String {
+    format!(
+        "{}\0{}\0{}\0{}\0{}",
+        entry.project_id,
+        entry.tracker,
+        entry.host.to_lowercase(),
+        entry.scope.to_lowercase(),
+        entry.key
+    )
+}
+
 pub(super) fn selection_wire(entry: &IssueEntry) -> Value {
     json!({
         "projectId": entry.project_id,
@@ -379,7 +391,7 @@ fn reason_words(reason: &str) -> String {
 /// templates are the web's English text, resolved by the caller's catalog.
 pub(super) fn event_sentence(
     event: &IssueEvent,
-    tr: &dyn Fn(&str, &[(&str, &str)]) -> String,
+    tr: &impl Fn(&str, &[(&str, &str)]) -> String,
 ) -> String {
     let detail = event.detail.as_deref().filter(|d| !d.trim().is_empty());
     match (event.kind.as_str(), detail) {
