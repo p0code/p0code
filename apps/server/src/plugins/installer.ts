@@ -48,7 +48,13 @@ export interface InstallerOptions {
   readonly hostPackages?: Readonly<Record<string, string>>;
 }
 
-export const hostPackagePaths = (): Readonly<Record<string, string>> => {
+/**
+ * The host's copies of the packages a plugin may leave external. The packaged desktop server
+ * inlines them, so none are on disk there and a plugin must bundle its own.
+ */
+export const hostPackagePaths = (
+  resolve: (name: string) => string = (name) => import.meta.resolve(name),
+): Readonly<Record<string, string>> => {
   const require = NodeModule.createRequire(import.meta.url);
   const names = [
     "effect",
@@ -58,8 +64,14 @@ export const hostPackagePaths = (): Readonly<Record<string, string>> => {
     "@effect/platform-node-shared",
   ];
   return Object.fromEntries(
-    names.map((name) => {
-      let dir = NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve(name)));
+    names.flatMap((name) => {
+      let entry: string;
+      try {
+        entry = resolve(name);
+      } catch {
+        return [];
+      }
+      let dir = NodePath.dirname(NodeURL.fileURLToPath(entry));
       while (dir !== NodePath.dirname(dir)) {
         try {
           const metadata: unknown = require(NodePath.join(dir, "package.json"));
@@ -69,7 +81,7 @@ export const hostPackagePaths = (): Readonly<Record<string, string>> => {
             "name" in metadata &&
             metadata.name === name
           )
-            return [name, dir];
+            return [[name, dir] as const];
         } catch {}
         dir = NodePath.dirname(dir);
       }

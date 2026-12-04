@@ -15,6 +15,9 @@ plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never
   Install/update stages code without importing it; explicit consent activates it disabled. Rollback
   uses the previous version's consent. Removal retains runtime data and secrets unless purged.
   Plugins run in-process with the server's OS privileges; capabilities do not sandbox third-party code.
+- **External bundles should carry their dependencies.** The installer links the host's `effect`
+  and `@t3tools/*` packages where they exist on disk. The packaged desktop server inlines them, so
+  a bundle that leaves them external installs there but cannot load.
 - **One scope per plugin.** Enabling runs `plugin.start` in a fresh scope; disabling closes it, so
   every fiber, child process, and finalizer the plugin owns ends with it. A failed start closes
   the scope and shows the error as the plugin's status; nothing a plugin does can stop the server.
