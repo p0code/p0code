@@ -6,7 +6,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { BUILT_IN_THEMES, DEFAULT_THEME_ID } from "../packages/shared/src/themePalettes.ts";
+import { BUILT_IN_THEMES, DEFAULT_THEME_ID } from "@t3tools/shared/themePalettes";
 import { readableSyntaxColor } from "../apps/web/src/lib/readableSyntaxTheme.ts";
 
 const root = NodePath.resolve(import.meta.dirname, "..");
