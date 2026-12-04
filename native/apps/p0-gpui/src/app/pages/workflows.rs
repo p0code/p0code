@@ -1270,7 +1270,30 @@ impl P0App {
             let id = format!("wf-said-{}", step.name);
             card = card.child(self.page_markdown(&id, said, palette, window, cx));
         }
-        let lines = result_lines(&step.result);
+        // An answered question reads as a sentence, a withdrawn one as who took it back.
+        let answer = (step.kind == "ask")
+            .then(|| answer_lines(step, &self.i18n))
+            .flatten();
+        if let Some(lines) = answer {
+            let mut block = div().w_full().flex().flex_col().gap(px(2.0));
+            for (ix, line) in lines.into_iter().enumerate() {
+                block = block.child(
+                    text_sm(div())
+                        .text_color(if ix == 0 {
+                            palette.foreground
+                        } else {
+                            palette.muted_foreground
+                        })
+                        .child(SharedString::from(line)),
+                );
+            }
+            card = card.child(block);
+        }
+        let lines = if step.kind == "ask" {
+            Vec::new()
+        } else {
+            result_lines(&step.result)
+        };
         if step.said.is_none() && !lines.is_empty() {
             let mut facts = div().w_full().flex().flex_col().gap(px(2.0));
             for (label, value) in lines.into_iter().take(12) {
@@ -1448,4 +1471,35 @@ fn step_aside(step: &Step, node: &Node, i18n: &p0_i18n::Catalog) -> String {
             })
             .unwrap_or_default(),
     }
+}
+
+/// What an `ask` step's result says: who chose what, why, and when; or who withdrew it.
+fn answer_lines(step: &Step, i18n: &p0_i18n::Catalog) -> Option<Vec<String>> {
+    let result = &step.result;
+    if let Some(choice) = result["choice"].as_str() {
+        let who = result["answeredBy"].as_str().unwrap_or("");
+        let mut lines = vec![if who.is_empty() {
+            i18n.tr_format("You said {choice}", &[("choice", choice)])
+        } else {
+            i18n.tr_format("{who} said {choice}", &[("who", who), ("choice", choice)])
+        }];
+        if let Some(reason) = result["reason"].as_str().filter(|r| !r.trim().is_empty()) {
+            lines.push(reason.to_owned());
+        }
+        if let Some(at) = result["answeredAt"].as_str() {
+            lines.push(i18n.tr_format("answered {time}", &[("time", &relative_time(at, i18n))]));
+        }
+        return Some(lines);
+    }
+    let withdrawn = &result["withdrawn"];
+    let by = withdrawn["by"].as_str()?;
+    Some(vec![
+        match withdrawn["reason"].as_str().filter(|r| !r.is_empty()) {
+            Some(reason) => i18n.tr_format(
+                "Withdrawn by {by}: {reason}",
+                &[("by", by), ("reason", reason)],
+            ),
+            None => i18n.tr_format("Withdrawn by {by}.", &[("by", by)]),
+        },
+    ])
 }

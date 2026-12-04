@@ -613,7 +613,7 @@ pub(super) fn result_lines(result: &Value) -> Vec<(Option<String>, String)> {
 
 /// `workflowRunNow`: the line under a run's title. The templates are the web's English text,
 /// resolved and filled in by `tr`.
-pub(super) fn run_now(node: &Node, tr: &dyn Fn(&str, &[(&str, &str)]) -> String) -> String {
+pub(super) fn run_now(node: &Node, tr: &impl Fn(&str, &[(&str, &str)]) -> String) -> String {
     let run = &node.run;
     let detail = run.detail.as_deref().map_or("", str::trim);
     if let Some(asked) = node.questions.first() {

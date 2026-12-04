@@ -13536,5 +13536,6 @@
   "4226f0929f0cbb14": "更新於 {time}",
   "421c343a8d6d25e7": "它的版本已不再登錄",
   "eeaf03fc9de75822": "「{choice}」需要附上理由。",
-  "12f8b39eff47ab09": "{error} 目前顯示已載入的 issue。"
+  "12f8b39eff47ab09": "{error} 目前顯示已載入的 issue。",
+  "c3fa0fc3d5cac044": "回答於 {time}"
 }

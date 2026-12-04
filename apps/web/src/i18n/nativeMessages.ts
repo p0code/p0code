@@ -97,7 +97,9 @@ const NATIVE_CLIENT_MESSAGES = [
     "Let the Device panel lease simulators and emulators from your own Simlock pool, added in Devices. An alpha that may change or break. p0code never installs Simlock.",
   ),
   msg("A workflow file has a problem. The last version that did keeps running."),
-  msg("A workflow ties agents, code, schedules and questions to you into one run that survives restarts."),
+  msg(
+    "A workflow ties agents, code, schedules and questions to you into one run that survives restarts.",
+  ),
   msg("Approve workflows"),
   msg("Back to the runs"),
   msg("Change the filters to see more."),
@@ -125,6 +127,7 @@ const NATIVE_CLIENT_MESSAGES = [
   msg("its version is no longer registered"),
   msg("{choice} needs a reason."),
   msg("{error} Showing the issues that loaded."),
+  msg("answered {time}"),
 ] as const;
 
 void NATIVE_CLIENT_MESSAGES;
