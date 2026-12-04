@@ -61,6 +61,17 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
   const appByContainer = (containerId: string) =>
     docker.list.pipe(
       Effect.mapError(pluginError),
+      // A turned-off or unreachable engine lists nothing, which must not read as "this
+      // container is gone".
+      Effect.filterOrFail(
+        (list) => list.engine.enabled && list.engine.available,
+        (list) =>
+          new PluginError({
+            message: list.engine.enabled
+              ? (list.engine.message ?? "Docker is not available.")
+              : "Docker deploys are off on this environment.",
+          }),
+      ),
       Effect.map((list) => list.apps.find((app) => app.containerId === containerId.slice(0, 12))),
     );
 
@@ -165,7 +176,15 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
         ),
       ),
     rollback: (input) =>
-      requireName(input.target.id).pipe(
+      (input.deploymentId === undefined
+        ? requireName(input.target.id)
+        : Effect.fail(
+            new PluginError({
+              message:
+                "Docker keeps only the previous image, so it cannot restore a chosen deployment. Use Roll back on the app under Docker settings.",
+            }),
+          )
+      ).pipe(
         Effect.flatMap((name) =>
           docker.act({ name, action: "rollback" }).pipe(Effect.mapError(pluginError)),
         ),

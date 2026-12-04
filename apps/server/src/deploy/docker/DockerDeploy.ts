@@ -14,6 +14,7 @@ import {
   DockerDeployError,
   type DockerDeployInput,
   type DockerEngineStatus,
+  DockerEnvName,
   type DockerLogsInput,
   type DockerLogsResult,
   type ProjectId,
@@ -26,6 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { DeployWorkspace } from "../DeployService.ts";
@@ -100,6 +102,7 @@ const fromEngine = (error: DockerEngineError) =>
 
 const ENV_VALUE_FORBIDDEN = /[\r\n\0]/;
 const MAX_ENV_VARS = 200;
+const isEnvName = Schema.is(DockerEnvName);
 
 const toApp = (container: DockerContainer): DockerApp => {
   const labels = container.labels;
@@ -256,9 +259,11 @@ const make = Effect.gen(function* () {
   const checkEnv = (env: Readonly<Record<string, string>>) =>
     Object.keys(env).length > MAX_ENV_VARS
       ? fail("invalid", `At most ${MAX_ENV_VARS} variables.`)
-      : Object.entries(env).some(([, value]) => ENV_VALUE_FORBIDDEN.test(value))
-        ? fail("invalid", "Variable values cannot contain line breaks or NUL.")
-        : Effect.void;
+      : !Object.keys(env).every(isEnvName)
+        ? fail("invalid", "Variable names use letters, digits and underscores.")
+        : Object.values(env).some((value) => ENV_VALUE_FORBIDDEN.test(value))
+          ? fail("invalid", "Variable values cannot contain line breaks or NUL.")
+          : Effect.void;
 
   /**
    * Starts `spec` in place of `current`, which is only stopped and set aside until the new
