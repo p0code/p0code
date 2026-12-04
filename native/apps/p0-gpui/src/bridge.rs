@@ -1303,6 +1303,32 @@ impl AppBridge {
         );
     }
 
+    /// Saves a cloud speech provider's API key through the settings patch the server's own
+    /// secret storage reads (it keeps the key and sends clients a redacted value). The key is
+    /// zeroized once the request has gone; the serialized request body is not.
+    pub fn save_speech_key(&self, provider: &'static str, key: zeroize::Zeroizing<String>) {
+        let client = self.client.clone();
+        let settings = self.settings.clone();
+        self.run(
+            "Voice",
+            async move {
+                let mut patch = serde_json::json!({
+                    "cloudSpeechCredentials": { provider: key.as_str() },
+                });
+                let result = client.update_settings(&patch).await;
+                if let Some(Value::String(mut sent)) = patch["cloudSpeechCredentials"]
+                    .get_mut(provider)
+                    .map(Value::take)
+                {
+                    use zeroize::Zeroize as _;
+                    sent.zeroize();
+                }
+                result
+            },
+            move |value| *settings.lock().unwrap() = Some(value),
+        );
+    }
+
     /// Patches server settings and re-fetches `server.getConfig` (for provider/model changes).
     pub fn update_settings_and_refresh_config(&self, patch: Value) {
         let client = self.client.clone();

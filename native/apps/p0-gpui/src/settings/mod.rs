@@ -28,6 +28,7 @@ mod shell;
 pub mod source_control;
 pub mod threads;
 pub mod ui;
+pub mod voice;
 pub mod worktrees;
 
 pub(crate) use shell::icon_path as section_icon_path;
@@ -55,6 +56,7 @@ pub struct SettingsUiState {
     pub secrets: secrets::SecretsUiState,
     pub source_control: source_control::SourceControlUiState,
     pub threads: threads::ThreadsUiState,
+    pub voice: voice::VoiceUiState,
     pub worktrees: worktrees::WorktreesUiState,
 }
 
