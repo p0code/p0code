@@ -195,7 +195,7 @@ pub(super) fn icu_select(template: &str, name: &str, value: &str) -> String {
 
 /// The sentence in an RPC failure (`rpc failure: {"_tag":..,"detail":"..."}`), as the web's
 /// `thrownErrorMessage` finds it; the text itself when it holds no JSON detail.
-pub(super) fn readable_rpc_error(message: &str) -> String {
+pub(crate) fn readable_rpc_error(message: &str) -> String {
     let body = message.strip_prefix("rpc failure: ").unwrap_or(message);
     let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
         return message.to_owned();

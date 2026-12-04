@@ -21,6 +21,7 @@ pub mod providers;
 pub mod scheduled_tasks;
 mod search;
 mod search_index;
+pub mod secrets;
 mod shell;
 pub mod source_control;
 pub mod threads;
@@ -48,6 +49,7 @@ pub struct SettingsUiState {
     pub maintenance: maintenance::MaintenanceUiState,
     pub providers: providers::ProvidersUiState,
     pub scheduled_tasks: scheduled_tasks::ScheduledTasksUiState,
+    pub secrets: secrets::SecretsUiState,
     pub source_control: source_control::SourceControlUiState,
     pub threads: threads::ThreadsUiState,
     pub worktrees: worktrees::WorktreesUiState,

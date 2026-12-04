@@ -612,6 +612,9 @@ pub struct ServerTraceDiagnosticsResult {
 pub struct ServerConfig {
     pub environment: ExecutionEnvironmentDescriptor,
     pub auth: ServerAuthDescriptor,
+    /// Where the server keeps its own credentials: the OS keychain or a file.
+    #[serde(rename = "credentialStorage", default)]
+    pub credential_storage: Option<CredentialStorage>,
     pub cwd: String,
     #[serde(default)]
     pub hostname: Option<String>,
@@ -634,6 +637,16 @@ pub struct ServerConfig {
     pub settings: Value,
     #[serde(rename = "featureFlags", default)]
     pub feature_flags: Value,
+    /// Settings patches may carry `secretProviders`; older servers drop the key without an error.
+    #[serde(rename = "secretProviderSettings", default)]
+    pub secret_provider_settings: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CredentialStorage {
+    /// `keychain` or `file`.
+    pub backend: String,
+    pub label: String,
 }
 
 /// `subscribeServerConfig`: the config on connect, then what changes in it. Providers finish

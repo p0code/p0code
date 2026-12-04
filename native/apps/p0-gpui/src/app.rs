@@ -61,6 +61,7 @@ mod transitions;
 mod welcome;
 pub(crate) use modal::{ModalState, SETTINGS_SIZE, USAGE_SIZE};
 use palette::Palette;
+pub(crate) use pull_request::readable_rpc_error;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
 use threads::{Dialog, Outcome};
 pub(crate) use titlebar::set_process_name;

@@ -161,6 +161,8 @@ pub(crate) struct Row {
     title: SharedString,
     title_extra: Option<AnyElement>,
     description: Option<SharedString>,
+    /// Stands where the description would, for a line that holds more than text.
+    detail: Option<AnyElement>,
     control: Option<AnyElement>,
     below: Vec<AnyElement>,
 }
@@ -171,6 +173,7 @@ pub(crate) fn row(palette: &AppPalette, title: impl Into<SharedString>) -> Row {
         title: title.into(),
         title_extra: None,
         description: None,
+        detail: None,
         control: None,
         below: Vec::new(),
     }
@@ -186,6 +189,11 @@ impl Row {
     pub(crate) fn description(mut self, description: impl Into<SharedString>) -> Self {
         let description = description.into();
         self.description = (!description.is_empty()).then_some(description);
+        self
+    }
+
+    pub(crate) fn detail(mut self, detail: impl IntoElement) -> Self {
+        self.detail = Some(detail.into_any_element());
         self
     }
 
@@ -223,7 +231,8 @@ impl RenderOnce for Row {
                     .child(div().min_w_0().child(self.title))
                     .children(self.title_extra),
             )
-            .children(self.description.map(|d| note(&palette, d).max_w(px(672.0))));
+            .children(self.description.map(|d| note(&palette, d).max_w(px(672.0))))
+            .children(self.detail);
         div()
             .w_full()
             .px(px(16.0))
@@ -486,6 +495,27 @@ pub(crate) fn ghost_button(
         icon(name, 14.0, palette.muted_foreground),
         label,
     )
+}
+
+/// A borderless 24px button with a text label only.
+pub(crate) fn ghost_label_button(
+    palette: &AppPalette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+) -> Button {
+    let label = label.into();
+    Button::new(id)
+        .ghost()
+        .h(px(24.0))
+        .px(px(7.0))
+        .rounded(px(tokens::CONTROL_RADIUS))
+        .accessibility_label(label.clone())
+        .child(
+            text_xs(div())
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(palette.foreground)
+                .child(label),
+        )
 }
 
 /// A borderless 24px button holding only an icon.
