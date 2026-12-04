@@ -17,6 +17,7 @@ use super::pr_data::{Activity, Check, Comment, Detail, first_line};
 use super::pull_requests::{Selection, Tab, provider_name, state_look};
 use super::readable_error;
 use crate::app::P0App;
+use crate::app::pull_request::icu_select;
 use crate::app::sidebar::relative_time;
 use crate::settings::ui::{self, icon, text_sm, text_xs};
 use crate::theme::AppPalette;
@@ -338,7 +339,10 @@ impl P0App {
 
         let open_url = detail.url.clone();
         let host_name = if provider.is_empty() {
-            self.i18n.tr("host").to_owned()
+            url::Url::parse(&detail.url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .unwrap_or_default()
         } else {
             provider_name(&provider)
         };
@@ -541,7 +545,7 @@ impl P0App {
                     _ => "Working…",
                 })
             } else if armed {
-                self.text(act.confirm.unwrap_or("Confirm?"))
+                self.text(act.confirm.unwrap_or(act.label))
             } else if act.action == "merge" {
                 self.text(method_label)
             } else {
@@ -626,8 +630,12 @@ impl P0App {
             "merge" => "Merge requested",
             "ready" => "Marked ready for review",
             "draft" => "Converted to draft",
-            "close" => "Pull request closed",
-            "reopen" => "Pull request reopened",
+            "close" => {
+                "{term, select, mr {Merge request} cr {Change request} other {Pull request}} closed"
+            }
+            "reopen" => {
+                "{term, select, mr {Merge request} cr {Change request} other {Pull request}} reopened"
+            }
             "update-branch" => "Branch updated with the base branch",
             "enable-auto-merge" => "Auto-merge enabled",
             "disable-auto-merge" => "Auto-merge disabled",
@@ -635,11 +643,17 @@ impl P0App {
             _ => "Workflows approved",
         };
         let failed = match action {
-            "merge" => "Could not merge this",
+            "merge" => {
+                "Could not merge this {term, select, mr {merge request} cr {change request} other {pull request}}"
+            }
             "ready" => "Could not mark this ready for review",
             "draft" => "Could not convert this to a draft",
-            "close" => "Could not close this",
-            "reopen" => "Could not reopen this",
+            "close" => {
+                "Could not close this {term, select, mr {merge request} cr {change request} other {pull request}}"
+            }
+            "reopen" => {
+                "Could not reopen this {term, select, mr {merge request} cr {change request} other {pull request}}"
+            }
             "update-branch" => "Could not update this branch",
             "enable-auto-merge" => "Could not enable auto-merge",
             "disable-auto-merge" => "Could not disable auto-merge",
@@ -647,8 +661,8 @@ impl P0App {
             _ => "Could not approve workflows",
         };
         let (succeeded, failed) = (
-            self.i18n.tr(succeeded).to_owned(),
-            self.i18n.tr(failed).to_owned(),
+            icu_select(self.i18n.tr(succeeded), "term", "other"),
+            icu_select(self.i18n.tr(failed), "term", "other"),
         );
         cx.notify();
         self.ask::<Value, _>(

@@ -703,9 +703,11 @@ impl P0App {
             .child(workflow_chip(palette, &run.workflow))
             .child(SharedString::from(run.workflow.clone()))
             .child(SharedString::from(format!(
-                "· {} {}",
-                self.i18n.tr("started"),
-                relative_time(&run.started_at, &self.i18n)
+                "· {}",
+                self.i18n.tr_format(
+                    "started {time}",
+                    &[("time", &relative_time(&run.started_at, &self.i18n))]
+                )
             )));
         if let Some(took) = took {
             meta = meta.child(SharedString::from(if ended {
@@ -725,7 +727,10 @@ impl P0App {
             }));
         }
         if run.retired {
-            meta = meta.child(self.text("· its version is no longer registered"));
+            meta = meta.child(SharedString::from(format!(
+                "· {}",
+                self.i18n.tr("its version is no longer registered")
+            )));
         }
         top = top
             .child(

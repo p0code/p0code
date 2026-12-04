@@ -626,9 +626,9 @@ impl P0App {
         if let Some(error) = &s.list_error {
             column = column.child(
                 kit::banner(palette, palette.warning, palette.warning_surface)
-                    .child(SharedString::from(format!(
-                        "{error} {}",
-                        self.i18n.tr("Showing the issues that loaded.")
+                    .child(SharedString::from(self.i18n.tr_format(
+                        "{error} Showing the issues that loaded.",
+                        &[("error", error)],
                     )))
                     .child(
                         kit::action(
@@ -736,12 +736,11 @@ impl P0App {
             .map(|n| {
                 format!(
                     " · {}",
-                    if n == 1 {
-                        self.i18n.tr_format("{count} project", &[("count", "1")])
-                    } else {
-                        self.i18n
-                            .tr_format("{count} projects", &[("count", &n.to_string())])
-                    }
+                    crate::work_entry::plural(
+                        &self.i18n,
+                        "{count, plural, one {{count} project} other {{count} projects}}",
+                        n as usize,
+                    )
                 )
             })
             .unwrap_or_default();
@@ -1266,16 +1265,14 @@ impl P0App {
             .text_color(palette.muted_foreground)
             .child(kit::avatar(palette, &author, 14.0))
             .child(SharedString::from(author))
-            .child(SharedString::from(format!(
-                "{} {}",
-                self.i18n.tr("opened"),
-                relative_time(&detail.created_at, &self.i18n)
+            .child(SharedString::from(self.i18n.tr_format(
+                "opened {time}",
+                &[("time", &relative_time(&detail.created_at, &self.i18n))],
             )));
         if let Some(closed) = &detail.closed_at {
-            meta = meta.child(SharedString::from(format!(
-                "{} {}",
-                self.i18n.tr("closed"),
-                relative_time(closed, &self.i18n)
+            meta = meta.child(SharedString::from(self.i18n.tr_format(
+                "closed {time}",
+                &[("time", &relative_time(closed, &self.i18n))],
             )));
         }
         if !detail.writable {
