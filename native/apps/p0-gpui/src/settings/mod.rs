@@ -25,6 +25,7 @@ mod search;
 mod search_index;
 pub mod secrets;
 mod shell;
+pub mod snap_shot;
 pub mod source_control;
 pub mod threads;
 pub mod ui;

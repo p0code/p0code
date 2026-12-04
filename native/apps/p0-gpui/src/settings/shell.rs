@@ -683,6 +683,9 @@ impl P0App {
                 .render_worktrees_settings(palette, window, cx)
                 .into_any_element(),
             "/settings/connections" => self.render_connections(palette, cx).into_any_element(),
+            "/settings/snap-shot" => self
+                .render_snap_shot_settings(palette, cx)
+                .into_any_element(),
             "/settings/voice" => self.render_voice(palette, window, cx).into_any_element(),
             "/settings/browser" => self.render_browser_settings(palette, cx).into_any_element(),
             "/settings/devices" => self.render_devices(palette, window, cx).into_any_element(),
