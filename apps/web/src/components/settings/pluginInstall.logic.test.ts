@@ -24,6 +24,13 @@ describe("plugin install input", () => {
     ])
       expect(validGithubInput(value)).toBe(false);
   });
+  it("calls a failed download a failed download, not a bad bundle or URL", () => {
+    for (const value of [
+      "The plugin bundle download failed. Check the release and retry.",
+      "Network failure. Check the server's internet connection and release URL, then retry.",
+    ])
+      expect(JSON.stringify(pluginInstallError(value))).toContain("Download failed");
+  });
   it("replaces internal failures with actionable host copy", () => {
     for (const value of [
       "Bad URL",
