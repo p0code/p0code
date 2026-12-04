@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"errors"
 	"io"
 	"math"
 	"mime"
@@ -66,12 +65,8 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request) {
 
 	client := clientMetadata(r, form)
 	issued, err := s.auth.IssueDesktopSession(client)
-	if errors.Is(err, auth.ErrStateUninitialized) && s.legacy != nil {
-		// Only a brand-new home gets here: the legacy server's startup migrations create the schema.
-		if _, release, acquireErr := s.legacy.Acquire(r.Context()); acquireErr == nil {
-			release()
-			issued, err = s.auth.IssueDesktopSession(client)
-		}
+	if auth.IsStateUninitialized(err) {
+		s.whileMigrated(r.Context(), func() { issued, err = s.auth.IssueDesktopSession(client) })
 	}
 	if err != nil {
 		s.cfg.Logger.Printf("desktop session issuance failed: %v", err)

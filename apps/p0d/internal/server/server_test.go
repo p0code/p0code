@@ -40,6 +40,17 @@ func runFakeLegacy() {
 			baseDir = os.Args[i+1]
 		}
 	}
+	if os.Getenv("P0D_FAKE_LEGACY_MIGRATE") == "upgrade" {
+		// An older state database gets its new column from the startup migrations.
+		db, err := sql.Open("sqlite", filepath.Join(baseDir, "userdata", "statev2.sqlite"))
+		if err == nil {
+			_, err = db.Exec(authtest.UpgradeSessionsSchema)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		db.Close()
+	}
 	if os.Getenv("P0D_FAKE_LEGACY_MIGRATE") == "1" {
 		// Stands in for the real server's startup migrations.
 		os.MkdirAll(filepath.Join(baseDir, "userdata"), 0o700)
@@ -161,7 +172,11 @@ func start(t *testing.T, legacy bool) *harness {
 
 func startWith(t *testing.T, legacy bool, configure func(*authtest.Home, *Config)) *harness {
 	t.Helper()
-	home := authtest.New(t)
+	return startOn(t, authtest.New(t), legacy, configure)
+}
+
+func startOn(t *testing.T, home *authtest.Home, legacy bool, configure func(*authtest.Home, *Config)) *harness {
+	t.Helper()
 	home.AddSession(t, "s1", "client", authtest.AllScopes, "")
 	cfg := Config{Home: home.Dir, Host: "127.0.0.1", ReadyFile: home.Dir + "/ready.json", Version: "test", LegacyIdle: 200 * time.Millisecond,
 		Logger: log.New(io.Discard, "", 0)}

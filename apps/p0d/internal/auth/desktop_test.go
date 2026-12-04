@@ -198,3 +198,29 @@ func TestIssueDesktopSessionUninitializedHome(t *testing.T) {
 		t.Fatalf("want ErrStateUninitialized, got %v", err)
 	}
 }
+
+func TestOldSchemaCountsAsUninitialized(t *testing.T) {
+	t.Setenv("P0CODE_SECRET_BACKEND", "file")
+	home := authtest.NewPreThumbprint(t)
+	a, err := auth.New(home.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := a.IssueDesktopSession(auth.ClientMetadata{}); !errors.Is(err, auth.ErrStateUninitialized) {
+		t.Fatalf("issuing: want ErrStateUninitialized, got %v", err)
+	}
+	home.AddSession(t, "s1", "client", authtest.AllScopes, "")
+	_, verr := a.VerifySessionToken(home.SessionToken("s1", "client", time.Hour, ""))
+	if verr == nil || !verr.Internal || !verr.Uninitialized {
+		t.Fatalf("verifying: want an Internal, Uninitialized error, got %+v", verr)
+	}
+	for _, err := range []error{errors.New("no such column: x"), errors.New("table t has no column named x"), errors.New("unable to open database file: out of memory (14)")} {
+		if !auth.IsStateUninitialized(err) {
+			t.Errorf("%v not recognized", err)
+		}
+	}
+	if auth.IsStateUninitialized(errors.New("database is locked")) || auth.IsStateUninitialized(nil) {
+		t.Error("an unrelated error was taken for an uninitialized state")
+	}
+}

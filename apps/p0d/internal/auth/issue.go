@@ -32,7 +32,7 @@ const DesktopSubject = "desktop-bootstrap"
 const defaultSessionTTL = 30 * 24 * time.Hour
 
 // ErrStateUninitialized means the legacy server has not created statev2.sqlite and its
-// auth_sessions table yet; its migrations own the schema.
+// auth_sessions table yet, or has not migrated an older one; its migrations own the schema.
 var ErrStateUninitialized = errors.New("state database is not initialized")
 
 // ClientMetadata is AuthClientMetadata; empty strings are stored as NULL.
@@ -111,8 +111,27 @@ func (a *Authenticator) IssueDesktopSession(client ClientMetadata) (*Issued, err
 	return &Issued{SessionID: sessionID, Token: token, Scopes: AdministrativeScopes, ExpiresAt: expiresAt}, nil
 }
 
+// IsStateUninitialized reports whether err says the legacy server's migrations have not
+// produced the schema yet: no database file, no table, or a table from before a column was
+// added. All of them are settled by waking the legacy server, which migrates on startup.
+func IsStateUninitialized(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrStateUninitialized) {
+		return true
+	}
+	text := err.Error()
+	for _, marker := range []string{"no such table", "no such column", "has no column named", "unable to open database file"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 func stateError(err error) error {
-	if strings.Contains(err.Error(), "no such table") {
+	if IsStateUninitialized(err) {
 		return ErrStateUninitialized
 	}
 	return err

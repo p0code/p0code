@@ -49,6 +49,9 @@ type Error struct {
 	DpopFailureReason string
 	Diagnostic        string
 	Internal          bool
+	// Uninitialized marks an Internal error that waking the legacy server (to migrate the
+	// state database) would settle.
+	Uninitialized bool
 }
 
 func (e *Error) Error() string {
@@ -197,7 +200,9 @@ func (a *Authenticator) loadRow(sessionID string) (*sessionRow, *Error) {
 		return nil, invalid("Unknown session.")
 	}
 	if err != nil {
-		return nil, internal(err)
+		e := internal(err)
+		e.Uninitialized = IsStateUninitialized(err)
+		return nil, e
 	}
 	if err := json.Unmarshal([]byte(scopes), &row.scopes); err != nil {
 		return nil, internal(fmt.Errorf("session %s scopes: %w", sessionID, err))

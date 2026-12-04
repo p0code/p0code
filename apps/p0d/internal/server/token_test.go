@@ -209,6 +209,70 @@ func TestDesktopExchangeMigratesFreshHome(t *testing.T) {
 	}
 }
 
+// An install upgraded in place keeps the old statev2.sqlite until the legacy server has run
+// its migrations; p0d must wake it to do so instead of failing every credential.
+func TestUpgradedHomeIsMigratedByTheLegacyServer(t *testing.T) {
+	t.Setenv("P0D_FAKE_LEGACY_MIGRATE", "upgrade")
+	pre := func(t *testing.T) *desktopHarness {
+		t.Helper()
+		h := startOn(t, authtest.NewPreThumbprint(t), true, func(home *authtest.Home, cfg *Config) {
+			cfg.DesktopSecretFile, _ = home.WriteDesktopSecret(t)
+		})
+		secret, _ := auth.LoadDesktopSecret(h.srv.cfg.DesktopSecretFile)
+		return &desktopHarness{harness: h, secret: secret}
+	}
+
+	t.Run("desktop sign-in", func(t *testing.T) {
+		h := pre(t)
+		res, body := h.exchange(desktopForm(h.secret.Token(time.Now())), nil)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("sign-in on an old schema: %d %v", res.StatusCode, body)
+		}
+		if h.home.LiveSessions(t, auth.DesktopSubject) != 1 {
+			t.Fatal("the new session was not stored")
+		}
+	})
+
+	t.Run("existing session on a proxied route", func(t *testing.T) {
+		h := pre(t)
+		req, _ := http.NewRequest("GET", h.srv.URL()+"/api/echo", nil)
+		req.Header.Set("Authorization", "Bearer "+h.token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var echoed map[string]string
+		json.NewDecoder(res.Body).Decode(&echoed)
+		if res.StatusCode != http.StatusOK || echoed["session"] != "s1" {
+			t.Fatalf("proxied request on an old schema: %d %v", res.StatusCode, echoed)
+		}
+	})
+
+	t.Run("existing session on the socket", func(t *testing.T) {
+		h := pre(t)
+		c := h.dial("", h.token)
+		c.send(`{"_tag":"Request","id":0,"tag":"server.probe","payload":{},"headers":[]}`)
+		if exit := exitOf(t, c.next()); exit["_tag"] != "Success" {
+			t.Fatalf("socket on an old schema: %v", exit)
+		}
+	})
+
+	t.Run("without a legacy server it stays an internal error", func(t *testing.T) {
+		h := startOn(t, authtest.NewPreThumbprint(t), false, nil)
+		req, _ := http.NewRequest("GET", h.srv.URL()+"/ws?orchestrationProtocol=2", nil)
+		req.Header.Set("Authorization", "Bearer "+h.token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+	})
+}
+
 func TestStartRejectsBadDesktopSecret(t *testing.T) {
 	home := authtest.New(t)
 	for name, path := range map[string]string{

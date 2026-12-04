@@ -199,6 +199,34 @@ func writeAuthError(w http.ResponseWriter, err *auth.Error) {
 	writeJSON(w, http.StatusUnauthorized, body)
 }
 
+// whileMigrated wakes the legacy server, whose startup migrations create or upgrade
+// statev2.sqlite, and runs again while holding it up. It answers before it listens, so the
+// schema is current by the time Acquire returns. Without a legacy server, or when it fails
+// to start, again does not run and the caller keeps its first error.
+func (s *Server) whileMigrated(ctx context.Context, again func()) {
+	if s.legacy == nil {
+		return
+	}
+	_, release, err := s.legacy.Acquire(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("legacy server did not start to migrate the state database: %v", err)
+		return
+	}
+	defer release()
+	again()
+}
+
+// authenticate runs check and, when the state database is not migrated yet (a home that
+// predates a column p0d reads, or a brand-new one), checks again after the legacy server has
+// migrated it. A check that fails before it reads a session repeats nothing visible.
+func (s *Server) authenticate(r *http.Request, check func() (*auth.Session, *auth.Error)) (*auth.Session, *auth.Error) {
+	session, err := check()
+	if err != nil && err.Uninitialized {
+		s.whileMigrated(r.Context(), func() { session, err = check() })
+	}
+	return session, err
+}
+
 func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if query.Get("orchestrationProtocol") != orchestrationProtocolVersion {
@@ -209,7 +237,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	session, authErr := s.auth.AuthenticateWebSocket(r, "rpc")
+	session, authErr := s.authenticate(r, func() (*auth.Session, *auth.Error) { return s.auth.AuthenticateWebSocket(r, "rpc") })
 	if authErr != nil {
 		writeAuthError(w, authErr)
 		return
@@ -320,11 +348,12 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request) {
 	var session *auth.Session
 	if s.auth.HasCredential(r) {
 		var err *auth.Error
-		if r.URL.Query().Has("wsTicket") {
-			session, err = s.auth.AuthenticateWebSocket(r, "media")
-		} else {
-			session, err = s.auth.AuthenticateRequest(r)
-		}
+		session, err = s.authenticate(r, func() (*auth.Session, *auth.Error) {
+			if r.URL.Query().Has("wsTicket") {
+				return s.auth.AuthenticateWebSocket(r, "media")
+			}
+			return s.auth.AuthenticateRequest(r)
+		})
 		if err != nil && err.Internal {
 			writeAuthError(w, err)
 			return
