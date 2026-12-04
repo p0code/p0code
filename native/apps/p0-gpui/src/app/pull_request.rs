@@ -193,6 +193,19 @@ pub(super) fn icu_select(template: &str, name: &str, value: &str) -> String {
     format!("{}{}{}", &template[..start], chosen, &template[end + 1..])
 }
 
+/// The sentence in an RPC failure (`rpc failure: {"_tag":..,"detail":"..."}`), as the web's
+/// `thrownErrorMessage` finds it; the text itself when it holds no JSON detail.
+pub(super) fn readable_rpc_error(message: &str) -> String {
+    let body = message.strip_prefix("rpc failure: ").unwrap_or(message);
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return message.to_owned();
+    };
+    ["detail", "message", "reason"]
+        .iter()
+        .find_map(|key| value.get(*key)?.as_str())
+        .map_or_else(|| message.to_owned(), str::to_owned)
+}
+
 /// What CSS `capitalize` does to a label: the first letter of each word, upper case.
 pub(super) fn capitalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -224,6 +237,21 @@ mod tests {
         assert_eq!(icu_select(nested, "state", "merged"), "{state} now");
         assert_eq!(icu_select("plain", "term", "mr"), "plain");
         assert_eq!(capitalize("pull request"), "Pull Request");
+    }
+
+    #[test]
+    fn rpc_failures_read_as_their_detail() {
+        let raw = r#"rpc failure: {"_tag":"SourceControlProviderError","detail":"No credential for github.com.","cause":{}}"#;
+        assert_eq!(readable_rpc_error(raw), "No credential for github.com.");
+        assert_eq!(
+            readable_rpc_error(r#"{"_tag":"X","message":"Nope"}"#),
+            "Nope"
+        );
+        assert_eq!(readable_rpc_error("connection closed"), "connection closed");
+        assert_eq!(
+            readable_rpc_error(r#"rpc failure: {"_tag":"X"}"#),
+            r#"rpc failure: {"_tag":"X"}"#
+        );
     }
 
     #[test]

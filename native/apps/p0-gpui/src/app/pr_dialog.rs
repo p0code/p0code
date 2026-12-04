@@ -13,7 +13,7 @@ use p0_protocol::ResolvedPullRequest;
 use p0_theme as tokens;
 
 use super::P0App;
-use super::pull_request::{capitalize, icu_select, parse_reference};
+use super::pull_request::{capitalize, icu_select, parse_reference, readable_rpc_error};
 use super::threads::Dialog;
 use crate::theme::AppPalette;
 
@@ -164,7 +164,7 @@ impl P0App {
                 d.resolving = false;
                 match result {
                     Ok(pull_request) => d.resolved = Some((reference, pull_request)),
-                    Err(error) => d.resolve_error = Some((reference, error)),
+                    Err(error) => d.resolve_error = Some((reference, readable_rpc_error(&error))),
                 }
                 cx.notify();
             })
@@ -207,7 +207,7 @@ impl P0App {
                 d.preparing = None;
                 match result {
                     Err(message) => {
-                        d.prepare_error = Some((reference, message));
+                        d.prepare_error = Some((reference, readable_rpc_error(&message)));
                         cx.notify();
                     }
                     Ok(prepared) => {
