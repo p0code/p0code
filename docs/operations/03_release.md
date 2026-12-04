@@ -35,6 +35,13 @@ git tag v0.2.6 && git push origin v0.2.6
 
 After a Prod release, `finalize` commits the version bump to `main` as `github-actions[bot]` (or the Release App when `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY` are set).
 
+## Runners
+
+Releases someone starts (a dispatch or a tag) build the desktop apps, the JS bundle and the main
+test job on [Blacksmith](https://www.blacksmith.sh); the scheduled nightly and every other job use
+GitHub's runners. This keeps within Blacksmith's free 3,000 2-vCPU minutes a month, where one macOS
+minute costs 20. If they run out, put the GitHub labels back in `release.yml`.
+
 ## Signing
 
 Without secrets, builds are unsigned (macOS CLI archives are signed ad hoc) and the macOS app updates itself through the GitHub-release updater, which checks the DMG against `SHA256SUMS`. To sign and notarize, set the secrets `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE`, and the variable `APPLE_TEAM_ID`. `OPENAI_API_KEY` is optional and only summarizes release notes.
