@@ -1,6 +1,7 @@
 //! The web's full-page routes `/pull-requests`, `/issues` and `/workflows`. Each takes the main
 //! pane beside the sidebar, in place of the chat, and leaves when a thread or draft is opened.
 
+mod issue_data;
 mod issues;
 mod kit;
 mod pr_data;
