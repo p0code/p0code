@@ -1611,6 +1611,14 @@ fn zeroize_answer(answer: SecretRequestAnswer) {
     }
 }
 
+fn is_local_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|url| {
+        url.host_str().is_some_and(|host| {
+            crate::preview::policy::is_loopback_host(host.trim_matches(['[', ']']))
+        })
+    })
+}
+
 async fn resolve_connection(
     cli: &Cli,
 ) -> Result<(String, AuthMode, Option<P0dProcess>), ClientError> {
@@ -1622,6 +1630,12 @@ async fn resolve_connection(
     if let Some(url) = &cli.url {
         let auth = match &cli.token {
             Some(token) => AuthMode::BearerToken(token.clone()),
+            // The desktop secret signs in to this machine's p0d, so it never goes to another host.
+            None if !is_local_url(url) => {
+                return Err(ClientError::Auth(
+                    "--url to another machine needs --token".to_owned(),
+                ));
+            }
             None => {
                 read_desktop_secret_file(&home.join("secrets").join("desktop-bootstrap-secret"))
                     .map(local_bootstrap)
@@ -1655,4 +1669,24 @@ async fn resolve_connection(
             ))
         })?;
     Ok((p0d.url().to_owned(), local_bootstrap(secret), Some(p0d)))
+}
+
+#[cfg(test)]
+mod local_url_tests {
+    use super::is_local_url;
+
+    #[test]
+    fn only_this_machine_gets_the_desktop_secret() {
+        for url in ["http://127.0.0.1:1", "http://localhost:1", "http://[::1]:1"] {
+            assert!(is_local_url(url), "{url}");
+        }
+        for url in [
+            "https://example.com",
+            "http://127.0.0.1.example.com",
+            "http://127.0.0.1@example.com",
+            "not a url",
+        ] {
+            assert!(!is_local_url(url), "{url}");
+        }
+    }
 }

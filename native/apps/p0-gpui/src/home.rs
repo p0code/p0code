@@ -49,14 +49,24 @@ impl HomeEnv {
             .collect();
         for inherited in &self.inherited_bases {
             let base = PathBuf::from(inherited);
-            // A terminal the native client started inherits its own base as `P0CODE_HOME`.
-            if native_base.is_some_and(|native| same_place(native, &base, self.cwd.as_deref())) {
+            // A terminal the native client started inherits its own base as `P0CODE_HOME`. A
+            // main home named by both variables also matches, but holds a database the native
+            // client never opened.
+            if native_base.is_some_and(|native| {
+                same_place(native, &base, self.cwd.as_deref()) && !holds_foreign_data(native)
+            }) {
                 continue;
             }
             bases.push(base);
         }
         bases
     }
+}
+
+/// A database in a base folder where the native client never took its lock.
+fn holds_foreign_data(base: &Path) -> bool {
+    let userdata = base.join("userdata");
+    userdata.join("statev2.sqlite").exists() && !userdata.join(crate::instance::LOCK_FILE).exists()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,6 +267,25 @@ mod tests {
         };
         let err = resolve(Some(&dir.join("alias").join("userdata")), &env).unwrap_err();
         assert_eq!(err.main, main);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_main_home_named_by_both_variables_is_still_refused() {
+        let dir = std::env::temp_dir().join(format!("p0-home-both-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let userdata = dir.join("main").join("userdata");
+        std::fs::create_dir_all(&userdata).unwrap();
+        std::fs::write(userdata.join("statev2.sqlite"), "").unwrap();
+        let env = HomeEnv {
+            gpui_base: Some(dir.join("main").into()),
+            inherited_bases: vec![dir.join("main").into()],
+            ..HomeEnv::default()
+        };
+        assert!(resolve(None, &env).is_err());
+        // Once the native client has run there, its own terminals inherit it.
+        std::fs::write(userdata.join(crate::instance::LOCK_FILE), "").unwrap();
+        assert!(resolve(None, &env).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -23,7 +23,7 @@ var AdministrativeScopes = []string{
 	"environment:maintain", "preview:operate", "diagnostics:read", "terminal:read",
 	"terminal:operate", "source-control:write", "filesystem:read", "filesystem:write",
 	"relay:read", "access:read", "access:write", "relay:write", "relay:configure",
-	"plugins:manage",
+	"plugins:manage", "deploy:operate",
 }
 
 // DesktopSubject is the subject of sessions issued for the desktop bootstrap secret.

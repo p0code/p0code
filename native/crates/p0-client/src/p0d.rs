@@ -135,11 +135,17 @@ impl P0dProcess {
     }
 
     async fn spawn(cfg: P0dLaunchConfig, http: &reqwest::Client) -> Result<Self, ClientError> {
+        // The log is shared between runs, so only what this start adds counts.
+        let logged = std::fs::metadata(&cfg.log_file).map_or(0, |m| m.len());
         match Self::spawn_once(cfg.clone(), http).await {
             // A p0d that predates `--exit-with-parent` refuses it and exits; start it without.
             Err(ClientError::Process(_))
                 if cfg.exit_with_parent.is_some()
-                    && log_tail_mentions(&cfg.log_file, "exit-with-parent") =>
+                    && log_since_mentions(
+                        &cfg.log_file,
+                        logged,
+                        "flag provided but not defined: -exit-with-parent",
+                    ) =>
             {
                 let mut cfg = cfg;
                 cfg.exit_with_parent = None;
@@ -487,12 +493,16 @@ pub fn repo_roots() -> Vec<PathBuf> {
     roots
 }
 
-fn log_tail_mentions(log: &Path, needle: &str) -> bool {
+fn log_since_mentions(log: &Path, from: u64, needle: &str) -> bool {
     let Ok(text) = std::fs::read(log) else {
         return false;
     };
-    let tail = &text[text.len().saturating_sub(4096)..];
-    String::from_utf8_lossy(tail).contains(needle)
+    // A log that shrank was rotated, so all of it is new.
+    let from = usize::try_from(from)
+        .ok()
+        .filter(|f| *f <= text.len())
+        .unwrap_or(0);
+    String::from_utf8_lossy(&text[from..]).contains(needle)
 }
 
 /// What `ps` reports of a running process: its executable and its command line.
