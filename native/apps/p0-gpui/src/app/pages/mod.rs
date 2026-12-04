@@ -7,6 +7,7 @@ mod kit;
 mod pr_data;
 mod pr_detail;
 mod pull_requests;
+mod workflow_data;
 mod workflows;
 
 use std::future::Future;

@@ -182,7 +182,7 @@ pub(super) fn actions(detail: &Detail) -> Vec<Act> {
             out.push(act(
                 "delete-branch",
                 "Delete branch",
-                "trash-2",
+                "trash",
                 Tone::Outline,
                 Some("Confirm delete?"),
                 true,

@@ -84,6 +84,15 @@ pub struct AppBridge {
     signals: QuitSignals,
 }
 
+/// A stream kept subscribed for as long as this lives.
+pub struct StreamTask(JoinHandle<()>);
+
+impl Drop for StreamTask {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// The `p0d` handle, locked for as long as it takes to stop so a second stopper waits for it.
 type P0dSlot = Arc<tokio::sync::Mutex<Option<P0dProcess>>>;
 
@@ -527,6 +536,30 @@ impl AppBridge {
                 }
             },
         )));
+    }
+
+    /// Keeps `method` subscribed, again after every drop, handing each item to `on_item` on the
+    /// runtime and waking the window. It ends when the returned task is dropped.
+    pub fn subscribe_stream<T>(
+        &self,
+        method: &'static str,
+        payload: Value,
+        on_item: impl Fn(T) + Send + 'static,
+    ) -> StreamTask
+    where
+        T: serde::de::DeserializeOwned + Send + 'static,
+    {
+        let changed = self.changed.clone();
+        StreamTask(self.rt.spawn(run_durable_stream(
+            self.client.clone(),
+            method,
+            move || payload.clone(),
+            move |item: T| {
+                on_item(item);
+                changed.notify_one();
+            },
+            |_| {},
+        )))
     }
 
     pub fn set_plugin_enabled(&self, plugin_id: String, enabled: bool) {
