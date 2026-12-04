@@ -137,6 +137,7 @@ pub(super) struct Detail {
     pub merge_capabilities: MergeCapabilities,
     pub project_id: String,
     pub project_title: String,
+    pub workspace_root: String,
     pub repository: String,
     pub number: u64,
     pub title: String,

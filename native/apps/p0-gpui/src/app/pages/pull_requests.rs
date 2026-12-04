@@ -86,6 +86,10 @@ pub(super) struct State {
     pub tab: Tab,
     pub comment: Option<AreaField>,
     pub commenting: bool,
+    /// The threads that link the open pull request: id and title.
+    pub linked_threads: Vec<(String, String)>,
+    /// A checkout for a new thread is under way.
+    pub starting: bool,
     pub acting: Option<&'static str>,
     /// An action that asks to be pressed twice, as the web's inline confirm does.
     pub armed: Option<&'static str>,
@@ -118,6 +122,8 @@ impl Default for State {
             tab: Tab::Summary,
             comment: None,
             commenting: false,
+            linked_threads: Vec::new(),
+            starting: false,
             acting: None,
             armed: None,
             merge_method: None,
@@ -312,8 +318,50 @@ impl P0App {
         } else {
             flat(first.entries)
         };
+        // GitHub's listing carries no line counts; they are asked for apart, as the web does, so
+        // the rows are not held back by them.
+        let refs: Vec<Value> = data
+            .groups
+            .iter()
+            .flat_map(|g| g.entries.iter())
+            .filter(|e| e.additions + e.deletions == 0)
+            .take(500)
+            .map(|e| Selection::of(e).wire())
+            .collect();
         s.list = Load::Ready(data);
         self.rearrange_pull_requests();
+        if !refs.is_empty() {
+            self.ask::<Value, _>(
+                cx,
+                "pullRequests.listStats",
+                json!({ "refs": refs }),
+                move |app, result, _| {
+                    let s = &mut app.pages.pull_requests;
+                    if s.generation != generation {
+                        return;
+                    }
+                    let Ok(result) = result else { return };
+                    let stats = result["stats"].as_array().cloned().unwrap_or_default();
+                    if let Load::Ready(data) = &mut s.list {
+                        for stat in &stats {
+                            for group in &mut data.groups {
+                                for entry in &mut group.entries {
+                                    if entry.project_id == stat["projectId"].as_str().unwrap_or("")
+                                        && entry.repository
+                                            == stat["repository"].as_str().unwrap_or("")
+                                        && entry.number == stat["number"].as_u64().unwrap_or(0)
+                                    {
+                                        entry.additions = stat["additions"].as_u64().unwrap_or(0);
+                                        entry.deletions = stat["deletions"].as_u64().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    app.rearrange_pull_requests();
+                },
+            );
+        }
         // The open pull request is read again with the list, so it does not outlive what changed.
         if let Some(selected) = self.pages.pull_requests.selected.clone()
             && matches!(self.pages.pull_requests.detail, Load::Idle)
@@ -367,18 +415,36 @@ impl P0App {
             s.armed = None;
             s.merge_method = None;
         }
+        if !same {
+            s.linked_threads.clear();
+        }
         let bridge = self.bridge.clone();
         let payload = selection.wire();
+        let linked = bridge.query::<_, Value>("pullRequests.linkedThreads", payload.clone());
         cx.spawn(async move |this, cx| {
             let detail = bridge.query::<_, Detail>("pullRequests.detail", payload.clone());
             let activity = bridge.query::<_, Activity>("pullRequests.activity", payload);
             let detail = detail.await;
             let activity = activity.await;
+            let linked = linked.await;
             this.update(cx, |app, cx| {
                 let s = &mut app.pages.pull_requests;
                 if s.generation != generation {
                     return;
                 }
+                s.linked_threads = linked
+                    .ok()
+                    .and_then(|v| v["threads"].as_array().cloned())
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|t| t["archivedAt"].is_null())
+                    .filter_map(|t| {
+                        Some((
+                            t["id"].as_str()?.to_owned(),
+                            t["title"].as_str()?.to_owned(),
+                        ))
+                    })
+                    .collect();
                 s.detail = match detail {
                     Ok(d) => Load::Ready(Box::new(d)),
                     Err(e) => Load::Failed(readable_error(&e)),

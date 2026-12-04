@@ -597,7 +597,77 @@ impl P0App {
             }
             bar = bar.child(button);
         }
+        let starting = s.starting;
+        let start_enabled = !starting && !busy;
+        bar = bar.child(
+            kit::action(
+                palette,
+                "pr-start-agent",
+                Some("bot"),
+                if starting {
+                    self.text("Checking out...")
+                } else {
+                    self.text("Start agent on this branch")
+                },
+                Tone::Outline,
+                start_enabled,
+            )
+            .when(start_enabled, |d| {
+                d.on_click(
+                    cx.listener(|this, _, window, cx| this.start_agent_on_pull_request(window, cx)),
+                )
+            }),
+        );
         bar.into_any_element()
+    }
+
+    /// Checks the branch out into a worktree of its own and opens a draft thread on it, as the
+    /// web's Start agent on this branch does.
+    fn start_agent_on_pull_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Load::Ready(detail) = &self.pages.pull_requests.detail else {
+            return;
+        };
+        if self.pages.pull_requests.starting {
+            return;
+        }
+        let (project_id, cwd, url) = (
+            detail.project_id.clone(),
+            detail.workspace_root.clone(),
+            detail.url.clone(),
+        );
+        self.pages.pull_requests.starting = true;
+        self.pages.pull_requests.notice = None;
+        let fetch = self.bridge.prepare_pull_request(cwd, url, "worktree");
+        let failed = self
+            .i18n
+            .tr("Could not open a thread for the checkout")
+            .to_owned();
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = fetch.await;
+            this.update_in(cx, |app, window, cx| {
+                app.pages.pull_requests.starting = false;
+                match result {
+                    Ok(prepared) => {
+                        app.open_draft(project_id, window, cx);
+                        app.sync_checkout(cx);
+                        app.use_pull_request_checkout(prepared.branch, prepared.worktree_path, cx);
+                    }
+                    Err(error) => {
+                        app.pages.pull_requests.notice = Some((
+                            true,
+                            format!(
+                                "{failed}: {}",
+                                crate::app::pull_request::readable_rpc_error(&error)
+                            ),
+                        ));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Runs one host action, then reads the pull request and the list again.
@@ -856,6 +926,43 @@ impl P0App {
                         ),
                     ),
             );
+        }
+
+        if !self.pages.pull_requests.linked_threads.is_empty() {
+            let mut block = div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(section(self.i18n.tr("Linked threads").to_owned()));
+            for (ix, (id, title)) in self.pages.pull_requests.linked_threads.iter().enumerate() {
+                let id = id.clone();
+                block = block.child(
+                    text_sm(div())
+                        .id(SharedString::from(format!("pr-linked-thread-{ix}")))
+                        .w_full()
+                        .px(px(8.0))
+                        .py(px(6.0))
+                        .rounded(px(tokens::RADIUS_MD))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(palette.row_hover))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.open_thread(id.clone(), cx)),
+                        )
+                        .child(icon("message-square", 14.0, palette.muted_foreground))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .truncate()
+                                .child(SharedString::from(title.clone())),
+                        ),
+                );
+            }
+            column = column.child(block);
         }
 
         // The description.
