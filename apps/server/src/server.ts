@@ -76,6 +76,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -144,6 +145,7 @@ import * as ProviderInstanceRegistryHydration from "./provider/ProviderInstanceR
 import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts";
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
+import { persistJudgeRoles } from "./mcp/JudgePanelService.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
@@ -984,6 +986,14 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ServerHttp.layerHttpCompression),
 );
 
+// Judge panel roles survive a restart, so a running panel keeps its coordinator and reviewers.
+const layerJudgeRoles = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    persistJudgeRoles((yield* Path.Path).join(stateDir, "judge-roles.json"));
+  }),
+);
+
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
@@ -1240,7 +1250,7 @@ const layerMakeServer = Layer.unwrap(
     );
 
     return layerServerApplication.pipe(
-      Layer.provide(PluginInstaller.layer),
+      Layer.provide(Layer.merge(PluginInstaller.layer, layerJudgeRoles)),
       Layer.provideMerge(
         DeployService.layer.pipe(
           Layer.provide(BuiltinDeployProviders.layer),

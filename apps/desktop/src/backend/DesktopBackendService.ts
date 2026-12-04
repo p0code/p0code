@@ -11,6 +11,7 @@ import {
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Context from "effect/Context";
 import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -798,6 +799,8 @@ export interface MakeP0dChildDriverInput {
   readonly child: P0dChildState;
   /** Runs before a new p0d starts, e.g. to stop an older backend holding this home. */
   readonly beforeStart?: Effect.Effect<void>;
+  /** This app's version: a p0d it finds running that is older than this gets replaced. */
+  readonly version?: string;
   readonly killProcess?: (pid: number) => Effect.Effect<void>;
   readonly processAlive?: (pid: number) => Effect.Effect<boolean>;
   readonly waitTimeout?: Duration.Duration;
@@ -840,16 +843,24 @@ export function makeP0dChildDriver(input: MakeP0dChildDriverInput): BackendServi
     const readyFile = yield* readReadyFileFromDisk(input.fileSystem, input.readyFilePath);
     const url = parseUrlOrNull(readyFile?.url ?? null);
     if (url === null || !(yield* probeBackendHealth(input.httpClient, url))) {
-      return Option.none<{ readonly url: URL; readonly pid: number | null }>();
+      return Option.none<{
+        readonly url: URL;
+        readonly pid: number | null;
+        readonly version: string | null;
+      }>();
     }
-    return Option.some({ url, pid: readyFile?.pid ?? null });
+    return Option.some({ url, pid: readyFile?.pid ?? null, version: readyFile?.version ?? null });
   });
 
-  const toInfo = (url: URL | null, pid: number | null): BackendServiceInfo => ({
+  const toInfo = (
+    url: URL | null,
+    pid: number | null,
+    version: string | null = null,
+  ): BackendServiceInfo => ({
     running: url !== null,
     installed: true,
     pid,
-    version: null,
+    version,
     url,
     binaryPath: input.binaryPath,
     managedByService: false,
@@ -858,7 +869,9 @@ export function makeP0dChildDriver(input: MakeP0dChildDriverInput): BackendServi
 
   const status: Effect.Effect<BackendServiceInfo> = readHealthy.pipe(
     Effect.map((healthy) =>
-      Option.isSome(healthy) ? toInfo(healthy.value.url, healthy.value.pid) : toInfo(null, null),
+      Option.isSome(healthy)
+        ? toInfo(healthy.value.url, healthy.value.pid, healthy.value.version)
+        : toInfo(null, null),
     ),
   );
 
@@ -998,11 +1011,59 @@ export function makeP0dChildDriver(input: MakeP0dChildDriverInput): BackendServi
               )
             : Effect.succeed(current),
         );
-        return toInfo(healthy.value.url, healthy.value.pid);
+        // The p0d outlives the app, so an updated app would otherwise keep serving the old one,
+        // and the old Node sidecar with it. Only upward, and only between real versions.
+        const { version, pid } = healthy.value;
+        if (
+          input.version === undefined ||
+          version === null ||
+          pid === null ||
+          parseSemver(version) === null ||
+          parseSemver(input.version) === null ||
+          compareSemverVersions(input.version, version) <= 0
+        ) {
+          return toInfo(healthy.value.url, pid, version);
+        }
+        yield* logServiceInfo("replacing a p0d older than the app", {
+          from: version,
+          to: input.version,
+        });
+        yield* stop;
+        return yield* start;
       }
       return yield* start;
     },
   );
+
+  const stopAttached = Effect.fn("desktop.backendService.stopAttachedP0d")(function* (
+    pid: number,
+  ): Effect.fn.Return<void, BackendServiceDriverError> {
+    yield* killProcess(pid);
+    const alive =
+      input.processAlive ??
+      ((pid: number) =>
+        Effect.sync(() => {
+          try {
+            process.kill(pid, 0);
+            return true;
+          } catch (error) {
+            return !(error instanceof Error && "code" in error && error.code === "ESRCH");
+          }
+        }));
+    const stopped = yield* alive(pid).pipe(
+      Effect.repeat({
+        until: (running) => !running,
+        schedule: Schedule.spaced(pollInterval),
+      }),
+      Effect.timeoutOption(P0D_STOP_GRACE),
+    );
+    if (Option.isNone(stopped)) {
+      return yield* new BackendServiceDriverError({
+        operation: "stop",
+        message: `p0d process ${pid} did not exit within 15 seconds; refusing to start a replacement.`,
+      });
+    }
+  });
 
   const stop: Effect.Effect<void, BackendServiceDriverError> = SynchronizedRef.modifyEffect(
     input.child.current,
@@ -1015,32 +1076,7 @@ export function makeP0dChildDriver(input: MakeP0dChildDriverInput): BackendServi
         // An attached p0d answered on the URL its own ready file names, so its pid is ours to stop.
         const healthy = yield* readHealthy;
         if (Option.isSome(healthy) && healthy.value.pid !== null) {
-          const pid = healthy.value.pid;
-          yield* killProcess(pid);
-          const alive =
-            input.processAlive ??
-            ((pid: number) =>
-              Effect.sync(() => {
-                try {
-                  process.kill(pid, 0);
-                  return true;
-                } catch (error) {
-                  return !(error instanceof Error && "code" in error && error.code === "ESRCH");
-                }
-              }));
-          const stopped = yield* alive(pid).pipe(
-            Effect.repeat({
-              until: (running) => !running,
-              schedule: Schedule.spaced(pollInterval),
-            }),
-            Effect.timeoutOption(P0D_STOP_GRACE),
-          );
-          if (Option.isNone(stopped)) {
-            return yield* new BackendServiceDriverError({
-              operation: "stop",
-              message: `p0d process ${pid} did not exit within 15 seconds; refusing to start a replacement.`,
-            });
-          }
+          yield* stopAttached(healthy.value.pid);
         }
         return [undefined, current] as const;
       }),
@@ -1207,6 +1243,7 @@ export interface MakeLegacyNodeServiceDriverInput {
   /** Returns the preferred port when free, else another free one. */
   readonly pickPort: (preferred: number) => Effect.Effect<number, BackendServiceDriverError>;
   readonly killProcess?: (pid: number) => Effect.Effect<void>;
+  readonly isProcessAlive?: (pid: number) => Effect.Effect<boolean>;
   readonly waitTimeout?: Duration.Duration;
   readonly pollInterval?: Duration.Duration;
 }
@@ -1220,6 +1257,16 @@ const defaultKillProcess = (pid: number): Effect.Effect<void> =>
     }
   });
 
+const defaultIsProcessAlive = (pid: number): Effect.Effect<boolean> =>
+  Effect.sync(() => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
 /**
  * Pluggable Node-server implementation of `BackendServiceDriver`.
  * Allows `local-service` mode to run today's Node server as a detached process that survives
@@ -1229,6 +1276,7 @@ export function makeLegacyNodeServiceDriver(
   input: MakeLegacyNodeServiceDriverInput,
 ): BackendServiceDriver {
   const killProcess = input.killProcess ?? defaultKillProcess;
+  const isProcessAlive = input.isProcessAlive ?? defaultIsProcessAlive;
   const waitTimeout = input.waitTimeout ?? SERVICE_START_WAIT_TIMEOUT;
   const pollInterval = input.pollInterval ?? SERVICE_START_POLL_INTERVAL;
   const provesIdentity = (url: URL) =>
@@ -1252,8 +1300,9 @@ export function makeLegacyNodeServiceDriver(
     return Option.some({ url, readyFile });
   });
 
-  const probeStatus: Effect.Effect<BackendServiceInfo> = Effect.gen(function* () {
-    const own = yield* readOwnService;
+  const describe = Effect.fnUntraced(function* (
+    own: Option.Option<{ readonly url: URL; readonly readyFile: BackendReadyFileData | null }>,
+  ): Effect.fn.Return<BackendServiceInfo> {
     return {
       running: Option.isSome(own),
       installed: yield* input.fileSystem
@@ -1267,6 +1316,10 @@ export function makeLegacyNodeServiceDriver(
       driverKind: "legacy-node",
     };
   });
+
+  const probeStatus: Effect.Effect<BackendServiceInfo> = readOwnService.pipe(
+    Effect.flatMap(describe),
+  );
 
   const start: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = Effect.gen(
     function* () {
@@ -1402,16 +1455,6 @@ export function makeLegacyNodeServiceDriver(
     },
   );
 
-  const ensureRunning: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = Effect.gen(
-    function* () {
-      const current = yield* probeStatus;
-      if (current.running && current.url !== null) {
-        return current;
-      }
-      return yield* start;
-    },
-  );
-
   const stop: Effect.Effect<void, BackendServiceDriverError> = Effect.gen(function* () {
     const own = yield* readOwnService;
     // A dead service's recorded pid may since belong to an unrelated process.
@@ -1425,6 +1468,47 @@ export function makeLegacyNodeServiceDriver(
   const restart: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = Effect.gen(
     function* () {
       yield* stop.pipe(Effect.ignore);
+      return yield* start;
+    },
+  );
+
+  // Only ever upward, and only between real versions: an older app, or a label that does not
+  // parse, must not replace a server and its database.
+  const isNewerThan = (version: string) =>
+    parseSemver(version) !== null &&
+    parseSemver(input.version) !== null &&
+    compareSemverVersions(input.version, version) > 0;
+
+  const ensureRunning: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = Effect.gen(
+    function* () {
+      const own = yield* readOwnService;
+      if (Option.isNone(own)) return yield* start;
+      // The service outlives the app, so an updated app would otherwise keep the old server.
+      const { version, pid } = own.value.readyFile ?? { version: null, pid: null };
+      // Never stop a working server without one to put in its place.
+      const replaceable = yield* input.fileSystem
+        .exists(input.entryPath)
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!version || pid === null || pid === undefined || !isNewerThan(version) || !replaceable) {
+        return yield* describe(own);
+      }
+      yield* logServiceInfo("replacing a local backend service older than the app", {
+        from: version,
+        to: input.version,
+      });
+      yield* killProcess(pid);
+      // It holds the home's lock until it exits. The new one overwrites the ready file.
+      const exited = yield* isProcessAlive(pid).pipe(
+        Effect.repeat({ until: (alive) => !alive, schedule: Schedule.spaced(pollInterval) }),
+        Effect.timeoutOption(waitTimeout),
+        Effect.map(Option.isSome),
+      );
+      if (!exited) {
+        return yield* new BackendServiceDriverError({
+          operation: "replaceOutdated",
+          message: "The older local backend is still shutting down. Reopen p0code in a moment.",
+        });
+      }
       return yield* start;
     },
   );
@@ -1707,6 +1791,7 @@ export const make = Effect.gen(function* () {
       spawner,
       httpClient,
       child: p0dChild,
+      version: environment.appVersion,
       beforeStart: stopLegacyNodeService,
     });
   });

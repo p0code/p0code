@@ -25,6 +25,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Spinner } from "../ui/spinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { pluginCapabilityCopy, pluginCapabilityLabel } from "./pluginCapabilityCopy";
 import { pluginInstallError } from "./pluginInstall.logic";
@@ -78,6 +79,8 @@ export function PluginShopTab({
   const [installedOnly, setInstalledOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The entry being installed or updated, so its button can show that work is under way. */
+  const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<PluginManifest | null>(null);
   const input: PluginShopListInput = {
@@ -104,6 +107,11 @@ export function PluginShopTab({
     }
     setBusy(false);
     return result._tag === "Success";
+  };
+  const runOn = async (id: string, action: () => Promise<RunResult>) => {
+    setWorkingId(id);
+    await run(action);
+    setWorkingId(null);
   };
   const refreshShop = async () => {
     setBusy(true);
@@ -266,13 +274,16 @@ export function PluginShopTab({
               key={selected.entry.id}
               state={selected}
               disabled={busy || !allowed}
+              working={workingId === selected.entry.id}
               onInstall={() =>
-                void run(() =>
+                void runOn(selected.entry.id, () =>
                   commands.install({ environmentId, input: { id: selected.entry.id } }),
                 )
               }
               onUpdate={() =>
-                void run(() => commands.update({ environmentId, input: { id: selected.entry.id } }))
+                void runOn(selected.entry.id, () =>
+                  commands.update({ environmentId, input: { id: selected.entry.id } }),
+                )
               }
               onUninstall={(purgeData) =>
                 run(() =>
@@ -326,12 +337,14 @@ export function PluginShopTab({
 function ShopEntryDetail({
   state,
   disabled,
+  working,
   onInstall,
   onUpdate,
   onUninstall,
 }: {
   readonly state: PluginShopEntryState;
   readonly disabled: boolean;
+  readonly working: boolean;
   readonly onInstall: () => void;
   readonly onUpdate: () => void;
   readonly onUninstall: (purgeData: boolean) => Promise<boolean>;
@@ -391,6 +404,7 @@ function ShopEntryDetail({
               aria-label={gt("Update {name}", { name: entry.name })}
               onClick={onUpdate}
             >
+              {working ? <Spinner /> : null}
               <T>Update</T>
             </Button>
           ) : (
@@ -400,6 +414,7 @@ function ShopEntryDetail({
               aria-label={gt("Install {name}", { name: entry.name })}
               onClick={onInstall}
             >
+              {working ? <Spinner /> : null}
               <T>Install</T>
             </Button>
           )}

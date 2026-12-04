@@ -254,12 +254,13 @@ func TestHealthzAndReadyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ready struct {
-		Pid  int    `json:"pid"`
-		Port int    `json:"port"`
-		URL  string `json:"url"`
+		Pid     int    `json:"pid"`
+		Port    int    `json:"port"`
+		URL     string `json:"url"`
+		Version string `json:"version"`
 	}
 	json.Unmarshal(data, &ready)
-	if ready.Pid != os.Getpid() || ready.Port != h.srv.Port() || ready.URL != h.srv.URL() {
+	if ready.Pid != os.Getpid() || ready.Port != h.srv.Port() || ready.URL != h.srv.URL() || ready.Version != "test" {
 		t.Fatalf("ready file %s", data)
 	}
 }

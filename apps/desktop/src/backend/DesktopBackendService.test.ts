@@ -15,6 +15,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -596,6 +597,76 @@ describe("makeP0dChildDriver", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("replaces a p0d older than the app, and never one that is newer or unversioned", () =>
+    Effect.gen(function* () {
+      const world = makeP0dWorld();
+      let alive = true;
+      const killed: Array<number> = [];
+      const spawned: Array<string> = [];
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          if (command._tag !== "StandardCommand")
+            return yield* Effect.die("expected StandardCommand");
+          spawned.push(command.command);
+          world.listen(41_002, 6262);
+          return ChildProcessSpawner.makeHandle({
+            ...makeProcessHandle({ pid: 6262, running: true }),
+            exitCode: Effect.never,
+          });
+        }),
+      );
+      const appAt = (version: string) =>
+        Effect.gen(function* () {
+          return DesktopBackendService.makeP0dChildDriver({
+            ...p0dChildDriverInput,
+            version,
+            fileSystem: world.fileSystem,
+            spawner,
+            httpClient: world.httpClient,
+            child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
+            killProcess: (pid) =>
+              Effect.sync(() => {
+                killed.push(pid);
+                alive = false;
+              }),
+            processAlive: () => Effect.sync(() => alive),
+          });
+        });
+      const listenAt = (version: string | null) => {
+        world.files.set(
+          P0D_READY_FILE,
+          JSON.stringify({
+            pid: 3131,
+            port: 41_000,
+            url: "http://127.0.0.1:41000",
+            ...(version === null ? {} : { version }),
+          }),
+        );
+        world.healthyPorts.add(41_000);
+        alive = true;
+      };
+
+      listenAt("1.2.0");
+      for (const version of ["1.2.0", "1.1.0", "dev"]) {
+        const info = yield* (yield* appAt(version)).ensureRunning;
+        assert.equal(info.pid, 3131);
+        assert.equal(info.version, "1.2.0");
+      }
+      listenAt(null);
+      assert.equal((yield* (yield* appAt("9.0.0")).ensureRunning).pid, 3131);
+      listenAt("dev");
+      assert.equal((yield* (yield* appAt("9.0.0")).ensureRunning).pid, 3131);
+      assert.deepEqual(killed, []);
+      assert.deepEqual(spawned, []);
+
+      listenAt("1.2.0");
+      const replaced = yield* (yield* appAt("1.3.0")).ensureRunning;
+      assert.deepEqual(killed, [3131]);
+      assert.equal(spawned.length, 1);
+      assert.equal(replaced.pid, 6262);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "starts p0d without handing the secret to it or its sidecar, then reports its exit",
     () =>
@@ -919,8 +990,47 @@ describe("makeLegacyNodeServiceDriver", () => {
       assert.equal(reattached.url?.href, "http://127.0.0.1:51234/");
       assert.equal(spawned.length, 1);
 
-      yield* driver.stop;
+      // An updated app replaces the older server; an older app leaves a newer one alone.
+      const appAt = (version: string) =>
+        DesktopBackendService.makeLegacyNodeServiceDriver({
+          ...legacyDriverInput,
+          version,
+          fileSystem,
+          spawner,
+          httpClient: world.httpClient,
+          mac,
+          random,
+          killProcess: (pid) => Effect.sync(() => void killedPids.push(pid)),
+          isProcessAlive: () => Effect.succeed(false),
+        });
+      yield* appAt("0.0.0").ensureRunning;
+      yield* appAt("dev").ensureRunning;
+      assert.deepEqual(killedPids, []);
+      assert.equal(spawned.length, 1);
+      const updated = yield* appAt("999.0.0").ensureRunning;
       assert.deepEqual(killedPids, [5511]);
+      assert.equal(spawned.length, 2);
+      assert.equal(updated.version, "999.0.0");
+
+      // One that will not exit is an error, never a "running" answer for a dying server.
+      const stuck = DesktopBackendService.makeLegacyNodeServiceDriver({
+        ...legacyDriverInput,
+        version: "1000.0.0",
+        fileSystem,
+        spawner,
+        httpClient: world.httpClient,
+        mac,
+        random,
+        killProcess: () => Effect.void,
+        isProcessAlive: () => Effect.succeed(true),
+      });
+      const refused = yield* stuck.ensureRunning.pipe(Effect.flip, Effect.forkChild);
+      yield* TestClock.adjust("5 minutes");
+      assert.equal((yield* Fiber.join(refused)).operation, "replaceOutdated");
+      assert.equal(spawned.length, 2);
+
+      yield* driver.stop;
+      assert.deepEqual(killedPids, [5511, 5511]);
     }).pipe(Effect.provide(NodeCrypto.layer)),
   );
 

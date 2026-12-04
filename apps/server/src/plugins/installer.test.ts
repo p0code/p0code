@@ -475,6 +475,13 @@ describe("plugin installer", () => {
             target,
           );
           assert.isString(hostPackagePaths().effect);
+          // The packaged desktop server has none of them on disk; installing must still work.
+          assert.deepEqual(
+            hostPackagePaths(() => {
+              throw new Error("Cannot find package");
+            }),
+            {},
+          );
         });
       }),
     );

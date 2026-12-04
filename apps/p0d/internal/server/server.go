@@ -117,7 +117,7 @@ func Start(cfg Config) (*Server, error) {
 	go s.http.Serve(listener)
 
 	if cfg.ReadyFile != "" {
-		if err := writeReadyFile(cfg.ReadyFile, port, s.URL()); err != nil {
+		if err := writeReadyFile(cfg.ReadyFile, port, s.URL(), cfg.Version); err != nil {
 			s.Close()
 			return nil, err
 		}
@@ -168,8 +168,9 @@ func (s *Server) Close() error {
 	return err
 }
 
-func writeReadyFile(path string, port int, url string) error {
-	data, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "port": port, "url": url})
+// writeReadyFile records the version so an updated app can tell this p0d is older than itself.
+func writeReadyFile(path string, port int, url, version string) error {
+	data, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "port": port, "url": url, "version": version})
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err

@@ -173,3 +173,21 @@ it("keeps the selection while it still matches and falls back to the first resul
   await screen.rerender(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
   await expect.element(screen.getByRole("heading", { name: "Current helper" })).toBeVisible();
 });
+
+it("spins on the Install button until the install finishes", async () => {
+  reset();
+  let finish = () => {};
+  state.commands.pluginsShopInstall = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({ _tag: "Success", value: { record: { stagedVersion: null }, manifest: null } });
+      }),
+  );
+  await page.viewport(1280, 900);
+  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await screen.getByRole("button", { name: "Install Tokscale auto-publish" }).click();
+  await expect.element(screen.getByRole("status", { name: "Loading" })).toBeVisible();
+  finish();
+  await expect.element(screen.getByRole("status", { name: "Loading" })).not.toBeInTheDocument();
+});

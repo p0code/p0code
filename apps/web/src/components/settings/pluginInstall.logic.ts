@@ -35,6 +35,11 @@ export function pluginInstallError(error: unknown) {
     );
   if (/built into|bundled/i.test(text))
     return msg("This plugin is bundled with p0code. Update the app to update it.");
+  // Before the checks below: these name the bundle or a URL without either being at fault.
+  if (/bundle download failed|Network failure/i.test(text))
+    return msg(
+      "Download failed. Check the server's internet connection and the release URL, then retry.",
+    );
   if (/manifest|bundle|archive/i.test(text))
     return msg(
       "No valid plugin bundle. Choose a .zip or .tgz containing manifest.json and plugin.mjs.",

@@ -250,3 +250,12 @@ describe("limitRecoveryCommand account failover", () => {
     );
   });
 });
+
+it("an automatic account switch can start a delegated follow-up, so the parent hears back", () => {
+  const command = limitRecoveryCommand(failedThread(1000, -HOUR_MS), true, nowMs, false, {
+    instanceId: ProviderInstanceId.make("claudeSecond"),
+    model: "opus",
+  });
+  assert(command?.type === "message.dispatch");
+  assert.isTrue(Orchestrator.mayStartSubagentFollowup(command));
+});
