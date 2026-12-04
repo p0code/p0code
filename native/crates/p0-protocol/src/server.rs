@@ -17,6 +17,7 @@ pub const RPC_SERVER_REFRESH_PROVIDERS: &str = "server.refreshProviders";
 pub const RPC_SERVER_UPSERT_KEYBINDING: &str = "server.upsertKeybinding";
 pub const RPC_SERVER_REMOVE_KEYBINDING: &str = "server.removeKeybinding";
 pub const RPC_PEER_LINKS_LIST: &str = "peerLinks.list";
+pub const RPC_PEER_LINKS_LINK: &str = "peerLinks.link";
 pub const RPC_PEER_LINKS_UNLINK: &str = "peerLinks.unlink";
 pub const RPC_PLUGINS_SUBSCRIBE: &str = "plugins.subscribe";
 pub const RPC_PLUGINS_SET_ENABLED: &str = "plugins.setEnabled";

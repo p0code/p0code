@@ -2,20 +2,72 @@
 //! connection & endpoints from `server.getConfig` and linked peer environments via
 //! `peerLinks.list` / `peerLinks.unlink`.
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::InputState;
 use gpui_kit::{
-    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, Context, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+    Window, div, px,
 };
 use p0_client::ConnectionState;
 use serde_json::Value;
 
 use crate::app::P0App;
-use crate::settings::{ui, web_control, web_url};
+use crate::settings::ui;
 use crate::theme::AppPalette;
+
+/// The web's access levels for a link, in its order.
+const LINK_ACCESS: [&str; 5] = [
+    "read-only",
+    "approval-required",
+    "auto-accept-edits",
+    "auto",
+    "full-access",
+];
+
+struct LinkForm {
+    address: Entity<InputState>,
+    code: Entity<InputState>,
+    access: &'static str,
+    submitted: bool,
+}
 
 #[derive(Default)]
 pub struct ConnectionsUiState {
     peer_links_requested: bool,
+    link_form: Option<LinkForm>,
+}
+
+/// What the web's `LinkAccessPicker` shows for an access level: its label and one line.
+fn link_access_copy(access: &str) -> (&'static str, &'static str) {
+    match access {
+        "read-only" => (
+            "Read only",
+            "Read projects and threads. Cannot start, message or change anything.",
+        ),
+        "approval-required" => ("Supervised", "Ask before commands and file changes."),
+        "auto-accept-edits" => (
+            "Auto-accept edits",
+            "Auto-approve edits, ask before other actions.",
+        ),
+        "auto" => (
+            "Auto",
+            "Supported providers approve routine actions; others still ask.",
+        ),
+        _ => ("Full access", "Allow commands and edits without prompts."),
+    }
+}
+
+/// The address field accepts what a person pastes: surrounding space and a trailing slash go.
+fn clean_address(raw: &str) -> String {
+    raw.trim().trim_end_matches('/').to_owned()
+}
+
+fn link_address_ok(address: &str) -> bool {
+    address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"))
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
 }
 
 impl P0App {
@@ -84,11 +136,7 @@ impl P0App {
             palette,
             "linkedEnvironmentsEnabled",
             "Linked environments",
-            if self.bridge.server().socket().is_none() {
-                "Remote DPoP pairing and adding new peer links are managed in the web app."
-            } else {
-                ""
-            },
+            "",
             enabled,
             cx,
         );
@@ -102,15 +150,19 @@ impl P0App {
             this.bridge.refresh_peer_links();
             cx.notify();
         }));
-        let web = web_url(self.bridge.server(), "/settings/connections");
-        let open_web = web_control(web, |url| {
-            ui::button(palette, "conn-open-web", self.text("Open in browser"))
-                .on_click(move |_, _, cx| crate::external::open(&url, cx))
-        });
+        let link_button = ui::button(palette, "conn-link", self.text("Link"))
+            .on_click(cx.listener(|this, _, window, cx| this.open_link_form(window, cx)));
+        if self.bridge.take_peer_link_done() {
+            self.settings_ui.connections.link_form = None;
+        }
         let mut linked = self
             .section(palette, "Linked environments")
             .action(refresh)
+            .action(link_button)
             .row(toggle);
+        if self.settings_ui.connections.link_form.is_some() {
+            linked = linked.row(self.link_form(palette, cx));
+        }
         match self.bridge.peer_links() {
             None => {
                 linked = linked.row(ui::muted_row(
@@ -119,10 +171,7 @@ impl P0App {
                 ));
             }
             Some(links) if links.is_empty() => {
-                linked = linked.row(
-                    self.row(palette, "No linked environments", "")
-                        .control(open_web),
-                );
+                linked = linked.row(self.row(palette, "No linked environments", ""));
             }
             Some(links) => {
                 for link in links {
@@ -165,6 +214,157 @@ impl P0App {
     }
 }
 
+impl P0App {
+    fn open_link_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut address = None;
+        let address = ui::field(
+            &mut address,
+            String::new(),
+            "https://box.example.ts.net".into(),
+            window,
+            cx,
+        );
+        let mut code = None;
+        let placeholder = self.text("From Sharing & access there, or p0 pair");
+        let code = ui::field(&mut code, String::new(), placeholder, window, cx);
+        self.settings_ui.connections.link_form = Some(LinkForm {
+            address,
+            code,
+            access: "approval-required",
+            submitted: false,
+        });
+        cx.notify();
+    }
+
+    fn submit_link_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.settings_ui.connections.link_form.as_mut() else {
+            return;
+        };
+        form.submitted = true;
+        let address = clean_address(form.address.read(cx).value().as_ref());
+        let code = form.code.read(cx).value().trim().to_owned();
+        if link_address_ok(&address) && !code.is_empty() {
+            self.bridge.link_peer(address, code, form.access.to_owned());
+        }
+        cx.notify();
+    }
+
+    fn link_form(&self, palette: &AppPalette, cx: &mut Context<Self>) -> AnyElement {
+        let Some(form) = self.settings_ui.connections.link_form.as_ref() else {
+            return div().into_any_element();
+        };
+        let busy = self.bridge.peer_link_busy();
+        let address = clean_address(form.address.read(cx).value().as_ref());
+        let code = form.code.read(cx).value().trim().to_owned();
+        let address_error = (form.submitted && !link_address_ok(&address))
+            .then(|| self.text("Enter an https or Tailscale address."));
+        let code_error =
+            (form.submitted && code.is_empty()).then(|| self.text("Paste the pairing code."));
+        let (_, description) = link_access_copy(form.access);
+        let options = LINK_ACCESS
+            .iter()
+            .map(|access| (*access, self.text(link_access_copy(access).0)))
+            .collect();
+        let access = ui::select(
+            palette,
+            "conn-link-access",
+            320.0,
+            options,
+            &form.access,
+            cx.listener(|this, access: &&'static str, _, cx| {
+                if let Some(form) = this.settings_ui.connections.link_form.as_mut() {
+                    form.access = access;
+                }
+                cx.notify();
+            }),
+        );
+        let field = |title: &str, input: &Entity<InputState>, error: Option<SharedString>| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(ui::text_sm(div()).child(self.text(title)))
+                .child(ui::input(input, 320.0))
+                .children(error.map(|e| ui::note(palette, e).text_color(palette.error)))
+        };
+        let submit_label = if busy {
+            self.text("Linking…")
+        } else {
+            self.text("Link")
+        };
+        div()
+            .w_full()
+            .px(px(16.0))
+            .py(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(ui::text_sm(div()).child(self.text("Link an environment")))
+            .child(field("Address", &form.address, address_error))
+            .child(field("Pairing code", &form.code, code_error))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(ui::text_sm(div()).child(self.text("What agents here may do there")))
+                    .child(access)
+                    .child(ui::note(palette, self.text(description)))
+                    .child(ui::note(
+                        palette,
+                        self.text(
+                            "An agent never gets more access there than its own mode here. Below full access, it can change only threads this link started, not that machine's own threads, projects or settings.",
+                        ),
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(
+                        ui::button(palette, "conn-link-submit", submit_label)
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_link_form(cx))),
+                    )
+                    .child(
+                        ui::button(palette, "conn-link-cancel", self.text("Cancel"))
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_ui.connections.link_form = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
 fn status_dot(color: gpui_kit::Hsla) -> gpui_kit::Div {
     div().flex_none().size(px(8.0)).rounded_full().bg(color)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_is_cleaned_and_checked() {
+        assert_eq!(
+            clean_address("  https://box.example.ts.net/ "),
+            "https://box.example.ts.net"
+        );
+        assert!(link_address_ok("https://box.example.ts.net"));
+        assert!(link_address_ok("http://127.0.0.1:3773"));
+        assert!(!link_address_ok("box.example.ts.net"));
+        assert!(!link_address_ok("https://"));
+        assert!(!link_address_ok("https://a b"));
+    }
+
+    #[test]
+    fn every_access_level_has_copy() {
+        for access in LINK_ACCESS {
+            assert!(!link_access_copy(access).1.is_empty());
+        }
+        assert_eq!(link_access_copy("approval-required").0, "Supervised");
+    }
 }

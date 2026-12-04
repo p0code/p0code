@@ -66,6 +66,8 @@ pub struct AppBridge {
     settings: Arc<Mutex<Option<Value>>>,
     archived_snapshot: Arc<Mutex<Option<ArchivedShellSnapshot>>>,
     peer_links: Arc<Mutex<Option<Vec<PeerLinkSummary>>>>,
+    peer_link_busy: Arc<AtomicBool>,
+    peer_link_done: Arc<AtomicBool>,
     plugins: Arc<Mutex<Option<Vec<PluginInfo>>>>,
     device_state: Arc<Mutex<Option<Value>>>,
     storage_cleanup_report: Arc<Mutex<Option<Option<StorageCleanupReport>>>>,
@@ -162,6 +164,8 @@ impl AppBridge {
             settings: Arc::new(Mutex::new(None)),
             archived_snapshot: Arc::new(Mutex::new(None)),
             peer_links: Arc::new(Mutex::new(None)),
+            peer_link_busy: Arc::new(AtomicBool::new(false)),
+            peer_link_done: Arc::new(AtomicBool::new(false)),
             plugins: Arc::new(Mutex::new(None)),
             device_state: Arc::new(Mutex::new(None)),
             storage_cleanup_report: Arc::new(Mutex::new(None)),
@@ -619,6 +623,49 @@ impl AppBridge {
             async move { client.list_peer_links().await },
             move |res| *links.lock().unwrap() = Some(res.links),
         );
+    }
+
+    /// True once, after a link was made, so the form can close.
+    pub fn take_peer_link_done(&self) -> bool {
+        self.peer_link_done.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn peer_link_busy(&self) -> bool {
+        self.peer_link_busy.load(Ordering::Relaxed)
+    }
+
+    /// Links an environment; the form stays up until the server answers, so a refused code can
+    /// be corrected. Returns false while an earlier link is still being made.
+    pub fn link_peer(&self, url: String, pairing_code: String, access: String) -> bool {
+        if self.peer_link_busy.swap(true, Ordering::Relaxed) {
+            return false;
+        }
+        let client = self.client.clone();
+        let links = self.peer_links.clone();
+        let busy = self.peer_link_busy.clone();
+        let done = self.peer_link_done.clone();
+        let notice = self.notice.clone();
+        let changed = self.changed.clone();
+        self.rt.spawn(async move {
+            let linked = async {
+                client.link_peer(&url, &pairing_code, &access).await?;
+                client.list_peer_links().await
+            }
+            .await;
+            match linked {
+                Ok(res) => {
+                    *links.lock().unwrap() = Some(res.links);
+                    done.store(true, Ordering::Relaxed);
+                }
+                Err(err) => {
+                    warn!(error = %err, "Link environment failed");
+                    *notice.lock().unwrap() = Some(format!("Link environment: {err}"));
+                }
+            }
+            busy.store(false, Ordering::Relaxed);
+            changed.notify_one();
+        });
+        true
     }
 
     pub fn unlink_peer(&self, environment_id: String) {
