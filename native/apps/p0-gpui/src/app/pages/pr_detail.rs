@@ -522,7 +522,7 @@ impl P0App {
             .filter(|m| methods.contains(&m.as_str()))
             .or_else(|| methods.first().map(|m| (*m).to_owned()))
             .unwrap_or_else(|| "merge".to_owned());
-        let busy = s.acting.is_some();
+        let busy = s.acting_here().is_some();
         let mut bar = div()
             .w_full()
             .px(px(16.0))
@@ -534,7 +534,7 @@ impl P0App {
         let head_sha = detail.head_sha.clone();
         for act in list {
             let armed = s.armed == Some(act.action);
-            let pending = s.acting == Some(act.action);
+            let pending = s.acting_here() == Some(act.action);
             let method_label = MERGE_METHODS
                 .iter()
                 .find(|(m, _)| *m == method)
@@ -682,7 +682,9 @@ impl P0App {
             return;
         };
         let s = &mut self.pages.pull_requests;
-        s.acting = Some(action);
+        if !s.begin_action(&selection, action) {
+            return;
+        }
         s.armed = None;
         s.notice = None;
         let mut payload = selection.wire();
@@ -741,8 +743,13 @@ impl P0App {
             payload,
             move |app, result, cx| {
                 let s = &mut app.pages.pull_requests;
-                s.acting = None;
+                // The user may have moved on; an answer must not pull the page back.
+                let open = s.finish_action(&selection);
                 match result {
+                    Ok(_) if !open => app.load_pull_requests(false, cx),
+                    Err(error) if !open => {
+                        s.list_error = Some(format!("{failed}: {}", readable_error(&error)));
+                    }
                     Ok(_) => {
                         s.notice = Some((false, succeeded));
                         s.detail = Load::Idle;

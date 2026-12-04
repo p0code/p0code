@@ -71,7 +71,10 @@ pub(super) struct State {
     pub refreshing: bool,
     pub loading_more: bool,
     pub read_at: Option<Instant>,
-    pub generation: u64,
+    /// The list and the open pull request are read on their own, so each drops only its own
+    /// stale answers.
+    pub list_generation: u64,
+    pub detail_generation: u64,
     pub page_size: u64,
     pub state: StateFilter,
     pub involvement: Involvement,
@@ -90,7 +93,8 @@ pub(super) struct State {
     pub linked_threads: Vec<(String, String)>,
     /// A checkout for a new thread is under way.
     pub starting: bool,
-    pub acting: Option<&'static str>,
+    /// Host actions under way, each with the pull request it was pressed on.
+    pub acting: Vec<(Selection, &'static str)>,
     /// An action that asks to be pressed twice, as the web's inline confirm does.
     pub armed: Option<&'static str>,
     pub merge_method: Option<String>,
@@ -107,7 +111,8 @@ impl Default for State {
             refreshing: false,
             loading_more: false,
             read_at: None,
-            generation: 0,
+            list_generation: 0,
+            detail_generation: 0,
             page_size: FIRST_PAGE,
             state: StateFilter::Open,
             involvement: Involvement::All,
@@ -124,11 +129,36 @@ impl Default for State {
             commenting: false,
             linked_threads: Vec::new(),
             starting: false,
-            acting: None,
+            acting: Vec::new(),
             armed: None,
             merge_method: None,
             notice: None,
         }
+    }
+}
+
+impl State {
+    /// The action under way on the open pull request.
+    pub(super) fn acting_here(&self) -> Option<&'static str> {
+        self.acting
+            .iter()
+            .find(|(on, _)| Some(on) == self.selected.as_ref())
+            .map(|(_, action)| *action)
+    }
+
+    /// Marks `action` under way on `on`; false while that pull request already has one.
+    pub(super) fn begin_action(&mut self, on: &Selection, action: &'static str) -> bool {
+        if self.acting.iter().any(|(busy, _)| busy == on) {
+            return false;
+        }
+        self.acting.push((on.clone(), action));
+        true
+    }
+
+    /// Ends the action on `on`; true while it is still the open pull request.
+    pub(super) fn finish_action(&mut self, on: &Selection) -> bool {
+        self.acting.retain(|(busy, _)| busy != on);
+        self.selected.as_ref() == Some(on)
     }
 }
 
@@ -213,8 +243,8 @@ impl P0App {
     /// refresh button).
     pub(super) fn load_pull_requests(&mut self, refresh: bool, cx: &mut Context<Self>) {
         let s = &mut self.pages.pull_requests;
-        s.generation += 1;
-        let generation = s.generation;
+        s.list_generation += 1;
+        let generation = s.list_generation;
         s.refreshing = refresh;
         if !matches!(s.list, Load::Ready(_)) {
             s.list = Load::Loading;
@@ -276,7 +306,7 @@ impl P0App {
         cx: &mut Context<Self>,
     ) {
         let s = &mut self.pages.pull_requests;
-        if s.generation != generation {
+        if s.list_generation != generation {
             return;
         }
         s.refreshing = false;
@@ -337,7 +367,7 @@ impl P0App {
                 json!({ "refs": refs }),
                 move |app, result, _| {
                     let s = &mut app.pages.pull_requests;
-                    if s.generation != generation {
+                    if s.list_generation != generation {
                         return;
                     }
                     let Ok(result) = result else { return };
@@ -396,7 +426,7 @@ impl P0App {
         s.activity = Load::Idle;
         s.notice = None;
         s.armed = None;
-        s.generation += 1;
+        s.detail_generation += 1;
         cx.notify();
     }
 
@@ -405,8 +435,8 @@ impl P0App {
         let s = &mut self.pages.pull_requests;
         let same = s.selected.as_ref() == Some(&selection);
         s.selected = Some(selection.clone());
-        s.generation += 1;
-        let generation = s.generation;
+        s.detail_generation += 1;
+        let generation = s.detail_generation;
         if !same {
             s.detail = Load::Loading;
             s.activity = Load::Loading;
@@ -429,7 +459,7 @@ impl P0App {
             let linked = linked.await;
             this.update(cx, |app, cx| {
                 let s = &mut app.pages.pull_requests;
-                if s.generation != generation {
+                if s.detail_generation != generation {
                     return;
                 }
                 s.linked_threads = linked
@@ -1135,3 +1165,34 @@ impl P0App {
 }
 
 use gpui_kit::prelude::FluentBuilder as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pull_request(number: u64) -> Selection {
+        Selection {
+            project_id: "p".into(),
+            host: "github.com".into(),
+            repository: "o/r".into(),
+            number,
+        }
+    }
+
+    #[test]
+    fn an_action_belongs_to_the_pull_request_it_was_pressed_on() {
+        let (first, second) = (pull_request(1), pull_request(2));
+        let mut state = State {
+            selected: Some(first.clone()),
+            ..State::default()
+        };
+        assert!(state.begin_action(&first, "merge"));
+        assert!(!state.begin_action(&first, "merge"), "a double click");
+        state.selected = Some(second.clone());
+        assert_eq!(state.acting_here(), None);
+        assert!(state.begin_action(&second, "close"));
+        assert!(!state.finish_action(&first), "the user moved on");
+        assert_eq!(state.acting_here(), Some("close"));
+        assert!(state.finish_action(&second));
+    }
+}
