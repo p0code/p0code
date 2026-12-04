@@ -499,19 +499,19 @@ impl P0App {
                 "Simulators and emulators installed on this environment's machine.",
             )
             .below(ui::note(palette, self.platform_line(local)));
-        if let Some(status) = local.and_then(|h| state.host_statuses.iter().find(|s| s.id == h.id))
+        if let Some(status) = local
+            .and_then(|h| state.host_statuses.iter().find(|s| s.id == h.id))
+            .filter(|s| s.status == "failed")
         {
-            if status.status == "failed" {
-                let refresh = ui::button(palette, "device-local-refresh", self.text("Refresh"))
-                    .disabled(self.settings_ui.devices.pending.is_some())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.device_call(Pending::Retry, "device.list", json!({}), cx)
-                    }));
-                row = row.control(refresh).below(
-                    ui::note(palette, status.detail.clone().unwrap_or_default())
-                        .text_color(palette.error),
-                );
-            }
+            let refresh = ui::button(palette, "device-local-refresh", self.text("Refresh"))
+                .disabled(self.settings_ui.devices.pending.is_some())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.device_call(Pending::Retry, "device.list", json!({}), cx)
+                }));
+            row = row.control(refresh).below(
+                ui::note(palette, status.detail.clone().unwrap_or_default())
+                    .text_color(palette.error),
+            );
         }
         row.into_any_element()
     }
