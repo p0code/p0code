@@ -13,6 +13,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -645,12 +647,30 @@ describe("makeLegacyNodeServiceDriver", () => {
           isProcessAlive: () => Effect.succeed(false),
         });
       yield* appAt("0.0.0").ensureRunning;
+      yield* appAt("dev").ensureRunning;
       assert.deepEqual(killedPids, []);
       assert.equal(spawned.length, 1);
       const updated = yield* appAt("999.0.0").ensureRunning;
       assert.deepEqual(killedPids, [5511]);
       assert.equal(spawned.length, 2);
       assert.equal(updated.version, "999.0.0");
+
+      // One that will not exit is an error, never a "running" answer for a dying server.
+      const stuck = DesktopBackendService.makeLegacyNodeServiceDriver({
+        ...legacyDriverInput,
+        version: "1000.0.0",
+        fileSystem,
+        spawner,
+        httpClient: world.httpClient,
+        mac,
+        random,
+        killProcess: () => Effect.void,
+        isProcessAlive: () => Effect.succeed(true),
+      });
+      const refused = yield* stuck.ensureRunning.pipe(Effect.flip, Effect.forkChild);
+      yield* TestClock.adjust("5 minutes");
+      assert.equal((yield* Fiber.join(refused)).operation, "replaceOutdated");
+      assert.equal(spawned.length, 2);
 
       yield* driver.stop;
       assert.deepEqual(killedPids, [5511, 5511]);

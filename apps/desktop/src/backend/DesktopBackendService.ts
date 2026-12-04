@@ -11,7 +11,7 @@ import {
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import * as NetService from "@t3tools/shared/Net";
-import { compareSemverVersions } from "@t3tools/shared/semver";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Context from "effect/Context";
 import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -805,8 +805,9 @@ export function makeLegacyNodeServiceDriver(
     return Option.some({ url, readyFile });
   });
 
-  const probeStatus: Effect.Effect<BackendServiceInfo> = Effect.gen(function* () {
-    const own = yield* readOwnService;
+  const describe = Effect.fnUntraced(function* (
+    own: Option.Option<{ readonly url: URL; readonly readyFile: BackendReadyFileData | null }>,
+  ): Effect.fn.Return<BackendServiceInfo> {
     return {
       running: Option.isSome(own),
       installed: yield* input.fileSystem
@@ -820,6 +821,10 @@ export function makeLegacyNodeServiceDriver(
       driverKind: "legacy-node",
     };
   });
+
+  const probeStatus: Effect.Effect<BackendServiceInfo> = readOwnService.pipe(
+    Effect.flatMap(describe),
+  );
 
   const start: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = Effect.gen(
     function* () {
@@ -972,39 +977,44 @@ export function makeLegacyNodeServiceDriver(
     },
   );
 
-  /**
-   * Stops a service older than this app and waits for it to exit, since it holds the home's
-   * lock until then. False when it would not go, so the caller keeps using it.
-   */
-  const retire = Effect.fn("desktop.backendService.retireOutdated")(function* (pid: number) {
-    yield* killProcess(pid);
-    const exited = yield* isProcessAlive(pid).pipe(
-      Effect.repeat({ until: (alive) => !alive, schedule: Schedule.spaced(pollInterval) }),
-      Effect.timeoutOption(waitTimeout),
-      Effect.map(Option.isSome),
-    );
-    if (exited) {
-      yield* input.fileSystem.remove(input.readyFilePath, { force: true }).pipe(Effect.ignore);
-    }
-    return exited;
-  });
+  // Only ever upward, and only between real versions: an older app, or a label that does not
+  // parse, must not replace a server and its database.
+  const isNewerThan = (version: string) =>
+    parseSemver(version) !== null &&
+    parseSemver(input.version) !== null &&
+    compareSemverVersions(input.version, version) > 0;
 
   const ensureRunning: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = Effect.gen(
     function* () {
       const own = yield* readOwnService;
       if (Option.isNone(own)) return yield* start;
       // The service outlives the app, so an updated app would otherwise keep the old server.
-      // Only ever upward: an older app must not replace a newer server and its database.
       const { version, pid } = own.value.readyFile ?? { version: null, pid: null };
-      if (version && pid !== null && compareSemverVersions(input.version, version) > 0) {
-        yield* logServiceInfo("replacing a local backend service older than the app", {
-          from: version,
-          to: input.version,
-        });
-        if (yield* retire(pid)) return yield* start;
-        yield* logServiceInfo("the older local backend service did not exit; keeping it", { pid });
+      // Never stop a working server without one to put in its place.
+      const replaceable = yield* input.fileSystem
+        .exists(input.entryPath)
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!version || pid === null || pid === undefined || !isNewerThan(version) || !replaceable) {
+        return yield* describe(own);
       }
-      return yield* probeStatus;
+      yield* logServiceInfo("replacing a local backend service older than the app", {
+        from: version,
+        to: input.version,
+      });
+      yield* killProcess(pid);
+      // It holds the home's lock until it exits. The new one overwrites the ready file.
+      const exited = yield* isProcessAlive(pid).pipe(
+        Effect.repeat({ until: (alive) => !alive, schedule: Schedule.spaced(pollInterval) }),
+        Effect.timeoutOption(waitTimeout),
+        Effect.map(Option.isSome),
+      );
+      if (!exited) {
+        return yield* new BackendServiceDriverError({
+          operation: "replaceOutdated",
+          message: "The older local backend is still shutting down. Reopen p0code in a moment.",
+        });
+      }
+      return yield* start;
     },
   );
 
