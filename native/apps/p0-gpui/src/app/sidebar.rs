@@ -23,12 +23,12 @@ use super::inbox;
 use super::list_motion::{self, ListMotion};
 use super::order_key;
 use super::shelves::{self, Section};
-use super::{P0App, View, flow};
+use super::{P0App, PageKind, View, flow};
 use crate::a11y::Named as _;
 use crate::composer::provider_icon;
 use crate::motion;
 use crate::motion::Hint as _;
-use crate::settings::{SECTIONS, web_url};
+use crate::settings::SECTIONS;
 use crate::theme::AppPalette;
 use p0_client::ConnectionState;
 
@@ -1451,8 +1451,7 @@ impl P0App {
         }
     }
 
-    /// Settings and Usage open over the chat; the web's pull request and issue pages have no native
-    /// view yet, so they open in the browser.
+    /// Settings and Usage open over the chat; pull requests and issues take the main pane.
     fn render_sidebar_footer(
         &self,
         palette: &AppPalette,
@@ -1473,10 +1472,6 @@ impl P0App {
                 .hint(label)
                 .child(icon(name, ICON, palette.sidebar_icon))
         };
-        let page = |id: &'static str, name: &str, label: &str, path: &str| {
-            let url = web_url(self.bridge.base_url(), path);
-            button(id, name, label).on_click(move |_, _, cx| crate::external::open(&url, cx))
-        };
         let mut footer =
             div()
                 .flex_none()
@@ -1489,16 +1484,15 @@ impl P0App {
                 .child(button("sidebar-settings", "settings", "Settings").on_click(
                     cx.listener(|this, _, _, cx| this.open_settings(SECTIONS[0].path, cx)),
                 ));
-        if self.server_capability("pullRequests") {
-            footer = footer.child(page(
-                "sidebar-pull-requests",
-                "git-pull-request-arrow",
-                "Pull requests",
-                "/pull-requests",
-            ));
-        }
-        if self.server_capability("issues") {
-            footer = footer.child(page("sidebar-issues", "circle-dot", "Issues", "/issues"));
+        for (id, kind) in [
+            ("sidebar-pull-requests", PageKind::PullRequests),
+            ("sidebar-issues", PageKind::Issues),
+        ] {
+            if self.page_reachable(kind) {
+                footer = footer.child(button(id, kind.icon(), kind.title()).on_click(
+                    cx.listener(move |this, _, window, cx| this.open_page(kind, window, cx)),
+                ));
+            }
         }
         footer.child(
             button("sidebar-usage", "chart-no-axes-column", "Usage")

@@ -17,6 +17,7 @@ pub enum PaletteAction {
     SwitchModel(ModelSelection),
     OpenSettings(&'static str),
     OpenUsage,
+    OpenPage(crate::app::PageKind),
     ToggleSidebar,
     FocusComposer,
     ToggleTerminal,
