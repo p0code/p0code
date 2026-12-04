@@ -10,13 +10,27 @@ export interface ExpiredCredentialAccount {
   readonly canRenew: boolean;
 }
 
-/** Lapsed saved sign-ins that still name an account, so usage can link to the account and renew it. */
+type Presentations = ReadonlyMap<
+  EnvironmentId,
+  (LimitPresentations extends ReadonlyMap<EnvironmentId, infer Presentation>
+    ? Presentation
+    : never) & { readonly connection?: { readonly phase: string } }
+>;
+
+/**
+ * Lapsed saved sign-ins that still name an account, so usage can link to the account and renew it.
+ * A machine that is not connected only has its last saved status, which says nothing about the
+ * sign-in now and cannot be renewed from here.
+ */
 export function collectExpiredCredentialAccounts(
-  presentations: LimitPresentations,
+  presentations: Presentations,
 ): readonly ExpiredCredentialAccount[] {
   const seen = new Set<string>();
   return [...presentations].flatMap(([environmentId, presentation]) =>
-    (presentation.serverConfig?.providers ?? []).flatMap((provider) => {
+    (presentation.connection !== undefined && presentation.connection.phase !== "connected"
+      ? []
+      : (presentation.serverConfig?.providers ?? [])
+    ).flatMap((provider) => {
       if (
         !provider.enabled ||
         !provider.installed ||

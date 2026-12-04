@@ -68,6 +68,17 @@ describe("expired credential accounts", () => {
     ).toEqual([]);
   });
 
+  it("says nothing about a machine that is not connected", () => {
+    const [entry] = presentations([provider]).values();
+    const withPhase = (phase: string) =>
+      collectExpiredCredentialAccounts(
+        new Map([[environmentId, { ...entry!, connection: { phase } }]]),
+      );
+    expect(withPhase("offline")).toEqual([]);
+    expect(withPhase("reconnecting")).toEqual([]);
+    expect(withPhase("connected")).toHaveLength(1);
+  });
+
   it("links the warning to the exact provider settings row", () => {
     expect(providerSettingsHref(environmentId, instanceId)).toBe(
       "/settings/providers?environmentId=remote-google&instanceId=antigravity_paid",
