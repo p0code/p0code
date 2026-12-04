@@ -116,18 +116,20 @@ const decodeRoles = Schema.decodeUnknownSync(
 
 /** A judge picked by name keeps the instance and options the owner configured for it. */
 const withConfigured = (member: JudgeMember, configured: ReadonlyArray<JudgeMember>) => {
-  const match = configured.find(
-    (judge) =>
-      judge.model === member.model &&
-      (member.providerInstanceId
-        ? judge.providerInstanceId === member.providerInstanceId
-        : !member.driverKind || judge.driverKind === member.driverKind),
-  );
+  const matches = (judge: JudgeMember) =>
+    judge.model === member.model &&
+    (member.providerInstanceId
+      ? judge.providerInstanceId === member.providerInstanceId
+      : !member.driverKind || judge.driverKind === member.driverKind);
+  const match =
+    configured.find((judge) => judge.enabled && matches(judge)) ?? configured.find(matches);
   const providerInstanceId = member.providerInstanceId ?? match?.providerInstanceId;
+  const driverKind = member.driverKind ?? match?.driverKind;
   const options = member.options ?? match?.options;
   return {
     ...member,
     ...(providerInstanceId ? { providerInstanceId } : {}),
+    ...(driverKind ? { driverKind } : {}),
     ...(options ? { options } : {}),
   };
 };
@@ -293,7 +295,16 @@ export function makeJudgePanel(deps: {
       } satisfies OrchestratorMcpConveneJudgesInput;
       const requestJson = encodePanelRequest(request);
       // A panel picked for this call stays off the caller's account, coordinator included.
-      const picked = input.members ? available[0]?.target : undefined;
+      // Its mode caps the judges it launches, so take the picked provider that allows the most.
+      const picked = input.members
+        ? available
+            .map((entry) => entry.target)
+            .toSorted(
+              (left, right) =>
+                runtimeModeRank(runtimeModeOn(right.providerInstanceId)) -
+                runtimeModeRank(runtimeModeOn(left.providerInstanceId)),
+            )[0]
+        : undefined;
       const coordinator = yield* deps.delegate(scope, {
         title: "Judges panel",
         task: `Coordinate an independent panel of judges. Do not edit files or implement fixes. First call convene_judges with this exact JSON: ${requestJson}\nWait for ALL launched judges to finish using existing completion notifications; do not poll or finish while children are working. If a judge fails, report that explicitly. Do not launch replacements. Then return ONE aggregated report to your parent: deduplicate findings by underlying issue, group by severity P0/P1/P2/P3, include concrete file:line evidence and the models that agreed. Preserve disagreements and single-judge findings. Include skipped or failed models and say explicitly if no actionable findings were found. The parent agent should validate findings, fix real issues, and run relevant tests.\nUnavailable judges skipped before launch: ${skipped.join(", ") || "none"}.\nReviewer rubric: ${settings.judgeInstructions}`,

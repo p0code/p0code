@@ -280,3 +280,41 @@ it.effect("keeps the picked panel across a restart and launches it once", () =>
     NodeFS.rmSync(directory, { recursive: true, force: true });
   }),
 );
+
+it.effect("keeps a driver-configured judge available and a picked coordinator unrestrictive", () =>
+  Effect.gen(function* () {
+    const launched: OrchestratorMcpDelegateTaskInput[] = [];
+    const panel = makeJudgePanel({
+      settings: Effect.succeed({
+        ...DEFAULT_SERVER_SETTINGS,
+        judges: [
+          { driverKind: ProviderDriverKind.make("codex"), model: "gpt-6.1-sol", enabled: true },
+        ],
+      }),
+      providers: Effect.succeed([
+        provider("auto"),
+        { ...provider("noauto"), supportedRuntimeModes: ["approval-required", "full-access"] },
+      ]),
+      callerRuntimeMode: Effect.succeed("full-access"),
+      delegate: (_, input) => {
+        launched.push(input);
+        return Effect.succeed({ ...result, childThreadId: ThreadId.make("modes") });
+      },
+    });
+    yield* panel.convene(scope, { members: [{ model: "gpt-6.1-sol", enabled: true }] });
+    expect(launched[0]?.target?.providerInstanceId).toBe("auto");
+
+    launched.length = 0;
+    yield* panel.convene(scope, {
+      members: ["auto", "noauto"].map((id) => ({
+        providerInstanceId: ProviderInstanceId.make(id),
+        model: "gpt-6.1-sol",
+        enabled: true,
+      })),
+    });
+    expect([launched[0]?.target?.providerInstanceId, launched[0]?.runtimeMode]).toEqual([
+      "noauto",
+      "full-access",
+    ]);
+  }),
+);
