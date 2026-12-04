@@ -32,10 +32,29 @@ const runsProjectCode = (block) =>
     block,
   );
 
-test("npm publishing is bound to the environment that admits only main and v* tags", () => {
-  const publish = jobs("workflows/release.yml").publish_cli;
-  assert.match(publish, /^ {6}id-token: write$/m);
-  assert.match(publish, /^ {4}environment: production$/m);
+test("releases publish nothing to npm, whose `p0` is an unrelated package", () => {
+  for (const path of ["workflows/release.yml", "workflows/release-desktop.yml"]) {
+    assert.doesNotMatch(read(path), /npm publish|registry\.npmjs\.org|NPM_TOKEN/, path);
+  }
+});
+
+test("releases run only on standard GitHub-hosted runners", () => {
+  const hosted = new Set(["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"]);
+  for (const path of ["workflows/release.yml", "workflows/release-desktop.yml"]) {
+    for (const [, runner] of read(path).matchAll(/^ +(?:runs-on|runner): (\S+)$/gm)) {
+      if (runner.startsWith("${{")) continue;
+      assert.ok(hosted.has(runner), `${path}: ${runner}`);
+    }
+  }
+});
+
+test("only Prod releases can be marked latest; nightlies are prereleases", () => {
+  const { preflight } = jobs("workflows/release.yml");
+  const nightly = preflight
+    .split('if [[ "$RELEASE_CHANNEL" == "nightly" ]]; then')[1]
+    .split(/^ {10}else$/m)[0];
+  assert.match(nightly, /is_prerelease=true/);
+  assert.match(nightly, /make_latest=false/);
 });
 
 test("the web preview gives the Vercel token to the deploy step only, after an install without lifecycle scripts", () => {

@@ -159,6 +159,15 @@ describe("ServerSettings usage price overrides", () => {
     }
   });
 
+  it("accepts only positive whole context windows", () => {
+    expect(
+      decodeServerSettingsPatch({ modelContextWindows: { "org/model-1": 131072, gone: null } }),
+    ).toEqual({ modelContextWindows: { "org/model-1": 131072, gone: null } });
+    for (const tokens of [0, -1, 1.5]) {
+      expect(() => decodeServerSettingsPatch({ modelContextWindows: { model: tokens } })).toThrow();
+    }
+  });
+
   it("ignores an invalid model filter without dropping the other settings", () => {
     const valid = { include: [{ provider: "newer-provider", model: "orbit-1" }] };
     expect(decodeServerSettings({ usageModelFilter: valid }).usageModelFilter).toEqual(valid);
@@ -592,9 +601,20 @@ it("defaults the judges panel for existing settings and preserves explicit membe
     options: [{ id: "reasoningEffort", value: "high" }],
   });
   expect(settings.judgeInstructions).toBe("Review security");
+  expect(defaults.judgeRuntimeMode).toBe("auto");
+  expect(decodeServerSettings({ judgeRuntimeMode: "full-access" }).judgeRuntimeMode).toBe(
+    "full-access",
+  );
   expect(decodeServerSettings({ judges: [] }).judges).toEqual([]);
-  expect(decodeServerSettingsPatch({ judges: [], judgeDefaultScope: "Diff" })).toEqual({
+  expect(
+    decodeServerSettingsPatch({
+      judges: [],
+      judgeDefaultScope: "Diff",
+      judgeRuntimeMode: "full-access",
+    }),
+  ).toEqual({
     judges: [],
     judgeDefaultScope: "Diff",
+    judgeRuntimeMode: "full-access",
   });
 });

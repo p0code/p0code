@@ -966,6 +966,8 @@
   "bace35968a82a17e": "Dateien des Hosts durchsuchen, Arbeitsbereiche durchsuchen und lokale Änderungen prüfen.",
   "9938941af8a7afc8": "Dateien schreiben",
   "9539f815da4c2838": "Dateien im Arbeitsbereich bearbeiten und Pläne auf der Festplatte speichern.",
+  "4b3cdc9cb9cce355": "Container bereitstellen",
+  "bd7183a318dbbf3c": "Docker-Bereitstellungen in dieser Umgebung ausführen, prüfen und entfernen.",
   "9a6a00f2d197db82": "Zugriff ansehen",
   "57fc904473647c8d": "Kopplungslinks und autorisierte Clients prüfen.",
   "f4ad401ab58de6b6": "Zugriff verwalten",
@@ -1913,8 +1915,10 @@
     },
     ", um eine hinzuzufügen."
   ],
+  "b0b5de2fdc9514b5": "T3 Connect",
+  "a25641ea744fdeb2": "Unofficial T3 Connect bridge",
+  "85e351147fbce91f": "Manage sign-in from web or desktop.",
   "a20b495b9e6f82b9": "Wird gestartet…",
-  "946cb426f67fbe20": "Inoffiziell. Nicht Ende-zu-Ende-verschlüsselt: Cloudflare beendet TLS, und T3s Relay sieht Verbindungsmetadaten.",
   "c1b7649ac731ed07": "Plugins",
   "9d7fb2ec72ce9693": "Aus",
   "d92a43b7bf4c24c8": "Versionskontrollanfragen in dieser Umgebung behalten.",
@@ -4685,6 +4689,7 @@
   "af2057b5701fe49e": "Gast",
   "90d2d202109eff30": "Wird gesendet…",
   "8d9b77276216a416": "Anbietererkennung fehlgeschlagen.",
+  "01b0b96522cbf36e": "Projekt in Profil verschieben",
   "5e570bc6bbd523f4": "In Profil verschieben",
   "346e42415ac6d374": "Frühere Ausgabe nicht angezeigt",
   "4d765811334b8edf": "Kontextübergabe",
@@ -5466,5 +5471,6 @@
   "ad208e3e32c85029": "Alle ausblenden",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "b5bac17734b14770": "Guthaben"
 }

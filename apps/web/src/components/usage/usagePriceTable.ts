@@ -18,6 +18,8 @@ export interface UsagePriceDraft {
   readonly values: Partial<Pick<UsagePriceForm, UsagePriceField>>;
   /** Edited "Map to" model. Absent keeps each environment's mapping; blank removes it. */
   readonly alias?: string;
+  /** Edited context window tokens. Absent keeps each environment's; blank removes it. */
+  readonly contextWindow?: string;
   readonly removed?: boolean;
 }
 
@@ -26,6 +28,16 @@ export function isEmptyUsagePriceDraft(draft: UsagePriceDraft) {
     draft.isNew &&
     draft.model.trim() === "" &&
     (draft.alias ?? "").trim() === "" &&
+    (draft.contextWindow ?? "").trim() === "" &&
+    Object.values(draft.values).every((value) => value.trim() === "")
+  );
+}
+
+/** Whether a draft edits only its context window, leaving prices and mappings as they are. */
+function editsOnlyContextWindow(draft: UsagePriceDraft) {
+  return (
+    draft.contextWindow !== undefined &&
+    draft.alias === undefined &&
     Object.values(draft.values).every((value) => value.trim() === "")
   );
 }
@@ -36,6 +48,40 @@ function modelPrice(target: UsagePriceTarget, model: string) {
 
 function modelAlias(target: UsagePriceTarget, model: string) {
   return target.aliases && Object.hasOwn(target.aliases, model) ? target.aliases[model] : undefined;
+}
+
+function modelContextWindow(target: UsagePriceTarget, model: string) {
+  return target.contextWindows && Object.hasOwn(target.contextWindows, model)
+    ? target.contextWindows[model]
+    : undefined;
+}
+
+/** Whole tokens; `k`/`m` suffixes allowed (`128k`, `1m`). Blank clears; null is invalid. */
+export function parseContextWindow(raw: string): number | null | undefined {
+  const text = raw
+    .trim()
+    .replaceAll(/[,_\s]/g, "")
+    .toLowerCase();
+  if (text === "") return undefined;
+  const match = /^(\d+(?:\.\d+)?)([km]?)$/.exec(text);
+  if (match === null) return null;
+  const tokens = Math.round(
+    Number(match[1]) * (match[2] === "k" ? 1_000 : match[2] === "m" ? 1_000_000 : 1),
+  );
+  return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : null;
+}
+
+export function usageContextWindowCell(
+  targets: readonly UsagePriceTarget[],
+  model: string,
+  resolve: MessageResolver = m,
+) {
+  if (targets.some((target) => target.contextWindows === null))
+    return { value: "", placeholder: resolve(msg("Unavailable")) };
+  const values = targets.map((target) => modelContextWindow(target, model)?.toString() ?? "");
+  if (values.some((value) => value !== values[0]))
+    return { value: "", placeholder: resolve(msg("Mixed")) };
+  return { value: values[0] ?? "", placeholder: resolve(msg("Automatic")) };
 }
 
 /** Components pass `useMessages()` so placeholders and errors follow a language switch. */
@@ -88,10 +134,21 @@ export function usagePriceTableChanges(
     if (isEmptyUsagePriceDraft(draft)) continue;
     const model = draft.model.trim();
     const currentAlias = modelAlias(target, model);
+    const currentWindow = modelContextWindow(target, model);
     if (draft.removed) {
       if (modelPrice(target, model)) changes.push({ model, price: null });
       if (currentAlias !== undefined) changes.push({ model, alias: null });
+      if (currentWindow !== undefined) changes.push({ model, contextWindow: null });
       continue;
+    }
+    if (draft.contextWindow !== undefined && model !== "") {
+      const tokens = parseContextWindow(draft.contextWindow);
+      if (tokens === null) {
+        errors.set(draft.id, resolve(msg("Use a whole number of tokens for the context window.")));
+        continue;
+      }
+      if (tokens !== currentWindow) changes.push({ model, contextWindow: tokens ?? null });
+      if (editsOnlyContextWindow(draft) && (tokens !== undefined || !draft.isNew)) continue;
     }
     const alias = (draft.alias ?? currentAlias ?? "").trim();
     if (alias !== "") {

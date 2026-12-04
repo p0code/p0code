@@ -19,7 +19,9 @@ It is unofficial: T3 did not build it and may change its service at any time.
 
 ## Turn it on
 
-1. Open **Settings → Plugins** on this environment and turn on **Unofficial T3 Connect bridge**.
+If you used the bridge as a plugin, the upgrade keeps your on/off setting, link, and sign-in.
+
+1. Open **Settings → Connections** on this environment and turn on **Unofficial T3 Connect bridge**.
 2. Choose **Sign in to T3 Connect**, then **Approve in browser** and confirm the code shown. The
    browser can be on any device.
 3. The bridge links the environment when sign-in finishes. The first start downloads

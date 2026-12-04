@@ -1,4 +1,3 @@
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { APP_REPOSITORY } from "./appRepository.ts";
@@ -154,13 +153,19 @@ export function newestCliReleaseVersion(
   return undefined;
 }
 
-const NpmReleaseMigrationManifest = Schema.Struct({
-  t3code: Schema.Struct({ databaseMigration: Schema.Int }),
-});
-const decodeNpmReleaseMigrationManifest = Schema.decodeUnknownOption(NpmReleaseMigrationManifest);
+/** A JSON asset on every release since GitHub Releases replaced npm for version lookups:
+ * `{ "version": "1.2.3", "databaseMigration": 125 }`, the highest migration its server knows. */
+export const RELEASE_MANIFEST_FILE = "release.json";
 
-/** Highest database migration a release's server knows, from its npm `t3` manifest. */
-export function npmReleaseDatabaseMigration(manifest: unknown): number | undefined {
-  return Option.getOrUndefined(decodeNpmReleaseMigrationManifest(manifest))?.t3code
-    .databaseMigration;
+export const ReleaseManifest = Schema.Struct({
+  version: Schema.String,
+  databaseMigration: Schema.Int,
+});
+export type ReleaseManifest = typeof ReleaseManifest.Type;
+
+/** A release's GitHub API URL, `latest` for the newest Prod release. */
+export function cliReleaseApiUrl(version: string | "latest"): string {
+  return version === "latest"
+    ? `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases/latest`
+    : `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases/tags/v${version}`;
 }

@@ -966,6 +966,8 @@
   "bace35968a82a17e": "Navegar pelos arquivos do host, pesquisar workspaces e inspecionar alterações locais.",
   "9938941af8a7afc8": "Gravar arquivos",
   "9539f815da4c2838": "Editar arquivos do workspace e salvar planos no disco.",
+  "4b3cdc9cb9cce355": "Implantar contêineres",
+  "bd7183a318dbbf3c": "Executar, inspecionar e remover implantações Docker neste ambiente.",
   "9a6a00f2d197db82": "Ver acesso",
   "57fc904473647c8d": "Inspecionar links de pareamento e clientes autorizados.",
   "f4ad401ab58de6b6": "Gerenciar acesso",
@@ -1913,8 +1915,10 @@
     },
     " para adicionar um."
   ],
+  "b0b5de2fdc9514b5": "T3 Connect",
+  "a25641ea744fdeb2": "Unofficial T3 Connect bridge",
+  "85e351147fbce91f": "Manage sign-in from web or desktop.",
   "a20b495b9e6f82b9": "Iniciando…",
-  "946cb426f67fbe20": "Não oficial. Sem criptografia de ponta a ponta: a Cloudflare encerra o TLS e o relay da T3 vê os metadados de conexão.",
   "c1b7649ac731ed07": "Plugins",
   "9d7fb2ec72ce9693": "Desativado",
   "d92a43b7bf4c24c8": "Mantém as requisições de controle de versão neste ambiente.",
@@ -4679,6 +4683,7 @@
   "af2057b5701fe49e": "Convidado",
   "90d2d202109eff30": "Enviando…",
   "8d9b77276216a416": "A descoberta de provedores falhou.",
+  "01b0b96522cbf36e": "Mover projeto para o perfil",
   "5e570bc6bbd523f4": "Mover para perfil",
   "346e42415ac6d374": "Saída anterior não mostrada",
   "4d765811334b8edf": "Transferência de contexto",
@@ -5460,5 +5465,6 @@
   "ad208e3e32c85029": "Ocultar todas",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "b5bac17734b14770": "Saldo"
 }

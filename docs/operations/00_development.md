@@ -118,7 +118,7 @@ Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development wit
 rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
 ```
 
-WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md) and [Relay setup](./02_relay-setup.md#desktop-passkeys).
+WSL support also requires passing the same-arch Linux CLI archive via `--wsl-runtime`, which `scripts/build-desktop-artifact.ts` embeds as `resources/wsl-runtime.tar.gz` (the release workflow builds no Windows target). For signing and macOS passkeys, see [release](./03_release.md) and [Relay setup](./02_relay-setup.md#desktop-passkeys).
 
 ## Native GPUI client (`native/`)
 

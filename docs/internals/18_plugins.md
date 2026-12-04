@@ -2,8 +2,7 @@
 
 Plugins run in-process, off by default. First-party workspace packages live under
 [`plugins/`](../../plugins); external bundles can be installed explicitly with `p0 plugin add`. Each plugin lives in its own repository and is mounted as a git
-submodule (`plugins/t3-connect-bridge` from `p0code/t3-connect-bridge`,
-`plugins/obsidian-shared-memory` from `p0code/obsidian-sync`), so clone with
+submodule (`plugins/backup` and `plugins/obsidian-shared-memory`), so clone with
 `git clone --recurse-submodules=plugins` (or run `git submodule update --init plugins/` in an existing checkout)
 before running `pnpm install`. The host is [`apps/server/src/plugins`](../../apps/server/src/plugins);
 plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never on server internals.
@@ -30,7 +29,7 @@ plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never
   This is separate from the retired `cloud-connect` subject, which startup still always revokes.
 - **Routes are fixed paths.** A plugin's HTTP routes are declared in its manifest and resolved against
   the running plugins; they answer 404 while the plugin is off. Paths are absolute because an external
-  service may call them (the bridge's are upstream T3 Connect's). The host resolves current running
+  service may call them. The host resolves current running
   manifests for each request; routes default to `auth: "session"` and require either the per-plugin
   route secret or an authenticated session carrying the plugin management scope (`plugins:manage`,
   with cookie CSRF origin checks enforced by `EnvironmentAuth`). Only routes explicitly declared
@@ -41,6 +40,26 @@ plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never
   `PluginHost` feeds those blocks into the runtime policy (`pluginInstructions`) through
   `PluginAgentInstructions` so orchestration layers built before `PluginHost` read live plugin
   state without a layer cycle.
+
+- **Usage limit sources are opt-in.** A plugin declaring `usage:limit-source` may expose a
+  `usageLimits` effect returning `HttpQuotaAccount`s: quota windows and an optional money
+  `balance` (amount plus ISO 4217 currency). `PluginHost` lends running sources to
+  [`UsageLimitSources`](../../apps/server/src/usage/UsageLimitSources.ts) through
+  `PluginUsageLimitSources`, the same late binding as agent instructions. Each becomes a source
+  `plugin:<id>` with the `http` shape, so every client that shows HTTP quota sources shows it. The
+  host decodes the accounts, times a read out after 10 seconds, re-reads on the provider refresh
+  interval and one second after any plugin change (for example `reportStatus`), and shows a failed
+  read's message as the source's error.
+
+- **Sign-in is a manifest flag, not a capability.** A manifest with `signIn: true` gets a generic
+  panel in Settings → Plugins that calls the plugin's `signIn.status`, `signIn.start` and
+  `signIn.signOut` actions (`PLUGIN_SIGN_IN_ACTIONS`), each taking `{}` and returning a
+  `PluginSignInState`: signed out (with an optional message), pending (an approval URL and a user
+  code, as in an RFC 8628 device flow), or signed in. These are ordinary plugin actions, so they
+  need `plugins:manage`. The plugin keeps its credentials in `PluginContext.storage`; the host
+  never sees them. The panel re-reads the state whenever the plugin's status line changes, so a
+  plugin reports a finished sign-in with `reportStatus`. A plugin with its own settings panel does
+  not get this one.
 
 - **Deploy providers are plugins; the host owns the rest.** A plugin built with
   `defineDeployProvider` declares `deploy:provider` and keeps each account's credentials in its own
@@ -62,7 +81,7 @@ at startup into `<stateDir>/plugins/obsidian-shared-memory/` (and secret
 
 ## Unofficial T3 Connect bridge
 
-[`plugins/t3-connect-bridge`](../../plugins/t3-connect-bridge) re-links an environment to
+The [built-in bridge](../../apps/server/src/t3Connect) links an environment to
 upstream T3 Connect (`relay.t3.codes`, Clerk at `clerk.t3.codes`) so stock T3 Code clients signed
 in to a T3 account reach it, and the store mobile app gets push and Live Activities, which a
 [self-hosted relay](06_relay.md) cannot deliver.

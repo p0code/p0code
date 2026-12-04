@@ -57,6 +57,7 @@ import {
 } from "./assets/AttachmentUpload.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as ActiveRuns from "./background/ActiveRuns.ts";
 
 import {
   annotateEnvironmentRequest,
@@ -431,6 +432,29 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
       return HttpServerResponse.empty({ status: 404 });
     }
     return HttpServerResponse.text(yield* desktopReadinessProof(secret, challenge));
+  }),
+);
+
+// p0d stops an idle sidecar only when no client is connected; it asks here first so a turn
+// that outlives its starting request is not killed (apps/p0d/internal/sidecar).
+export const P0D_BUSY_PATH = "/api/p0d/busy";
+export const layerP0dBusyRoute = HttpRouter.add(
+  "GET",
+  P0D_BUSY_PATH,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    if (!(yield* auth.isP0dSupervisorRequest(request))) {
+      return HttpServerResponse.empty({ status: 404 });
+    }
+    return yield* ActiveRuns.hasActiveRun.pipe(
+      Effect.map((busy) => HttpServerResponse.jsonUnsafe({ busy })),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("p0d busy check failed", { cause }).pipe(
+          Effect.as(HttpServerResponse.empty({ status: 503 })),
+        ),
+      ),
+    );
   }),
 );
 

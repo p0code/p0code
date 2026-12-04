@@ -56,6 +56,15 @@ export const startup = Promise.resolve().then(() => globalThis.onStarted(Shared(
       plugins: [
         react(),
         {
+          // The copied sources live outside the workspace, so resolve its packages from here.
+          name: "resolve-workspace-packages",
+          resolveId(id) {
+            return id.startsWith("@t3tools/")
+              ? NodeURL.fileURLToPath(import.meta.resolve(id))
+              : undefined;
+          },
+        },
+        {
           name: "capture-bootstrap-bundle",
           buildEnd(error) {
             if (error) rejectBundle(error);

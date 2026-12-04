@@ -1,10 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { MenuAction } from "@react-native-menu/menu";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
-import {
-  explicitProjectAccountProfile,
-  threadAccountProfile,
-} from "@t3tools/shared/accountProfiles";
+import { threadAccountProfileMove } from "@t3tools/shared/accountProfiles";
 import { useGT } from "gt-react-native";
 
 import { useProject } from "../../state/entities";
@@ -14,8 +11,8 @@ import { useSettingsWriter } from "../settings/useSettingsWriter";
 const PROFILE_PREFIX = "account-profile:";
 
 /**
- * "Move to profile" for a thread row. Offered only for "No project" (scratch) threads,
- * since every other project belongs to one profile and places its threads.
+ * "Move to profile" for a thread row. A "No project" thread moves on its own; a thread in a
+ * regular project follows that project, so the item moves the whole project.
  */
 export function useThreadAccountProfileMenu(thread: {
   readonly environmentId: EnvironmentId;
@@ -30,29 +27,27 @@ export function useThreadAccountProfileMenu(thread: {
       ? null
       : { environmentId: thread.environmentId, projectId: thread.projectId },
   );
-  const offered =
-    settings !== null &&
-    settings.accountProfiles.length > 1 &&
-    (thread.projectId === null ||
-      (project?.isScratch === true &&
-        explicitProjectAccountProfile(settings, thread.projectId) === undefined));
-  if (!offered) return { items: [], handle: (_event: string) => false };
+  const move = threadAccountProfileMove(settings, {
+    id: thread.id,
+    projectId: thread.projectId,
+    isScratchProject: project === null ? undefined : project.isScratch === true,
+  });
+  if (move === undefined) return { items: [], handle: (_event: string) => false };
 
-  const assigned = threadAccountProfile(settings, thread)?.id ?? null;
   const items: MenuAction[] = [
     {
       id: "account-profile",
-      title: gt("Move to profile"),
+      title: move.scope === "project" ? gt("Move project to profile") : gt("Move to profile"),
       image: "person.crop.circle",
-      subactions: settings.accountProfiles.map((profile) => ({
+      subactions: move.profiles.map((profile) => ({
         id: `${PROFILE_PREFIX}${profile.id}`,
         title: profile.name,
-        state: profile.id === assigned ? ("on" as const) : ("off" as const),
+        state: profile.id === move.assignedId ? ("on" as const) : ("off" as const),
       })),
     },
   ];
   const handle = (event: string) => {
-    const profileId = settings.accountProfiles.find(
+    const profileId = move.profiles.find(
       (profile) => `${PROFILE_PREFIX}${profile.id}` === event,
     )?.id;
     if (profileId === undefined) return false;
@@ -61,7 +56,10 @@ export function useThreadAccountProfileMenu(thread: {
       [
         {
           environmentId: thread.environmentId,
-          patch: { threadAccountProfileIds: { [thread.id]: profileId } },
+          patch:
+            move.scope === "project" && thread.projectId !== null
+              ? { projectAccountProfileIds: { [thread.projectId]: profileId } }
+              : { threadAccountProfileIds: { [thread.id]: profileId } },
         },
       ],
     );

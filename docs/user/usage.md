@@ -88,6 +88,18 @@ model ID under **Map to**. The mapped model no longer appears on **Usage**: its 
 move to the target model and use the target's price. Clear **Map to** or reset the row to show
 the model on its own again.
 
+A model the price list does not name exactly, such as `wandb/deepseek-ai/DeepSeek-V4.1-Flash-1017`
+on a custom endpoint, is estimated from a listed model of the same family: the same name without
+its provider prefix or build number, or else the same major version and variant (DeepSeek V4
+Flash). The estimate uses the model maker's price when listed, otherwise a typical reseller
+price. A custom price or **Map to** always replaces it, and models without a version number are
+never estimated.
+
+**Context window** sets the model's limit in tokens (`128k` and `1m` work) for the composer's
+context ring and the thread details card. OpenCode uses it in place of its own limit, which custom
+endpoints often leave out. Without one, OpenCode borrows the limit of a listed model of the same
+family when it can. Other providers report their own limits and ignore this setting.
+
 Each destination reports whether the change saved. Offline or unavailable environments are
 marked **Not saved**. Reconnect them and choose **Retry failed saves** to finish the same change
 without writing again to environments that already saved. Changes are not queued after you close
@@ -197,8 +209,9 @@ With two or more profiles, profiles also separate projects and threads. Existing
 threads belong to your first profile until you move them; a new project belongs to the active
 profile, and only that profile lists it and its threads. Right-click a project folder and pick
 **Move to profile**, or set **Account profile** in the project's settings, to move a project.
-**No project** stays available in every profile, and its threads can be moved individually with
-**Move to profile**.
+A thread in a project follows its project, so right-clicking it offers **Move project to
+profile** instead. **No project** stays available in every profile, and its threads can be moved
+individually with **Move to profile**.
 
 When a thread hits a usage limit, its notice offers **Continue on** the profile's next account.
 Turn on **Switch accounts at usage limits** for a profile to do that without asking; switching

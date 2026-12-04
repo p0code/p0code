@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -52,7 +53,15 @@ func runFakeLegacy() {
 		db.Close()
 	}
 	token := os.Getenv("P0D_INTERNAL_TOKEN")
+	var turns atomic.Int32
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/p0d/busy", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-P0d-Internal-Token") != token {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]bool{"busy": turns.Load() > 0})
+	})
 	mux.HandleFunc("/.well-known/t3/environment", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("{}")) })
 	mux.HandleFunc("/api/echo", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "t3_session_9_abc", Value: "issued"})
@@ -117,6 +126,20 @@ func runFakeLegacy() {
 				}(msg.ID)
 			case msg.Method == "legacy.defect":
 				write(map[string]any{"_tag": "Defect", "defect": "fake defect"})
+			case msg.Method == "legacy.startTurn":
+				// Like thread.turn.start: answers at once, then works on, then leaves a marker.
+				var turn struct {
+					Ms     int    `json:"ms"`
+					Marker string `json:"marker"`
+				}
+				json.Unmarshal(msg.Payload, &turn)
+				turns.Add(1)
+				go func() {
+					time.Sleep(time.Duration(turn.Ms) * time.Millisecond)
+					os.WriteFile(turn.Marker, []byte("done"), 0o600)
+					turns.Add(-1)
+				}()
+				write(map[string]any{"_tag": "Exit", "requestId": msg.ID, "exit": map[string]any{"_tag": "Success", "value": nil}})
 			case msg.Method == "legacy.hang":
 			}
 		}
@@ -449,4 +472,45 @@ func TestClosePreservesReplacementReadyFile(t *testing.T) {
 	if err != nil || string(got) != string(replacement) {
 		t.Fatalf("replacement ready file lost: %s, %v", got, err)
 	}
+}
+
+// A turn outlives the RPC that started it; the idle sidecar must not be stopped under it.
+func TestLegacyStaysUpWhileTurnRuns(t *testing.T) {
+	oldIdle := upstreamIdle
+	upstreamIdle = 100 * time.Millisecond
+	t.Cleanup(func() { upstreamIdle = oldIdle })
+	h := start(t, true)
+	marker := filepath.Join(t.TempDir(), "turn-done")
+
+	c := h.dial("&frameParts=1", h.token)
+	c.send(`{"_tag":"Request","id":1,"tag":"legacy.startTurn","payload":{"ms":2000,"marker":` + strconvQuote(marker) + `},"headers":[]}`)
+	if exitOf(t, c.next())["_tag"] != "Success" {
+		t.Fatal("turn did not start")
+	}
+	started, _ := h.srv.Legacy().Status()
+
+	// Upstream idle (100ms) and sidecar idle (200ms) both expire several times over.
+	time.Sleep(1200 * time.Millisecond)
+	if st, _ := h.srv.Legacy().Status(); st.State != "running" || st.Pid != started.Pid || st.Users != 0 {
+		t.Fatalf("legacy did not stay up for the turn: %+v (started %+v)", st, started)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if st, _ := h.srv.Legacy().Status(); st.State == "stopped" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("legacy never stopped after the turn ended")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("turn was cut short: %v", err)
+	}
+}
+
+func strconvQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

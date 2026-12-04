@@ -6,6 +6,7 @@ import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   collectHttpQuotaSources,
+  formatQuotaBalance,
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
@@ -546,6 +547,16 @@ export function UsageLimitsSection({
                   </View>
                 );
               })}
+              {account.balance ? (
+                <View className="flex-row justify-between gap-3">
+                  <Text className="shrink text-sm text-foreground-muted">
+                    {gt("Balance", { $context: "money left on an account" })}
+                  </Text>
+                  <Text className="text-sm text-foreground-muted">
+                    {formatQuotaBalance(account.balance)}
+                  </Text>
+                </View>
+              ) : null}
             </View>
           ))}
         </View>

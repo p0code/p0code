@@ -1,3 +1,4 @@
+import { BridgeService } from "./t3Connect/BridgeService.ts";
 import * as PluginInstaller from "./plugins/installer.ts";
 import * as PluginShopService from "./plugins/shop.ts";
 import { DataBackup } from "./persistence/DataBackup.ts";
@@ -7,7 +8,8 @@ import * as SelfRelay from "./selfRelay/SelfRelay.ts";
 import * as PublicTunnels from "./tunnels/PublicTunnels.ts";
 import * as TunnelsRpc from "./tunnels/rpc.ts";
 import { PluginHost } from "./plugins/PluginHost.ts";
-import { DeployService } from "./deploy/DeployService.ts";
+import { type DeployRef, DeployService } from "./deploy/DeployService.ts";
+import { DockerDeploy } from "./deploy/docker/DockerDeploy.ts";
 import { SelfRelayOperationError } from "@t3tools/contracts";
 import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
@@ -45,6 +47,7 @@ import {
   authScopeResponse,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
+  AuthDeployOperateScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
@@ -1563,8 +1566,10 @@ export const layerWsRpc = (
         sessionId: currentSessionId,
         scopes: new Set(currentSession.scopes),
       });
+      const t3Connect = yield* BridgeService;
       const pluginHost = yield* PluginHost;
       const deploy = yield* DeployService;
+      const docker = yield* DockerDeploy;
       const pluginInstaller = yield* PluginInstaller.PluginInstaller;
       const pluginShop = yield* PluginShopService.PluginShop;
       const dataBackup = yield* DataBackup;
@@ -1593,6 +1598,20 @@ export const layerWsRpc = (
         currentSession.scopes.includes(requiredScope)
           ? effect
           : Effect.fail(rpcAuthorizationError(requiredScope));
+
+      // Docker apps run code on this machine, so reaching one through Deploy needs the same
+      // scope as the Docker methods.
+      const authorizeDeploy = <A, E, R>(
+        refs: ReadonlyArray<DeployRef>,
+        effect: Effect.Effect<A, E, R>,
+      ) =>
+        deploy
+          .usesDocker(...refs)
+          .pipe(
+            Effect.flatMap((usesDocker) =>
+              usesDocker ? authorizeEffect(AuthDeployOperateScope, effect) : effect,
+            ),
+          );
 
       const listAcpRegistrySessions = Effect.fn("ws.acpRegistry.listSessions")(function* (
         input: AcpRegistryListSessionsInput,
@@ -2949,21 +2968,47 @@ export const layerWsRpc = (
         [WS_METHODS.pluginsRemove]: (input) => pluginInstaller.remove(input),
         [WS_METHODS.pluginsRollback]: (input) => pluginInstaller.rollback(input),
         [WS_METHODS.pluginsInvoke]: (input) => pluginHost.invoke(input),
+        [WS_METHODS.t3ConnectSubscribe]: () => t3Connect.changes,
+        [WS_METHODS.t3ConnectInvoke]: (input) => t3Connect.invoke(input),
+        [WS_METHODS.t3ConnectListDevices]: () => t3Connect.listDevices,
         [WS_METHODS.deployOverview]: () => deploy.overview,
         [WS_METHODS.deployLink]: (input) => deploy.link(input),
         [WS_METHODS.deployCliStatus]: ({ pluginId }) => deploy.cliStatus(pluginId),
         [WS_METHODS.deployCliLogin]: (input) => deploy.cliLogin(input),
         [WS_METHODS.deployUnlink]: ({ accountId }) => deploy.unlink(accountId),
         [WS_METHODS.deployUpdateAccount]: (input) => deploy.updateAccount(input),
-        [WS_METHODS.deployListProjects]: ({ accountId }) => deploy.listProjects(accountId),
-        [WS_METHODS.deployMapProject]: (input) => deploy.mapProject(input),
-        [WS_METHODS.deployStart]: (input) => deploy.start(input),
-        [WS_METHODS.deployDecideApproval]: (input) => deploy.decideApproval(input),
-        [WS_METHODS.deployStatus]: (input) => deploy.status(input),
-        [WS_METHODS.deployLogs]: (input) => deploy.logs(input),
-        [WS_METHODS.deployRollback]: (input) => deploy.rollback(input),
-        [WS_METHODS.deployDomains]: ({ projectId }) => deploy.domains(projectId),
-        [WS_METHODS.deploySetEnv]: (input) => deploy.setEnv(input),
+        [WS_METHODS.deployListProjects]: ({ accountId }) =>
+          authorizeDeploy([{ accountId }], deploy.listProjects(accountId)),
+        [WS_METHODS.deployMapProject]: (input) =>
+          authorizeDeploy(
+            // Both the mapping being replaced and the new one.
+            [
+              { projectId: input.projectId },
+              ...(input.mapping === null ? [] : [{ accountId: input.mapping.accountId }]),
+            ],
+            deploy.mapProject(input),
+          ),
+        [WS_METHODS.deployStart]: (input) =>
+          authorizeDeploy([{ accountId: input.accountId }], deploy.start(input)),
+        [WS_METHODS.deployDecideApproval]: (input) =>
+          authorizeDeploy([{ approvalId: input.approvalId }], deploy.decideApproval(input)),
+        [WS_METHODS.deployStatus]: (input) =>
+          authorizeDeploy([{ accountId: input.accountId }], deploy.status(input)),
+        [WS_METHODS.deployLogs]: (input) =>
+          Stream.unwrap(
+            authorizeDeploy([{ accountId: input.accountId }], Effect.succeed(deploy.logs(input))),
+          ),
+        [WS_METHODS.deployRollback]: (input) =>
+          authorizeDeploy([{ projectId: input.projectId }], deploy.rollback(input)),
+        [WS_METHODS.deployDomains]: ({ projectId }) =>
+          authorizeDeploy([{ projectId }], deploy.domains(projectId)),
+        [WS_METHODS.deploySetEnv]: (input) =>
+          authorizeDeploy([{ projectId: input.projectId }], deploy.setEnv(input)),
+        [WS_METHODS.dockerList]: () => docker.list,
+        [WS_METHODS.dockerInspect]: ({ name }) => docker.inspect(name),
+        [WS_METHODS.dockerLogs]: (input) => docker.logs(input),
+        [WS_METHODS.dockerDeploy]: (input) => docker.deploy(input),
+        [WS_METHODS.dockerAction]: (input) => docker.act(input),
         [WS_METHODS.pullRequestsList]: (input) => pullRequests.list(input),
         [WS_METHODS.pullRequestsListStats]: (input) => pullRequests.listStats(input),
         [WS_METHODS.pullRequestsFilterOptions]: (input) => pullRequests.filterOptions(input),

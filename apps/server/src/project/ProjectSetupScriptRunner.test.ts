@@ -413,12 +413,28 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("POSIX setup co
   );
 
   it.live.each([
-    { name: "an explicit exit", command: "exit 7", exitCode: 7 },
-    { name: "a syntax error", command: "if then", exitCode: 2 },
-  ])("reports a nonzero completion for $name", ({ command, exitCode }) =>
+    { name: "an explicit exit", command: "exit 7" },
+    { name: "a syntax error", command: "if then" },
+  ])("reports a nonzero completion for $name", ({ command }) =>
     Effect.gen(function* () {
+      // The shell's own status for this command: bash 3.2's eval reports a syntax error as 1, bash 5 as 2.
+      const expected = yield* Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const handle = yield* spawner.spawn(
+          ChildProcess.make("/bin/bash", [
+            "--noprofile",
+            "--norc",
+            "-c",
+            '(eval "$1")',
+            "_",
+            command,
+          ]),
+        );
+        return yield* handle.exitCode;
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+      assert.notEqual(expected, 0);
       const result = yield* runObservedSetup(command);
-      assert.equal(result.exitCode, exitCode);
+      assert.equal(result.exitCode, expected);
     }),
   );
 });

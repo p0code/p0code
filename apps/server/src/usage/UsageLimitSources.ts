@@ -19,6 +19,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -28,6 +29,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import { PluginUsageLimitSources, type PluginUsageLimitSource } from "../plugins/PluginHost.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
@@ -210,6 +212,38 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const pluginSlot = yield* Effect.serviceOption(PluginUsageLimitSources);
+  const readPluginSource = Effect.fn("UsageLimitSources.readPluginSource")(function* (
+    source: PluginUsageLimitSource,
+  ) {
+    const base = {
+      id: `plugin:${source.pluginId}` as UsageLimitSourceId,
+      // Plugin sources carry the http shape so every client that renders quota accounts shows them.
+      kind: "http",
+      label: source.label,
+      pluginId: source.pluginId,
+      checkedAt: DateTime.formatIso(yield* DateTime.now),
+      accounts: [],
+    } as const;
+    const result = yield* source.read.pipe(
+      Effect.timeoutOrElse({
+        duration: "10 seconds",
+        orElse: () => Effect.fail({ message: `${source.label} did not answer in time.` }),
+      }),
+      Effect.result,
+    );
+    return result._tag === "Success"
+      ? { ...base, quotaAccounts: result.success }
+      : { ...base, error: result.failure.message.trim() || `Could not read ${source.label}.` };
+  });
+  const readPluginSources = Option.match(pluginSlot, {
+    onNone: () => Effect.succeed([]),
+    onSome: (slot) =>
+      slot.current.pipe(
+        Effect.flatMap((sources) => Effect.forEach(sources, readPluginSource, { concurrency: 4 })),
+      ),
+  });
+
   const publish = Effect.fn("UsageLimitSources.publish")(function* (
     next: ReadonlyArray<UsageLimitSourceSnapshot>,
   ) {
@@ -228,12 +262,18 @@ export const make = Effect.gen(function* () {
     const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
       ([, config]) => config.enabled,
     );
-    const snapshots = yield* Effect.forEach(
-      entries,
-      ([id, config]) => readSource(id as UsageLimitSourceId, config),
-      { concurrency: 4 },
+    const [snapshots, pluginSnapshots] = yield* Effect.all(
+      [
+        Effect.forEach(entries, ([id, config]) => readSource(id as UsageLimitSourceId, config), {
+          concurrency: 4,
+        }),
+        readPluginSources,
+      ],
+      { concurrency: 2 },
     );
-    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
+    yield* publish(
+      keepLastGoodReadings(yield* Ref.get(stateRef), [...snapshots, ...pluginSnapshots]),
+    );
   }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
@@ -278,6 +318,23 @@ export const make = Effect.gen(function* () {
     ),
     Effect.orElseSucceed(() => DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL),
   );
+  // Plugin status lines change often, so only plugin sources are re-read, and bursts coalesce.
+  const refreshPlugins = Effect.gen(function* () {
+    const pluginSnapshots = yield* readPluginSources;
+    const previous = yield* Ref.get(stateRef);
+    yield* publish([
+      ...previous.filter((source) => source.pluginId === undefined),
+      ...pluginSnapshots,
+    ]);
+  }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
+  if (Option.isSome(pluginSlot)) {
+    yield* pluginSlot.value.changes.pipe(
+      Stream.debounce("1 second"),
+      Stream.runForEach(() => refreshPlugins),
+      Effect.forkScoped,
+    );
+  }
+
   yield* Effect.forever(
     interval.pipe(
       Effect.flatMap((wait) => Effect.sleep(Duration.isPositive(wait) ? wait : "60 seconds")),

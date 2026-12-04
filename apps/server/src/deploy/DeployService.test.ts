@@ -57,6 +57,7 @@ import {
 } from "./BuiltinDeployProviders.ts";
 import { DeployService, DeployWorkspace, layer as deployLayer, redact } from "./DeployService.ts";
 import * as DeployStore from "./DeployStore.ts";
+import { DockerDeploy } from "./docker/DockerDeploy.ts";
 import { ownServerDeployProvider } from "./ownServer.ts";
 
 const TOKEN = "tok-SECRET-4242";
@@ -360,6 +361,31 @@ describe("DeployService", () => {
         assert.deepStrictEqual(overview.providers, []);
         assert.deepStrictEqual(overview.accounts, []);
         assert.deepStrictEqual(overview.deployments, []);
+      }),
+    );
+  });
+
+  it.layer(layerFor([]))((it) => {
+    it.effect("knows which requests reach Docker, so they can ask for its scope", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const store = yield* DeployStore.DeployStore;
+        yield* store.insertAccount({
+          id: "docker-account",
+          pluginId: "docker",
+          label: null,
+          teamId: null,
+          profileIds: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+        });
+        assert.isTrue(yield* deploy.usesDocker({ accountId: "docker-account" }));
+        assert.isFalse(yield* deploy.usesDocker({ accountId: "someone-else" }));
+        assert.isFalse(yield* deploy.usesDocker({ projectId: PROJECT }));
+        yield* store.setMapping({
+          projectId: PROJECT,
+          ...target("docker-account", { targetKind: "pages" }),
+        });
+        assert.isTrue(yield* deploy.usesDocker({ projectId: PROJECT }));
       }),
     );
   });
@@ -1116,6 +1142,7 @@ describe("DeployService", () => {
     }),
   );
   const layerRealBuiltins = builtinsLayer.pipe(
+    Layer.provide(Layer.mock(DockerDeploy)({})),
     Layer.provide(ProcessRunner.layer),
     Layer.provide(
       Layer.mergeAll(
@@ -1128,7 +1155,7 @@ describe("DeployService", () => {
   );
 
   it.layer(layerFor([], layerRealBuiltins))((it) => {
-    it.effect("lists Vercel and Cloudflare as built-ins with their metadata", () =>
+    it.effect("lists Vercel, Cloudflare and Docker as built-ins with their metadata", () =>
       Effect.gen(function* () {
         const providers = (yield* (yield* DeployService).overview).providers;
         assert.deepStrictEqual(
@@ -1136,10 +1163,13 @@ describe("DeployService", () => {
           [
             ["vercel", "builtin", true],
             ["cloudflare", "builtin", true],
+            ["docker", "builtin", true],
           ],
         );
         assert.deepStrictEqual(providers[0]?.supportedTargetKinds, ["vercel-project"]);
         assert.deepStrictEqual(providers[1]?.supportedTargetKinds, ["pages", "worker"]);
+        // Older clients reject the overview if this names `docker-app`.
+        assert.deepStrictEqual(providers[2]?.supportedTargetKinds, []);
         assert.strictEqual(providers[0]?.version, "0.2.0");
         assert.strictEqual(providers[1]?.version, "0.3.0");
       }),

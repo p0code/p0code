@@ -444,7 +444,8 @@ describe("plugin loader", () => {
     Effect.gen(function* () {
       const hosted = yield* BundledPlugins;
       const ids = hosted.plugins.map((plugin) => plugin.manifest.id);
-      assert.include(ids, "t3-connect-bridge");
+      assert.include(ids, "backup");
+      assert.notInclude(ids, "t3-connect-bridge");
       assert.include(ids, "obsidian-shared-memory");
       assert.include(ids, "fixture");
       assert.deepStrictEqual(hosted.failures, []);

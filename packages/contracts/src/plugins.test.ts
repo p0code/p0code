@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 
 import {
   PluginManifest,
+  PluginSignInState,
   pluginHttpRouteAuth,
   pluginHttpRoutePath,
   type PluginHttpRoute,
@@ -48,6 +49,23 @@ describe("plugin manifest httpRoutes", () => {
     ).toThrow();
     expect(() =>
       decodeManifest(baseManifest([{ path: "/api/Example/Uppercase", auth: "none" }])),
+    ).toThrow();
+  });
+});
+
+describe("PluginSignInState", () => {
+  const decodeSignIn = Schema.decodeUnknownSync(PluginSignInState);
+
+  it("accepts only https approval links", () => {
+    const pending = { _tag: "pending", userCode: "ABCD-EFGH" };
+    expect(
+      decodeSignIn({ ...pending, verificationUrl: "https://example.test/device" }),
+    ).toMatchObject({ _tag: "pending" });
+    expect(() => decodeSignIn({ ...pending, verificationUrl: "javascript:alert(1)" })).toThrow();
+    expect(() => decodeSignIn({ ...pending, verificationUrl: "http://example.test" })).toThrow();
+    expect(() => decodeSignIn({ ...pending, verificationUrl: "https://" })).toThrow();
+    expect(() =>
+      decodeSignIn({ ...pending, verificationUrl: "https://good.test@evil.test/device" }),
     ).toThrow();
   });
 });

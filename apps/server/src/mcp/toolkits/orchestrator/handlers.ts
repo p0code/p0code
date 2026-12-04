@@ -29,6 +29,7 @@ export const handlers = {
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const settings = yield* JudgeSettings.ServerSettingsService;
       const providers = yield* JudgeProviders.ProviderRegistry;
+      const { limits } = yield* readCaller();
       return yield* JudgePanelService.makeJudgePanel({
         settings: settings.getSettings.pipe(
           Effect.mapError(
@@ -40,6 +41,7 @@ export const handlers = {
           ),
         ),
         providers: providers.getProviders,
+        callerRuntimeMode: Effect.succeed(limits.runtimeMode),
         delegate: service.delegateTask,
       }).convene(scope, input);
     }),

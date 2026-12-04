@@ -1,6 +1,7 @@
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  AuthDeployOperateScope,
   AuthDiagnosticsReadScope,
   AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
@@ -85,6 +86,11 @@ export const AUTH_SCOPE_OPTIONS: ReadonlyArray<{
     scope: AuthFilesystemWriteScope,
     title: msg("Write files"),
     description: msg("Edit workspace files and save plans to disk."),
+  },
+  {
+    scope: AuthDeployOperateScope,
+    title: msg("Deploy containers"),
+    description: msg("Run, inspect, and remove Docker deploys on this environment."),
   },
   {
     scope: AuthAccessReadScope,

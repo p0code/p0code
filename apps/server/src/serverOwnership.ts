@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import { SERVER_EXIT_CODE_STATE_DIR_OWNED } from "@t3tools/contracts";
+import { APP_INSTALL_SCRIPT_URL } from "@t3tools/shared/appRepository";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
@@ -59,7 +60,7 @@ export class OlderBootServiceError extends Schema.TaggedError<OlderBootServiceEr
   override readonly [Runtime.errorExitCode] = SERVER_EXIT_CODE_STATE_DIR_OWNED;
 
   override get message(): string {
-    return `A p0code background service set up for ${this.baseDir} may still run a release without the ownership lock. On that machine, try \`p0 update\` and let it restart (or run \`p0 service restart\` if the update is already installed). If the older launcher cannot update, run \`p0 service uninstall\`, then reinstall with \`p0 service install\` from a current CLI. You can also leave the service uninstalled. Pass \`--base-dir ${this.baseDir}\` to each command, and use \`npx p0@latest\` if \`p0\` is not installed or is outdated. Then retry. No server was stopped.`;
+    return `A p0code background service set up for ${this.baseDir} may still run a release without the ownership lock. On that machine, try \`p0 update\` and let it restart (or run \`p0 service restart\` if the update is already installed). If the older launcher cannot update, run \`p0 service uninstall\`, then reinstall with \`p0 service install\` from a current CLI. You can also leave the service uninstalled. Pass \`--base-dir ${this.baseDir}\` to each command, and if \`p0\` is not installed or is outdated, install it with \`curl -fsSL ${APP_INSTALL_SCRIPT_URL} | sh\`. Then retry. No server was stopped.`;
   }
 }
 

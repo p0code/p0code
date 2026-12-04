@@ -104,9 +104,8 @@ on:
 env:
   UNPACKED_DIR: ${{ inputs.platform }}-${{ inputs.arch != 'x64' && format('{0}-', inputs.arch) || '' }}unpacked
 
+# No more than release.yml grants: a called workflow cannot raise its caller's permissions.
 permissions:
-  # Windows builds read this run's artifact list to wait for the Linux CLI archive.
-  actions: read
   contents: read
 
 jobs:
@@ -714,7 +713,7 @@ jobs:
             appimage=$(ls "$GITHUB_WORKSPACE"/release/*.AppImage)
             chmod +x "$appimage"
             (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract >/dev/null)
-            xvfb-run -a "${check[@]}" --executable "$RUNNER_TEMP/squashfs-root/t3code"
+            xvfb-run -a "${check[@]}" --executable "$RUNNER_TEMP/squashfs-root/p0code"
           fi
 
       - name: Upload launch check output

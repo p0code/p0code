@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/web",
-  "version": "0.2.0",
+  "version": "0.2.6",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -38,7 +38,6 @@
     "@t3tools/contracts": "workspace:*",
     "@t3tools/plugin-backup": "workspace:*",
     "@t3tools/plugin-obsidian-shared-memory": "workspace:*",
-    "@t3tools/plugin-t3-connect-bridge": "workspace:*",
     "@t3tools/provider-core": "workspace:*",
     "@t3tools/secret-provider-definitions": "workspace:*",
     "@t3tools/secret-provider-onepassword": "workspace:*",

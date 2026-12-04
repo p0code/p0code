@@ -64,6 +64,11 @@ it.live.each(["linked", "plain"] as const)(
       yield* fs.makeDirectory(second, { recursive: true });
       if (kind === "linked" && !symlinksSupported) return;
       yield* kind === "linked" ? fs.symlink(first, entry) : fs.makeDirectory(entry);
+      // Silent watches: macOS reports the setup above to watches opened just after it.
+      silent.root = base;
+      silent.links.clear();
+      silent.missing.clear();
+      if (kind === "linked") silent.links.set(entry, first);
       const firstIdentity = yield* fs.stat(first);
       const secondIdentity = yield* fs.stat(second);
       let identity = firstIdentity;

@@ -1,3 +1,4 @@
+import { BridgeActionInput, BridgeDeviceList, BridgeError, BridgeStatus } from "./t3Connect.ts";
 import {
   PluginInstallInput,
   PluginConsentInput,
@@ -63,6 +64,17 @@ import {
   DeployUpdateAccountInput,
   DeploymentStatus,
 } from "./deploy.ts";
+import {
+  DockerAppActionInput,
+  DockerAppDetail,
+  DockerAppInput,
+  DockerAppList,
+  DockerDeployError,
+  DockerDeployInput,
+  DockerLogsInput,
+  DockerLogsResult,
+  DockerApp,
+} from "./dockerDeploy.ts";
 import {
   PublicTunnel,
   PublicTunnelCreateInput,
@@ -805,6 +817,9 @@ export const WS_METHODS = {
 
   pluginsSetEnabled: "plugins.setEnabled",
   pluginsInvoke: "plugins.invoke",
+  t3ConnectSubscribe: "t3Connect.subscribe",
+  t3ConnectInvoke: "t3Connect.invoke",
+  t3ConnectListDevices: "t3Connect.listDevices",
 
   deployOverview: "deploy.overview",
   deployLink: "deploy.link",
@@ -821,6 +836,11 @@ export const WS_METHODS = {
   deployRollback: "deploy.rollback",
   deployDomains: "deploy.domains",
   deploySetEnv: "deploy.setEnv",
+  dockerList: "docker.list",
+  dockerInspect: "docker.inspect",
+  dockerLogs: "docker.logs",
+  dockerDeploy: "docker.deploy",
+  dockerAction: "docker.action",
 
   pullRequestsList: "pullRequests.list",
   pullRequestsListStats: "pullRequests.listStats",
@@ -1588,6 +1608,23 @@ const WsPluginsInvokeRpc = Rpc.make(WS_METHODS.pluginsInvoke, {
   error: Schema.Union([PluginOperationError, EnvironmentAuthorizationError]),
 });
 
+const WsT3ConnectSubscribeRpc = Rpc.make(WS_METHODS.t3ConnectSubscribe, {
+  payload: Schema.Struct({}),
+  success: BridgeStatus,
+  error: Schema.Union([BridgeError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsT3ConnectInvokeRpc = Rpc.make(WS_METHODS.t3ConnectInvoke, {
+  payload: BridgeActionInput,
+  success: BridgeStatus,
+  error: Schema.Union([BridgeError, EnvironmentAuthorizationError]),
+});
+const WsT3ConnectListDevicesRpc = Rpc.make(WS_METHODS.t3ConnectListDevices, {
+  payload: Schema.Struct({}),
+  success: BridgeDeviceList,
+  error: Schema.Union([BridgeError, EnvironmentAuthorizationError]),
+});
+
 const DeployRpcError = Schema.Union([DeployError, EnvironmentAuthorizationError]);
 /** Providers from plugins declaring deploy:provider, project mappings, recent deploys, approvals. */
 const WsDeployCliStatusRpc = Rpc.make(WS_METHODS.deployCliStatus, {
@@ -1674,6 +1711,36 @@ const WsDeploySetEnvRpc = Rpc.make(WS_METHODS.deploySetEnv, {
   payload: DeploySetEnvInput,
   success: Schema.Void,
   error: DeployRpcError,
+});
+
+const DockerRpcError = Schema.Union([DockerDeployError, EnvironmentAuthorizationError]);
+/** Docker deploys on this environment's own Docker Engine; all need `deploy:operate`. */
+const WsDockerListRpc = Rpc.make(WS_METHODS.dockerList, {
+  payload: Schema.Struct({}),
+  success: DockerAppList,
+  error: DockerRpcError,
+});
+const WsDockerInspectRpc = Rpc.make(WS_METHODS.dockerInspect, {
+  payload: DockerAppInput,
+  success: DockerAppDetail,
+  error: DockerRpcError,
+});
+const WsDockerLogsRpc = Rpc.make(WS_METHODS.dockerLogs, {
+  payload: DockerLogsInput,
+  success: DockerLogsResult,
+  error: DockerRpcError,
+});
+/** Creates an app or replaces its container; returns once the new container started. */
+const WsDockerDeployRpc = Rpc.make(WS_METHODS.dockerDeploy, {
+  payload: DockerDeployInput,
+  success: DockerApp,
+  error: DockerRpcError,
+});
+/** `remove` answers null; every other action answers the app as it is afterwards. */
+const WsDockerActionRpc = Rpc.make(WS_METHODS.dockerAction, {
+  payload: DockerAppActionInput,
+  success: Schema.NullOr(DockerApp),
+  error: DockerRpcError,
 });
 
 const WsServerReportClientActivityRpc = Rpc.make(WS_METHODS.serverReportClientActivity, {
@@ -3084,6 +3151,9 @@ export const WsRpcGroup = RpcGroup.make(
 
   WsPluginsSetEnabledRpc,
   WsPluginsInvokeRpc,
+  WsT3ConnectSubscribeRpc,
+  WsT3ConnectInvokeRpc,
+  WsT3ConnectListDevicesRpc,
   WsDeployOverviewRpc,
   WsDeployLinkRpc,
   WsDeployCliStatusRpc,
@@ -3099,6 +3169,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeployRollbackRpc,
   WsDeployDomainsRpc,
   WsDeploySetEnvRpc,
+  WsDockerListRpc,
+  WsDockerInspectRpc,
+  WsDockerLogsRpc,
+  WsDockerDeployRpc,
+  WsDockerActionRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,

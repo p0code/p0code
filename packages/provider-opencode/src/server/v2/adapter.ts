@@ -104,6 +104,7 @@ import {
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { OPENCODE_PROVIDER, openCodePermissionRequestKind } from "../adapter.ts";
+import { resolveContextWindow } from "./contextWindow.ts";
 import {
   openCodeCodeModeHtmlRenders,
   openCodeCodeModeSentMessages,
@@ -886,8 +887,23 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const contextWindows = new Map<string, Map<string, number>>();
     const modelVariants = new Map<string, Map<string, ReadonlySet<string>>>();
     const directoryOf = (cwd: string | null | undefined) => cwd ?? host.paths.cwd;
+    let contextWindowOverrides: Readonly<Record<string, number>> = {};
     const windowOf = (cwd: string | null | undefined, model: string) =>
-      contextWindows.get(directoryOf(cwd))?.get(model);
+      resolveContextWindow(model, contextWindows.get(directoryOf(cwd)), contextWindowOverrides);
+    // Handoff budgets read windows synchronously, so keep the user's overrides current here.
+    const settingsChanges = yield* host.settings.subscribe;
+    contextWindowOverrides = yield* host.settings.get.pipe(
+      Effect.map((settings) => settings.modelContextWindows),
+      Effect.orElseSucceed(() => ({})),
+    );
+    yield* settingsChanges.pipe(
+      Stream.runForEach((settings) =>
+        Effect.sync(() => {
+          contextWindowOverrides = settings.modelContextWindows;
+        }),
+      ),
+      Effect.forkScoped,
+    );
     const listedModelRef = (selection: ModelSelection, cwd: string | null | undefined) =>
       modelRef(selection, modelVariants.get(directoryOf(cwd))?.get(selection.model));
     const now = yield* DateTime.now;

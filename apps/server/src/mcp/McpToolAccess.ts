@@ -211,6 +211,30 @@ export const writesOwnerWork = <P, A, E, R>(
   );
 };
 
+/**
+ * Reaches code that runs outside any thread's sandbox, or what it printed, such as a Docker
+ * container and its logs. Only full access will do: a ceiling below it keeps a caller sandboxed,
+ * and this work would not be. `what` names it in a refusal, after "can" or "cannot".
+ */
+export const reachesHost = <P, A, E, R>(
+  what: string,
+  handle: (params: P) => Effect.Effect<A, E, R>,
+) => {
+  const check = orchestratingCaller.pipe(
+    Effect.tap((caller) => assertNotLinked(caller, what)),
+    Effect.tap((caller) =>
+      assertFullAccess(
+        caller,
+        `Only a live full-access/default calling thread or a full-access client can ${what}.`,
+      ),
+    ),
+  );
+  return declare(
+    (params: P) => check.pipe(Effect.flatMap(() => handle(params))),
+    () => check,
+  );
+};
+
 /** Requires handler capability checks, not thread control; linked work is refused the same way. */
 export const writesWithCapability = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare(

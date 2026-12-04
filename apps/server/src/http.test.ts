@@ -38,6 +38,10 @@ import {
 } from "@t3tools/shared/desktopReadinessProof";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
 
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerConfig from "./config.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
@@ -327,6 +331,47 @@ describe("desktop readiness proof", () => {
 
       expect((yield* get("?challenge=abc123")).status).toBe(404);
     }).pipe(Effect.scoped),
+  );
+});
+
+describe("p0d busy check", () => {
+  it.effect("reports running work only to the p0d supervisor", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, status TEXT NOT NULL)`;
+      const { handler } = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            ServerHttp.layerP0dBusyRoute.pipe(
+              Layer.provideMerge(
+                Layer.mock(EnvironmentAuth.EnvironmentAuth, {
+                  isP0dSupervisorRequest: (request) =>
+                    Effect.succeed(request.headers["x-p0d-internal-token"] === "supervisor"),
+                }),
+              ),
+              Layer.provideMerge(Layer.succeed(SqlClient.SqlClient, sql)),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        ({ dispose }) => Effect.promise(() => dispose()),
+      );
+      const busy = (token: string) =>
+        Effect.promise(async () => {
+          const response = await handler(
+            new Request(`http://127.0.0.1:3773${ServerHttp.P0D_BUSY_PATH}`, {
+              headers: { "x-p0d-internal-token": token },
+            }),
+          );
+          return response.status === 200 ? ((await response.json()) as unknown) : response.status;
+        });
+
+      yield* sql`INSERT INTO orchestration_v2_projection_runs VALUES ('done', 'completed'), ('ask', 'waiting')`;
+      expect(yield* busy("supervisor")).toEqual({ busy: false });
+      yield* sql`INSERT INTO orchestration_v2_projection_runs VALUES ('turn', 'running')`;
+      expect(yield* busy("supervisor")).toEqual({ busy: true });
+      expect(yield* busy("guess")).toBe(404);
+    }).pipe(Effect.scoped, Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });
 

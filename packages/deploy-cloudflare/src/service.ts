@@ -98,7 +98,7 @@ function isSafeIdentifierSegment(value: string): boolean {
 }
 
 const resolveTarget = Effect.fn("resolveTarget")(function* (target: DeployTarget) {
-  if (target.kind === "vercel-project")
+  if (target.kind !== "pages" && target.kind !== "worker")
     return yield* new PluginError({ message: "Cloudflare requires a pages or worker target." });
   const parsed = parseProjectId(target.id);
   const prefixed = target.id.startsWith("pages:") || target.id.startsWith("worker:");

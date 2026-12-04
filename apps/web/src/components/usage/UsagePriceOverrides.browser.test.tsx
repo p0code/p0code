@@ -12,7 +12,13 @@ vi.mock(import("~/state/presentation"), async (original) => {
     entry: { target: { label: "workstation" } },
     connection: { phase: "connected" },
     serverConfig: {
-      environment: { capabilities: { usagePriceOverrides: true, usageModelAliases: true } },
+      environment: {
+        capabilities: {
+          usagePriceOverrides: true,
+          usageModelAliases: true,
+          modelContextWindows: true,
+        },
+      },
     },
   };
   return {
@@ -31,6 +37,7 @@ vi.mock(import("~/state/server"), async (original) => {
       "priced-model": { inputCostPerMillionTokens: 1, outputCostPerMillionTokens: 4 },
     },
     usageModelAliases: { "my-preview": "gpt-4o" },
+    modelContextWindows: { "custom/model-1017": 1_000_000 },
   });
   return {
     ...actual,
@@ -129,6 +136,20 @@ describe("UsagePriceOverrides", () => {
     await userEvent.clear(mapTo);
 
     await expect.element(input).toHaveValue("2");
+    await expect.element(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  });
+
+  it("lists a model with only a context window and saves a window-only edit", async () => {
+    await using _screen = await renderPrices();
+    const window = page.getByLabelText("Context window for custom/model-1017");
+    await expect.element(window).toHaveValue("1000000");
+    await expect
+      .element(page.getByLabelText("Input price for custom/model-1017"))
+      .toHaveAttribute("placeholder", "Automatic");
+
+    await userEvent.clear(window);
+    await userEvent.type(window, "128k");
+    expect(page.getByRole("alert").elements()).toEqual([]);
     await expect.element(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
   });
 });

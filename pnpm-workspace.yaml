@@ -1,5 +1,6 @@
 packages:
   - apps/*
+  - apps/p0server/web
   - evals
   - infra/*
   - oxlint-plugin-t3code

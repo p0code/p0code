@@ -20,6 +20,8 @@ export const PluginCapability = Schema.Literals([
   "agent:instructions",
   /** Exposes a `DeployProvider` the host lists in Settings → Deploy. */
   "deploy:provider",
+  /** Reports quota windows and balances the host shows beside provider usage limits. */
+  "usage:limit-source",
 ]);
 export type PluginCapability = typeof PluginCapability.Type;
 
@@ -73,6 +75,8 @@ export const PluginManifest = Schema.Struct({
    * p0code or the plugin. Written into a plugin's `manifest.json` file.
    */
   apiVersion: Schema.optionalKey(Schema.Int),
+  /** The plugin answers `PLUGIN_SIGN_IN_ACTIONS`, so Settings shows a generic sign-in panel. */
+  signIn: Schema.optionalKey(Schema.Boolean),
 });
 export type PluginManifest = typeof PluginManifest.Type;
 
@@ -103,6 +107,37 @@ export const PluginInvokeInput = Schema.Struct({
   input: Schema.Unknown,
 });
 export type PluginInvokeInput = typeof PluginInvokeInput.Type;
+
+/** Actions a plugin with `signIn: true` answers, each taking `{}` and returning `PluginSignInState`. */
+export const PLUGIN_SIGN_IN_ACTIONS = {
+  status: "signIn.status",
+  start: "signIn.start",
+  signOut: "signIn.signOut",
+} as const;
+
+/** Credentials in a URL can disguise which host it really opens. */
+const isPlainHttpsUrl = (value: string) => {
+  // `new URL`, not `URL.parse`: mobile decodes this too and its runtime may lack the latter.
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+};
+
+export const PluginSignInState = Schema.Union([
+  Schema.TaggedStruct("signedOut", { message: Schema.optional(TrimmedNonEmptyString) }),
+  /** Waiting for the person to approve at `verificationUrl`, entering `userCode` if asked. */
+  Schema.TaggedStruct("pending", {
+    /** Settings links to it, so only a plain https address is accepted. */
+    verificationUrl: TrimmedNonEmptyString.check(Schema.makeFilter(isPlainHttpsUrl)),
+    userCode: TrimmedNonEmptyString,
+    expiresAt: Schema.optional(TrimmedNonEmptyString),
+  }),
+  Schema.TaggedStruct("signedIn", { account: Schema.optional(TrimmedNonEmptyString) }),
+]);
+export type PluginSignInState = typeof PluginSignInState.Type;
 
 export class PluginOperationError extends Schema.TaggedError<PluginOperationError>()(
   "PluginOperationError",

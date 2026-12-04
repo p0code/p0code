@@ -248,7 +248,9 @@ required scope: settings:write.","requiredScope":"orchestration:operate",
 - The legacy server (`--legacy-server <cmd>`) starts on first use as
   `<cmd> --host 127.0.0.1 --port <free> --base-dir <dirname(home)>` with
   `P0D_INTERNAL_TOKEN` in its environment, and stops after `--legacy-idle-timeout`
-  (5 min) without users.
+  (5 min) without users. Upstream sockets close when no RPC is in flight, but a turn
+  outlives the RPC that started it, so before stopping p0d asks `GET /api/p0d/busy`
+  (token only) and waits another period while any run is preparing, starting, or running.
 - **Trust**: p0d authenticates every client itself (§2). Toward the legacy server it
   sends `X-P0d-Internal-Token` and `X-P0d-Session-Id` (the client's verified session)
   and strips the client's own credentials. The legacy server accepts that pair only when

@@ -966,6 +966,8 @@
   "bace35968a82a17e": "Bläddra bland värdens filer, söka i arbetsytor och granska lokala ändringar.",
   "9938941af8a7afc8": "Skriva filer",
   "9539f815da4c2838": "Redigera filer i arbetsytan och spara planer på disk.",
+  "4b3cdc9cb9cce355": "Driftsätta containrar",
+  "bd7183a318dbbf3c": "Kör, inspektera och ta bort Docker-driftsättningar i den här miljön.",
   "9a6a00f2d197db82": "Visa åtkomst",
   "57fc904473647c8d": "Granska parkopplingslänkar och auktoriserade klienter.",
   "f4ad401ab58de6b6": "Hantera åtkomst",
@@ -1913,8 +1915,10 @@
     },
     " för att lägga till en."
   ],
+  "b0b5de2fdc9514b5": "T3 Connect",
+  "a25641ea744fdeb2": "Unofficial T3 Connect bridge",
+  "85e351147fbce91f": "Manage sign-in from web or desktop.",
   "a20b495b9e6f82b9": "Startar…",
-  "946cb426f67fbe20": "Inofficiell. Inte end-to-end-krypterad: Cloudflare avslutar TLS och T3:s relä ser anslutningsmetadata.",
   "c1b7649ac731ed07": "Tillägg",
   "9d7fb2ec72ce9693": "Av",
   "d92a43b7bf4c24c8": "Behåll versionshanteringsbegäranden i den här miljön.",
@@ -4685,6 +4689,7 @@
   "af2057b5701fe49e": "Gäst",
   "90d2d202109eff30": "Skickar…",
   "8d9b77276216a416": "Identifieringen av leverantörer misslyckades.",
+  "01b0b96522cbf36e": "Flytta projekt till profil",
   "5e570bc6bbd523f4": "Flytta till profil",
   "346e42415ac6d374": "Tidigare utdata visas inte",
   "4d765811334b8edf": "Kontextöverlämning",
@@ -5466,5 +5471,6 @@
   "ad208e3e32c85029": "Dölj alla",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "b5bac17734b14770": "Saldo"
 }

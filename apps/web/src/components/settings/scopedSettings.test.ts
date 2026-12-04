@@ -296,6 +296,47 @@ describe("scoped settings writes", () => {
       ).toEqual({ saved: [laptop.label], failed: unsupported });
     });
 
+    it("skips dropped settings on stock T3 in All and explains them in a machine scope", async () => {
+      const stock = {
+        ...server,
+        serverConfig: {
+          ...server.serverConfig!,
+          environment: {
+            capabilities: { repositoryIdentity: true },
+          },
+        },
+      };
+      const targets = [laptop, stock];
+      const patch = { judgeInstructions: "Check the test coverage" };
+      expect(
+        await outcome(planScopedSettingsPatch(all, targets, patch), upgradedLaptop(patch)),
+      ).toEqual({ saved: [laptop.label], failed: [] });
+      expect(
+        await outcome(planScopedSettingsPatch(named, targets, patch), upgradedLaptop(patch)),
+      ).toEqual({
+        saved: [],
+        failed: [{ label: stock.label, message: "runs T3 Code, not p0code" }],
+      });
+
+      const supported = { defaultRuntimeMode: "auto" } as const;
+      const persistServer = vi.fn(async () => ({
+        _tag: "Success" as const,
+        value: { ...DEFAULT_SERVER_SETTINGS, ...supported },
+      }));
+      expect(
+        await outcome(planScopedSettingsPatch(all, targets, supported), persistServer),
+      ).toEqual({ saved: [laptop.label, stock.label], failed: [] });
+      expect(
+        await outcome(
+          planScopedSettingsPatch(all, targets, { ...supported, ...patch }),
+          persistServer,
+        ),
+      ).toEqual({
+        saved: [stock.label],
+        failed: [{ label: laptop.label, message: unsupported[0]!.message }],
+      });
+    });
+
     it("reports dropped text but accepts the server trimming it", async () => {
       expect(
         await outcome(
@@ -775,7 +816,9 @@ describe("project overrides at environment scope", () => {
     connection: { phase: "connected" as const },
     serverConfig: {
       settings: { ...DEFAULT_SERVER_SETTINGS, projectSettingsOverrides: overrides },
-      environment: { capabilities: { projectSettingsOverrides: true } },
+      environment: {
+        capabilities: { projectSettingsOverrides: true, selfRelay: true, repositoryIdentity: true },
+      },
     },
   });
 
@@ -830,7 +873,13 @@ describe("null patches at project scope", () => {
               [projectId]: { defaultThreadEnvMode: "worktree" as const, defaultAutoPull: true },
             },
           },
-          environment: { capabilities: { projectSettingsOverrides: true } },
+          environment: {
+            capabilities: {
+              projectSettingsOverrides: true,
+              selfRelay: true,
+              repositoryIdentity: true,
+            },
+          },
         },
       },
     ];

@@ -21,7 +21,7 @@ import {
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { usePrepareTriage } from "./usePrepareTriage";
 
-const CLI_COMMAND = "npx p0 triage";
+const CLI_COMMAND = "p0 triage";
 
 /**
  * In-app `p0 triage`, as on web: the server writes the session files and

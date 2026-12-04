@@ -966,6 +966,8 @@
   "bace35968a82a17e": "Explorar archivos del host, buscar en espacios de trabajo e inspeccionar cambios locales.",
   "9938941af8a7afc8": "Escribir archivos",
   "9539f815da4c2838": "Editar archivos del espacio de trabajo y guardar planes en disco.",
+  "4b3cdc9cb9cce355": "Desplegar contenedores",
+  "bd7183a318dbbf3c": "Ejecutar, inspeccionar y eliminar despliegues de Docker en este entorno.",
   "9a6a00f2d197db82": "Ver acceso",
   "57fc904473647c8d": "Inspeccionar enlaces de emparejamiento y clientes autorizados.",
   "f4ad401ab58de6b6": "Gestionar acceso",
@@ -1913,8 +1915,10 @@
     },
     " para añadir uno."
   ],
+  "b0b5de2fdc9514b5": "T3 Connect",
+  "a25641ea744fdeb2": "Unofficial T3 Connect bridge",
+  "85e351147fbce91f": "Manage sign-in from web or desktop.",
   "a20b495b9e6f82b9": "Iniciando…",
-  "946cb426f67fbe20": "No oficial. Sin cifrado de extremo a extremo: Cloudflare termina el TLS y el relay de T3 ve los metadatos de conexión.",
   "c1b7649ac731ed07": "Complementos",
   "9d7fb2ec72ce9693": "Desactivado",
   "d92a43b7bf4c24c8": "Mantiene las solicitudes al control de versiones en este entorno.",
@@ -4678,6 +4682,7 @@
   "af2057b5701fe49e": "Invitado",
   "90d2d202109eff30": "Enviando…",
   "8d9b77276216a416": "Falló la detección de proveedores.",
+  "01b0b96522cbf36e": "Mover proyecto al perfil",
   "5e570bc6bbd523f4": "Mover a perfil",
   "346e42415ac6d374": "No se muestra la salida anterior",
   "4d765811334b8edf": "Traspaso de contexto",
@@ -5459,5 +5464,6 @@
   "ad208e3e32c85029": "Ocultar todo",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Llamadas a herramientas en el chat",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "b5bac17734b14770": "Saldo"
 }

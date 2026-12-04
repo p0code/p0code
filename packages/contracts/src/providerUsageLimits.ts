@@ -97,7 +97,16 @@ export const HttpQuotaAccount = Schema.Struct({
       resetsAt: ServerProviderUsageWindow.fields.resetsAt,
     }),
   ),
+  /** Money left on the account, such as a prepaid wallet. */
+  balance: Schema.optional(
+    Schema.Struct({
+      amount: Schema.Finite,
+      /** ISO 4217 code. */
+      currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
+    }),
+  ),
 });
+export type HttpQuotaAccount = typeof HttpQuotaAccount.Type;
 
 export const HttpQuotaResponse = Schema.Struct({
   version: Schema.Literal(1),
@@ -117,6 +126,8 @@ export const UsageLimitSourceSnapshot = Schema.Struct({
   quotaAccounts: Schema.optional(ForwardCompatibleArray(HttpQuotaAccount)),
   /** Hub provider names of enabled accounts that T3 Code cannot read. */
   unreadProviders: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  /** Set when a running plugin reports this source; such sources use the `http` shape. */
+  pluginId: Schema.optional(TrimmedNonEmptyString),
   error: Schema.optional(TrimmedNonEmptyString),
 });
 export type UsageLimitSourceSnapshot = typeof UsageLimitSourceSnapshot.Type;

@@ -1,4 +1,6 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous hash names the session file before any service runs.
+import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
@@ -497,7 +499,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
     ) {
       const scope = yield* Effect.scope;
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
-      const pluginInstructionsPath = `${host.paths.providerStatusCacheDir}/plugin-instructions-${input.providerSessionId}.txt`;
+      // Hashed: session ids embed thread ids and can pass the 255-byte file name limit.
+      const pluginInstructionsPath = `${host.paths.providerStatusCacheDir}/plugin-instructions-${NodeCrypto.createHash("sha256").update(input.providerSessionId).digest("hex").slice(0, 32)}.txt`;
       const mcpSession = yield* mcpSessions.read(input.threadId);
       const provideCacheFs = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
         effect.pipe(

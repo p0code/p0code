@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,8 @@ const (
 	TokenHeader   = "X-P0d-Internal-Token"
 	SessionHeader = "X-P0d-Session-Id"
 	tokenEnv      = "P0D_INTERNAL_TOKEN"
+	// BusyPath reports {"busy": bool} to a request carrying TokenHeader (apps/server/src/http.ts).
+	BusyPath = "/api/p0d/busy"
 )
 
 const (
@@ -126,16 +129,56 @@ func (m *Manager) release() {
 	if m.users > 0 || m.proc == nil {
 		return
 	}
-	p := m.proc
-	m.idle = time.AfterFunc(m.IdleTimeout, func() {
+	m.armIdleLocked(m.proc)
+}
+
+// armIdleLocked stops p after IdleTimeout with no users, unless it reports
+// background work (a turn can outlive the request that started it). Caller holds m.mu.
+func (m *Manager) armIdleLocked(p *process) {
+	var t *time.Timer
+	current := func() bool { return m.proc == p && m.users == 0 && m.idle == t }
+	t = time.AfterFunc(m.IdleTimeout, func() {
+		busy := m.busy(p)
 		m.mu.Lock()
-		stop := m.proc == p && m.users == 0
-		m.mu.Unlock()
-		if stop {
-			m.Logger.Printf("legacy server idle for %s, stopping it", m.IdleTimeout)
-			m.stopProcess(p)
+		if !current() {
+			m.mu.Unlock()
+			return
 		}
+		if busy {
+			m.Logger.Printf("legacy server idle for %s but agents are working, keeping it", m.IdleTimeout)
+			m.armIdleLocked(p)
+			m.mu.Unlock()
+			return
+		}
+		m.idle = nil
+		m.mu.Unlock()
+		m.Logger.Printf("legacy server idle for %s, stopping it", m.IdleTimeout)
+		m.stopProcess(p)
 	})
+	m.idle = t
+}
+
+// busy asks the legacy server whether a run is underway. A server that cannot say
+// (an older build answers 404) counts as idle; one that fails to read its state does not.
+func (m *Manager) busy(p *process) bool {
+	req, err := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d%s", p.port, BusyPath), nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set(TokenHeader, m.Token)
+	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		m.Logger.Printf("legacy server busy check failed: %v", err)
+		return false
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusServiceUnavailable {
+		return true
+	}
+	var body struct {
+		Busy bool `json:"busy"`
+	}
+	return res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&body) == nil && body.Busy
 }
 
 // Status reports the current state and a channel closed on the next change.

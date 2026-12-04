@@ -2895,7 +2895,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (clicked._tag === "Failure" || clicked.value === null) return;
         if (isAccountProfileMenuId(clicked.value)) {
           const profileId = pickedAccountProfile(clicked.value);
-          if (profileId !== undefined) void setThreadAccountProfile(threadRef, profileId);
+          if (profileId === undefined || profileChoices === null) return;
+          if (profileChoices.scope === "project") {
+            void setProjectAccountProfile(
+              threadProjectGroup?.memberProjectRefs ?? [
+                scopeProjectRef(thread.environmentId, thread.projectId),
+              ],
+              profileId,
+            );
+          } else {
+            void setThreadAccountProfile(threadRef, profileId);
+          }
           return;
         }
         if (

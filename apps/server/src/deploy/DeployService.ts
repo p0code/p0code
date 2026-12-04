@@ -6,6 +6,7 @@
 import {
   type AccountProfileId,
   ALL_DEPLOY_PROVIDER_OPERATIONS,
+  DOCKER_DEPLOY_PROVIDER_ID,
   type DeployAccount,
   type DeployCliLoginEvent,
   type DeployCliLoginInput,
@@ -74,6 +75,12 @@ export class DeployWorkspace extends Context.Service<
   }
 >()("p0/deploy/DeployService/DeployWorkspace") {}
 
+/** What a deploy request names: an account, a project's mapping, or a held approval. */
+export type DeployRef =
+  | { readonly accountId: string }
+  | { readonly projectId: ProjectId }
+  | { readonly approvalId: string };
+
 export class DeployService extends Context.Service<
   DeployService,
   {
@@ -103,6 +110,8 @@ export class DeployService extends Context.Service<
       projectId: ProjectId,
     ) => Effect.Effect<ReadonlyArray<DeployDomain>, DeployError>;
     readonly setEnv: (input: DeploySetEnvInput) => Effect.Effect<void, DeployError>;
+    /** Whether any of these reaches the Docker provider, which needs `deploy:operate`. */
+    readonly usesDocker: (...refs: ReadonlyArray<DeployRef>) => Effect.Effect<boolean, DeployError>;
   }
 >()("p0/deploy/DeployService") {}
 
@@ -675,6 +684,20 @@ const make = Effect.gen(function* () {
       return yield* provider
         .listDomains({ account: ref, target: { kind: mapping.targetKind, id: mapping.targetId } })
         .pipe(Effect.mapError(providerFailed()));
+    }),
+    usesDocker: Effect.fn("DeployService.usesDocker")(function* (...refs) {
+      const accounts = yield* store.listAccounts;
+      for (const ref of refs) {
+        const accountId =
+          "accountId" in ref
+            ? ref.accountId
+            : "projectId" in ref
+              ? (yield* store.getMapping(ref.projectId))?.accountId
+              : (yield* store.getApproval(ref.approvalId))?.approval.accountId;
+        const account = accounts.find((candidate) => candidate.id === accountId);
+        if (account?.pluginId === DOCKER_DEPLOY_PROVIDER_ID) return true;
+      }
+      return false;
     }),
     setEnv: Effect.fn("DeployService.setEnv")(function* (input) {
       const { mapping, ref, provider } = yield* requireMapping(input.projectId);

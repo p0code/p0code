@@ -127,9 +127,9 @@ If you decline the restart for a background service installed by an older
 release, the service can stay down after a crash or reboot until you run
 `p0 service restart`.
 
-If you run the server with `npx` rather than an installed `p0`, there is
-nothing to update on the host: stop the server and relaunch it as
-`npx p0@<client-version>` with the same subcommand and options.
+If the host has no installed `p0`, install the client's version with
+`curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | T3CODE_VERSION=<client-version> sh`, then start it with the
+same subcommand and options.
 
 ## If an update fails
 

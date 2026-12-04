@@ -3,7 +3,6 @@ import { BackupDisclosure, BackupPanel } from "./BackupPanel";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, PluginInfo } from "@t3tools/contracts";
 import { OBSIDIAN_SHARED_MEMORY_ID } from "@t3tools/plugin-obsidian-shared-memory/actions";
-import { T3_CONNECT_BRIDGE_ID } from "@t3tools/plugin-t3-connect-bridge/actions";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentType, useState } from "react";
 
@@ -19,9 +18,9 @@ import {
   ObsidianSharedMemoryDisclosure,
   ObsidianSharedMemoryPanel,
 } from "./ObsidianSharedMemoryPanel";
-import { T3ConnectBridgeDisclosure, T3ConnectBridgePanel } from "./T3ConnectBridgePanel";
 import { pluginCapabilityCopy } from "./pluginCapabilityCopy";
 import { PluginInstaller } from "./PluginInstaller";
+import { PluginSignInPanel } from "./PluginSignInPanel";
 import { PluginShopTab } from "./PluginShopTab";
 import { pluginInstallError } from "./pluginInstall.logic";
 
@@ -34,7 +33,6 @@ interface PluginPanel {
 /** Settings panels for bundled plugins, by plugin id. */
 const PLUGIN_PANELS: Readonly<Record<string, PluginPanel>> = {
   [BACKUP_PLUGIN_ID]: { Disclosure: BackupDisclosure, Panel: BackupPanel },
-  [T3_CONNECT_BRIDGE_ID]: { Disclosure: T3ConnectBridgeDisclosure, Panel: T3ConnectBridgePanel },
   [OBSIDIAN_SHARED_MEMORY_ID]: {
     Disclosure: ObsidianSharedMemoryDisclosure,
     Panel: ObsidianSharedMemoryPanel,
@@ -124,11 +122,7 @@ function EnvironmentPlugins({
           onChange={snapshot.refresh}
         />
       ) : (
-        <SettingsSection title={gt("Plugin shop")}>
-          <div className="px-4 py-3">
-            <PluginShopTab environmentId={environmentId} onChange={snapshot.refresh} />
-          </div>
-        </SettingsSection>
+        <PluginShopTab environmentId={environmentId} onChange={snapshot.refresh} />
       )}
       {tab === "installed" ? (
         <>
@@ -201,6 +195,13 @@ function PluginSection({
         ) : null}
         {plugin.state === "running" && panel?.Panel ? (
           <panel.Panel environmentId={environmentId} />
+        ) : null}
+        {plugin.state === "running" && !panel?.Panel && plugin.manifest.signIn ? (
+          <PluginSignInPanel
+            key={plugin.message ?? ""}
+            environmentId={environmentId}
+            pluginId={plugin.manifest.id}
+          />
         ) : null}
       </div>
     </SettingsSection>
