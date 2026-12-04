@@ -61,10 +61,16 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
   const appByContainer = (containerId: string) =>
     docker.list.pipe(
       Effect.mapError(pluginError),
-      // An unreachable engine lists nothing, which must not read as "this container is gone".
+      // A turned-off or unreachable engine lists nothing, which must not read as "this
+      // container is gone".
       Effect.filterOrFail(
-        (list) => !list.engine.enabled || list.engine.available,
-        (list) => new PluginError({ message: list.engine.message ?? "Docker is not available." }),
+        (list) => list.engine.enabled && list.engine.available,
+        (list) =>
+          new PluginError({
+            message: list.engine.enabled
+              ? (list.engine.message ?? "Docker is not available.")
+              : "Docker deploys are off on this environment.",
+          }),
       ),
       Effect.map((list) => list.apps.find((app) => app.containerId === containerId.slice(0, 12))),
     );

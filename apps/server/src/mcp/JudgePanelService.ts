@@ -27,19 +27,20 @@ interface Coordinator {
 }
 const coordinators = new Map<string, Coordinator>();
 const reviewers = new Set<string>();
+/** Coordinators whose launch is in flight. Not saved, so a restart mid-launch can try again. */
+const launching = new Set<string>();
 const encodeRoles = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 let rolesFile: string | undefined;
 // Roles are read synchronously while listing tools, so they live in memory and are mirrored to disk.
 const saveRoles = () => {
   if (rolesFile === undefined) return;
   try {
+    // Replaced in one step, so a crash mid-write cannot lose the saved roles.
     NodeFS.writeFileSync(
-      rolesFile,
-      encodeRoles({
-        coordinators: [...coordinators].slice(-MAX_SAVED_ROLES),
-        reviewers: [...reviewers].slice(-MAX_SAVED_ROLES),
-      }),
+      `${rolesFile}.tmp`,
+      encodeRoles({ coordinators: [...coordinators], reviewers: [...reviewers] }),
     );
+    NodeFS.renameSync(`${rolesFile}.tmp`, rolesFile);
   } catch {
     // A panel still works until the next restart.
   }
@@ -49,6 +50,7 @@ export const persistJudgeRoles = (file: string) => {
   rolesFile = file;
   coordinators.clear();
   reviewers.clear();
+  launching.clear();
   try {
     const saved = decodeRoles(NodeFS.readFileSync(file, "utf8"));
     for (const [key, coordinator] of saved.coordinators) coordinators.set(key, coordinator);
@@ -98,7 +100,6 @@ export function judgeRuntimeMode(
 }
 
 const encodePanelRequest = Schema.encodeSync(Schema.fromJsonString(PanelInput));
-const MAX_SAVED_ROLES = 500;
 const decodeRoles = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -229,14 +230,14 @@ export function makeJudgePanel(deps: {
       const focus = panel.focus ?? settings.judgeDefaultScope;
       if (input.asCoordinator && key !== undefined && own !== undefined) {
         // Claim the one launch before yielding, so two calls cannot both fan out.
-        if (coordinators.get(key)?.expanded !== false)
+        if (launching.has(key) || coordinators.get(key)?.expanded !== false)
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
             message: "This panel's judges are already launching.",
           });
-        coordinators.set(key, { ...own, expanded: true });
-        saveRoles();
-        const requestId = panel.clientRequestId ?? input.clientRequestId;
+        launching.add(key);
+        // Stable ids, so launching again after a restart replays judges instead of adding more.
+        const requestId = panel.clientRequestId ?? input.clientRequestId ?? "panel";
         const tasks = yield* Effect.forEach(
           available,
           (entry, index) =>
@@ -250,17 +251,24 @@ export function makeJudgePanel(deps: {
                 runtimeMode: runtimeModeOn(entry.target.providerInstanceId),
                 isolation: "shared",
                 mode: "async",
-                ...(requestId ? { clientRequestId: `${requestId}:judge:${index}` } : {}),
+                clientRequestId: `${requestId}:judge:${index}`,
               })
-              .pipe(Effect.result),
+              .pipe(
+                // Saved as each one starts, so a restart cannot forget a running judge.
+                Effect.tap((task) =>
+                  Effect.sync(() => {
+                    if (task.childThreadId !== null) markReviewThread(scope, task.childThreadId);
+                  }),
+                ),
+                Effect.result,
+              ),
           { concurrency: "unbounded" },
-        );
-        for (const result of tasks)
-          if (result._tag === "Success" && result.success.childThreadId !== null)
-            reviewers.add(coordinatorKey(scope, result.success.childThreadId));
-        // Nothing launched: leave the coordinator able to try again.
-        if (tasks.every((result) => result._tag === "Failure")) coordinators.set(key, own);
-        saveRoles();
+        ).pipe(Effect.ensuring(Effect.sync(() => launching.delete(key))));
+        // Nothing launched leaves the coordinator able to try again.
+        if (tasks.some((result) => result._tag === "Success")) {
+          coordinators.set(key, { ...own, expanded: true });
+          saveRoles();
+        }
         return {
           tasks: tasks.flatMap((result) => (result._tag === "Success" ? [result.success] : [])),
           skipped: [
@@ -303,11 +311,12 @@ export function makeJudgePanel(deps: {
           code: "orchestration_error",
           message: "Judge coordinator did not create a child thread.",
         });
-      coordinators.set(coordinatorKey(scope, coordinator.childThreadId), {
-        request,
-        expanded: false,
-      });
-      saveRoles();
+      const coordinatorId = coordinatorKey(scope, coordinator.childThreadId);
+      // A repeated request returns the same coordinator; its progress must survive that.
+      if (!coordinators.has(coordinatorId)) {
+        coordinators.set(coordinatorId, { request, expanded: false });
+        saveRoles();
+      }
       return { tasks: [coordinator], skipped };
     }),
   };

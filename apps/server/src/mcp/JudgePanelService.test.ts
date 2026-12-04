@@ -265,6 +265,12 @@ it.effect("keeps the picked panel across a restart and launches it once", () =>
     );
     expect([first._tag, second._tag].toSorted()).toEqual(["Failure", "Success"]);
     expect(launched.map((task) => task.target?.providerInstanceId)).toEqual(["picked"]);
+    expect(launched.map((task) => task.clientRequestId)).toEqual(["panel:judge:0"]);
+
+    // Asking for the same panel again returns the same coordinator without reopening its launch.
+    yield* panel.convene(scope, { members: [picked], focus: "Auth" });
+    persistJudgeRoles(file);
+    expect(isLaunchingJudgeCoordinator("restarted")).toBe(false);
 
     // A judge named only by model keeps its configured instance and options.
     launched.length = 0;
