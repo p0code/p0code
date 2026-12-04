@@ -488,6 +488,22 @@ pub(crate) fn ghost_button(
     )
 }
 
+/// A borderless 24px button holding only an icon.
+pub(crate) fn ghost_icon_button(
+    palette: &AppPalette,
+    id: impl Into<ElementId>,
+    name: &str,
+    label: impl Into<SharedString>,
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .size(px(24.0))
+        .px_0()
+        .rounded(px(tokens::CONTROL_RADIUS))
+        .accessibility_label(label)
+        .child(icon(name, 14.0, palette.muted_foreground))
+}
+
 /// A ghost Refresh button whose icon turns while the refresh runs.
 pub(crate) fn refresh_button(
     palette: &AppPalette,

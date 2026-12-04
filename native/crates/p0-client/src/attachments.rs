@@ -123,6 +123,39 @@ pub async fn fetch_project_favicon(
     download(http_base_url, &target).await.map(Some)
 }
 
+/// Why a public file could not be fetched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StaticFetchError {
+    /// The server answered with this HTTP status.
+    Status(u16),
+    Transport(String),
+}
+
+/// A public file the web bundle serves from the server's root, such as the license manifest.
+pub async fn fetch_static_text(
+    http_base_url: &str,
+    path: &str,
+) -> Result<String, StaticFetchError> {
+    let url = format!(
+        "{}/{}",
+        http_base_url.trim_end_matches('/'),
+        path.trim_start_matches('/')
+    );
+    let transport = |err: reqwest::Error| StaticFetchError::Transport(err.to_string());
+    let response = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(transport)?
+        .get(url)
+        .send()
+        .await
+        .map_err(transport)?;
+    if !response.status().is_success() {
+        return Err(StaticFetchError::Status(response.status().as_u16()));
+    }
+    response.text().await.map_err(transport)
+}
+
 /// A signed URL for `resource`, relative to the server.
 async fn asset_url(client: &RpcClient, resource: AssetResource) -> Result<String, ClientError> {
     let input = CreateAssetUrlInput { resource };

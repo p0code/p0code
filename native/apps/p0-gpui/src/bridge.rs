@@ -1065,6 +1065,26 @@ impl AppBridge {
         }
     }
 
+    /// A public file the web bundle serves from the server's root.
+    pub fn fetch_static_text(
+        &self,
+        path: &'static str,
+    ) -> impl Future<Output = Result<String, p0_client::attachments::StaticFetchError>> + use<>
+    {
+        let base_url = self.base_url.clone();
+        let task = self
+            .rt
+            .spawn(async move { p0_client::attachments::fetch_static_text(&base_url, path).await });
+        async move {
+            match task.await {
+                Ok(result) => result,
+                Err(err) => Err(p0_client::attachments::StaticFetchError::Transport(
+                    err.to_string(),
+                )),
+            }
+        }
+    }
+
     /// Closes the open thread's stream (New thread shows an empty feed).
     pub fn clear_thread(&self) {
         if let Some(prev) = self.thread_task.lock().unwrap().take() {

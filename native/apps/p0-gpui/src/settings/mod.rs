@@ -13,6 +13,7 @@ pub mod diffs;
 pub mod general;
 pub mod keybindings;
 pub mod labs;
+pub mod licenses;
 pub mod maintenance;
 pub mod plugins;
 pub mod projects;
@@ -43,6 +44,7 @@ pub struct SettingsUiState {
     pub diagnostics: diagnostics::DiagnosticsUiState,
     pub keybindings: keybindings::KeybindingsUiState,
     pub labs: labs::LabsUiState,
+    pub licenses: licenses::LicensesUiState,
     pub maintenance: maintenance::MaintenanceUiState,
     pub providers: providers::ProvidersUiState,
     pub scheduled_tasks: scheduled_tasks::ScheduledTasksUiState,
@@ -98,7 +100,15 @@ pub const SECTIONS: [Section; 25] = [
     section("/settings/diagnostics", "Diagnostics", None),
 ];
 
+/// Open source licenses: a page of its own, reached from About and left out of the navigation,
+/// as the web leaves it out of its search list.
+pub const LICENSES_PATH: &str = "/settings/open-source-licenses";
+static LICENSES: Section = section(LICENSES_PATH, "Open source licenses", None);
+
 pub fn find_section(path: &str) -> Option<&'static Section> {
+    if path == LICENSES_PATH {
+        return Some(&LICENSES);
+    }
     SECTIONS.iter().find(|s| s.path == path)
 }
 

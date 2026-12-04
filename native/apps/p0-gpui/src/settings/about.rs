@@ -33,7 +33,7 @@ impl P0App {
     pub(crate) fn render_about(
         &mut self,
         palette: &AppPalette,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let version = format!("p0-gpui {CLIENT_VERSION}");
         let copied = version.clone();
@@ -112,14 +112,20 @@ impl P0App {
                 "View policy",
                 PRIVACY_POLICY_URL.to_owned(),
             ))
-            .row(self.link_row(
-                palette,
-                "about-licenses",
-                "Open source licenses",
-                "Notices for dependencies, assets, and optional tools used by p0code.",
-                "View licenses",
-                url("/settings/open-source-licenses"),
-            ));
+            .row(
+                self.row(
+                    palette,
+                    "Open source licenses",
+                    "Notices for dependencies, assets, and optional tools used by p0code.",
+                )
+                .control(
+                    ui::button(palette, "about-licenses", self.text("View licenses")).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.select_settings_section(crate::settings::LICENSES_PATH, cx)
+                        }),
+                    ),
+                ),
+            );
         ui::page().child(app).child(legal).into_any_element()
     }
 }

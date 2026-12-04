@@ -67,6 +67,8 @@ pub(crate) fn icon_path(path: &str) -> SharedString {
 fn nav_path(path: &str) -> &str {
     if path == "/settings/diagnostics" {
         "/settings/maintenance"
+    } else if path == super::LICENSES_PATH {
+        "/settings/about"
     } else {
         path
     }
@@ -690,6 +692,7 @@ impl P0App {
             "/settings/about" => self.render_about(palette, cx).into_any_element(),
             "/settings/archived" => self.render_archived(palette, cx).into_any_element(),
             "/settings/diagnostics" => self.render_diagnostics(palette, cx).into_any_element(),
+            super::LICENSES_PATH => self.render_licenses(palette, window, cx).into_any_element(),
             _ => {
                 let url = web_url(self.bridge.base_url(), section.path);
                 ui::section(palette, self.i18n.tr(section.label).to_owned())
