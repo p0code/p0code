@@ -67,6 +67,7 @@ pub struct AppBridge {
     archived_snapshot: Arc<Mutex<Option<ArchivedShellSnapshot>>>,
     peer_links: Arc<Mutex<Option<Vec<PeerLinkSummary>>>>,
     plugins: Arc<Mutex<Option<Vec<PluginInfo>>>>,
+    device_state: Arc<Mutex<Option<Value>>>,
     storage_cleanup_report: Arc<Mutex<Option<Option<StorageCleanupReport>>>>,
     database_storage: Arc<Mutex<Option<Option<DatabaseStorageStatus>>>>,
     scheduled_tasks: Arc<Mutex<Option<ScheduledTaskListResult>>>,
@@ -78,6 +79,7 @@ pub struct AppBridge {
     thread_task: Mutex<Option<JoinHandle<()>>>,
     terminal_task: Mutex<Option<JoinHandle<()>>>,
     plugins_task: Mutex<Option<JoinHandle<()>>>,
+    device_task: Mutex<Option<JoinHandle<()>>>,
     storage_tasks: Mutex<Option<(JoinHandle<()>, JoinHandle<()>)>>,
     scheduled_tasks_task: Mutex<Option<JoinHandle<()>>>,
     p0d: P0dSlot,
@@ -151,6 +153,7 @@ impl AppBridge {
             archived_snapshot: Arc::new(Mutex::new(None)),
             peer_links: Arc::new(Mutex::new(None)),
             plugins: Arc::new(Mutex::new(None)),
+            device_state: Arc::new(Mutex::new(None)),
             storage_cleanup_report: Arc::new(Mutex::new(None)),
             database_storage: Arc::new(Mutex::new(None)),
             scheduled_tasks: Arc::new(Mutex::new(None)),
@@ -162,6 +165,7 @@ impl AppBridge {
             thread_task: Mutex::new(None),
             terminal_task: Mutex::new(None),
             plugins_task: Mutex::new(None),
+            device_task: Mutex::new(None),
             storage_tasks: Mutex::new(None),
             scheduled_tasks_task: Mutex::new(None),
             p0d: Arc::new(tokio::sync::Mutex::new(p0d)),
@@ -503,6 +507,40 @@ impl AppBridge {
             async move { c3.get_trace_diagnostics().await },
             move |snap| *td.lock().unwrap() = Some(snap),
         );
+    }
+
+    /// The device service's state (`DeviceServiceState`, kept as the server sent it).
+    pub fn device_state(&self) -> Option<Value> {
+        self.device_state.lock().unwrap().clone()
+    }
+
+    pub fn set_device_state(&self, state: Value) {
+        *self.device_state.lock().unwrap() = Some(state);
+        self.touch();
+    }
+
+    pub fn ensure_device_state_subscribed(&self) {
+        let mut slot = self.device_task.lock().unwrap();
+        if slot.is_some() {
+            return;
+        }
+        let state = self.device_state.clone();
+        let changed = self.changed.clone();
+        let notice = self.notice.clone();
+        *slot = Some(self.rt.spawn(run_durable_stream(
+            self.client.clone(),
+            "subscribeDeviceState",
+            || serde_json::json!({}),
+            move |snapshot: Value| {
+                *state.lock().unwrap() = Some(snapshot);
+                changed.notify_one();
+            },
+            move |err| {
+                if is_user_visible(err) {
+                    *notice.lock().unwrap() = Some(err.to_string());
+                }
+            },
+        )));
     }
 
     pub fn ensure_plugins_subscribed(&self) {

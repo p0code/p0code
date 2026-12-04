@@ -8,6 +8,7 @@ pub mod appearance;
 pub mod archived;
 pub mod chat;
 pub mod connections;
+pub mod devices;
 pub mod diagnostics;
 pub mod diffs;
 pub mod general;
@@ -42,6 +43,7 @@ pub struct SettingsUiState {
     pub(crate) shell: shell::ShellUiState,
     pub archived: archived::ArchivedUiState,
     pub connections: connections::ConnectionsUiState,
+    pub devices: devices::DevicesUiState,
     pub diagnostics: diagnostics::DiagnosticsUiState,
     pub keybindings: keybindings::KeybindingsUiState,
     pub labs: labs::LabsUiState,
