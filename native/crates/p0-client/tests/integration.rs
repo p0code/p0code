@@ -1234,3 +1234,52 @@ async fn live_p0d_socket_moves_files() {
     assert!(!server.socket().unwrap().exists(), "the socket file stayed");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Links a real second server from a socket-mode `p0d`, then forgets it. Needs that server's
+/// address and a pairing code from it.
+#[tokio::test]
+async fn live_p0d_links_another_environment() {
+    let (Ok(bin), Ok(legacy), Ok(url), Ok(code)) = (
+        std::env::var("P0D_TEST_BIN"),
+        std::env::var("P0D_LEGACY_SERVER"),
+        std::env::var("P0_PEER_URL"),
+        std::env::var("P0_PEER_CODE"),
+    ) else {
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("p0l-{}", std::process::id()));
+    let home = root.join("userdata");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut cfg = p0_client::P0dLaunchConfig::for_home(&home);
+    cfg.configured_binary = Some(bin.into());
+    cfg.legacy_server = Some(legacy);
+    let mut proc = p0_client::P0dProcess::attach_or_spawn(cfg).await.unwrap();
+    let mut client_cfg = ClientConfig::new(proc.address().clone(), AuthMode::SocketOwner);
+    client_cfg.request_timeout = Duration::from_secs(60);
+    let client = RpcClient::connect(client_cfg);
+    client
+        .wait_connected(Duration::from_secs(45))
+        .await
+        .unwrap();
+
+    let refused = client
+        .link_peer(&url, "not-a-code", "approval-required")
+        .await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert!(client.list_peer_links().await.unwrap().links.is_empty());
+
+    client
+        .link_peer(&url, &code, "approval-required")
+        .await
+        .unwrap();
+    let links = client.list_peer_links().await.unwrap().links;
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].access, "approval-required");
+    assert_eq!(links[0].status, "reachable");
+    client.unlink_peer(&links[0].environment_id).await.unwrap();
+    assert!(client.list_peer_links().await.unwrap().links.is_empty());
+
+    client.shutdown().await;
+    proc.shutdown().await;
+    let _ = std::fs::remove_dir_all(&root);
+}
