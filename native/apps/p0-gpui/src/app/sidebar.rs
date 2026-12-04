@@ -18,6 +18,7 @@ use p0_i18n::{Catalog, Key};
 use p0_protocol::{ProjectShell, ThreadShell, ThreadStatus};
 use p0_theme as tokens;
 
+use super::drag::{Marker, Over};
 use super::inbox;
 use super::list_motion::{self, ListMotion};
 use super::order_key;
@@ -230,7 +231,7 @@ impl P0App {
     }
 
     /// A shelf's rows on screen: all (Settled by pages) when expanded, else only the open thread.
-    fn shown_shelf(&self, shelf: Section) -> Vec<&ThreadShell> {
+    pub(super) fn shown_shelf(&self, shelf: Section) -> Vec<&ThreadShell> {
         let now = Utc::now();
         let threads = match shelf {
             Section::Working => self.cards(self.shell.threads.iter(), now).working,
@@ -342,6 +343,9 @@ impl P0App {
             .px(px(tokens::SIDEBAR_CONTENT_INSET))
             .pb(px(tokens::SIDEBAR_CONTENT_INSET));
         let threads = self.active_threads();
+        if self.pinned_drop_zone_shown(cx) {
+            list = list.child(self.render_pinned_drop_zone(palette, cx));
+        }
         let now = Utc::now();
         let [snoozed_count, hidden_count, settled_count] =
             [Section::Snoozed, Section::Hidden, Section::Settled]
@@ -467,6 +471,43 @@ impl P0App {
                 ),
             )
             .child(self.render_sidebar_footer(palette, cx))
+    }
+
+    /// Where a card is dropped to pin it while nothing is pinned yet (the web's pinned header).
+    fn render_pinned_drop_zone(
+        &self,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let zone = Over::Marker(Marker::PinnedHeader);
+        let over = self
+            .thread_drag
+            .as_ref()
+            .is_some_and(|d| d.over.as_ref() == Some(&zone));
+        let color = palette.sidebar_muted_foreground;
+        let strip = div()
+            .id("sidebar-pinned-zone")
+            .flex_none()
+            .h(px(32.0))
+            .mx(px(2.0))
+            .mb(px(4.0))
+            .px(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .rounded(px(tokens::RADIUS_MD))
+            .border_1()
+            .border_color(if over {
+                palette.primary
+            } else {
+                palette.sidebar_border
+            })
+            .when(over, |d| d.bg(palette.sidebar_row_active))
+            .text_size(px(tokens::TEXT_XS.size))
+            .text_color(color)
+            .child(icon("pin", 12.0, color))
+            .child(SharedString::from(self.i18n.tr("Pinned").to_owned()));
+        self.drop_target(strip, zone, cx)
     }
 
     /// The 52px title row, which holds the window controls.
@@ -804,6 +845,9 @@ impl P0App {
             }
             (group.into_any_element(), shown)
         });
+        let label = self
+            .drop_badge(&thread.id, palette)
+            .map_or(label, IntoElement::into_any_element);
         top = top.child(status_slot(label, actions, woke));
 
         let title_color = if recede {
@@ -866,18 +910,27 @@ impl P0App {
             return div().flex_none().py(px(2.0)).child(row).into_any_element();
         }
         let menu = self.thread_menu(thread, palette.muted_foreground, cx);
+        let row = row
+            .cursor_pointer()
+            .when(!active, |d| d.hover(|s| s.bg(palette.sidebar_row_hover)))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                this.hover_row(&hover_id, *hovered, cx)
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| this.open_thread(tid.clone(), cx)));
+        // A running card in the Working section only drags as chat context on the web.
+        let row = if self.thread_drag_enabled() && self.inbox.is_working(thread) {
+            row
+        } else {
+            self.draggable(row, thread, palette, self.title_of(thread), cx)
+        };
+        let dragged = self.thread_drag.as_ref().is_some_and(|d| d.id == thread.id);
         div()
             .flex_none()
+            .relative()
             .py(px(2.0))
-            .child(
-                row.cursor_pointer()
-                    .when(!active, |d| d.hover(|s| s.bg(palette.sidebar_row_hover)))
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        this.hover_row(&hover_id, *hovered, cx)
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_thread(tid.clone(), cx)))
-                    .context_menu(menu),
-            )
+            .when(dragged, |d| d.opacity(0.5))
+            .child(row.context_menu(menu))
+            .children(self.drop_line(&Over::Thread(thread.id.clone()), palette))
             .into_any_element()
     }
 
@@ -906,7 +959,13 @@ impl P0App {
             Section::Hidden => ("sidebar-hidden", "Hidden"),
             _ => ("sidebar-settled", "Settled"),
         };
-        div()
+        let settle_zone = Over::Marker(Marker::SettledPlaceholder);
+        let over_zone = shelf == Section::Settled
+            && self
+                .thread_drag
+                .as_ref()
+                .is_some_and(|d| d.over.as_ref() == Some(&settle_zone));
+        let header = div()
             .id(id)
             .button_named(SharedString::from(format!(
                 "{} ({count})",
@@ -915,6 +974,7 @@ impl P0App {
             .flex_none()
             .h(px(32.0))
             .mx(px(2.0))
+            .when(over_zone, |d| d.bg(palette.sidebar_row_active))
             .px(px(8.0))
             .flex()
             .items_center()
@@ -961,7 +1021,13 @@ impl P0App {
                     window,
                     cx,
                 ),
-            ))
+            ));
+        // Dropping on the Settled header settles the card, as on the web.
+        if shelf == Section::Settled {
+            self.drop_target(header, settle_zone, cx)
+        } else {
+            header
+        }
     }
 
     /// The web's slim shelf row: project mark, title, and when it settled or wakes.
@@ -1043,9 +1109,14 @@ impl P0App {
                 }));
             (button.into_any_element(), shown)
         });
+        let label = self
+            .drop_badge(&thread.id, palette)
+            .map_or(label, IntoElement::into_any_element);
         let slot = status_slot(label, actions, false);
         let menu = self.thread_menu(thread, palette.muted_foreground, cx);
-        div()
+        let dragged = self.thread_drag.as_ref().is_some_and(|d| d.id == thread.id);
+        let line = self.drop_line(&Over::Thread(thread.id.clone()), palette);
+        let row = div()
             .id(SharedString::from(format!("thread-row-{}", thread.id)))
             .button_named(SharedString::from(self.title_of(thread)))
             .flex_none()
@@ -1072,8 +1143,14 @@ impl P0App {
                     .text_color(color)
                     .child(SharedString::from(self.title_of(thread))),
             )
-            .child(slot)
-            .context_menu(menu)
+            .child(slot);
+        let row = self.draggable(row, thread, palette, self.title_of(thread), cx);
+        div()
+            .flex_none()
+            .relative()
+            .when(dragged, |d| d.opacity(0.5))
+            .child(row.context_menu(menu))
+            .children(line)
     }
 
     fn render_show_more(
@@ -1341,7 +1418,7 @@ impl P0App {
     }
 
     /// Whether the connected server reports `name` among its capabilities.
-    fn server_capability(&self, name: &str) -> bool {
+    pub(super) fn server_capability(&self, name: &str) -> bool {
         self.bridge
             .server_config()
             .is_some_and(|c| c.environment.capabilities[name].as_bool() == Some(true))

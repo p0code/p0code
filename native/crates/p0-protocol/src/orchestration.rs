@@ -1422,6 +1422,27 @@ pub enum OrchestrationCommand {
         command_id: String,
         #[serde(rename = "threadId")]
         thread_id: String,
+        /// Where the thread lands in the pinned run; without one the server picks the top.
+        #[serde(rename = "orderKey", skip_serializing_if = "Option::is_none")]
+        order_key: Option<String>,
+    },
+    #[serde(rename = "thread.pin.reorder")]
+    ThreadPinReorder {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "orderKey")]
+        order_key: String,
+    },
+    #[serde(rename = "thread.active.reorder")]
+    ThreadActiveReorder {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "orderKey")]
+        order_key: String,
     },
     #[serde(rename = "thread.unpin")]
     ThreadUnpin {

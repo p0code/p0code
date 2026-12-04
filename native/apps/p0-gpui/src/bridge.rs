@@ -624,7 +624,24 @@ impl AppBridge {
             OrchestrationCommand::ThreadPin {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
+                order_key: None,
             },
+        );
+    }
+
+    /// Runs a drop's commands one after another and stops at the first that fails, as the web
+    /// does: a key write only makes sense once the pin or unpin before it went through.
+    pub fn run_commands(&self, label: &'static str, commands: Vec<OrchestrationCommand>) {
+        let client = self.client.clone();
+        self.run(
+            label,
+            async move {
+                for command in &commands {
+                    client.dispatch_command(command).await?;
+                }
+                Ok(())
+            },
+            |_| {},
         );
     }
 

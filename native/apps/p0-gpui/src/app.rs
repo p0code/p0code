@@ -36,6 +36,7 @@ mod calendar;
 mod checkout;
 mod chrome;
 mod details;
+mod drag;
 mod flow;
 mod hero;
 mod history;
@@ -50,6 +51,7 @@ mod project_groups;
 mod project_icon;
 mod shelves;
 mod sidebar;
+mod thread_drag;
 mod threads;
 mod titlebar;
 mod toasts;
@@ -163,6 +165,8 @@ pub struct P0App {
     window_active: bool,
     /// The sidebar row under the pointer, which shows its action.
     hovered_row: Option<String>,
+    /// The card being dragged and what it is over.
+    thread_drag: Option<thread_drag::DragState>,
     /// The card whose snooze menu is open, which keeps its actions on screen.
     snooze_menu_row: Option<String>,
     /// How many settled threads the shelf lists.
@@ -285,6 +289,7 @@ impl P0App {
             toast_timer: None,
             window_active: true,
             hovered_row: None,
+            thread_drag: None,
             snooze_menu_row: None,
             settled_visible: sidebar::SETTLED_INITIAL,
             visit_pending: None,
