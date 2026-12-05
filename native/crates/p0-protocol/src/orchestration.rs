@@ -1061,6 +1061,9 @@ pub enum TurnItem {
         updated_at: String,
         #[serde(rename = "subagentId")]
         subagent_id: String,
+        /// The thread on a linked environment that runs this task, when it runs there.
+        #[serde(rename = "remoteChild", default)]
+        remote_child: Option<RemoteTaskChild>,
         #[serde(default)]
         prompt: String,
         #[serde(default)]
@@ -1173,6 +1176,31 @@ pub struct ProjectedTurnItem {
     #[serde(rename = "sourceItemId")]
     pub source_item_id: String,
     pub item: TurnItem,
+}
+
+/// A task delegated to a linked environment (`OrchestrationV2RemoteTaskChild`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteTaskChild {
+    #[serde(rename = "environmentId")]
+    pub environment_id: String,
+    #[serde(rename = "threadId")]
+    pub thread_id: String,
+    pub label: String,
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// A page of older timeline rows (`OrchestrationV2ThreadHistoryPage`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThreadHistoryPage {
+    #[serde(rename = "snapshotSequence")]
+    pub snapshot_sequence: u64,
+    #[serde(default)]
+    pub items: Vec<ProjectedTurnItem>,
+    #[serde(rename = "nextCursor", default)]
+    pub next_cursor: Option<String>,
+    #[serde(rename = "hasMoreHistory", default)]
+    pub has_more_history: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -2,9 +2,10 @@
 
 use p0_protocol::{
     DomainEvent, ProjectShell, ProjectedTurnItem, RuntimeRequest, RuntimeRequestStatus,
-    ShellSnapshot, ShellStreamItem, ShellThreadLocation, ThreadProjection, ThreadShell,
-    ThreadStreamItem, TurnItem,
+    ShellSnapshot, ShellStreamItem, ShellThreadLocation, ThreadHistoryPage, ThreadProjection,
+    ThreadShell, ThreadStreamItem, TurnItem,
 };
+use std::collections::{HashMap, HashSet};
 use tokio::sync::watch;
 
 /// Snapshot of the shell sidebar state.
@@ -176,6 +177,13 @@ pub struct ThreadState {
     pub last_sequence: u64,
     pub synchronized: bool,
     pub revision: u64,
+    /// Where "Load earlier turns" continues; `None` once the whole thread is held. Only a
+    /// snapshot that is a window of a longer history sets it.
+    pub history_cursor: Option<String>,
+    pub history_loading: bool,
+    pub history_failed: bool,
+    /// Older turns were paged in, so a new snapshot that overlaps them keeps them.
+    pub history_loaded: bool,
 }
 
 impl ThreadState {
@@ -236,8 +244,60 @@ impl ThreadStore {
             state.projection = None;
             state.last_sequence = 0;
             state.synchronized = false;
+            state.history_cursor = None;
+            state.history_loading = false;
+            state.history_failed = false;
+            state.history_loaded = false;
             state.revision = state.revision.wrapping_add(1);
         });
+    }
+
+    /// Marks the page after `cursor` as being fetched. False when `cursor` is no longer where the
+    /// thread continues, or a page is already on its way.
+    pub fn begin_history(&self, thread_id: &str, cursor: &str) -> bool {
+        self.tx.send_if_modified(|state| {
+            if state.thread_id.as_deref() != Some(thread_id)
+                || state.history_cursor.as_deref() != Some(cursor)
+                || state.history_loading
+            {
+                return false;
+            }
+            state.history_loading = true;
+            state.history_failed = false;
+            true
+        })
+    }
+
+    /// Adds the page fetched from `cursor` in front of the turns held. A snapshot that arrived
+    /// since replaced the cursor, and the page is dropped.
+    pub fn apply_history_page(
+        &self,
+        thread_id: &str,
+        cursor: &str,
+        page: Result<ThreadHistoryPage, ()>,
+    ) -> bool {
+        self.tx.send_if_modified(|state| {
+            if state.thread_id.as_deref() != Some(thread_id)
+                || state.history_cursor.as_deref() != Some(cursor)
+            {
+                return false;
+            }
+            state.history_loading = false;
+            let (Some(proj), Ok(page)) = (state.projection.as_mut(), page) else {
+                state.history_failed = true;
+                return true;
+            };
+            // A page that stands still would ask for itself again.
+            if page.has_more_history && page.next_cursor.as_deref() == Some(cursor) {
+                state.history_failed = true;
+                return true;
+            }
+            merge_older_history(proj, page.items);
+            state.history_cursor = page.next_cursor.filter(|_| page.has_more_history);
+            state.history_loaded = true;
+            state.revision = state.revision.wrapping_add(1);
+            true
+        })
     }
 
     /// Applies one item of `thread_id`'s stream. Items of any other thread (a stream that was
@@ -257,12 +317,26 @@ impl ThreadStore {
                 ThreadStreamItem::Snapshot {
                     snapshot_sequence,
                     projection,
-                    ..
+                    history_cursor,
+                    has_more_history,
                 } => {
                     if projection.thread.id != thread_id {
                         return false;
                     }
+                    let mut projection = projection;
+                    let mut cursor = history_cursor.filter(|_| has_more_history == Some(true));
+                    if state.history_loaded
+                        && let Some(held) = state.projection.as_ref()
+                        && keep_loaded_history(held, &mut projection)
+                    {
+                        cursor = state.history_cursor.take();
+                    } else {
+                        state.history_loaded = false;
+                    }
                     state.projection = Some(projection);
+                    state.history_cursor = cursor;
+                    state.history_loading = false;
+                    state.history_failed = false;
                     state.last_sequence = snapshot_sequence;
                     state.synchronized = true;
                     state.revision = state.revision.wrapping_add(1);
@@ -290,6 +364,124 @@ impl ThreadStore {
             }
         })
     }
+}
+
+fn row_key(row: &ProjectedTurnItem) -> (&str, &str) {
+    (row.source_thread_id.as_str(), row.source_item_id.as_str())
+}
+
+fn renumber(rows: &mut [ProjectedTurnItem]) {
+    for (position, row) in rows.iter_mut().enumerate() {
+        row.position = position as u64;
+    }
+}
+
+/// Puts the older turns `held` had paged in in front of a new snapshot's window, when the window
+/// still starts inside what was held; otherwise the held turns are not contiguous with it and go.
+fn keep_loaded_history(held: &ThreadProjection, fresh: &mut ThreadProjection) -> bool {
+    let Some(first) = fresh.visible_turn_items.first() else {
+        return false;
+    };
+    let Some(at) = held
+        .visible_turn_items
+        .iter()
+        .position(|row| row_key(row) == row_key(first))
+    else {
+        return false;
+    };
+    if at == 0 {
+        return false;
+    }
+    let mut rows: Vec<ProjectedTurnItem> = held.visible_turn_items[..at].to_vec();
+    rows.append(&mut fresh.visible_turn_items);
+    renumber(&mut rows);
+    fresh.visible_turn_items = rows;
+    let known: HashSet<String> = fresh
+        .turn_items
+        .iter()
+        .filter_map(|item| item.id().map(str::to_owned))
+        .collect();
+    let thread_id = fresh.thread.id.clone();
+    for item in &held.turn_items {
+        if item.thread_id() == Some(thread_id.as_str())
+            && item.id().is_some_and(|id| !known.contains(id))
+        {
+            fresh.turn_items.push(item.clone());
+        }
+    }
+    true
+}
+
+/// Adds a page of older rows before the rows held, as the web's `mergeOlderHistoryIntoProjection`:
+/// a page is a contiguous range of history, so new rows sit just before the next row both lists
+/// share. A local row whose item is already held but not shown stays hidden.
+fn merge_older_history(proj: &mut ThreadProjection, older: Vec<ProjectedTurnItem>) {
+    let current_index: HashMap<(String, String), usize> = proj
+        .visible_turn_items
+        .iter()
+        .enumerate()
+        .map(|(ix, row)| {
+            (
+                (row.source_thread_id.clone(), row.source_item_id.clone()),
+                ix,
+            )
+        })
+        .collect();
+    let mut held_items: HashSet<String> = proj
+        .turn_items
+        .iter()
+        .filter_map(|item| item.id().map(str::to_owned))
+        .collect();
+    let thread_id = proj.thread.id.clone();
+    let mut page_keys: HashSet<(String, String)> = HashSet::new();
+    let mut page: Vec<ProjectedTurnItem> = Vec::new();
+    for row in older {
+        let key = (row.source_thread_id.clone(), row.source_item_id.clone());
+        if page_keys.contains(&key) {
+            continue;
+        }
+        let local = row.visibility == "local" || row.source_thread_id == thread_id;
+        let row = match current_index.get(&key) {
+            Some(ix) => proj.visible_turn_items[*ix].clone(),
+            None if local && held_items.contains(&row.source_item_id) => continue,
+            None => row,
+        };
+        if local && held_items.insert(row.source_item_id.clone()) {
+            proj.turn_items.push(row.item.clone());
+        }
+        page_keys.insert(key);
+        page.push(row);
+    }
+    if page.is_empty() {
+        return;
+    }
+    let current = std::mem::take(&mut proj.visible_turn_items);
+    let mut merged: Vec<ProjectedTurnItem> = Vec::with_capacity(current.len() + page.len());
+    let mut pending: Vec<ProjectedTurnItem> = Vec::new();
+    let mut next = 0;
+    let mut emit_current_through = |end: usize, merged: &mut Vec<ProjectedTurnItem>| {
+        while next < end {
+            let row = &current[next];
+            if !page_keys.contains(&(row.source_thread_id.clone(), row.source_item_id.clone())) {
+                merged.push(row.clone());
+            }
+            next += 1;
+        }
+    };
+    for row in page {
+        match current_index.get(&(row.source_thread_id.clone(), row.source_item_id.clone())) {
+            None => pending.push(row),
+            Some(ix) => {
+                emit_current_through(ix + 1, &mut merged);
+                merged.append(&mut pending);
+                merged.push(row);
+            }
+        }
+    }
+    merged.append(&mut pending);
+    emit_current_through(current.len(), &mut merged);
+    renumber(&mut merged);
+    proj.visible_turn_items = merged;
 }
 
 fn apply_domain_event(proj: &mut ThreadProjection, event: DomainEvent) {
@@ -434,6 +626,7 @@ fn upsert_visible_turn_item(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ClientError;
     use serde_json::json;
 
     fn thread_json(id: &str) -> serde_json::Value {
@@ -508,6 +701,142 @@ mod tests {
             Some("one two")
         );
         assert_eq!(store.snapshot().resume_cursor(), Some(12));
+    }
+
+    fn row(id: &str, ordinal: u64) -> serde_json::Value {
+        json!({"position": 0, "visibility": "local", "sourceThreadId": "a", "sourceItemId": id,
+            "item": {"type": "assistant_message", "id": id, "threadId": "a", "ordinal": ordinal,
+                "status": "completed", "updatedAt": "2026-01-01T00:00:00.000Z",
+                "messageId": id, "text": id, "streaming": false}})
+    }
+
+    fn window_snapshot(seq: u64, rows: &[(&str, u64)], cursor: Option<&str>) -> ThreadStreamItem {
+        let rows: Vec<_> = rows.iter().map(|(id, ord)| row(id, *ord)).collect();
+        let items: Vec<_> = rows.iter().map(|r| r["item"].clone()).collect();
+        serde_json::from_value(json!({
+            "kind": "snapshot", "snapshotSequence": seq,
+            "historyCursor": cursor, "hasMoreHistory": cursor.is_some(),
+            "projection": {"thread": thread_json("a"), "updatedAt": "2026-01-01T00:00:00.000Z",
+                "turnItems": items, "visibleTurnItems": rows}
+        }))
+        .unwrap()
+    }
+
+    fn page(rows: &[(&str, u64)], next: Option<&str>) -> ThreadHistoryPage {
+        serde_json::from_value(json!({
+            "snapshotSequence": 10,
+            "items": rows.iter().map(|(id, ord)| row(id, *ord)).collect::<Vec<_>>(),
+            "nextCursor": next, "hasMoreHistory": next.is_some()
+        }))
+        .unwrap()
+    }
+
+    fn shown(store: &ThreadStore) -> Vec<String> {
+        store
+            .snapshot()
+            .projection
+            .unwrap()
+            .visible_turn_items
+            .iter()
+            .map(|r| r.source_item_id.clone())
+            .collect()
+    }
+
+    #[test]
+    fn earlier_turns_page_in_front_and_survive_an_overlapping_snapshot() {
+        let store = ThreadStore::new();
+        store.reset(Some("a".to_owned()));
+        store.apply_for("a", window_snapshot(10, &[("c", 3), ("d", 4)], Some("k1")));
+        assert_eq!(store.snapshot().history_cursor.as_deref(), Some("k1"));
+        assert!(store.begin_history("a", "k1"));
+        // One page at a time, and not for a cursor the thread no longer continues from.
+        assert!(!store.begin_history("a", "k1"));
+        assert!(store.apply_history_page("a", "k1", Ok(page(&[("a", 1), ("b", 2)], Some("k0")))));
+        assert_eq!(shown(&store), ["a", "b", "c", "d"]);
+        assert_eq!(store.snapshot().history_cursor.as_deref(), Some("k0"));
+        let positions: Vec<u64> = store
+            .snapshot()
+            .projection
+            .unwrap()
+            .visible_turn_items
+            .iter()
+            .map(|r| r.position)
+            .collect();
+        assert_eq!(positions, [0, 1, 2, 3]);
+
+        // The stream was opened again: its snapshot starts at a row already held.
+        store.apply_for("a", window_snapshot(12, &[("d", 4), ("e", 5)], Some("k1")));
+        assert_eq!(shown(&store), ["a", "b", "c", "d", "e"]);
+        assert_eq!(store.snapshot().history_cursor.as_deref(), Some("k0"));
+
+        // A snapshot that starts past everything held cannot join it.
+        store.apply_for("a", window_snapshot(30, &[("z", 26)], Some("k9")));
+        assert_eq!(shown(&store), ["z"]);
+        assert_eq!(store.snapshot().history_cursor.as_deref(), Some("k9"));
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_read_can_be_asked_for_again() {
+        let store = ThreadStore::new();
+        store.reset(Some("a".to_owned()));
+        store.apply_for("a", window_snapshot(10, &[("b", 2)], Some("k1")));
+        assert!(store.begin_history("a", "k1"));
+        store.apply_history_page("a", "k1", Err(()));
+        let state = store.snapshot();
+        assert!(state.history_failed && !state.history_loading);
+        assert_eq!(state.history_cursor.as_deref(), Some("k1"));
+        assert!(store.begin_history("a", "k1"));
+        // A page for a cursor a newer snapshot replaced is dropped.
+        store.apply_for("a", window_snapshot(20, &[("q", 9)], None));
+        assert!(!store.apply_history_page("a", "k1", Ok(page(&[("a", 1)], None))));
+        assert_eq!(shown(&store), ["q"]);
+        assert_eq!(store.snapshot().history_cursor, None);
+    }
+
+    #[test]
+    fn a_page_holds_each_row_once_and_keeps_a_hidden_live_item_hidden() {
+        let store = ThreadStore::new();
+        store.reset(Some("a".to_owned()));
+        let mut snapshot = window_snapshot(10, &[("c", 3)], Some("k1"));
+        // "hidden" is held and not shown, as a withdrawn item is.
+        if let ThreadStreamItem::Snapshot { projection, .. } = &mut snapshot {
+            let hidden = serde_json::from_value(row("hidden", 2)["item"].clone()).unwrap();
+            projection.turn_items.push(hidden);
+        }
+        store.apply_for("a", snapshot);
+        store.begin_history("a", "k1");
+        store.apply_history_page(
+            "a",
+            "k1",
+            Ok(page(&[("b", 1), ("b", 1), ("hidden", 2), ("c", 3)], None)),
+        );
+        assert_eq!(shown(&store), ["b", "c"]);
+    }
+
+    #[test]
+    fn a_linked_failure_keeps_the_servers_reason() {
+        let typed = ClientError::Rpc {
+            message: "Link expired".to_owned(),
+            error: Some(json!({"_tag": "PeerLinkThreadReadError", "reason": "unreachable",
+                "label": "Studio", "message": "Studio did not answer."})),
+        };
+        let failure = crate::LinkedFailure::from_error(&typed);
+        assert_eq!(failure.reason, "unreachable");
+        assert_eq!(failure.label.as_deref(), Some("Studio"));
+        assert!(failure.retryable);
+        let refused = ClientError::Rpc {
+            message: "gone".to_owned(),
+            error: Some(json!({"_tag": "PeerLinkThreadReadError", "reason": "thread_not_found",
+                "label": null, "message": "gone"})),
+        };
+        assert!(!crate::LinkedFailure::from_error(&refused).retryable);
+        // An environment from before this read answers with an unknown method.
+        let old = ClientError::Rpc {
+            message: "Unknown request".to_owned(),
+            error: Some(json!({"_tag": "RpcClientError"})),
+        };
+        let failure = crate::LinkedFailure::from_error(&old);
+        assert!(failure.reason.is_empty() && failure.retryable);
     }
 
     fn shell_thread_json(id: &str) -> serde_json::Value {

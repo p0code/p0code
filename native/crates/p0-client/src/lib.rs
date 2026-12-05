@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod auth;
 pub mod error;
+pub mod linked;
 pub mod p0d;
 pub mod server;
 pub mod stores;
@@ -14,6 +15,7 @@ pub use auth::{
     is_electron_desktop_secret, is_valid_desktop_bootstrap_token, read_desktop_secret_file,
 };
 pub use error::ClientError;
+pub use linked::{LinkedFailure, LinkedStreamState, load_earlier, run_linked_thread};
 pub use p0d::{P0dLaunchConfig, P0dProcess, ReadyFilePayload};
 pub use server::ServerAddress;
 pub use stores::{ShellState, ShellStore, ThreadState, ThreadStore};

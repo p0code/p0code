@@ -113,6 +113,17 @@ pub enum RpcCauseEntry {
 }
 
 impl RpcExit {
+    /// The first typed failure of a `Failure` exit, as the server encoded it.
+    pub fn failure_error(&self) -> Option<&Value> {
+        match self {
+            RpcExit::Failure { cause } => cause.iter().find_map(|entry| match entry {
+                RpcCauseEntry::Fail { error } => Some(error),
+                _ => None,
+            }),
+            _ => None,
+        }
+    }
+
     /// Returns a human-readable summary if this exit is a failure.
     pub fn failure_message(&self) -> Option<String> {
         match self {

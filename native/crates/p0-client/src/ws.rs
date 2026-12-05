@@ -932,7 +932,8 @@ where
                                             let msg = other
                                                 .failure_message()
                                                 .unwrap_or_else(|| "RPC failed".to_owned());
-                                            let _ = reply.send(Err(ClientError::RpcFailure(msg)));
+                                            let error = other.failure_error().cloned();
+                                            let _ = reply.send(Err(ClientError::Rpc { message: msg, error }));
                                         }
                                         (PendingCall::Stream(_sink), RpcExit::Success { .. }) => {
                                             // Dropping sink closes the subscription cleanly.
@@ -941,7 +942,8 @@ where
                                             let msg = other
                                                 .failure_message()
                                                 .unwrap_or_else(|| "Stream failed".to_owned());
-                                            let _ = sink.try_send(Err(ClientError::RpcFailure(msg)));
+                                            let error = other.failure_error().cloned();
+                                            let _ = sink.try_send(Err(ClientError::Rpc { message: msg, error }));
                                         }
                                     }
                                 }

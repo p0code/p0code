@@ -19,6 +19,9 @@ pub const RPC_SERVER_REMOVE_KEYBINDING: &str = "server.removeKeybinding";
 pub const RPC_PEER_LINKS_LIST: &str = "peerLinks.list";
 pub const RPC_PEER_LINKS_LINK: &str = "peerLinks.link";
 pub const RPC_PEER_LINKS_UNLINK: &str = "peerLinks.unlink";
+pub const RPC_PEER_LINKS_SUBSCRIBE_THREAD: &str = "peerLinks.subscribeThread";
+pub const RPC_PEER_LINKS_THREAD_HISTORY_PAGE: &str = "peerLinks.threadHistoryPage";
+pub const RPC_PEER_LINKS_THREAD_ITEM: &str = "peerLinks.threadItem";
 pub const RPC_PLUGINS_SUBSCRIBE: &str = "plugins.subscribe";
 pub const RPC_PLUGINS_SET_ENABLED: &str = "plugins.setEnabled";
 pub const RPC_SERVER_GET_STORAGE_CLEANUP_REPORT: &str = "server.getStorageCleanupReport";
@@ -402,6 +405,60 @@ pub struct PeerLinkSummary {
 pub struct PeerLinksListResult {
     #[serde(default)]
     pub links: Vec<PeerLinkSummary>,
+}
+
+/// A thread on a linked environment, as `peerLinks.subscribeThread` names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerLinkThreadInput {
+    #[serde(rename = "environmentId")]
+    pub environment_id: String,
+    #[serde(rename = "threadId")]
+    pub thread_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerLinkThreadHistoryInput {
+    #[serde(flatten)]
+    pub thread: PeerLinkThreadInput,
+    pub cursor: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerLinkThreadItemInput {
+    #[serde(flatten)]
+    pub thread: PeerLinkThreadInput,
+    #[serde(rename = "itemId")]
+    pub item_id: String,
+}
+
+/// Why a linked environment's thread could not be read (`PeerLinkThreadReadError`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerLinkThreadReadError {
+    pub reason: String,
+    /// What the linking environment calls the linked one, when it still has the link.
+    pub label: Option<String>,
+    pub message: String,
+}
+
+impl PeerLinkThreadReadError {
+    /// Reads the typed failure out of an RPC error value; `None` for any other error.
+    pub fn from_error(error: &Value) -> Option<Self> {
+        if error.get("_tag")?.as_str()? != "PeerLinkThreadReadError" {
+            return None;
+        }
+        let text = |key: &str| error.get(key).and_then(Value::as_str).map(str::to_owned);
+        Some(Self {
+            reason: text("reason").unwrap_or_default(),
+            label: text("label"),
+            message: text("message").unwrap_or_default(),
+        })
+    }
+
+    /// Whether asking again can succeed with nothing changed: the linked environment was only out
+    /// of reach.
+    pub fn is_unreachable(&self) -> bool {
+        self.reason == "unreachable"
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

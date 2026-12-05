@@ -14,6 +14,14 @@ pub enum ClientError {
     #[error("rpc failure: {0}")]
     RpcFailure(String),
 
+    /// A request or stream the server failed with its own typed error, kept for callers that
+    /// tell failures apart.
+    #[error("rpc failure: {message}")]
+    Rpc {
+        message: String,
+        error: Option<serde_json::Value>,
+    },
+
     #[error("protocol error: {0}")]
     Protocol(String),
 
