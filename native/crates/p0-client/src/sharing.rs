@@ -95,6 +95,16 @@ impl RpcClient {
         .await
     }
 
+    /// A one-use code that lets another environment link to this one at `access`
+    /// (`purpose: "peer-link"`), made with this client's own session here.
+    pub async fn create_link_code(&self, access: &str) -> Result<PairingCredential, ClientError> {
+        self.post_json(
+            HTTP_PAIRING_TOKEN,
+            &json!({ "label": "Linked environment", "access": access, "purpose": "peer-link" }),
+        )
+        .await
+    }
+
     pub async fn revoke_client(&self, session_id: &str) -> Result<(), ClientError> {
         self.post_json::<Value>(HTTP_REVOKE_CLIENT, &json!({ "sessionId": session_id }))
             .await

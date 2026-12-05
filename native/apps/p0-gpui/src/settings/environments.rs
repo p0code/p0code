@@ -264,6 +264,19 @@ impl P0App {
             .into_any_element()
     }
 
+    /// Opens the add form for one machine: the code must reach it.
+    pub(crate) fn open_pair_with(
+        &mut self,
+        id: EnvironmentId,
+        label: String,
+        url: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_ui.environments.form = None;
+        self.open_add_form(Some((id, label, url)), window, cx);
+    }
+
     /// Opens the add form; with a saved environment, to pair that machine again.
     fn open_add_form(
         &mut self,

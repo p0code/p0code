@@ -136,7 +136,9 @@ below.
 | Changes (turn diffs), tool output on expand, attachment images | done | Routed by the thread's environment. |
 | Files, working-tree diff, terminal, `@` file search, attaching files, Open folder, branch/worktree, guest sharing, Preview | todo | Unavailable for a remote thread (hidden or empty), never sent to this machine: each needs the remote's folder paths and a per-environment terminal or upload path. |
 | Usage, pull requests, issues, workflows, and every Settings page | local | These act on this machine's server and say so by being the only ones. The web scopes them per environment; here they are not scoped. |
-| Machine picker, minting a code on a connected machine (`peerLinks.pairLink`), linking back both ways, address warning, "Connect to interact" | todo | Not started. |
+| Machine picker and minting the code on a paired machine | done | Link form: a Machine select (Another address, or a paired environment). A paired one needs no typed code: this app makes a `peer-link` code on it with its own session (`POST /api/auth/pairing-token`) at the chosen level and hands it to `peerLinks.link`; the address is the one this app reaches it at, editable. Exercised: this machine linked to a live remote that way and listed "Supervised · Reachable". The web's `peerLinks.pairLink` route (a code made *through* a third, already linked machine) and its Enter-code fallback are not here. |
+| Link back both ways, the address warning | todo | Not started. |
+| "Connect to interact" on a read-only linked thread | partial | A button on the read-only bar: for an environment that is paired and on it opens the thread as a remote thread; otherwise it opens Settings > Environments with "Connect to {environment}" for that machine. Compiled and wired, not exercised in a window: reaching a linked thread needs a link inside a message. The web connects by itself when it already knows a route; here the code is asked for. |
 
 What was exercised for real: two throwaway servers (loopback ports, each with its own home and its
 own label) and this app with its own socket server, all under a scrubbed environment and a fake

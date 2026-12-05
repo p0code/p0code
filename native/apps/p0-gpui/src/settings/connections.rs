@@ -29,6 +29,8 @@ const LINK_ACCESS: [&str; 5] = [
 struct LinkForm {
     address: Entity<InputState>,
     code: Entity<InputState>,
+    /// The paired environment to link without typing a code for it; empty is "Another address".
+    machine: String,
     access: &'static str,
     submitted: bool,
 }
@@ -269,6 +271,7 @@ impl P0App {
         self.settings_ui.connections.link_form = Some(LinkForm {
             address,
             code,
+            machine: String::new(),
             access: "approval-required",
             submitted: false,
         });
@@ -282,8 +285,14 @@ impl P0App {
         form.submitted = true;
         let address = clean_address(form.address.read(cx).value().as_ref());
         let code = form.code.read(cx).value().trim().to_owned();
-        if link_address_ok(&address) && !code.is_empty() {
-            self.bridge.link_peer(address, code, form.access.to_owned());
+        if form.machine.is_empty() {
+            if link_address_ok(&address) && !code.is_empty() {
+                self.bridge.link_peer(address, code, form.access.to_owned());
+            }
+        } else if link_address_ok(&address) {
+            let machine = p0_client::EnvironmentId::new(form.machine.clone());
+            self.bridge
+                .link_peer_via(&machine, address, form.access.to_owned());
         }
         cx.notify();
     }
@@ -297,8 +306,50 @@ impl P0App {
         let code = form.code.read(cx).value().trim().to_owned();
         let address_error = (form.submitted && !link_address_ok(&address))
             .then(|| self.text("Enter an https or Tailscale address."));
-        let code_error =
-            (form.submitted && code.is_empty()).then(|| self.text("Paste the pairing code."));
+        let by_machine = !form.machine.is_empty();
+        let code_error = (form.submitted && code.is_empty() && !by_machine)
+            .then(|| self.text("Paste the pairing code."));
+        // The paired environments, whose codes this app can make itself.
+        let machines = self.bridge.remote_environments();
+        let machine_picker = (!machines.is_empty()).then(|| {
+            let mut options = vec![(String::new(), self.text("Another address"))];
+            options.extend(
+                machines
+                    .iter()
+                    .map(|view| (view.id.to_string(), SharedString::from(view.label.clone()))),
+            );
+            let urls: Vec<(String, String)> = machines
+                .iter()
+                .map(|view| {
+                    (
+                        view.id.to_string(),
+                        view.url.trim_end_matches('/').to_owned(),
+                    )
+                })
+                .collect();
+            ui::select(
+                palette,
+                "conn-link-machine",
+                320.0,
+                options,
+                &form.machine,
+                cx.listener(move |this, machine: &String, window, cx| {
+                    if let Some(form) = this.settings_ui.connections.link_form.as_mut() {
+                        form.machine.clone_from(machine);
+                        // Its address is the one this app reaches it at.
+                        let url = urls
+                            .iter()
+                            .find(|(id, _)| id == machine)
+                            .map(|(_, url)| url.clone());
+                        if let Some(url) = url {
+                            form.address
+                                .update(cx, |state, cx| state.set_value(url, window, cx));
+                        }
+                    }
+                    cx.notify();
+                }),
+            )
+        });
         let (_, description) = link_access_copy(form.access);
         let options = LINK_ACCESS
             .iter()
@@ -339,8 +390,16 @@ impl P0App {
             .flex_col()
             .gap(px(12.0))
             .child(ui::text_sm(div()).child(self.text("Link an environment")))
+            .children(machine_picker.map(|picker| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(ui::text_sm(div()).child(self.text("Machine")))
+                    .child(picker)
+            }))
             .child(field("Address", &form.address, address_error))
-            .child(field("Pairing code", &form.code, code_error))
+            .children((!by_machine).then(|| field("Pairing code", &form.code, code_error)))
             .child(
                 div()
                     .flex()

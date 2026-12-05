@@ -525,11 +525,13 @@ impl P0App {
             )
             .child(
                 div()
+                    .flex_1()
                     .min_w_0()
                     .truncate()
                     .text_color(palette.muted_foreground)
                     .child(SharedString::from(status)),
             )
+            .child(self.connect_to_interact(&target, &palette, cx))
             .into_any_element();
 
         let mut pane = div()
@@ -607,5 +609,51 @@ mod tests {
                 "{reason}"
             );
         }
+    }
+}
+
+impl P0App {
+    /// The web's "Connect to interact": a paired environment opens this thread for real; one
+    /// that is not paired asks for its pairing code first, in Settings > Environments.
+    fn connect_to_interact(
+        &self,
+        target: &LinkedTarget,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let paired = self
+            .bridge
+            .remote_environments()
+            .into_iter()
+            .find(|view| view.id.as_str() == target.environment_id);
+        let url = self
+            .bridge
+            .peer_links()
+            .and_then(|links| {
+                links
+                    .into_iter()
+                    .find(|link| link.environment_id == target.environment_id)
+            })
+            .and_then(|link| link.urls.first().cloned())
+            .unwrap_or_default();
+        let (id, thread_id, label) = (
+            p0_client::EnvironmentId::new(target.environment_id.clone()),
+            target.thread_id.clone(),
+            target.label.clone(),
+        );
+        ui::button(
+            palette,
+            "linked-connect",
+            self.i18n.tr("Connect to interact").to_owned(),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if paired.as_ref().is_some_and(|view| view.enabled) {
+                this.open_thread_in(p0_client::EnvKey::Remote(id.clone()), thread_id.clone(), cx);
+            } else {
+                this.open_settings("/settings/connections", cx);
+                this.open_pair_with(id.clone(), label.clone(), url.clone(), window, cx);
+            }
+        }))
+        .into_any_element()
     }
 }

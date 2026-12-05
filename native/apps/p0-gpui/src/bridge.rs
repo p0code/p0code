@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use p0_client::{
-    AuthMode, ClientConfig, ClientError, ConnectionState, EnvKey, LinkedStreamState,
+    AuthMode, ClientConfig, ClientError, ConnectionState, EnvKey, EnvironmentId, LinkedStreamState,
     P0dLaunchConfig, P0dProcess, RpcClient, ServerAddress, ShellState, ShellStore, ThreadState,
     ThreadStore, read_desktop_secret_file, run_durable_stream, wait_until_connected,
 };
@@ -735,6 +735,24 @@ impl AppBridge {
     /// Links an environment; the form stays up until the server answers, so a refused code can
     /// be corrected. Returns false while an earlier link is still being made.
     pub fn link_peer(&self, url: String, pairing_code: String, access: String) -> bool {
+        self.link_peer_with(url, Ok(pairing_code), access)
+    }
+
+    /// Links a paired environment without asking for its code: the code is made on it, with this
+    /// app's own session there, at the level the link is to have. `false` when that environment
+    /// is not connected or an earlier link is still being made.
+    pub fn link_peer_via(&self, machine: &EnvironmentId, url: String, access: String) -> bool {
+        match self.remote_client(&EnvKey::Remote(machine.clone())) {
+            Some(client) => self.link_peer_with(url, Err(client), access),
+            None => {
+                self.set_notice("Link environment: that environment is not connected.".to_owned());
+                false
+            }
+        }
+    }
+
+    /// `code` is the pairing code, or the connection of the machine to make one on.
+    fn link_peer_with(&self, url: String, code: Result<String, RpcClient>, access: String) -> bool {
         if self.peer_link_busy.swap(true, Ordering::Relaxed) {
             return false;
         }
@@ -747,6 +765,10 @@ impl AppBridge {
         let changed = self.changed.clone();
         self.rt.spawn(async move {
             let linked = async {
+                let pairing_code = match code {
+                    Ok(code) => code,
+                    Err(machine) => machine.create_link_code(&access).await?.credential,
+                };
                 client.link_peer(&url, &pairing_code, &access).await?;
                 client.list_peer_links().await
             }
