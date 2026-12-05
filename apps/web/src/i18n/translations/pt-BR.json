@@ -13523,5 +13523,18 @@
   "421c343a8d6d25e7": "its version is no longer registered",
   "eeaf03fc9de75822": "{choice} needs a reason.",
   "12f8b39eff47ab09": "{error} Showing the issues that loaded.",
-  "c3fa0fc3d5cac044": "answered {time}"
+  "c3fa0fc3d5cac044": "answered {time}",
+  "e62a01a7a1a6a86f": "Responda ou descarte as mensagens de convidado pendentes antes de substituir este link.",
+  "6b0312653a773a9e": "Código para aprovar {level}",
+  "c8f9076e0e0aa4bd": "Expira {time}",
+  "2a78a93c50645113": "Não foi possível ler a conversa compartilhada.",
+  "115ccd0922a2ee17": "Os links de convidado estão desativados. Ative-os em Configurações > Labs.",
+  "6952ec5a7dbc359c": "Links de convidado precisam de uma origem HTTPS pública.",
+  "811caf913e340e1e": "Vincule um relay auto-hospedado em Configurações → Compartilhamento e acesso.",
+  "ffa851c5b018ac25": "Outros apps alcançam este servidor por um relay auto-hospedado, e nenhum está vinculado.",
+  "698660ac3ef7359b": "O link de convidado mudou enquanto era criado.",
+  "bb5c1c893505370d": "O relay ainda não tem certificado. Os convidados poderão abrir um link quando houver um.",
+  "2e2540420d3969b5": "O relay está reconectando. Os convidados poderão abrir um link quando estiver conectado.",
+  "575e98a9ffe32ab8": "Este servidor não tem app web, então um convidado veria um erro. Compile com `vp run --filter p0 build` e reinicie.",
+  "caf36ceaff30669a": "Esta conversa não pode ser compartilhada."
 }

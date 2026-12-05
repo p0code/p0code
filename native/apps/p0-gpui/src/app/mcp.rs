@@ -206,7 +206,7 @@ impl P0App {
                 )))
                 .child(ui::note(
                     palette,
-                    self.text("Link a self-hosted relay in Settings -> Sharing & access."),
+                    self.text("Link a self-hosted relay in Settings → Sharing & access."),
                 ))
                 .child(
                     div()

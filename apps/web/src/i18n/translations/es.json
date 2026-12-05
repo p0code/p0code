@@ -13518,5 +13518,18 @@
   "421c343a8d6d25e7": "its version is no longer registered",
   "eeaf03fc9de75822": "{choice} needs a reason.",
   "12f8b39eff47ab09": "{error} Showing the issues that loaded.",
-  "c3fa0fc3d5cac044": "answered {time}"
+  "c3fa0fc3d5cac044": "answered {time}",
+  "e62a01a7a1a6a86f": "Responde o descarta los mensajes de invitado pendientes antes de reemplazar este enlace.",
+  "6b0312653a773a9e": "Código para aprobar {level}",
+  "c8f9076e0e0aa4bd": "Caduca {time}",
+  "2a78a93c50645113": "No se pudo leer el hilo compartido.",
+  "115ccd0922a2ee17": "Los enlaces de invitado están desactivados. Actívalos en Ajustes > Labs.",
+  "6952ec5a7dbc359c": "Los enlaces de invitado necesitan un origen HTTPS público.",
+  "811caf913e340e1e": "Vincula un relay autoalojado en Ajustes → Compartir y acceso.",
+  "ffa851c5b018ac25": "Otras apps llegan a este servidor mediante un relay autoalojado y no hay ninguno vinculado.",
+  "698660ac3ef7359b": "El enlace de invitado cambió mientras se creaba.",
+  "bb5c1c893505370d": "El relay aún no tiene certificado. Los invitados podrán abrir un enlace cuando lo tenga.",
+  "2e2540420d3969b5": "El relay se está reconectando. Los invitados podrán abrir un enlace cuando esté conectado.",
+  "575e98a9ffe32ab8": "Este servidor no tiene app web, así que un invitado vería un error. Compílala con `vp run --filter p0 build` y reinicia.",
+  "caf36ceaff30669a": "Este hilo no se puede compartir."
 }

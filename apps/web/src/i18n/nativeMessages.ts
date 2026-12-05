@@ -128,6 +128,21 @@ const NATIVE_CLIENT_MESSAGES = [
   msg("{choice} needs a reason."),
   msg("{error} Showing the issues that loaded."),
   msg("answered {time}"),
+  msg("Answer or dismiss waiting guest messages before replacing this link."),
+  msg("Code to approve {level}"),
+  msg("Expires {time}"),
+  msg("Failed to read the shared thread."),
+  msg("Guest links are off. Turn them on in Settings > Labs."),
+  msg("Guest links need a public HTTPS origin."),
+  msg("Link a self-hosted relay in Settings → Sharing & access."),
+  msg("Other apps reach this server through a self-hosted relay, and none is linked."),
+  msg("The guest link changed while it was being created."),
+  msg("The relay has no certificate yet. Guests can open a link once it has one."),
+  msg("The relay is reconnecting. Guests can open a link once it is connected."),
+  msg(
+    "This server has no web app, so a guest would see an error. Build it with `vp run --filter p0 build` and restart.",
+  ),
+  msg("This thread cannot be shared."),
 ] as const;
 
 void NATIVE_CLIENT_MESSAGES;

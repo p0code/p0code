@@ -13523,5 +13523,18 @@
   "421c343a8d6d25e7": "its version is no longer registered",
   "eeaf03fc9de75822": "{choice} needs a reason.",
   "12f8b39eff47ab09": "{error} Showing the issues that loaded.",
-  "c3fa0fc3d5cac044": "answered {time}"
+  "c3fa0fc3d5cac044": "answered {time}",
+  "e62a01a7a1a6a86f": "Répondez aux messages d'invité en attente ou ignorez-les avant de remplacer ce lien.",
+  "6b0312653a773a9e": "Code pour approuver {level}",
+  "c8f9076e0e0aa4bd": "Expire {time}",
+  "2a78a93c50645113": "Impossible de lire le fil partagé.",
+  "115ccd0922a2ee17": "Les liens d'invité sont désactivés. Activez-les dans Réglages > Labs.",
+  "6952ec5a7dbc359c": "Les liens d'invité nécessitent une origine HTTPS publique.",
+  "811caf913e340e1e": "Associez un relais auto-hébergé dans Réglages → Partage et accès.",
+  "ffa851c5b018ac25": "Les autres apps atteignent ce serveur via un relais auto-hébergé, et aucun n'est associé.",
+  "698660ac3ef7359b": "Le lien d'invité a changé pendant sa création.",
+  "bb5c1c893505370d": "Le relais n'a pas encore de certificat. Les invités pourront ouvrir un lien dès qu'il en aura un.",
+  "2e2540420d3969b5": "Le relais se reconnecte. Les invités pourront ouvrir un lien une fois connecté.",
+  "575e98a9ffe32ab8": "Ce serveur n'a pas d'app web, un invité verrait donc une erreur. Compilez-la avec `vp run --filter p0 build` puis redémarrez.",
+  "caf36ceaff30669a": "Ce fil ne peut pas être partagé."
 }

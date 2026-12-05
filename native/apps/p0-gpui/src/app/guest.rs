@@ -300,7 +300,7 @@ impl P0App {
                     .gap(px(8.0))
                     .child(ui::note(
                         palette,
-                        self.text("Link a self-hosted relay in Settings -> Sharing & access."),
+                        self.text("Link a self-hosted relay in Settings → Sharing & access."),
                     ))
                     .child(
                         ui::button(palette, "guest-open-relay", self.text("Open settings"))
