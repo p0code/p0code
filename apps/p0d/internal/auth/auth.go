@@ -137,14 +137,18 @@ func isRemoteReachable(host string) bool {
 
 func (a *Authenticator) signingKey() ([]byte, error) {
 	a.keyMu.Lock()
-	defer a.keyMu.Unlock()
-	if a.key != nil {
-		return a.key, nil
+	cached := a.key
+	a.keyMu.Unlock()
+	if cached != nil {
+		return cached, nil
 	}
+	// Not under the lock: a keychain lookup can stall, and callers must not queue behind it.
 	key, err := readSecret(a.secretsDir, signingSecretName)
 	if err != nil {
 		return nil, err
 	}
+	a.keyMu.Lock()
+	defer a.keyMu.Unlock()
 	a.key = key
 	return key, nil
 }

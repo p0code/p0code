@@ -36,10 +36,11 @@ const tryLoadKeychain = async (
   secretsDir: string,
   platform: NodeJS.Platform,
 ): Promise<KeychainStore | null> => {
+  // The server reads files unless the keychain is asked for, and files never prompt.
   if (
     (process.env.P0CODE_SECRET_BACKEND ?? process.env.HHHCODE_SECRET_BACKEND)
       ?.trim()
-      .toLowerCase() === "file" ||
+      .toLowerCase() !== "keychain" ||
     process.env.VITEST
   ) {
     return null;

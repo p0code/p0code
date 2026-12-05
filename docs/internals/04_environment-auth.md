@@ -176,22 +176,25 @@ URL remains valid until it expires even if the session or grant is revoked.
 ## Credential storage
 
 Server credentials (signing keys, share/MCP/asset keys, peer links, provider auth, self-hosted
-relay tunnel and ACME/TLS private keys, and plugin secrets) live in the OS
-keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) via
+relay tunnel and ACME/TLS private keys, and plugin secrets) are `0600` files in the `secrets`
+directory, as in stock T3 Code. Only `P0CODE_SECRET_BACKEND=keychain` moves them to the OS keychain
+(macOS Keychain, Windows Credential Manager, Linux Secret Service) via
 [`ServerSecretStore.ts`](../../apps/server/src/auth/ServerSecretStore.ts) and
 [`credentialKeychain.ts`](../../packages/shared/src/credentialKeychain.ts), namespaced by a hash
 of the resolved `secrets` directory so multiple homes never collide. Values larger than Windows
 Credential Manager's 2.5 KiB limit are chunked transparently.
 
+Nothing else may touch the keychain without that setting, including `p0d` and the T3 Code import:
+a macOS prompt waits for someone at the computer, and a server driven remotely has nobody there.
+`p0d` also bounds how long a request waits for a keychain answer.
+
 - **Replay-marker exception.** Single-use replay markers and nonces (`dpop-proof-*`,
   `cloud-mint-jti-*`, `cloud-mint-nonce-*`, `cloud-health-jti-*`, `cloud-health-nonce-*`) are not
   credentials, can number in the thousands, and rely on atomic filesystem creation, so they stay as
-  files in `userdata/secrets/`. Every other name defaults to the keychain.
-- **Upgrade and fallback.** On startup, existing credential `.bin` files in `userdata/secrets/` are
-  written to the keychain, verified by read-back, and then deleted. A `keychain-backend` marker file
-  prevents silently falling back to files if a keychain-backed home starts with a locked keychain.
-  On headless hosts with no keychain, the server logs a warning and falls back to `0600` files
-  (override with `P0CODE_SECRET_BACKEND=keychain|file`).
+  files in `userdata/secrets/` with either backend.
+- **Moving to the keychain.** With the keychain backend, existing credential `.bin` files are
+  written to the keychain on startup, verified by read-back, and then deleted. A keychain that cannot
+  be used then fails startup rather than falling back to files.
 - **Desktop and mobile.** Desktop seals its saved environment and catalog secrets with Electron
   `safeStorage` (keychain-backed key); mobile uses `expo-secure-store` (iOS Keychain / Android
   Keystore).

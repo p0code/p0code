@@ -76,7 +76,7 @@ export function MigrateFromT3Row() {
       ? gt("Already imported from {stock}. You can re-import anytime; current data is backed up.", {
           stock: state.stockHome,
         })
-      : gt("Import threads, settings, providers, and keychain credentials from {stock}.", {
+      : gt("Import threads, settings, providers, and sign-ins from {stock}.", {
           stock: state.stockHome,
         });
 
@@ -105,9 +105,9 @@ export function MigrateFromT3Row() {
             <AlertDialogDescription>
               <T>
                 p0code will stop its local server, copy your threads, settings, and providers from{" "}
-                <Var>{state.stockHome}</Var> into <Var>{state.appHome}</Var>, import credentials
-                into the OS keychain, and restart. Your T3 Code folder is never modified, and your
-                current p0code folder is moved aside as a backup.
+                <Var>{state.stockHome}</Var> into <Var>{state.appHome}</Var>, import your sign-ins,
+                and restart. Your T3 Code folder is never modified, and your current p0code folder
+                is moved aside as a backup.
               </T>
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -165,7 +165,7 @@ func (a *Authenticator) issuingKey() ([]byte, error) {
 	if !errors.Is(err, errSecretMissing) {
 		return key, err
 	}
-	if _, statErr := os.Stat(filepath.Join(a.secretsDir, keychainMarkerFile)); statErr == nil {
+	if keychainBacked(a.secretsDir) {
 		return nil, fmt.Errorf("%s is missing from the OS keychain", signingSecretName)
 	}
 	fresh := make([]byte, 32)

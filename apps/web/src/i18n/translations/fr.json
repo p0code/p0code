@@ -9218,12 +9218,12 @@
   "e957ae991e84b738": "Could not migrate from T3 Code",
   "92aa06d4e92f5671": "No stock T3 Code data found in {stock}.",
   "1231338ac4172515": "Already imported from {stock}. You can re-import anytime; current data is backed up.",
-  "fcb9f48cb444d36c": "Import threads, settings, providers, and keychain credentials from {stock}.",
+  "c880dfb028b772af": "Import threads, settings, providers, and sign-ins from {stock}.",
   "4861552fd7845b14": "Migrate from T3 Code",
   "ff20dbcb39a77ad9": "Migrating…",
   "e6cdd06693e7498c": "Migrate…",
   "3886097f275eda2e": "Migrate from T3 Code?",
-  "b4e42ad82f721d72": [
+  "c21689f99580af90": [
     "p0code will stop its local server, copy your threads, settings, and providers from",
     " ",
     {
@@ -9237,7 +9237,7 @@
       "k": "_gt_value_2",
       "v": "v"
     },
-    ", import credentials into the OS keychain, and restart. Your T3 Code folder is never modified, and your current p0code folder is moved aside as a backup."
+    ", import your sign-ins, and restart. Your T3 Code folder is never modified, and your current p0code folder is moved aside as a backup."
   ],
   "c72c9373bb2b8837": "Keep environment ID",
   "e4e93466df3a2eb6": "Keep paired devices working without re-pairing. Do not run T3 Code and p0code at the same time if enabled.",

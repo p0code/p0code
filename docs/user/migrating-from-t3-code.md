@@ -37,17 +37,15 @@ its own. Because that first start already creates `~/.p0code`, import afterwards
 - Attachments and browser artifacts.
 - Every provider instance in your settings (Claude, Codex, Antigravity, OpenCode, Pi, Cursor,
   Grok, Kiro, ACP agents, fx, Muse Code), including extra accounts, their order and account
-  profiles, provider homes that T3 Code kept inside `~/.t3`, provider sign-ins (imported straight
-  into the OS keychain rather than copied as files), and usage-limit state.
+  profiles, provider homes that T3 Code kept inside `~/.t3`, provider sign-ins, and usage-limit state.
 
 ## Where credentials live
 
-p0code stores its own credentials (signing keys, peer links, provider sign-ins, self-hosted relay
-and TLS private keys, and plugin secrets) in your OS keychain (macOS Keychain, Windows Credential
-Manager, or Linux Secret Service). You can check the active backend under **Settings → Secrets**.
-On a headless Linux server with no keychain available, p0code logs a warning at startup and falls
-back to owner-only files (`P0CODE_SECRET_BACKEND=file` silences the warning;
-`P0CODE_SECRET_BACKEND=keychain` requires a keychain).
+p0code keeps its own credentials (signing keys, peer links, provider sign-ins, self-hosted relay
+and TLS private keys, and plugin secrets) in owner-only files, so it never asks to use your OS
+keychain. To keep them in the keychain instead (macOS Keychain, Windows Credential Manager, or
+Linux Secret Service), start the server with `P0CODE_SECRET_BACKEND=keychain`. You can check which
+is in use under **Settings → Secrets**.
 
 Paths that pointed into `~/.t3` are rewritten to `~/.p0code`. T3 Code's own folder is only read:
 nothing in `~/.t3` is changed, moved or deleted.

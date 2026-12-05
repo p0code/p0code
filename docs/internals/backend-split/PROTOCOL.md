@@ -45,7 +45,7 @@ token = base64url(JSON claims) "." base64url(HMAC-SHA256(key, <the base64url cla
 
 base64url is unpadded. `key` is the 32 random bytes of the server secret
 `server-signing-key`: the file `<home>/secrets/server-signing-key.bin`, or, when
-`<home>/secrets/keychain-backend` exists (and `P0CODE_SECRET_BACKEND` is not `file`),
+`P0CODE_SECRET_BACKEND=keychain` and `<home>/secrets/keychain-backend` exists,
 the OS keychain entry service `p0code`, account `<ns>:server-signing-key` where
 `ns = sha256(realpath(<home>/secrets)).hex[0:16]`. The entry value is `b:<base64>`, or
 `c:<gen>:<count>` with chunks at accounts `<ns>#<gen>.<i>:server-signing-key`
@@ -298,7 +298,8 @@ required scope: settings:write.","requiredScope":"orchestration:operate",
 - Behind p0d the legacy server sees every client as `127.0.0.1`; it takes the client
   IP from the last `X-Forwarded-For` entry, which p0d sets.
 - With the keychain backend on macOS, p0d reads the signing key through
-  `/usr/bin/security`, which may show a keychain access prompt the first time.
+  `/usr/bin/security`, which may show a keychain access prompt the first time. Until someone
+  answers it, requests that need the key fail after a few seconds instead of waiting.
 - `/ws` must not enforce `Origin` itself (cookie credentials already did); Go's
   `coder/websocket` rejects cross-origin upgrades unless `InsecureSkipVerify` is set.
 - The session store's "connected" flag lives in the legacy server's memory and only
