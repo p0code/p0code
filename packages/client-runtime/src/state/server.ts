@@ -1638,6 +1638,16 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:plugins:invoke",
       tag: WS_METHODS.pluginsInvoke,
     }),
+    inspectStorage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:inspectStorage",
+      tag: WS_METHODS.serverInspectStorage,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    purgeAgentStorage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:purgeAgentStorage",
+      tag: WS_METHODS.serverPurgeAgentStorage,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

@@ -43,7 +43,11 @@ import {
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItemStatus,
 } from "./orchestrationV2.ts";
-import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
+import {
+  ProviderOptionSelection,
+  ProviderOptionSelections,
+  ProviderOptionSelectionValue,
+} from "./model.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
@@ -778,6 +782,32 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   }),
 });
 export type OrchestratorMcpScheduledTask = typeof OrchestratorMcpScheduledTask.Type;
+
+export const OrchestratorMcpSetThreadTeamInput = Schema.Struct({
+  mode: Schema.Literals(["custom", "off", "default"]).annotate({
+    description: "`custom` saves `members`. `default` follows the user's global team.",
+  }),
+  members: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+        whenToUse: Schema.String.check(Schema.isMaxLength(1_000)),
+        instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4_000))),
+        providerInstanceId: ProviderInstanceId,
+        model: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+        options: Schema.optionalKey(ProviderOptionSelections),
+        runtimeMode: Schema.optionalKey(Schema.Literals(["inherit", "approval-required"])),
+      }),
+    ).check(Schema.isMaxLength(8)),
+  ),
+});
+export type OrchestratorMcpSetThreadTeamInput = typeof OrchestratorMcpSetThreadTeamInput.Type;
+
+export const OrchestratorMcpSetThreadTeamResult = Schema.Struct({
+  /** The members now in force for this thread; empty when no team is. */
+  members: Schema.Array(Schema.String),
+});
+export type OrchestratorMcpSetThreadTeamResult = typeof OrchestratorMcpSetThreadTeamResult.Type;
 
 export const OrchestratorMcpScheduleTaskResult = OrchestratorMcpScheduledTask;
 export type OrchestratorMcpScheduleTaskResult = typeof OrchestratorMcpScheduleTaskResult.Type;

@@ -7,9 +7,10 @@ import type {
   UsageModelSelector,
   UsageResolution,
   UsageTokenTotals,
+  UsageUpstreamProviderTotals,
 } from "@t3tools/contracts";
 
-import { EMPTY_TOTALS, type UsageRecord } from "@t3tools/provider-core/server/usage";
+import { EMPTY_TOTALS, totalTokens, type UsageRecord } from "@t3tools/provider-core/server/usage";
 import { cacheSavingsUsd, lookupRate, priceUsage, type RateTable } from "./usagePricing.ts";
 
 // en-CA gives ISO-ordered parts in the requested zone; Date getters are host-local.
@@ -48,6 +49,10 @@ function makeDayFormatter(timeZone: string): (timestampMs: number) => string {
 const QUARTER_HOUR_MS = 15 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
+type MutableUpstreamTotals = {
+  -readonly [K in keyof UsageUpstreamProviderTotals]: UsageUpstreamProviderTotals[K];
+};
+
 interface MutableBucket {
   totals: { -readonly [K in keyof UsageTokenTotals]: number };
   costUsd: number;
@@ -61,6 +66,7 @@ interface MutableBucket {
   unpricedTokens: number;
   providerReportedRecords: number;
   sessions: Set<string>;
+  upstreamProviders?: Map<string | null, MutableUpstreamTotals>;
 }
 
 export interface AggregateOptions {
@@ -349,13 +355,26 @@ export class UsageAggregator {
     bucket.records += 1;
     if (priced.costSource === "unpriced") {
       bucket.unpricedRecords += 1;
-      bucket.unpricedTokens +=
-        record.totals.uncachedInputTokens +
-        record.totals.cachedInputTokens +
-        record.totals.cacheCreationTokens +
-        record.totals.outputTokens;
+      bucket.unpricedTokens += totalTokens(record.totals);
     }
     if (priced.costSource === "providerReported") bucket.providerReportedRecords += 1;
+
+    if (record.provider === "opencode") {
+      const providers = (bucket.upstreamProviders ??= new Map());
+      const providerId = record.upstreamProviderId ?? null;
+      const upstream = providers.get(providerId) ?? {
+        providerId,
+        costUsd: 0,
+        totalTokens: 0,
+        records: 0,
+        unpricedRecords: 0,
+      };
+      upstream.costUsd += priced.costUsd;
+      upstream.totalTokens += totalTokens(record.totals);
+      upstream.records += 1;
+      if (priced.costSource === "unpriced") upstream.unpricedRecords += 1;
+      providers.set(providerId, upstream);
+    }
   }
 
   // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.
@@ -434,6 +453,9 @@ export class UsageAggregator {
         provider: provider as UsageBucket["provider"],
         model,
         ...(sourcePath === "" ? {} : { sourcePath }),
+        ...(bucket.upstreamProviders === undefined
+          ? {}
+          : { upstreamProviders: [...bucket.upstreamProviders.values()] }),
         totals: { ...bucket.totals },
         costUsd: bucket.costUsd,
         cacheSavingsUsd: bucket.cacheSavingsUsd,

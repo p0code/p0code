@@ -4457,3 +4457,22 @@ it.effect("keeps saved usage data when removing a settled checkout", () =>
     }),
   ),
 );
+
+it.live("pauses agent cache cleanup when a thread in another project is running", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const fixture = yield* cleanupFixture();
+      fixture.setThreads([shell({ status: "running", activeRunId: RunId.make("busy") })]);
+      const preview = yield* fixture.service.inspectStorage;
+      expect(preview.busy).toBe(true);
+      expect(preview.reclaimable).toBe(0);
+      expect(yield* fixture.service.purgeAgentStorage(preview.plan)).toEqual({
+        bytesFreed: 0,
+        failed: false,
+      });
+      expect((yield* fixture.service.purgeAgentStorage(preview.plan).pipe(Effect.flip))._tag).toBe(
+        "StorageInspectionError",
+      );
+    }),
+  ),
+);

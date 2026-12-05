@@ -2700,6 +2700,10 @@ export function makeClaudeQueryOptions(input: {
           },
         } as ClaudeSdkSettings);
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
+  const disallowedTools = [
+    ...(input.disallowedTools ?? []),
+    ...(input.mcpServers === undefined ? [] : CLAUDE_CRON_TOOLS),
+  ];
 
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
@@ -2721,7 +2725,7 @@ export function makeClaudeQueryOptions(input: {
     ...threadIdentity,
     ...(input.resumeSessionAt === undefined ? {} : { resumeSessionAt: input.resumeSessionAt }),
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
-    ...(input.disallowedTools === undefined ? {} : { disallowedTools: [...input.disallowedTools] }),
+    ...(disallowedTools.length === 0 ? {} : { disallowedTools }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
     ...(input.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
@@ -2909,6 +2913,9 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
 const CLAUDE_CONVENE_JUDGES_TOOL = `mcp__${CLAUDE_T3_MCP_SERVER}__convene_judges`;
+
+// Claude's crons die with its process and never show in p0code, which has `schedule_task`.
+const CLAUDE_CRON_TOOLS = ["CronCreate", "CronDelete", "CronList"];
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -13776,7 +13783,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     Effect.orElseSucceed(() => adapterOptions.settings.idleCompaction),
                   )
                 : adapterOptions.settings.idleCompaction;
-              if (idleCompaction === "off") {
+              // T3 Code's own compaction is already on its way, so asking would only stall it.
+              const message = (yield* Ref.get(activeTurn))?.input.message;
+              if (
+                idleCompaction === "off" ||
+                (message?.creationSource === "server" &&
+                  isCompactionCommandMessage({
+                    role: "user",
+                    ...message,
+                  }))
+              ) {
                 return { behavior: "completed" as const, result: "continue" as const };
               }
               const ageMinutes =

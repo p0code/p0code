@@ -362,11 +362,21 @@ export const make = Effect.gen(function* () {
     // Saved rates answer without the network; only a server that never fetched a table waits for one.
     yield* loadSavedRates;
     if (rates.size === 0) yield* ensureRates(false);
-    const overrides = yield* settingsService.getSettings.pipe(
-      Effect.map((settings) => createOverrideRateTable(settings.usagePriceOverrides)),
-      Effect.orElseSucceed((): RateTable => new Map()),
+    const { overrides, aliases } = yield* settingsService.getSettings.pipe(
+      Effect.map((settings) => ({
+        overrides: createOverrideRateTable(settings.usagePriceOverrides),
+        aliases: resolveModelAliases(settings.usageModelAliases),
+      })),
+      Effect.orElseSucceed(() => ({
+        overrides: new Map() as RateTable,
+        aliases: new Map<string, string>(),
+      })),
     );
-    return inputs.map(({ model, totals }) => {
+    return inputs.map(({ model: recorded, totals }) => {
+      // Turns record OpenCode models as `provider/model`, while transcripts, and so the
+      // aliases picked on the Usage page, name them without the provider.
+      const model =
+        aliases.get(recorded) ?? aliases.get(recorded.slice(recorded.indexOf("/") + 1)) ?? recorded;
       const priced = priceUsage(
         rates,
         { model, totals, speed: "standard", reportedCostUsd: null },

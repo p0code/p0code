@@ -97,6 +97,7 @@ import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MigrateFromT3Row } from "./MigrateFromT3Row";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
+import { TeamSettingsSection } from "./TeamSettingsSection";
 import { JudgesSettingsSection } from "./JudgesSettingsSection";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import { NotificationSettings } from "./NotificationSettings";
@@ -1994,7 +1995,7 @@ function ScopedCompactIdleThreadsRow() {
       mixed={idleCompaction.mixed}
       {...setting("compact-idle-threads")}
       description={gt(
-        "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
+        "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Unless set to Never, recently used ones are also compacted in the hour before a weekly or monthly usage limit resets with usage left. Each Claude provider can override this.",
       )}
       resetAction={
         globalIdleCompaction(settings) !== globalIdleCompaction(DEFAULT_UNIFIED_SETTINGS) ? (
@@ -2113,6 +2114,7 @@ export function ThreadsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <TeamSettingsSection />
       <JudgesSettingsSection />
       <SettingsSection id="new-projects" title={gt("New projects")}>
         <NewProjectLocationSetting />

@@ -54,7 +54,7 @@ function parseOpenCodeMessage(
   const cache = object(usage.cache);
   const modelReference = object(message.model);
   const model = text(modelReference.id) || text(modelReference.modelID) || text(message.modelID);
-  const providerId = text(modelReference.providerID) || text(message.providerID);
+  const providerId = text(modelReference.providerID).trim() || text(message.providerID).trim();
   const timestampMs = object(message.time).created ?? fallback.timestampMs;
   if (!model || typeof timestampMs !== "number" || !Number.isFinite(timestampMs)) return null;
   const reasoningTokens = tokens(usage.reasoning);
@@ -72,6 +72,7 @@ function parseOpenCodeMessage(
   const free = OPENCODE_GATEWAYS.has(providerId) && model.endsWith("-free");
   return {
     provider: "opencode",
+    ...(providerId ? { upstreamProviderId: providerId } : {}),
     timestampMs,
     model,
     ...(prefix !== undefined && !model.includes("/") ? { rateModel: `${prefix}/${model}` } : {}),

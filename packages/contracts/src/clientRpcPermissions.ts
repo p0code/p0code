@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
+  AuthDiagnosticsReadScope,
   AuthAccessWriteScope,
   AuthDeployOperateScope,
   AuthFilesystemReadScope,
@@ -85,6 +86,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,
+  [WS_METHODS.serverInspectStorage]: AuthDiagnosticsReadScope,
+  [WS_METHODS.serverPurgeAgentStorage]: AuthSettingsWriteScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Moving old credentials into p0code changes what this home stores.
   [WS_METHODS.serverImportLegacyKeychain]: AuthSettingsWriteScope,

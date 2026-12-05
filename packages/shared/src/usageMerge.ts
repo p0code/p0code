@@ -7,6 +7,7 @@ import {
   type UsageSourceFingerprint,
   type UsageSummary,
   type UsageTokenTotals,
+  type UsageUpstreamProviderTotals,
 } from "@t3tools/contracts";
 
 export interface EnvironmentUsage {
@@ -28,6 +29,7 @@ export interface ProviderTotals {
 export interface ModelTotals {
   readonly model: string;
   readonly provider: UsageProviderKind;
+  readonly upstreamProviders?: readonly UsageUpstreamProviderTotals[];
   readonly costUsd: number;
   readonly totalTokens: number;
   readonly tokens: UsageTokenTotals;
@@ -37,6 +39,10 @@ export interface ModelTotals {
   readonly costShare: number;
   readonly tokenShare: number;
 }
+
+type MutableUpstreamTotals = {
+  -readonly [K in keyof UsageUpstreamProviderTotals]: UsageUpstreamProviderTotals[K];
+};
 
 /** When every record lacks rates, costUsd is unknown and must not be displayed as a dollar figure. */
 export function isModelCostUnknown(model: ModelTotals): boolean {
@@ -385,6 +391,7 @@ export function mergeUsage(
     string,
     {
       provider: UsageProviderKind;
+      upstreamProviders: Map<string | null, MutableUpstreamTotals> | undefined;
       costUsd: number;
       totalTokens: number;
       tokens: UsageTokenTotals;
@@ -473,6 +480,7 @@ export function mergeUsage(
       const modelKey = `${bucket.provider} ${bucket.model}`;
       const model = modelAccumulator.get(modelKey) ?? {
         provider: bucket.provider,
+        upstreamProviders: undefined,
         costUsd: 0,
         totalTokens: 0,
         tokens: {
@@ -501,6 +509,28 @@ export function mergeUsage(
         model.unpricedTokens += bucket.unpricedTokens;
       } else if (bucket.records > 0) {
         model.unpricedTokens += (tokens * bucket.unpricedRecords) / bucket.records;
+      }
+      if (bucket.provider === "opencode") {
+        const providers = (model.upstreamProviders ??= new Map());
+        for (const upstream of bucket.upstreamProviders ?? [
+          {
+            providerId: null,
+            costUsd: bucket.costUsd,
+            totalTokens: tokens,
+            records: bucket.records,
+            unpricedRecords: bucket.unpricedRecords,
+          },
+        ]) {
+          const existing = providers.get(upstream.providerId);
+          if (existing === undefined) {
+            providers.set(upstream.providerId, { ...upstream });
+          } else {
+            existing.costUsd += upstream.costUsd;
+            existing.totalTokens += upstream.totalTokens;
+            existing.records += upstream.records;
+            existing.unpricedRecords += upstream.unpricedRecords;
+          }
+        }
       }
       modelAccumulator.set(modelKey, model);
 
@@ -557,6 +587,15 @@ export function mergeUsage(
     .map(([key, totals]) => ({
       model: key.slice(key.indexOf(" ") + 1),
       provider: totals.provider,
+      ...(totals.upstreamProviders === undefined
+        ? {}
+        : {
+            upstreamProviders: [...totals.upstreamProviders.values()].sort((a, b) => {
+              if (a.providerId === null) return b.providerId === null ? 0 : 1;
+              if (b.providerId === null) return -1;
+              return a.providerId.localeCompare(b.providerId);
+            }),
+          }),
       costUsd: totals.costUsd,
       totalTokens: totals.totalTokens,
       tokens: totals.tokens,

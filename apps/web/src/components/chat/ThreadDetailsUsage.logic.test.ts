@@ -145,6 +145,38 @@ describe("resolveThreadDetailsLimits", () => {
     expect(forModel("unknown/model")).toBeNull();
   });
 
+  it("hides route-scoped quotas when the model is unknown, keeping account-wide ones", () => {
+    const opencode = {
+      ...claudeInstance(limitsAt(10)),
+      driver: ProviderDriverKind.make("opencode"),
+    };
+    const goWeekly = {
+      id: "go_weekly",
+      kind: "weekly" as const,
+      label: "Go · Weekly",
+      providerIds: ["opencode-go"],
+      usedPercent: 36,
+    };
+    const accountWide = opencode.usageLimits!.windows[0]!;
+    const resolve = (windows: ServerProviderUsageLimits["windows"]) =>
+      resolveThreadDetailsLimits(
+        instanceId,
+        null,
+        [{ ...opencode, usageLimits: { checkedAt, windows } }],
+        [],
+        now,
+      );
+    expect(resolve([goWeekly])).toBeNull();
+    expect(resolve([accountWide, goWeekly])).toEqual({
+      kind: "instance",
+      limits: { checkedAt, windows: [accountWide] },
+    });
+    expect(resolve([accountWide])).toEqual({
+      kind: "instance",
+      limits: { checkedAt, windows: [accountWide] },
+    });
+  });
+
   it("keeps an instance's failed reading instead of a hub it is not sent to", () => {
     const failed: ServerProviderUsageLimits = {
       checkedAt,

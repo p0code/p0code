@@ -1,3 +1,5 @@
+import { t3TeamPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { resolveAgentTeam } from "@t3tools/contracts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -1139,14 +1141,12 @@ export const layer: Layer.Layer<
           failure,
           threadDisposition: "reusable",
         });
-        const responseStreamingMode = yield* Effect.gen(function* () {
-          const responseStreamingMode = yield* serverSettings.getSettings.pipe(
-            Effect.map(
-              (settings) =>
-                resolveProjectSettings(settings, input.appThread.projectId).settings
-                  .responseStreamingMode,
-            ),
-          );
+        const executionSettings = yield* Effect.gen(function* () {
+          const teamSettings = yield* serverSettings.getSettings;
+          const responseStreamingMode = resolveProjectSettings(
+            teamSettings,
+            input.appThread.projectId,
+          ).settings.responseStreamingMode;
           yield* input.baseline ?? captureRunBaseline(input);
           if (
             input.shouldStartProviderTurn !== undefined &&
@@ -1154,7 +1154,7 @@ export const layer: Layer.Layer<
           ) {
             return null;
           }
-          return responseStreamingMode;
+          return { responseStreamingMode, teamSettings };
         }).pipe(
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
@@ -1198,7 +1198,7 @@ export const layer: Layer.Layer<
               }),
           ),
         );
-        if (responseStreamingMode === null) {
+        if (executionSettings === null) {
           return;
         }
         const terminalEvent = yield* Ref.make<ProviderTerminalEvent | null>(null);
@@ -1264,7 +1264,9 @@ export const layer: Layer.Layer<
         // continuation. Unlike the root's, these must hold the stream past owner loss.
         const childSnapshotPendingWork = new Set<ProviderThreadId>();
         let rootTurnOwnershipChecked = false;
-        const assistantStreaming = makeAssistantStreamingFilter(responseStreamingMode);
+        const assistantStreaming = makeAssistantStreamingFilter(
+          executionSettings.responseStreamingMode,
+        );
         // Set when ingestion ends or finalization settles the run's open items, which a later
         // streaming snapshot must not reopen.
         let idleFlushClosed = false;
@@ -2223,6 +2225,15 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
+        const { teamSettings } = executionSettings;
+        // Delegated children have their own brief and must not recursively inherit the default roster.
+        const team = isDelegatedAppThread(input.appThread)
+          ? null
+          : resolveAgentTeam(teamSettings, input.run.threadId);
+        const hasTeamSetting =
+          !isDelegatedAppThread(input.appThread) &&
+          (teamSettings.defaultTeam !== undefined ||
+            Object.hasOwn(teamSettings.threadTeams ?? {}, input.run.threadId));
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2240,7 +2251,9 @@ export const layer: Layer.Layer<
           attemptId: input.attemptId,
           rootNodeId: input.rootNode.id,
           providerThread: input.providerThread,
-          message: input.message,
+          message: hasTeamSetting
+            ? { ...input.message, text: t3TeamPrompt(input.message.text, team) }
+            : input.message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
           ...(appContext.length === 0 ? {} : { appContext }),

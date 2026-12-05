@@ -4,6 +4,7 @@ import {
   EventId,
   MessageId,
   type OrchestrationV2ThreadProjection,
+  type ServerProvider,
   NodeId,
   ProjectId,
   ProviderDriverKind,
@@ -22,12 +23,18 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as IdleCompactionService from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as UsageExpiryCompactionService from "./UsageExpiryCompactionService.ts";
 
-import { idleCompactionWindow, type IdleCompactionRecords } from "./IdleCompaction.ts";
+import {
+  expiringUsageLeft,
+  idleCompactionWindow,
+  type IdleCompactionRecords,
+} from "./IdleCompaction.ts";
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;
@@ -443,6 +450,99 @@ describe("IdleCompactionService", () => {
         yield* TestClock.adjust(9 * MINUTE_MS);
       }).pipe(Effect.provide(dependencies));
       expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-2"]);
+    }),
+  );
+});
+
+const weekly = (resetsInMs: number, usedPercent = 80) => ({
+  id: "weekly",
+  kind: "weekly" as const,
+  label: "Weekly",
+  usedPercent,
+  resetsAt: DateTime.formatIso(at(resetsInMs)),
+});
+const usageLimits = (...windows: Array<ReturnType<typeof weekly>>) => ({
+  checkedAt: DateTime.formatIso(at()),
+  windows,
+});
+
+describe("expiringUsageLeft", () => {
+  const session = { ...weekly(10 * MINUTE_MS), id: "session", kind: "session" as const };
+  it.each([
+    { name: "weekly resets soon with usage left", windows: [weekly(30 * MINUTE_MS)], left: true },
+    { name: "weekly resets later", windows: [weekly(120 * MINUTE_MS)], left: false },
+    { name: "weekly nearly spent", windows: [weekly(30 * MINUTE_MS, 97)], left: false },
+    { name: "weekly already reset", windows: [weekly(-MINUTE_MS)], left: false },
+    { name: "only the session resets soon", windows: [session], left: false },
+    {
+      name: "session is spent",
+      windows: [weekly(30 * MINUTE_MS), { ...session, usedPercent: 100 }],
+      left: false,
+    },
+    {
+      name: "another model's window resets soon",
+      windows: [{ ...weekly(30 * MINUTE_MS), modelIds: ["claude-fable-5-2"] }],
+      left: false,
+    },
+  ])("$name", ({ windows, left }) => {
+    expect(expiringUsageLeft({ ...usageLimits(), windows }, "claude-opus-5-5", NOW_MS)).toBe(left);
+  });
+});
+
+describe("UsageExpiryCompactionService", () => {
+  it.effect("compacts one thread per sweep, cache expired or not", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const data = records({ cacheExpiresInMs: -MINUTE_MS });
+      const dispatched: Array<string> = [];
+      const first = yield* Deferred.make<void>();
+      const dependencies = Layer.mergeAll(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command.commandId);
+              Deferred.doneUnsafe(first, Effect.void);
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          listActiveThreads: () =>
+            Effect.succeed(
+              [threadId, ThreadId.make("other-thread")].map((id) => ({
+                id,
+                projectId: data.thread.projectId,
+                title: data.thread.title,
+                lineage: data.thread.lineage,
+                delegatedFrom: undefined,
+                settledOverride: null,
+                settledAt: null,
+                snoozedUntil: null,
+                updatedAt: at(),
+              })),
+            ),
+          getThread: () => Effect.succeed(data.thread),
+          getThreadRecords: () => Effect.succeed(data as OrchestrationV2ThreadProjection),
+        }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed([
+            {
+              instanceId,
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: true,
+              usageLimits: usageLimits(weekly(30 * MINUTE_MS)),
+            } as unknown as ServerProvider,
+          ]),
+        }),
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* UsageExpiryCompactionService.make;
+        yield* service.start();
+        yield* Deferred.await(first);
+      }).pipe(Effect.provide(dependencies));
+      expect(dispatched).toEqual([`server:idle-compact:${threadId}:${runId}`]);
     }),
   );
 });

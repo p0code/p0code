@@ -223,6 +223,27 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
 
+    it.live("reads quota with only the agent's sign-in", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { directory, executable } = yield* writeFakeCli('cat "$GEMINI_HOME/answer"');
+        const acpDirectory = path.join(directory, "antigravity-acp");
+        yield* fs.remove(path.join(acpDirectory, "antigravity-oauth-token"));
+        yield* fs.writeFileString(
+          path.join(acpDirectory, "acp_token.json"),
+          JSON.stringify({ refresh_token: "fixture-refresh" }),
+        );
+        yield* fs.writeFileString(path.join(directory, "answer"), usageOutput);
+        const reader = yield* makeAntigravityCliUsageReader({
+          resolveExecutable: Effect.succeed(executable),
+          environment: process.env,
+          cwd: directory,
+        });
+        expect(yield* reader.read).toEqual(expectedWindows);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
     it.live("reports no windows without crashing on a non-zero exit", () =>
       Effect.gen(function* () {
         const { directory, executable } = yield* writeFakeCli("echo no quota >&2\nexit 7");

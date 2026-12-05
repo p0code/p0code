@@ -1,7 +1,7 @@
 import * as JudgePanelService from "../../JudgePanelService.ts";
 import * as JudgeSettings from "../../../serverSettings.ts";
 import * as JudgeProviders from "../../../provider/ProviderRegistry.ts";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { isDelegatedAppThread, OrchestratorMcpFailure, resolveAgentTeam } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
@@ -110,6 +110,60 @@ export const handlers = {
               }),
           ),
         );
+    }),
+  ),
+  set_thread_team: McpToolAccess.actsAsCaller(({ mode, members = [] }) =>
+    Effect.gen(function* () {
+      const { caller } = yield* readCaller();
+      const settings = yield* JudgeSettings.ServerSettingsService;
+      const providers = yield* (yield* JudgeProviders.ProviderRegistry).getProviders;
+      const refuse = (message: string) =>
+        new OrchestratorMcpFailure({ code: "invalid_request", message });
+      if (caller === undefined) return yield* refuse("Only a thread has a team.");
+      if (isDelegatedAppThread(caller)) {
+        return yield* refuse("A delegated task cannot have its own team.");
+      }
+      if ((mode === "custom") !== members.length > 0) {
+        return yield* refuse("Give `members` with mode `custom`, and only then.");
+      }
+      const unknown = members.find(
+        (member) => !providers.some((entry) => entry.instanceId === member.providerInstanceId),
+      );
+      if (unknown) {
+        return yield* refuse(`Unknown providerInstanceId: ${unknown.providerInstanceId}`);
+      }
+      const team =
+        mode === "custom"
+          ? {
+              orchestrator: {
+                providerInstanceId: caller.modelSelection.instanceId,
+                model: caller.modelSelection.model,
+                ...(caller.modelSelection.options === undefined
+                  ? {}
+                  : { options: caller.modelSelection.options }),
+              },
+              members: members.map((member, index) => ({
+                ...member,
+                id: `agent-${index + 1}`,
+                instructions: member.instructions ?? "",
+                runtimeMode: member.runtimeMode ?? ("inherit" as const),
+              })),
+            }
+          : mode === "off"
+            ? null
+            : ("default" as const);
+      const saved = yield* settings.updateSettings({ threadTeams: { [caller.id]: team } }).pipe(
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: "Unable to save the thread team.",
+            }),
+        ),
+      );
+      return {
+        members: resolveAgentTeam(saved, caller.id)?.members.map((member) => member.name) ?? [],
+      };
     }),
   ),
   schedule_task: McpToolAccess.either(

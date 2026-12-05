@@ -520,6 +520,9 @@ import {
   UsageSummaryInput,
 } from "./usage.ts";
 import {
+  StorageUsage,
+  StorageInspectionError,
+  AgentStoragePurgeResult,
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -705,6 +708,8 @@ export const WS_METHODS = {
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
+  serverInspectStorage: "server.inspectStorage",
+  serverPurgeAgentStorage: "server.purgeAgentStorage",
   serverRunStorageCleanup: "server.runStorageCleanup",
   serverImportLegacyKeychain: "server.importLegacyKeychain",
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
@@ -1119,6 +1124,16 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
   error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
 });
 
+const WsServerInspectStorageRpc = Rpc.make(WS_METHODS.serverInspectStorage, {
+  payload: Schema.Struct({}),
+  success: StorageUsage,
+  error: Schema.Union([StorageInspectionError, EnvironmentAuthorizationError]),
+});
+const WsServerPurgeAgentStorageRpc = Rpc.make(WS_METHODS.serverPurgeAgentStorage, {
+  payload: Schema.Struct({ plan: Schema.String }),
+  success: AgentStoragePurgeResult,
+  error: Schema.Union([StorageInspectionError, EnvironmentAuthorizationError]),
+});
 const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup, {
   payload: Schema.Struct({}),
   success: StorageCleanupReport,
@@ -3045,6 +3060,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCommitDesktopUpdateRpc,
   WsServerUpsertKeybindingRpc,
   WsServerRemoveKeybindingRpc,
+  WsServerInspectStorageRpc,
+  WsServerPurgeAgentStorageRpc,
   WsServerRunStorageCleanupRpc,
   WsServerImportLegacyKeychainRpc,
   WsServerGetStorageCleanupReportRpc,

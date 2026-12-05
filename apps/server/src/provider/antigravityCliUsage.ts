@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { antigravityTokenPaths } from "./AntigravityAccount.ts";
 import type { AntigravityInstallationError } from "./AntigravityInstallation.ts";
 
 const CLI_TIMEOUT: Duration.Input = "20 seconds";
@@ -25,12 +26,16 @@ const WINDOWS = [
   { match: "weekly", id: "weekly", kind: "weekly", label: "Weekly", durationMins: 10_080 },
 ] as const;
 
-const decodeCredential = Schema.decodeUnknownOption(
+// The CLI's own sign-in, or the agent's, which is the one p0code's sign-in writes.
+const decodeCliCredential = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       token: Schema.Struct({ access_token: Schema.NonEmptyString }),
     }),
   ),
+);
+const decodeAcpCredential = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ refresh_token: Schema.NonEmptyString })),
 );
 
 const PERCENT = /^(\d+(?:\.\d+)?)\s*%?$/u;
@@ -118,7 +123,18 @@ export const makeAntigravityCliUsageReader = Effect.fn("makeAntigravityCliUsageR
   > {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const credentialPath = path.join(input.cwd, "antigravity-acp", "antigravity-oauth-token");
+    const tokenPaths = antigravityTokenPaths(input.cwd, path);
+    const readToken = (file: string) =>
+      fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
+    /** The saved sign-ins the CLI can use, or "" without one. */
+    const readCredential = Effect.gen(function* () {
+      const cli = yield* readToken(tokenPaths.cli);
+      const acp = yield* readToken(tokenPaths.acp);
+      return (
+        (Option.isSome(decodeCliCredential(cli)) ? cli : "") +
+        (Option.isSome(decodeAcpCredential(acp)) ? acp : "")
+      );
+    });
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const timeout = input.timeout ?? CLI_TIMEOUT;
     const cacheTtlMs = input.cacheTtlMs ?? CACHE_TTL_MS;
@@ -165,10 +181,8 @@ export const makeAntigravityCliUsageReader = Effect.fn("makeAntigravityCliUsageR
     );
 
     const read = Effect.gen(function* () {
-      const credential = yield* fs
-        .readFileString(credentialPath)
-        .pipe(Effect.orElseSucceed(() => ""));
-      if (Option.isNone(decodeCredential(credential))) {
+      const credential = yield* readCredential;
+      if (credential === "") {
         cached = undefined;
         return [];
       }
@@ -177,10 +191,7 @@ export const makeAntigravityCliUsageReader = Effect.fn("makeAntigravityCliUsageR
       if (cached !== undefined && now - cached.at < cacheTtlMs) return cached.windows;
       const windows = yield* run;
       // A sign-in changed while the CLI ran: its answer no longer belongs to this profile.
-      const currentCredential = yield* fs
-        .readFileString(credentialPath)
-        .pipe(Effect.orElseSucceed(() => ""));
-      if (currentCredential !== credential) {
+      if ((yield* readCredential) !== credential) {
         cached = undefined;
         return [];
       }

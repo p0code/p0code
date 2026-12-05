@@ -24,6 +24,8 @@ import {
   OrchestratorMcpListScheduledTasksResult,
   OrchestratorMcpSaveScheduledTaskInput,
   OrchestratorMcpScheduleTaskResult,
+  OrchestratorMcpSetThreadTeamInput,
+  OrchestratorMcpSetThreadTeamResult,
   OrchestratorMcpTaskCancelInput,
   OrchestratorMcpTaskCancelResult,
   OrchestratorMcpTaskStatusInput,
@@ -189,6 +191,24 @@ const BackgroundWaitTool = Tool.make("t3_background_wait", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutBackgroundWait);
+
+const SetThreadTeamTool = Tool.make("set_thread_team", {
+  description:
+    "Save this thread's team of subagents, with you as orchestrator, when the user asks for one or hard work should be split across parallel agents. The roster is resent every turn, so it survives context compaction. `members` replaces the whole roster; take targets from `orchestrator_capabilities`.",
+  parameters: OrchestratorMcpSetThreadTeamInput,
+  success: OrchestratorMcpSetThreadTeamResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    ...dependencies,
+    JudgeSettings.ServerSettingsService,
+    JudgeProviders.ProviderRegistry,
+  ],
+})
+  .annotate(Tool.Title, "Set this thread's team")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ScheduleTaskTool = Tool.make("schedule_task", {
   description:
@@ -393,6 +413,7 @@ export const OrchestratorToolkit = Toolkit.make(
   TaskCancelTool,
   WorkflowStopTool,
   BackgroundWaitTool,
+  SetThreadTeamTool,
   ScheduleTaskTool,
   ListScheduledTasksTool,
   DeleteScheduledTaskTool,

@@ -62,12 +62,23 @@ export const UsageCategoryCost = Schema.Struct({
 });
 export type UsageCategoryCost = typeof UsageCategoryCost.Type;
 
+export const UsageUpstreamProviderTotals = Schema.Struct({
+  providerId: Schema.NullOr(TrimmedNonEmptyString),
+  costUsd: Schema.Number,
+  totalTokens: NonNegativeInt,
+  records: NonNegativeInt,
+  unpricedRecords: NonNegativeInt,
+});
+export type UsageUpstreamProviderTotals = typeof UsageUpstreamProviderTotals.Type;
+
 export const UsageBucket = Schema.Struct({
   day: UsageDay,
   hourStart: Schema.optional(TrimmedNonEmptyString),
   provider: UsageProviderKind,
   model: TrimmedNonEmptyString,
   sourcePath: Schema.optional(TrimmedNonEmptyString),
+  /** OpenCode routing breakdown. Absent from older servers. */
+  upstreamProviders: Schema.optionalKey(Schema.Array(UsageUpstreamProviderTotals)),
   totals: UsageTokenTotals,
   costUsd: Schema.Number,
   cacheSavingsUsd: Schema.Number,

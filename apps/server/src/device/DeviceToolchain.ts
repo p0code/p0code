@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { recordDeviceInstall } from "../agentStorage.ts";
 import DEVICE_TOOL_VERSIONS from "./deviceToolVersions.json" with { type: "json" };
 
 const DEVICE_HUB_PACKAGE = "expo-device-hub";
@@ -175,6 +176,11 @@ const installTool = Effect.fn("DeviceToolchain.installTool")(function* (
     yield* fs
       .writeFileString(path.join(stagingDir, ".install-complete"), `${spec.version}\n`)
       .pipe(Effect.mapError(fail("recording the completed install")));
+    // A cleanup may remove only a pristine install, including its completion sentinel.
+    yield* Effect.tryPromise({
+      try: () => recordDeviceInstall(stagingDir),
+      catch: fail("fingerprinting the install"),
+    }).pipe(Effect.ignore);
     yield* fs
       .rename(stagingDir, paths.installDir)
       .pipe(
