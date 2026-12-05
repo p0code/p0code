@@ -603,6 +603,8 @@ fn upsert_visible_turn_item(
         .iter()
         .position(|r| {
             r.visibility == "local"
+                // A kind this client does not read has no ordinal to compare with.
+                && r.item.id().is_some()
                 && (r.item.ordinal() > ordinal
                     || (r.item.ordinal() == ordinal && r.source_item_id.as_str() > item_id))
         })
@@ -811,6 +813,27 @@ mod tests {
             Ok(page(&[("b", 1), ("b", 1), ("hidden", 2), ("c", 3)], None)),
         );
         assert_eq!(shown(&store), ["b", "c"]);
+    }
+
+    #[test]
+    fn a_live_item_lands_after_rows_of_kinds_this_client_does_not_read() {
+        let store = ThreadStore::new();
+        store.reset(Some("a".to_owned()));
+        let mut snapshot = window_snapshot(10, &[("a", 1), ("b", 3)], None);
+        // A row of an unknown kind has no ordinal to compare with.
+        if let ThreadStreamItem::Snapshot { projection, .. } = &mut snapshot {
+            let mut unread = projection.visible_turn_items[0].clone();
+            unread.source_item_id = "unread".to_owned();
+            unread.item = TurnItem::Unknown;
+            projection.visible_turn_items.insert(1, unread);
+        }
+        store.apply_for("a", snapshot);
+        let live = serde_json::from_value(json!({"kind": "event", "sequence": 11, "event": {
+            "type": "turn-item.updated", "occurredAt": "2026-01-01T00:00:01.000Z",
+            "payload": row("c", 4)["item"]}}))
+        .unwrap();
+        assert!(store.apply_for("a", live));
+        assert_eq!(shown(&store), ["a", "unread", "b", "c"]);
     }
 
     #[test]
