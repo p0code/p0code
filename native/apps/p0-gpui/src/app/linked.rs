@@ -88,8 +88,13 @@ fn failure_copy(
 impl P0App {
     /// Whether the chat pane is a linked environment's thread, which takes nothing from here.
     pub(crate) fn reading_linked(&self) -> bool {
-        let on_page = matches!(self.view, View::Page(_)) || self.pages.behind.is_some();
-        self.linked.is_some() && !on_page
+        let chat_pane = match self.view {
+            View::Chat => true,
+            View::Page(_) => false,
+            // A modal draws over whatever was there.
+            View::Settings(_) | View::Usage => self.pages.behind.is_none(),
+        };
+        self.linked.is_some() && chat_pane
     }
 
     fn local_environment(&self) -> Option<String> {
