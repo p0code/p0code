@@ -469,45 +469,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
       );
     });
 
-    it.effect("refuses to mint a signing key that this home keeps in the keychain", () =>
-      withStore(
-        "unavailable",
-        (store, secretsDir) =>
-          Effect.gen(function* () {
-            const error = yield* Effect.flip(store.getOrCreateRandom("server-signing-key", 32));
-            assert.equal(error._tag, "SecretStoreKeychainHomeError");
-            assert.include(error.message, "P0CODE_SECRET_BACKEND=keychain");
-            assert.deepEqual(yield* files(secretsDir), [KEYCHAIN_MARKER_FILE]);
-
-            // Only the key that paired devices depend on is held back.
-            yield* store.getOrCreateRandom("secret-request-salt", 32);
-          }),
-        {
-          env: {},
-          prepare: (secretsDir) =>
-            writeSecretFile(secretsDir, KEYCHAIN_MARKER_FILE, "macOS Keychain"),
-        },
-      ),
-    );
-
-    it.effect("keeps using a signing key file in a home that left the keychain", () =>
-      withStore(
-        "unavailable",
-        (store) =>
-          Effect.map(store.getOrCreateRandom("server-signing-key", 32), (key) =>
-            assert.equal(decode(key), "current"),
-          ),
-        {
-          env: {},
-          prepare: (secretsDir) =>
-            Effect.gen(function* () {
-              yield* writeSecretFile(secretsDir, KEYCHAIN_MARKER_FILE, "macOS Keychain");
-              yield* writeSecretFile(secretsDir, "server-signing-key.bin", "current");
-            }),
-        },
-      ),
-    );
-
     it.effect("honors P0CODE_SECRET_BACKEND", () => {
       const keychain = memoryKeychainStore();
       return Effect.gen(function* () {

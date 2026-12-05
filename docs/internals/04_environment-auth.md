@@ -197,9 +197,6 @@ blocks `process.exit()` and a natural exit; a process that gives up must signal 
 ([`keychainExit.ts`](../../apps/server/src/keychainExit.ts)). A write already handed to the OS can
 still complete after its caller was told it failed.
 
-A home with the `keychain-backend` marker and no signing key file must never get a new session
-signing key, whatever the backend setting: it would sign every paired device out.
-
 - **Replay-marker exception.** Single-use replay markers and nonces (`dpop-proof-*`,
   `cloud-mint-jti-*`, `cloud-mint-nonce-*`, `cloud-health-jti-*`, `cloud-health-nonce-*`) are not
   credentials, can number in the thousands, and rely on atomic filesystem creation, so they stay as

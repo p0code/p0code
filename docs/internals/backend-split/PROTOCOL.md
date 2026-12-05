@@ -49,8 +49,7 @@ base64url is unpadded. `key` is the 32 random bytes of the server secret
 the OS keychain entry service `p0code`, account `<ns>:server-signing-key` where
 `ns = sha256(realpath(<home>/secrets)).hex[0:16]`. The entry value is `b:<base64>`, or
 `c:<gen>:<count>` with chunks at accounts `<ns>#<gen>.<i>:server-signing-key`
-(`packages/shared/src/credentialKeychain.ts`). Neither server may create the key when the
-`keychain-backend` marker exists and no key file does.
+(`packages/shared/src/credentialKeychain.ts`).
 
 Session claims: `v` (1|2), `kind:"session"`, `sid`, `sub`, `scopes`, `method`
 (`browser-session-cookie` | `bearer-access-token` | `dpop-access-token`), optional `jkt`

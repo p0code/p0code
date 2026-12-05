@@ -150,19 +150,6 @@ export class SecretStoreEncodeError extends Schema.TaggedError<SecretStoreEncode
   }
 }
 
-/** A new key here would replace the one in the keychain and sign every paired device out. */
-export class SecretStoreKeychainHomeError extends Schema.TaggedError<SecretStoreKeychainHomeError>()(
-  "SecretStoreKeychainHomeError",
-  {
-    resource: Schema.String,
-    markerPath: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `Refused to create ${this.resource}: this home keeps it in the OS keychain. Start p0code with P0CODE_SECRET_BACKEND=keychain. To give up the old key instead, which signs every paired device out, delete ${this.markerPath}.`;
-  }
-}
-
 export const SecretStoreError = Schema.Union([
   SecretStoreSecureError,
   SecretStoreNameError,
@@ -174,7 +161,6 @@ export const SecretStoreError = Schema.Union([
   SecretStoreRemoveError,
   SecretStoreDecodeError,
   SecretStoreEncodeError,
-  SecretStoreKeychainHomeError,
 ]);
 export type SecretStoreError = typeof SecretStoreError.Type;
 export const isSecretStoreError = Schema.is(SecretStoreError);
@@ -203,9 +189,6 @@ export interface SecretStorageStatus {
   /** e.g. "macOS Keychain", or why credentials are files. */
   readonly label: string;
 }
-
-// Signs session tokens: every paired device depends on this one staying the same.
-const SESSION_SIGNING_SECRET = "server-signing-key";
 
 const alreadyExists = (name: string) =>
   new SecretStorePersistError({
@@ -418,24 +401,6 @@ export const makeWith = Effect.fn("ServerSecretStore.makeWith")(function* (
       ),
     );
 
-  const markerPath = path.join(serverConfig.secretsDir, KEYCHAIN_MARKER_FILE);
-  // The file backend never reads the keychain, but the marker says where the signing key went.
-  const createFile: ServerSecretStore["Service"]["create"] = (name, value) =>
-    name !== SESSION_SIGNING_SECRET
-      ? create(name, value)
-      : fileSystem.exists(markerPath).pipe(
-          Effect.mapError(
-            (cause) => new SecretStoreReadError({ resource: `secret ${name}`, cause }),
-          ),
-          Effect.flatMap((marked) =>
-            marked
-              ? Effect.fail(
-                  new SecretStoreKeychainHomeError({ resource: `secret ${name}`, markerPath }),
-                )
-              : create(name, value),
-          ),
-        );
-
   const fileStore = { get, set, create, remove, list: listFiles };
   const { keychain, storage, importLegacyKeychain } = yield* resolveKeychain(
     loadKeychain,
@@ -446,12 +411,8 @@ export const makeWith = Effect.fn("ServerSecretStore.makeWith")(function* (
       directory: serverConfig.secretsDir,
       get,
       set,
-      create: createFile,
-      getOrCreateRandom: makeGetOrCreateRandom(
-        { ...fileStore, create: createFile },
-        crypto,
-        emptySecretRepair,
-      ),
+      create,
+      getOrCreateRandom: makeGetOrCreateRandom(fileStore, crypto, emptySecretRepair),
       remove,
       list: listFiles,
       storage,
