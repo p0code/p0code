@@ -84,6 +84,10 @@ impl P0App {
 
     /// The share on the thread the chat shows, if that is `thread_id`.
     fn shown_share(&self, thread_id: &str) -> Option<&ThreadGuestShare> {
+        // Guest links are made and closed on this machine's server.
+        if !self.selected_env.is_local() {
+            return None;
+        }
         self.thread
             .projection
             .as_ref()

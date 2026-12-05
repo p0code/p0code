@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use p0_client::{
     AuthMode, ClientConfig, ClientError, ConnectionState, EnvKey, EnvironmentId, EnvironmentStore,
-    RpcClient, SavedEnvironment, ServerAddress, ShellStore, ThreadStore, resolve_pairing_target,
-    run_durable_stream, wait_until_connected,
+    RpcClient, SavedEnvironment, ServerAddress, ShellState, ShellStore, ThreadStore,
+    resolve_pairing_target, run_durable_stream, wait_until_connected,
 };
 use p0_protocol::{
     RPC_ORCHESTRATION_SUBSCRIBE_SHELL, ServerConfig, ShellStreamItem, SubscribeShellInput,
@@ -421,6 +421,35 @@ impl AppBridge {
     /// Forgets the pairing, its credential and everything cached for it on this device.
     pub fn forget_remote(&self, id: &EnvironmentId) {
         self.remotes.forget(id);
+    }
+
+    pub(super) fn remote_thread_store(&self, id: &EnvironmentId) -> Option<Arc<ThreadStore>> {
+        Some(self.remotes.env(id)?.thread.clone())
+    }
+
+    pub(super) fn remote_config(&self, id: &EnvironmentId) -> Option<ServerConfig> {
+        self.remotes.env(id)?.config.lock().unwrap().clone()
+    }
+
+    /// The open thread, if it is in a remote, is let go: the local one is about to be shown.
+    pub(super) fn leave_remote_thread(&self) {
+        let previous = std::mem::replace(&mut *self.selected_env.lock().unwrap(), EnvKey::Local);
+        if let EnvKey::Remote(id) = previous
+            && let Some(env) = self.remotes.env(&id)
+        {
+            env.thread.reset(None);
+        }
+    }
+
+    /// The shell of every remote that is switched on, with who it belongs to.
+    pub fn remote_shells(&self) -> Vec<(EnvironmentId, ShellState)> {
+        self.remotes
+            .envs
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|env| (env.id.clone(), env.shell.snapshot()))
+            .collect()
     }
 
     /// The connection of one remote. `None` when it is gone or switched off: never another one.

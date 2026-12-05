@@ -196,6 +196,10 @@ impl P0App {
         preview: Option<Preview>,
         cx: &mut Context<Self>,
     ) {
+        // The upload goes to this machine's server; another environment could not read it.
+        if !self.composer_env().is_local() {
+            return;
+        }
         let tray = &mut self.attachments;
         let id = tray.next_id;
         tray.next_id += 1;

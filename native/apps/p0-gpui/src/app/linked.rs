@@ -205,6 +205,7 @@ impl P0App {
             return;
         }
         self.selected_thread_id = None;
+        self.selected_env = p0_client::EnvKey::Local;
         self.selected_project_id = None;
         self.draft_project_id = None;
         self.visit_pending = None;

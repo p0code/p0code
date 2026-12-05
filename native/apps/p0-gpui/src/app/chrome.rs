@@ -26,11 +26,18 @@ impl P0App {
         let thread = self
             .selected_thread_id
             .as_deref()
-            .and_then(|id| self.shell.thread_by_id(id));
-        let project = thread
-            .map(|t| t.project_id.as_str())
-            .or(self.draft_project_id.as_deref())
-            .and_then(|id| self.project(id));
+            .and_then(|id| self.selected_shell().thread_by_id(id));
+        let project = match thread {
+            Some(thread) => self
+                .selected_shell()
+                .projects
+                .iter()
+                .find(|p| p.id == thread.project_id),
+            None => self
+                .draft_project_id
+                .as_deref()
+                .and_then(|id| self.project(id)),
+        };
         // The header holds the window controls once the sidebar has slid away.
         let sidebar_hidden = self.sidebar_width() <= 0.0;
         let row = div()

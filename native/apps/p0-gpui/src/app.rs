@@ -13,7 +13,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Window, actions,
     div, px,
 };
-use p0_client::{ConnectionState, ShellState, ThreadState};
+use p0_client::{ConnectionState, EnvKey, EnvironmentId, ShellState, ThreadState};
 use p0_i18n::{Catalog, Key};
 use p0_protocol::{ModelSelection, RuntimeMode};
 
@@ -144,6 +144,12 @@ pub struct P0App {
     pub(crate) thread: ThreadState,
     focus: FocusHandle,
     selected_thread_id: Option<String>,
+    /// The environment the open thread is in. Every call about the open thread carries it.
+    pub(crate) selected_env: EnvKey,
+    /// The shells of the paired environments that are switched on.
+    pub(crate) remote_shells: Vec<(EnvironmentId, ShellState)>,
+    /// What a lookup in an environment that has no shell returns.
+    no_shell: ShellState,
     /// The open thread's project, once the thread is listed.
     selected_project_id: Option<String>,
     /// Project a new thread starts in when nothing is selected (New thread).
@@ -283,6 +289,9 @@ impl P0App {
             view: View::Chat,
             focus: cx.focus_handle(),
             selected_thread_id: None,
+            selected_env: EnvKey::Local,
+            remote_shells: Vec::new(),
+            no_shell: ShellState::default(),
             selected_project_id: None,
             draft_project_id: None,
             linked: None,
@@ -337,6 +346,7 @@ impl P0App {
 
     fn on_bridge_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shell = self.bridge.shell_state();
+        self.remote_shells = self.bridge.remote_shells();
         self.settle_onboarding();
         self.thread = self.bridge.thread_state();
         self.adopt_server_theme(window, cx);
@@ -374,6 +384,33 @@ impl P0App {
 
     pub fn selected_thread_id(&self) -> Option<&str> {
         self.selected_thread_id.as_deref()
+    }
+
+    /// The shell of `env`: its projects and threads. An environment that is gone has none.
+    pub(crate) fn shell_of(&self, env: &EnvKey) -> &ShellState {
+        match env {
+            EnvKey::Local => &self.shell,
+            EnvKey::Remote(id) => self
+                .remote_shells
+                .iter()
+                .find(|(remote, _)| remote == id)
+                .map_or(&self.no_shell, |(_, shell)| shell),
+        }
+    }
+
+    /// The shell the open thread is listed in.
+    pub(crate) fn selected_shell(&self) -> &ShellState {
+        self.shell_of(&self.selected_env)
+    }
+
+    /// The label of a remote, for where a thread lives.
+    pub(crate) fn environment_label(&self, env: &EnvKey) -> Option<String> {
+        let id = env.remote()?;
+        self.bridge
+            .remote_environments()
+            .into_iter()
+            .find(|view| &view.id == id)
+            .map(|view| view.label)
     }
 
     /// What a new thread starts with when the user picked nothing. The composer shows this same
@@ -470,11 +507,15 @@ impl P0App {
 
     pub fn pick_model(&mut self, selection: ModelSelection, cx: &mut Context<Self>) {
         self.selected_model = Some(selection.clone());
-        self.prefs.last_model = Some(selection.clone());
-        self.prefs.save();
+        // The last model is a default for new threads here; another environment's model is not.
+        if self.selected_env.is_local() || self.selected_thread_id.is_none() {
+            self.prefs.last_model = Some(selection.clone());
+            self.prefs.save();
+        }
         self.model_picker.open = false;
         if let Some(tid) = &self.selected_thread_id {
-            self.bridge.set_model_selection(tid.clone(), selection);
+            self.bridge
+                .set_model_selection(&self.selected_env, tid.clone(), selection);
         }
         cx.notify();
     }
@@ -482,7 +523,8 @@ impl P0App {
     pub fn set_runtime_mode(&mut self, mode: RuntimeMode, cx: &mut Context<Self>) {
         self.selected_runtime_mode = Some(mode);
         if let Some(tid) = &self.selected_thread_id {
-            self.bridge.set_runtime_mode(tid.clone(), mode);
+            self.bridge
+                .set_runtime_mode(&self.selected_env, tid.clone(), mode);
         }
         cx.notify();
     }
@@ -490,7 +532,7 @@ impl P0App {
     pub fn stop_active_thread(&mut self, cx: &mut Context<Self>) {
         if let Some(tid) = self.selected_thread_id.clone() {
             let active_run = self.thread.active_run_id().map(ToOwned::to_owned);
-            self.bridge.stop_thread(tid, active_run);
+            self.bridge.stop_thread(&self.selected_env, tid, active_run);
             cx.notify();
         }
     }
@@ -504,6 +546,7 @@ impl P0App {
         if let Some(tid) = self.selected_thread_id.clone() {
             let active_run = self.thread.active_run_id().map(ToOwned::to_owned);
             self.bridge.send_message(
+                &self.selected_env,
                 tid,
                 text,
                 attachments,
@@ -554,25 +597,40 @@ impl P0App {
     }
 
     pub(crate) fn open_thread(&mut self, thread_id: String, cx: &mut Context<Self>) {
+        self.open_thread_in(EnvKey::Local, thread_id, cx);
+    }
+
+    /// Opens a thread of `env`. The environment is part of what is opened: the same id in another
+    /// environment is another thread.
+    pub(crate) fn open_thread_in(
+        &mut self,
+        env: EnvKey,
+        thread_id: String,
+        cx: &mut Context<Self>,
+    ) {
         self.close_toasts_where(
-            |spec| spec.thread.as_deref() == Some(thread_id.as_str()),
+            |spec| env.is_local() && spec.thread.as_deref() == Some(thread_id.as_str()),
             cx,
         );
         self.view = View::Chat;
         self.dialog = None;
         self.draft_project_id = None;
         self.linked = None;
-        if self.selected_thread_id.as_deref() == Some(thread_id.as_str()) {
+        if self.selected_env == env
+            && self.selected_thread_id.as_deref() == Some(thread_id.as_str())
+        {
             cx.notify();
             return;
         }
+        self.selected_env = env.clone();
         self.selected_thread_id = Some(thread_id.clone());
         self.visit_pending = Some(thread_id.clone());
         self.selected_project_id = self
-            .shell
+            .shell_of(&env)
             .thread_by_id(&thread_id)
             .map(|t| t.project_id.clone());
-        if self.prefs.last_thread_id.as_ref() != Some(&thread_id) {
+        // The thread to come back to is a local one: a remote's id means nothing here.
+        if env.is_local() && self.prefs.last_thread_id.as_ref() != Some(&thread_id) {
             self.prefs.last_thread_id = Some(thread_id.clone());
             self.prefs.save();
         }
@@ -580,7 +638,7 @@ impl P0App {
         self.selected_runtime_mode = None;
         self.model_picker.open = false;
         self.expanded_items.clear();
-        self.bridge.select_thread(thread_id);
+        self.bridge.select_thread(&env, thread_id);
         self.thread = self.bridge.thread_state();
         self.sync_feed(cx);
         self.sync_right_panel();
@@ -631,6 +689,11 @@ impl P0App {
 
     /// A thread's folder: its worktree, else its project's root.
     pub(crate) fn thread_cwd(&self, thread_id: &str) -> Option<String> {
+        // A remote thread's folder is on that machine, and the terminal, the files and the diff
+        // here still read this one.
+        if !self.selected_env.is_local() {
+            return None;
+        }
         let thread = self.shell.thread_by_id(thread_id)?;
         thread.worktree_path.clone().or_else(|| {
             self.shell
@@ -730,7 +793,7 @@ impl P0App {
         let Some(thread) = self
             .selected_thread_id
             .as_deref()
-            .and_then(|id| self.shell.thread_by_id(id))
+            .and_then(|id| self.selected_shell().thread_by_id(id))
         else {
             return;
         };
@@ -753,7 +816,8 @@ impl P0App {
             return;
         }
         self.visited = Some(visit.clone());
-        self.bridge.visit_thread(visit.0, visit.1, opened);
+        self.bridge
+            .visit_thread(&self.selected_env.clone(), visit.0, visit.1, opened);
     }
 
     /// What the main pane shows now, for back and forward.
@@ -765,7 +829,10 @@ impl P0App {
             View::Chat => self
                 .selected_thread_id
                 .clone()
-                .map(history::Place::Thread)
+                .map(|id| match &self.selected_env {
+                    EnvKey::Local => history::Place::Thread(id),
+                    EnvKey::Remote(env) => history::Place::RemoteThread(env.clone(), id),
+                })
                 .or_else(|| self.linked.clone().map(history::Place::Linked))
                 .or_else(|| self.draft_project_id.clone().map(history::Place::Draft)),
         }
@@ -774,6 +841,10 @@ impl P0App {
     fn place_exists(&self, place: &history::Place) -> bool {
         match place {
             history::Place::Thread(id) => self.shell.thread_by_id(id).is_some_and(flow::is_live),
+            history::Place::RemoteThread(env, id) => self
+                .shell_of(&EnvKey::Remote(env.clone()))
+                .thread_by_id(id)
+                .is_some_and(flow::is_live),
             history::Place::Draft(project) => self.project(project).is_some(),
             history::Place::Linked(_)
             | history::Place::Settings(_)
@@ -783,9 +854,18 @@ impl P0App {
     }
 
     fn go_history(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Self { history, shell, .. } = self;
+        let Self {
+            history,
+            shell,
+            remote_shells,
+            ..
+        } = self;
         let step = history.go(forward, |place| match place {
             history::Place::Thread(id) => shell.thread_by_id(id).is_some_and(flow::is_live),
+            history::Place::RemoteThread(env, id) => remote_shells
+                .iter()
+                .find(|(remote, _)| remote == env)
+                .is_some_and(|(_, shell)| shell.thread_by_id(id).is_some_and(flow::is_live)),
             history::Place::Draft(project) => shell.projects.iter().any(|p| &p.id == project),
             history::Place::Linked(_)
             | history::Place::Settings(_)
@@ -795,6 +875,9 @@ impl P0App {
         match step {
             Some(history::Place::Linked(target)) => self.open_linked(target, cx),
             Some(history::Place::Thread(id)) => self.open_thread(id, cx),
+            Some(history::Place::RemoteThread(env, id)) => {
+                self.open_thread_in(EnvKey::Remote(env), id, cx)
+            }
             Some(history::Place::Draft(project)) => self.open_draft(project, window, cx),
             Some(history::Place::Settings(path)) => self.open_settings(path, cx),
             Some(history::Place::Usage) => self.open_usage(cx),

@@ -5,6 +5,8 @@ const LIMIT: usize = 100;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
     Thread(String),
+    /// A thread of a paired environment.
+    RemoteThread(p0_client::EnvironmentId, String),
     /// A new thread in the project.
     Draft(String),
     /// A linked environment's thread, read only.

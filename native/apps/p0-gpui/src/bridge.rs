@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use p0_client::{
-    AuthMode, ClientConfig, ClientError, ConnectionState, LinkedStreamState, P0dLaunchConfig,
-    P0dProcess, RpcClient, ServerAddress, ShellState, ShellStore, ThreadState, ThreadStore,
-    read_desktop_secret_file, run_durable_stream, wait_until_connected,
+    AuthMode, ClientConfig, ClientError, ConnectionState, EnvKey, LinkedStreamState,
+    P0dLaunchConfig, P0dProcess, RpcClient, ServerAddress, ShellState, ShellStore, ThreadState,
+    ThreadStore, read_desktop_secret_file, run_durable_stream, wait_until_connected,
 };
 use p0_protocol::{
     ApprovalDecision, ArchivedShellSnapshot, DatabaseStorageStatus, DispatchMode,
@@ -95,6 +95,8 @@ pub struct AppBridge {
     notice: Arc<Mutex<Option<String>>>,
     changed: Arc<Notify>,
     thread_task: Mutex<Option<JoinHandle<()>>>,
+    /// Which environment the open thread is in.
+    selected_env: Mutex<EnvKey>,
     peer_link_names: Arc<Mutex<LinkNames>>,
     /// The thread of a linked environment being read, and how its stream is doing.
     linked: Mutex<Option<PeerLinkThreadInput>>,
@@ -210,6 +212,7 @@ impl AppBridge {
             notice,
             changed,
             thread_task: Mutex::new(None),
+            selected_env: Mutex::new(EnvKey::Local),
             peer_link_names: Arc::default(),
             linked: Mutex::new(None),
             linked_state: Arc::new(Mutex::new(LinkedStreamState::Reading)),
@@ -373,12 +376,23 @@ impl AppBridge {
         self.shell.snapshot()
     }
 
+    /// The open thread, from the environment it belongs to.
     pub fn thread_state(&self) -> ThreadState {
-        self.thread.snapshot()
+        let env = self.selected_env.lock().unwrap().clone();
+        self.thread_store(&env)
+            .map_or_else(ThreadState::default, |store| store.snapshot())
     }
 
     pub fn server_config(&self) -> Option<ServerConfig> {
         self.config.lock().unwrap().clone()
+    }
+
+    /// The config of one environment: its providers and models, which are its own.
+    pub fn server_config_for(&self, env: &EnvKey) -> Option<ServerConfig> {
+        match env {
+            EnvKey::Local => self.server_config(),
+            EnvKey::Remote(id) => self.remote_config(id),
+        }
     }
 
     pub fn server_settings(&self) -> Option<Value> {
@@ -790,9 +804,10 @@ impl AppBridge {
         );
     }
 
-    pub fn rename_thread(&self, thread_id: String, title: String) {
+    pub fn rename_thread(&self, env: &EnvKey, thread_id: String, title: String) {
         self.dispatch(
             "Rename thread",
+            env,
             OrchestrationCommand::ThreadMetadataUpdate {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -801,9 +816,10 @@ impl AppBridge {
         );
     }
 
-    pub fn settle_thread(&self, thread_id: String) {
+    pub fn settle_thread(&self, env: &EnvKey, thread_id: String) {
         self.dispatch(
             "Settle",
+            env,
             OrchestrationCommand::ThreadSettle {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -811,9 +827,10 @@ impl AppBridge {
         );
     }
 
-    pub fn unsettle_thread(&self, thread_id: String) {
+    pub fn unsettle_thread(&self, env: &EnvKey, thread_id: String) {
         self.dispatch(
             "Un-settle",
+            env,
             OrchestrationCommand::ThreadUnsettle {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -822,9 +839,10 @@ impl AppBridge {
         );
     }
 
-    pub fn pin_thread(&self, thread_id: String) {
+    pub fn pin_thread(&self, env: &EnvKey, thread_id: String) {
         self.dispatch(
             "Pin thread",
+            env,
             OrchestrationCommand::ThreadPin {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -835,8 +853,15 @@ impl AppBridge {
 
     /// Runs a drop's commands one after another and stops at the first that fails, as the web
     /// does: a key write only makes sense once the pin or unpin before it went through.
-    pub fn run_commands(&self, label: &'static str, commands: Vec<OrchestrationCommand>) {
-        let client = self.client.clone();
+    pub fn run_commands(
+        &self,
+        label: &'static str,
+        env: &EnvKey,
+        commands: Vec<OrchestrationCommand>,
+    ) {
+        let Some(client) = self.client_for(label, env) else {
+            return;
+        };
         self.run(
             label,
             async move {
@@ -849,9 +874,10 @@ impl AppBridge {
         );
     }
 
-    pub fn unpin_thread(&self, thread_id: String) {
+    pub fn unpin_thread(&self, env: &EnvKey, thread_id: String) {
         self.dispatch(
             "Unpin thread",
+            env,
             OrchestrationCommand::ThreadUnpin {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -860,9 +886,10 @@ impl AppBridge {
     }
 
     /// Snoozes until `snoozed_until`, or with `None` until the user brings the thread back.
-    pub fn snooze_thread(&self, thread_id: String, snoozed_until: Option<String>) {
+    pub fn snooze_thread(&self, env: &EnvKey, thread_id: String, snoozed_until: Option<String>) {
         self.dispatch(
             "Snooze thread",
+            env,
             OrchestrationCommand::ThreadSnooze {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -871,9 +898,10 @@ impl AppBridge {
         );
     }
 
-    pub fn unsnooze_thread(&self, thread_id: String) {
+    pub fn unsnooze_thread(&self, env: &EnvKey, thread_id: String) {
         self.dispatch(
             "Wake thread",
+            env,
             OrchestrationCommand::ThreadUnsnooze {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -883,8 +911,10 @@ impl AppBridge {
     }
 
     /// Tells the server the thread was seen up to `visited_at`. Failing to is not worth a banner.
-    pub fn visit_thread(&self, thread_id: String, visited_at: String, opened: bool) {
-        let client = self.client.clone();
+    pub fn visit_thread(&self, env: &EnvKey, thread_id: String, visited_at: String, opened: bool) {
+        let Some(client) = self.client_for("Visit", env) else {
+            return;
+        };
         let command = OrchestrationCommand::ThreadVisit {
             command_id: Uuid::new_v4().to_string(),
             thread_id,
@@ -897,9 +927,10 @@ impl AppBridge {
         );
     }
 
-    pub fn archive_thread(&self, thread_id: String) {
+    pub fn archive_thread(&self, env: &EnvKey, thread_id: String) {
         self.dispatch(
             "Archive thread",
+            env,
             OrchestrationCommand::ThreadArchive {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -1032,8 +1063,23 @@ impl AppBridge {
         });
     }
 
-    fn dispatch(&self, label: &'static str, command: OrchestrationCommand) {
-        let client = self.client.clone();
+    /// The connection for `env`, or the banner saying why there is none. A thread-scoped call goes
+    /// through this and nowhere else, so an id from one environment is never sent to another.
+    fn client_for(&self, label: &str, env: &EnvKey) -> Option<RpcClient> {
+        let client = match env {
+            EnvKey::Local => Some(self.client.clone()),
+            EnvKey::Remote(_) => self.remote_client(env),
+        };
+        if client.is_none() {
+            self.set_notice(format!("{label}: that environment is not connected."));
+        }
+        client
+    }
+
+    fn dispatch(&self, label: &'static str, env: &EnvKey, command: OrchestrationCommand) {
+        let Some(client) = self.client_for(label, env) else {
+            return;
+        };
         self.run(
             label,
             async move { client.dispatch_command(&command).await },
@@ -1041,22 +1087,36 @@ impl AppBridge {
         );
     }
 
-    pub fn select_thread(&self, thread_id: String) {
+    /// Opens `thread_id` of `env`: its stream feeds that environment's thread store, and the
+    /// thread view reads from there until another thread is selected.
+    pub fn select_thread(&self, env: &EnvKey, thread_id: String) {
+        let Some(client) = self.client_for("Open thread", env) else {
+            return;
+        };
+        let Some(store) = self.thread_store(env) else {
+            return;
+        };
         let mut slot = self.thread_task.lock().unwrap();
         if let Some(prev) = slot.take() {
             prev.abort();
         }
-        self.thread.reset(Some(thread_id.clone()));
+        // The one thread open anywhere: what was open in another environment is let go.
+        let previous = std::mem::replace(&mut *self.selected_env.lock().unwrap(), env.clone());
+        if &previous != env
+            && let Some(old) = self.thread_store(&previous)
+        {
+            old.reset(None);
+        }
+        store.reset(Some(thread_id.clone()));
         *self.linked.lock().unwrap() = None;
         self.touch();
 
-        let store = self.thread.clone();
-        let apply_store = self.thread.clone();
+        let apply_store = store.clone();
         let changed = self.changed.clone();
         let notice = self.notice.clone();
         let payload_id = thread_id.clone();
         *slot = Some(self.rt.spawn(run_durable_stream(
-            self.client.clone(),
+            client,
             RPC_ORCHESTRATION_SUBSCRIBE_THREAD,
             move || SubscribeThreadInput {
                 thread_id: payload_id.clone(),
@@ -1076,6 +1136,14 @@ impl AppBridge {
         )));
     }
 
+    /// The thread store of one environment.
+    fn thread_store(&self, env: &EnvKey) -> Option<Arc<ThreadStore>> {
+        match env {
+            EnvKey::Local => Some(self.thread.clone()),
+            EnvKey::Remote(id) => self.remote_thread_store(id),
+        }
+    }
+
     /// Reads a thread of the linked environment `environment_id` through this one, into the same
     /// thread store an open thread uses: it replaces whatever thread was open.
     pub fn select_linked_thread(&self, environment_id: String, thread_id: String) {
@@ -1083,6 +1151,7 @@ impl AppBridge {
         if let Some(prev) = slot.take() {
             prev.abort();
         }
+        self.leave_remote_thread();
         self.thread.reset(Some(thread_id.clone()));
         *self.linked_state.lock().unwrap() = LinkedStreamState::Reading;
         let target = PeerLinkThreadInput {
@@ -1347,12 +1416,14 @@ impl AppBridge {
             prev.abort();
         }
         *self.linked.lock().unwrap() = None;
+        self.leave_remote_thread();
         self.thread.reset(None);
         self.touch();
     }
 
     pub fn send_message(
         &self,
+        env: &EnvKey,
         thread_id: String,
         text: String,
         attachments: Vec<Value>,
@@ -1361,6 +1432,7 @@ impl AppBridge {
     ) {
         self.dispatch(
             "Send",
+            env,
             OrchestrationCommand::MessageDispatch {
                 created_by: "user".to_owned(),
                 creation_source: "web".to_owned(),
@@ -1410,7 +1482,7 @@ impl AppBridge {
         );
     }
 
-    pub fn stop_thread(&self, thread_id: String, active_run_id: Option<String>) {
+    pub fn stop_thread(&self, env: &EnvKey, thread_id: String, active_run_id: Option<String>) {
         let command_id = Uuid::new_v4().to_string();
         let command = match active_run_id {
             Some(run_id) => OrchestrationCommand::RunInterrupt {
@@ -1425,17 +1497,19 @@ impl AppBridge {
                 reason: Some("user_stop".to_owned()),
             },
         };
-        self.dispatch("Stop", command);
+        self.dispatch("Stop", env, command);
     }
 
     pub fn respond_approval(
         &self,
+        env: &EnvKey,
         thread_id: String,
         request_id: String,
         decision: ApprovalDecision,
     ) {
         self.dispatch(
             "Approval",
+            env,
             OrchestrationCommand::RuntimeRequestRespond {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -1449,12 +1523,14 @@ impl AppBridge {
 
     pub fn answer_user_input(
         &self,
+        env: &EnvKey,
         thread_id: String,
         request_id: String,
         answers: serde_json::Map<String, Value>,
     ) {
         self.dispatch(
             "Answer",
+            env,
             OrchestrationCommand::RuntimeRequestRespond {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -1469,11 +1545,15 @@ impl AppBridge {
     /// The answer's plaintext lives only until the request is written to the socket.
     pub fn answer_secret_request(
         &self,
+        env: &EnvKey,
         thread_id: String,
         turn_item_id: String,
         answer: SecretRequestAnswer,
     ) {
-        let client = self.client.clone();
+        let Some(client) = self.client_for("Secret", env) else {
+            zeroize_answer(answer);
+            return;
+        };
         let input = SecretRequestAnswerInput {
             thread_id,
             turn_item_id,
@@ -1490,9 +1570,10 @@ impl AppBridge {
         );
     }
 
-    pub fn set_runtime_mode(&self, thread_id: String, runtime_mode: RuntimeMode) {
+    pub fn set_runtime_mode(&self, env: &EnvKey, thread_id: String, runtime_mode: RuntimeMode) {
         self.dispatch(
             "Runtime mode",
+            env,
             OrchestrationCommand::ThreadRuntimeModeSet {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,
@@ -1501,9 +1582,15 @@ impl AppBridge {
         );
     }
 
-    pub fn set_model_selection(&self, thread_id: String, model_selection: ModelSelection) {
+    pub fn set_model_selection(
+        &self,
+        env: &EnvKey,
+        thread_id: String,
+        model_selection: ModelSelection,
+    ) {
         self.dispatch(
             "Model",
+            env,
             OrchestrationCommand::ThreadModelSelectionSet {
                 command_id: Uuid::new_v4().to_string(),
                 thread_id,

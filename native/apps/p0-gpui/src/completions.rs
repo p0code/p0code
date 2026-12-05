@@ -243,7 +243,7 @@ impl P0App {
                 ));
             }
         };
-        let config = self.bridge.server_config();
+        let config = self.bridge.server_config_for(self.composer_env());
         let provider = self.composer_instance_id().and_then(|id| {
             config
                 .as_ref()?

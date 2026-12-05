@@ -8,6 +8,7 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, Window, div, px, svg,
 };
+use p0_client::EnvKey;
 use p0_protocol::{OrchestrationCommand, ThreadShell};
 use p0_theme as tokens;
 use uuid::Uuid;
@@ -254,7 +255,7 @@ impl P0App {
             Plan::ReorderPinned { .. } => "Reorder pinned threads",
             _ => "Move thread",
         };
-        self.bridge.run_commands(label, commands);
+        self.bridge.run_commands(label, &EnvKey::Local, commands);
     }
 
     /// Makes a card draggable and a drop target.

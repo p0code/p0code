@@ -177,7 +177,7 @@ impl P0App {
         let current = self
             .selected_thread_id
             .as_deref()
-            .and_then(|id| self.shell.thread_by_id(id))
+            .and_then(|id| self.selected_shell().thread_by_id(id))
             .map(|thread| thread.project_id.as_str())
             .or(self.draft_project_id.as_deref())
             .and_then(|id| Some((id.to_owned(), self.project_title(id)?)));
@@ -248,7 +248,7 @@ impl P0App {
             None,
             PaletteAction::TogglePanel(PanelTab::Preview),
         );
-        let config = self.bridge.server_config();
+        let config = self.bridge.server_config_for(self.composer_env());
         let models = available_models(config.as_ref());
         if !models.is_empty() {
             action(
@@ -286,11 +286,9 @@ impl P0App {
             Some("U"),
             PaletteAction::OpenUsage,
         );
-        if let Some(id) = self
-            .selected_thread_id
-            .clone()
-            .filter(|_| self.linked.is_none() && self.can_share_with_guest())
-        {
+        if let Some(id) = self.selected_thread_id.clone().filter(|_| {
+            self.linked.is_none() && self.selected_env.is_local() && self.can_share_with_guest()
+        }) {
             action(
                 t("Share with guest"),
                 "user-plus",

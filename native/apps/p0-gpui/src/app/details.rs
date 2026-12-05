@@ -105,7 +105,7 @@ impl P0App {
         let thread = self
             .selected_thread_id
             .as_deref()
-            .and_then(|id| self.shell.thread_by_id(id));
+            .and_then(|id| self.selected_shell().thread_by_id(id));
         let folder = match thread {
             Some(thread) => self.thread_cwd(&thread.id),
             None => self.draft_project_root(),
@@ -113,11 +113,18 @@ impl P0App {
         let t = |s: &str| self.i18n.tr(s).to_owned();
         let section = || div().flex().flex_col().px(px(8.0)).pt(px(8.0)).pb(px(10.0));
 
+        // A remote thread says where it lives; its folder, files and changes are on that machine.
+        let remote = thread.is_some() && !self.selected_env.is_local();
+        let machine_name = if remote {
+            self.environment_label(&self.selected_env)
+        } else {
+            machine_label()
+        };
         let mut machine = row(
             palette,
             "details-machine",
             "monitor",
-            machine_label().unwrap_or_else(|| t("This machine")),
+            machine_name.unwrap_or_else(|| t("This machine")),
         );
         if let Some(folder) = folder.map(PathBuf::from) {
             machine = machine.child(
@@ -138,13 +145,17 @@ impl P0App {
         let mut git = None;
         // Files and changes belong to a thread's folder; a draft has none yet.
         if let Some(thread) = thread {
-            workspace = workspace.child(
-                clickable(
-                    row(palette, "details-files", "folder-open", t("Open in Files")),
-                    palette,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.show_right_panel(PanelTab::Files, cx))),
-            );
+            if !remote {
+                workspace = workspace.child(
+                    clickable(
+                        row(palette, "details-files", "folder-open", t("Open in Files")),
+                        palette,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.show_right_panel(PanelTab::Files, cx)),
+                    ),
+                );
+            }
             let branch = self
                 .thread
                 .projection
@@ -158,7 +169,7 @@ impl P0App {
                     .children(
                         branch.map(|branch| row(palette, "details-branch", "git-branch", branch)),
                     )
-                    .child(
+                    .children((!remote).then(|| {
                         clickable(
                             row(palette, "details-changes", "file-diff", t("Changes")),
                             palette,
@@ -172,8 +183,8 @@ impl P0App {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_right_panel(PanelTab::Diff, cx);
                             this.pick_diff_source(DiffSource::WorkingTree, cx);
-                        })),
-                    ),
+                        }))
+                    })),
             );
         }
         Some(

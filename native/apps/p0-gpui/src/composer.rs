@@ -223,7 +223,7 @@ fn control(
 
 /// The providers that can take a message now, with their models.
 pub(crate) fn composer_providers(app: &P0App) -> Vec<PickerProvider> {
-    let config = app.bridge().server_config();
+    let config = app.bridge().server_config_for(app.composer_env());
     picker_providers(
         config.as_ref().map_or(&[], |c| &c.providers),
         &model_prefs(app),
@@ -243,10 +243,12 @@ pub fn render_composer(
     let colors = ComposerColors::new(palette);
     let thread_id = app.selected_thread_id();
     let tstate = &app.thread;
-    let shell = &app.shell;
+    // The open thread is listed in its own environment's shell.
+    let shell = app.selected_shell();
     let prefs = model_prefs(app);
     let providers = composer_providers(app);
-    let no_provider = providers.is_empty() && app.bridge().server_config().is_some();
+    let no_provider =
+        providers.is_empty() && app.bridge().server_config_for(app.composer_env()).is_some();
     let current_model = app.composer_model();
     let current = current_model
         .as_ref()
@@ -422,7 +424,12 @@ pub fn render_composer(
         .min_w_0()
         .px(px(8.0))
         .pb(px(8.0))
-        .child(div().mr(px(8.0)).child(attach))
+        // A file is uploaded to this machine's server; another environment cannot read it.
+        .children(
+            app.composer_env()
+                .is_local()
+                .then(|| div().mr(px(8.0)).child(attach)),
+        )
         .child(
             div()
                 .flex_1()

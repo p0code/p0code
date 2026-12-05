@@ -2,6 +2,7 @@
 //! `components/sidebar/SidebarThreadRow.tsx` card and slim rows, `SidebarChrome.tsx`): pinned
 //! cards, active cards, then the Snoozed, Hidden and Settled shelves.
 
+use p0_client::EnvKey;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
@@ -31,6 +32,8 @@ use crate::motion::Hint as _;
 use crate::settings::SECTIONS;
 use crate::theme::AppPalette;
 use p0_client::ConnectionState;
+
+mod remote;
 
 pub(crate) const SIDEBAR_WIDTH: f32 = 256.0;
 const ROW_HEIGHT: f32 = 78.0;
@@ -237,7 +240,10 @@ impl P0App {
             Section::Working => self.cards(self.shell.threads.iter(), now).working,
             _ => shelf_threads(&self.shell.threads, shelf, now),
         };
-        let open = self.selected_thread_id.as_deref();
+        let open = self
+            .selected_thread_id
+            .as_deref()
+            .filter(|_| self.selected_env.is_local());
         let expanded = self.shelf_expanded(shelf);
         let limit = match shelf {
             Section::Settled => self.settled_visible,
@@ -447,6 +453,10 @@ impl P0App {
             if self.prefs.settled_expanded && more > 0 {
                 list = list.child(self.render_show_more(more.min(SETTLED_PAGE), palette, cx));
             }
+        }
+
+        for section in self.render_remote_sections(palette, cx) {
+            list = list.child(section);
         }
 
         div()
@@ -667,8 +677,15 @@ impl P0App {
         }
     }
 
+    /// Whether the local row is the thread in front: a thread of another environment is not.
     fn is_open(&self, thread: &ThreadShell) -> bool {
-        self.view == View::Chat && self.selected_thread_id.as_deref() == Some(thread.id.as_str())
+        self.is_open_in(&EnvKey::Local, &thread.id)
+    }
+
+    fn is_open_in(&self, env: &EnvKey, thread_id: &str) -> bool {
+        self.view == View::Chat
+            && &self.selected_env == env
+            && self.selected_thread_id.as_deref() == Some(thread_id)
     }
 
     /// The thread's provider logo, faded like the web's compact `ProviderInstanceIcon`.
@@ -839,7 +856,7 @@ impl P0App {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.bridge.settle_thread(settle_id.clone());
+                        this.bridge.settle_thread(&EnvKey::Local, settle_id.clone());
                     })),
                 );
             }
@@ -1102,9 +1119,9 @@ impl P0App {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if asleep {
-                        this.bridge.unsnooze_thread(id.clone());
+                        this.bridge.unsnooze_thread(&EnvKey::Local, id.clone());
                     } else {
-                        this.bridge.unsettle_thread(id.clone());
+                        this.bridge.unsettle_thread(&EnvKey::Local, id.clone());
                     }
                 }));
             (button.into_any_element(), shown)
@@ -1257,7 +1274,8 @@ impl P0App {
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 if let Some(seen_to) = &seen_to {
-                    this.bridge.visit_thread(id.clone(), seen_to.clone(), false);
+                    this.bridge
+                        .visit_thread(&EnvKey::Local, id.clone(), seen_to.clone(), false);
                 }
             }))
             .child(label)
@@ -1374,7 +1392,7 @@ impl P0App {
                     if *pinned {
                         P0App::unpin_thread_asking
                     } else {
-                        |app, id, _, _| app.bridge.pin_thread(id)
+                        |app, id, _, _| app.bridge.pin_thread(&EnvKey::Local, id)
                     },
                 ));
             }
@@ -1382,15 +1400,15 @@ impl P0App {
                 menu = menu.item(item(
                     text.clone(),
                     if *settled {
-                        |app, id, _, _| app.bridge.unsettle_thread(id)
+                        |app, id, _, _| app.bridge.unsettle_thread(&EnvKey::Local, id)
                     } else {
-                        |app, id, _, _| app.bridge.settle_thread(id)
+                        |app, id, _, _| app.bridge.settle_thread(&EnvKey::Local, id)
                     },
                 ));
             }
             if let Some(text) = &wake {
                 menu = menu.item(item(text.clone(), |app, id, _, _| {
-                    app.bridge.unsnooze_thread(id)
+                    app.bridge.unsnooze_thread(&EnvKey::Local, id)
                 }));
             }
             if let Some((text, blocked, settings)) = &snooze {
@@ -1582,7 +1600,8 @@ fn snooze_items(
         let (view, id) = (view.clone(), id.to_owned());
         move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut gpui_kit::App| {
             view.update(cx, |app, _| {
-                app.bridge.snooze_thread(id.clone(), until.clone())
+                app.bridge
+                    .snooze_thread(&EnvKey::Local, id.clone(), until.clone())
             });
         }
     };
@@ -1610,7 +1629,8 @@ fn snooze_items(
                     shelves::PresetSetting::At { .. } => until.clone(),
                 };
                 view.update(cx, |app, _| {
-                    app.bridge.snooze_thread(id.clone(), Some(picked))
+                    app.bridge
+                        .snooze_thread(&EnvKey::Local, id.clone(), Some(picked))
                 });
             }
         };

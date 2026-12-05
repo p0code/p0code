@@ -423,7 +423,7 @@ impl P0App {
 
     fn pick_first_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prefs = self.picker_prefs();
-        let config = self.bridge().server_config();
+        let config = self.bridge().server_config_for(self.composer_env());
         let providers = picker_providers(config.as_ref().map_or(&[], |c| &c.providers), &prefs);
         let tab = self.model_picker.tab.clone().unwrap_or_default();
         let query = self.picker_query(cx);
@@ -436,6 +436,10 @@ impl P0App {
     }
 
     fn toggle_favorite(&mut self, instance_id: String, slug: String, favorite: bool) {
+        // Favorites are settings of this machine's server; the models shown may be another's.
+        if !self.composer_env().is_local() {
+            return;
+        }
         self.bridge().update_settings(json!({
             "setModelFavorites": [{"provider": instance_id, "model": slug, "favorite": favorite}]
         }));

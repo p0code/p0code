@@ -1,6 +1,7 @@
 //! The core loop: where the window lands, new threads (in a project or without one), adding a
 //! project, sending the first message, and renaming, archiving or deleting a thread.
 
+use p0_client::EnvKey;
 use std::path::PathBuf;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -116,6 +117,14 @@ impl P0App {
         }
     }
 
+    /// The environment the composer talks to: the open thread's, else this machine's.
+    pub(crate) fn composer_env(&self) -> &EnvKey {
+        match self.selected_thread_id {
+            Some(_) => &self.selected_env,
+            None => &EnvKey::Local,
+        }
+    }
+
     /// The model the composer shows and a send uses.
     pub(crate) fn composer_model(&self) -> Option<ModelSelection> {
         if let Some(picked) = &self.selected_model {
@@ -125,7 +134,7 @@ impl P0App {
             if let Some(projection) = &self.thread.projection {
                 return Some(projection.thread.model_selection.clone());
             }
-            if let Some(thread) = self.shell.thread_by_id(id) {
+            if let Some(thread) = self.selected_shell().thread_by_id(id) {
                 return Some(thread.model_selection.clone());
             }
         }
@@ -150,8 +159,18 @@ impl P0App {
 
     /// Keeps the selection pointing at something that exists, and picks one when nothing is.
     pub(crate) fn sync_selection(&mut self, cx: &mut Context<Self>) {
+        // The environment of the open thread was forgotten.
+        if let EnvKey::Remote(id) = &self.selected_env
+            && !self.remote_shells.iter().any(|(remote, _)| remote == id)
+        {
+            self.selected_thread_id = None;
+            self.selected_project_id = None;
+            self.selected_env = EnvKey::Local;
+            self.bridge.clear_thread();
+            self.thread = self.bridge.thread_state();
+        }
         if let Some(id) = self.selected_thread_id.clone() {
-            match self.shell.thread_by_id(&id) {
+            match self.selected_shell().thread_by_id(&id) {
                 Some(thread) if flow::is_live(thread) => {
                     self.selected_project_id = Some(thread.project_id.clone());
                 }
@@ -160,9 +179,13 @@ impl P0App {
                 _ if self.selected_project_id.is_some() => {
                     let project = self.selected_project_id.take();
                     self.selected_thread_id = None;
+                    let was_remote = !self.selected_env.is_local();
+                    self.selected_env = EnvKey::Local;
                     self.bridge.clear_thread();
                     self.thread = self.bridge.thread_state();
-                    self.draft_project_id = project.filter(|id| self.project(id).is_some());
+                    // A project of another environment cannot be a draft here.
+                    self.draft_project_id =
+                        project.filter(|id| !was_remote && self.project(id).is_some());
                 }
                 _ => {}
             }
@@ -190,8 +213,10 @@ impl P0App {
     ) {
         let project_id = project_id
             .or_else(|| {
+                // Only a local thread's project is a project of this machine.
                 self.selected_thread_id
                     .as_deref()
+                    .filter(|_| self.selected_env.is_local())
                     .and_then(|id| self.shell.thread_by_id(id))
                     .map(|t| t.project_id.clone())
             })
@@ -218,6 +243,7 @@ impl P0App {
             self.selected_model = None;
             self.selected_runtime_mode = None;
         }
+        self.selected_env = EnvKey::Local;
         self.selected_project_id = None;
         self.model_picker.open = false;
         self.bridge.clear_thread();
@@ -413,7 +439,8 @@ impl P0App {
                 if title.is_empty() {
                     return;
                 }
-                self.bridge.rename_thread(thread_id.clone(), title);
+                self.bridge
+                    .rename_thread(&EnvKey::Local, thread_id.clone(), title);
                 self.close_dialog(window, cx);
             }
             Some(Dialog::CheckoutPullRequest(_)) => {
@@ -449,7 +476,8 @@ impl P0App {
                     Some(until) => {
                         let thread_id = thread_id.clone();
                         let until = until.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-                        self.bridge.snooze_thread(thread_id, Some(until));
+                        self.bridge
+                            .snooze_thread(&EnvKey::Local, thread_id, Some(until));
                         self.close_dialog(window, cx);
                     }
                     None => {
@@ -542,12 +570,12 @@ impl P0App {
         cx: &mut Context<Self>,
     ) {
         if !self.prefs.confirm_thread_archive {
-            self.bridge.archive_thread(thread_id);
+            self.bridge.archive_thread(&EnvKey::Local, thread_id);
             return;
         }
         let question = self.thread_question("Archive thread \"{title}\"?", &thread_id);
         self.confirm(question, None, "Archive", window, cx, move |this| {
-            this.bridge.archive_thread(thread_id)
+            this.bridge.archive_thread(&EnvKey::Local, thread_id)
         });
     }
 
@@ -578,7 +606,7 @@ impl P0App {
         cx: &mut Context<Self>,
     ) {
         if !self.prefs.confirm_thread_unpin {
-            self.bridge.unpin_thread(thread_id);
+            self.bridge.unpin_thread(&EnvKey::Local, thread_id);
             return;
         }
         let question = self.thread_question("Unpin thread \"{title}\"?", &thread_id);
@@ -587,7 +615,7 @@ impl P0App {
             .tr("This will move the thread out of your pinned section.")
             .to_owned();
         self.confirm(question, Some(detail), "Unpin", window, cx, move |this| {
-            this.bridge.unpin_thread(thread_id)
+            this.bridge.unpin_thread(&EnvKey::Local, thread_id)
         });
     }
 

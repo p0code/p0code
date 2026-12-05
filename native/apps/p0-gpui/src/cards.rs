@@ -5,6 +5,7 @@
 //! Secret values are read out of their inputs only on Save, held in `Zeroizing` buffers until the
 //! request is built, and never logged. The inputs are cleared right after Save.
 
+use p0_client::EnvKey;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gpui_kit::component::Disableable as _;
@@ -196,6 +197,7 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let thread_id = self.thread.thread_id.clone().unwrap_or_default();
+        let env = self.selected_env.clone();
         match &row.item {
             TurnItem::ApprovalRequest { .. } => self.render_approval(row, palette, cx),
             // Answered in the drawer above the composer; the feed keeps the record.
@@ -329,6 +331,7 @@ impl P0App {
                 }
                 let (tid_save, item_save) = (thread_id.clone(), id.clone());
                 let (tid_decline, item_decline) = (thread_id, id.clone());
+                let (env_save, env_decline) = (env.clone(), env);
                 c.child(inputs)
                     .child(
                         div()
@@ -342,6 +345,7 @@ impl P0App {
                                     .compact()
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.submit_secret(
+                                            env_save.clone(),
                                             tid_save.clone(),
                                             item_save.clone(),
                                             window,
@@ -357,6 +361,7 @@ impl P0App {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.cards.answered.insert(item_decline.clone());
                                         this.bridge.answer_secret_request(
+                                            &env_decline,
                                             tid_decline.clone(),
                                             item_decline.clone(),
                                             SecretRequestAnswer::Decline,
@@ -426,6 +431,7 @@ impl P0App {
             )
         });
         let thread_id = self.thread.thread_id.clone().unwrap_or_default();
+        let env = self.selected_env.clone();
         let more_open = self.expanded_items.contains(&id);
         let answer = |option: ApprovalOption, cx: &mut Context<Self>| {
             let text = if translate {
@@ -434,6 +440,7 @@ impl P0App {
                 option.label.clone()
             };
             let (tid, rid, decision) = (thread_id.clone(), request_id.clone(), option.decision);
+            let env = env.clone();
             inline_button(
                 SharedString::from(format!("approve-{request_id}-{}", option.label)),
                 text,
@@ -443,7 +450,7 @@ impl P0App {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.cards.answered.insert(rid.clone());
                 this.bridge
-                    .respond_approval(tid.clone(), rid.clone(), decision);
+                    .respond_approval(&env, tid.clone(), rid.clone(), decision);
                 this.sync_feed(cx);
                 cx.notify();
             }))
@@ -551,6 +558,7 @@ impl P0App {
 
     fn submit_secret(
         &mut self,
+        env: EnvKey,
         thread_id: String,
         item_id: String,
         window: &mut Window,
@@ -588,7 +596,7 @@ impl P0App {
         };
         self.cards.answered.insert(item_id.clone());
         self.bridge
-            .answer_secret_request(thread_id, item_id, answer);
+            .answer_secret_request(&env, thread_id, item_id, answer);
         self.sync_feed(cx);
         cx.notify();
     }
@@ -620,6 +628,7 @@ impl P0App {
                 _ => None,
             })?;
         let thread_id = self.thread.thread_id.clone().unwrap_or_default();
+        let env = self.selected_env.clone();
         let colors = ComposerColors::new(palette);
         let mut body = div()
             .id(SharedString::from(format!("question-{request_id}")))
@@ -740,7 +749,7 @@ impl P0App {
                 };
                 this.cards.answered.insert(rid.clone());
                 this.bridge
-                    .answer_user_input(tid.clone(), rid.clone(), answers);
+                    .answer_user_input(&env, tid.clone(), rid.clone(), answers);
                 this.sync_feed(cx);
                 cx.notify();
             }));
