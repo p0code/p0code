@@ -20,6 +20,8 @@ var version = "dev"
 
 const usage = `usage:
   p0d serve --home <dir> [--host 127.0.0.1] [--port 0] [--ready-file <path>] [--legacy-server <cmd>]
+            [--desktop-bootstrap-secret-file <path>] [--exit-with-parent <pid>]
+  p0d serve --home <dir> --socket <path> [--ready-file <path>] [--legacy-server <cmd>]
   p0d version
   p0d service install|uninstall|start|stop|status
 `
@@ -54,14 +56,28 @@ func serve(args []string) error {
 	home := fs.String("home", "", "data directory the server uses (e.g. ~/.p0code/userdata)")
 	host := fs.String("host", "127.0.0.1", "interface to listen on")
 	port := fs.Int("port", 0, "port to listen on (0 picks a free one)")
+	socket := fs.String("socket", "", "serve on this filesystem socket instead of a port; whoever can open the file is signed in")
 	readyFile := fs.String("ready-file", "", "write {pid,port,url} JSON here once listening")
 	legacy := fs.String("legacy-server", "", "command that starts the legacy Node server")
 	legacyIdle := fs.Duration("legacy-idle-timeout", 5*time.Minute, "stop the legacy server after it is unused this long")
+	desktopSecret := fs.String("desktop-bootstrap-secret-file", "", "mode-0600 file with the GUI's base64url desktop secret; enables native desktop sign-in")
+	exitWithParent := fs.Int("exit-with-parent", 0, "shut down when this process id no longer exists, so a GUI that crashed leaves no p0d behind")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *home == "" {
 		return errors.New("serve needs --home")
+	}
+	if *socket != "" {
+		var conflict string
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "host" || f.Name == "port" {
+				conflict = f.Name
+			}
+		})
+		if conflict != "" {
+			return fmt.Errorf("--socket replaces --%s; pass one or the other", conflict)
+		}
 	}
 	command, err := splitCommand(*legacy)
 	if err != nil {
@@ -71,16 +87,32 @@ func serve(args []string) error {
 	s, err := server.Start(server.Config{
 		Home: *home, Host: *host, Port: *port, ReadyFile: *readyFile,
 		Legacy: command, LegacyIdle: *legacyIdle, Version: version, Logger: logger,
+		DesktopSecretFile: *desktopSecret, Socket: *socket,
 	})
 	if err != nil {
 		return err
 	}
-	logger.Printf("listening on %s", s.URL())
+	logger.Printf("listening on %s", s.Address())
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	if *exitWithParent > 0 {
+		go watchParent(*exitWithParent, parentPollInterval, stop)
+	}
 	<-stop
 	logger.Printf("shutting down")
 	return s.Close()
+}
+
+const parentPollInterval = 2 * time.Second
+
+// watchParent asks p0d to shut down, as a SIGTERM would, once the process that started it is gone.
+func watchParent(pid int, every time.Duration, stop chan<- os.Signal) {
+	for range time.Tick(every) {
+		if processGone(pid) {
+			stop <- syscall.SIGTERM
+			return
+		}
+	}
 }
 
 // splitCommand splits a command line on whitespace, honoring single and double quotes.

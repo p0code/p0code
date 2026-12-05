@@ -5,6 +5,7 @@ import {
   isFreshFirstRunWorkspace,
   resolveFirstRunDecision,
   shouldShowSavedCatalogRecovery,
+  shouldShowStoredCatalogRecovery,
   transitionFirstRunGateState,
 } from "./firstRun.logic";
 
@@ -259,5 +260,13 @@ describe("shouldShowSavedCatalogRecovery", () => {
 
   it("leaves a healthy catalog alone", () => {
     expect(shouldShowSavedCatalogRecovery({ catalogError: null, pathname: "/" })).toBe(false);
+  });
+});
+
+describe("shouldShowStoredCatalogRecovery", () => {
+  it("never covers the app while saved connections are only sealed", () => {
+    expect(shouldShowStoredCatalogRecovery({ reason: "encryption-unavailable" })).toBe(false);
+    expect(shouldShowStoredCatalogRecovery({ reason: "unreadable" })).toBe(true);
+    expect(shouldShowStoredCatalogRecovery({ reason: "read-failed" })).toBe(true);
   });
 });

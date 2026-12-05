@@ -42,6 +42,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as SelfRelay from "./selfRelay/SelfRelay.ts";
 import * as ServerConfig from "./config.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
@@ -142,6 +143,25 @@ describe("workspace page preview responses", () => {
       expect(yield* read({ path: page, renderIntent: "file-preview", download: true })).toBe(html);
       expect(yield* read({ path: page })).toBe(html);
       expect(yield* read({ path: style, renderIntent: "file-preview" })).toBe("body{}");
+    }).pipe(Effect.provide(layerFileResponse)),
+  );
+
+  it.effect("make the browser revalidate the page and the files it loads on refresh", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-file-preview-" });
+      const page = path.join(directory, "report.html");
+      const style = path.join(directory, "report.css");
+      yield* fs.writeFileString(page, "<!doctype html><html><body>☃</body></html>");
+      yield* fs.writeFileString(style, "body{}");
+      for (const file of [page, style]) {
+        const response = HttpServerResponse.toWeb(
+          yield* assetFileResponse({ path: file, renderIntent: "file-preview" }),
+        );
+        // A fresh max-age lets a plain reload reuse the old CSS/JS after the file changes on disk.
+        expect(response.headers.get("cache-control"), file).toMatch(/no-cache|no-store/);
+      }
     }).pipe(Effect.provide(layerFileResponse)),
   );
 });
@@ -320,6 +340,7 @@ describe("p0d busy check", () => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, status TEXT NOT NULL)`;
+      let relayLinked = false;
       const { handler } = yield* Effect.acquireRelease(
         Effect.sync(() =>
           HttpRouter.toWebHandler(
@@ -331,6 +352,11 @@ describe("p0d busy check", () => {
                 }),
               ),
               Layer.provideMerge(Layer.succeed(SqlClient.SqlClient, sql)),
+              Layer.provideMerge(
+                Layer.mock(SelfRelay.SelfRelay, {
+                  status: Effect.suspend(() => Effect.succeed({ linked: relayLinked } as never)),
+                }),
+              ),
             ),
             { disableLogger: true },
           ),
@@ -352,6 +378,12 @@ describe("p0d busy check", () => {
       yield* sql`INSERT INTO orchestration_v2_projection_runs VALUES ('turn', 'running')`;
       expect(yield* busy("supervisor")).toEqual({ busy: true });
       expect(yield* busy("guess")).toBe(404);
+
+      // A relay's visitors reach the server past p0d, so a linked one keeps it running.
+      yield* sql`DELETE FROM orchestration_v2_projection_runs`;
+      expect(yield* busy("supervisor")).toEqual({ busy: false });
+      relayLinked = true;
+      expect(yield* busy("supervisor")).toEqual({ busy: true });
     }).pipe(Effect.scoped, Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });

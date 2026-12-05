@@ -66,7 +66,7 @@ const fromT3Command = Command.make("from-t3", {
         Effect.map(Option.map((value) => value.trim().toLowerCase())),
         Effect.orElseSucceed(() => Option.none<string>()),
       );
-      const requestedBackend = Option.getOrElse(backendSetting, () => "auto");
+      const requestedBackend = Option.getOrElse(backendSetting, () => "file");
       const platform = yield* HostProcess.Platform;
       const report = yield* Effect.tryPromise({
         try: async () => {

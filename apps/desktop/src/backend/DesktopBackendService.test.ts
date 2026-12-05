@@ -5,25 +5,28 @@ import {
   DESKTOP_READINESS_PROOF_PATH,
   desktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as DesktopBackendService from "./DesktopBackendService.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -60,20 +63,17 @@ function makeProcessHandle(options: {
 }
 
 describe("DesktopBackendService helpers", () => {
-  it("keeps the in-app backend as the default even when a p0d binary resolves", () => {
-    const autoSettings = {
-      backendMode: DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.backendMode,
-      backendModeConfiguredByUser: false,
-    };
-
-    assert.equal(DesktopBackendService.resolveEffectiveBackendMode(autoSettings), "embedded");
-    assert.equal(
-      DesktopBackendService.resolveEffectiveBackendMode({
-        backendMode: "local-service",
-        backendModeConfiguredByUser: false,
-      }),
-      "embedded",
-    );
+  it("runs p0d for every install that did not explicitly pick another backend", () => {
+    assert.equal(DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.backendMode, "local-service");
+    for (const backendMode of ["embedded", "local-service", "remote"] as const) {
+      assert.equal(
+        DesktopBackendService.resolveEffectiveBackendMode({
+          backendMode,
+          backendModeConfiguredByUser: false,
+        }),
+        "local-service",
+      );
+    }
   });
 
   it.effect("adopts a local service that answers for this home", () =>
@@ -83,6 +83,8 @@ describe("DesktopBackendService helpers", () => {
         kind: "legacy-node",
         binaryPath: "/app/server.mjs",
         desktopBootstrapSecret: "secret",
+        unavailableReason: null,
+        exited: Effect.never,
         status: Effect.succeed({
           running: true,
           installed: true,
@@ -121,6 +123,8 @@ describe("DesktopBackendService helpers", () => {
         kind: "legacy-node",
         binaryPath: "/app/server.mjs",
         desktopBootstrapSecret: "secret",
+        unavailableReason: null,
+        exited: Effect.never,
         status: Effect.succeed({
           running: false,
           installed: false,
@@ -176,7 +180,7 @@ describe("DesktopBackendService helpers", () => {
     );
   });
 
-  it("only considers the explicit override and the packaged p0d", () => {
+  it("looks for the bundled p0d first, then the override, ~/.p0code/bin, the dev build and PATH", () => {
     const posixPath = { join: (...parts: string[]) => parts.join("/") };
     const candidates = DesktopBackendService.p0dBinaryCandidates({
       path: posixPath,
@@ -186,37 +190,38 @@ describe("DesktopBackendService helpers", () => {
       resourcesPath: "/App/Contents/Resources",
       rootDir: "/repo",
       homeDirectory: "/Users/test",
-      baseDir: "/Users/test/.p0code",
-      appDataDirectory: "/Users/test/Library/Application Support",
       configuredBinaryPath: "/custom/bin/p0d",
+      pathEnv: "/opt/homebrew/bin::/usr/local/bin",
     });
 
-    assert.deepEqual(candidates, ["/custom/bin/p0d", "/App/Contents/Resources/p0d/p0d"]);
-    assert.notInclude(candidates, "/Users/test/.p0code/bin/p0d");
-    assert.notInclude(candidates, "/opt/homebrew/bin/p0d");
-    assert.notInclude(candidates, "/usr/local/bin/p0d");
-    assert.notInclude(candidates, "/repo/apps/p0d/dist/darwin-arm64/p0d");
+    assert.deepEqual(candidates, [
+      "/App/Contents/Resources/p0d/p0d",
+      "/custom/bin/p0d",
+      "/Users/test/.p0code/bin/p0d",
+      "/repo/apps/p0d/dist/darwin-arm64/p0d",
+      "/opt/homebrew/bin/p0d",
+      "/usr/local/bin/p0d",
+    ]);
   });
 
-  it("ignores a p0d installed outside the app when packaged", () => {
+  it("skips the repo's dev build when packaged", () => {
     const posixPath = { join: (...parts: string[]) => parts.join("/") };
     const candidates = DesktopBackendService.p0dBinaryCandidates({
       path: posixPath,
-      platform: "darwin",
-      arch: "arm64",
+      platform: "linux",
+      arch: "x64",
       isPackaged: true,
-      resourcesPath: "/App/Contents/Resources",
+      resourcesPath: "/opt/p0code/resources",
       rootDir: "/repo",
-      homeDirectory: "/Users/test",
-      baseDir: "/Users/test/.p0code",
-      appDataDirectory: "/Users/test/Library/Application Support",
+      homeDirectory: "/home/test",
       configuredBinaryPath: null,
+      pathEnv: undefined,
     });
 
-    assert.deepEqual(candidates, ["/App/Contents/Resources/p0d/p0d"]);
+    assert.deepEqual(candidates, ["/opt/p0code/resources/p0d/p0d", "/home/test/.p0code/bin/p0d"]);
   });
 
-  it("uses p0d.exe on Windows", () => {
+  it("uses p0d.exe and the Go target names on Windows", () => {
     const winPath = { join: (...parts: string[]) => parts.join("\\") };
     const candidates = DesktopBackendService.p0dBinaryCandidates({
       path: winPath,
@@ -226,13 +231,57 @@ describe("DesktopBackendService helpers", () => {
       resourcesPath: "C:\\App\\resources",
       rootDir: "C:\\repo",
       homeDirectory: "C:\\Users\\test",
-      baseDir: "C:\\Users\\test\\.p0code",
-      appDataDirectory: "C:\\Users\\test\\AppData\\Roaming",
       configuredBinaryPath: null,
+      pathEnv: "C:\\tools;C:\\bin",
     });
 
-    assert.include(candidates, "C:\\App\\resources\\p0d\\p0d.exe");
-    assert.equal(candidates.length, 1);
+    assert.deepEqual(candidates, [
+      "C:\\App\\resources\\p0d\\p0d.exe",
+      "C:\\Users\\test\\.p0code\\bin\\p0d.exe",
+      "C:\\repo\\apps\\p0d\\dist\\windows-amd64\\p0d.exe",
+      "C:\\tools\\p0d.exe",
+      "C:\\bin\\p0d.exe",
+    ]);
+  });
+
+  it("starts p0d with the desktop secret file and a sidecar command that p0d can split", () => {
+    const legacyServerCommand = DesktopBackendService.p0dLegacyServerCommand({
+      executablePath: "/Applications/p0code.app/Contents/MacOS/p0code",
+      isPackaged: true,
+      compileCachePath: "/app/compile cache.cjs",
+      tailscaleServeEnabled: true,
+      tailscaleServePort: 8443,
+      entryPath: 'C:\\odd "dir"\\bin.mjs',
+    });
+    assert.equal(
+      legacyServerCommand,
+      '"/Applications/p0code.app/Contents/MacOS/p0code" "--title=p0code-backend" "--require" "/app/compile cache.cjs" "C:\\\\odd \\"dir\\"\\\\bin.mjs" "--mode" "web" "--no-browser" "--tailscale-serve=true" "--tailscale-serve-port" "8443"',
+    );
+    const secret = "ab".repeat(32);
+    const args = DesktopBackendService.p0dServeArgs({
+      home: "/home/test/.p0code/userdata",
+      host: "127.0.0.1",
+      port: 0,
+      readyFilePath: "/home/test/.p0code/userdata/p0d-ready.json",
+      desktopSecretFilePath: "/home/test/.p0code/userdata/secrets/desktop-bootstrap-secret",
+      legacyServerCommand,
+    });
+    assert.deepEqual(args, [
+      "serve",
+      "--home",
+      "/home/test/.p0code/userdata",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "0",
+      "--ready-file",
+      "/home/test/.p0code/userdata/p0d-ready.json",
+      "--desktop-bootstrap-secret-file",
+      "/home/test/.p0code/userdata/secrets/desktop-bootstrap-secret",
+      "--legacy-server",
+      legacyServerCommand,
+    ]);
+    assert.notInclude(args.join(" "), secret);
   });
 
   it("parses ready-file JSON and p0d service status in JSON or text formats", () => {
@@ -324,6 +373,8 @@ describe("makeP0dServiceDriver", () => {
         stateDir: "/tmp/p0code/userdata",
         readyFilePath: "/tmp/p0code/userdata/p0d-ready.json",
         legacyServerCommand: null,
+        desktopSecretFilePath: "/tmp/p0code/userdata/secrets/desktop-bootstrap-secret",
+        desktopBootstrapSecret: "ab".repeat(32),
         host: "127.0.0.1",
         defaultPort: 3773,
         fileSystem,
@@ -405,6 +456,8 @@ describe("makeP0dServiceDriver", () => {
         stateDir: "/tmp/p0code/userdata",
         readyFilePath: "/tmp/p0code/userdata/p0d-ready.json",
         legacyServerCommand: "/electron /server/bin.mjs",
+        desktopSecretFilePath: "/tmp/p0code/userdata/secrets/desktop-bootstrap-secret",
+        desktopBootstrapSecret: "ab".repeat(32),
         host: "127.0.0.1",
         defaultPort: 3773,
         fileSystem,
@@ -423,6 +476,9 @@ describe("makeP0dServiceDriver", () => {
         invokedCommands.some(
           (cmd) =>
             cmd.includes("service install") &&
+            cmd.includes(
+              "--desktop-bootstrap-secret-file /tmp/p0code/userdata/secrets/desktop-bootstrap-secret",
+            ) &&
             cmd.includes("--legacy-server /electron /server/bin.mjs"),
         ),
       );
@@ -434,27 +490,328 @@ describe("makeP0dServiceDriver", () => {
       assert.equal(afterStop.running, false);
     }),
   );
+});
 
-  it("quotes legacy server command arguments containing spaces, quotes, or backslashes", () => {
-    assert.equal(
-      DesktopBackendService.formatLegacyServerCommand("/electron", "/server/bin.mjs"),
-      "/electron /server/bin.mjs",
-    );
-    assert.equal(
-      DesktopBackendService.formatLegacyServerCommand(
-        "/Applications/p0code (Nightly).app/Contents/Frameworks/p0code (Nightly) Helper.app/Contents/MacOS/p0code (Nightly) Helper",
-        "/Applications/p0code (Nightly).app/Contents/Resources/app.asar/apps/server/dist/bin.mjs",
-      ),
-      '"/Applications/p0code (Nightly).app/Contents/Frameworks/p0code (Nightly) Helper.app/Contents/MacOS/p0code (Nightly) Helper" "/Applications/p0code (Nightly).app/Contents/Resources/app.asar/apps/server/dist/bin.mjs"',
-    );
-    assert.equal(
-      DesktopBackendService.formatLegacyServerCommand(
-        "C:\\Program Files\\p0code\\p0code.exe",
-        'C:\\Users\\O\'Neil\\my "app"\\bin.mjs',
-      ),
-      '"C:\\\\Program Files\\\\p0code\\\\p0code.exe" "C:\\\\Users\\\\O\'Neil\\\\my \\"app\\"\\\\bin.mjs"',
-    );
+const P0D_HOME = "/tmp/p0code/userdata";
+const P0D_READY_FILE = `${P0D_HOME}/p0d-ready.json`;
+const P0D_SECRET = "ab".repeat(32);
+
+/** A loopback where p0d answers /healthz on the port it wrote to its ready file. */
+function makeP0dWorld() {
+  const files = new Map<string, string>();
+  const healthyPorts = new Set<number>();
+  const fileSystem = FileSystem.makeNoop({
+    exists: () => Effect.succeed(true),
+    makeDirectory: () => Effect.void,
+    stat: () => Effect.fail(new Error("missing") as never),
+    sink: () => Sink.drain,
+    readFileString: (path) => {
+      const content = files.get(path);
+      return content === undefined
+        ? Effect.fail(new Error("missing") as never)
+        : Effect.succeed(content);
+    },
+    remove: (path) =>
+      Effect.sync(() => {
+        files.delete(path);
+      }),
   });
+  const httpClient = HttpClient.make((request) => {
+    const url = new URL(request.url);
+    return healthyPorts.has(Number(url.port)) && url.pathname === "/healthz"
+      ? Effect.succeed(HttpClientResponse.fromWeb(request, new Response("ok\n")))
+      : Effect.fail(new Error("connection refused") as never);
+  });
+  const listen = (port: number, pid: number) => {
+    files.set(P0D_READY_FILE, JSON.stringify({ pid, port, url: `http://127.0.0.1:${port}` }));
+    healthyPorts.add(port);
+  };
+  return { files, fileSystem, httpClient, healthyPorts, listen };
+}
+
+const p0dChildDriverInput = {
+  binaryPath: "/app/resources/p0d/p0d",
+  home: P0D_HOME,
+  readyFilePath: P0D_READY_FILE,
+  desktopSecretFilePath: `${P0D_HOME}/secrets/desktop-bootstrap-secret`,
+  desktopBootstrapSecret: P0D_SECRET,
+  legacyServerCommand: '"/electron" "/app/apps/server/dist/bin.mjs" "--mode" "web"',
+  host: "127.0.0.1",
+  port: 0,
+  cwd: "/app",
+  env: Effect.succeed({ ELECTRON_RUN_AS_NODE: "1", T3CODE_CLI_PATH: "/home/test/.local/bin/p0" }),
+  logFilePath: `${P0D_HOME}/logs/p0d.log`,
+  path: {
+    basename: (value: string) => value.split("/").at(-1) ?? "",
+    dirname: (value: string) => value.split("/").slice(0, -1).join("/"),
+  },
+  waitTimeout: Duration.seconds(2),
+  pollInterval: Duration.millis(10),
+};
+
+describe("makeP0dChildDriver", () => {
+  it.effect("waits for an attached process to exit before restart can spawn", () =>
+    Effect.gen(function* () {
+      const world = makeP0dWorld();
+      world.listen(41_000, 3131);
+      const checked = yield* Deferred.make<void>();
+      const exited = yield* Deferred.make<boolean>();
+      const driver = DesktopBackendService.makeP0dChildDriver({
+        ...p0dChildDriverInput,
+        fileSystem: world.fileSystem,
+        httpClient: world.httpClient,
+        child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
+        killProcess: () => Effect.void,
+        processAlive: () =>
+          Deferred.succeed(checked, undefined).pipe(Effect.andThen(Deferred.await(exited))),
+        spawner: ChildProcessSpawner.make(() => Effect.die("must not spawn before exit")),
+      });
+      const stopped = yield* driver.stop.pipe(Effect.forkChild);
+      assert.isTrue(
+        yield* Effect.race(
+          Fiber.join(stopped).pipe(Effect.as(false)),
+          Deferred.await(checked).pipe(Effect.as(true)),
+        ),
+      );
+      yield* Deferred.succeed(exited, false);
+      yield* Fiber.join(stopped);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("attaches to a p0d already serving this home without starting another", () =>
+    Effect.gen(function* () {
+      const world = makeP0dWorld();
+      world.listen(41_000, 3131);
+      const driver = DesktopBackendService.makeP0dChildDriver({
+        ...p0dChildDriverInput,
+        fileSystem: world.fileSystem,
+        spawner: ChildProcessSpawner.make(() => Effect.die("must attach, not spawn")),
+        httpClient: world.httpClient,
+        child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
+      });
+
+      const info = yield* driver.ensureRunning;
+      assert.equal(info.url?.href, "http://127.0.0.1:41000/");
+      assert.equal(info.pid, 3131);
+      assert.equal(driver.desktopBootstrapSecret, P0D_SECRET);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("replaces a p0d older than the app, and never one that is newer or unversioned", () =>
+    Effect.gen(function* () {
+      const world = makeP0dWorld();
+      let alive = true;
+      const killed: Array<number> = [];
+      const spawned: Array<string> = [];
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          if (command._tag !== "StandardCommand")
+            return yield* Effect.die("expected StandardCommand");
+          spawned.push(command.command);
+          world.listen(41_002, 6262);
+          return ChildProcessSpawner.makeHandle({
+            ...makeProcessHandle({ pid: 6262, running: true }),
+            exitCode: Effect.never,
+          });
+        }),
+      );
+      const appAt = (version: string) =>
+        Effect.gen(function* () {
+          return DesktopBackendService.makeP0dChildDriver({
+            ...p0dChildDriverInput,
+            version,
+            fileSystem: world.fileSystem,
+            spawner,
+            httpClient: world.httpClient,
+            child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
+            killProcess: (pid) =>
+              Effect.sync(() => {
+                killed.push(pid);
+                alive = false;
+              }),
+            processAlive: () => Effect.sync(() => alive),
+          });
+        });
+      const listenAt = (version: string | null) => {
+        world.files.set(
+          P0D_READY_FILE,
+          JSON.stringify({
+            pid: 3131,
+            port: 41_000,
+            url: "http://127.0.0.1:41000",
+            ...(version === null ? {} : { version }),
+          }),
+        );
+        world.healthyPorts.add(41_000);
+        alive = true;
+      };
+
+      listenAt("1.2.0");
+      for (const version of ["1.2.0", "1.1.0", "dev"]) {
+        const info = yield* (yield* appAt(version)).ensureRunning;
+        assert.equal(info.pid, 3131);
+        assert.equal(info.version, "1.2.0");
+      }
+      listenAt(null);
+      assert.equal((yield* (yield* appAt("9.0.0")).ensureRunning).pid, 3131);
+      listenAt("dev");
+      assert.equal((yield* (yield* appAt("9.0.0")).ensureRunning).pid, 3131);
+      assert.deepEqual(killed, []);
+      assert.deepEqual(spawned, []);
+
+      listenAt("1.2.0");
+      const replaced = yield* (yield* appAt("1.3.0")).ensureRunning;
+      assert.deepEqual(killed, [3131]);
+      assert.equal(spawned.length, 1);
+      assert.equal(replaced.pid, 6262);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "starts p0d without handing the secret to it or its sidecar, then reports its exit",
+    () =>
+      Effect.gen(function* () {
+        const world = makeP0dWorld();
+        world.files.set(P0D_READY_FILE, JSON.stringify({ pid: 1, port: 40_999 }));
+        const exitCode = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        const launches: Array<{
+          readonly command: string;
+          readonly args: ReadonlyArray<string>;
+          readonly env: Record<string, unknown>;
+          readonly extendEnv: boolean | undefined;
+        }> = [];
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (command._tag !== "StandardCommand") {
+              return yield* Effect.die("expected StandardCommand");
+            }
+            launches.push({
+              command: command.command,
+              args: command.args.map(String),
+              env: (command.options.env ?? {}) as Record<string, unknown>,
+              extendEnv: command.options.extendEnv,
+            });
+            world.listen(41_001, 5150);
+            return ChildProcessSpawner.makeHandle({
+              ...makeProcessHandle({ pid: 5150, running: true }),
+              exitCode: Deferred.await(exitCode),
+            });
+          }),
+        );
+        const driver = DesktopBackendService.makeP0dChildDriver({
+          ...p0dChildDriverInput,
+          fileSystem: world.fileSystem,
+          spawner,
+          httpClient: world.httpClient,
+          child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
+        });
+
+        const info = yield* driver.ensureRunning;
+        assert.equal(info.url?.href, "http://127.0.0.1:41001/");
+        assert.equal(launches.length, 1);
+        const launch = launches[0]!;
+        assert.equal(launch.command, p0dChildDriverInput.binaryPath);
+        assert.deepEqual(launch.args, [...DesktopBackendService.p0dServeArgs(p0dChildDriverInput)]);
+        assert.equal(launch.extendEnv, true);
+        assert.notInclude(JSON.stringify(launch), P0D_SECRET);
+        assert.equal(launch.env.ELECTRON_RUN_AS_NODE, "1");
+
+        const exited = yield* Effect.forkChild(driver.exited);
+        world.healthyPorts.clear();
+        yield* Deferred.succeed(exitCode, ChildProcessSpawner.ExitCode(2));
+        assert.include(yield* Fiber.join(exited), "p0d exited with code 2.");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("fails with p0d's own output when it exits before it is ready", () =>
+    Effect.gen(function* () {
+      const world = makeP0dWorld();
+      const encoder = new TextEncoder();
+      const driver = DesktopBackendService.makeP0dChildDriver({
+        ...p0dChildDriverInput,
+        fileSystem: world.fileSystem,
+        spawner: ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              ...makeProcessHandle({ exitCode: 1 }),
+              all: Stream.make(encoder.encode("p0d: desktop bootstrap secret: file is empty\n")),
+            }),
+          ),
+        ),
+        httpClient: world.httpClient,
+        child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
+      });
+
+      const error = yield* driver.ensureRunning.pipe(Effect.flip);
+      assert.include(error.message, "p0d exited with code 1.");
+      assert.include(error.message, "desktop bootstrap secret: file is empty");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("explains why a home p0d's sidecar cannot share is refused", () =>
+    Effect.gen(function* () {
+      const world = makeP0dWorld();
+      const driver = DesktopBackendService.makeP0dChildDriver({
+        ...p0dChildDriverInput,
+        home: "/home/test/.p0code/dev",
+        fileSystem: world.fileSystem,
+        spawner: ChildProcessSpawner.make(() => Effect.die("must not spawn")),
+        httpClient: world.httpClient,
+        child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
+      });
+
+      const error = yield* driver.ensureRunning.pipe(Effect.flip);
+      assert.include(error.message, "/home/test/.p0code/dev");
+      assert.include(error.message, "legacy Node backend");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reports an unavailable p0d with the same reason everywhere", () =>
+    Effect.gen(function* () {
+      const driver = DesktopBackendService.makeUnavailableP0dDriver("p0d is missing.");
+      assert.equal(driver.unavailableReason, "p0d is missing.");
+      assert.equal((yield* driver.ensureRunning.pipe(Effect.flip)).message, "p0d is missing.");
+      assert.equal((yield* driver.status).running, false);
+    }),
+  );
+});
+
+describe("readOrCreateDesktopSecretFile", () => {
+  it.effect("writes a private secret once and keeps it across launches", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const random = yield* SecureRandom.SecureRandom;
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "p0d-secret-" });
+      const secretPath = path.join(dir, "userdata", "secrets", "desktop-bootstrap-secret");
+
+      const first = yield* DesktopBackendService.readOrCreateDesktopSecretFile({
+        fileSystem,
+        path,
+        random,
+        secretPath,
+      });
+      assert.match(first, /^[0-9a-f]{64}$/);
+      assert.equal((yield* fileSystem.readFileString(secretPath)).trim(), first);
+      const posix = (yield* HostProcess.Platform) !== "win32";
+      if (posix) {
+        assert.equal((yield* fileSystem.stat(secretPath)).mode & 0o777, 0o600);
+        // p0d refuses a secret others can read, so a widened mode is repaired, not rotated.
+        yield* fileSystem.chmod(secretPath, 0o644);
+      }
+      const second = yield* DesktopBackendService.readOrCreateDesktopSecretFile({
+        fileSystem,
+        path,
+        random,
+        secretPath,
+      });
+      assert.equal(second, first);
+      if (posix) {
+        assert.equal((yield* fileSystem.stat(secretPath)).mode & 0o777, 0o600);
+      }
+      assert.isFalse(yield* fileSystem.exists(`${secretPath}.tmp`));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
 });
 
 const SERVICE_SECRETS: DesktopBackendService.LocalServiceSecrets = {
@@ -715,7 +1072,14 @@ describe("makeLegacyNodeServiceDriver", () => {
 // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- asserts the effect completes synchronously
 const runLikeSyncIpc = <A>(effect: Effect.Effect<A>) => Effect.runSyncExit(effect);
 
-const layerService = (baseDir: string, settings: DesktopAppSettings.DesktopSettings) =>
+const layerService = (
+  baseDir: string,
+  settings: DesktopAppSettings.DesktopSettings,
+  overrides: {
+    readonly appPath?: string;
+    readonly spawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  } = {},
+) =>
   DesktopBackendService.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
@@ -725,7 +1089,7 @@ const layerService = (baseDir: string, settings: DesktopAppSettings.DesktopSetti
           platform: "darwin",
           processArch: "arm64",
           appVersion: "1.2.3",
-          appPath: "/repo",
+          appPath: overrides.appPath ?? "/repo",
           isPackaged: true,
           resourcesPath: "/missing/resources",
           runningUnderArm64Translation: false,
@@ -740,12 +1104,19 @@ const layerService = (baseDir: string, settings: DesktopAppSettings.DesktopSetti
         ),
         DesktopAppSettings.layerTest(settings),
         NodeServices.layer,
+        ...(overrides.spawner === undefined
+          ? []
+          : [Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, overrides.spawner)]),
         NodeCrypto.layer,
         NetService.layer,
         NodeHttpClient.layerUndici,
+        // The host's PATH must not decide which p0d these tests find.
+        Layer.succeed(HostProcess.Environment, { PATH: "" }),
       ),
     ),
   );
+
+const FAILING_P0D = "#!/bin/sh\necho 'p0d: listen tcp: address already in use' >&2\nexit 1\n";
 
 describe("DesktopBackendService.layer", () => {
   it.effect("answers the backend mode synchronously for sync IPC handlers", () =>
@@ -755,77 +1126,58 @@ describe("DesktopBackendService.layer", () => {
       const service = yield* DesktopBackendService.DesktopBackendService.pipe(
         Effect.provide(layerService(baseDir, DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS)),
       );
-      assert.deepEqual(runLikeSyncIpc(service.resolveEffectiveMode), Exit.succeed("embedded"));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("re-resolves a p0d override that disappeared before starting the backend", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped();
-      yield* fileSystem.makeDirectory(`${baseDir}/bin`, { recursive: true });
-      yield* fileSystem.writeFileString(`${baseDir}/bin/p0d`, "#!/bin/sh\nexit 0\n");
-      yield* fileSystem.chmod(`${baseDir}/bin/p0d`, 0o700);
-      const service = yield* DesktopBackendService.DesktopBackendService.pipe(
-        Effect.provide(
-          layerService(baseDir, {
-            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-            backendMode: "local-service",
-            backendModeConfiguredByUser: true,
-            backendBinaryPath: `${baseDir}/bin/p0d`,
-          }),
-        ),
-      );
       assert.deepEqual(runLikeSyncIpc(service.resolveEffectiveMode), Exit.succeed("local-service"));
-      yield* fileSystem.remove(`${baseDir}/bin/p0d`);
-      const result = yield* service.prepareSelectedBackend;
-      assert.equal(result.mode, "embedded");
-      assert.equal(result.requestedMode, "local-service");
-      assert.include(result.fallbackReason ?? "", "Legacy server bundle not found");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("ignores an unrelated home/bin p0d", () =>
+  it.effect("says where it looked when no p0d binary exists, without falling back", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const baseDir = yield* fileSystem.makeTempDirectoryScoped();
-      yield* fileSystem.makeDirectory(`${baseDir}/bin`, { recursive: true });
-      yield* fileSystem.writeFileString(`${baseDir}/bin/p0d`, "#!/bin/sh\nexit 0\n");
-      const { service, result, binary } = yield* Effect.gen(function* () {
+      const { result, status } = yield* Effect.gen(function* () {
         const service = yield* DesktopBackendService.DesktopBackendService;
         const result = yield* service.prepareSelectedBackend;
-        const binary = yield* service.findP0dBinary;
-        return { service, result, binary };
-      }).pipe(
-        Effect.provide(
-          layerService(baseDir, {
-            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-            backendMode: "local-service",
-            backendModeConfiguredByUser: false,
-          }),
-        ),
-      );
-      assert.deepEqual(runLikeSyncIpc(service.resolveEffectiveMode), Exit.succeed("embedded"));
-      assert.deepEqual(binary, Option.none());
-      assert.deepEqual(result, {
-        mode: "embedded",
-        requestedMode: "embedded",
-        fallbackReason: null,
-      });
+        const status = yield* service.getStatus({
+          embeddedReady: false,
+          embeddedDesiredRunning: false,
+          embeddedPid: null,
+          embeddedUrl: null,
+        });
+        return { result, status };
+      }).pipe(Effect.provide(layerService(baseDir, DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS)));
+      assert.equal(result.mode, "local-service");
+      assert.include(result.failure ?? "", "couldn't find its p0d backend");
+      assert.include(result.failure ?? "", "/missing/resources/p0d/p0d");
+      assert.include(result.failure ?? "", `${baseDir}/.p0code/bin/p0d`);
+      assert.equal(status.driverKind, "p0d");
+      assert.equal(status.error, result.failure);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("keeps an explicit embedded choice even when a p0d override resolves", () =>
+  it.effect("finds a p0d installed in ~/.p0code/bin", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped();
+      const p0dPath = `${baseDir}/.p0code/bin/p0d`;
+      yield* fileSystem.makeDirectory(`${baseDir}/.p0code/bin`, { recursive: true });
+      yield* fileSystem.writeFileString(p0dPath, FAILING_P0D, { mode: 0o755 });
+      const binary = yield* Effect.gen(function* () {
+        return yield* (yield* DesktopBackendService.DesktopBackendService).findP0dBinary;
+      }).pipe(Effect.provide(layerService(baseDir, DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS)));
+      assert.deepEqual(binary, Option.some(p0dPath));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps an explicit legacy Node choice even when p0d resolves", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const baseDir = yield* fileSystem.makeTempDirectoryScoped();
       const p0dPath = `${baseDir}/custom-p0d`;
-      yield* fileSystem.writeFileString(p0dPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-      const { service, result, binary } = yield* Effect.gen(function* () {
+      yield* fileSystem.writeFileString(p0dPath, FAILING_P0D, { mode: 0o755 });
+      const { service, result } = yield* Effect.gen(function* () {
         const service = yield* DesktopBackendService.DesktopBackendService;
         const result = yield* service.prepareSelectedBackend;
-        const binary = yield* service.findP0dBinary;
-        return { service, result, binary };
+        return { service, result };
       }).pipe(
         Effect.provide(
           layerService(baseDir, {
@@ -837,50 +1189,64 @@ describe("DesktopBackendService.layer", () => {
         ),
       );
       assert.deepEqual(runLikeSyncIpc(service.resolveEffectiveMode), Exit.succeed("embedded"));
-      assert.deepEqual(binary, Option.some(p0dPath));
-      assert.deepEqual(result, {
-        mode: "embedded",
-        requestedMode: "embedded",
-        fallbackReason: null,
-      });
+      assert.deepEqual(result, { mode: "embedded", failure: null });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("keeps a saved local-service choice when p0d cannot prove its identity", () =>
+  it.effect("reports p0d's own error and keeps p0d as the saved choice when it fails", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const baseDir = yield* fileSystem.makeTempDirectoryScoped();
       const p0dPath = `${baseDir}/custom-p0d`;
-      yield* fileSystem.writeFileString(p0dPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-      const { result, settings } = yield* Effect.gen(function* () {
+      yield* fileSystem.writeFileString(p0dPath, FAILING_P0D, { mode: 0o755 });
+      const { result, settings, secretMode } = yield* Effect.gen(function* () {
         const service = yield* DesktopBackendService.DesktopBackendService;
         const result = yield* service.prepareSelectedBackend;
         const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
-        return { result, settings };
+        const secretMode = (yield* fileSystem.stat(
+          `${baseDir}/userdata/secrets/desktop-bootstrap-secret`,
+        )).mode;
+        return { result, settings, secretMode };
       }).pipe(
         Effect.provide(
           layerService(baseDir, {
             ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-            backendMode: "local-service",
-            backendModeConfiguredByUser: true,
             backendBinaryPath: p0dPath,
           }),
         ),
       );
-      assert.equal(result.mode, "embedded");
-      assert.equal(result.requestedMode, "local-service");
-      assert.include(result.fallbackReason ?? "", "can't prove its identity");
+      assert.equal(result.mode, "local-service");
+      assert.include(result.failure ?? "", "p0d exited with code 1.");
+      assert.include(result.failure ?? "", "address already in use");
+      assert.equal(secretMode & 0o777, 0o600);
       assert.equal(settings.backendMode, "local-service");
-      assert.isTrue(settings.backendModeConfiguredByUser);
+      assert.isFalse(settings.backendModeConfiguredByUser);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("refuses to save local-service when p0d cannot prove its identity", () =>
+  it.effect("runs the legacy Node backend for this launch only", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped();
+      const { mode, settings } = yield* Effect.gen(function* () {
+        const service = yield* DesktopBackendService.DesktopBackendService;
+        yield* service.useLegacyBackendForThisLaunch;
+        const mode = yield* service.resolveEffectiveMode;
+        const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
+        return { mode, settings };
+      }).pipe(Effect.provide(layerService(baseDir, DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS)));
+      assert.equal(mode, "embedded");
+      assert.equal(settings.backendMode, "local-service");
+      assert.isFalse(settings.backendModeConfiguredByUser);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("refuses to save p0d when it cannot start", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const baseDir = yield* fileSystem.makeTempDirectoryScoped();
       const p0dPath = `${baseDir}/custom-p0d`;
-      yield* fileSystem.writeFileString(p0dPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      yield* fileSystem.writeFileString(p0dPath, FAILING_P0D, { mode: 0o755 });
       const { result, settings } = yield* Effect.gen(function* () {
         const service = yield* DesktopBackendService.DesktopBackendService;
         const result = yield* service.updateConfig({ mode: "local-service" });
@@ -897,7 +1263,7 @@ describe("DesktopBackendService.layer", () => {
         ),
       );
       assert.isFalse(result.changed);
-      assert.include(result.error ?? "", "can't prove its identity");
+      assert.include(result.error ?? "", "p0d exited with code 1.");
       assert.equal(settings.backendMode, "embedded");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -923,32 +1289,6 @@ describe("DesktopBackendService.layer", () => {
       assert.isFalse(result.changed);
       assert.include(result.error ?? "", "experimental");
       assert.equal(settings.backendMode, "embedded");
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("falls back in memory without rewriting a stored local-service choice", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped();
-      const { result, settings } = yield* Effect.gen(function* () {
-        const service = yield* DesktopBackendService.DesktopBackendService;
-        const result = yield* service.prepareSelectedBackend;
-        const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
-        return { result, settings };
-      }).pipe(
-        Effect.provide(
-          layerService(baseDir, {
-            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-            backendMode: "local-service",
-            backendModeConfiguredByUser: true,
-          }),
-        ),
-      );
-      // No server bundle in this environment, so the service can never come up.
-      assert.equal(result.mode, "embedded");
-      assert.equal(result.requestedMode, "local-service");
-      assert.include(result.fallbackReason ?? "", "Legacy server bundle not found");
-      assert.equal(settings.backendMode, "local-service");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -979,163 +1319,56 @@ describe("DesktopBackendService.layer", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("keeps embedded without touching any service", () =>
+  it.effect("gives p0d's sidecar the macOS Helper executable so Node stays out of the Dock", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const baseDir = yield* fileSystem.makeTempDirectoryScoped();
-      const result = yield* Effect.gen(function* () {
-        return yield* (yield* DesktopBackendService.DesktopBackendService).prepareSelectedBackend;
-      }).pipe(Effect.provide(layerService(baseDir, DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS)));
-      assert.deepEqual(result, {
-        mode: "embedded",
-        requestedMode: "embedded",
-        fallbackReason: null,
+      const contents = path.join(baseDir, "p0code.app", "Contents");
+      const mainExecPath = path.join(contents, "MacOS", "p0code");
+      const helperExecPath = path.join(
+        contents,
+        "Frameworks",
+        "p0code Helper.app",
+        "Contents",
+        "MacOS",
+        "p0code Helper",
+      );
+      const appPath = path.join(contents, "Resources", "app.asar");
+      const entryPath = path.join(appPath, "apps", "server", "dist", "bin.mjs");
+      const p0dPath = path.join(baseDir, "custom-p0d");
+      for (const filePath of [mainExecPath, helperExecPath, entryPath, p0dPath]) {
+        yield* fileSystem.makeDirectory(path.dirname(filePath), { recursive: true });
+        yield* fileSystem.writeFileString(filePath, FAILING_P0D, { mode: 0o755 });
+      }
+      let serve: ChildProcess.StandardCommand | undefined;
+      const spawner = ChildProcessSpawner.make((command) => {
+        if (command._tag === "StandardCommand" && command.args[0] === "serve") serve = command;
+        return Effect.succeed(makeProcessHandle({ exitCode: 1 }));
       });
+
+      const execPathSpy = vi.spyOn(process, "execPath", "get").mockReturnValue(mainExecPath);
+      yield* Effect.gen(function* () {
+        yield* (yield* DesktopBackendService.DesktopBackendService).prepareSelectedBackend;
+      }).pipe(
+        Effect.provide(
+          layerService(
+            baseDir,
+            { ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS, backendBinaryPath: p0dPath },
+            { appPath, spawner },
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => execPathSpy.mockRestore())),
+      );
+
+      assert.isDefined(serve);
+      const args = serve.args.map(String);
+      assert.isTrue(
+        args[args.indexOf("--legacy-server") + 1]?.startsWith(
+          `"${helperExecPath}" "--title=p0code-backend" `,
+        ),
+      );
+      assert.equal(serve.options.env?.ELECTRON_RUN_AS_NODE, "1");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect(
-    "uses the macOS Helper executable for both legacy-node and p0d --legacy-server on a packaged bundle layout",
-    () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const baseDir = yield* fileSystem.makeTempDirectoryScoped();
-        const mainExecPath = `${baseDir}/p0code.app/Contents/MacOS/p0code`;
-        const helperExecPath = `${baseDir}/p0code.app/Contents/Frameworks/p0code Helper.app/Contents/MacOS/p0code Helper`;
-        const appPath = `${baseDir}/p0code.app/Contents/Resources/app.asar`;
-        const backendEntryPath = `${appPath}/apps/server/dist/bin.mjs`;
-        for (const filePath of [mainExecPath, helperExecPath]) {
-          yield* fileSystem.makeDirectory(filePath.slice(0, filePath.lastIndexOf("/")), {
-            recursive: true,
-          });
-          yield* fileSystem.writeFileString(filePath, "#!/bin/sh\n");
-          yield* fileSystem.chmod(filePath, 0o755);
-        }
-        yield* fileSystem.makeDirectory(
-          backendEntryPath.slice(0, backendEntryPath.lastIndexOf("/")),
-          { recursive: true },
-        );
-        yield* fileSystem.writeFileString(backendEntryPath, "// stub\n");
-
-        const execPathSpy = vi.spyOn(process, "execPath", "get").mockReturnValue(mainExecPath);
-        try {
-          const legacyCalls: Array<{ readonly command: string; readonly args: readonly string[] }> =
-            [];
-          const legacySpawner = ChildProcessSpawner.make((command) => {
-            if (command._tag === "StandardCommand") {
-              legacyCalls.push({
-                command: command.command,
-                args: command.args.map((arg) => String(arg)),
-              });
-            }
-            return Effect.succeed(makeProcessHandle({ exitCode: 1 }));
-          });
-          const makePackagedLayer = (
-            settings: DesktopAppSettings.DesktopSettings,
-            spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
-          ) =>
-            DesktopBackendService.layer.pipe(
-              Layer.provideMerge(
-                Layer.mergeAll(
-                  NodeServices.layer,
-                  DesktopEnvironment.layer({
-                    dirname: `${appPath}/apps/desktop/dist-electron`,
-                    homeDirectory: baseDir,
-                    platform: "darwin",
-                    processArch: "arm64",
-                    appVersion: "1.2.3",
-                    appPath,
-                    isPackaged: true,
-                    resourcesPath: `${baseDir}/p0code.app/Contents/Resources`,
-                    runningUnderArm64Translation: false,
-                  }).pipe(
-                    Layer.provide(
-                      Layer.mergeAll(
-                        NodeServices.layer,
-                        NodeCrypto.layer,
-                        DesktopConfig.layerTest({ T3CODE_HOME: baseDir }),
-                      ),
-                    ),
-                  ),
-                  DesktopAppSettings.layerTest(settings),
-                  Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-                  NodeCrypto.layer,
-                  NetService.layer,
-                  NodeHttpClient.layerUndici,
-                ),
-              ),
-            );
-
-          // Without p0d: legacy-node service driver spawns the Helper directly.
-          yield* Effect.gen(function* () {
-            const service = yield* DesktopBackendService.DesktopBackendService;
-            yield* service.prepareSelectedBackend;
-          }).pipe(
-            Effect.provide(
-              makePackagedLayer(
-                {
-                  ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-                  backendMode: "local-service",
-                  backendModeConfiguredByUser: true,
-                },
-                legacySpawner,
-              ),
-            ),
-          );
-          assert.isTrue(
-            legacyCalls.some((call) => call.command === helperExecPath),
-            `Expected legacy-node driver to spawn ${helperExecPath}, got ${JSON.stringify(legacyCalls)}`,
-          );
-
-          // With p0d: `p0d service install` receives `--legacy-server` with the quoted Helper path.
-          const p0dPath = `${baseDir}/bin/p0d`;
-          yield* fileSystem.makeDirectory(`${baseDir}/bin`, { recursive: true });
-          yield* fileSystem.writeFileString(p0dPath, "#!/bin/sh\nexit 0\n");
-          yield* fileSystem.chmod(p0dPath, 0o755);
-          const p0dCalls: Array<readonly string[]> = [];
-          const p0dSpawner = ChildProcessSpawner.make((command) => {
-            if (command._tag === "StandardCommand") {
-              const args = command.args.map((arg) => String(arg));
-              p0dCalls.push(args);
-              if (args[0] === "service" && args[1] === "status") {
-                return Effect.succeed(
-                  makeProcessHandle({
-                    stdout: JSON.stringify({ running: false, installed: false }),
-                  }),
-                );
-              }
-            }
-            return Effect.succeed(makeProcessHandle({ exitCode: 1 }));
-          });
-          yield* Effect.gen(function* () {
-            const service = yield* DesktopBackendService.DesktopBackendService;
-            yield* service.controlService("start").pipe(Effect.ignore);
-          }).pipe(
-            Effect.provide(
-              makePackagedLayer(
-                {
-                  ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-                  backendMode: "local-service",
-                  backendModeConfiguredByUser: true,
-                  backendBinaryPath: p0dPath,
-                },
-                p0dSpawner,
-              ),
-            ),
-          );
-          const installArgs = p0dCalls.find(
-            (args) => args[0] === "service" && args[1] === "install",
-          );
-          assert.isDefined(installArgs);
-          const legacyServerFlagIndex = installArgs.indexOf("--legacy-server");
-          assert.isAbove(legacyServerFlagIndex, -1);
-          assert.equal(
-            installArgs[legacyServerFlagIndex + 1],
-            DesktopBackendService.formatLegacyServerCommand(helperExecPath, backendEntryPath),
-          );
-        } finally {
-          execPathSpy.mockRestore();
-        }
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
