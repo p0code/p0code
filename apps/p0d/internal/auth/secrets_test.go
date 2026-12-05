@@ -94,3 +94,25 @@ func TestRefusedLookupIsNotRepeatedAtOnce(t *testing.T) {
 		t.Fatalf("looked up %d times after the retry delay, want 2", n)
 	}
 }
+
+func TestNoNewSigningKeyForAKeychainHome(t *testing.T) {
+	t.Setenv("HHHCODE_SECRET_BACKEND", "")
+	for _, backend := range []string{"", "file"} {
+		t.Setenv("P0CODE_SECRET_BACKEND", backend)
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, keychainMarkerFile), []byte("macOS Keychain\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a := &Authenticator{secretsDir: dir}
+		if _, err := a.issuingKey(); err == nil {
+			t.Fatalf("backend %q minted a key over the one in the keychain", backend)
+		}
+		if _, err := os.Stat(filepath.Join(dir, signingSecretName+".bin")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a signing key file appeared: %v", err)
+		}
+	}
+	fresh := &Authenticator{secretsDir: t.TempDir()}
+	if key, err := fresh.issuingKey(); err != nil || len(key) != 32 {
+		t.Fatalf("a home without a marker got %d bytes, %v", len(key), err)
+	}
+}

@@ -46,6 +46,7 @@ import { themeCommand } from "./cli/theme.ts";
 import { traceCommand } from "./cli/trace.ts";
 import { triageCommand } from "./cli/triage.ts";
 import { statusCommand, upCommand } from "./cli/up.ts";
+import { keychainTeardown } from "./keychainExit.ts";
 
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 
@@ -128,6 +129,6 @@ export function runCli() {
     ),
     Effect.scoped,
     Effect.provide(layerCliRuntime),
-    NodeRuntime.runMain,
+    NodeRuntime.runMain({ teardown: keychainTeardown() }),
   );
 }

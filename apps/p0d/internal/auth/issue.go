@@ -159,14 +159,17 @@ func (a *Authenticator) writer() (*sql.DB, error) {
 }
 
 // issuingKey is signingKey, creating the key like ServerSecretStore.getOrCreateRandom
-// when the file backend has none yet. A keychain-backed home must already hold one.
+// when the file backend has none yet. A home whose key went to the keychain must not get
+// a new one, which would sign every paired device out.
 func (a *Authenticator) issuingKey() ([]byte, error) {
 	key, err := a.signingKey()
 	if !errors.Is(err, errSecretMissing) {
 		return key, err
 	}
-	if keychainBacked(a.secretsDir) {
-		return nil, fmt.Errorf("%s is missing from the OS keychain", signingSecretName)
+	// The marker is checked whichever backend is asked for; a stat never raises a prompt.
+	marker := filepath.Join(a.secretsDir, keychainMarkerFile)
+	if _, statErr := os.Stat(marker); statErr == nil {
+		return nil, fmt.Errorf("%s is kept in the OS keychain: start with P0CODE_SECRET_BACKEND=keychain, or delete %s to give up the old key", signingSecretName, marker)
 	}
 	fresh := make([]byte, 32)
 	rand.Read(fresh)

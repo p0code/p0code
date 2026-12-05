@@ -2,6 +2,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  boundedKeychainStore,
+  createKeychainGate,
   credentialNamespace,
   KEYCHAIN_MARKER_FILE,
   keychainSecrets,
@@ -404,6 +406,104 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           env: {},
           prepare: (secretsDir) =>
             writeSecretFile(secretsDir, KEYCHAIN_MARKER_FILE, "macOS Keychain"),
+        },
+      ),
+    );
+
+    /** Bounded like the OS keychain, answering nothing for the accounts `hangs` picks. */
+    const unanswering = (backing: KeychainStore, hangs: () => (account: string) => boolean) =>
+      boundedKeychainStore(
+        {
+          ...backing,
+          get: (account) =>
+            hangs()(account) ? new Promise<string>(() => {}) : backing.get(account),
+        },
+        createKeychainGate(20),
+      );
+
+    it.effect("fails startup on an unanswered keychain and leaves the files alone", () =>
+      Effect.gen(function* () {
+        const backing = memoryKeychainStore();
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.makeDirectory(config.secretsDir, { recursive: true });
+        yield* writeSecretFile(config.secretsDir, "server-signing-key.bin", "old");
+        const keychain = unanswering(backing, () => () => true);
+
+        const error = yield* ServerSecretStore.makeWith(() => keychain).pipe(Effect.flip);
+
+        assert.equal(error._tag, "SecretStoreBackendError");
+        assert.include(error.message, "did not answer");
+        assert.deepEqual(yield* files(config.secretsDir), [
+          "keychain-namespace",
+          "server-signing-key.bin",
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-secret-keychain-test-" }),
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { P0CODE_SECRET_BACKEND: "keychain" } }),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    it.effect("never mints over a key whose read went unanswered", () => {
+      const backing = memoryKeychainStore();
+      let hangs = (_account: string) => false;
+      return withStore(
+        unanswering(backing, () => hangs),
+        (store) =>
+          Effect.gen(function* () {
+            yield* store.set("server-signing-key", encode("signing"));
+            const before = [...backing.entries];
+            hangs = (account) => account.endsWith(":server-signing-key");
+
+            const error = yield* Effect.flip(store.getOrCreateRandom("server-signing-key", 32));
+
+            assert.include(error.message, "did not answer");
+            assert.deepEqual([...backing.entries], before);
+          }),
+      );
+    });
+
+    it.effect("refuses to mint a signing key that this home keeps in the keychain", () =>
+      withStore(
+        "unavailable",
+        (store, secretsDir) =>
+          Effect.gen(function* () {
+            const error = yield* Effect.flip(store.getOrCreateRandom("server-signing-key", 32));
+            assert.equal(error._tag, "SecretStoreKeychainHomeError");
+            assert.include(error.message, "P0CODE_SECRET_BACKEND=keychain");
+            assert.deepEqual(yield* files(secretsDir), [KEYCHAIN_MARKER_FILE]);
+
+            // Only the key that paired devices depend on is held back.
+            yield* store.getOrCreateRandom("secret-request-salt", 32);
+          }),
+        {
+          env: {},
+          prepare: (secretsDir) =>
+            writeSecretFile(secretsDir, KEYCHAIN_MARKER_FILE, "macOS Keychain"),
+        },
+      ),
+    );
+
+    it.effect("keeps using a signing key file in a home that left the keychain", () =>
+      withStore(
+        "unavailable",
+        (store) =>
+          Effect.map(store.getOrCreateRandom("server-signing-key", 32), (key) =>
+            assert.equal(decode(key), "current"),
+          ),
+        {
+          env: {},
+          prepare: (secretsDir) =>
+            Effect.gen(function* () {
+              yield* writeSecretFile(secretsDir, KEYCHAIN_MARKER_FILE, "macOS Keychain");
+              yield* writeSecretFile(secretsDir, "server-signing-key.bin", "current");
+            }),
         },
       ),
     );

@@ -10,6 +10,7 @@ import { STOCK_T3_HOME_DIRECTORY_NAME } from "@t3tools/shared/appHome";
 import {
   credentialNamespace,
   keychainSecrets,
+  isKeychainUnanswered,
   keyringStore,
   type KeychainStore,
 } from "@t3tools/shared/credentialKeychain";
@@ -315,9 +316,12 @@ export const resolveT3ImportKeychain = async ({
     }
     return store;
   } catch (cause) {
-    throw new Error("P0CODE_SECRET_BACKEND=keychain, but the OS keychain is not available.", {
-      cause,
-    });
+    throw new Error(
+      isKeychainUnanswered(cause)
+        ? `P0CODE_SECRET_BACKEND=keychain, and nothing was imported. ${cause.message}`
+        : "P0CODE_SECRET_BACKEND=keychain, but the OS keychain is not available.",
+      { cause },
+    );
   }
 };
 

@@ -47,6 +47,11 @@ keychain. To keep them in the keychain instead (macOS Keychain, Windows Credenti
 Linux Secret Service), start the server with `P0CODE_SECRET_BACKEND=keychain`. You can check which
 is in use under **Settings → Secrets**.
 
+With the keychain, someone at that computer has to answer when it asks. After 30 seconds without an
+answer p0code stops with a message instead of starting, and you can start it again once the keychain
+is unlocked. Once your keys are in the keychain, keep the setting: without it p0code will not start,
+rather than make new keys and sign out every paired device.
+
 Paths that pointed into `~/.t3` are rewritten to `~/.p0code`. T3 Code's own folder is only read:
 nothing in `~/.t3` is changed, moved or deleted.
 
