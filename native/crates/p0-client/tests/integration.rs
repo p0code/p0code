@@ -1596,3 +1596,530 @@ async fn live_p0d_reads_a_linked_thread() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&workspace);
 }
+
+/// A socket `p0d` in a fresh home under the temp folder, with a client on it.
+async fn socket_p0d(
+    bin: &str,
+    legacy: &str,
+    root: &std::path::Path,
+) -> (p0_client::P0dProcess, RpcClient) {
+    let home = root.join("userdata");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut cfg = p0_client::P0dLaunchConfig::for_home(&home);
+    cfg.configured_binary = Some(bin.into());
+    cfg.legacy_server = Some(legacy.to_owned());
+    let proc = p0_client::P0dProcess::attach_or_spawn(cfg).await.unwrap();
+    assert!(proc.address().socket().is_some());
+    let mut client_cfg = ClientConfig::new(proc.address().clone(), AuthMode::SocketOwner);
+    client_cfg.request_timeout = Duration::from_secs(60);
+    let client = RpcClient::connect(client_cfg);
+    client
+        .wait_connected(Duration::from_secs(60))
+        .await
+        .unwrap();
+    (proc, client)
+}
+
+/// A project in `root` and a thread in it with no messages, which needs no provider.
+async fn empty_thread(client: &RpcClient, root: &std::path::Path) -> String {
+    let workspace = root.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let project_id = uuid::Uuid::new_v4().to_string();
+    let _: Value = client
+        .request(
+            p0_protocol::RPC_PROJECTS_MUTATE,
+            &p0_protocol::ProjectMutation::Create {
+                command_id: uuid::Uuid::new_v4().to_string(),
+                project_id: project_id.clone(),
+                title: "Shared project".to_owned(),
+                workspace_root: workspace.display().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+    client
+        .launch_thread(&p0_protocol::LaunchThreadInput {
+            command_id: uuid::Uuid::new_v4().to_string(),
+            project_id,
+            title: "Shared with a guest".to_owned(),
+            generate_title: Some(false),
+            model_selection: ModelSelection {
+                instance_id: "codex".to_owned(),
+                model: "gpt-5".to_owned(),
+                options: Default::default(),
+            },
+            runtime_mode: p0_protocol::RuntimeMode::ApprovalRequired,
+            interaction_mode: Default::default(),
+            workspace_strategy: p0_protocol::WorkspaceStrategy::Root { branch: None },
+            initial_message: None,
+        })
+        .await
+        .unwrap()
+        .thread_id
+}
+
+fn refusal(error: ClientError) -> Value {
+    match error {
+        ClientError::Rpc {
+            error: Some(error), ..
+        } => error,
+        other => panic!("not a typed refusal: {other}"),
+    }
+}
+
+async fn access_snapshot(client: &RpcClient) -> p0_protocol::AuthAccessSnapshot {
+    let mut events = client.subscribe_auth_access().await.unwrap();
+    let mut access = p0_protocol::AuthAccessSnapshot::default();
+    access.apply(events.recv().await.unwrap().unwrap());
+    access
+}
+
+/// The owner's side without a relay: what the controls read, what the server refuses and why,
+/// and the access routes that have no RPC, all over the socket.
+#[tokio::test]
+async fn live_p0d_socket_manages_access_without_a_relay() {
+    let (Ok(bin), Ok(legacy)) = (
+        std::env::var("P0D_TEST_BIN"),
+        std::env::var("P0D_LEGACY_SERVER"),
+    ) else {
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("p0a-{}", std::process::id()));
+    let (mut proc, client) = socket_p0d(&bin, &legacy, &root).await;
+
+    let status = client.relay_status(None).await.unwrap();
+    assert!(
+        !status.linked && status.public_origin.is_none(),
+        "{status:?}"
+    );
+    let refused = client
+        .relay_link(
+            "ftp://nowhere.example",
+            &p0_client::RelayCredential::Token("token".to_owned().into()),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal(refused)["message"],
+        "Enter an HTTPS relay URL (HTTP is allowed only on loopback)."
+    );
+
+    let thread_id = empty_thread(&client, &root).await;
+    client
+        .update_settings(&json!({ "guestSharingEnabled": false }))
+        .await
+        .unwrap();
+    let off = client.create_guest_share(&thread_id).await.unwrap_err();
+    assert_eq!(refusal(off)["reason"], "disabled");
+    client
+        .update_settings(&json!({ "guestSharingEnabled": true }))
+        .await
+        .unwrap();
+    let nowhere = client.create_guest_share(&thread_id).await.unwrap_err();
+    assert_eq!(refusal(nowhere)["reason"], "public_origin_unavailable");
+
+    let code = client.create_mcp_approval_code("read-only").await.unwrap();
+    assert_eq!(code.access.as_deref(), Some("read-only"));
+    assert!(code.credential.starts_with("READ-"));
+    client.revoke_pairing_link(&code.id).await.unwrap();
+
+    let access = access_snapshot(&client).await;
+    let owner = access.client_sessions.iter().find(|c| c.current).unwrap();
+    assert_eq!(owner.client.label.as_deref(), Some("Local app"));
+    // Approval codes are never listed.
+    assert!(access.pairing_links.iter().all(|l| l.id != code.id));
+    client.revoke_other_clients().await.unwrap();
+    let access = access_snapshot(&client).await;
+    assert_eq!(access.client_sessions.len(), 1, "{access:?}");
+
+    client.shutdown().await;
+    proc.shutdown().await;
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What the relay run needs besides `p0d` and the server: a relay on loopback with a password
+/// account. The server's own `T3CODE_RELAY_*` and `NODE_EXTRA_CA_CERTS` are inherited.
+struct TestRelay {
+    url: String,
+    username: String,
+    password: String,
+    /// The port the relay takes visitors on.
+    port: u16,
+}
+
+impl TestRelay {
+    fn from_env() -> Option<Self> {
+        let var = |name| std::env::var(name).ok();
+        let url = var("P0_RELAY_URL")?;
+        let port = url::Url::parse(&url).ok()?.port()?;
+        Some(Self {
+            username: var("P0_RELAY_USER")?,
+            password: var("P0_RELAY_PASSWORD")?,
+            url,
+            port,
+        })
+    }
+
+    fn account(&self, password: &str) -> p0_client::RelayCredential {
+        p0_client::RelayCredential::Account {
+            username: self.username.clone(),
+            password: password.to_owned().into(),
+        }
+    }
+}
+
+/// Someone outside, reaching the server only through the relay.
+struct Visitor {
+    http: reqwest::Client,
+    base: String,
+}
+
+impl Visitor {
+    fn new(origin: &str, relay: &TestRelay) -> Self {
+        let host = url::Url::parse(origin)
+            .unwrap()
+            .host_str()
+            .unwrap()
+            .to_owned();
+        let http = reqwest::Client::builder()
+            .resolve(&host, ([127, 0, 0, 1], relay.port).into())
+            // The test certificate is self-signed.
+            .danger_accept_invalid_certs(true)
+            .pool_max_idle_per_host(0)
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        Self {
+            http,
+            base: format!("https://{host}:{}", relay.port),
+        }
+    }
+
+    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.http.get(format!("{}{path}", self.base))
+    }
+
+    fn post(&self, path: &str, body: &Value) -> reqwest::RequestBuilder {
+        self.http.post(format!("{}{path}", self.base)).json(body)
+    }
+
+    /// Redeems a guest link and returns the cookie it was given.
+    async fn redeem(&self, link: &str, name: &str) -> Result<String, u16> {
+        let credential = link.split_once('#').unwrap().1;
+        let response = self
+            .post(
+                "/api/guest/redeem",
+                &json!({ "credential": credential, "name": name }),
+            )
+            .send()
+            .await
+            .unwrap();
+        if response.status() != reqwest::StatusCode::NO_CONTENT {
+            return Err(response.status().as_u16());
+        }
+        let cookie = response.headers()["set-cookie"].to_str().unwrap();
+        Ok(cookie.split(';').next().unwrap().to_owned())
+    }
+
+    async fn guest_session(&self, share_id: &str, cookie: &str) -> u16 {
+        self.get(&format!("/api/guest/session?share={share_id}"))
+            .header("cookie", cookie)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    }
+
+    async fn authenticated(&self, cookie: &str) -> bool {
+        let session: Value = self
+            .get("/api/auth/session")
+            .header("cookie", cookie)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        session["authenticated"].as_bool().unwrap()
+    }
+}
+
+async fn relay_connected(client: &RpcClient) -> p0_protocol::SelfRelayStatus {
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let status = client.relay_status(None).await.unwrap();
+        if status.connected && status.certificate == "ready" {
+            return status;
+        }
+        assert!(std::time::Instant::now() < deadline, "{status:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+async fn follow_thread(client: &RpcClient, thread_id: &str) -> Arc<ThreadStore> {
+    let store = Arc::new(ThreadStore::new());
+    store.reset(Some(thread_id.to_owned()));
+    let mut events = client
+        .subscribe::<_, ThreadStreamItem>(
+            p0_protocol::RPC_ORCHESTRATION_SUBSCRIBE_THREAD,
+            &SubscribeThreadInput {
+                thread_id: thread_id.to_owned(),
+                after_sequence: None,
+                request_completion_marker: None,
+            },
+        )
+        .await
+        .unwrap();
+    let (fed, id) = (store.clone(), thread_id.to_owned());
+    tokio::spawn(async move {
+        while let Some(Ok(item)) = events.recv().await {
+            fed.apply_for(&id, item);
+        }
+    });
+    store
+}
+
+fn guest_share(state: &p0_client::ThreadState) -> Option<&p0_protocol::ThreadGuestShare> {
+    state.projection.as_ref()?.thread.guest_share.as_deref()
+}
+
+/// A guest link from end to end over a real relay: link, share, visit, send and dismiss, close,
+/// unlink. Also what an outsider must not get, and that a browser signed in through the relay
+/// stays signed in when `p0d` starts its server again.
+#[tokio::test]
+async fn live_p0d_shares_a_thread_through_a_relay() {
+    let (Ok(bin), Ok(legacy), Some(relay)) = (
+        std::env::var("P0D_TEST_BIN"),
+        std::env::var("P0D_LEGACY_SERVER"),
+        TestRelay::from_env(),
+    ) else {
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("p0g-{}", std::process::id()));
+    let (mut proc, client) = socket_p0d(&bin, &legacy, &root).await;
+
+    let wrong = client
+        .relay_link(&relay.url, &relay.account("not-the-password"))
+        .await
+        .unwrap_err();
+    assert_eq!(refusal(wrong)["message"], "Wrong username or password");
+    client
+        .relay_link(&relay.url, &relay.account(&relay.password))
+        .await
+        .unwrap();
+    let status = relay_connected(&client).await;
+    let origin = status.public_origin.clone().unwrap();
+    let visitor = Visitor::new(&origin, &relay);
+
+    // The page a guest opens is served.
+    let page = visitor.get("/guest").send().await.unwrap();
+    assert!(page.status().is_success(), "{}", page.status());
+    assert!(page.text().await.unwrap().contains("<div id=\"root\""));
+
+    // An outsider is never the local owner, whatever it sends.
+    let access = access_snapshot(&client).await;
+    let owner_session = &access
+        .client_sessions
+        .iter()
+        .find(|c| c.current)
+        .unwrap()
+        .session_id;
+    for request in [
+        visitor.get("/api/orchestration/shell"),
+        visitor
+            .get("/api/orchestration/shell")
+            .header("x-p0d-session-id", owner_session),
+        visitor
+            .get("/api/orchestration/shell")
+            .header("x-p0d-session-id", owner_session)
+            .header("x-p0d-internal-token", "0".repeat(64)),
+        visitor
+            .get("/api/orchestration/shell")
+            .header("x-forwarded-for", "127.0.0.1")
+            .header("x-forwarded-host", "localhost"),
+        visitor.post("/api/auth/pairing-token", &json!({})),
+        visitor.post("/api/relay/unlink", &json!({})),
+    ] {
+        let response = request.send().await.unwrap();
+        assert_eq!(response.status().as_u16(), 401, "{}", response.url());
+    }
+
+    client
+        .update_settings(&json!({ "guestSharingEnabled": true }))
+        .await
+        .unwrap();
+    let thread_id = empty_thread(&client, &root).await;
+    let thread = follow_thread(&client, &thread_id).await;
+    let created = client.create_guest_share(&thread_id).await.unwrap();
+    assert!(created.url.starts_with(&format!("{origin}/guest#")));
+    let share_id = created.share.id.clone();
+    thread_until(&thread, "the share", |s| guest_share(s).is_some()).await;
+
+    let cookie = visitor.redeem(&created.url, "Sam").await.unwrap();
+    assert_eq!(visitor.redeem(&created.url, "Eve").await, Err(409));
+    assert_eq!(visitor.guest_session(&share_id, &cookie).await, 204);
+    thread_until(&thread, "the guest's name", |s| {
+        guest_share(s).is_some_and(|g| g.guest_name.as_deref() == Some("Sam"))
+    })
+    .await;
+
+    // A guest's message waits for the owner, who dismisses one and sends the next.
+    for (text, send) in [("first thought", false), ("please add a README", true)] {
+        let posted = visitor
+            .post(
+                &format!("/api/guest/messages?share={share_id}"),
+                &json!({ "shareId": share_id, "text": text }),
+            )
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(posted.status().as_u16(), 204);
+        thread_until(&thread, text, |s| {
+            guest_share(s).is_some_and(|g| g.pending().any(|m| m.text == text))
+        })
+        .await;
+        let message_id = guest_share(&thread.snapshot())
+            .and_then(|g| g.pending().next())
+            .unwrap()
+            .id
+            .clone();
+        // A new link would drop the waiting message, so the server refuses it.
+        let held = client.create_guest_share(&thread_id).await.unwrap_err();
+        assert_eq!(refusal(held)["reason"], "thread_unavailable");
+
+        let command_id = uuid::Uuid::new_v4().to_string();
+        let command = if send {
+            OrchestrationCommand::MessageDispatch {
+                created_by: "user".to_owned(),
+                creation_source: "web".to_owned(),
+                message_id: command_id.clone(),
+                command_id,
+                thread_id: thread_id.clone(),
+                text: String::new(),
+                attachments: Vec::new(),
+                model_selection: None,
+                dispatch_mode: DispatchMode::QueueAfterActive,
+                guest_message_id: Some(message_id.clone()),
+            }
+        } else {
+            OrchestrationCommand::GuestMessageDismiss {
+                command_id,
+                thread_id: thread_id.clone(),
+                guest_message_id: message_id.clone(),
+            }
+        };
+        client.dispatch_command(&command).await.unwrap();
+        let expected = if send {
+            p0_protocol::GuestMessageStatus::Sent
+        } else {
+            p0_protocol::GuestMessageStatus::Dismissed
+        };
+        thread_until(&thread, "the owner's answer", |s| {
+            guest_share(s).is_some_and(|g| {
+                g.messages
+                    .iter()
+                    .any(|m| m.id == message_id && m.status == expected)
+            })
+        })
+        .await;
+    }
+    // The sent message is in the thread under the guest's name, in the guest's words.
+    thread_until(&thread, "the attributed message", |s| {
+        s.projection.iter().any(|p| {
+            p.visible_turn_items.iter().any(|row| match &row.item {
+                TurnItem::UserMessage { context, .. } => context
+                    .as_ref()
+                    .and_then(|c| c.guest.as_ref())
+                    .is_some_and(|g| g.name == "Sam" && g.text == "please add a README"),
+                _ => false,
+            })
+        })
+    })
+    .await;
+
+    client
+        .dispatch_command(&OrchestrationCommand::GuestShareClose {
+            command_id: uuid::Uuid::new_v4().to_string(),
+            thread_id: thread_id.clone(),
+        })
+        .await
+        .unwrap();
+    thread_until(&thread, "no share", |s| guest_share(s).is_none()).await;
+    assert_eq!(visitor.guest_session(&share_id, &cookie).await, 403);
+
+    // A browser paired through the relay.
+    let pairing: Value = reqwest::Client::builder()
+        .unix_socket(proc.address().socket().unwrap())
+        .build()
+        .unwrap()
+        .post("http://localhost/api/auth/pairing-token")
+        .json(&json!({ "scopes": ["orchestration:read"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let paired = visitor
+        .post(
+            "/api/auth/browser-session",
+            &json!({ "credential": pairing["credential"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert!(paired.status().is_success(), "{}", paired.status());
+    let browser = paired.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    assert!(visitor.authenticated(&browser).await);
+
+    // A second link to close by unlinking, then p0d starts its server again.
+    let second = client.create_guest_share(&thread_id).await.unwrap();
+    let second_cookie = visitor.redeem(&second.url, "Ann").await.unwrap();
+    client.shutdown().await;
+    proc.shutdown().await;
+    let (mut proc, client) = socket_p0d(&bin, &legacy, &root).await;
+    relay_connected(&client).await;
+    assert!(
+        visitor.authenticated(&browser).await,
+        "the restart signed it out"
+    );
+    assert_eq!(
+        visitor
+            .guest_session(&second.share.id, &second_cookie)
+            .await,
+        204
+    );
+
+    client.relay_unlink().await.unwrap();
+    assert!(!client.relay_status(None).await.unwrap().linked);
+    let gone = visitor.get("/guest").send().await;
+    assert!(gone.is_err(), "the tunnel stayed up: {gone:?}");
+    let nowhere = client.create_guest_share(&thread_id).await.unwrap_err();
+    assert_eq!(refusal(nowhere)["reason"], "public_origin_unavailable");
+
+    // Linking again gives a new address, and the old link stays dead there.
+    client
+        .relay_link(&relay.url, &relay.account(&relay.password))
+        .await
+        .unwrap();
+    let relinked = relay_connected(&client).await.public_origin.unwrap();
+    assert_ne!(relinked, origin);
+    let again = Visitor::new(&relinked, &relay);
+    assert_eq!(
+        again.guest_session(&second.share.id, &second_cookie).await,
+        403
+    );
+
+    client.relay_unlink().await.unwrap();
+    client.shutdown().await;
+    proc.shutdown().await;
+    let _ = std::fs::remove_dir_all(&root);
+}
