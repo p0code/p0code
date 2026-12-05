@@ -222,7 +222,12 @@ impl P0App {
             .relay()
             .status
             .is_some_and(|s| s.public_origin.is_none());
-        let (notes, blocked) = self.guest_share_blockers(dialog);
+        // Once a link is made, what would stop making another is not news.
+        let (notes, blocked) = if matches!(dialog.state, CreateState::Created(_)) {
+            (Vec::new(), false)
+        } else {
+            self.guest_share_blockers(dialog)
+        };
         let mut card = dialog_card(palette, 512.0, self.motion.dialog)
             .child(
                 div()
