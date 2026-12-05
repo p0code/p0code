@@ -1354,6 +1354,7 @@ impl AppBridge {
                 } else {
                     DispatchMode::StartImmediately
                 },
+                guest_message_id: None,
             },
         );
     }

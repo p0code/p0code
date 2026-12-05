@@ -627,6 +627,7 @@ async fn end_to_end_local_bootstrap_ws_rpc_frame_parts_ack_and_stores() {
                 options: None,
             }),
             dispatch_mode: DispatchMode::StartImmediately,
+            guest_message_id: None,
         })
         .await
         .unwrap();
@@ -1353,6 +1354,7 @@ async fn say(owner: &RpcClient, thread_id: &str, text: &str) {
             attachments: Vec::new(),
             model_selection: None,
             dispatch_mode: DispatchMode::StartImmediately,
+            guest_message_id: None,
         })
         .await
         .unwrap();

@@ -954,6 +954,7 @@ mod tests {
                 message_id: "m1".into(),
                 text: "see attached".into(),
                 attachments,
+                context: None,
             },
         };
         let plain = make(vec![]);

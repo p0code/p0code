@@ -6,8 +6,8 @@
 
 use crate::server::ServerAddress;
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt as _, StreamExt as _};
@@ -177,6 +177,9 @@ impl<T> Drop for Subscription<T> {
 #[derive(Clone)]
 pub struct RpcClient {
     cmd_tx: mpsc::UnboundedSender<ActorCmd>,
+    server: ServerAddress,
+    /// The session token the socket signed in with, for the routes that have no RPC.
+    bearer: Arc<Mutex<Option<String>>>,
     state_rx: watch::Receiver<ConnectionState>,
     next_id: Arc<AtomicU64>,
     request_timeout: Duration,
@@ -188,15 +191,30 @@ impl RpcClient {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (state_tx, state_rx) = watch::channel(ConnectionState::Connecting);
         let request_timeout = config.request_timeout;
+        let server = config.server.clone();
+        let bearer = Arc::new(Mutex::new(None));
 
-        tokio::spawn(run_supervisor(config, cmd_rx, state_tx));
+        tokio::spawn(run_supervisor(config, cmd_rx, state_tx, bearer.clone()));
 
         Self {
             cmd_tx,
+            server,
+            bearer,
             state_rx,
             next_id: Arc::new(AtomicU64::new(1)),
             request_timeout,
         }
+    }
+
+    /// Where plain HTTP requests go and what they sign in with; nothing over a socket file,
+    /// where opening it is the sign-in.
+    pub(crate) fn http_session(&self) -> (&ServerAddress, Option<String>, Duration) {
+        let bearer = self.bearer.lock().unwrap().clone();
+        (
+            &self.server,
+            bearer.filter(|token| !token.is_empty()),
+            self.request_timeout,
+        )
     }
 
     pub fn connection_state(&self) -> ConnectionState {
@@ -575,6 +593,7 @@ async fn run_supervisor(
     config: ClientConfig,
     mut cmd_rx: mpsc::UnboundedReceiver<ActorCmd>,
     state_tx: watch::Sender<ConnectionState>,
+    shared_bearer: Arc<Mutex<Option<String>>>,
 ) {
     let http = config
         .server
@@ -643,6 +662,11 @@ async fn run_supervisor(
                 }
             }
         };
+
+        shared_bearer
+            .lock()
+            .unwrap()
+            .clone_from(&Some(bearer.clone()));
 
         let mut req = match ws_url.as_str().into_client_request() {
             Ok(r) => r,

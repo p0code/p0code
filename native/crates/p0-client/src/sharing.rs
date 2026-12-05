@@ -1,0 +1,140 @@
+//! Calls for letting someone else in: the self-hosted relay, guest links, authorized clients and
+//! agent sign-in codes.
+
+use p0_protocol::{
+    AuthAccessEvent, GuestShareCreateResult, HTTP_PAIRING_TOKEN, HTTP_REVOKE_CLIENT,
+    HTTP_REVOKE_OTHER_CLIENTS, HTTP_REVOKE_PAIRING_LINK, PairingCredential, RPC_GUEST_SHARE_CREATE,
+    RPC_RELAY_LINK, RPC_RELAY_STATUS, RPC_RELAY_UNLINK, RPC_SUBSCRIBE_AUTH_ACCESS, SelfRelayStatus,
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use zeroize::{Zeroize as _, Zeroizing};
+
+use crate::error::ClientError;
+use crate::ws::{RpcClient, Subscription};
+
+/// The label the web gives an approval code, so the server's log reads the same.
+const APPROVAL_CODE_LABEL: &str = "App sign-in";
+
+/// How the relay is asked to take this server. The secrets are wiped when dropped.
+pub enum RelayCredential {
+    Account {
+        username: String,
+        password: Zeroizing<String>,
+    },
+    /// A one-time enrollment token the relay's operator made.
+    Token(Zeroizing<String>),
+}
+
+impl RpcClient {
+    /// `relay_url` asks an unlinked server whether that relay offers sign-up.
+    pub async fn relay_status(
+        &self,
+        relay_url: Option<&str>,
+    ) -> Result<SelfRelayStatus, ClientError> {
+        let input = match relay_url {
+            Some(url) => json!({ "relayUrl": url }),
+            None => json!({}),
+        };
+        self.request(RPC_RELAY_STATUS, &input).await
+    }
+
+    /// The serialized request holds the secret until the socket has sent it.
+    pub async fn relay_link(
+        &self,
+        relay_url: &str,
+        credential: &RelayCredential,
+    ) -> Result<SelfRelayStatus, ClientError> {
+        let mut input = match credential {
+            RelayCredential::Account { username, password } => json!({
+                "relayUrl": relay_url, "username": username, "password": password.as_str(),
+            }),
+            RelayCredential::Token(token) => {
+                json!({ "relayUrl": relay_url, "token": token.as_str() })
+            }
+        };
+        let result = self.request(RPC_RELAY_LINK, &input).await;
+        for key in ["password", "token"] {
+            if let Some(Value::String(mut secret)) = input.get_mut(key).map(Value::take) {
+                secret.zeroize();
+            }
+        }
+        result
+    }
+
+    pub async fn relay_unlink(&self) -> Result<(), ClientError> {
+        self.request::<_, Value>(RPC_RELAY_UNLINK, &json!({}))
+            .await
+            .map(drop)
+    }
+
+    /// Opens a new guest link on the thread, which ends the one it had.
+    pub async fn create_guest_share(
+        &self,
+        thread_id: &str,
+    ) -> Result<GuestShareCreateResult, ClientError> {
+        self.request(RPC_GUEST_SHARE_CREATE, &json!({ "threadId": thread_id }))
+            .await
+    }
+
+    pub async fn subscribe_auth_access(
+        &self,
+    ) -> Result<Subscription<AuthAccessEvent>, ClientError> {
+        self.subscribe(RPC_SUBSCRIBE_AUTH_ACCESS, &json!({})).await
+    }
+
+    /// A one-use code that approves one agent's sign-in at `access`, and only that.
+    pub async fn create_mcp_approval_code(
+        &self,
+        access: &str,
+    ) -> Result<PairingCredential, ClientError> {
+        self.post_json(
+            HTTP_PAIRING_TOKEN,
+            &json!({ "label": APPROVAL_CODE_LABEL, "access": access }),
+        )
+        .await
+    }
+
+    pub async fn revoke_client(&self, session_id: &str) -> Result<(), ClientError> {
+        self.post_json::<Value>(HTTP_REVOKE_CLIENT, &json!({ "sessionId": session_id }))
+            .await
+            .map(drop)
+    }
+
+    pub async fn revoke_pairing_link(&self, id: &str) -> Result<(), ClientError> {
+        self.post_json::<Value>(HTTP_REVOKE_PAIRING_LINK, &json!({ "id": id }))
+            .await
+            .map(drop)
+    }
+
+    /// Revokes every client but the one asking.
+    pub async fn revoke_other_clients(&self) -> Result<(), ClientError> {
+        self.post_json::<Value>(HTTP_REVOKE_OTHER_CLIENTS, &json!({}))
+            .await
+            .map(drop)
+    }
+
+    async fn post_json<R: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<R, ClientError> {
+        let (server, bearer, timeout) = self.http_session();
+        let client = server.client_builder().timeout(timeout).build()?;
+        let mut request = client.post(server.http_url(path)).json(body);
+        if let Some(token) = bearer {
+            request = request.bearer_auth(token);
+        }
+        let response = request.send().await?;
+        let status = response.status();
+        if !status.is_success() {
+            let error = response.json::<Value>().await.ok();
+            let message = error
+                .as_ref()
+                .and_then(|e| e["message"].as_str().or_else(|| e["reason"].as_str()))
+                .map_or_else(|| format!("{path} answered {status}"), str::to_owned);
+            return Err(ClientError::Rpc { message, error });
+        }
+        Ok(response.json().await?)
+    }
+}

@@ -640,6 +640,68 @@ pub struct AppThread {
     pub settled_at: Option<String>,
     #[serde(rename = "lastVisitedAt", default)]
     pub last_visited_at: Option<String>,
+    /// The thread's one guest link, while there is one. It stays after it expires.
+    #[serde(rename = "guestShare", default)]
+    pub guest_share: Option<ThreadGuestShare>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadGuestShare {
+    pub id: String,
+    /// The public hostname the link points at.
+    pub host: String,
+    pub expires_at: String,
+    /// Set once, when the guest opens the link.
+    #[serde(default)]
+    pub guest_name: Option<String>,
+    #[serde(default)]
+    pub messages: Vec<ThreadGuestMessage>,
+}
+
+impl ThreadGuestShare {
+    /// The messages waiting for the owner to send or dismiss them.
+    pub fn pending(&self) -> impl Iterator<Item = &ThreadGuestMessage> {
+        self.messages
+            .iter()
+            .filter(|m| m.status == GuestMessageStatus::Pending)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GuestMessageStatus {
+    Pending,
+    Sent,
+    Dismissed,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadGuestMessage {
+    pub id: String,
+    pub text: String,
+    pub status: GuestMessageStatus,
+    pub submitted_at: String,
+    #[serde(default)]
+    pub attachments: Vec<ChatAttachment>,
+}
+
+/// The part of a message's `context` the native client reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<GuestAttribution>,
+}
+
+/// Set on a message the owner sent for a guest: the guest's name and their own words. The
+/// message's `text` is what the agent got, which says who it came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuestAttribution {
+    pub name: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -762,6 +824,8 @@ pub enum TurnItem {
         text: String,
         #[serde(default)]
         attachments: Vec<ChatAttachment>,
+        #[serde(default)]
+        context: Option<MessageContext>,
     },
     #[serde(rename = "assistant_message")]
     AssistantMessage {
@@ -1244,7 +1308,8 @@ pub enum DomainEvent {
         alias = "thread.runtime-mode-updated",
         alias = "thread.interaction-mode-updated",
         alias = "thread.model-selection-updated",
-        alias = "thread.provider-switched"
+        alias = "thread.provider-switched",
+        alias = "thread.guest-share-updated"
     )]
     ThreadUpdated {
         #[serde(rename = "occurredAt")]
@@ -1366,6 +1431,26 @@ pub enum OrchestrationCommand {
         model_selection: Option<ModelSelection>,
         #[serde(rename = "dispatchMode")]
         dispatch_mode: DispatchMode,
+        /// Sends a guest's waiting message: the server puts in its text and files, so `text`
+        /// and `attachments` go empty.
+        #[serde(rename = "guestMessageId", skip_serializing_if = "Option::is_none")]
+        guest_message_id: Option<String>,
+    },
+    #[serde(rename = "thread.guest-share.close")]
+    GuestShareClose {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+    },
+    #[serde(rename = "thread.guest-message.dismiss")]
+    GuestMessageDismiss {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "guestMessageId")]
+        guest_message_id: String,
     },
     #[serde(rename = "run.interrupt")]
     RunInterrupt {
@@ -1634,6 +1719,58 @@ mod activity_tests {
         assert_eq!(
             thread(serde_json::json!({})).activity_timestamp(),
             "2026-01-05T00:00:00.000Z"
+        );
+    }
+}
+
+#[cfg(test)]
+mod guest_tests {
+    use serde_json::json;
+
+    use super::{DomainEvent, OrchestrationCommand};
+
+    #[test]
+    fn reads_a_guest_share_off_its_own_event_and_a_sent_message() {
+        let event: DomainEvent = serde_json::from_value(json!({
+            "type": "thread.guest-share-updated",
+            "occurredAt": "2026-01-01T00:00:00.000Z",
+            "payload": {
+                "id": "t", "projectId": "p", "title": "T", "providerInstanceId": "codex",
+                "modelSelection": { "instanceId": "codex", "model": "m" },
+                "runtimeMode": "full-access", "interactionMode": "default",
+                "createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z",
+                "guestShare": {
+                    "id": "s", "host": "a.relay.example", "createdAt": "2026-01-01T00:00:00.000Z",
+                    "expiresAt": "2026-01-02T00:00:00.000Z", "guestName": "Sam",
+                    "messages": [
+                        { "id": "m1", "text": "hi", "status": "sent",
+                          "submittedAt": "2026-01-01T00:00:00.000Z" },
+                        { "id": "m2", "text": "again", "status": "pending",
+                          "submittedAt": "2026-01-01T00:00:01.000Z" },
+                    ],
+                },
+            },
+        }))
+        .unwrap();
+        let DomainEvent::ThreadUpdated { payload, .. } = event else {
+            panic!("{event:?}");
+        };
+        let share = payload.guest_share.unwrap();
+        assert_eq!(share.guest_name.as_deref(), Some("Sam"));
+        assert_eq!(
+            share.pending().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["m2"]
+        );
+
+        let send = OrchestrationCommand::GuestMessageDismiss {
+            command_id: "c".to_owned(),
+            thread_id: "t".to_owned(),
+            guest_message_id: "m2".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_value(send).unwrap(),
+            json!({ "type": "thread.guest-message.dismiss", "commandId": "c",
+                    "threadId": "t", "guestMessageId": "m2" })
         );
     }
 }

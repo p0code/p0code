@@ -4,6 +4,7 @@ pub mod frame_parts;
 pub mod orchestration;
 pub mod rpc;
 pub mod server;
+pub mod sharing;
 pub mod usage;
 pub mod workspace;
 
@@ -13,5 +14,6 @@ pub use frame_parts::*;
 pub use orchestration::*;
 pub use rpc::*;
 pub use server::*;
+pub use sharing::*;
 pub use usage::*;
 pub use workspace::*;
