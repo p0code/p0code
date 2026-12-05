@@ -21,6 +21,7 @@ import {
   ChevronRightIcon,
   ChevronUpIcon,
   TimerResetIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
@@ -797,12 +798,27 @@ export function ComposerPickerFooter(props: {
   onRuntimeModeChange: (mode: RuntimeMode) => void;
   /** A started thread; drafts have no server thread to arm yet. */
   threadRef?: ScopedThreadRef | null;
+  team?: { on: boolean; disabled: boolean; onOpen: () => void } | null;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
       {props.traits ? <SpeedControl traits={props.traits} /> : null}
       {props.traits ? <UltracodeControl traits={props.traits} /> : null}
       {props.threadRef ? <AutoResumeAtLimitResetControl threadRef={props.threadRef} /> : null}
+      {props.team ? (
+        <div className="flex rounded-lg bg-input/40 p-0.5">
+          <button
+            type="button"
+            data-checked={props.team.on || undefined}
+            disabled={props.team.disabled}
+            className={FOOTER_SEGMENT}
+            onClick={props.team.onOpen}
+          >
+            <UsersIcon aria-hidden="true" className="size-3" />
+            {props.team.on ? <T>Team on</T> : <T>Team</T>}
+          </button>
+        </div>
+      ) : null}
       <PermissionsMenu
         runtimeMode={props.runtimeMode}
         options={props.runtimeModeOptions}

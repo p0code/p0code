@@ -1,4 +1,8 @@
 import {
+  AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+  resolveAgentTeam,
+  type ThreadId,
   type EnvironmentId,
   type ModelSelection,
   type ProviderDriverKind,
@@ -8,9 +12,11 @@ import {
 } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, UsersIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useEnvironmentScope } from "../../state/session";
 import { type AppModelOption } from "../../modelSelection";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { ChatComposerProps } from "./ChatComposer";
@@ -45,6 +51,9 @@ const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-for
 export function ComposerControlsBar(props: {
   usage: ThreadDetailsUsageInput | undefined;
   environmentId: EnvironmentId;
+  /** The thread a team would apply to; a draft's reserved id counts. */
+  teamThreadId: ThreadId | null;
+  onOpenTeam: () => void;
   workspaceCwd: string | null;
   routeKind: ChatComposerProps["routeKind"];
   routeThreadRef: ChatComposerProps["routeThreadRef"];
@@ -152,6 +161,11 @@ export function ComposerControlsBar(props: {
   const gt = useGT();
   const m = useMessages();
   const applyThreadModelPick = useApplyThreadModelPick();
+  const settings = useEnvironmentSettings(environmentId);
+  const teamOn =
+    props.teamThreadId !== null && resolveAgentTeam(settings, props.teamThreadId) !== null;
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canEditSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
   const traitsInput = resolveComposerTraitsInput({
     provider: selectedProvider,
@@ -222,8 +236,15 @@ export function ComposerControlsBar(props: {
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
-      triggerSuffix={effort.suffix}
-      triggerDetail={effort.detail}
+      triggerSuffix={
+        <>
+          {effort.suffix}
+          {teamOn ? (
+            <UsersIcon aria-hidden="true" data-composer-control-icon className="size-3" />
+          ) : null}
+        </>
+      }
+      triggerDetail={[effort.detail, teamOn ? gt("Team on") : null].filter(Boolean).join(", ")}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
@@ -235,6 +256,18 @@ export function ComposerControlsBar(props: {
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
           threadRef={props.routeKind === "server" ? props.routeThreadRef : null}
+          team={
+            props.teamThreadId === null
+              ? null
+              : {
+                  on: teamOn,
+                  disabled: !canOperate || !canEditSettings,
+                  onOpen: () => {
+                    onModelPickerOpenChange(false);
+                    props.onOpenTeam();
+                  },
+                }
+          }
         />
       }
       terminalOpen={terminalOpen}

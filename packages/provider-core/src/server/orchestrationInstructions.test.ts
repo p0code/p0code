@@ -1,3 +1,4 @@
+import { ProviderInstanceId, type AgentTeam } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 
 import {
@@ -7,6 +8,8 @@ import {
   t3AcpPromptWithInstructions,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
+  t3TeamPrompt,
+  t3TeamInstructions,
 } from "./orchestrationInstructions.ts";
 
 describe("T3 device instructions", () => {
@@ -96,5 +99,46 @@ describe("T3 device instructions", () => {
       "Again.",
     );
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
+  });
+});
+
+describe("thread team instructions", () => {
+  const team: AgentTeam = {
+    orchestrator: { providerInstanceId: ProviderInstanceId.make("coordinator"), model: "small" },
+    members: [
+      {
+        id: "builder",
+        name: "Builder",
+        providerInstanceId: ProviderInstanceId.make("worker"),
+        model: "large",
+        options: [{ id: "reasoning", value: "high" }],
+        runtimeMode: "approval-required",
+        whenToUse: "Hard tasks",
+        instructions: "Run focused tests",
+      },
+    ],
+  };
+  it("carries exact delegate targets, options, access and instructions every turn", () => {
+    const text = t3TeamInstructions(team);
+    assert.include(text, "delegate_task");
+    assert.include(text, "parallel");
+    assert.include(
+      text,
+      JSON.stringify({
+        providerInstanceId: "worker",
+        model: "large",
+        options: [{ id: "reasoning", value: "high" }],
+      }),
+    );
+    assert.include(text, "Run focused tests");
+    assert.include(text, '"runtimeMode":"approval-required"');
+    assert.include(t3TeamPrompt("First", team), text);
+    assert.include(t3TeamPrompt("Following turn", team), text);
+    const changed = { ...team, members: [] };
+    assert.notInclude(t3TeamPrompt("Next", changed), "worker");
+  });
+  it("revokes old team guidance when disabled and preserves native slash commands", () => {
+    assert.include(t3TeamPrompt("Continue", null), "Disregard any earlier team roster");
+    assert.equal(t3TeamPrompt("/compact", team), "/compact");
   });
 });

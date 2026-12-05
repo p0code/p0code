@@ -412,6 +412,8 @@ export function applyServerSettingsPatch(
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAccountProfileIds: projectAccountProfileIdsPatch,
     threadAccountProfileIds: threadAccountProfileIdsPatch,
+    threadTeams: threadTeamsPatch,
+    defaultTeam: defaultTeamPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
@@ -507,6 +509,10 @@ export function applyServerSettingsPatch(
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacementsBase = {
     ...next,
+    ...(threadTeamsPatch === undefined
+      ? {}
+      : { threadTeams: { ...current.threadTeams, ...threadTeamsPatch } }),
+    ...(defaultTeamPatch === undefined ? {} : { defaultTeam: defaultTeamPatch }),
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

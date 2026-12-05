@@ -7,7 +7,7 @@ import * as McpToolExposure from "../../McpToolExposure.ts";
 
 const ToolSearchTool = Tool.make(McpToolExposure.TOOL_SEARCH, {
   description:
-    "Load p0code tools you do not have yet, then call them by name. Search by name or purpose: threads (t3_thread_*), projects (t3_project_*), worktrees, preview_* browser, device_*, html_preview/html_render, schedule_task, pull requests and guides, attachments, request_secret, environment links. Exact names work too. Asking about usage limits, quota, spend, or cost also returns the `p0` API declarations that `p0_code` runs scripts against.",
+    "Load p0code tools you do not have yet, then call them by name. Search by name or purpose: threads (t3_thread_*), projects (t3_project_*), worktrees, preview_* browser, device_*, html_preview/html_render, schedule_task, set_thread_team (subagent team), pull requests and guides, attachments, request_secret, environment links. Exact names work too. Asking about usage limits, quota, spend, or cost also returns the `p0` API declarations that `p0_code` runs scripts against.",
   parameters: Schema.Struct({ query: Schema.String.check(Schema.isMaxLength(500)) }),
   success: Schema.Struct({
     tools: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
