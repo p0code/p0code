@@ -30,6 +30,7 @@ import {
   loadOpenCode2Workspace,
   makeOpenCode2CatalogWatch,
   makeOpenCode2ModelLoader,
+  type OpenCode2CatalogEvent,
   type OpenCode2Model,
   type OpenCode2Workspace,
 } from "./status.ts";
@@ -1358,7 +1359,7 @@ it.effect("publishes the catalog OpenCode lists after its startup snapshot had s
     ).pipe(Effect.forkScoped);
     const load = yield* makeOpenCode2ModelLoader(
       watch
-        .follow("server", Effect.succeed(Stream.fromQueue(events)), read)
+        .follow("server", Effect.succeed(Stream.fromQueue(events)), read, undefined)
         .pipe(Effect.andThen(read)),
     );
     const check = yield* Effect.forkChild(load);
@@ -1372,7 +1373,7 @@ it.effect("publishes the catalog OpenCode lists after its startup snapshot had s
     yield* TestClock.adjust("1 second");
     NodeAssert.deepEqual(seen.at(-1), startup);
     yield* Queue.offer(events, { type: "model.updated" });
-    yield* TestClock.adjust("1 second");
+    yield* TestClock.adjust("4 seconds");
     NodeAssert.deepEqual(seen.at(-1), live);
   }),
 );
@@ -1389,7 +1390,7 @@ it.effect("lists a newly followed server's catalog once its startup snapshot has
       Effect.sync(() => seen.push(catalog)),
     ).pipe(Effect.forkScoped);
 
-    yield* watch.follow("server", Effect.succeed(Stream.never), read);
+    yield* watch.follow("server", Effect.succeed(Stream.never), read, undefined);
     yield* TestClock.adjust("3 seconds");
     NodeAssert.deepEqual(seen, [undefined, live]);
   }),
@@ -1415,7 +1416,12 @@ it.effect("keeps the last listed catalog once its server has stopped", () =>
     yield* Stream.runForEach(watch.changes, (catalog) =>
       Effect.sync(() => seen.push(catalog)),
     ).pipe(Effect.forkScoped);
-    const follow = watch.follow("server", Effect.succeed(Stream.fromQueue(events)), read);
+    const follow = watch.follow(
+      "server",
+      Effect.succeed(Stream.fromQueue(events)),
+      read,
+      undefined,
+    );
     yield* follow;
     yield* TestClock.adjust("1 second");
     NodeAssert.deepEqual(seen.at(-1), live);
@@ -1434,43 +1440,50 @@ it.effect("keeps the last listed catalog once its server has stopped", () =>
       "server",
       Effect.succeed(Stream.fromQueue(restarted)),
       Effect.succeed(next),
+      undefined,
     );
-    yield* TestClock.adjust("1 second");
+    yield* Queue.offer(restarted, { type: "model.updated" });
+    yield* TestClock.adjust("4 seconds");
     NodeAssert.deepEqual(seen.at(-1), next);
   }),
 );
 
-it.effect("rescans a directory whose catalog changes after its scan settled", () =>
+it.effect("rescans a directory whose catalog changes once its location announced it", () =>
   Effect.gen(function* () {
     const startup = [model("startup-only")];
     const live = [model("live-only")];
     let listed = startup;
     const read = Effect.sync(() => listed);
-    const events = yield* Queue.unbounded<{ readonly type: string }>();
+    const events = yield* Queue.unbounded<OpenCode2CatalogEvent>();
     const watch = yield* makeOpenCode2CatalogWatch();
     const rescans: Array<string> = [];
     yield* Stream.runForEach(watch.rescans, (cwd) => Effect.sync(() => rescans.push(cwd))).pipe(
       Effect.forkScoped,
     );
     const subscribe = Effect.succeed(Stream.fromQueue(events));
-    yield* watch.follow("server", subscribe, read, { cwd: "/project", settled: startup });
-    // A scan that never settled keeps what the watch last read, so it cannot rescan forever.
-    yield* watch.follow("server", subscribe, read, { cwd: "/unsettled" });
+    yield* watch.follow("server", subscribe, read, "/project", {
+      cwd: "/project",
+      settled: startup,
+    });
+    // A scan that never settled has nothing to compare, so its location's announcement rescans it.
+    yield* watch.follow("server", subscribe, read, "/unsettled", { cwd: "/unsettled" });
     yield* TestClock.adjust("1 second");
-    NodeAssert.deepEqual(rescans, ["/unsettled"]);
-    yield* watch.follow("server", subscribe, read, { cwd: "/unsettled" });
-    yield* TestClock.adjust("1 second");
-    NodeAssert.deepEqual(rescans, ["/unsettled"]);
+    NodeAssert.deepEqual(rescans, []);
+    NodeAssert.equal(yield* watch.discovered("server", "/project"), false);
 
     listed = live;
-    yield* Queue.offer(events, { type: "model.updated" });
-    yield* TestClock.adjust("1 second");
-    NodeAssert.deepEqual(rescans, ["/unsettled", "/project", "/unsettled"]);
+    yield* Queue.offer(events, { type: "model.updated", location: { directory: "/project" } });
+    yield* TestClock.adjust("4 seconds");
+    NodeAssert.deepEqual(rescans, ["/project"]);
+    NodeAssert.equal(yield* watch.discovered("server", "/project"), true);
+    yield* Queue.offer(events, { type: "model.updated", location: { directory: "/unsettled" } });
+    yield* TestClock.adjust("4 seconds");
+    NodeAssert.deepEqual(rescans, ["/project", "/unsettled"]);
 
     // The rescan settles on the live catalog, and its own follow asks for nothing more.
-    yield* watch.follow("server", subscribe, read, { cwd: "/project", settled: live });
+    yield* watch.follow("server", subscribe, read, "/project", { cwd: "/project", settled: live });
     yield* TestClock.adjust("1 second");
-    NodeAssert.deepEqual(rescans, ["/unsettled", "/project", "/unsettled"]);
+    NodeAssert.deepEqual(rescans, ["/project", "/unsettled"]);
   }),
 );
 
@@ -1485,12 +1498,89 @@ it.effect("reads later changes after a catalog read that never answered", () =>
     yield* Stream.runForEach(watch.changes, (catalog) =>
       Effect.sync(() => seen.push(catalog)),
     ).pipe(Effect.forkScoped);
-    yield* watch.follow("server", Effect.succeed(Stream.fromQueue(events)), read);
+    yield* watch.follow("server", Effect.succeed(Stream.fromQueue(events)), read, undefined);
     // The new server's settle gives up after 5 seconds, then the queued re-read hangs for 30.
     yield* TestClock.adjust("36 seconds");
     answering = true;
     yield* Queue.offer(events, { type: "model.updated" });
     yield* TestClock.adjust("1 second");
     NodeAssert.deepEqual(seen.at(-1), live);
+  }),
+);
+
+// OpenCode 2.4.1 restarting with a 199-model startup list, then 176 after one round, 144 after two.
+const restartedServer = Effect.fnUntraced(function* (location: string) {
+  const full = [model("big-pickle"), model("gpt-5")];
+  const watch = yield* makeOpenCode2CatalogWatch();
+  const seen: Array<ReadonlyArray<OpenCode2Model> | undefined> = [];
+  yield* Stream.runForEach(watch.changes, (catalog) => Effect.sync(() => seen.push(catalog))).pipe(
+    Effect.forkScoped,
+  );
+  const first = yield* Queue.unbounded<OpenCode2CatalogEvent, "stopped">();
+  yield* watch.follow("a", Effect.succeed(Stream.fromQueue(first)), Effect.succeed(full), location);
+  yield* TestClock.adjust("1 second");
+  NodeAssert.deepEqual(seen.at(-1), full);
+  // The managed server idles out, and the next check starts another one.
+  yield* Queue.fail(first, "stopped");
+  yield* TestClock.adjust("1 second");
+  const listing = { current: [model("big-pickle"), model("startup-only")] };
+  const events = yield* Queue.unbounded<OpenCode2CatalogEvent>();
+  yield* watch.follow(
+    "b",
+    Effect.succeed(Stream.fromQueue(events)),
+    Effect.sync(() => listing.current),
+    location,
+  );
+  return { watch, seen, full, listing, events };
+});
+
+it.effect("keeps the held catalog over a restarted server's startup list until it announces", () =>
+  Effect.gen(function* () {
+    const { watch, seen, full, listing, events } = yield* restartedServer("/work");
+    yield* TestClock.adjust("5 seconds");
+    NodeAssert.deepEqual(seen.at(-1), full);
+    NodeAssert.deepEqual(yield* watch.held, full);
+
+    const announce = Queue.offer(events, {
+      type: "model.updated",
+      location: { directory: "/work" },
+    });
+    listing.current = [model("big-pickle"), model("first-round")];
+    yield* announce;
+    yield* TestClock.adjust("1 second");
+    yield* Queue.offer(events, { type: "plugin.updated", location: { directory: "/work" } });
+    yield* TestClock.adjust("1 second");
+    // The user removed gpt-5 while no server ran, so the final list must drop it.
+    listing.current = [model("big-pickle")];
+    yield* announce;
+    yield* TestClock.adjust("4 seconds");
+    NodeAssert.deepEqual(seen.at(-1), [model("big-pickle")]);
+    NodeAssert.ok(seen.every((catalog) => catalog?.[1]?.id !== "first-round"));
+    NodeAssert.ok(seen.every((catalog) => catalog?.[1]?.id !== "startup-only"));
+  }),
+);
+
+it.effect("checks a restarted server with the held catalog instead of its startup list", () =>
+  Effect.gen(function* () {
+    const { watch, full, listing } = yield* restartedServer("/work");
+    const load = yield* makeOpenCode2ModelLoader(
+      Effect.sync(() => listing.current),
+      undefined,
+      watch.held,
+    );
+    const check = yield* Effect.forkChild(load);
+    yield* TestClock.adjust("1 second");
+    NodeAssert.deepEqual(yield* Fiber.join(check), full);
+  }),
+);
+
+it.effect("replaces the held catalog once a restarted server stays silent for 15 seconds", () =>
+  Effect.gen(function* () {
+    const { seen, full, listing } = yield* restartedServer("/work");
+    listing.current = [model("big-pickle")];
+    yield* TestClock.adjust("10 seconds");
+    NodeAssert.deepEqual(seen.at(-1), full);
+    yield* TestClock.adjust("6 seconds");
+    NodeAssert.deepEqual(seen.at(-1), [model("big-pickle")]);
   }),
 );

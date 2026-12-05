@@ -292,6 +292,80 @@ const makeIdlingOpenCode2Instance = Effect.gen(function* () {
   };
 });
 
+// An external OpenCode 2 that lists what the test sets and announces only what the test sends.
+const makeAnnouncingOpenCode2Instance = Effect.gen(function* () {
+  const bigPickle = openCode2Model("opencode", "big-pickle", "Big Pickle");
+  const catalogs = new Map<string | undefined, ReadonlyArray<typeof bigPickle>>([
+    [undefined, [bigPickle]],
+  ]);
+  const skillsRead = { current: yield* Deferred.make<void>() };
+  const streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  const http = HttpClient.make((request) => {
+    const path = new URL(request.url).pathname;
+    const json = (body: unknown, status = 200) =>
+      Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(body, { status })));
+    const directory = Option.getOrUndefined(
+      UrlParams.getFirst(request.urlParams, "location[directory]"),
+    );
+    const location = { directory: directory ?? "/srv/remote" };
+    switch (path) {
+      case "/api/info":
+        return json(JSON.parse(OPENCODE_2_RESPONSES["/api/info"].body));
+      case "/api/event":
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(new ReadableStream({ start: (stream) => streams.add(stream) }), {
+              headers: { "content-type": "text/event-stream" },
+            }),
+          ),
+        );
+      case "/api/model":
+        return json({ location, data: catalogs.get(directory) ?? catalogs.get(undefined) });
+      case "/api/provider":
+        return json({ location, data: [] });
+      case "/api/command":
+        return json(JSON.parse(OPENCODE_2_WORKSPACE_RESPONSES["/api/command"].body));
+      case "/api/skill":
+        return Deferred.succeed(skillsRead.current, undefined).pipe(
+          Effect.andThen(json(JSON.parse(OPENCODE_2_WORKSPACE_RESPONSES["/api/skill"].body))),
+        );
+      default:
+        return json({ _tag: "NotFoundError", message: "not found" }, 404);
+    }
+  });
+  const instance = yield* create({ serverUrl: "http://127.0.0.1:4096" }, http);
+  const ready = yield* instance.snapshot.streamChanges.pipe(
+    Stream.filter((snapshot) => snapshot.status === "ready"),
+    Stream.take(1),
+    Stream.runCollect,
+    Effect.forkChild,
+  );
+  yield* TestClock.adjust("5 seconds");
+  yield* Fiber.join(ready);
+  return {
+    instance,
+    bigPickle,
+    catalogs,
+    skillsRead,
+    send: (type: string, directory: string) =>
+      Effect.sync(() => {
+        const event = { id: "evt_1", created: 1, type, location: { directory }, data: {} };
+        const frame = new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
+        for (const stream of streams) {
+          try {
+            stream.enqueue(frame);
+          } catch {
+            streams.delete(stream);
+          }
+        }
+      }),
+  };
+});
+
+const slugsOf = (models: ReadonlyArray<{ readonly slug: string }> | undefined) =>
+  models?.map((model) => model.slug).toSorted();
+
 it.live("discovers models through a home-relative OpenCode wrapper", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1093,6 +1167,43 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
+  it.effect("keeps a cold project's startup models pending until OpenCode announces them", () =>
+    Effect.gen(function* () {
+      const project = "/work/cold-project";
+      const { instance, bigPickle, catalogs, skillsRead, send } =
+        yield* makeAnnouncingOpenCode2Instance;
+      catalogs.set(project, [bigPickle, openCode2Model("uni", "stale-gpt", "Stale GPT")]);
+      const scan = Effect.gen(function* () {
+        skillsRead.current = yield* Deferred.make<void>();
+        const read = yield* instance.snapshotForCwd!(project).pipe(Effect.forkChild);
+        yield* Deferred.await(skillsRead.current);
+        yield* send("command.updated", project);
+        yield* send("skill.updated", project);
+        yield* TestClock.adjust("1 second");
+        return yield* Fiber.join(read);
+      });
+
+      // Touching the project boots it, and OpenCode lists its startup snapshot until discovery.
+      const first = yield* scan;
+      assert.strictEqual(first.workspaceModelsPending, true);
+      assert.strictEqual(first.workspaceModels, undefined);
+      assert.deepStrictEqual(slugsOf(first.models), ["opencode/big-pickle"]);
+
+      // The clock stops short of the 15-second fallback, so only the announcement can rescan.
+      const rescan = yield* instance.workspaceRescans!.pipe(Stream.runHead, Effect.forkChild);
+      catalogs.set(project, [bigPickle, openCode2Model("uni", "medium-gpt", "Medium GPT")]);
+      yield* send("model.updated", project);
+      yield* TestClock.adjust("4 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(rescan), Option.some(project));
+      const announced = yield* scan;
+      assert.strictEqual(announced.workspaceModelsPending, undefined);
+      assert.deepStrictEqual(slugsOf(announced.workspaceModels), [
+        "opencode/big-pickle",
+        "uni/medium-gpt",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  );
+
   it.effect("lists models added to OpenCode's config while its managed server was stopped", () =>
     Effect.gen(function* () {
       const { instance, catalogs, servers, borrowWithoutCatalogRead, idleOut } =
@@ -1113,6 +1224,8 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       );
       yield* borrowWithoutCatalogRead;
       assert.strictEqual(servers.length, 2, "the borrow starts a fresh server");
+      // This fake never announces its catalog, so the watch trusts it after its fallback wait.
+      yield* TestClock.adjust("15 seconds");
 
       const [snapshot] = Array.from(yield* Fiber.join(relisted));
       assert.deepStrictEqual(snapshot?.models.map((model) => model.slug).toSorted(), [

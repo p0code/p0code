@@ -445,6 +445,7 @@ export const OpenCodeDriver: ProviderDriver<
         connection.url,
         connection.events,
         loadOpenCode2DirectoryCatalog(connection.client, machineDirectory(connection)),
+        connection.external ? undefined : pathService.resolve(host.paths.cwd),
       );
     // Locations whose scan T3 saw end on the current server; a scan is announced only once.
     let scans = { url: "", scanned: new Set<string>() };
@@ -517,6 +518,7 @@ export const OpenCodeDriver: ProviderDriver<
         ),
       ),
       processEnv,
+      catalogWatch.held,
     );
     const listOpenCode2Workspace = (cwd: string) =>
       openCode2Server.withConnection((connection) =>
@@ -867,9 +869,21 @@ export const OpenCodeDriver: ProviderDriver<
                       openCode2Server
                         .withConnection(({ client, events, url }) => {
                           const read = loadOpenCode2DirectoryCatalog(client, cwd);
-                          return readSettledOpenCode2Catalog(read, processEnv).pipe(
+                          const location = pathService.resolve(cwd);
+                          return catalogWatch.discovered(url, location).pipe(
+                            Effect.flatMap((discovered) =>
+                              readSettledOpenCode2Catalog(read, processEnv).pipe(
+                                // Until the location announces its catalog it lists a startup one,
+                                // so the scan stays pending and the watch rescans it after.
+                                Effect.map((settled) =>
+                                  discovered
+                                    ? settled
+                                    : Option.none<ReadonlyArray<OpenCode2Model>>(),
+                                ),
+                              ),
+                            ),
                             Effect.tap((settled) =>
-                              catalogWatch.follow(url, events, read, {
+                              catalogWatch.follow(url, events, read, location, {
                                 cwd,
                                 ...Option.match(settled, {
                                   onNone: () => ({}),
