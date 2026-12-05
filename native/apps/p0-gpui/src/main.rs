@@ -28,6 +28,7 @@ mod settings;
 mod signals;
 mod terminal;
 mod theme;
+mod thread_links;
 mod timeline;
 mod usage;
 mod work_entry;

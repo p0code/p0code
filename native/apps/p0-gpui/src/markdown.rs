@@ -12,6 +12,7 @@ use std::sync::Arc;
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::math_delims::{self, Formula, Piece};
+use crate::thread_links::{bare_hosted_links, parse_thread_link};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RunStyle {
@@ -65,6 +66,126 @@ impl Inline {
         self.text.trim().is_empty()
     }
 
+    /// Makes links of the hosted thread links written bare, as the web does.
+    fn link_bare_threads(&mut self) {
+        for range in bare_hosted_links(&self.text) {
+            let overlaps = |r: &&Run| r.range.start < range.end && r.range.end > range.start;
+            if self
+                .runs
+                .iter()
+                .filter(overlaps)
+                .any(|r| r.link.is_some() || r.style.code)
+            {
+                continue;
+            }
+            let url = self.text[range.clone()].to_owned();
+            // The runs inside the address keep their style and gain the link; the gaps between
+            // them become runs of their own.
+            let mut runs = Vec::new();
+            let mut covered = range.start;
+            let linked = |range: Range<usize>, style| Run {
+                range,
+                style,
+                link: Some(url.clone()),
+            };
+            let mut after = Vec::new();
+            for run in std::mem::take(&mut self.runs) {
+                if run.range.end <= range.start {
+                    runs.push(run);
+                } else if run.range.start >= range.end {
+                    after.push(run);
+                } else {
+                    let start = run.range.start.max(range.start);
+                    let end = run.range.end.min(range.end);
+                    if run.range.start < start {
+                        runs.push(Run {
+                            range: run.range.start..start,
+                            ..run.clone()
+                        });
+                    }
+                    if covered < start {
+                        runs.push(linked(covered..start, RunStyle::default()));
+                    }
+                    runs.push(linked(start..end, run.style));
+                    if run.range.end > end {
+                        after.push(Run {
+                            range: end..run.range.end,
+                            ..run.clone()
+                        });
+                    }
+                    covered = end;
+                }
+            }
+            if covered < range.end {
+                runs.push(linked(covered..range.end, RunStyle::default()));
+            }
+            runs.append(&mut after);
+            self.runs = runs;
+        }
+    }
+
+    /// This inline with each thread link shown as `look` says, or `None` when it has none.
+    fn with_thread_links(&self, look: &dyn Fn(&str) -> ThreadLinkLook) -> Option<Self> {
+        let is_thread = |run: &Run| {
+            run.link
+                .as_deref()
+                .is_some_and(|l| parse_thread_link(l).is_some())
+        };
+        if !self.runs.iter().any(is_thread) {
+            return None;
+        }
+        let mut out = Self::default();
+        let mut math = self.math.clone();
+        let mut shift: isize = 0;
+        let mut cursor = 0;
+        let mut at = 0;
+        while at < self.runs.len() {
+            let run = &self.runs[at];
+            out.text.push_str(&self.text[cursor..run.range.start]);
+            // The runs of one link: its label can be styled in parts.
+            let mut end = at + 1;
+            while is_thread(run)
+                && self.runs.get(end).is_some_and(|next| {
+                    next.link == run.link && next.range.start == self.runs[end - 1].range.end
+                })
+            {
+                end += 1;
+            }
+            let range = run.range.start..self.runs[end - 1].range.end;
+            let written = &self.text[range.clone()];
+            let start = out.text.len();
+            match run.link.as_deref().filter(|_| is_thread(run)) {
+                Some(href) => {
+                    let look = look(href);
+                    let link = look.open.then(|| href.to_owned());
+                    // A link written as its own address shows the thread's name instead.
+                    if parse_thread_link(written).is_some() {
+                        out.push(&look.label, run.style, link.as_deref());
+                        shift += look.label.len() as isize - written.len() as isize;
+                        for formula in &mut math {
+                            if formula.range.start >= start {
+                                formula.range.start =
+                                    formula.range.start.saturating_add_signed(shift);
+                                formula.range.end = formula.range.end.saturating_add_signed(shift);
+                            }
+                        }
+                        shift = 0;
+                    } else {
+                        for part in &self.runs[at..end] {
+                            out.push(&self.text[part.range.clone()], part.style, link.as_deref());
+                        }
+                    }
+                }
+                None => out.push(written, run.style, run.link.as_deref()),
+            }
+            cursor = range.end;
+            at = end;
+        }
+        out.text.push_str(&self.text[cursor..]);
+        out.math = math;
+        Some(out)
+    }
+
     #[cfg(test)]
     pub fn link_at(&self, ix: usize) -> Option<&str> {
         self.runs
@@ -72,6 +193,44 @@ impl Inline {
             .find(|r| r.range.contains(&ix))
             .and_then(|r| r.link.as_deref())
     }
+}
+
+/// How a thread link reads where it is written.
+pub struct ThreadLinkLook {
+    /// Replaces the address of a link written without a label.
+    pub label: String,
+    pub open: bool,
+}
+
+/// `blocks` with their thread links shown as `look` says, or `None` when they have none.
+pub fn show_thread_links(
+    blocks: &[MdBlock],
+    look: &dyn Fn(&str) -> ThreadLinkLook,
+) -> Option<Vec<MdBlock>> {
+    let mut changed = false;
+    let mut apply = |inline: &mut Inline| {
+        if let Some(next) = inline.with_thread_links(look) {
+            *inline = next;
+            changed = true;
+        }
+    };
+    let mut out = blocks.to_vec();
+    for block in &mut out {
+        match block {
+            MdBlock::Heading { inline, .. }
+            | MdBlock::Paragraph(inline)
+            | MdBlock::ListItem { inline, .. }
+            | MdBlock::Quote(inline) => apply(inline),
+            MdBlock::Table { header, rows } => {
+                header
+                    .iter_mut()
+                    .chain(rows.iter_mut().flatten())
+                    .for_each(&mut apply);
+            }
+            MdBlock::Code { .. } | MdBlock::Rule => {}
+        }
+    }
+    changed.then_some(out)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,7 +350,8 @@ impl Builder {
             self.inline = Inline::default();
             return;
         }
-        let inline = std::mem::take(&mut self.inline);
+        let mut inline = std::mem::take(&mut self.inline);
+        inline.link_bare_threads();
         let block = if let Some(level) = self.heading {
             MdBlock::Heading { level, inline }
         } else if let Some(item) = self.items.last_mut() {
@@ -310,7 +470,8 @@ pub fn parse_markdown(input: &str) -> Vec<MdBlock> {
                 b.table = Some(TableFrame::default());
             }
             Event::End(TagEnd::TableCell) => {
-                let cell = std::mem::take(&mut b.inline);
+                let mut cell = std::mem::take(&mut b.inline);
+                cell.link_bare_threads();
                 if let Some(t) = b.table.as_mut() {
                     t.cells.push(cell);
                 }
@@ -559,5 +720,63 @@ mod tests {
         let c = cache.get_or_parse("item-1", "Hello world");
         assert_eq!(inline_text(&c[0]), "Hello world");
         assert_eq!(cache.entries.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod thread_link_tests {
+    use super::*;
+
+    fn paragraph(blocks: &[MdBlock]) -> &Inline {
+        let MdBlock::Paragraph(inline) = &blocks[0] else {
+            panic!("paragraph");
+        };
+        inline
+    }
+
+    fn links(inline: &Inline) -> Vec<(&str, &str)> {
+        inline
+            .runs
+            .iter()
+            .filter_map(|r| Some((&inline.text[r.range.clone()], r.link.as_deref()?)))
+            .collect()
+    }
+
+    #[test]
+    fn a_bare_hosted_link_is_a_link() {
+        let url = "https://app.t3.codes/threads/env_1/t_2";
+        let blocks = parse_markdown(&format!("See **{url}** now, not `{url}`."));
+        assert_eq!(links(paragraph(&blocks)), [(url, url)]);
+    }
+
+    #[test]
+    fn thread_links_show_the_name_unless_the_author_wrote_one() {
+        let blocks = parse_markdown(
+            "A <t3-thread://v2/peer/t1>, [the **fix**](t3-thread://v2/peer/t2) and \
+             <t3-thread://v2/gone/t3> [x](https://x.dev).",
+        );
+        let shown = show_thread_links(&blocks, &|href| ThreadLinkLook {
+            label: "Thread on Studio".to_owned(),
+            open: !href.contains("gone"),
+        })
+        .unwrap();
+        let inline = paragraph(&shown);
+        assert_eq!(
+            inline.text,
+            "A Thread on Studio, the fix and Thread on Studio x."
+        );
+        assert_eq!(
+            links(inline),
+            [
+                ("Thread on Studio", "t3-thread://v2/peer/t1"),
+                ("the ", "t3-thread://v2/peer/t2"),
+                ("fix", "t3-thread://v2/peer/t2"),
+                ("x", "https://x.dev"),
+            ]
+        );
+        // Text without thread links is left alone.
+        assert!(
+            show_thread_links(&parse_markdown("[x](https://x.dev)"), &|_| unreachable!()).is_none()
+        );
     }
 }
