@@ -15,7 +15,6 @@ import * as Result from "effect/Result";
 const SESSION_COOKIE_NAME = "t3_session";
 
 // Read at load: EnvironmentAuth removes the token from the environment before agents start.
-// @effect-diagnostics-next-line processEnv:off -- set by p0d at spawn, never configuration.
 const SUPERVISED_BY_P0D = Boolean(process.env.P0D_INTERNAL_TOKEN);
 
 /** Cookies span ports; use separate names for servers sharing a hostname. */

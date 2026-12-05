@@ -42,6 +42,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as SelfRelay from "./selfRelay/SelfRelay.ts";
 import * as ServerConfig from "./config.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
@@ -339,6 +340,7 @@ describe("p0d busy check", () => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, status TEXT NOT NULL)`;
+      let relayLinked = false;
       const { handler } = yield* Effect.acquireRelease(
         Effect.sync(() =>
           HttpRouter.toWebHandler(
@@ -350,6 +352,11 @@ describe("p0d busy check", () => {
                 }),
               ),
               Layer.provideMerge(Layer.succeed(SqlClient.SqlClient, sql)),
+              Layer.provideMerge(
+                Layer.mock(SelfRelay.SelfRelay, {
+                  status: Effect.suspend(() => Effect.succeed({ linked: relayLinked } as never)),
+                }),
+              ),
             ),
             { disableLogger: true },
           ),
@@ -371,6 +378,12 @@ describe("p0d busy check", () => {
       yield* sql`INSERT INTO orchestration_v2_projection_runs VALUES ('turn', 'running')`;
       expect(yield* busy("supervisor")).toEqual({ busy: true });
       expect(yield* busy("guess")).toBe(404);
+
+      // A relay's visitors reach the server past p0d, so a linked one keeps it running.
+      yield* sql`DELETE FROM orchestration_v2_projection_runs`;
+      expect(yield* busy("supervisor")).toEqual({ busy: false });
+      relayLinked = true;
+      expect(yield* busy("supervisor")).toEqual({ busy: true });
     }).pipe(Effect.scoped, Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });
