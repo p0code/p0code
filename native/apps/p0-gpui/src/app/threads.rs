@@ -40,6 +40,8 @@ pub enum Dialog {
     },
     /// The web's "Share with guest".
     GuestShare(Box<super::guest::GuestShareDialog>),
+    /// The web's "Use p0code in another app (MCP)".
+    UseInAnotherApp(Box<super::mcp::McpDialog>),
     /// The web's `PullRequestThreadDialog`, opened from the branch picker.
     CheckoutPullRequest(Box<super::pr_dialog::PullRequestDialog>),
     /// The web's `CustomSnoozeDialog`; the date can be typed or picked from a calendar.
@@ -411,7 +413,7 @@ impl P0App {
             Some(Dialog::CheckoutPullRequest(_)) => {
                 self.check_out_pull_request("worktree", window, cx)
             }
-            Some(Dialog::GuestShare(_)) => {}
+            Some(Dialog::GuestShare(_) | Dialog::UseInAnotherApp(_)) => {}
             Some(Dialog::CustomSnooze {
                 thread_id,
                 by_date,

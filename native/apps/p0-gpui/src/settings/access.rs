@@ -139,8 +139,10 @@ impl P0App {
             )
         });
 
+        let clients = self.clients_section(palette, cx);
         ui::page()
             .child(access)
+            .child(clients)
             .child(tunnels)
             .children(sessions)
             .children(self.relay_section(palette, cx))

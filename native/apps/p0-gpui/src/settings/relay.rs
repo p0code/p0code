@@ -454,11 +454,6 @@ impl P0App {
             )
             .into_any_element()
     }
-
-    /// Where the server can be reached from outside, if it can.
-    pub(crate) fn public_origin(&self) -> Option<String> {
-        self.bridge.relay().status?.public_origin
-    }
 }
 
 #[cfg(test)]

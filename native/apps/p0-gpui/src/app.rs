@@ -45,6 +45,8 @@ mod hover;
 mod inbox;
 mod linked;
 mod list_motion;
+mod mcp;
+mod mcp_apps;
 mod modal;
 mod notify;
 mod order_key;
@@ -1066,9 +1068,13 @@ impl Render for P0App {
         let relay_on_screen = matches!(
             self.view,
             View::Settings("/settings/access" | "/settings/connections")
-        ) || matches!(self.dialog, Some(threads::Dialog::GuestShare(_)));
+        ) || matches!(
+            self.dialog,
+            Some(threads::Dialog::GuestShare(_) | threads::Dialog::UseInAnotherApp(_))
+        );
         self.sync_relay_poll(relay_on_screen, cx);
         self.sync_guest_expiry(cx);
+        self.sync_clients_stream(self.view == View::Settings("/settings/access"));
         // A webview paints over everything the app draws, so a modal hides it, and so does a
         // panel that is still sliding.
         self.sync_webview_visibility(

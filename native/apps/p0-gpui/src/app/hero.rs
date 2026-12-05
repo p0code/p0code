@@ -454,9 +454,15 @@ impl P0App {
             None => (self.motion.leaving_dialog.as_ref()?, false),
         };
         let fade = self.motion.dialog;
-        // Not a field with a confirm button, so it draws its own.
-        if let Dialog::GuestShare(d) = dialog {
-            return Some(self.render_guest_dialog(d, interactive, palette, cx));
+        // Neither is a field with a confirm button, so each draws its own.
+        match dialog {
+            Dialog::GuestShare(d) => {
+                return Some(self.render_guest_dialog(d, interactive, palette, cx));
+            }
+            Dialog::UseInAnotherApp(d) => {
+                return Some(self.render_mcp_dialog(d, interactive, palette, cx));
+            }
+            _ => {}
         }
         let (title, input, confirm, error, busy, folder) = match dialog {
             Dialog::AddProject {
@@ -476,7 +482,7 @@ impl P0App {
                 ("Custom snooze", None, "Snooze", error.clone(), false, false)
             }
             Dialog::CheckoutPullRequest(d) => ("", Some(&d.input), "", None, false, false),
-            Dialog::GuestShare(_) => unreachable!("drawn above"),
+            Dialog::GuestShare(_) | Dialog::UseInAnotherApp(_) => unreachable!("drawn above"),
         };
         let pull_request = match dialog {
             Dialog::CheckoutPullRequest(d) => Some(d),

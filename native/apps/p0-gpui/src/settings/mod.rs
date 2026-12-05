@@ -8,6 +8,7 @@ pub mod appearance;
 pub mod archived;
 pub mod browser;
 pub mod chat;
+pub mod clients;
 pub mod connections;
 pub mod devices;
 pub mod diagnostics;
@@ -48,6 +49,7 @@ use crate::theme::{ThemeChoice, ThemePreference};
 pub struct SettingsUiState {
     pub(crate) shell: shell::ShellUiState,
     pub archived: archived::ArchivedUiState,
+    pub clients: clients::ClientsUiState,
     pub connections: connections::ConnectionsUiState,
     pub devices: devices::DevicesUiState,
     pub diagnostics: diagnostics::DiagnosticsUiState,

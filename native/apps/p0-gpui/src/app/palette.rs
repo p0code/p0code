@@ -298,6 +298,12 @@ impl P0App {
                 PaletteAction::ShareWithGuest(id),
             );
         }
+        action(
+            t("Use p0code in another app (MCP)"),
+            "plug",
+            None,
+            PaletteAction::UseInAnotherApp,
+        );
         action(t("Reconnect"), "refresh-cw", None, PaletteAction::Reconnect);
         if let Some(first) = items.first_mut() {
             first.strong = current.map(|(_, title)| title);
@@ -480,6 +486,7 @@ impl P0App {
             PaletteAction::NewScratchThread => self.start_scratch_thread(cx),
             PaletteAction::AddProject => self.open_add_project(window, cx),
             PaletteAction::ShareWithGuest(id) => self.open_guest_share(id, window, cx),
+            PaletteAction::UseInAnotherApp => self.open_use_in_another_app(window, cx),
             PaletteAction::SwitchModel(selection) => self.pick_model(selection, cx),
             PaletteAction::OpenSettings(path) => self.open_settings(path, cx),
             PaletteAction::OpenUsage => self.open_usage(cx),
