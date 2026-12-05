@@ -5,6 +5,7 @@ use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _};
 use serde_json::{Value, json};
 
 use crate::app::P0App;
+use crate::settings::connections::wire_name;
 use crate::settings::{ui, web_url};
 use crate::theme::AppPalette;
 
@@ -57,7 +58,7 @@ impl P0App {
         let auth_policy = self
             .bridge
             .server_config()
-            .map(|c| format!("{:?}", c.auth.policy))
+            .map(|c| wire_name(&c.auth.policy))
             .unwrap_or_default();
 
         let approval = self.server_switch_row(

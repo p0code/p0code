@@ -60,7 +60,7 @@ fn link_access_copy(access: &str) -> (&'static str, &'static str) {
 }
 
 /// The policy as the server writes it (`loopback-browser`).
-fn wire_name(policy: &ServerAuthPolicy) -> String {
+pub(super) fn wire_name(policy: &ServerAuthPolicy) -> String {
     serde_json::to_value(policy)
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
