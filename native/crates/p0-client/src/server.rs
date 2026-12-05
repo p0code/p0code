@@ -37,7 +37,8 @@ impl ServerAddress {
 
     /// An HTTP client builder that reaches this server.
     pub fn client_builder(&self) -> reqwest::ClientBuilder {
-        let builder = reqwest::Client::builder();
+        // A redirect must not carry the session to another address.
+        let builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
         #[cfg(unix)]
         if let Self::Socket(path) = self {
             return builder.unix_socket(path.as_path());

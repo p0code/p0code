@@ -3,6 +3,7 @@ pub mod auth;
 pub mod error;
 pub mod linked;
 pub mod p0d;
+pub mod remote;
 pub mod server;
 pub mod sharing;
 pub mod stores;
@@ -18,6 +19,11 @@ pub use auth::{
 pub use error::ClientError;
 pub use linked::{LinkedFailure, LinkedStreamState, load_earlier, run_linked_thread};
 pub use p0d::{P0dLaunchConfig, P0dProcess, ReadyFilePayload};
+pub use remote::{
+    EnvironmentId, EnvironmentStore, PairedEnvironment, PairingInputError, PairingTarget,
+    SavedEnvironment, fetch_descriptor, is_loopback_host, pair, resolve_pairing_target,
+    sends_secrets_in_clear, split_pairing_link, verify_environment,
+};
 pub use server::ServerAddress;
 pub use sharing::RelayCredential;
 pub use stores::{ShellState, ShellStore, ThreadState, ThreadStore};

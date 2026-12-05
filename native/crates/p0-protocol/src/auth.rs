@@ -49,6 +49,21 @@ impl TokenExchangeRequest {
     }
 }
 
+impl TokenExchangeRequest {
+    /// Redeems a pairing code from another server for a plain bearer session: no key proof and
+    /// no `scope`, so the session carries what the code grants (`bootstrapRemoteBearerSession`).
+    pub fn pairing(
+        pairing_code: impl Into<String>,
+        client_label: impl Into<String>,
+        client_os: impl Into<String>,
+    ) -> Self {
+        Self {
+            subject_token: pairing_code.into(),
+            ..Self::desktop_bootstrap("", client_label, client_os)
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TokenType {
     Bearer,

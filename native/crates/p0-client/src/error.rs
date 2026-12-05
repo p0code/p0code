@@ -34,6 +34,14 @@ pub enum ClientError {
     #[error("connection closed")]
     Closed,
 
+    /// The address answers as another install than the one the credential belongs to.
+    #[error("{message}")]
+    EnvironmentMismatch { message: String },
+
+    /// The server and this client cannot speak to each other (protocol versions).
+    #[error("{0}")]
+    Unsupported(String),
+
     #[error("not implemented: {0}")]
     Unimplemented(&'static str),
 

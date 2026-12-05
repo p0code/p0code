@@ -47,6 +47,7 @@ use url::Url;
 
 use crate::auth::{AuthMode, current_client_os, issue_bearer_token};
 use crate::error::ClientError;
+use crate::remote::{EnvironmentId, verify_environment};
 
 const DEFAULT_PING_INTERVAL: Duration = Duration::from_secs(5);
 const DEFAULT_LIVENESS_TIMEOUT: Duration = Duration::from_secs(15);
@@ -84,12 +85,18 @@ pub enum ConnectionState {
         retry_in_ms: Option<u64>,
     },
     AuthFailed(String),
+    /// The address answers as another install than the one this connection belongs to, so no
+    /// credential was sent to it. Only `reconnect_now` asks again.
+    Mismatch(String),
 }
 
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
     pub server: ServerAddress,
     pub auth: AuthMode,
+    /// The environment this connection belongs to. Before every attempt the address is asked who
+    /// it is, and the credential is only sent when it answers as this one.
+    pub expect_environment: Option<EnvironmentId>,
     pub ping_interval: Duration,
     pub liveness_timeout: Duration,
     pub request_timeout: Duration,
@@ -102,6 +109,7 @@ impl ClientConfig {
         Self {
             server: server.into(),
             auth,
+            expect_environment: None,
             ping_interval: DEFAULT_PING_INTERVAL,
             liveness_timeout: DEFAULT_LIVENESS_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
@@ -627,6 +635,42 @@ async fn run_supervisor(
             }
         });
 
+        if let Some(expected) = &config.expect_environment
+            && let Err(err) = verify_environment(&http, config.server.http_base(), expected).await
+        {
+            if let ClientError::EnvironmentMismatch { message } = err {
+                warn!(%message, "the address answers as another environment");
+                let _ = state_tx.send(ConnectionState::Mismatch(message));
+                match wait_retry_or_shutdown(&mut cmd_rx, Duration::MAX).await {
+                    Wake::Shutdown => {
+                        let _ = state_tx.send(ConnectionState::Disconnected);
+                        return;
+                    }
+                    Wake::UserRequested | Wake::Elapsed => {
+                        attempt = 0;
+                        continue;
+                    }
+                }
+            }
+            attempt = attempt.saturating_add(1);
+            let delay = backoff_delay(attempt);
+            warn!(error = %err, attempt, delay_ms = delay.as_millis() as u64, "environment unreachable; retrying");
+            let _ = state_tx.send(ConnectionState::Reconnecting {
+                attempt,
+                next_retry_ms: delay.as_millis() as u64,
+                last_error: err.to_string(),
+            });
+            match wait_retry_or_shutdown(&mut cmd_rx, delay).await {
+                Wake::Shutdown => {
+                    let _ = state_tx.send(ConnectionState::Disconnected);
+                    return;
+                }
+                Wake::UserRequested => attempt = 0,
+                Wake::Elapsed => {}
+            }
+            continue;
+        }
+
         let fresh_token = token.is_none();
         let bearer = match &token {
             Some(t) => t.clone(),
@@ -712,6 +756,23 @@ async fn run_supervisor(
             {
                 token = None;
                 if matches!(config.auth, AuthMode::BearerToken(_)) {
+                    if config.expect_environment.is_some() {
+                        // A paired environment: expired or revoked. It waits for the user, who
+                        // pairs again (a new client replaces this one) or retries.
+                        let _ = state_tx.send(ConnectionState::AuthFailed(
+                            "The environment credential is invalid.".to_owned(),
+                        ));
+                        match wait_retry_or_shutdown(&mut cmd_rx, Duration::MAX).await {
+                            Wake::Shutdown => {
+                                let _ = state_tx.send(ConnectionState::Disconnected);
+                                return;
+                            }
+                            Wake::UserRequested | Wake::Elapsed => {
+                                attempt = 0;
+                                continue;
+                            }
+                        }
+                    }
                     let _ = state_tx.send(ConnectionState::AuthFailed(
                         "the server rejected the bearer token".to_owned(),
                     ));
