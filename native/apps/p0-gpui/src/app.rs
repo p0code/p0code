@@ -42,6 +42,7 @@ mod hero;
 mod history;
 mod hover;
 mod inbox;
+mod linked;
 mod list_motion;
 mod modal;
 mod notify;
@@ -144,6 +145,8 @@ pub struct P0App {
     selected_project_id: Option<String>,
     /// Project a new thread starts in when nothing is selected (New thread).
     draft_project_id: Option<String>,
+    /// The linked environment's thread read in the chat pane, in place of a thread or draft.
+    pub(crate) linked: Option<linked::LinkedTarget>,
     outcomes: Arc<Mutex<Vec<Outcome>>>,
     /// A new thread's first message is on its way.
     launching: bool,
@@ -278,6 +281,7 @@ impl P0App {
             selected_thread_id: None,
             selected_project_id: None,
             draft_project_id: None,
+            linked: None,
             outcomes: Arc::default(),
             launching: false,
             dialog: None,
@@ -552,6 +556,7 @@ impl P0App {
         self.view = View::Chat;
         self.dialog = None;
         self.draft_project_id = None;
+        self.linked = None;
         if self.selected_thread_id.as_deref() == Some(thread_id.as_str()) {
             cx.notify();
             return;
@@ -756,6 +761,7 @@ impl P0App {
                 .selected_thread_id
                 .clone()
                 .map(history::Place::Thread)
+                .or_else(|| self.linked.clone().map(history::Place::Linked))
                 .or_else(|| self.draft_project_id.clone().map(history::Place::Draft)),
         }
     }
@@ -764,7 +770,10 @@ impl P0App {
         match place {
             history::Place::Thread(id) => self.shell.thread_by_id(id).is_some_and(flow::is_live),
             history::Place::Draft(project) => self.project(project).is_some(),
-            history::Place::Settings(_) | history::Place::Usage | history::Place::Page(_) => true,
+            history::Place::Linked(_)
+            | history::Place::Settings(_)
+            | history::Place::Usage
+            | history::Place::Page(_) => true,
         }
     }
 
@@ -773,9 +782,13 @@ impl P0App {
         let step = history.go(forward, |place| match place {
             history::Place::Thread(id) => shell.thread_by_id(id).is_some_and(flow::is_live),
             history::Place::Draft(project) => shell.projects.iter().any(|p| &p.id == project),
-            history::Place::Settings(_) | history::Place::Usage | history::Place::Page(_) => true,
+            history::Place::Linked(_)
+            | history::Place::Settings(_)
+            | history::Place::Usage
+            | history::Place::Page(_) => true,
         });
         match step {
+            Some(history::Place::Linked(target)) => self.open_linked(target, cx),
             Some(history::Place::Thread(id)) => self.open_thread(id, cx),
             Some(history::Place::Draft(project)) => self.open_draft(project, window, cx),
             Some(history::Place::Settings(path)) => self.open_settings(path, cx),
@@ -894,7 +907,10 @@ impl P0App {
         palette: AppPalette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui_kit::AnyElement {
+        if self.linked.is_some() {
+            return self.render_linked(palette, window, cx);
+        }
         let header = self.render_chat_header(&palette, window, cx);
 
         // The composer and the "Scroll to end" pill sit in the feed's lane.
@@ -1124,7 +1140,7 @@ impl Render for P0App {
                     }
                 }))
                 .on_action(cx.listener(|this, _: &ToggleDiff, _, cx| {
-                    if !this.modal_open() {
+                    if !this.modal_open() && !this.reading_linked() {
                         this.toggle_right_panel(PanelTab::Diff, cx)
                     }
                 }))

@@ -7,13 +7,17 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px, svg,
 };
-use p0_protocol::{ProjectedTurnItem, RPC_ORCHESTRATION_GET_TURN_ITEM, TurnItem, TurnItemStatus};
+use p0_protocol::{
+    ProjectedTurnItem, RPC_ORCHESTRATION_GET_TURN_ITEM, RPC_PEER_LINKS_THREAD_ITEM,
+    RemoteTaskChild, TurnItem, TurnItemStatus,
+};
 
 use crate::app::P0App;
 use crate::feed::{format_time, truncate_chars};
 use crate::md_view::{BODY_LINE, BODY_SIZE, MdStyle, highlighted};
 use crate::motion;
 use crate::theme::AppPalette;
+use crate::thread_links::Resolved;
 use crate::work_entry::{failed, group_icon, group_summary, icon, label, single_label};
 
 /// Detail panels use the code size with `leading-relaxed`.
@@ -28,13 +32,6 @@ pub struct FullItem {
     /// `None` while loading, and when the request failed.
     item: Option<TurnItem>,
     pub loading: bool,
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GetTurnItem {
-    thread_id: String,
-    item_id: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -283,13 +280,24 @@ impl P0App {
                 full.loading,
             );
         }
-        let fetch = self.bridge.query::<_, GetTurnItemResult>(
-            RPC_ORCHESTRATION_GET_TURN_ITEM,
-            GetTurnItem {
-                thread_id: row.source_thread_id.clone(),
-                item_id: item_id.to_owned(),
-            },
-        );
+        let thread_id = row.source_thread_id.clone();
+        let item_id = item_id.to_owned();
+        // A linked environment's records are read through the link.
+        let (method, payload) = match self.linked.as_ref().filter(|_| self.reading_linked()) {
+            Some(target) => (
+                RPC_PEER_LINKS_THREAD_ITEM,
+                serde_json::json!({
+                    "environmentId": target.environment_id,
+                    "threadId": thread_id,
+                    "itemId": item_id,
+                }),
+            ),
+            None => (
+                RPC_ORCHESTRATION_GET_TURN_ITEM,
+                serde_json::json!({ "threadId": thread_id, "itemId": item_id }),
+            ),
+        };
+        let fetch = self.bridge.query::<_, GetTurnItemResult>(method, payload);
         self.feed.details.insert(
             id.clone(),
             FullItem {
@@ -315,6 +323,66 @@ impl P0App {
         })
         .detach();
         (item.clone(), true)
+    }
+
+    /// How a task run on a linked environment's thread opens: read-only through the link, as a
+    /// thread here when it is one, or not at all.
+    pub(crate) fn remote_task_target(&self, remote: &RemoteTaskChild) -> Option<Resolved> {
+        // A linked thread's own tasks are not this client's to follow.
+        if self.reading_linked() {
+            return None;
+        }
+        self.resolve_remote_thread(&remote.environment_id, &remote.thread_id)
+    }
+
+    /// Under a delegated task: the machine it runs on, and the way to its thread.
+    fn render_remote_task(
+        &self,
+        id: &str,
+        remote: &RemoteTaskChild,
+        title: Option<String>,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let row = div()
+            .pl(px(30.0))
+            .pb(px(2.0))
+            .flex()
+            .text_size(px(p0_theme::TEXT_XS.size))
+            .text_color(palette.muted_foreground);
+        let label = [("label", remote.label.as_str())];
+        let Some(target) = self.remote_task_target(remote) else {
+            let on = self
+                .i18n
+                .tr_format("on {environment}", &[("environment", &remote.label)]);
+            return row.child(SharedString::from(on)).into_any_element();
+        };
+        let text = match target {
+            Resolved::Linked { .. } => self.i18n.tr_format("Read the thread on {label}", &label),
+            _ => self.i18n.tr_format("Open on {label}", &label),
+        };
+        let title = title.or_else(|| remote.title.clone());
+        let hover = palette.foreground;
+        row.child(
+            div()
+                .id(SharedString::from(format!("remote-task-{id}")))
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .cursor_pointer()
+                .hover(move |s| s.text_color(hover))
+                .child(SharedString::from(text))
+                .child(
+                    svg()
+                        .path("icons/arrow-up-right.svg")
+                        .size(px(12.0))
+                        .text_color(palette.muted_foreground),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_resolved(target.clone(), title.clone(), cx)
+                })),
+        )
+        .into_any_element()
     }
 
     /// "Changed 1 file and ran 1 command"; while a call runs, that call.
@@ -634,6 +702,14 @@ impl P0App {
             );
         }
         let mut out = div().w_full().flex().flex_col().child(head);
+        if let TurnItem::Subagent {
+            remote_child: Some(remote),
+            title,
+            ..
+        } = item
+        {
+            out = out.child(self.render_remote_task(&id, remote, title.clone(), palette, cx));
+        }
         if let Some(detail) = detail {
             out = out.child(detail);
         }

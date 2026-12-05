@@ -7,6 +7,8 @@ pub enum Place {
     Thread(String),
     /// A new thread in the project.
     Draft(String),
+    /// A linked environment's thread, read only.
+    Linked(super::linked::LinkedTarget),
     Settings(&'static str),
     Usage,
     /// Pull requests, issues or workflows in the main pane.

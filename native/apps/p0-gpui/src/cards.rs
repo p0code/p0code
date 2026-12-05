@@ -257,7 +257,9 @@ impl P0App {
                     );
                 }
                 let mut c = request_card(palette).child(head);
-                if let Some(url) = url.clone() {
+                // Another machine's request is not this one's to answer.
+                let read_only = self.reading_linked();
+                if let Some(url) = url.clone().filter(|_| !read_only) {
                     c = c.child(
                         Button::new(SharedString::from(format!("secret-url-{id}")))
                             .label(self.i18n.tr("Open in browser").to_owned())
@@ -266,7 +268,8 @@ impl P0App {
                             .on_click(move |_, _, cx| crate::external::open(&url, cx)),
                     );
                 }
-                let open = *secret_status == SecretRequestStatus::Pending
+                let open = !read_only
+                    && *secret_status == SecretRequestStatus::Pending
                     && !self.cards.answered.contains(id);
                 if !open {
                     let status = match secret_status {
@@ -393,8 +396,9 @@ impl P0App {
             .or_else(|| title.clone())
             .unwrap_or_else(|| self.i18n.get(p0_i18n::Key::ApprovalRequested).to_owned());
         let id = row.source_item_id.clone();
-        let pending =
-            is_pending(&self.thread, request_id) && !self.cards.answered.contains(request_id);
+        let pending = !self.reading_linked()
+            && is_pending(&self.thread, request_id)
+            && !self.cards.answered.contains(request_id);
         if !pending {
             return work_line(
                 &id,

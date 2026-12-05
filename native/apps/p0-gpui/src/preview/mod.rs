@@ -131,9 +131,18 @@ impl Global for LinkTarget {}
 /// Opens a chat link: local addresses in the Preview tab where it embeds a webview, everything
 /// else (and everything on builds without one) in the system browser.
 pub fn open_link(url: &str, cx: &mut App) {
+    let app = cx.try_global::<LinkTarget>().and_then(|t| t.app.upgrade());
+    if crate::thread_links::parse_thread_link(url).is_some() {
+        if let Some(app) = app {
+            app.update(cx, |app, cx| app.open_thread_link(url, cx));
+        }
+        return;
+    }
+    // The Preview tab belongs to a thread of this machine.
+    let reading_linked = app.is_some_and(|app| app.read(cx).reading_linked());
     let target = cx
         .try_global::<LinkTarget>()
-        .filter(|t| EMBEDDED && policy::is_previewable_link(url, &t.server_base))
+        .filter(|t| EMBEDDED && !reading_linked && policy::is_previewable_link(url, &t.server_base))
         .map(|t| t.app.clone());
     let opened = target.is_some_and(|app| {
         app.update(cx, |app, cx| app.open_preview(url, Origin::Link, cx))
@@ -142,6 +151,12 @@ pub fn open_link(url: &str, cx: &mut App) {
     if !opened {
         crate::external::open(url, cx);
     }
+}
+
+/// The tooltip a link shows, which only a linked environment's thread has.
+pub fn link_hint(url: &str, cx: &App) -> Option<String> {
+    let app = cx.try_global::<LinkTarget>()?.app.upgrade()?;
+    app.read(cx).thread_link_hint(url)
 }
 
 impl P0App {

@@ -78,6 +78,12 @@ impl FeedState {
         }
     }
 
+    /// Makes the next sync start the list over, whatever thread it held.
+    pub fn forget_thread(&mut self) {
+        self.thread_id = None;
+        self.rows.clear();
+    }
+
     pub fn follow_tail(&self, cx: &mut App) {
         self.state.update(cx, |s, cx| s.scroll_to_end(cx));
     }
@@ -94,10 +100,27 @@ pub struct FeedPlan {
 
 pub fn plan_feed_update(old: &[(String, u64)], new: &[(String, u64)]) -> FeedPlan {
     let prefix = old.iter().zip(new).take_while(|(a, b)| a.0 == b.0).count();
+    // Rows added in front (earlier turns) leave the ones behind them where they were read.
+    let suffix = match prefix {
+        0 => old
+            .iter()
+            .rev()
+            .zip(new.iter().rev())
+            .take_while(|(a, b)| a.0 == b.0)
+            .count(),
+        _ => 0,
+    };
+    let (old_end, new_end) = (old.len() - suffix, new.len() - suffix);
     FeedPlan {
-        splice: (prefix < old.len() || prefix < new.len())
-            .then(|| (prefix..old.len(), new.len() - prefix)),
-        remeasure: (0..prefix).filter(|&i| old[i].1 != new[i].1).collect(),
+        splice: (prefix < old_end || prefix < new_end).then(|| (prefix..old_end, new_end - prefix)),
+        remeasure: (0..prefix)
+            .filter(|&i| old[i].1 != new[i].1)
+            .chain(
+                (0..suffix)
+                    .filter(|&i| old[old_end + i].1 != new[new_end + i].1)
+                    .map(|i| new_end + i),
+            )
+            .collect(),
     }
 }
 
@@ -158,6 +181,14 @@ impl P0App {
                     return h.finish();
                 };
                 let mut extra = self.cards.signature(&row.item, &self.thread);
+                // A delegated task's thread becomes openable once the link names are read.
+                if let TurnItem::Subagent {
+                    remote_child: Some(remote),
+                    ..
+                } = &row.item
+                {
+                    extra ^= u64::from(self.remote_task_target(remote).is_some()) << 2;
+                }
                 if let TurnItem::UserMessage { attachments, .. } = &row.item
                     && !attachments.is_empty()
                 {
@@ -206,10 +237,21 @@ impl P0App {
             .as_ref()
             .map(|p| plan_rows(&p.visible_turn_items, &p.runs, &self.expanded_items))
             .unwrap_or_default();
-        let rows: Vec<(String, u64)> = display
+        let mut rows: Vec<(String, u64)> = display
             .iter()
             .map(|d| (d.id.clone(), self.planned_signature(d)))
             .collect();
+        // The first row carries "Load earlier turns" above it.
+        if self.reading_linked()
+            && let Some(first) = rows.first_mut()
+        {
+            let mut h = DefaultHasher::new();
+            first.1.hash(&mut h);
+            self.thread.history_cursor.is_some().hash(&mut h);
+            self.thread.history_loading.hash(&mut h);
+            self.thread.history_failed.hash(&mut h);
+            first.1 = h.finish();
+        }
         let working = display
             .iter()
             .any(|d| matches!(d.row, DisplayRow::Working { .. }));
@@ -283,7 +325,8 @@ impl P0App {
     pub(crate) fn lane(&self, window: &Window) -> (f32, f32) {
         let width = f32::from(window.viewport_size().width)
             - self.sidebar_width()
-            - self.right_panel.width();
+            // The panel belongs to a thread; without one it is not drawn and takes no room.
+            - self.selected_thread_id().map_or(0.0, |_| self.right_panel.width());
         let (left, lane) = chat_lane(width);
         if self.details_docked(window) {
             (left, lane)
@@ -305,6 +348,9 @@ impl P0App {
             return div().into_any_element();
         };
         let (left, lane) = self.lane(window);
+        let earlier = (ix == 0)
+            .then(|| self.render_load_earlier(&palette, cx))
+            .flatten();
         let inner = match &planned.row {
             DisplayRow::Item(item_ix) => match self.item_at(*item_ix).cloned() {
                 Some(row) => self.render_turn_item(&row, planned.terminal, &palette, window, cx),
@@ -332,7 +378,7 @@ impl P0App {
             .w_full()
             .pl(px(left))
             .pb(px(planned.gap))
-            .child(div().w(px(lane)).child(inner))
+            .child(div().w(px(lane)).children(earlier).child(inner))
             .into_any_element()
     }
 
@@ -621,7 +667,12 @@ impl P0App {
         if !images.is_empty() {
             let mut img_row = div().flex().flex_wrap().justify_end().gap(px(6.0));
             for (ix, att) in images.iter().enumerate() {
-                let state = self.feed_image_for(att, cx);
+                // A linked thread's files are on its machine, which this client cannot ask.
+                let state = if self.reading_linked() {
+                    FeedImageState::Failed
+                } else {
+                    self.feed_image_for(att, cx)
+                };
                 let caption_text = format!("{} · {}", att.name, human_size(att.size_bytes));
                 let mut tile = div()
                     .id(SharedString::from(format!("feed-img-{item_id}-{ix}")))
@@ -735,7 +786,9 @@ impl P0App {
                             .text_color(palette.muted_foreground)
                             .child(SharedString::from(human_size(att.size_bytes))),
                     );
-                if crate::preview::policy::is_pdf(&att.name, &att.mime_type) {
+                if !self.reading_linked()
+                    && crate::preview::policy::is_pdf(&att.name, &att.mime_type)
+                {
                     let source = crate::preview::DocSource::Attachment((*att).clone());
                     chip =
                         chip.cursor_pointer()
@@ -865,6 +918,21 @@ mod tests {
         assert_eq!(
             plan_feed_update(&rows(&[("a", 1)]), &rows(&[("a", 1)])),
             FeedPlan::default()
+        );
+    }
+
+    #[test]
+    fn rows_added_in_front_leave_the_ones_behind_them() {
+        let plan = plan_feed_update(
+            &rows(&[("c", 1), ("d", 1)]),
+            &rows(&[("a", 1), ("b", 1), ("c", 2), ("d", 1)]),
+        );
+        assert_eq!(
+            plan,
+            FeedPlan {
+                splice: Some((0..0, 2)),
+                remeasure: vec![2]
+            }
         );
     }
 

@@ -29,6 +29,7 @@ use crate::app::sidebar::relative_time;
 use crate::bridge::StreamTask;
 use crate::settings::ui::{self, icon, text_sm, text_xs};
 use crate::theme::AppPalette;
+use crate::thread_links::Resolved;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -1110,23 +1111,37 @@ impl P0App {
                     .child(self.text("Add a reason")),
             );
         }
-        if let Some(thread) = question
-            .thread
-            .as_ref()
-            .filter(|t| t.environment_id.is_none())
+        if let Some(thread) = question.thread.as_ref()
+            && let Some(target) =
+                self.agent_thread_target(thread.environment_id.as_deref(), &thread.thread_id)
         {
-            let id = thread.thread_id.clone();
             extras = extras.child(
                 text_xs(div())
                     .id(SharedString::from(format!("wf-ask-agent-{key}")))
                     .cursor_pointer()
                     .text_color(palette.muted_foreground)
                     .hover(|s| s.text_color(palette.foreground))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_thread(id.clone(), cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_resolved(target.clone(), None, cx)
+                    }))
                     .child(self.text("Ask the agent first")),
             );
         }
         card.child(extras).into_any_element()
+    }
+
+    /// How a workflow agent's thread opens: here, read-only through a link, or not at all.
+    fn agent_thread_target(
+        &self,
+        environment_id: Option<&str>,
+        thread_id: &str,
+    ) -> Option<Resolved> {
+        match environment_id {
+            None => Some(Resolved::Local {
+                thread_id: thread_id.to_owned(),
+            }),
+            Some(environment_id) => self.resolve_remote_thread(environment_id, thread_id),
+        }
     }
 
     fn render_steps(
@@ -1320,39 +1335,46 @@ impl P0App {
             card = card.child(facts);
         }
         if let Some(thread) = step.thread_id.as_ref() {
-            card = card.child(match &step.environment_id {
-                None => {
-                    let id = thread.clone();
-                    let label = if step.status == "running" {
-                        self.text("Watch live")
-                    } else {
-                        self.text("Transcript")
-                    };
-                    div()
-                        .flex()
-                        .child(
-                            kit::action(
-                                palette,
-                                "wf-open-thread",
-                                Some("message-square"),
-                                label,
-                                ButtonTone::Outline,
-                                true,
-                            )
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.open_thread(id.clone(), cx)),
-                            ),
-                        )
-                        .into_any_element()
-                }
-                Some(env) => text_xs(div())
+            let environment = step.environment_id.as_deref();
+            let target = self.agent_thread_target(environment, thread);
+            // A thread on another machine says which, by the link's name when it has one.
+            let elsewhere = match (&target, environment) {
+                (Some(Resolved::Local { .. }), _) | (_, None) => None,
+                (Some(Resolved::Linked { label, .. }), _) => Some(
+                    self.i18n
+                        .tr_format("on {environment}", &[("environment", label)]),
+                ),
+                (_, Some(id)) => Some(
+                    self.i18n
+                        .tr_format("Thread on {_gt_value_1}", &[("_gt_value_1", id)]),
+                ),
+            };
+            let mut row = div().flex().items_center().gap(px(8.0));
+            if let Some(target) = target {
+                let label = if step.status == "running" {
+                    self.text("Watch live")
+                } else {
+                    self.text("Transcript")
+                };
+                row = row.child(
+                    kit::action(
+                        palette,
+                        "wf-open-thread",
+                        Some("message-square"),
+                        label,
+                        ButtonTone::Outline,
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_resolved(target.clone(), None, cx)
+                    })),
+                );
+            }
+            card = card.child(row.children(elsewhere.map(|text| {
+                text_xs(div())
                     .text_color(palette.muted_foreground)
-                    .child(SharedString::from(
-                        self.i18n
-                            .tr_format("on {environment}", &[("environment", env)]),
-                    ))
-                    .into_any_element(),
-            });
+                    .child(SharedString::from(text))
+            })));
         }
         card.into_any_element()
     }

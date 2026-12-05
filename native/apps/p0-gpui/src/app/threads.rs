@@ -164,6 +164,7 @@ impl P0App {
             }
         }
         if !self.shell.synchronized
+            || self.linked.is_some()
             || self.selected_thread_id.is_some()
             || self.draft_project_id.is_some()
         {
@@ -208,6 +209,7 @@ impl P0App {
         self.view = View::Chat;
         self.dialog = None;
         self.draft_project_id = Some(project_id);
+        self.linked = None;
         if self.selected_thread_id.take().is_some() {
             self.selected_model = None;
             self.selected_runtime_mode = None;

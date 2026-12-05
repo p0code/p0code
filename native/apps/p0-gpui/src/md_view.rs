@@ -17,6 +17,8 @@ use gpui_kit::{
     TextLayout, TextRun, Window, div, fill, img, point, px, relative, svg,
 };
 
+use gpui_kit::component::tooltip::Tooltip;
+
 use crate::app::P0App;
 use crate::markdown::{Inline, ListMarker, Math, MdBlock, Run};
 use crate::math_render::{PADDING as MATH_PADDING, Typeset, typeset};
@@ -375,7 +377,13 @@ fn styled_text(
         text.into_any_element()
     } else {
         let ranges = links.iter().map(|(r, _)| r.clone()).collect();
+        let hinted = links.clone();
         InteractiveText::new(id, text)
+            .tooltip(move |at, window, cx| {
+                let (_, url) = hinted.iter().find(|(r, _)| r.contains(&at))?;
+                let hint = crate::preview::link_hint(url, cx)?;
+                Some(Tooltip::new(hint).build(window, cx))
+            })
             .on_click(ranges, move |ix, _, cx| {
                 if let Some((_, url)) = links.get(ix) {
                     crate::preview::open_link(url, cx);
@@ -967,6 +975,8 @@ impl P0App {
             .text_size(px(BODY_SIZE))
             .line_height(px(BODY_LINE))
             .text_color(style.text);
+        let with_threads = self.thread_link_blocks(blocks);
+        let blocks = with_threads.as_deref().unwrap_or(blocks);
         let mut prev: Option<&MdBlock> = None;
         for (ix, block) in blocks.iter().enumerate() {
             let id = SharedString::from(format!("md-{item_id}-{ix}"));
