@@ -1,3 +1,4 @@
+import * as GitNetworkCredentials from "@t3tools/source-control-core/server/GitNetworkCredentials";
 import * as NodeBuffer from "node:buffer";
 
 import * as Arr from "effect/Array";
@@ -2857,4 +2858,7 @@ export const make = Effect.gen(function* () {
 });
 
 export const layerVcs = Layer.effect(VcsDriver.VcsDriver, makeVcsDriver);
-export const layer = Layer.effect(GitVcsDriver, make).pipe(Layer.provide(CheckoutCloner.layer));
+export const layer = Layer.effect(GitVcsDriver, make).pipe(
+  Layer.provide(CheckoutCloner.layer),
+  Layer.provide(GitNetworkCredentials.layer),
+);

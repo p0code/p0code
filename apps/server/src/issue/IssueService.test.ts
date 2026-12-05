@@ -438,6 +438,7 @@ describe("IssueService", () => {
   it.effect("shares one tracker read of an issue until a write or an explicit refresh", () =>
     Effect.gen(function* () {
       let reads = 0;
+      let account = "personal";
       const service = yield* makeService({
         projects: [
           project({ id: "web", repository: "acme/web" }),
@@ -445,7 +446,13 @@ describe("IssueService", () => {
         ],
         trackers: [
           fakeTracker({
-            getIssue: (input) => Effect.sync(() => (reads++, issue(input.key))),
+            captureCredential: () =>
+              Effect.succeed({
+                fingerprint: account,
+                use: <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
+              }),
+            getIssue: (input) =>
+              Effect.sync(() => (reads++, { ...issue(input.key), viewer: account })),
           }),
         ],
       });
@@ -472,6 +479,12 @@ describe("IssueService", () => {
       yield* service.detail({ ...ref, refresh: true });
       yield* service.detail(ref);
       expect(reads).toBe(4);
+      account = "work";
+      expect((yield* service.detail(ref)).viewer).toBe("work");
+      expect(reads).toBe(5);
+      account = "personal";
+      expect((yield* service.detail(ref)).viewer).toBe("personal");
+      expect(reads).toBe(5);
     }),
   );
 
@@ -590,7 +603,11 @@ describe("IssueService", () => {
         host: "github.com",
         involvement: "assigned",
       });
-      expect(narrowed.viewers).toEqual({ "github.com": "julius" });
+      expect(narrowed.viewers).toEqual({
+        "github.com Acme/Web": "julius",
+        "github.com acme/api": "julius",
+        "github.com acme/docs": "julius",
+      });
       expect(narrowed.entries.every((entry) => entry.host === "github.com")).toBe(true);
       expect(narrowed.trackers.map((tracker) => tracker.host)).toEqual([
         "github.com",

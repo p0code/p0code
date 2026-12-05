@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { HttpClient } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
 import { DEFAULT_SERVER_SETTINGS, SecretProviderId, SecretProviderKind } from "@t3tools/contracts";
@@ -33,8 +33,10 @@ function harness(
   hosts: Record<string, { readonly account?: string; readonly enabled?: boolean }> = {},
   signedOut: ReadonlyArray<string> = [],
   tokens: Record<string, string> = {},
+  access?: Readonly<Record<string, Readonly<Record<string, boolean>>>>,
 ) {
   const calls: Array<ReadonlyArray<string>> = [];
+  const probes: string[] = [];
   const run: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
     Effect.sync(() => {
       calls.push(input.args);
@@ -66,7 +68,14 @@ function harness(
       }
       return {
         exitCode: ChildProcessSpawner.ExitCode(0),
-        stdout: input.args.includes("--user") ? `token-for-${user}\n` : "active-token\n",
+        stdout:
+          input.args.includes("status") && access !== undefined
+            ? JSON.stringify({
+                hosts: { "github.com": Object.keys(access).map((login) => ({ login })) },
+              })
+            : input.args.includes("--user")
+              ? `token-for-${user}\n`
+              : "active-token\n",
         stderr: "",
         stdoutTruncated: false,
         stderrTruncated: false,
@@ -86,14 +95,74 @@ function harness(
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,
-        HttpClient.make((request) => Effect.die(`Unexpected request to ${request.url}`)),
+        HttpClient.make((request) =>
+          Effect.sync(() => {
+            const account = request.headers.authorization?.replace("Bearer token-for-", "") ?? "";
+            const repository = new URL(request.url).pathname.replace("/repos/", "");
+            probes.push(`${account}:${repository}`);
+            const write = access?.[account]?.[repository];
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify({ permissions: { push: write === true } }), {
+                status: write === undefined ? 404 : 200,
+              }),
+            );
+          }),
+        ),
       ),
     ),
   );
-  return { layer, calls };
+  return { layer, calls, probes };
 }
 
 describe("GitHubCredentials", () => {
+  it.effect(
+    "selects owners and organization writers independently and caches access probes",
+    () => {
+      const { layer, probes } = harness(
+        {},
+        [],
+        {},
+        {
+          personal: { "personal/app": true, "org/app": false },
+          work: { "work/app": true, "org/app": true },
+        },
+      );
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        expect((yield* credentials.get("github.com", "personal/app")).account).toBe("personal");
+        expect((yield* credentials.get("github.com", "work/app")).account).toBe("work");
+        expect((yield* credentials.get("github.com", "org/app")).account).toBe("work");
+        const count = probes.length;
+        expect((yield* credentials.get("github.com", "org/app")).account).toBe("work");
+        expect(probes).toHaveLength(count);
+        const error = yield* Effect.flip(credentials.get("github.com", "missing/app"));
+        expect(error.message).toContain("personal, work");
+        expect(error.message).not.toContain("token-for");
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "respects explicit accounts without access probes and never probes invalid hosts",
+    () => {
+      const { layer, probes } = harness(
+        { "github.com": { account: "personal" } },
+        [],
+        {},
+        { personal: {}, work: { "org/app": true } },
+      );
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        expect((yield* credentials.get("github.com", "org/app")).account).toBe("personal");
+        expect((yield* Effect.flip(credentials.get("github.com/evil", "org/app")))._tag).toBe(
+          "GitHubNotSignedInError",
+        );
+        expect(probes).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   beforeEach(() => {
     for (const name of TOKEN_VARIABLES) vi.stubEnv(name, "");
   });
@@ -140,15 +209,14 @@ describe("GitHubCredentials", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("falls back to the active login when the pinned one is no longer signed in", () => {
+  it.effect("keeps a missing explicit account from silently becoming another login", () => {
     const { layer, calls } = harness({ "github.com": { account: "gone" } }, ["gone"]);
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
-      expect(Redacted.value((yield* credentials.get("github.com")).token)).toBe("active-token");
-      expect(calls).toEqual([
-        ["auth", "token", "--hostname", "github.com", "--user", "gone"],
-        ["auth", "token", "--hostname", "github.com"],
-      ]);
+      expect((yield* Effect.flip(credentials.get("github.com")))._tag).toBe(
+        "GitHubNotSignedInError",
+      );
+      expect(calls).toEqual([["auth", "token", "--hostname", "github.com", "--user", "gone"]]);
     }).pipe(Effect.provide(layer));
   });
 

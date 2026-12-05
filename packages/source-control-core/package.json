@@ -59,6 +59,10 @@
     "./server/SourceControlRateLimit": {
       "types": "./src/server/SourceControlRateLimit.ts",
       "import": "./src/server/SourceControlRateLimit.ts"
+    },
+    "./server/GitNetworkCredentials": {
+      "types": "./src/server/GitNetworkCredentials.ts",
+      "import": "./src/server/GitNetworkCredentials.ts"
     }
   },
   "scripts": {

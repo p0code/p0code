@@ -251,6 +251,8 @@ describe("GitHubRest", () => {
               expect(input.args).toEqual(["config", "get", "http_unix_socket"]);
               return Effect.succeed(TestSourceControlHost.processOutput(`${socketPath}\n`));
             }
+            if (input.args[1] === "status")
+              return Effect.succeed(TestSourceControlHost.processOutput('{"hosts":{}}'));
             expect(input.args.slice(0, 2)).toEqual(["auth", "token"]);
             return Effect.succeed(TestSourceControlHost.processOutput("placeholder\n"));
           },
@@ -689,6 +691,52 @@ describe("GitHubCredentials", () => {
             stderrTruncated: false,
           }),
         ),
+      ),
+    ),
+  );
+});
+
+it.effect("uses the repository account for writes even when an app session is available", () => {
+  const sent: string[] = [];
+  const credentials = Layer.mock(GitHubCredentials.GitHubCredentials)({
+    saved: () => Effect.succeedNone,
+    accountCredential: (host, repository) =>
+      Effect.succeedSome({
+        host,
+        source: "gh" as const,
+        account: repository.split("/")[0]!,
+        token: Redacted.make(repository),
+        fingerprint: `${host}:${repository}`,
+      }),
+  });
+  const app = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
+    enabled: true,
+    token: () => Effect.succeedSome("other-app-account"),
+  });
+  const http = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) => {
+      sent.push(request.headers.authorization ?? "");
+      return Effect.succeed(HttpClientResponse.fromWeb(request, json({})));
+    }),
+  );
+  return Effect.gen(function* () {
+    const rest = yield* GitHubRest.GitHubRest;
+    for (const owner of ["personal", "work"])
+      yield* rest.rest({
+        host: "github.com",
+        path: `repos/${owner}/app/issues`,
+        method: "POST",
+        body: { title: "test" },
+        operation: "createIssue",
+      });
+    expect(sent).toEqual(["Bearer personal/app", "Bearer work/app"]);
+  }).pipe(
+    Effect.provide(
+      GitHubRest.layer.pipe(
+        Layer.provide(Layer.mergeAll(credentials, app, http)),
+        Layer.provide(GitHubQuota.layer),
+        Layer.provide(SourceControlRateLimit.layer),
       ),
     ),
   );

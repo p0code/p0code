@@ -11,6 +11,10 @@ import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { HttpClient, HttpClientRequest } from "effect/http";
+import * as GitHubQuota from "./GitHubQuota.ts";
+import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import { gitHubApiUrls } from "./gitHubApiUrls.ts";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -42,6 +46,7 @@ export interface GitHubCredential {
   readonly token: Redacted.Redacted<string>;
   readonly source: GitHubCredentialSource;
   readonly fingerprint: string;
+  readonly account?: string;
 }
 
 export class GitHubCliMissingError extends Schema.TaggedError<GitHubCliMissingError>()(
@@ -91,7 +96,17 @@ export class GitHubCliTimeoutError extends Schema.TaggedError<GitHubCliTimeoutEr
   }
 }
 
+export class GitHubRepositoryAccountError extends Schema.TaggedError<GitHubRepositoryAccountError>()(
+  "GitHubRepositoryAccountError",
+  { host: Schema.String, repository: Schema.String, accounts: Schema.Array(Schema.String) },
+) {
+  override get message(): string {
+    return `No GitHub account could access ${this.host}/${this.repository}. Accounts tried: ${this.accounts.join(", ")}. Check gh auth status and repository access.`;
+  }
+}
+
 export type GitHubCredentialUnavailableError =
+  | GitHubRepositoryAccountError
   | GitHubCliMissingError
   | GitHubNotSignedInError
   | GitHubHostDisabledError
@@ -104,7 +119,12 @@ export class GitHubCredentials extends Context.Service<
   {
     readonly get: (
       host: string,
+      repository?: string,
     ) => Effect.Effect<GitHubCredential, GitHubCredentialUnavailableError>;
+    readonly accountCredential?: (
+      host: string,
+      repository: string,
+    ) => Effect.Effect<Option.Option<GitHubCredential>, GitHubCredentialUnavailableError>;
     /** The token saved in Settings for `host`, which outranks every other source. */
     readonly saved: (
       host: string,
@@ -152,6 +172,8 @@ export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const process = yield* makeGhProcess;
   const crypto = yield* Digest.Digest;
+  const http = HttpClient.withScope(yield* HttpClient.HttpClient);
+  const quota = yield* Effect.serviceOption(GitHubQuota.GitHubQuota);
   const environment = yield* HostProcess.Environment;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
 
@@ -177,6 +199,8 @@ export const make = Effect.gen(function* () {
         // Never let gh print the token into a debug log. gh answers any host but github.com with
         // the enterprise variables, which would undo the GH_HOST restriction above.
         env: {
+          GH_TOKEN: "",
+          GITHUB_TOKEN: "",
           GH_DEBUG: "",
           GH_PROMPT_DISABLED: "1",
           GH_ENTERPRISE_TOKEN: "",
@@ -236,19 +260,13 @@ export const make = Effect.gen(function* () {
   const lookup = Effect.fn("GitHubCredentials.lookup")(function* (key: string) {
     const [host = key, choice] = key.split("\u0000");
     const fromEnv = environmentToken(host, environment);
-    const token =
-      fromEnv ??
-      (yield* fromGh(host, choice).pipe(
-        Effect.catchTags({
-          GitHubNotSignedInError: (error) =>
-            choice === undefined ? Effect.fail(error) : fromGh(host, undefined),
-        }),
-      ));
+    const token = fromEnv ?? (yield* fromGh(host, choice));
     return {
       host,
       token: Redacted.make(token),
       source: fromEnv !== null ? "env" : "gh",
       fingerprint: yield* fingerprintOf(host, token),
+      ...(choice === undefined || fromEnv !== null ? {} : { account: choice }),
     } satisfies GitHubCredential;
   });
 
@@ -283,20 +301,184 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  return GitHubCredentials.of({
-    get: Effect.fn("GitHubCredentials.get")(function* (rawHost) {
-      const host = normalizeHost(rawHost);
-      const fromSettings = yield* saved(host);
-      if (Option.isSome(fromSettings)) return fromSettings.value;
-      return yield* Cache.get(cache, cacheKey(host, (yield* hostChoice(host))?.account));
+  const decodeAccounts = Schema.decodeEffect(
+    Schema.fromJsonString(
+      Schema.Struct({
+        hosts: Schema.Record(
+          Schema.String,
+          Schema.Array(
+            Schema.Struct({ login: Schema.String, active: Schema.optionalKey(Schema.Boolean) }),
+          ),
+        ),
+      }),
+    ),
+  );
+  const decodeAccess = Schema.decodeEffect(
+    Schema.fromJsonString(
+      Schema.Struct({
+        permissions: Schema.optionalKey(
+          Schema.Struct({ push: Schema.optionalKey(Schema.Boolean) }),
+        ),
+      }),
+    ),
+  );
+  const accountCache = yield* Cache.make({
+    capacity: 32,
+    timeToLive: TOKEN_TTL,
+    lookup: (host: string) =>
+      process
+        .run({
+          operation: "GitHubCredentials.accounts",
+          command: "gh",
+          args: ["auth", "status", "--hostname", host, "--json", "hosts"],
+          cwd: workingDirectory,
+          timeoutMs: 10_000,
+          concurrency: GH_PROCESS_CONCURRENCY,
+          env: {
+            GH_DEBUG: "",
+            GH_PROMPT_DISABLED: "1",
+            GH_TOKEN: "",
+            GITHUB_TOKEN: "",
+            GH_ENTERPRISE_TOKEN: "",
+            GITHUB_ENTERPRISE_TOKEN: "",
+          },
+        })
+        .pipe(
+          Effect.flatMap((output) => decodeAccounts(output.stdout)),
+          Effect.map((status) => [
+            ...new Set(
+              [...(status.hosts[host] ?? [])]
+                .sort((left, right) => Number(right.active === true) - Number(left.active === true))
+                .map((account) => account.login),
+            ),
+          ]),
+          Effect.orElseSucceed(() => [] as string[]),
+        ),
+  });
+  const repositoryCache = yield* Cache.makeWith(
+    Effect.fn("GitHubCredentials.repository")(function* (key: string) {
+      const [host = "", repository = ""] = key.split("\0");
+      const candidates = yield* Effect.forEach(
+        key
+          .split("\0")
+          .slice(2)
+          .filter((_, index) => index % 2 === 0),
+        (account) => Cache.get(cache, cacheKey(host, account)),
+      );
+      const owner = repository.split("/")[0];
+      candidates.sort(
+        (left, right) =>
+          Number(right.account?.toLowerCase() === owner) -
+          Number(left.account?.toLowerCase() === owner),
+      );
+      let readable: GitHubCredential | undefined;
+      for (const candidate of candidates) {
+        const access = yield* http
+          .execute(
+            HttpClientRequest.get(`${gitHubApiUrls(host).rest}/repos/${repository}`).pipe(
+              HttpClientRequest.setHeaders({
+                authorization: `Bearer ${Redacted.value(candidate.token)}`,
+                "user-agent": "p0code",
+              }),
+            ),
+          )
+          .pipe(
+            Effect.tap((response) =>
+              Option.isSome(quota)
+                ? quota.value
+                    .observe(host, response.headers)
+                    .pipe(
+                      Effect.provideService(
+                        SourceControlRateLimit.CredentialScope,
+                        candidate.fingerprint,
+                      ),
+                    )
+                : Effect.void,
+            ),
+            Effect.flatMap((response) =>
+              response.status === 200
+                ? response.text.pipe(
+                    Effect.flatMap(decodeAccess),
+                    Effect.map((body) => ({ write: body.permissions?.push === true })),
+                  )
+                : Effect.succeed(null),
+            ),
+            Effect.scoped,
+            Effect.timeout("10 seconds"),
+            Effect.orElseSucceed(() => null),
+            Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+          );
+        if (access === null) continue;
+        if (candidate.account?.toLowerCase() === owner || access.write) return candidate;
+        readable ??= candidate;
+      }
+      if (readable !== undefined) return readable;
+      return yield* new GitHubRepositoryAccountError({
+        host,
+        repository,
+        accounts: candidates.map((candidate) => candidate.account ?? candidate.source),
+      });
     }),
+    {
+      capacity: 256,
+      // A failed probe can be one dropped request, so it is asked again soon.
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? TOKEN_TTL : MISSING_TTL),
+    },
+  );
+
+  const get = Effect.fn("GitHubCredentials.get")(function* (rawHost: string, repository?: string) {
+    const host = normalizeHost(rawHost);
+    const fromSettings = yield* saved(host);
+    if (Option.isSome(fromSettings)) return fromSettings.value;
+    const choice = (yield* hostChoice(host))?.account;
+    if (
+      repository === undefined ||
+      choice !== undefined ||
+      environmentToken(host, environment) !== null
+    )
+      return yield* Cache.get(cache, cacheKey(host, choice));
+    const normalized = repository.toLowerCase().replace(/\.git$/, "");
+    if (
+      !/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(normalized) ||
+      normalized.split("/").some((part) => part === "." || part === "..")
+    )
+      return yield* new GitHubNotSignedInError({ host });
+    const accounts = yield* Cache.get(accountCache, host);
+    if (accounts.length < 2) return yield* Cache.get(cache, cacheKey(host, choice));
+    const candidates = yield* Effect.forEach(accounts, (account) =>
+      Cache.get(cache, cacheKey(host, account)).pipe(Effect.option),
+    );
+    const available = candidates.flatMap((candidate) =>
+      Option.isSome(candidate) ? [candidate.value] : [],
+    );
+    const key = [
+      host,
+      normalized,
+      ...available.flatMap((candidate) => [candidate.account ?? "", candidate.fingerprint]),
+    ].join("\0");
+    return yield* Cache.get(repositoryCache, key).pipe(
+      Effect.catchTags({
+        GitHubRepositoryAccountError: () =>
+          Effect.fail(new GitHubRepositoryAccountError({ host, repository: normalized, accounts })),
+      }),
+    );
+  });
+  return GitHubCredentials.of({
+    get,
+    accountCredential: Effect.fn("GitHubCredentials.accountCredential")((host, repository) =>
+      get(host, repository).pipe(
+        Effect.map((held) => (held.account === undefined ? Option.none() : Option.some(held))),
+      ),
+    ),
+
     saved,
     fingerprint: fingerprintOf,
-    invalidate: Effect.fn("GitHubCredentials.invalidate")(function (rawHost) {
-      const host = normalizeHost(rawHost);
-      return hostChoice(host).pipe(
-        Effect.flatMap((choice) => Cache.invalidate(cache, cacheKey(host, choice?.account))),
-      );
+    invalidate: Effect.fn("GitHubCredentials.invalidate")(function (_rawHost) {
+      return Effect.all([
+        Cache.invalidateAll(cache),
+        Cache.invalidateAll(accountCache),
+        Cache.invalidateAll(repositoryCache),
+      ]).pipe(Effect.asVoid);
     }),
   });
 });

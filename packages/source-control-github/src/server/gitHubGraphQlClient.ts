@@ -29,6 +29,7 @@ export class GitHubGraphQlTarget extends Context.Service<
   {
     readonly host: string;
     readonly operation: string;
+    readonly repository?: string | undefined;
     /** Overrides `SourceControlRateLimit.Interactive` for this one call. */
     readonly allowReserve?: boolean | undefined;
     /** A longer answer fails as a `GitHubApiResponseError`. Defaults to 8 MB. */
@@ -72,6 +73,14 @@ export const describeErrors = (error: GraphQLClientError.GraphQLClientError) =>
       )
     : [];
 
+const decodeRepositoryVariables = Schema.decodeUnknownOption(
+  Schema.Struct({ owner: Schema.String, name: Schema.String }),
+);
+function repositoryFromVariables(variables: unknown): string | undefined {
+  const parsed = decodeRepositoryVariables(variables);
+  return Option.isSome(parsed) ? `${parsed.value.owner}/${parsed.value.name}` : undefined;
+}
+
 /** Share REST's credentials/slots/quota/pause; leave non-rate-limit errors to each lookup. */
 export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
   GitHubGraphQlAuth,
@@ -93,6 +102,7 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
             {
               host,
               operation: target.operation,
+              repository: target.repository ?? repositoryFromVariables(request.variables),
               resource: "graphql",
               allowReserve: target.allowReserve ?? (yield* SourceControlRateLimit.Interactive),
             },
@@ -241,6 +251,9 @@ export const batchKey = (context: Context.Context<GitHubGraphQlTarget>) =>
   JSON.stringify([
     Context.getOrElse(context, GitHubRequestPolicy.PinnedGitHubCredential, () => null)
       ?.credentialFingerprint ?? null,
+    Context.getOrElse(context, GitHubRequestPolicy.Repository, () => undefined) ??
+      Context.getUnsafe(context, GitHubGraphQlTarget).repository ??
+      null,
     Context.getOrElse(context, SourceControlRateLimit.CredentialScope, () => ""),
   ]);
 

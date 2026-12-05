@@ -4,6 +4,10 @@ import {
   withOwnServices,
   type SourceControlSignIn,
 } from "@t3tools/source-control-core/server/driver";
+import * as GitNetworkCredentials from "@t3tools/source-control-core/server/GitNetworkCredentials";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpClient } from "effect/http";
@@ -12,6 +16,7 @@ import { definition } from "../shared/definition.ts";
 
 import * as GitHubAppAccess from "./GitHubAppAccess.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
+import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubMediaFetch from "./gitHubMediaFetch.ts";
 import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
 import * as GitHubPullRequestProvider from "./GitHubPullRequestProvider.ts";
@@ -59,16 +64,42 @@ const makeSignIn = Effect.gen(function* () {
 
 const makeInstance = Effect.gen(function* () {
   const mediaHttpClient = yield* HttpClient.HttpClient;
+  const network = yield* Effect.serviceOption(GitNetworkCredentials.GitNetworkCredentials);
   return yield* withOwnServices(
-    Effect.all({
-      sourceControl: GitHubSourceControlProvider.make,
-      discovery: GitHubSourceControlProvider.makeDiscovery,
-      pullRequests: GitHubPullRequestProvider.make,
-      issues: GitHubIssueTracker.make,
-      fetchMedia: GitHubMediaFetch.make.pipe(
-        Effect.provideService(HttpClient.HttpClient, mediaHttpClient),
-      ),
-      signIn: makeSignIn,
+    Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      if (Option.isSome(network))
+        yield* network.value.register((url) => {
+          if (url.protocol !== "https:" || url.username !== "" || url.password !== "")
+            return Effect.undefined;
+          const repository = url.pathname.slice(1).replace(/\.git\/?$/, "");
+          if (!/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(repository)) return Effect.undefined;
+          // Git keeps its own sign-in unless a particular account has to be picked, and whenever
+          // none can be: a single login, a saved or environment token, or another forge's host.
+          return (credentials.accountCredential?.(url.host, repository) ?? Effect.succeedNone).pipe(
+            Effect.map(
+              Option.match({
+                onNone: () => undefined,
+                onSome: (held) =>
+                  Redacted.make(
+                    "AUTHORIZATION: basic " +
+                      Base64.encode("x-access-token:" + Redacted.value(held.token)),
+                  ),
+              }),
+            ),
+            Effect.orElseSucceed(() => undefined),
+          );
+        });
+      return yield* Effect.all({
+        sourceControl: GitHubSourceControlProvider.make,
+        discovery: GitHubSourceControlProvider.makeDiscovery,
+        pullRequests: GitHubPullRequestProvider.make,
+        issues: GitHubIssueTracker.make,
+        fetchMedia: GitHubMediaFetch.make.pipe(
+          Effect.provideService(HttpClient.HttpClient, mediaHttpClient),
+        ),
+        signIn: makeSignIn,
+      });
     }),
     services,
   );

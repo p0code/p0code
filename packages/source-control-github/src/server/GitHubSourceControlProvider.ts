@@ -390,6 +390,7 @@ function fromGitHubApiError(
         "No GitHub credential on the server. Set GH_TOKEN, or install the GitHub CLI and run `gh auth login`.",
         error,
       );
+    case "GitHubRepositoryAccountError":
     case "GitHubNotSignedInError":
     case "GitHubHostDisabledError":
     case "SettingsSecretUnresolvedError":
@@ -700,6 +701,7 @@ export const make = Effect.gen(function* () {
         host: locator.host,
         operation: "listPullRequestsByHead",
         allowReserve: input.allowReserve,
+        repository: `${locator.owner}/${locator.name}`,
         // 50 default-branch lookups can each match 100 fork PRs and exceed the usual cap.
         maxResponseBytes: HEAD_LOOKUP_MAX_RESPONSE_BYTES,
       },
@@ -751,7 +753,12 @@ export const make = Effect.gen(function* () {
       const locator = parsed.kind === "url" ? parsed.locator : yield* resolveRepository(input);
       const decodeDetail = "GitHub returned an invalid pull request.";
       const result = yield* graphqlRead(
-        { host: locator.host, operation: "getPullRequest", allowReserve: true },
+        {
+          host: locator.host,
+          repository: `${locator.owner}/${locator.name}`,
+          operation: "getPullRequest",
+          allowReserve: true,
+        },
         decodeDetail,
         client.PullRequestByNumber({
           owner: locator.owner,
