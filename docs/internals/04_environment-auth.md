@@ -154,6 +154,13 @@ webviews and browsers serves signed asset URLs without a session
 ([`socket.go`](../../apps/p0d/internal/server/socket.go)); widening it would hand that port the
 owner's rights or a way around them.
 
+A self-hosted relay does not change that: its streams go straight into the Node server's HTTP
+server, never through `p0d`, so a visitor is judged by the Node server's own credentials and
+cannot reach the socket's owner path. `p0d` reaches that server as a session only by sending the
+random `X-P0d-Internal-Token` it started it with; a request with a wrong token is refused rather
+than treated as having none. Keep it that way: never let `p0d` forward relay traffic, and never
+accept an address (loopback, a forwarded header) as a credential, since relay streams look local.
+
 ## The environment is the filesystem boundary
 
 Projects are organizational boundaries, not filesystem sandboxes. `filesystem:read` permits reading
