@@ -123,6 +123,11 @@ if [ "$sidecar" = 1 ]; then
   if [ -f "$entry" ] && [ -n "$node" ]; then
     legacy_server="$(quote_arg "$node") \"--title=p0code-backend\" $(quote_arg "$entry")"
     legacy_server="$legacy_server \"--mode\" \"web\" \"--no-browser\""
+    # The server serves these to people it reaches over a relay: a guest's page and an agent's
+    # sign-in page. Without them it answers 503.
+    if [ ! -f "$root/apps/server/dist/client/index.html" ] && [ ! -f "$root/apps/web/dist/index.html" ]; then
+      warn "no web app built, so guest links and agent sign-in pages will not load (vp run --filter p0 build)"
+    fi
   else
     warn "no Node server recorded (needs node and apps/server/dist/bin.mjs); opened from Finder, the app only works with a p0d already running"
   fi

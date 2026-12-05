@@ -165,6 +165,9 @@ it, not for distribution:
   Finder launch can find neither. Keep the checkout where it is and rebuild after moving it. It
   opens its own data in `~/.p0code-gpui/userdata` (see below) with that checkout's server; to try
   it on other data, run `open "release/p0Code (GPUI).app" --args --home /tmp/gpui-home/userdata`.
+- People who reach it over a self-hosted relay load their pages from that server (a guest's chat,
+  an agent's sign-in), which needs the web build `vp run --filter p0 build` makes. The script warns
+  when there is none.
 - It is signed ad hoc, so macOS ties Screen Recording and Accessibility grants to that exact build
   and asks again after a rebuild (remove the stale entry in System Settings first). Pass
   `--sign <identity>` with a certificate from your keychain to keep them across rebuilds.
