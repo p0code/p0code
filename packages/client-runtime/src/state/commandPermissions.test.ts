@@ -162,6 +162,7 @@ describe("command permissions", () => {
   );
 
   it.effect.each([
+    { method: WS_METHODS.serverPurgeAgentStorage, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.serverRunStorageCleanup, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.serverReclaimDatabaseSpace, scope: AuthEnvironmentMaintainScope },
     { method: WS_METHODS.workspaceAddTaskFolderRepository, scope: AuthSourceControlWriteScope },

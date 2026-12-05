@@ -31,7 +31,7 @@ import {
   type MergedUsage,
 } from "@t3tools/shared/usageMerge";
 
-import { cn } from "../../lib/utils";
+import { cn, isMacPlatform } from "../../lib/utils";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -66,6 +66,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
+import { Input } from "../ui/input";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
@@ -79,6 +80,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
+import { UsageStorage } from "./UsageStorage";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -609,6 +611,14 @@ export function UsagePage() {
                 onSelectModel={selectUsageModel}
               />
             )}
+            {selectedEnvironments.map(({ environmentId, label, isConnected, canReadDiagnostics }) =>
+              isConnected &&
+              canReadDiagnostics &&
+              presentations.get(environmentId)?.serverConfig?.environment.capabilities
+                .agentStorage ? (
+                <UsageStorage key={environmentId} environmentId={environmentId} label={label} />
+              ) : null,
+            )}
           </WorkspacePageContainer>
         </ScrollArea>
       </div>
@@ -706,6 +716,33 @@ function UsageOverview({
     breakdown === "model" && metric === "tokens"
       ? sortModelsByTokens(merged.models)
       : merged.models;
+  const [modelSearch, setModelSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const onFindKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    const mod = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
+    if (!mod || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f") return;
+    if (event.defaultPrevented || isCommandPaletteOpen() || isModelPickerOpen()) return;
+    // Capture phase, so the chat's own find does not open behind the Usage page.
+    event.preventDefault();
+    event.stopPropagation();
+    setBreakdown("model");
+    // The box mounts with the model view, so focus it after that renders.
+    requestAnimationFrame(() => searchRef.current?.select());
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window capture keydown listener for find
+  useEffect(() => {
+    window.addEventListener("keydown", onFindKeyDown, true);
+    return () => window.removeEventListener("keydown", onFindKeyDown, true);
+  }, []);
+  const modelQuery = modelSearch.trim().toLowerCase();
+  // Rows keep the rank and bar they have in the whole list.
+  const shownModels = breakdownModels
+    .map((model, index) => ({ model, rank: index + 1 }))
+    .filter(({ model }) =>
+      [model.model, ...(model.upstreamProviders?.map(({ providerId }) => providerId) ?? [])].some(
+        (name) => name?.toLowerCase().includes(modelQuery),
+      ),
+    );
   const breakdownPeak = breakdownModels.reduce(
     (peak, model) => Math.max(peak, metric === "tokens" ? model.totalTokens : model.costUsd),
     0,
@@ -935,6 +972,18 @@ function UsageOverview({
           <h2 className="text-sm font-medium text-foreground">
             <T>Breakdown</T>
           </h2>
+          {breakdown === "model" ? (
+            <Input
+              ref={searchRef}
+              type="search"
+              size="sm"
+              className="ml-auto max-w-56"
+              aria-label={gt("Search models")}
+              placeholder={gt("Search models")}
+              value={modelSearch}
+              onChange={(event) => setModelSearch(event.target.value)}
+            />
+          ) : null}
           <ToggleGroup
             aria-label={gt("Usage breakdown")}
             variant="segmented"
@@ -977,15 +1026,23 @@ function UsageOverview({
               </tr>
             </thead>
             <tbody>
-              {breakdownModels.length === 0 ? (
+              {shownModels.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-muted-foreground">
-                    <T>No activity in this window.</T>
+                    {breakdownModels.length === 0 ? (
+                      <T>No activity in this window.</T>
+                    ) : (
+                      <T>No models match.</T>
+                    )}
                   </td>
                 </tr>
               ) : (
-                breakdownModels.map((model, index) => {
+                shownModels.map(({ model, rank }) => {
                   const key = `${model.provider}:${model.model}`;
+                  const upstreamProviders = model.upstreamProviders
+                    ?.map(({ providerId }) => providerId)
+                    .filter(Boolean)
+                    .join(", ");
                   const value = metric === "tokens" ? model.totalTokens : model.costUsd;
                   const hasBar = value > 0 && breakdownPeak > 0;
                   const share = modelShare(model, metric === "tokens" ? "tokens" : "cost");
@@ -995,7 +1052,7 @@ function UsageOverview({
                       key={key}
                       className="relative border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50"
                     >
-                      <td className="py-2.5 pr-3 pl-2 text-left text-xs">{index + 1}</td>
+                      <td className="py-2.5 pr-3 pl-2 text-left text-xs">{rank}</td>
                       <td className="py-2.5 text-left whitespace-normal">
                         <button
                           type="button"
@@ -1006,7 +1063,14 @@ function UsageOverview({
                           )}
                         >
                           <ProviderMark provider={model.provider} className="size-3.5" />
-                          {model.model}
+                          <span className="min-w-0">
+                            {model.model}
+                            {upstreamProviders ? (
+                              <span className="block text-xs wrap-anywhere text-muted-foreground">
+                                {upstreamProviders}
+                              </span>
+                            ) : null}
+                          </span>
                         </button>
                         {hasBar ? (
                           <div aria-hidden className={cn("mt-1.5 h-0.5 max-w-48", rowFigures)}>

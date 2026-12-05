@@ -5,12 +5,28 @@ import { render } from "../../../test/render";
 import { UsageModelDialog } from "./UsageModelDialog";
 
 describe("UsageModelDialog", () => {
-  it("exposes each stat as its own label and value to screen readers", async () => {
+  it("exposes model stats and upstream provider totals to screen readers", async () => {
     await using _screen = await render(
       <UsageModelDialog
         model={{
-          model: "claude-sonnet-4-5",
-          provider: "claude",
+          model: "example-model",
+          provider: "opencode",
+          upstreamProviders: [
+            {
+              providerId: "opencode-go",
+              costUsd: 2,
+              totalTokens: 750_000,
+              records: 1,
+              unpricedRecords: 0,
+            },
+            {
+              providerId: null,
+              costUsd: 0,
+              totalTokens: 250_000,
+              records: 1,
+              unpricedRecords: 1,
+            },
+          ],
           costUsd: 2,
           totalTokens: 1_000_000,
           tokens: {
@@ -20,9 +36,9 @@ describe("UsageModelDialog", () => {
             outputTokens: 0,
             reasoningTokens: 0,
           },
-          records: 1,
-          unpricedRecords: 0,
-          unpricedTokens: 0,
+          records: 2,
+          unpricedRecords: 1,
+          unpricedTokens: 250_000,
           costShare: 1,
           tokenShare: 1,
         }}
@@ -45,7 +61,7 @@ describe("UsageModelDialog", () => {
     for (const [label, value] of [
       ["Cost", "$2.00"],
       ["Tokens", "1M"],
-      ["Per 1M tokens", "$2.00"],
+      ["Per 1M tokens", "$2.67"],
       ["Cache hit", "90.0%"],
     ] as const) {
       await expect
@@ -54,6 +70,17 @@ describe("UsageModelDialog", () => {
       await expect
         .element(dialog.getByRole("definition").getByText(value, { exact: true }).first())
         .toBeVisible();
+    }
+    const table = dialog.getByRole("table");
+    for (const [provider, cost, tokens] of [
+      ["opencode-go", "$2.00", "750K"],
+      ["Unknown", "Unpriced", "250K"],
+    ] as const) {
+      const row = table
+        .getByRole("row")
+        .filter({ has: page.getByRole("rowheader", { name: provider }) });
+      await expect.element(row.getByRole("cell", { name: cost, exact: true })).toBeVisible();
+      await expect.element(row.getByRole("cell", { name: tokens, exact: true })).toBeVisible();
     }
   });
 });
