@@ -18,6 +18,19 @@ plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never
 - **External bundles should carry their dependencies.** The installer links the host's `effect`
   and `@t3tools/*` packages where they exist on disk. The packaged desktop server inlines them, so
   a bundle that leaves them external installs there but cannot load.
+- **Source builds.** A local folder without `plugin.mjs`, or a GitHub repository with no usable
+  release, is built by [`sourceBuild.ts`](../../apps/server/src/plugins/sourceBuild.ts) (macOS and
+  Linux; needs `git`, `node` and `pnpm` on the server's `PATH`). Plugins depend on unpublished
+  `workspace:*` packages, so the build mounts the source at `plugins/_sideload` inside a sparse,
+  shallow p0code checkout at `<stateDir>/plugin-toolchain` (several hundred MB on first clone,
+  fetched from `main` before every build; `P0_PLUGIN_TOOLCHAIN` points at an existing checkout
+  instead), runs `pnpm install --ignore-scripts` for the plugin and its workspace dependencies, and
+  bundles it with esbuild. Without a shipped `manifest.json`, the manifest is read from the bundle in
+  a separate Node process under the permission model, allowed to read only the build folder. Each
+  step times out after 10 minutes. Settings panels are hard-coded in the web app for bundled
+  plugins, so a sideloaded plugin's own panel never loads. Agents call `p0.plugins.install`
+  (full-access threads only); it stages in the background, keeps per-source status in memory for
+  `p0.plugins.list`, and still needs consent in Settings.
 - **One scope per plugin.** Enabling runs `plugin.start` in a fresh scope; disabling closes it, so
   every fiber, child process, and finalizer the plugin owns ends with it. A failed start closes
   the scope and shows the error as the plugin's status; nothing a plugin does can stop the server.

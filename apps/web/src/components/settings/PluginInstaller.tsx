@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, PluginInstallRecord, PluginManifest } from "@t3tools/contracts";
+import {
+  PRIMARY_LOCAL_ENVIRONMENT_ID,
+  type EnvironmentId,
+  type PluginInstallRecord,
+  type PluginManifest,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useRef, useState } from "react";
@@ -7,6 +12,10 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { readLocalApi } from "../../localApi";
+import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { readPreparedConnection } from "../../state/session";
+import { folderDropTarget, resolveDroppedFolderPath } from "../chat/folderDrop";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Badge } from "../ui/badge";
@@ -55,6 +64,25 @@ export function PluginInstaller({
   const [purge, setPurge] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  /** Whether the server reads this computer's disk, so it can be given a path. */
+  const serverSeesLocalPaths = () =>
+    window.desktopBridge !== undefined &&
+    folderDropTarget({
+      localEnvironmentDisabled: isLocalEnvironmentDisabled(),
+      environmentId,
+      primaryEnvironmentId,
+      connection: readPreparedConnection(environmentId),
+      isDesktopRenderer: true,
+      primaryRunsInWsl: window.desktopBridge
+        .getLocalEnvironmentBootstraps()
+        .some(
+          (bootstrap) =>
+            bootstrap.id === PRIMARY_LOCAL_ENVIRONMENT_ID &&
+            typeof bootstrap.runningDistro === "string",
+        ),
+    }) === "local";
   const fail = (cause: Cause.Cause<unknown>) =>
     setError(m(pluginInstallError(Cause.squash(cause))));
   const refresh = () => {
@@ -110,183 +138,247 @@ export function PluginInstaller({
     )
       setMode("closed");
   };
+  const addPath = (path: string) =>
+    run(() =>
+      updateId
+        ? update({ environmentId, input: { id: updateId, source: path } })
+        : install({ environmentId, input: { source: path } }),
+    );
   const pickFolder = async () => {
     const api = readLocalApi();
-    if (!window.desktopBridge || !api || !nativeTarget) {
+    if (!window.desktopBridge || !api || (!nativeTarget && !serverSeesLocalPaths())) {
       folder.current?.click();
       return;
     }
     const path = await api.dialogs
-      .pickFolder({ targetEnvironmentId: nativeTarget })
+      .pickFolder(nativeTarget ? { targetEnvironmentId: nativeTarget } : undefined)
       .catch(() => null);
-    if (
-      path &&
-      (await run(() =>
-        updateId
-          ? update({ environmentId, input: { id: updateId, source: path } })
-          : install({ environmentId, input: { source: path } }),
-      ))
-    )
-      setMode("closed");
+    if (path && (await addPath(path))) setMode("closed");
+  };
+  // The dialogs show their own status and errors.
+  const dialogOpen = mode !== "closed" || review !== null || removing !== null;
+  const drop = async (transfer: DataTransfer) => {
+    const files = Array.from(transfer.files);
+    if (!files.length) return;
+    const isFolder = Array.from(transfer.items).some(
+      (item) => item.webkitGetAsEntry?.()?.isDirectory === true,
+    );
+    // A folder or one archive: hand over its path, so the server can also build source folders.
+    if (files.length === 1 && serverSeesLocalPaths()) {
+      const path = resolveDroppedFolderPath(files[0]!, window.desktopBridge?.getPathForFile);
+      if (path && (isFolder || /\.(zip|tgz|tar\.gz)$/i.test(path))) {
+        await addPath(path);
+        return;
+      }
+    }
+    if (isFolder) {
+      setError(
+        gt(
+          "Folders can only be dropped into the desktop app on the server's computer. Drop a .zip or .tgz instead.",
+        ),
+      );
+      return;
+    }
+    await upload(transfer.files);
   };
   return (
     <>
-      <SettingsSection
-        title={gt("Installed plugins")}
-        headerAction={
-          <Button
-            size="sm"
-            disabled={!allowed || busy}
-            onClick={() => {
-              setError(null);
-              setUpdateId(null);
-              setMode("github");
-            }}
-          >
-            <T>Add plugin</T>
-          </Button>
-        }
+      <div
+        data-testid="plugin-drop-zone"
+        className={dragging ? "rounded-lg outline-2 outline-dashed outline-primary" : undefined}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          // Always claim file drags, so a refused drop does not open the file in the window.
+          event.preventDefault();
+          if (!allowed || busy || dialogOpen) {
+            event.dataTransfer.dropEffect = "none";
+            return;
+          }
+          setDragging(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          if (!allowed || busy || dialogOpen) return;
+          setUpdateId(null);
+          setError(null);
+          void drop(event.dataTransfer);
+        }}
       >
-        <div className="space-y-4 px-4 py-3 text-sm">
-          {installations.error ? (
-            <p role="alert">
-              {m(pluginInstallError(installations.failure ?? installations.error))}
+        <SettingsSection
+          title={gt("Installed plugins")}
+          headerAction={
+            <Button
+              size="sm"
+              disabled={!allowed || busy}
+              onClick={() => {
+                setError(null);
+                setUpdateId(null);
+                setMode("github");
+              }}
+            >
+              <T>Add plugin</T>
+            </Button>
+          }
+        >
+          <div className="space-y-4 px-4 py-3 text-sm">
+            {installations.error ? (
+              <p role="alert">
+                {m(pluginInstallError(installations.failure ?? installations.error))}
+              </p>
+            ) : null}
+            {error && !dialogOpen ? (
+              <p role="alert" className="text-destructive">
+                {error}
+              </p>
+            ) : null}
+            <p className="text-muted-foreground">
+              <T>Drop a plugin folder or .zip here to add it.</T>
             </p>
-          ) : null}
-          {error ? (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy || !allowed}
-            onClick={() => void refresh()}
-          >
-            <T>Refresh plugins</T>
-          </Button>
-          {installed?.installations
-            .filter((record) => record.versions.length > 0)
-            .map((record) => {
-              const active = record.versions.find(
-                (version) => version.version === record.activeVersion,
-              );
-              const staged = installed.stagedManifests.find(
-                (manifest) => manifest.id === record.id,
-              );
-              const manifest =
-                installed.snapshot.plugins.find((plugin) => plugin.manifest.id === record.id)
-                  ?.manifest ?? staged;
-              const origin = active?.source ?? record.versions.at(-1)?.source;
-              return (
-                <div key={record.id} className="space-y-3 rounded-lg border p-3">
-                  <div className="flex flex-wrap items-center gap-2 font-mono">
-                    <span>{record.id}</span>
-                    <Badge variant="outline">{record.activeVersion ?? gt("Inactive")}</Badge>
-                    <Badge variant="secondary">
-                      {origin?.kind === "github"
-                        ? gt("GitHub")
-                        : origin?.kind === "catalog"
-                          ? gt("Catalog")
-                          : gt("Local")}
-                    </Badge>
-                  </div>
-                  {manifest ? (
-                    <div className="flex flex-wrap gap-1">
-                      {manifest.capabilities.map((capability) => (
-                        <Badge key={capability} variant="outline">
-                          {capability}
-                        </Badge>
-                      ))}
+            {busy && !dialogOpen ? (
+              <p role="status">
+                <T>Working…</T>
+              </p>
+            ) : null}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy || !allowed}
+              onClick={() => void refresh()}
+            >
+              <T>Refresh plugins</T>
+            </Button>
+            {installed?.installations
+              .filter((record) => record.versions.length > 0)
+              .map((record) => {
+                const active = record.versions.find(
+                  (version) => version.version === record.activeVersion,
+                );
+                const staged = installed.stagedManifests.find(
+                  (manifest) => manifest.id === record.id,
+                );
+                const manifest =
+                  installed.snapshot.plugins.find((plugin) => plugin.manifest.id === record.id)
+                    ?.manifest ?? staged;
+                const origin = active?.source ?? record.versions.at(-1)?.source;
+                return (
+                  <div key={record.id} className="space-y-3 rounded-lg border p-3">
+                    <div className="flex flex-wrap items-center gap-2 font-mono">
+                      <span>{record.id}</span>
+                      <Badge variant="outline">{record.activeVersion ?? gt("Inactive")}</Badge>
+                      <Badge variant="secondary">
+                        {origin?.kind === "github"
+                          ? gt("GitHub")
+                          : origin?.kind === "catalog"
+                            ? gt("Catalog")
+                            : gt("Local")}
+                      </Badge>
                     </div>
-                  ) : null}
-                  {record.stagedVersion ? (
-                    <div role="status" className="space-y-2 border-l-2 border-warning pl-3">
-                      <p>
-                        <T>
-                          Version <Var>{record.stagedVersion}</Var> is staged and waiting for
-                          consent. The active version has not changed.
-                        </T>
-                      </p>
+                    {manifest ? (
+                      <div className="flex flex-wrap gap-1">
+                        {manifest.capabilities.map((capability) => (
+                          <Badge key={capability} variant="outline">
+                            {capability}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : null}
+                    {record.stagedVersion ? (
+                      <div role="status" className="space-y-2 border-l-2 border-warning pl-3">
+                        <p>
+                          <T>
+                            Version <Var>{record.stagedVersion}</Var> is staged and waiting for
+                            consent. The active version has not changed.
+                          </T>
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!allowed || busy || !staged}
+                          onClick={() => {
+                            setError(null);
+                            setReview(staged ?? null);
+                          }}
+                        >
+                          <T>Review and activate</T>
+                        </Button>
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={!allowed || busy || !staged}
-                        onClick={() => setReview(staged ?? null)}
+                        disabled={!allowed || busy}
+                        onClick={() => {
+                          setError(null);
+                          if (origin?.kind === "github") {
+                            setUpdateId(record.id);
+                            setSource(origin.url);
+                            setMode("github");
+                          } else if (origin?.kind === "local" && !origin.path) {
+                            setUpdateId(record.id);
+                            setMode("local");
+                          } else
+                            void run(() => update({ environmentId, input: { id: record.id } }));
+                        }}
                       >
-                        <T>Review and activate</T>
+                        <T>Update</T>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!allowed || busy || !record.previousVersion}
+                        onClick={() =>
+                          void run(() => rollback({ environmentId, input: { id: record.id } }))
+                        }
+                      >
+                        <T>Roll back</T>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          !allowed ||
+                          busy ||
+                          !installed.snapshot.plugins.find(
+                            (plugin) => plugin.manifest.id === record.id,
+                          )?.enabled
+                        }
+                        onClick={async () => {
+                          setBusy(true);
+                          const result = await setEnabled({
+                            environmentId,
+                            input: { pluginId: record.id, enabled: false },
+                          });
+                          if (result._tag === "Failure") fail(result.cause);
+                          refresh();
+                          setBusy(false);
+                        }}
+                      >
+                        <T>Disable</T>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={!allowed || busy}
+                        onClick={() => {
+                          setError(null);
+                          setPurge(false);
+                          setRemoving(record);
+                        }}
+                      >
+                        <T>Remove</T>
                       </Button>
                     </div>
-                  ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!allowed || busy}
-                      onClick={() => {
-                        if (origin?.kind === "github") {
-                          setUpdateId(record.id);
-                          setSource(origin.url);
-                          setMode("github");
-                        } else if (origin?.kind === "local" && !origin.path) {
-                          setUpdateId(record.id);
-                          setMode("local");
-                        } else void run(() => update({ environmentId, input: { id: record.id } }));
-                      }}
-                    >
-                      <T>Update</T>
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!allowed || busy || !record.previousVersion}
-                      onClick={() =>
-                        void run(() => rollback({ environmentId, input: { id: record.id } }))
-                      }
-                    >
-                      <T>Roll back</T>
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={
-                        !allowed ||
-                        busy ||
-                        !installed.snapshot.plugins.find(
-                          (plugin) => plugin.manifest.id === record.id,
-                        )?.enabled
-                      }
-                      onClick={async () => {
-                        setBusy(true);
-                        const result = await setEnabled({
-                          environmentId,
-                          input: { pluginId: record.id, enabled: false },
-                        });
-                        if (result._tag === "Failure") fail(result.cause);
-                        refresh();
-                        setBusy(false);
-                      }}
-                    >
-                      <T>Disable</T>
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={!allowed || busy}
-                      onClick={() => {
-                        setPurge(false);
-                        setRemoving(record);
-                      }}
-                    >
-                      <T>Remove</T>
-                    </Button>
                   </div>
-                </div>
-              );
-            })}
-        </div>
-      </SettingsSection>
+                );
+              })}
+          </div>
+        </SettingsSection>
+      </div>
       <Dialog
         open={mode !== "closed"}
         onOpenChange={(open) => {
@@ -297,7 +389,10 @@ export function PluginInstaller({
           <DialogHeader>
             <DialogTitle>{updateId ? <T>Update</T> : <T>Add plugin</T>}</DialogTitle>
             <DialogDescription>
-              <T>Choose a prebuilt plugin. You will review its capabilities before activation.</T>
+              <T>
+                Choose a plugin. Source is built on the server, which can take a few minutes. You
+                will review its capabilities before activation.
+              </T>
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -343,8 +438,9 @@ export function PluginInstaller({
               <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">
                   <T>
-                    Choose a folder with manifest.json and plugin.mjs, or upload a .zip or .tgz.
-                    Files are sent to the selected server.
+                    Choose a plugin folder, or upload a .zip or .tgz. Source folders build only when
+                    picked from the server's computer. Uploaded files are sent to the selected
+                    server.
                   </T>
                 </p>
                 <div className="flex gap-2">
@@ -451,6 +547,11 @@ export function PluginInstaller({
               />
               <T>Also permanently delete plugin data and secrets</T>
             </label>
+            {error ? (
+              <p role="alert" className="mt-3 text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
           </DialogPanel>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setRemoving(null)}>

@@ -1,4 +1,5 @@
 import type { P0Namespace } from "./api.ts";
+import { pluginsNamespace, type PluginsServices } from "./plugins.ts";
 import { tunnelsNamespace, type TunnelsServices } from "./tunnels.ts";
 import { usageNamespace, type UsageServices } from "./usage.ts";
 
@@ -6,7 +7,8 @@ import { usageNamespace, type UsageServices } from "./usage.ts";
 export const P0_NAMESPACES: ReadonlyArray<P0Namespace<P0Services>> = [
   usageNamespace,
   tunnelsNamespace,
+  pluginsNamespace,
 ];
 
 /** The services the namespaces' methods use; `p0_code` declares them as its dependencies. */
-export type P0Services = UsageServices | TunnelsServices;
+export type P0Services = UsageServices | TunnelsServices | PluginsServices;
