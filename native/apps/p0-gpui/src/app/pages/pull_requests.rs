@@ -278,12 +278,12 @@ impl P0App {
         cx.spawn(async move |this, cx| {
             if refresh {
                 let _ = bridge
-                    .query::<_, Value>("pullRequests.invalidate", json!({}))
+                    .query_local::<_, Value>("pullRequests.invalidate", json!({}))
                     .await;
             }
             let pending: Vec<_> = asked
                 .into_iter()
-                .map(|payload| bridge.query::<_, ListResult>("pullRequests.list", payload))
+                .map(|payload| bridge.query_local::<_, ListResult>("pullRequests.list", payload))
                 .collect();
             let mut answers = Vec::new();
             for fetch in pending {
@@ -450,10 +450,10 @@ impl P0App {
         }
         let bridge = self.bridge.clone();
         let payload = selection.wire();
-        let linked = bridge.query::<_, Value>("pullRequests.linkedThreads", payload.clone());
+        let linked = bridge.query_local::<_, Value>("pullRequests.linkedThreads", payload.clone());
         cx.spawn(async move |this, cx| {
-            let detail = bridge.query::<_, Detail>("pullRequests.detail", payload.clone());
-            let activity = bridge.query::<_, Activity>("pullRequests.activity", payload);
+            let detail = bridge.query_local::<_, Detail>("pullRequests.detail", payload.clone());
+            let activity = bridge.query_local::<_, Activity>("pullRequests.activity", payload);
             let detail = detail.await;
             let activity = activity.await;
             let linked = linked.await;

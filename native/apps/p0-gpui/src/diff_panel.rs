@@ -7,6 +7,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use p0_client::EnvKey;
 use p0_protocol::{
     CHECKPOINT_DIFF_TRUNCATED_MARKER, Checkpoint, DiffPreviewInput, DiffPreviewResult,
     DiffSourceKind, FullThreadDiffInput, RPC_ORCHESTRATION_GET_FULL_THREAD_DIFF,
@@ -67,6 +68,7 @@ enum Status {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Key {
+    env: EnvKey,
     thread_id: String,
     cwd: Option<String>,
     source: DiffSource,
@@ -74,6 +76,7 @@ struct Key {
 
 pub struct DiffPanel {
     state: Entity<DiffState>,
+    env: EnvKey,
     thread_id: Option<String>,
     cwd: Option<String>,
     turns: Vec<TurnSummary>,
@@ -89,6 +92,7 @@ impl DiffPanel {
     pub fn new(cx: &mut Context<P0App>) -> Self {
         Self {
             state: cx.new(|cx| DiffState::new(Vec::new(), cx)),
+            env: EnvKey::Local,
             thread_id: None,
             cwd: None,
             turns: Vec::new(),
@@ -101,10 +105,17 @@ impl DiffPanel {
     }
 
     /// Follows the open thread. A new checkpoint moves "latest turn" along with it.
-    pub fn sync(&mut self, thread_id: Option<&str>, cwd: Option<&str>, checkpoints: &[Checkpoint]) {
-        if self.thread_id.as_deref() != thread_id {
+    pub fn sync(
+        &mut self,
+        env: &EnvKey,
+        thread_id: Option<&str>,
+        cwd: Option<&str>,
+        checkpoints: &[Checkpoint],
+    ) {
+        if self.thread_id.as_deref() != thread_id || &self.env != env {
             self.picked = None;
             self.thread_id = thread_id.map(ToOwned::to_owned);
+            self.env = env.clone();
         }
         self.cwd = cwd.map(ToOwned::to_owned);
         self.turns = turn_summaries(checkpoints);
@@ -124,6 +135,7 @@ impl DiffPanel {
             _ => None,
         };
         Some(Key {
+            env: self.env.clone(),
             thread_id: self.thread_id.clone()?,
             cwd,
             source,
@@ -149,7 +161,8 @@ impl P0App {
         cx.spawn(async move |this, cx| {
             let patch = match fetch_key.source {
                 DiffSource::Turn(turn) => bridge
-                    .query::<_, ThreadTurnDiff>(
+                    .query_in::<_, ThreadTurnDiff>(
+                        &fetch_key.env,
                         RPC_ORCHESTRATION_GET_TURN_DIFF,
                         TurnDiffInput {
                             thread_id: fetch_key.thread_id.clone(),
@@ -160,7 +173,8 @@ impl P0App {
                     .await
                     .map(|d| d.combined()),
                 DiffSource::AllTurns(turn) => bridge
-                    .query::<_, ThreadTurnDiff>(
+                    .query_in::<_, ThreadTurnDiff>(
+                        &fetch_key.env,
                         RPC_ORCHESTRATION_GET_FULL_THREAD_DIFF,
                         FullThreadDiffInput {
                             thread_id: fetch_key.thread_id.clone(),
@@ -170,7 +184,8 @@ impl P0App {
                     .await
                     .map(|d| d.combined()),
                 DiffSource::WorkingTree => bridge
-                    .query::<_, DiffPreviewResult>(
+                    .query_in::<_, DiffPreviewResult>(
+                        &fetch_key.env,
                         RPC_REVIEW_GET_DIFF_PREVIEW,
                         DiffPreviewInput {
                             cwd: fetch_key.cwd.clone().unwrap_or_default(),
@@ -194,7 +209,8 @@ impl P0App {
             // folder is a repository at all, since that is what the web tells the user.
             let not_repo = match (&parsed, folder) {
                 (Err(_), Some(cwd)) => bridge
-                    .query::<_, VcsListRefsResult>(
+                    .query_in::<_, VcsListRefsResult>(
+                        &fetch_key.env,
                         RPC_VCS_LIST_REFS,
                         VcsListRefsInput { cwd, limit: 1 },
                     )

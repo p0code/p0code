@@ -236,7 +236,7 @@ impl P0App {
         }
         state.pending = Some(pending);
         state.error = None;
-        let run = self.bridge.query::<_, Value>(method, input);
+        let run = self.bridge.query_local::<_, Value>(method, input);
         cx.spawn(async move |this, cx| {
             let result = run.await;
             this.update(cx, |app, cx| {

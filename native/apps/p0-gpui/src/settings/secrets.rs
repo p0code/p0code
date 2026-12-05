@@ -406,7 +406,7 @@ impl P0App {
         state.result = None;
         let run = self
             .bridge
-            .query::<_, KeychainImport>("server.importLegacyKeychain", json!({}));
+            .query_local::<_, KeychainImport>("server.importLegacyKeychain", json!({}));
         cx.spawn(async move |this, cx| {
             let result = run.await;
             this.update(cx, |app, cx| {

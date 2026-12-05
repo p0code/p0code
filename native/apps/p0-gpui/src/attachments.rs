@@ -169,7 +169,9 @@ impl P0App {
         self.attachment_images
             .entries
             .insert(id.clone(), FeedImageState::Loading);
-        let fetch = self.bridge.fetch_attachment_bytes(attachment.clone());
+        let fetch = self
+            .bridge
+            .fetch_attachment_bytes(&self.selected_env, attachment.clone());
         cx.spawn(async move |this, cx| {
             let result = fetch.await;
             this.update(cx, |app, cx| {

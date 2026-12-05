@@ -90,9 +90,12 @@ impl P0App {
             .as_ref()
             .map(|p| p.checkpoints.as_slice())
             .unwrap_or_default();
-        self.right_panel
-            .diff
-            .sync(thread_id.as_deref(), cwd.as_deref(), checkpoints);
+        self.right_panel.diff.sync(
+            &self.selected_env,
+            thread_id.as_deref(),
+            cwd.as_deref(),
+            checkpoints,
+        );
         self.right_panel.files.sync(cwd.as_deref());
     }
 

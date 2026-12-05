@@ -223,9 +223,9 @@ impl P0App {
             ServerAddress::Url(url) => Ok(url.clone()),
             ServerAddress::Socket(_) => Err(self
                 .bridge
-                .query::<_, AssetsUrl>("p0d.assetsUrl", serde_json::json!({}))),
+                .query_local::<_, AssetsUrl>("p0d.assetsUrl", serde_json::json!({}))),
         };
-        let fetch = self.bridge.query::<_, CreateAssetUrlResult>(
+        let fetch = self.bridge.query_local::<_, CreateAssetUrlResult>(
             RPC_ASSETS_CREATE_URL,
             CreateAssetUrlInput {
                 resource: source.resource(),

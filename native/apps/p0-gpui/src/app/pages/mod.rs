@@ -126,7 +126,7 @@ impl P0App {
         R: DeserializeOwned + Send + 'static,
         F: FnOnce(&mut Self, Result<R, String>, &mut Context<Self>) + 'static,
     {
-        let fetch = self.bridge.query::<_, R>(method, payload);
+        let fetch = self.bridge.query_local::<_, R>(method, payload);
         spawn_done(cx, fetch, done);
     }
 

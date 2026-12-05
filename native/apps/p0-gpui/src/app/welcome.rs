@@ -240,7 +240,7 @@ impl P0App {
         self.welcome.scan = Scan::Pending;
         let fetch = self
             .bridge
-            .query::<_, ScanResult>(RPC_AGENT_SESSIONS_SCAN, json!({}));
+            .query_local::<_, ScanResult>(RPC_AGENT_SESSIONS_SCAN, json!({}));
         cx.spawn(async move |this, cx| {
             let result = fetch.await;
             this.update(cx, |app, cx| {
@@ -305,7 +305,7 @@ impl P0App {
                     Some(id) => id,
                     None => {
                         let id = Uuid::new_v4().to_string();
-                        let create = bridge.query::<_, Value>(
+                        let create = bridge.query_local::<_, Value>(
                             RPC_PROJECTS_MUTATE,
                             ProjectMutation::Create {
                                 command_id: Uuid::new_v4().to_string(),
@@ -322,7 +322,7 @@ impl P0App {
                     }
                 };
                 let imported = bridge
-                    .query::<_, ImportResult>(
+                    .query_local::<_, ImportResult>(
                         RPC_AGENT_SESSIONS_IMPORT,
                         json!({ "projectId": project_id, "expectedWorkspaceRoot": candidate.path }),
                     )

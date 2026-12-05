@@ -1207,8 +1207,10 @@ impl AppBridge {
         });
     }
 
-    /// One read-only request, awaited from the UI; the caller decides how to show a failure.
-    pub fn query<P, R>(
+    /// One read-only request to this machine's server, awaited from the UI; the caller decides
+    /// how to show a failure. Anything about a thread or a project that may live in another
+    /// environment goes through [`Self::query_in`] instead.
+    pub fn query_local<P, R>(
         &self,
         method: &'static str,
         input: P,
@@ -1217,14 +1219,49 @@ impl AppBridge {
         P: serde::Serialize + Send + Sync + 'static,
         R: serde::de::DeserializeOwned + Send + 'static,
     {
-        let client = self.client.clone();
-        let task = self
-            .rt
-            .spawn(async move { client.request::<P, R>(method, &input).await });
+        self.query_with(Some(self.client.clone()), method, input)
+    }
+
+    /// One read-only request to `env`'s server. An environment that is gone answers with an
+    /// error, never with another environment's data.
+    pub fn query_in<P, R>(
+        &self,
+        env: &EnvKey,
+        method: &'static str,
+        input: P,
+    ) -> impl Future<Output = Result<R, String>> + use<P, R>
+    where
+        P: serde::Serialize + Send + Sync + 'static,
+        R: serde::de::DeserializeOwned + Send + 'static,
+    {
+        let client = match env {
+            EnvKey::Local => Some(self.client.clone()),
+            EnvKey::Remote(_) => self.remote_client(env),
+        };
+        self.query_with(client, method, input)
+    }
+
+    fn query_with<P, R>(
+        &self,
+        client: Option<RpcClient>,
+        method: &'static str,
+        input: P,
+    ) -> impl Future<Output = Result<R, String>> + use<P, R>
+    where
+        P: serde::Serialize + Send + Sync + 'static,
+        R: serde::de::DeserializeOwned + Send + 'static,
+    {
+        let task = client.map(|client| {
+            self.rt
+                .spawn(async move { client.request::<P, R>(method, &input).await })
+        });
         async move {
-            match task.await {
-                Ok(result) => result.map_err(|err| err.to_string()),
-                Err(err) => Err(err.to_string()),
+            match task {
+                None => Err("that environment is not connected".to_owned()),
+                Some(task) => match task.await {
+                    Ok(result) => result.map_err(|err| err.to_string()),
+                    Err(err) => Err(err.to_string()),
+                },
             }
         }
     }
@@ -1381,19 +1418,28 @@ impl AppBridge {
         }
     }
 
+    /// A file attached to a message, from the environment whose thread holds it.
     pub fn fetch_attachment_bytes(
         &self,
+        env: &EnvKey,
         attachment: p0_protocol::ChatAttachment,
     ) -> impl Future<Output = Result<Vec<u8>, String>> + use<> {
-        let client = self.client.clone();
-        let server = self.server.clone();
-        let task = self.rt.spawn(async move {
-            p0_client::attachments::fetch_attachment_bytes(&client, &server, &attachment).await
+        let route = match env {
+            EnvKey::Local => Some((self.client.clone(), self.server.clone())),
+            EnvKey::Remote(id) => self.remote_client(env).zip(self.remote_server(id)),
+        };
+        let task = route.map(|(client, server)| {
+            self.rt.spawn(async move {
+                p0_client::attachments::fetch_attachment_bytes(&client, &server, &attachment).await
+            })
         });
         async move {
-            match task.await {
-                Ok(result) => result.map_err(|err| err.to_string()),
-                Err(err) => Err(err.to_string()),
+            match task {
+                None => Err("that environment is not connected".to_owned()),
+                Some(task) => match task.await {
+                    Ok(result) => result.map_err(|err| err.to_string()),
+                    Err(err) => Err(err.to_string()),
+                },
             }
         }
     }

@@ -112,6 +112,48 @@ Not ported on any page: the web's "Applying settings for" scope line (one enviro
 | Accessibility             | partial | Icon-only controls made from divs (titlebar, sidebar, composer, panel tabs, row actions, modal close) now carry a button role and a label, since GPUI leaves a div without a role out of the platform tree; gpui-component buttons already had labels. Written from the code: the macOS AX tree was not inspected, and menus, the feed and the terminal are not audited.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Packaging                 | partial | `native/scripts/bundle-macos.sh` assembles `p0Code (GPUI).app` (identifier `dev.p0code.gpui`, desktop icon, usage strings, ad hoc signature) with `p0d` in `Contents/Resources` and this checkout's Node server named in `Info.plist`. **Never run on macOS**: only the layout and `Info.plist` were generated on Linux from stand-in binaries, so the build, icon conversion, signing, launch and permission prompts are untested. Ad hoc signatures lose macOS permission grants on rebuild. No self-contained Node server, installer, auto-update, notarization, or Linux and Windows packages. An app that finds a p0d already serving its home compares that daemon's binary, data folder and the Node server script of an explicitly named server (not which Node runs it) with what it would start, and shows an error toast that stays until dismissed when they differ instead of attaching silently. A p0d it spawns gets `--exit-with-parent`, so an aborted GUI leaves no daemon behind (an older p0d refuses the flag and is started without it). **Windows is untested**: the flag and the job object that ends the Node server with p0d only cross-compile, and quitting there cannot signal p0d, so it waits 15 s and kills it. The bundle does not embed the resource monitor.                                                                                                                                                                                                                                                                                                                                                                            |
 
+## Paired remote environments
+
+The app holds one connection to its own `p0d` (a filesystem socket, no port) and any number of
+**outbound** connections to servers it was paired with. Nothing listens. Every thread, project,
+command and credential carries an `EnvKey` (`Local` or `Remote(EnvironmentId)`, the id the server
+reports): a thread-scoped bridge call takes the environment as its first argument, the open thread,
+its history entry, the draft, the diff panel's key and the palette's rows carry it, and a call for an
+environment that is gone or switched off fails with a banner instead of going anywhere else. The
+routing itself (`Remotes::client_of`) and the credential store are unit-tested; the live proof is
+below.
+
+| Part | State | Notes |
+| --- | --- | --- |
+| Pair (link, or address and code) | done | Plain bearer session, no DPoP and no OS keychain. A bare host is `https://`; an explicit `http://` is accepted, and flagged under the Host field when it is not loopback (the web accepts it silently). The server is asked who it is before the code is redeemed, so a code is not spent on a machine that is not a p0code server or not the one a re-pairing names. Redirects are never followed. |
+| Keep the credential | done | `<home>/remote-environments/credentials/<hash>.token`, `0600` in a `0700` folder, apart from the catalog (`catalog.json`, no token). Never in the settings JSON and never logged (the log of a full run was searched for the words token and bearer). Not the OS keychain: the keychain is the web desktop's choice for a different reason, and this client has no keychain crate. |
+| Connect, reconnect, expiry | done | Before every attempt the address is asked who it is and the token is sent only when it answers as the saved id (`Mismatch` otherwise, which waits for Reconnect). Jittered backoff after a drop; an expired or revoked token (401) stops and shows "The environment credential is invalid." with "Add route" to pair again. The bearer token does not renew itself (30 days). |
+| Settings > Environments | done | Add environment, status in the web's words, Switch on/off, Reconnect, Add route (pair again), Remove from this device… with the web's confirmation. Not there: rename (the web has none), routes (one address per environment), the map, SSH/WSL, T3 Connect, server update, toast on add. |
+| Sidebar | partial | Each switched-on environment lists its projects and non-settled threads under its name, with the status the local cards show, and a New thread button on each project. No pin, snooze, settle, drag, shelves, inbox/Working section or context menu for a remote row; remote threads do not raise notifications or toasts; the sidebar search and Next/Previous thread step through this machine's threads only. |
+| Open, stream, send, approve, answer, stop | done | Exercised in a window against two live servers (below). |
+| New thread on a chosen environment | done | The hero's project picker and the palette list every environment's projects ("project · environment"); the draft keeps its environment, so models, defaults and the send come from that server. A remote draft starts in the project's folder there (no branch or worktree pickers), and "or start without a project" is this machine's. |
+| Model and provider pickers | done | From the open thread's (or the draft's) own server config, kept current through its config stream. Favorites and the last-used model are this machine's and are not changed from a remote thread. |
+| Changes (turn diffs), tool output on expand, attachment images | done | Routed by the thread's environment. |
+| Files, working-tree diff, terminal, `@` file search, attaching files, Open folder, branch/worktree, guest sharing, Preview | todo | Unavailable for a remote thread (hidden or empty), never sent to this machine: each needs the remote's folder paths and a per-environment terminal or upload path. |
+| Usage, pull requests, issues, workflows, and every Settings page | local | These act on this machine's server and say so by being the only ones. The web scopes them per environment; here they are not scoped. |
+| Machine picker, minting a code on a connected machine (`peerLinks.pairLink`), linking back both ways, address warning, "Connect to interact" | todo | Not started. |
+
+What was exercised for real: two throwaway servers (loopback ports, each with its own home and its
+own label) and this app with its own socket server, all under a scrubbed environment and a fake
+home, the free `Replay (dev)` provider, rendered under Xvfb: pair by address and code (and a wrong
+scheme refused before the code was spent), the threads of both servers in the sidebar, a streamed
+reply, a message sent on a remote thread, a question answered, an approval accepted, a running turn
+stopped, a new thread started from a remote draft, a remote going away and coming back, switching
+one off and on, and forgetting one (its token file gone, the other untouched, nothing about it in
+the log). `tests/remote.rs` covers pairing, a wrong machine, a revoked credential, redirects and
+reconnection against a stand-in server; `tests/remote_live.rs` (skipped unless two server URLs and
+codes are given) covers a real server and that one server's token does not open another.
+
+Not exercised: Windows and macOS, a remote over `https`/`wss` (the TLS feature is compiled in and
+untried), a remote behind a relay or Tailscale, a protocol-version mismatch against a real older
+server, secret requests and plans on a remote thread, a remote thread whose environment is
+forgotten while it is open (covered by code only), and attachments on a remote message.
+
 ## Links and platform follow-ups
 
 - **Opening a link** (About, Devices' Add source, Charts and other "Open in browser" buttons) runs the system opener (`open`, `xdg-open`, `rundll32`) and shows a platform alert and an error toast when it fails; GPUI's own `open_url` discards the platform's answer. The pages the web shows in-app (charts, Deploy) still open in the browser, where they may ask to sign in: native views for them were not built.

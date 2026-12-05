@@ -185,7 +185,8 @@ impl P0App {
         if explorer.listings.contains_key(&dir) || !explorer.loading.insert(dir.clone()) {
             return;
         }
-        let fetch = self.bridge.query::<_, EntriesResult>(
+        let fetch = self.bridge.query_in::<_, EntriesResult>(
+            &self.selected_env,
             RPC_PROJECTS_LIST_ENTRIES,
             ListEntriesInput {
                 cwd: cwd.clone(),
@@ -271,7 +272,8 @@ impl P0App {
             cx.notify();
             return;
         }
-        let fetch = self.bridge.query::<_, ReadFileResult>(
+        let fetch = self.bridge.query_in::<_, ReadFileResult>(
+            &self.selected_env,
             RPC_PROJECTS_READ_FILE,
             ReadFileInput {
                 cwd,

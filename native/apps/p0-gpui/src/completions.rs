@@ -364,6 +364,7 @@ impl P0App {
         self.completion.search_generation += 1;
         let generation = self.completion.search_generation;
         let bridge = self.bridge.clone();
+        let env = self.composer_env().clone();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SEARCH_DEBOUNCE).await;
             let stale = this
@@ -373,7 +374,8 @@ impl P0App {
                 return;
             }
             let result = bridge
-                .query::<_, EntriesResult>(
+                .query_in::<_, EntriesResult>(
+                    &env,
                     RPC_PROJECTS_SEARCH_ENTRIES,
                     SearchEntriesInput {
                         cwd,

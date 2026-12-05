@@ -297,7 +297,9 @@ impl P0App {
                 serde_json::json!({ "threadId": thread_id, "itemId": item_id }),
             ),
         };
-        let fetch = self.bridge.query::<_, GetTurnItemResult>(method, payload);
+        let fetch =
+            self.bridge
+                .query_in::<_, GetTurnItemResult>(&self.selected_env, method, payload);
         self.feed.details.insert(
             id.clone(),
             FullItem {

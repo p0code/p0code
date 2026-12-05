@@ -225,6 +225,11 @@ impl RpcClient {
         )
     }
 
+    /// Where this client connects to.
+    pub fn server_address(&self) -> &ServerAddress {
+        &self.server
+    }
+
     pub fn connection_state(&self) -> ConnectionState {
         self.state_rx.borrow().clone()
     }

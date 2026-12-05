@@ -47,6 +47,7 @@ pub struct RemoteView {
 
 pub(super) struct RemoteEnv {
     pub id: EnvironmentId,
+    rt: tokio::runtime::Handle,
     saved: Mutex<SavedEnvironment>,
     client: Mutex<Option<RpcClient>>,
     pub shell: Arc<ShellStore>,
@@ -71,7 +72,8 @@ impl RemoteEnv {
         }
         self.thread.reset(None);
         if let Some(client) = self.client.lock().unwrap().take() {
-            tokio::spawn(async move { client.shutdown().await });
+            // Called from the window's thread, which is not in the runtime.
+            self.rt.spawn(async move { client.shutdown().await });
         }
     }
 }
@@ -117,6 +119,13 @@ impl Remotes {
         })
     }
 
+    /// The connection a call about `key` goes through, when `key` is a paired environment that
+    /// is switched on. This machine's own connection is not held here, and an id that is gone
+    /// has no connection: nothing falls back to another.
+    pub(super) fn client_of(&self, key: &EnvKey) -> Option<RpcClient> {
+        self.env(key.remote()?)?.client()
+    }
+
     pub(super) fn env(&self, id: &EnvironmentId) -> Option<Arc<RemoteEnv>> {
         self.envs
             .lock()
@@ -151,6 +160,7 @@ impl Remotes {
         }
         let env = Arc::new(RemoteEnv {
             id: id.clone(),
+            rt: self.rt.clone(),
             saved: Mutex::new(saved.clone()),
             client: Mutex::new(None),
             shell: Arc::new(ShellStore::new()),
@@ -458,6 +468,12 @@ impl AppBridge {
         Some(self.remotes.env(id)?.thread.clone())
     }
 
+    pub(super) fn remote_server(&self, id: &EnvironmentId) -> Option<ServerAddress> {
+        let env = self.remotes.env(id)?;
+        let url = env.saved.lock().unwrap().http_base_url.clone();
+        Some(ServerAddress::Url(url))
+    }
+
     pub(super) fn remote_settings(&self, id: &EnvironmentId) -> Option<Value> {
         self.remotes.env(id)?.settings.lock().unwrap().clone()
     }
@@ -488,9 +504,8 @@ impl AppBridge {
     }
 
     /// The connection of one remote. `None` when it is gone or switched off: never another one.
-    #[allow(dead_code)]
     pub(super) fn remote_client(&self, key: &EnvKey) -> Option<RpcClient> {
-        self.remotes.env(key.remote()?)?.client()
+        self.remotes.client_of(key)
     }
 }
 
@@ -498,4 +513,108 @@ fn now_epoch_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use p0_client::PairedEnvironment;
+    use zeroize::Zeroizing;
+
+    fn paired(id: &str, url: &str, token: &str) -> PairedEnvironment {
+        PairedEnvironment {
+            descriptor: serde_json::from_value(serde_json::json!({
+                "environmentId": id, "label": id,
+                "platform": {"os": "linux", "arch": "x64"}, "serverVersion": "1",
+                "orchestrationProtocolVersion": 2, "capabilities": {}
+            }))
+            .unwrap(),
+            http_base_url: url.to_owned(),
+            access_token: Zeroizing::new(token.to_owned()),
+            expires_in_secs: 60,
+        }
+    }
+
+    fn server_of(remotes: &Remotes, key: &EnvKey) -> Option<String> {
+        remotes
+            .client_of(key)
+            .map(|client| client.server_address().to_string())
+    }
+
+    #[test]
+    fn a_call_about_one_environment_reaches_only_that_environment() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let home = std::env::temp_dir().join(format!("p0-remotes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let store = EnvironmentStore::new(&home);
+        // Nothing listens on these ports: what is asked here is where a call would go.
+        store
+            .save(&paired("env-a", "http://127.0.0.1:9/", "token-a"), 1)
+            .unwrap();
+        store
+            .save(&paired("env-b", "http://127.0.0.1:19/", "token-b"), 2)
+            .unwrap();
+        let remotes = Remotes::new(
+            rt.handle().clone(),
+            &home,
+            Arc::new(Notify::new()),
+            Arc::default(),
+            Arc::default(),
+        );
+        remotes.start();
+        let (a, b) = (
+            EnvKey::Remote(EnvironmentId::new("env-a")),
+            EnvKey::Remote(EnvironmentId::new("env-b")),
+        );
+        assert_eq!(
+            server_of(&remotes, &a).as_deref(),
+            Some("http://127.0.0.1:9/")
+        );
+        assert_eq!(
+            server_of(&remotes, &b).as_deref(),
+            Some("http://127.0.0.1:19/")
+        );
+        // This machine's own connection is never handed out for a remote's key, and the reverse.
+        assert!(remotes.client_of(&EnvKey::Local).is_none());
+        assert!(
+            remotes
+                .client_of(&EnvKey::Remote(EnvironmentId::new("env-unknown")))
+                .is_none()
+        );
+
+        // Switched off: no connection, and the other is untouched.
+        remotes.set_enabled(&EnvironmentId::new("env-a"), false);
+        assert!(remotes.client_of(&a).is_none());
+        assert_eq!(
+            server_of(&remotes, &b).as_deref(),
+            Some("http://127.0.0.1:19/")
+        );
+        remotes.set_enabled(&EnvironmentId::new("env-a"), true);
+        assert_eq!(
+            server_of(&remotes, &a).as_deref(),
+            Some("http://127.0.0.1:9/")
+        );
+
+        // Forgotten: gone for good, its credential wiped, and the other still itself.
+        remotes.forget(&EnvironmentId::new("env-a"));
+        assert!(remotes.client_of(&a).is_none());
+        assert!(store.token(&EnvironmentId::new("env-a")).is_none());
+        assert_eq!(
+            store
+                .token(&EnvironmentId::new("env-b"))
+                .as_deref()
+                .map(String::as_str),
+            Some("token-b")
+        );
+        assert_eq!(
+            server_of(&remotes, &b).as_deref(),
+            Some("http://127.0.0.1:19/")
+        );
+        drop(remotes);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }
