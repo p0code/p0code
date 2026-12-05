@@ -10,6 +10,7 @@ use gpui_kit::{
     Window, div, px,
 };
 use p0_client::ConnectionState;
+use p0_protocol::ServerAuthPolicy;
 use serde_json::Value;
 
 use crate::app::P0App;
@@ -56,6 +57,14 @@ fn link_access_copy(access: &str) -> (&'static str, &'static str) {
         ),
         _ => ("Full access", "Allow commands and edits without prompts."),
     }
+}
+
+/// The policy as the server writes it (`loopback-browser`).
+fn wire_name(policy: &ServerAuthPolicy) -> String {
+    serde_json::to_value(policy)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// The address field accepts what a person pastes: surrounding space and a trailing slash go.
@@ -114,7 +123,7 @@ impl P0App {
                     c.environment.platform.os, c.environment.platform.arch
                 ),
                 format!("v{}", c.environment.server_version),
-                format!("Auth: {:?}", c.auth.policy),
+                format!("Auth: {}", wire_name(&c.auth.policy)),
             ]);
             details.extend(c.direct_endpoints.iter().map(|e| e.url.clone()));
         }
@@ -150,15 +159,25 @@ impl P0App {
             this.bridge.refresh_peer_links();
             cx.notify();
         }));
-        let link_button = ui::button(palette, "conn-link", self.text("Link"))
+        let link_button = Button::new("conn-link")
+            .label(self.text("Link"))
+            .h(px(28.0))
+            .primary()
             .on_click(cx.listener(|this, _, window, cx| this.open_link_form(window, cx)));
         if self.bridge.take_peer_link_done() {
             self.settings_ui.connections.link_form = None;
         }
         let mut linked = self
             .section(palette, "Linked environments")
-            .action(refresh)
-            .action(link_button)
+            // A section has one action slot, so the two share a row.
+            .action(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(refresh)
+                    .child(link_button),
+            )
             .row(toggle);
         if self.settings_ui.connections.link_form.is_some() {
             linked = linked.row(self.link_form(palette, cx));
@@ -322,7 +341,10 @@ impl P0App {
                     .flex()
                     .gap(px(8.0))
                     .child(
-                        ui::button(palette, "conn-link-submit", submit_label)
+                        Button::new("conn-link-submit")
+                            .label(submit_label)
+                            .h(px(28.0))
+                            .primary()
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| this.submit_link_form(cx))),
                     )

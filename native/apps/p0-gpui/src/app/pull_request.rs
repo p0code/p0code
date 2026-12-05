@@ -198,7 +198,7 @@ pub(super) fn icu_select(template: &str, name: &str, value: &str) -> String {
 pub(crate) fn readable_rpc_error(message: &str) -> String {
     let body = message.strip_prefix("rpc failure: ").unwrap_or(message);
     let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
-        return message.to_owned();
+        return body.to_owned();
     };
     ["detail", "message", "reason"]
         .iter()
@@ -248,6 +248,7 @@ mod tests {
             "Nope"
         );
         assert_eq!(readable_rpc_error("connection closed"), "connection closed");
+        assert_eq!(readable_rpc_error("rpc failure: Refused."), "Refused.");
         assert_eq!(
             readable_rpc_error(r#"rpc failure: {"_tag":"X"}"#),
             r#"rpc failure: {"_tag":"X"}"#

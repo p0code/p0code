@@ -717,7 +717,8 @@ impl AppBridge {
                 }
                 Err(err) => {
                     warn!(error = %err, "Link environment failed");
-                    *notice.lock().unwrap() = Some(format!("Link environment: {err}"));
+                    let said = crate::app::readable_rpc_error(&err.to_string());
+                    *notice.lock().unwrap() = Some(format!("Link environment: {said}"));
                 }
             }
             busy.store(false, Ordering::Relaxed);
