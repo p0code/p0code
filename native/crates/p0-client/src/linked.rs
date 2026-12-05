@@ -117,15 +117,21 @@ pub async fn run_linked_thread(
         let unreachable = failed.reason == "unreachable";
         on_state(LinkedStreamState::Failed(failed));
         on_change();
-        if unreachable {
+        let asked = if unreachable {
             tokio::select! {
-                () = tokio::time::sleep(LINKED_RETRY) => {}
-                () = retry.notified() => {}
+                () = tokio::time::sleep(LINKED_RETRY) => false,
+                () = retry.notified() => true,
             }
         } else if typed {
             return;
         } else {
             retry.notified().await;
+            true
+        };
+        // A read the user asked for shows as loading; one made by itself keeps saying why.
+        if asked {
+            on_state(LinkedStreamState::Reading);
+            on_change();
         }
     }
 }
