@@ -73,9 +73,10 @@ const makeInstance = Effect.gen(function* () {
           if (url.protocol !== "https:" || url.username !== "" || url.password !== "")
             return Effect.undefined;
           const repository = url.pathname.slice(1).replace(/\.git\/?$/, "");
-          if (!/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(repository)) return Effect.undefined;
+          if (!/^[a-z0-9_-]+\/[a-z0-9_.-]+$/i.test(repository)) return Effect.undefined;
           // Git keeps its own sign-in unless a particular account has to be picked, and whenever
           // none can be: a single login, a saved or environment token, or another forge's host.
+          // It fails only when the account chosen in Settings cannot be used.
           return (credentials.accountCredential?.(url.host, repository) ?? Effect.succeedNone).pipe(
             Effect.map(
               Option.match({
@@ -87,7 +88,9 @@ const makeInstance = Effect.gen(function* () {
                   ),
               }),
             ),
-            Effect.orElseSucceed(() => undefined),
+            Effect.mapError(
+              (cause) => new GitNetworkCredentials.GitNetworkCredentialError({ cause }),
+            ),
           );
         });
       return yield* Effect.all({

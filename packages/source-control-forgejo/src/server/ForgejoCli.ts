@@ -1063,14 +1063,23 @@ export const make = Effect.gen(function* () {
     const home = yield* HostProcess.HomeDirectory;
     const resolved = yield* resolveTarget({ cwd: home, reference: url.href }).pipe(
       Effect.asSome,
+      // Git waits on this for any HTTPS host, so a stalled CLI must not hold it up.
+      Effect.timeout("5 seconds"),
       // A server with no Forgejo login is another forge's; only a choice made in Settings
       // must not quietly fall back to Git's own credentials.
       Effect.catch((error) =>
         Effect.gen(function* () {
           const target = url.href.replace(/\.git\/?$/, "");
-          return chosenForgejoLogin(yield* forgejoLoginsSetting, target)
-            ? yield* error
-            : Option.none<ForgejoRepository>();
+          if (!chosenForgejoLogin(yield* forgejoLoginsSetting, target))
+            return Option.none<ForgejoRepository>();
+          return yield* error._tag === "TimeoutError"
+            ? new ForgejoCliError({
+                command: "tea",
+                cwd: home,
+                detail: "Timed out checking the Forgejo login chosen in Settings.",
+                cause: error,
+              })
+            : error;
         }),
       ),
     );

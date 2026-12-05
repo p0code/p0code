@@ -439,7 +439,7 @@ export const make = Effect.gen(function* () {
       return yield* Cache.get(cache, cacheKey(host, choice));
     const normalized = repository.toLowerCase().replace(/\.git$/, "");
     if (
-      !/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(normalized) ||
+      !/^[a-z0-9_-]+\/[a-z0-9_.-]+$/i.test(normalized) ||
       normalized.split("/").some((part) => part === "." || part === "..")
     )
       return yield* new GitHubNotSignedInError({ host });
@@ -468,6 +468,25 @@ export const make = Effect.gen(function* () {
     accountCredential: Effect.fn("GitHubCredentials.accountCredential")((host, repository) =>
       get(host, repository).pipe(
         Effect.map((held) => (held.account === undefined ? Option.none() : Option.some(held))),
+        // Git waits on this for any HTTPS host, so a stalled `gh` must not hold it up.
+        Effect.timeout("5 seconds"),
+        Effect.catch((error) =>
+          hostChoice(normalizeHost(host)).pipe(
+            Effect.flatMap((choice) =>
+              choice?.account === undefined
+                ? Effect.succeedNone
+                : Effect.fail(
+                    error._tag === "TimeoutError"
+                      ? new GitHubCliTimeoutError({
+                          host: normalizeHost(host),
+                          timeoutMs: 5_000,
+                          cause: error,
+                        })
+                      : error,
+                  ),
+            ),
+          ),
+        ),
       ),
     ),
 

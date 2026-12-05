@@ -1446,12 +1446,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ) {
           const explicit = commandInput.args.filter((arg) => arg.startsWith("https://"));
           const remotes =
-            explicit.length > 0
+            explicit.length > 0 || verb === "clone"
               ? []
               : (yield* executeRaw({
                   operation: "GitVcsDriver.networkRemotes",
                   cwd: input.cwd,
                   args: ["remote", "-v"],
+                  allowNonZeroExit: true,
                 })).stdout
                   .split(/\r?\n/)
                   .flatMap((line) => {

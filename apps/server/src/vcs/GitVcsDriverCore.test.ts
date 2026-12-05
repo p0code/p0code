@@ -12022,6 +12022,27 @@ it.layer(layerTest)("branch change totals after a failed read", (it) => {
   );
 });
 
+it.effect("clones a non-HTTPS source from outside any repository", () =>
+  Effect.gen(function* () {
+    const network = yield* GitNetworkCredentials.make;
+    yield* network.register("test", () => Effect.die("no HTTPS URL to resolve"));
+    const driver = yield* makeGitVcsDriverCore().pipe(
+      Effect.provideService(GitNetworkCredentials.GitNetworkCredentials, network),
+    );
+    const source = yield* makeTmpDir();
+    yield* driver.execute({ operation: "testInit", cwd: source, args: ["init", "--bare"] });
+    const parent = yield* makeTmpDir();
+    yield* driver.execute({ operation: "testClone", cwd: parent, args: ["clone", source, "copy"] });
+    yield* driver.execute({ operation: "testList", cwd: parent, args: ["ls-remote", source] });
+  }).pipe(
+    Effect.provide(
+      layerServerConfig.pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
 it.effect(
   "pins HTTPS Git authorization to the selected remote without changing argv or global config",
   () =>

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest"
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
@@ -218,6 +219,23 @@ describe("GitHubCredentials", () => {
       );
       expect(calls).toEqual([["auth", "token", "--hostname", "github.com", "--user", "gone"]]);
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("fails Git's request when the account chosen in Settings is signed out", () => {
+    const chosen = harness({ "github.com": { account: "gone" } }, ["gone"]);
+    const unchosen = harness({}, ["gone"]);
+    return Effect.gen(function* () {
+      const strict = yield* Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        return yield* Effect.flip(credentials.accountCredential!("github.com", "org/app"));
+      }).pipe(Effect.provide(chosen.layer));
+      expect(strict._tag).toBe("GitHubNotSignedInError");
+      const open = yield* Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        return yield* credentials.accountCredential!("gitlab.example", "org/app");
+      }).pipe(Effect.provide(unchosen.layer));
+      expect(Option.isNone(open)).toBe(true);
+    });
   });
 
   it.effect("uses a token saved in Settings before GH_TOKEN and gh", () => {
