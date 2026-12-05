@@ -54,6 +54,28 @@ impl fmt::Display for EnvironmentId {
     }
 }
 
+/// Which environment something belongs to: the server this app started, or a paired one. Every
+/// thread, project, command and credential travels with one, so nothing meant for one server can
+/// be handed to another by accident.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EnvKey {
+    Local,
+    Remote(EnvironmentId),
+}
+
+impl EnvKey {
+    pub fn remote(&self) -> Option<&EnvironmentId> {
+        match self {
+            Self::Local => None,
+            Self::Remote(id) => Some(id),
+        }
+    }
+
+    pub fn is_local(&self) -> bool {
+        matches!(self, Self::Local)
+    }
+}
+
 /// Why a pairing address or code was not usable, worded as the web words it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PairingInputError {

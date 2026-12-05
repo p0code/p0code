@@ -13,6 +13,7 @@ pub mod connections;
 pub mod devices;
 pub mod diagnostics;
 pub mod diffs;
+pub mod environments;
 pub mod general;
 pub mod keybindings;
 pub mod labs;
@@ -52,6 +53,7 @@ pub struct SettingsUiState {
     pub clients: clients::ClientsUiState,
     pub connections: connections::ConnectionsUiState,
     pub devices: devices::DevicesUiState,
+    pub environments: environments::EnvironmentsUiState,
     pub diagnostics: diagnostics::DiagnosticsUiState,
     pub keybindings: keybindings::KeybindingsUiState,
     pub labs: labs::LabsUiState,

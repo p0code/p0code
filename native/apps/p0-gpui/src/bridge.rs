@@ -46,7 +46,10 @@ use p0_terminal::rpc::{
     TerminalAttachStreamEvent, TerminalResizeInput, TerminalWriteInput,
 };
 
+mod remote;
 mod sharing;
+use remote::Remotes;
+pub use remote::{RemoteState, RemoteView};
 use sharing::Sharing;
 
 /// Where and how a draft's first message starts its thread.
@@ -103,6 +106,7 @@ pub struct AppBridge {
     storage_tasks: Mutex<Option<(JoinHandle<()>, JoinHandle<()>)>>,
     scheduled_tasks_task: Mutex<Option<JoinHandle<()>>>,
     sharing: Sharing,
+    remotes: Arc<Remotes>,
     p0d: P0dSlot,
     signals: QuitSignals,
 }
@@ -170,6 +174,16 @@ impl AppBridge {
                 )
             })
         });
+        let config = Arc::new(Mutex::new(None));
+        let changed = Arc::new(Notify::new());
+        let notice = Arc::new(Mutex::new(attach_notice));
+        let remotes = Remotes::new(
+            rt.handle().clone(),
+            &cli.resolved_home(),
+            changed.clone(),
+            notice.clone(),
+            config.clone(),
+        );
         let bridge = Arc::new(Self {
             rt,
             client,
@@ -177,7 +191,7 @@ impl AppBridge {
             home: cli.resolved_home(),
             shell: Arc::new(ShellStore::new()),
             thread: Arc::new(ThreadStore::new()),
-            config: Arc::new(Mutex::new(None)),
+            config,
             usage_sources: Arc::new(Mutex::new(Vec::new())),
             providers_refreshing: Arc::default(),
             settings: Arc::new(Mutex::new(None)),
@@ -193,8 +207,8 @@ impl AppBridge {
             host_resources: Arc::new(Mutex::new(None)),
             process_diagnostics: Arc::new(Mutex::new(None)),
             trace_diagnostics: Arc::new(Mutex::new(None)),
-            notice: Arc::new(Mutex::new(attach_notice)),
-            changed: Arc::new(Notify::new()),
+            notice,
+            changed,
             thread_task: Mutex::new(None),
             peer_link_names: Arc::default(),
             linked: Mutex::new(None),
@@ -206,10 +220,12 @@ impl AppBridge {
             storage_tasks: Mutex::new(None),
             scheduled_tasks_task: Mutex::new(None),
             sharing: Sharing::default(),
+            remotes,
             p0d: Arc::new(tokio::sync::Mutex::new(p0d)),
             signals,
         });
         bridge.spawn_background();
+        bridge.remotes.start();
         bridge.spawn_signal_fallback();
         Ok(bridge)
     }

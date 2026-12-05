@@ -859,7 +859,7 @@ impl P0App {
                 self.i18n.get(Key::NotConnected).to_owned(),
                 Some(self.i18n.get(Key::Reconnect).to_owned()),
             ),
-            ConnectionState::AuthFailed(msg) => (
+            ConnectionState::AuthFailed(msg) | ConnectionState::Mismatch(msg) => (
                 palette.error,
                 format!("{}: {msg}", self.i18n.get(Key::Error)),
                 Some(self.i18n.get(Key::Retry).to_owned()),

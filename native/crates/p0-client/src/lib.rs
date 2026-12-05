@@ -20,7 +20,7 @@ pub use error::ClientError;
 pub use linked::{LinkedFailure, LinkedStreamState, load_earlier, run_linked_thread};
 pub use p0d::{P0dLaunchConfig, P0dProcess, ReadyFilePayload};
 pub use remote::{
-    EnvironmentId, EnvironmentStore, PairedEnvironment, PairingInputError, PairingTarget,
+    EnvKey, EnvironmentId, EnvironmentStore, PairedEnvironment, PairingInputError, PairingTarget,
     SavedEnvironment, fetch_descriptor, is_loopback_host, pair, resolve_pairing_target,
     sends_secrets_in_clear, split_pairing_link, verify_environment,
 };

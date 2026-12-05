@@ -105,7 +105,7 @@ impl P0App {
                 palette.muted_foreground,
                 self.i18n.tr("Not connected").to_owned(),
             ),
-            ConnectionState::AuthFailed(message) => {
+            ConnectionState::AuthFailed(message) | ConnectionState::Mismatch(message) => {
                 (palette.error, format!("Auth failed: {message}"))
             }
         };
@@ -243,8 +243,10 @@ impl P0App {
             }
         }
 
+        let environments = self.environments_section(palette, cx);
         ui::page()
             .child(this_machine)
+            .child(environments)
             .child(linked)
             .children(self.relay_section(palette, cx))
             .into_any_element()
