@@ -379,7 +379,13 @@ impl P0App {
         if let Some(dialog) = self.dialog.take() {
             // Kept while it fades out.
             self.motion.leaving_dialog = Some(dialog);
-            self.focus_composer(window, cx);
+            // A dialog opened from Settings returns there; the chat's composer would close it.
+            if self.modal_open() {
+                window.focus(&self.modal.focus, cx);
+                cx.notify();
+            } else {
+                self.focus_composer(window, cx);
+            }
         }
     }
 
