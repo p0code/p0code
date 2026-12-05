@@ -17,6 +17,7 @@ pub const RPC_SERVER_REFRESH_PROVIDERS: &str = "server.refreshProviders";
 pub const RPC_SERVER_UPSERT_KEYBINDING: &str = "server.upsertKeybinding";
 pub const RPC_SERVER_REMOVE_KEYBINDING: &str = "server.removeKeybinding";
 pub const RPC_PEER_LINKS_LIST: &str = "peerLinks.list";
+pub const RPC_PEER_LINKS_NAMES: &str = "peerLinks.names";
 pub const RPC_PEER_LINKS_LINK: &str = "peerLinks.link";
 pub const RPC_PEER_LINKS_UNLINK: &str = "peerLinks.unlink";
 pub const RPC_PEER_LINKS_SUBSCRIBE_THREAD: &str = "peerLinks.subscribeThread";
@@ -405,6 +406,20 @@ pub struct PeerLinkSummary {
 pub struct PeerLinksListResult {
     #[serde(default)]
     pub links: Vec<PeerLinkSummary>,
+}
+
+/// A linked environment by name, which `peerLinks.names` answers without probing it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerLinkName {
+    #[serde(rename = "environmentId")]
+    pub environment_id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerLinkNamesResult {
+    #[serde(default)]
+    pub links: Vec<PeerLinkName>,
 }
 
 /// A thread on a linked environment, as `peerLinks.subscribeThread` names it.

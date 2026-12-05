@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use p0_client::{
     AuthMode, ClientConfig, ClientError, ConnectionState, LinkedStreamState, P0dLaunchConfig,
@@ -17,18 +17,19 @@ use p0_protocol::{
     EnsureScratchProjectResult, GitPreparePullRequestThreadInput,
     GitPreparePullRequestThreadResult, GitPullRequestRefInput, GitResolvePullRequestResult,
     HostResourcesSnapshot, LaunchInitialMessage, LaunchThreadInput, ModelSelection,
-    OrchestrationCommand, PeerLinkSummary, PeerLinkThreadInput, PluginInfo, PluginsSnapshot,
-    ProjectMutation, RPC_GIT_PREPARE_PULL_REQUEST_THREAD, RPC_GIT_RESOLVE_PULL_REQUEST,
-    RPC_ORCHESTRATION_SUBSCRIBE_SHELL, RPC_ORCHESTRATION_SUBSCRIBE_THREAD, RPC_PLUGINS_SUBSCRIBE,
-    RPC_PROJECTS_ENSURE_SCRATCH, RPC_PROJECTS_MUTATE, RPC_SCHEDULED_TASKS_SUBSCRIBE,
-    RPC_SERVER_GET_DATABASE_STORAGE, RPC_SERVER_GET_STORAGE_CLEANUP_REPORT,
-    RPC_SERVER_SUBSCRIBE_CONFIG, RPC_VCS_CREATE_REF, RPC_VCS_LIST_REFS, RPC_VCS_SWITCH_REF,
-    ResolvedPullRequest, RuntimeMode, ScheduledTaskListResult, SecretRequestAnswer,
-    SecretRequestAnswerInput, ServerConfig, ServerConfigEvent, ServerProcessDiagnosticsResult,
-    ServerRemoveKeybindingInput, ServerTraceDiagnosticsResult, ServerUpsertKeybindingInput,
-    ShellStreamItem, StorageCleanupReport, SubscribeShellInput, SubscribeThreadInput,
-    ThreadStreamItem, UsageLimitSource, VcsCreateRefInput, VcsListRefsInput, VcsListRefsResult,
-    VcsSwitchRefInput, WorkspaceStrategy,
+    OrchestrationCommand, PeerLinkName, PeerLinkSummary, PeerLinkThreadInput, PluginInfo,
+    PluginsSnapshot, ProjectMutation, RPC_GIT_PREPARE_PULL_REQUEST_THREAD,
+    RPC_GIT_RESOLVE_PULL_REQUEST, RPC_ORCHESTRATION_SUBSCRIBE_SHELL,
+    RPC_ORCHESTRATION_SUBSCRIBE_THREAD, RPC_PLUGINS_SUBSCRIBE, RPC_PROJECTS_ENSURE_SCRATCH,
+    RPC_PROJECTS_MUTATE, RPC_SCHEDULED_TASKS_SUBSCRIBE, RPC_SERVER_GET_DATABASE_STORAGE,
+    RPC_SERVER_GET_STORAGE_CLEANUP_REPORT, RPC_SERVER_SUBSCRIBE_CONFIG, RPC_VCS_CREATE_REF,
+    RPC_VCS_LIST_REFS, RPC_VCS_SWITCH_REF, ResolvedPullRequest, RuntimeMode,
+    ScheduledTaskListResult, SecretRequestAnswer, SecretRequestAnswerInput, ServerConfig,
+    ServerConfigEvent, ServerProcessDiagnosticsResult, ServerRemoveKeybindingInput,
+    ServerTraceDiagnosticsResult, ServerUpsertKeybindingInput, ShellStreamItem,
+    StorageCleanupReport, SubscribeShellInput, SubscribeThreadInput, ThreadStreamItem,
+    UsageLimitSource, VcsCreateRefInput, VcsListRefsInput, VcsListRefsResult, VcsSwitchRefInput,
+    WorkspaceStrategy,
 };
 use serde_json::Value;
 use tokio::runtime::Runtime;
@@ -52,6 +53,15 @@ pub struct NewThreadSetup {
     pub runtime_mode: RuntimeMode,
     pub workspace_strategy: WorkspaceStrategy,
 }
+
+#[derive(Default)]
+struct LinkNames {
+    names: Option<Vec<PeerLinkName>>,
+    asked_at: Option<Instant>,
+    reading: bool,
+}
+
+const LINK_NAMES_FRESH: Duration = Duration::from_secs(10);
 
 pub struct AppBridge {
     rt: Runtime,
@@ -79,6 +89,7 @@ pub struct AppBridge {
     notice: Arc<Mutex<Option<String>>>,
     changed: Arc<Notify>,
     thread_task: Mutex<Option<JoinHandle<()>>>,
+    peer_link_names: Arc<Mutex<LinkNames>>,
     /// The thread of a linked environment being read, and how its stream is doing.
     linked: Mutex<Option<PeerLinkThreadInput>>,
     linked_state: Arc<Mutex<LinkedStreamState>>,
@@ -181,6 +192,7 @@ impl AppBridge {
             notice: Arc::new(Mutex::new(attach_notice)),
             changed: Arc::new(Notify::new()),
             thread_task: Mutex::new(None),
+            peer_link_names: Arc::default(),
             linked: Mutex::new(None),
             linked_state: Arc::new(Mutex::new(LinkedStreamState::Reading)),
             linked_retry: Arc::new(Notify::new()),
@@ -358,6 +370,42 @@ impl AppBridge {
 
     pub fn peer_links(&self) -> Option<Vec<PeerLinkSummary>> {
         self.peer_links.lock().unwrap().clone()
+    }
+
+    /// The linked environments by name, once read.
+    pub fn peer_link_names(&self) -> Option<Vec<PeerLinkName>> {
+        self.peer_link_names.lock().unwrap().names.clone()
+    }
+
+    /// Reads the link names, unless a read is under way or one was made in the last
+    /// [`LINK_NAMES_FRESH`]. Links made elsewhere are not pushed, so a caller that meets a machine
+    /// the names lack asks again.
+    pub fn want_peer_link_names(&self) {
+        {
+            let mut names = self.peer_link_names.lock().unwrap();
+            let fresh = names
+                .asked_at
+                .is_some_and(|at| at.elapsed() < LINK_NAMES_FRESH);
+            if names.reading || fresh {
+                return;
+            }
+            names.reading = true;
+            names.asked_at = Some(Instant::now());
+        }
+        let client = self.client.clone();
+        let names = self.peer_link_names.clone();
+        let changed = self.changed.clone();
+        self.rt.spawn(async move {
+            // A client without the scope to read them sees no linked threads, and no error.
+            let result = client.peer_link_names().await;
+            let mut names = names.lock().unwrap();
+            names.reading = false;
+            if let Ok(result) = result {
+                names.names = Some(result.links);
+            }
+            drop(names);
+            changed.notify_one();
+        });
     }
 
     pub fn plugins(&self) -> Option<Vec<PluginInfo>> {
@@ -651,6 +699,7 @@ impl AppBridge {
         let links = self.peer_links.clone();
         let busy = self.peer_link_busy.clone();
         let done = self.peer_link_done.clone();
+        let names = self.peer_link_names.clone();
         let notice = self.notice.clone();
         let changed = self.changed.clone();
         self.rt.spawn(async move {
@@ -659,6 +708,8 @@ impl AppBridge {
                 client.list_peer_links().await
             }
             .await;
+            // The next want reads the names again.
+            names.lock().unwrap().asked_at = None;
             match linked {
                 Ok(res) => {
                     *links.lock().unwrap() = Some(res.links);
@@ -678,10 +729,12 @@ impl AppBridge {
     pub fn unlink_peer(&self, environment_id: String) {
         let client = self.client.clone();
         let links = self.peer_links.clone();
+        let names = self.peer_link_names.clone();
         self.run(
             "Unlink environment",
             async move {
                 client.unlink_peer(&environment_id).await?;
+                names.lock().unwrap().asked_at = None;
                 client.list_peer_links().await
             },
             move |res| *links.lock().unwrap() = Some(res.links),
