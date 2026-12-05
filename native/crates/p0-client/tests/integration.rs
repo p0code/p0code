@@ -1283,3 +1283,314 @@ async fn live_p0d_links_another_environment() {
     proc.shutdown().await;
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Signs in to the second server as its owner, with a pairing code from it.
+async fn peer_owner(url: &str, code: &str) -> RpcClient {
+    let form = p0_protocol::TokenExchangeRequest::desktop_bootstrap(code, "p0-gpui-test", "linux");
+    let token: p0_protocol::AccessTokenResponse = reqwest::Client::new()
+        .post(format!("{url}/oauth/token"))
+        .form(&form)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut cfg = ClientConfig::new(url.to_owned(), AuthMode::BearerToken(token.access_token));
+    cfg.request_timeout = Duration::from_secs(60);
+    let client = RpcClient::connect(cfg);
+    client
+        .wait_connected(Duration::from_secs(45))
+        .await
+        .unwrap();
+    client
+}
+
+/// Waits until the store's thread satisfies `done`.
+async fn thread_until(
+    store: &ThreadStore,
+    what: &str,
+    done: impl Fn(&p0_client::ThreadState) -> bool,
+) {
+    let mut watch = store.subscribe();
+    let waited = tokio::time::timeout(Duration::from_secs(90), watch.wait_for(&done)).await;
+    assert!(
+        waited.is_ok_and(|w| w.is_ok()),
+        "timed out waiting for {what}"
+    );
+}
+
+fn user_texts(state: &p0_client::ThreadState) -> Vec<String> {
+    state
+        .projection
+        .iter()
+        .flat_map(|p| &p.visible_turn_items)
+        .filter_map(|row| match &row.item {
+            TurnItem::UserMessage { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn settled(state: &p0_client::ThreadState) -> bool {
+    state
+        .projection
+        .as_ref()
+        .is_some_and(|p| !p.runs.is_empty() && p.runs.iter().all(|run| !run.status.is_active()))
+}
+
+async fn say(owner: &RpcClient, thread_id: &str, text: &str) {
+    owner
+        .dispatch_command(&OrchestrationCommand::MessageDispatch {
+            created_by: "user".to_owned(),
+            creation_source: "web".to_owned(),
+            command_id: uuid::Uuid::new_v4().to_string(),
+            thread_id: thread_id.to_owned(),
+            message_id: uuid::Uuid::new_v4().to_string(),
+            text: text.to_owned(),
+            attachments: Vec::new(),
+            model_selection: None,
+            dispatch_mode: DispatchMode::StartImmediately,
+        })
+        .await
+        .unwrap();
+}
+
+/// Reads a thread of a real second server through a socket-mode `p0d` that links to it: the
+/// snapshot, live updates, earlier turns, an item in full and the failures. Needs that server's
+/// address and two codes from it, to link with and to sign in to it as its owner (their own, as a
+/// code works once); it must run from source with `--dev-url`, which gives it the free
+/// Replay (dev) provider.
+#[tokio::test]
+async fn live_p0d_reads_a_linked_thread() {
+    let (Ok(bin), Ok(legacy), Ok(url), Ok(code), Ok(owner_code)) = (
+        std::env::var("P0D_TEST_BIN"),
+        std::env::var("P0D_LEGACY_SERVER"),
+        std::env::var("P0_PEER_URL"),
+        std::env::var("P0_PEER_READ_CODE"),
+        std::env::var("P0_PEER_OWNER_CODE"),
+    ) else {
+        return;
+    };
+
+    // A thread on the peer long enough that its snapshot is only the latest turns.
+    let owner = peer_owner(&url, &owner_code).await;
+    let peer_env = owner.get_config().await.unwrap().environment.environment_id;
+    let workspace = std::env::temp_dir().join(format!("p0-peer-work-{}", std::process::id()));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let project_id = uuid::Uuid::new_v4().to_string();
+    let _: Value = owner
+        .request(
+            p0_protocol::RPC_PROJECTS_MUTATE,
+            &p0_protocol::ProjectMutation::Create {
+                command_id: uuid::Uuid::new_v4().to_string(),
+                project_id: project_id.clone(),
+                title: "Peer project".to_owned(),
+                workspace_root: workspace.display().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+    let launched = owner
+        .launch_thread(&p0_protocol::LaunchThreadInput {
+            command_id: uuid::Uuid::new_v4().to_string(),
+            project_id,
+            title: "Read me from the other machine".to_owned(),
+            generate_title: Some(false),
+            model_selection: ModelSelection {
+                instance_id: "devReplay".to_owned(),
+                model: "command-output".to_owned(),
+                options: Default::default(),
+            },
+            runtime_mode: p0_protocol::RuntimeMode::FullAccess,
+            interaction_mode: Default::default(),
+            workspace_strategy: p0_protocol::WorkspaceStrategy::Root { branch: None },
+            initial_message: Some(p0_protocol::LaunchInitialMessage {
+                message_id: Some(uuid::Uuid::new_v4().to_string()),
+                text: "turn 1".to_owned(),
+                attachments: Vec::new(),
+            }),
+        })
+        .await
+        .unwrap();
+    let thread_id = launched.thread_id;
+    let owned = Arc::new(ThreadStore::new());
+    owned.reset(Some(thread_id.clone()));
+    let mut owned_sub = owner
+        .subscribe::<_, ThreadStreamItem>(
+            p0_protocol::RPC_ORCHESTRATION_SUBSCRIBE_THREAD,
+            &SubscribeThreadInput {
+                thread_id: thread_id.clone(),
+                after_sequence: None,
+                request_completion_marker: None,
+            },
+        )
+        .await
+        .unwrap();
+    let feeding = {
+        let (store, id) = (owned.clone(), thread_id.clone());
+        tokio::spawn(async move {
+            while let Some(Ok(item)) = owned_sub.recv().await {
+                store.apply_for(&id, item);
+            }
+        })
+    };
+    thread_until(&owned, "turn 1", settled).await;
+    const TURNS: usize = 12;
+    for turn in 2..=TURNS {
+        say(&owner, &thread_id, &format!("turn {turn}")).await;
+        thread_until(&owned, &format!("turn {turn}"), |s| {
+            user_texts(s).len() == turn && settled(s)
+        })
+        .await;
+    }
+
+    let root = std::env::temp_dir().join(format!("p0r-{}", std::process::id()));
+    let home = root.join("userdata");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut cfg = p0_client::P0dLaunchConfig::for_home(&home);
+    cfg.configured_binary = Some(bin.into());
+    cfg.legacy_server = Some(legacy);
+    let mut proc = p0_client::P0dProcess::attach_or_spawn(cfg).await.unwrap();
+    assert!(proc.address().socket().is_some());
+    let mut client_cfg = ClientConfig::new(proc.address().clone(), AuthMode::SocketOwner);
+    client_cfg.request_timeout = Duration::from_secs(60);
+    let client = RpcClient::connect(client_cfg);
+    client
+        .wait_connected(Duration::from_secs(45))
+        .await
+        .unwrap();
+    client.link_peer(&url, &code, "read-only").await.unwrap();
+    let names = client.peer_link_names().await.unwrap().links;
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0].environment_id, peer_env);
+
+    let target = p0_protocol::PeerLinkThreadInput {
+        environment_id: peer_env.clone(),
+        thread_id: thread_id.clone(),
+    };
+    let read = Arc::new(ThreadStore::new());
+    read.reset(Some(thread_id.clone()));
+    let states = Arc::new(Mutex::new(Vec::new()));
+    let follow = {
+        let states = states.clone();
+        tokio::spawn(p0_client::run_linked_thread(
+            client.clone(),
+            target.clone(),
+            read.clone(),
+            Arc::new(tokio::sync::Notify::new()),
+            move |state| states.lock().unwrap().push(state),
+            || {},
+        ))
+    };
+    thread_until(&read, "the snapshot", |s| s.projection.is_some()).await;
+    let first = read.snapshot();
+    assert_eq!(
+        first.projection.as_ref().unwrap().thread.title,
+        "Read me from the other machine"
+    );
+    assert!(user_texts(&first).contains(&format!("turn {TURNS}")));
+    assert!(!user_texts(&first).contains(&"turn 1".to_owned()));
+    assert!(first.history_cursor.is_some(), "a long thread is a window");
+
+    // Earlier turns come a page at a time until the whole thread is held.
+    while p0_client::load_earlier(&client, &read, &target, || {}).await {
+        assert!(!read.snapshot().history_failed);
+    }
+    let all: Vec<String> = (1..=TURNS).map(|n| format!("turn {n}")).collect();
+    assert_eq!(user_texts(&read.snapshot()), all);
+
+    // A tool call arrives without its output, which is read through the link when asked.
+    let row = read
+        .snapshot()
+        .projection
+        .unwrap()
+        .visible_turn_items
+        .into_iter()
+        .find(|row| matches!(row.item, TurnItem::CommandExecution { .. }))
+        .expect("a command in the replayed turns");
+    let full: Value = client
+        .request(
+            p0_protocol::RPC_PEER_LINKS_THREAD_ITEM,
+            &json!({
+                "environmentId": peer_env,
+                "threadId": row.source_thread_id,
+                "itemId": row.item.id().unwrap(),
+            }),
+        )
+        .await
+        .unwrap();
+    let full: TurnItem = serde_json::from_value(full["item"].clone()).unwrap();
+    assert!(
+        matches!(&full, TurnItem::CommandExecution { output: Some(out), .. } if !out.is_empty()),
+        "{full:?}"
+    );
+
+    // A turn sent on the peer arrives while it is being read.
+    say(&owner, &thread_id, "sent while it was read").await;
+    thread_until(&read, "the live turn", |s| {
+        user_texts(s).last().map(String::as_str) == Some("sent while it was read") && settled(s)
+    })
+    .await;
+    let mut with_live = all.clone();
+    with_live.push("sent while it was read".to_owned());
+    assert_eq!(user_texts(&read.snapshot()), with_live);
+    assert!(
+        states
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|s| *s == p0_client::LinkedStreamState::Reading)
+    );
+    follow.abort();
+
+    // A thread the peer does not have, then one read after the link is forgotten.
+    let refused = |target: p0_protocol::PeerLinkThreadInput| {
+        let client = client.clone();
+        async move {
+            let store = Arc::new(ThreadStore::new());
+            store.reset(Some(target.thread_id.clone()));
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let task = tokio::spawn(p0_client::run_linked_thread(
+                client,
+                target,
+                store,
+                Arc::new(tokio::sync::Notify::new()),
+                move |state| drop(tx.send(state)),
+                || {},
+            ));
+            let state = tokio::time::timeout(Duration::from_secs(60), rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            // A refusal that cannot change ends the read.
+            tokio::time::timeout(Duration::from_secs(10), task)
+                .await
+                .unwrap()
+                .unwrap();
+            match state {
+                p0_client::LinkedStreamState::Failed(failure) => failure,
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    let missing = refused(p0_protocol::PeerLinkThreadInput {
+        environment_id: peer_env.clone(),
+        thread_id: "no-such-thread".to_owned(),
+    })
+    .await;
+    assert_eq!(missing.reason, "thread_not_found");
+    assert!(!missing.retryable);
+    client.unlink_peer(&peer_env).await.unwrap();
+    let forgotten = refused(target).await;
+    assert_eq!(forgotten.reason, "unknown_link");
+
+    feeding.abort();
+    client.shutdown().await;
+    owner.shutdown().await;
+    proc.shutdown().await;
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&workspace);
+}
