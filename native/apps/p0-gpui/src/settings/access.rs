@@ -132,8 +132,8 @@ impl P0App {
             self.section(palette, "Pairing & sessions").row(
                 self.row(
                     palette,
-                    "Devices, pairing & relay",
-                    "Pair phones/browsers, manage signed-in sessions, and configure relay servers in the web app.",
+                    "Devices & pairing",
+                    "Pair phones and browsers in the web app.",
                 )
                 .control(open_web),
             )
@@ -143,6 +143,7 @@ impl P0App {
             .child(access)
             .child(tunnels)
             .children(sessions)
+            .children(self.relay_section(palette, cx))
             .into_any_element()
     }
 }

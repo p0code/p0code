@@ -20,6 +20,7 @@ pub mod maintenance;
 pub mod plugins;
 pub mod projects;
 pub mod providers;
+pub mod relay;
 pub mod scheduled_tasks;
 mod search;
 mod search_index;
@@ -55,6 +56,7 @@ pub struct SettingsUiState {
     pub licenses: licenses::LicensesUiState,
     pub maintenance: maintenance::MaintenanceUiState,
     pub providers: providers::ProvidersUiState,
+    pub relay: relay::RelayUiState,
     pub scheduled_tasks: scheduled_tasks::ScheduledTasksUiState,
     pub secrets: secrets::SecretsUiState,
     pub source_control: source_control::SourceControlUiState,

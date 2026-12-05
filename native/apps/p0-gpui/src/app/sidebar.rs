@@ -1418,7 +1418,7 @@ impl P0App {
     }
 
     /// Whether the connected server reports `name` among its capabilities.
-    pub(super) fn server_capability(&self, name: &str) -> bool {
+    pub(crate) fn server_capability(&self, name: &str) -> bool {
         self.bridge
             .server_config()
             .is_some_and(|c| c.environment.capabilities[name].as_bool() == Some(true))

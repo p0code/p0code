@@ -46,6 +46,9 @@ use p0_terminal::rpc::{
     TerminalAttachStreamEvent, TerminalResizeInput, TerminalWriteInput,
 };
 
+mod sharing;
+use sharing::Sharing;
+
 /// Where and how a draft's first message starts its thread.
 pub struct NewThreadSetup {
     pub project_id: String,
@@ -99,6 +102,7 @@ pub struct AppBridge {
     device_task: Mutex<Option<JoinHandle<()>>>,
     storage_tasks: Mutex<Option<(JoinHandle<()>, JoinHandle<()>)>>,
     scheduled_tasks_task: Mutex<Option<JoinHandle<()>>>,
+    sharing: Sharing,
     p0d: P0dSlot,
     signals: QuitSignals,
 }
@@ -201,6 +205,7 @@ impl AppBridge {
             device_task: Mutex::new(None),
             storage_tasks: Mutex::new(None),
             scheduled_tasks_task: Mutex::new(None),
+            sharing: Sharing::default(),
             p0d: Arc::new(tokio::sync::Mutex::new(p0d)),
             signals,
         });

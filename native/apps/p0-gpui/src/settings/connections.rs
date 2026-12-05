@@ -246,6 +246,7 @@ impl P0App {
         ui::page()
             .child(this_machine)
             .child(linked)
+            .children(self.relay_section(palette, cx))
             .into_any_element()
     }
 }

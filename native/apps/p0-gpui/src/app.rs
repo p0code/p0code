@@ -1060,6 +1060,11 @@ impl Render for P0App {
             self.history.visit(place);
         }
         self.sample_motion(window, cx);
+        let relay_on_screen = matches!(
+            self.view,
+            View::Settings("/settings/access" | "/settings/connections")
+        );
+        self.sync_relay_poll(relay_on_screen, cx);
         // A webview paints over everything the app draws, so a modal hides it, and so does a
         // panel that is still sliding.
         self.sync_webview_visibility(
