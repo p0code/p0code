@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
+import * as GitNetworkCredentials from "@t3tools/source-control-core/server/GitNetworkCredentials";
+import * as Redacted from "effect/Redacted";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -12019,3 +12021,56 @@ it.layer(layerTest)("branch change totals after a failed read", (it) => {
     }),
   );
 });
+
+it.effect(
+  "pins HTTPS Git authorization to the selected remote without changing argv or global config",
+  () =>
+    Effect.gen(function* () {
+      const selected: string[] = [];
+      const network = yield* GitNetworkCredentials.make;
+      yield* network.register((url) => {
+        selected.push(url.href);
+        return Effect.succeed(Redacted.make("AUTHORIZATION: basic fake-work-credential"));
+      });
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          assert(ChildProcess.isStandardCommand(command));
+          if (command.args[0] === "remote")
+            return makeSuccessfulHandle(
+              "origin\thttps://github.com/personal/app.git (fetch)\nwork\thttps://github.com/org/app.git (fetch)\n",
+            );
+          assert.deepEqual(command.args, ["fetch", "work"]);
+          const env = command.options.env ?? {};
+          const count = Number(env.GIT_CONFIG_COUNT);
+          const config = new Map(
+            Array.from({ length: count }, (_, index) => [
+              env[`GIT_CONFIG_KEY_${index}`],
+              env[`GIT_CONFIG_VALUE_${index}`],
+            ]),
+          );
+          assert.equal(
+            config.get("http.https://github.com/org/app.git.extraheader"),
+            "AUTHORIZATION: basic fake-work-credential",
+          );
+          assert.equal(config.get("http.https://github.com/org/app.git.followRedirects"), "false");
+          assert.equal(config.get("credential.https://github.com/org/app.git.helper"), "");
+          assert.equal(config.get("credential.https://github.com/org/app.git.useHttpPath"), "true");
+          assert.isFalse(config.has("http.https://github.com/personal/app.git.extraheader"));
+          return makeSuccessfulHandle("");
+        }),
+      );
+      const driver = yield* makeGitVcsDriverCore().pipe(
+        Effect.provideService(GitNetworkCredentials.GitNetworkCredentials, network),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      const cwd = yield* makeTmpDir();
+      yield* driver.execute({ operation: "testFetch", cwd, args: ["fetch", "work"] });
+      assert.deepEqual(selected, ["https://github.com/org/app.git"]);
+    }).pipe(
+      Effect.provide(
+        layerServerConfig.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);

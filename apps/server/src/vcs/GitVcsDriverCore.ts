@@ -1,3 +1,5 @@
+import * as GitNetworkCredentials from "@t3tools/source-control-core/server/GitNetworkCredentials";
+import * as Redacted from "effect/Redacted";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -1099,6 +1101,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const hostPlatform = yield* HostProcess.Platform;
   const serviceScope = yield* Effect.scope;
   const automaticFetchInterval = yield* VcsAutomaticFetchInterval;
+  const networkCredentials = yield* Effect.serviceOption(
+    GitNetworkCredentials.GitNetworkCredentials,
+  );
   type StatusFetchState = {
     phase: "queued" | "running" | "claimed";
     claimed: Deferred.Deferred<void>;
@@ -1418,7 +1423,128 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ...input.env,
           ...trace2Monitor.env,
         };
-        const serverEnv = { ...baseEnv, ...serverGitConfigEnv(baseEnv, hostPlatform) };
+        const networkEnv = { ...baseEnv };
+        let commandIndex = 0;
+        while (commandInput.args[commandIndex]?.startsWith("-")) {
+          const option = commandInput.args[commandIndex++];
+          if (
+            ["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"].includes(
+              option ?? "",
+            )
+          )
+            commandIndex++;
+        }
+        const command = commandInput.args[commandIndex];
+        const verb =
+          command !== undefined && ["fetch", "push", "pull", "clone", "ls-remote"].includes(command)
+            ? command
+            : undefined;
+        if (
+          verb !== undefined &&
+          Option.isSome(networkCredentials) &&
+          (yield* networkCredentials.value.active)
+        ) {
+          const explicit = commandInput.args.filter((arg) => arg.startsWith("https://"));
+          const remotes =
+            explicit.length > 0
+              ? []
+              : (yield* executeRaw({
+                  operation: "GitVcsDriver.networkRemotes",
+                  cwd: input.cwd,
+                  args: ["remote", "-v"],
+                })).stdout
+                  .split(/\r?\n/)
+                  .flatMap((line) => {
+                    const match = /^(\S+)\s+(https:\/\/\S+) \((fetch|push)\)$/.exec(line);
+                    return match?.[1] !== undefined &&
+                      match[2] !== undefined &&
+                      match[3] === (verb === "push" ? "push" : "fetch")
+                      ? [{ name: match[1], url: match[2] }]
+                      : [];
+                  });
+          const named = remotes.filter((remote) => commandInput.args.includes(remote.name));
+          let defaultRemote = "origin";
+          if (explicit.length === 0 && named.length === 0 && !commandInput.args.includes("--all")) {
+            const branch = (yield* executeRaw({
+              operation: "GitVcsDriver.networkBranch",
+              cwd: input.cwd,
+              args: ["symbolic-ref", "--quiet", "--short", "HEAD"],
+              allowNonZeroExit: true,
+            })).stdout.trim();
+            const keys = [
+              ...(verb === "push" ? [`branch.${branch}.pushRemote`, "remote.pushDefault"] : []),
+              `branch.${branch}.remote`,
+            ];
+            for (const key of keys) {
+              const configured = (yield* executeRaw({
+                operation: "GitVcsDriver.networkRemote",
+                cwd: input.cwd,
+                args: ["config", "--get", key],
+                allowNonZeroExit: true,
+              })).stdout.trim();
+              if (configured !== "") {
+                defaultRemote = configured;
+                break;
+              }
+            }
+          }
+          const urls =
+            explicit.length > 0
+              ? explicit
+              : (commandInput.args.includes("--all")
+                  ? remotes
+                  : named.length > 0
+                    ? named
+                    : remotes.filter((remote) => remote.name === defaultRemote)
+                ).map((remote) => remote.url);
+          for (const remote of new Set(urls)) {
+            const url = URL.parse(remote);
+            if (
+              url === null ||
+              url.protocol !== "https:" ||
+              url.username !== "" ||
+              url.password !== ""
+            )
+              continue;
+            const authorization = yield* networkCredentials.value.authorization(url).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new GitCommandError({
+                    ...gitCommandContext(commandInput),
+                    detail: "Could not choose a GitHub account for this repository.",
+                    cause,
+                  }),
+              ),
+            );
+            if (authorization === undefined) continue;
+            Object.assign(
+              networkEnv,
+              gitConfigEnv(networkEnv, `http.${remote}.extraheader`, "", hostPlatform),
+            );
+            Object.assign(
+              networkEnv,
+              gitConfigEnv(
+                networkEnv,
+                `http.${remote}.extraheader`,
+                Redacted.value(authorization),
+                hostPlatform,
+              ),
+            );
+            Object.assign(
+              networkEnv,
+              gitConfigEnv(networkEnv, `http.${remote}.followRedirects`, "false", hostPlatform),
+            );
+            Object.assign(
+              networkEnv,
+              gitConfigEnv(networkEnv, `credential.${remote}.helper`, "", hostPlatform),
+            );
+            Object.assign(
+              networkEnv,
+              gitConfigEnv(networkEnv, `credential.${remote}.useHttpPath`, "true", hostPlatform),
+            );
+          }
+        }
+        const serverEnv = { ...networkEnv, ...serverGitConfigEnv(networkEnv, hostPlatform) };
         const limits = yield* hookLimits(input);
         // Git reads these from the environment since 2.31, well before it had configured hooks.
         const env = { ...serverEnv };

@@ -42,7 +42,7 @@ and choose **Rescan**.
 
 | Host                               | Setup                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **GitHub**                         | 1) Save a token in **Settings → Source control & issues → GitHub**, 2) set `GH_TOKEN` (`GH_ENTERPRISE_TOKEN` + `GH_HOST` for Enterprise), or 3) sign in with [GitHub CLI](https://cli.github.com/) 2.81.0+ (`gh auth login`; use `--hostname` for Enterprise). Pick accounts or disable hosts in Settings when multiple `gh` logins exist.                                                                                |
+| **GitHub**                         | 1) Save a token in **Settings → Source control & issues → GitHub**, 2) set `GH_TOKEN` (`GH_ENTERPRISE_TOKEN` + `GH_HOST` for Enterprise), or 3) sign in with [GitHub CLI](https://cli.github.com/) 2.81.0+ (`gh auth login`; use `--hostname` for Enterprise). Multiple `gh` accounts are selected automatically per repository; Settings can override the account for a host.                                            |
 | **GitLab**                         | Install [GitLab CLI](https://gitlab.com/gitlab-org/cli) and run `glab auth login`.                                                                                                                                                                                                                                                                                                                                        |
 | **Forgejo / Gitea**                | Install [`fj`](https://codeberg.org/forgejo-contrib/forgejo-cli) (`fj --host https://your-server auth add-token`) or [`tea`](https://gitea.com/gitea/tea) 0.16+ (`tea login add`). Prefers `fj`, falls back to `tea` (use `tea` for subpath-hosted servers). Use full URLs when multiple servers exist.                                                                                                                   |
 | **Bitbucket**                      | Save a repo/project/workspace **Access token** or **Atlassian email + API token** (with repo/PR read-write, `read:user:bitbucket`, `read:workspace:bitbucket`) in **Settings → Source control & issues → Bitbucket**, or set `T3CODE_BITBUCKET_ACCESS_TOKEN` / `T3CODE_BITBUCKET_EMAIL` + `T3CODE_BITBUCKET_API_TOKEN` in the server env (or [`service.env`](./background-service.md#configure-the-service-environment)). |
@@ -60,9 +60,16 @@ order of precedence:
    server's environment.
 3. [GitHub CLI](https://cli.github.com/) 2.81.0 or newer, signed in with `gh auth login`.
 
-If `gh` is signed in to several accounts or hosts, expand **GitHub** in the same place to pick
-the account each host uses or turn a host off. A saved token or `GH_TOKEN` takes precedence
+With several `gh auth login` accounts on a host, p0code uses the repository owner’s account
+when it has access, otherwise an account that can access the repository, preferring write access
+and the active account when access is equal.
+The choice is cached briefly. Failed writes stay on the chosen account. Expand **GitHub** in Settings
+to override the account for a host or turn the host off. A saved token or `GH_TOKEN` takes precedence
 over that choice; a host turned off stays off either way.
+
+Server-run HTTPS fetches and pushes use the same repository account. SSH remotes use your SSH keys.
+Commands agents run in their own shell still use the shell’s Git and `gh` credentials.
+p0code does not switch the active `gh` account.
 
 For GitHub Enterprise, sign in with `gh auth login --hostname YOUR_HOST`. p0code treats a
 custom server name as GitHub once it has a credential for that host.

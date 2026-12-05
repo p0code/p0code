@@ -18,6 +18,10 @@ import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
 
+export const Repository = Context.Reference<string | undefined>("GitHubRepository", {
+  defaultValue: () => undefined,
+});
+
 const DEFAULT_TIMEOUT = Duration.seconds(30);
 /** GitHub's secondary limits penalize concurrent bursts. */
 const CONCURRENCY = 8;
@@ -28,6 +32,7 @@ export const PinnedGitHubCredential = Context.Reference<{
   readonly host: string;
   readonly token: Redacted.Redacted<string>;
   readonly credentialFingerprint: string;
+  readonly account?: string;
   readonly source?: GitHubCredentials.GitHubCredentialSource;
 } | null>("@t3tools/source-control-github/server/GitHubRequestPolicy/PinnedGitHubCredential", {
   defaultValue: () => null,
@@ -110,19 +115,7 @@ export type GitHubApiError =
   | GitHubApiResponseError
   | SourceControlRateLimit.SourceControlRateLimitPausedError;
 
-export function gitHubApiUrls(host: string): { readonly rest: string; readonly graphql: string } {
-  const normalized = normalizeHost(host);
-  if (normalized === "github.com") {
-    return { rest: "https://api.github.com", graphql: "https://api.github.com/graphql" };
-  }
-  if (normalized.endsWith(".ghe.com")) {
-    return {
-      rest: `https://api.${normalized}`,
-      graphql: `https://api.${normalized}/graphql`,
-    };
-  }
-  return { rest: `https://${normalized}/api/v3`, graphql: `https://${normalized}/api/graphql` };
-}
+export { gitHubApiUrls } from "./gitHubApiUrls.ts";
 
 function rateLimitAttributes(
   headers: Readonly<Record<string, string | undefined>>,
@@ -201,6 +194,7 @@ export type GitHubAnswer<A> = {
 
 export interface GitHubRequest {
   readonly host: string;
+  readonly repository?: string | undefined;
   readonly operation: string;
   /** The quota the request spends: `core` for REST, `graphql` for GraphQL. */
   readonly resource: string;
@@ -230,7 +224,7 @@ export class GitHubRequestPolicy extends Context.Service<
      */
     readonly credential: (
       host: string,
-      options?: { readonly personal?: boolean },
+      options?: { readonly personal?: boolean; readonly repository?: string | undefined },
     ) => Effect.Effect<GitHubHeldCredential, GitHubApiError>;
     /** The app sign-in's own credential, whatever else outranks it; none when not signed in. */
     readonly appCredential: (
@@ -241,6 +235,7 @@ export class GitHubRequestPolicy extends Context.Service<
 
 export interface GitHubHeldCredential {
   readonly source?: GitHubCredentials.GitHubCredentialSource;
+  readonly account?: string;
   readonly token: Redacted.Redacted<string>;
   readonly fingerprint: string;
 }
@@ -277,12 +272,13 @@ export const make = Effect.gen(function* () {
   const limits = yield* SourceControlRateLimit.SourceControlRateLimit;
   const slots = yield* Semaphore.make(CONCURRENCY);
 
-  const personalCredential = (host: string) =>
-    credentials.get(host).pipe(
+  const personalCredential = (host: string, repository?: string) =>
+    credentials.get(host, repository).pipe(
       Effect.map((held): ChosenCredential => ({
         token: held.token,
         fingerprint: held.fingerprint,
         source: held.source,
+        ...(held.account === undefined ? {} : { account: held.account }),
         fromApp: false,
       })),
     );
@@ -299,7 +295,11 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const choose = Effect.fn("GitHubRest.credential")(function* (host: string, personal: boolean) {
+  const choose = Effect.fn("GitHubRest.credential")(function* (
+    host: string,
+    personal: boolean,
+    repository?: string,
+  ) {
     const pinned = yield* PinnedGitHubCredential;
     if (pinned !== null) {
       if (pinned.host !== host) {
@@ -309,6 +309,7 @@ export const make = Effect.gen(function* () {
         token: pinned.token,
         fingerprint: pinned.credentialFingerprint,
         ...(pinned.source === undefined ? {} : { source: pinned.source }),
+        ...(pinned.account === undefined ? {} : { account: pinned.account }),
         fromApp: false,
       } satisfies ChosenCredential;
     }
@@ -321,22 +322,38 @@ export const make = Effect.gen(function* () {
         fromApp: false,
       };
     }
-    if (personal) return yield* personalCredential(host);
+    if (personal) return yield* personalCredential(host, repository);
+    const own = personalCredential(host, repository);
+    if (repository !== undefined && credentials.accountCredential !== undefined) {
+      const selected = yield* Effect.result(credentials.accountCredential(host, repository));
+      if (Result.isSuccess(selected) && Option.isSome(selected.success))
+        return { ...selected.success.value, fromApp: false } satisfies ChosenCredential;
+      if (
+        Result.isFailure(selected) &&
+        selected.failure._tag === "GitHubNotSignedInError" &&
+        selected.failure.account !== undefined
+      )
+        return yield* selected.failure;
+    }
     const app = yield* Effect.result(appCredential(host));
     // An app session that cannot refresh right now steps aside for the user's own credential.
     if (Result.isFailure(app)) {
-      return yield* personalCredential(host).pipe(Effect.mapError(() => app.failure));
+      return yield* own.pipe(Effect.mapError(() => app.failure));
     }
-    if (Option.isNone(app.success)) return yield* personalCredential(host);
+    if (Option.isNone(app.success)) return yield* own;
     return { ...app.success.value, fromApp: true } satisfies ChosenCredential;
   });
 
   const credential: GitHubRequestPolicy["Service"]["credential"] = (host, options) =>
-    choose(normalizeHost(host), options?.personal === true).pipe(
-      Effect.map(({ token, fingerprint, source }) => ({
+    Repository.pipe(
+      Effect.flatMap((repository) =>
+        choose(normalizeHost(host), options?.personal === true, options?.repository ?? repository),
+      ),
+      Effect.map(({ token, fingerprint, source, account }) => ({
         token,
         fingerprint,
         ...(source === undefined ? {} : { source }),
+        ...(account === undefined ? {} : { account }),
       })),
     );
 
@@ -349,6 +366,7 @@ export const make = Effect.gen(function* () {
     ) => Effect.Effect<GitHubAnswer<A>, E, R>,
   ) {
     const host = normalizeHost(input.host);
+    const repository = input.repository ?? (yield* Repository);
     const context = { host, operation: input.operation };
     yield* Effect.annotateCurrentSpan({
       "github.host": host,
@@ -410,6 +428,9 @@ export const make = Effect.gen(function* () {
       slots
         .withPermit(
           Effect.gen(function* () {
+            yield* Effect.annotateCurrentSpan(
+              held.account === undefined ? {} : { "github.account": held.account },
+            );
             const lease = yield* quota
               .admit(host, input.resource, { allowReserve: input.allowReserve })
               .pipe(
@@ -438,7 +459,7 @@ export const make = Effect.gen(function* () {
               }),
             );
             if (held.fromApp && refusedToApp(answer)) {
-              const personal = yield* Effect.option(personalCredential(host));
+              const personal = yield* Effect.option(personalCredential(host, repository));
               if (Option.isSome(personal)) {
                 yield* quota.observe(host, answer.headers);
                 yield* limits.recordSuccess({ ...key, lease });
@@ -455,7 +476,7 @@ export const make = Effect.gen(function* () {
         );
 
     // Only an app credential is handed on, so this runs at most twice.
-    let held = yield* choose(host, false);
+    let held = yield* choose(host, false, repository);
     while (true) {
       const outcome = yield* attempt(held);
       if (outcome._tag === "Done") return outcome.value;
