@@ -817,8 +817,10 @@ mod tests {
     fn a_linked_failure_keeps_the_servers_reason() {
         let typed = ClientError::Rpc {
             message: "Link expired".to_owned(),
-            error: Some(json!({"_tag": "PeerLinkThreadReadError", "reason": "unreachable",
-                "label": "Studio", "message": "Studio did not answer."})),
+            error: Some(
+                json!({"_tag": "PeerLinkThreadReadError", "reason": "unreachable",
+                "label": "Studio", "message": "Studio did not answer."}),
+            ),
         };
         let failure = crate::LinkedFailure::from_error(&typed);
         assert_eq!(failure.reason, "unreachable");
@@ -826,8 +828,10 @@ mod tests {
         assert!(failure.retryable);
         let refused = ClientError::Rpc {
             message: "gone".to_owned(),
-            error: Some(json!({"_tag": "PeerLinkThreadReadError", "reason": "thread_not_found",
-                "label": null, "message": "gone"})),
+            error: Some(
+                json!({"_tag": "PeerLinkThreadReadError", "reason": "thread_not_found",
+                "label": null, "message": "gone"}),
+            ),
         };
         assert!(!crate::LinkedFailure::from_error(&refused).retryable);
         // An environment from before this read answers with an unknown method.

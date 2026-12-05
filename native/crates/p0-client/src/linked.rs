@@ -135,6 +135,7 @@ pub async fn load_earlier(
     client: &RpcClient,
     store: &ThreadStore,
     target: &PeerLinkThreadInput,
+    on_begin: impl FnOnce(),
 ) -> bool {
     let Some(cursor) = store.snapshot().history_cursor else {
         return false;
@@ -142,6 +143,7 @@ pub async fn load_earlier(
     if !store.begin_history(&target.thread_id, &cursor) {
         return false;
     }
+    on_begin();
     let page = client
         .request::<_, ThreadHistoryPage>(
             RPC_PEER_LINKS_THREAD_HISTORY_PAGE,

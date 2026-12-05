@@ -8,17 +8,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use p0_client::{
-    AuthMode, ClientConfig, ClientError, ConnectionState, P0dLaunchConfig, P0dProcess, RpcClient,
-    ServerAddress, ShellState, ShellStore, ThreadState, ThreadStore, read_desktop_secret_file,
-    run_durable_stream, wait_until_connected,
+    AuthMode, ClientConfig, ClientError, ConnectionState, LinkedStreamState, P0dLaunchConfig,
+    P0dProcess, RpcClient, ServerAddress, ShellState, ShellStore, ThreadState, ThreadStore,
+    read_desktop_secret_file, run_durable_stream, wait_until_connected,
 };
 use p0_protocol::{
     ApprovalDecision, ArchivedShellSnapshot, DatabaseStorageStatus, DispatchMode,
     EnsureScratchProjectResult, GitPreparePullRequestThreadInput,
     GitPreparePullRequestThreadResult, GitPullRequestRefInput, GitResolvePullRequestResult,
     HostResourcesSnapshot, LaunchInitialMessage, LaunchThreadInput, ModelSelection,
-    OrchestrationCommand, PeerLinkSummary, PluginInfo, PluginsSnapshot, ProjectMutation,
-    RPC_GIT_PREPARE_PULL_REQUEST_THREAD, RPC_GIT_RESOLVE_PULL_REQUEST,
+    OrchestrationCommand, PeerLinkSummary, PeerLinkThreadInput, PluginInfo, PluginsSnapshot,
+    ProjectMutation, RPC_GIT_PREPARE_PULL_REQUEST_THREAD, RPC_GIT_RESOLVE_PULL_REQUEST,
     RPC_ORCHESTRATION_SUBSCRIBE_SHELL, RPC_ORCHESTRATION_SUBSCRIBE_THREAD, RPC_PLUGINS_SUBSCRIBE,
     RPC_PROJECTS_ENSURE_SCRATCH, RPC_PROJECTS_MUTATE, RPC_SCHEDULED_TASKS_SUBSCRIBE,
     RPC_SERVER_GET_DATABASE_STORAGE, RPC_SERVER_GET_STORAGE_CLEANUP_REPORT,
@@ -79,6 +79,10 @@ pub struct AppBridge {
     notice: Arc<Mutex<Option<String>>>,
     changed: Arc<Notify>,
     thread_task: Mutex<Option<JoinHandle<()>>>,
+    /// The thread of a linked environment being read, and how its stream is doing.
+    linked: Mutex<Option<PeerLinkThreadInput>>,
+    linked_state: Arc<Mutex<LinkedStreamState>>,
+    linked_retry: Arc<Notify>,
     terminal_task: Mutex<Option<JoinHandle<()>>>,
     plugins_task: Mutex<Option<JoinHandle<()>>>,
     device_task: Mutex<Option<JoinHandle<()>>>,
@@ -177,6 +181,9 @@ impl AppBridge {
             notice: Arc::new(Mutex::new(attach_notice)),
             changed: Arc::new(Notify::new()),
             thread_task: Mutex::new(None),
+            linked: Mutex::new(None),
+            linked_state: Arc::new(Mutex::new(LinkedStreamState::Reading)),
+            linked_retry: Arc::new(Notify::new()),
             terminal_task: Mutex::new(None),
             plugins_task: Mutex::new(None),
             device_task: Mutex::new(None),
@@ -965,6 +972,7 @@ impl AppBridge {
             prev.abort();
         }
         self.thread.reset(Some(thread_id.clone()));
+        *self.linked.lock().unwrap() = None;
         self.touch();
 
         let store = self.thread.clone();
@@ -991,6 +999,60 @@ impl AppBridge {
                 }
             },
         )));
+    }
+
+    /// Reads a thread of the linked environment `environment_id` through this one, into the same
+    /// thread store an open thread uses: it replaces whatever thread was open.
+    pub fn select_linked_thread(&self, environment_id: String, thread_id: String) {
+        let mut slot = self.thread_task.lock().unwrap();
+        if let Some(prev) = slot.take() {
+            prev.abort();
+        }
+        self.thread.reset(Some(thread_id.clone()));
+        *self.linked_state.lock().unwrap() = LinkedStreamState::Reading;
+        let target = PeerLinkThreadInput {
+            environment_id,
+            thread_id,
+        };
+        *self.linked.lock().unwrap() = Some(target.clone());
+        self.touch();
+        let state = self.linked_state.clone();
+        let changed = self.changed.clone();
+        *slot = Some(self.rt.spawn(p0_client::run_linked_thread(
+            self.client.clone(),
+            target,
+            self.thread.clone(),
+            self.linked_retry.clone(),
+            move |next| *state.lock().unwrap() = next,
+            move || changed.notify_one(),
+        )));
+    }
+
+    /// How the open linked thread's stream is doing.
+    pub fn linked_state(&self) -> LinkedStreamState {
+        self.linked_state.lock().unwrap().clone()
+    }
+
+    /// Asks for the linked thread again at once, without waiting out the retry delay.
+    pub fn retry_linked(&self) {
+        self.linked_retry.notify_one();
+    }
+
+    /// Loads the turns before the ones the open linked thread shows.
+    pub fn load_earlier_linked(&self) {
+        let Some(target) = self.linked.lock().unwrap().clone() else {
+            return;
+        };
+        let (client, store, changed) = (
+            self.client.clone(),
+            self.thread.clone(),
+            self.changed.clone(),
+        );
+        self.rt.spawn(async move {
+            let begun = changed.clone();
+            p0_client::load_earlier(&client, &store, &target, move || begun.notify_one()).await;
+            changed.notify_one();
+        });
     }
 
     /// One read-only request, awaited from the UI; the caller decides how to show a failure.
@@ -1209,6 +1271,7 @@ impl AppBridge {
         if let Some(prev) = self.thread_task.lock().unwrap().take() {
             prev.abort();
         }
+        *self.linked.lock().unwrap() = None;
         self.thread.reset(None);
         self.touch();
     }
