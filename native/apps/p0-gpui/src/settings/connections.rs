@@ -190,24 +190,41 @@ impl P0App {
                 ));
             }
             Some(links) if links.is_empty() => {
-                linked = linked.row(self.row(palette, "No linked environments", ""));
+                linked = linked.row(self.row(
+                    palette,
+                    "No linked environments",
+                    "Link another machine running p0code, such as a VPS, so agents here can launch and drive threads there.",
+                ));
             }
             Some(links) => {
                 for link in links {
-                    let color = match link.status.as_str() {
-                        "reachable" => palette.success,
-                        "expired" => palette.error,
-                        _ => palette.warning,
+                    let error = link.last_error.clone().filter(|e| !e.is_empty());
+                    // The web's `peerLinkStatusText`, less its days-until-expiry warning.
+                    let (color, status) = match link.status.as_str() {
+                        "expired" => (
+                            palette.error,
+                            self.text("Expired. Link it again with a new pairing code."),
+                        ),
+                        "unreachable" => (
+                            palette.muted_foreground.opacity(0.3),
+                            error.map_or_else(
+                                || self.text("Not answering right now."),
+                                SharedString::from,
+                            ),
+                        ),
+                        _ => match error {
+                            Some(error) => (palette.error, error.into()),
+                            None => (palette.success, self.text("Reachable")),
+                        },
                     };
                     let unlink = link.environment_id.clone();
-                    let mut description = vec![link.access.clone(), link.status.clone()];
-                    description.extend(link.urls.iter().cloned());
-                    description.extend(link.last_error.iter().filter(|e| !e.is_empty()).cloned());
+                    let access = self.text(link_access_copy(&link.access).0);
+                    let description = format!("{access} · {status} · {}", link.urls.join(", "));
                     linked =
                         linked.row(
                             ui::row(palette, link.label.clone())
                                 .title_extra(status_dot(color))
-                                .description(description.join(" · "))
+                                .description(description)
                                 .control(
                                     Button::new(SharedString::from(format!(
                                         "peer-forget-{}",
