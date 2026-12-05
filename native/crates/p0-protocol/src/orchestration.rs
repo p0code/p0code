@@ -642,7 +642,7 @@ pub struct AppThread {
     pub last_visited_at: Option<String>,
     /// The thread's one guest link, while there is one. It stays after it expires.
     #[serde(rename = "guestShare", default)]
-    pub guest_share: Option<ThreadGuestShare>,
+    pub guest_share: Option<Box<ThreadGuestShare>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

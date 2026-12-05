@@ -454,12 +454,9 @@ impl P0App {
             None => (self.motion.leaving_dialog.as_ref()?, false),
         };
         let fade = self.motion.dialog;
-        // These two are not a field with a confirm button, so they draw their own.
-        match dialog {
-            Dialog::GuestShare(d) => {
-                return Some(self.render_guest_dialog(d, interactive, palette, cx));
-            }
-            _ => {}
+        // Not a field with a confirm button, so it draws its own.
+        if let Dialog::GuestShare(d) = dialog {
+            return Some(self.render_guest_dialog(d, interactive, palette, cx));
         }
         let (title, input, confirm, error, busy, folder) = match dialog {
             Dialog::AddProject {

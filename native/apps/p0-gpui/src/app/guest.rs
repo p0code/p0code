@@ -90,7 +90,7 @@ impl P0App {
             .filter(|p| p.thread.id == thread_id)?
             .thread
             .guest_share
-            .as_ref()
+            .as_deref()
     }
 
     /// Whether the thread has guest messages the owner has not answered, which the server
@@ -440,7 +440,7 @@ impl P0App {
             .thread
             .projection
             .as_ref()
-            .and_then(|p| p.thread.guest_share.as_ref());
+            .and_then(|p| p.thread.guest_share.as_deref());
         let Some(Ok(at)) = share.map(|s| DateTime::parse_from_rfc3339(&s.expires_at)) else {
             return;
         };
