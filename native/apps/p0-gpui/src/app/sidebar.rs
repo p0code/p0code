@@ -1332,6 +1332,9 @@ impl P0App {
         let id = thread.id.clone();
         let label = |s: &str| SharedString::from(self.i18n.tr(s).to_owned());
         let (rename, archive, delete) = (label("Rename thread"), label("Archive"), label("Delete"));
+        let share = self
+            .can_share_with_guest()
+            .then(|| label("Share with guest"));
         let pin = self.server_capability("threadPinning").then(|| {
             let pinned = thread.pinned_at.is_some();
             (
@@ -1409,9 +1412,13 @@ impl P0App {
                     });
                 }
             }
-            menu.separator()
-                .item(item(rename.clone(), P0App::open_rename))
-                .item(item(archive.clone(), P0App::archive_thread_asking))
+            let mut menu = menu
+                .separator()
+                .item(item(rename.clone(), P0App::open_rename));
+            if let Some(text) = &share {
+                menu = menu.item(item(text.clone(), P0App::open_guest_share));
+            }
+            menu.item(item(archive.clone(), P0App::archive_thread_asking))
                 .separator()
                 .item(item(delete.clone(), P0App::delete_thread_asking))
         }
@@ -1433,6 +1440,10 @@ impl P0App {
         let status = |label: &str, name, color| Some((self.i18n.tr(label).to_owned(), name, color));
         if thread.pending_runtime_request.is_some() {
             return status("Approval", "shield-alert", palette.warning);
+        }
+        // A guest is waiting on the owner; the agent's own requests come first.
+        if thread.pending_guest_message_count > 0 {
+            return status("Request", "user-round", palette.guest_foreground);
         }
         match thread.status {
             ThreadStatus::Preparing | ThreadStatus::Starting => {

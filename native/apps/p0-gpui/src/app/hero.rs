@@ -454,6 +454,13 @@ impl P0App {
             None => (self.motion.leaving_dialog.as_ref()?, false),
         };
         let fade = self.motion.dialog;
+        // These two are not a field with a confirm button, so they draw their own.
+        match dialog {
+            Dialog::GuestShare(d) => {
+                return Some(self.render_guest_dialog(d, interactive, palette, cx));
+            }
+            _ => {}
+        }
         let (title, input, confirm, error, busy, folder) = match dialog {
             Dialog::AddProject {
                 input, error, busy, ..
@@ -472,6 +479,7 @@ impl P0App {
                 ("Custom snooze", None, "Snooze", error.clone(), false, false)
             }
             Dialog::CheckoutPullRequest(d) => ("", Some(&d.input), "", None, false, false),
+            Dialog::GuestShare(_) => unreachable!("drawn above"),
         };
         let pull_request = match dialog {
             Dialog::CheckoutPullRequest(d) => Some(d),
@@ -558,21 +566,7 @@ impl P0App {
         let pull_request_body = pull_request
             .map(|d| self.render_pull_request_body(d, palette, cx))
             .unwrap_or_default();
-        let card = div()
-            .id("dialog-card")
-            .occlude()
-            .w(px(448.0))
-            .max_w_full()
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .p(px(20.0))
-            .rounded(px(tokens::RADIUS_XL))
-            .bg(palette.popover)
-            .border_1()
-            .border_color(palette.border)
-            .shadow(shadow(tokens::SHADOW_XS))
-            .opacity(fade)
+        let card = dialog_card(palette, 448.0, fade)
             .child(
                 div()
                     .text_size(px(tokens::TEXT_BASE.size))
@@ -595,28 +589,63 @@ impl P0App {
                     .child(SharedString::from(error))
             }))
             .child(buttons);
-        Some(
-            div()
-                .id("dialog-backdrop")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(px(16.0))
-                .bg(palette.backdrop.opacity(palette.backdrop.a * fade))
-                .when(interactive, |d| {
-                    d.occlude()
-                        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                            cx.stop_propagation();
-                            this.close_dialog(window, cx);
-                        }))
-                        .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx)))
-                })
-                .child(card.on_click(|_, _, cx| cx.stop_propagation()))
-                .into_any_element(),
-        )
+        Some(self.dialog_overlay(card, interactive, palette, cx))
     }
+
+    /// The dimmed page behind a dialog. A press on it or Esc closes the dialog.
+    pub(super) fn dialog_overlay(
+        &self,
+        card: gpui_kit::Stateful<gpui_kit::Div>,
+        interactive: bool,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let fade = self.motion.dialog;
+        div()
+            .id("dialog-backdrop")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(16.0))
+            .bg(palette.backdrop.opacity(palette.backdrop.a * fade))
+            .when(interactive, |d| {
+                d.occlude()
+                    .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                        cx.stop_propagation();
+                        this.close_dialog(window, cx);
+                    }))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx)))
+            })
+            .child(card.on_click(|_, _, cx| cx.stop_propagation()))
+            .into_any_element()
+    }
+}
+
+/// A dialog's popover card.
+pub(super) fn dialog_card(
+    palette: &AppPalette,
+    width: f32,
+    fade: f32,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id("dialog-card")
+        .occlude()
+        .w(px(width))
+        .max_w_full()
+        .max_h_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .p(px(20.0))
+        .rounded(px(tokens::RADIUS_XL))
+        .bg(palette.popover)
+        .border_1()
+        .border_color(palette.border)
+        .shadow(shadow(tokens::SHADOW_XS))
+        .opacity(fade)
 }

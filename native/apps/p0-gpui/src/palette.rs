@@ -23,6 +23,7 @@ pub enum PaletteAction {
     ToggleTerminal,
     TogglePanel(crate::right_panel::PanelTab),
     Reconnect,
+    ShareWithGuest(String),
     OpenMenu(PaletteMenu),
 }
 

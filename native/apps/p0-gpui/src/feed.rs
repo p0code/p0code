@@ -22,7 +22,9 @@ use crate::app::P0App;
 use crate::attachments::{FeedImageState, file_badge, human_size};
 use crate::md_view::{BODY_LINE, BODY_SIZE, MdStyle};
 use crate::theme::AppPalette;
-use crate::timeline::{DisplayRow, PlannedRow, elapsed_ms, format_duration, plan_rows};
+use crate::timeline::{
+    DisplayRow, PlannedRow, elapsed_ms, format_duration, plan_rows, push_guest_rows,
+};
 use crate::work_rows::FullItem;
 
 /// Above the first row, so it starts where the web's does under its header.
@@ -225,18 +227,31 @@ impl P0App {
                 elapsed_ms, open, ..
             } => (elapsed_ms, open).hash(&mut h),
             DisplayRow::Working { started_at, .. } => started_at.hash(&mut h),
+            DisplayRow::GuestPending { message_id } => {
+                self.guest.busy.contains(message_id).hash(&mut h);
+            }
         }
         h.finish()
     }
 
     /// Brings the scroller in line with the open thread.
     pub(crate) fn sync_feed(&mut self, cx: &mut Context<Self>) {
-        let display = self
+        let mut display = self
             .thread
             .projection
             .as_ref()
             .map(|p| plan_rows(&p.visible_turn_items, &p.runs, &self.expanded_items))
             .unwrap_or_default();
+        // Only the owner answers a guest, so a thread read from a linked machine shows none.
+        if !self.reading_linked()
+            && let Some(share) = self
+                .thread
+                .projection
+                .as_ref()
+                .and_then(|p| p.thread.guest_share.as_ref())
+        {
+            push_guest_rows(&mut display, share.pending().map(|m| m.id.as_str()));
+        }
         let mut rows: Vec<(String, u64)> = display
             .iter()
             .map(|d| (d.id.clone(), self.planned_signature(d)))
@@ -373,6 +388,9 @@ impl P0App {
             DisplayRow::Working { started_at, .. } => {
                 self.render_working(started_at.as_deref(), &palette)
             }
+            DisplayRow::GuestPending { message_id } => {
+                self.render_guest_pending(message_id, &palette, cx)
+            }
         };
         div()
             .w_full()
@@ -464,6 +482,7 @@ impl P0App {
         &mut self,
         item_id: &str,
         text: &str,
+        guest: Option<&str>,
         attachments: &[ChatAttachment],
         updated_at: &str,
         palette: &AppPalette,
@@ -478,6 +497,15 @@ impl P0App {
             .flex_col()
             .items_end()
             .gap(px(4.0));
+        if let Some(name) = guest {
+            stack = stack.child(
+                div()
+                    .pr(px(4.0))
+                    .text_size(px(p0_theme::TEXT_XS.size))
+                    .text_color(palette.guest_foreground)
+                    .child(SharedString::from(name.to_owned())),
+            );
+        }
         if !attachments.is_empty() {
             stack = stack.child(self.render_user_attachments(item_id, attachments, palette, cx));
         }
@@ -489,7 +517,11 @@ impl P0App {
                         .min_w_0()
                         .p(px(12.0))
                         .rounded(px(p0_theme::RADIUS_X2XL))
-                        .bg(palette.message_user)
+                        .bg(if guest.is_some() {
+                            palette.guest_surface
+                        } else {
+                            palette.message_user
+                        })
                         .child(self.render_markdown(
                             item_id,
                             &blocks,
@@ -552,16 +584,23 @@ impl P0App {
                 text,
                 attachments,
                 updated_at,
+                context,
                 ..
-            } => self.render_user_message(
-                &item_id,
-                text,
-                attachments,
-                updated_at,
-                palette,
-                window,
-                cx,
-            ),
+            } => {
+                // A guest's message shows their words under their name, not the line the
+                // agent was given about who sent it.
+                let guest = context.as_ref().and_then(|c| c.guest.as_ref());
+                self.render_user_message(
+                    &item_id,
+                    guest.map_or(text.as_str(), |g| g.text.as_str()),
+                    guest.map(|g| g.name.as_str()),
+                    attachments,
+                    updated_at,
+                    palette,
+                    window,
+                    cx,
+                )
+            }
             TurnItem::AssistantMessage {
                 text,
                 streaming,
@@ -647,7 +686,7 @@ impl P0App {
         }
     }
 
-    fn render_user_attachments(
+    pub(crate) fn render_user_attachments(
         &mut self,
         item_id: &str,
         attachments: &[ChatAttachment],

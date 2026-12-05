@@ -48,6 +48,9 @@ fn after_snooze(thread: &ThreadShell, at: Option<&str>) -> bool {
 /// When a request for the user or a fresh failure ended the snooze early; completed runs never
 /// do. A question that was already waiting when the thread was snoozed stays snoozed.
 fn raised_hand_at(thread: &ThreadShell) -> Option<&str> {
+    if thread.pending_guest_message_count > 0 {
+        return Some(&thread.updated_at);
+    }
     if let Some(request) = &thread.pending_runtime_request {
         let question = matches!(request.kind, RuntimeRequestKind::UserInput);
         if !question || after_snooze(thread, Some(&request.created_at)) {
@@ -90,6 +93,8 @@ pub(super) fn can_snooze(thread: &ThreadShell) -> bool {
         .as_ref()
         .is_some_and(|r| !matches!(r.kind, RuntimeRequestKind::UserInput));
     !approval
+        // A waiting guest message would wake it at once.
+        && thread.pending_guest_message_count == 0
         && !matches!(
             thread.status,
             ThreadStatus::Queued | ThreadStatus::Preparing | ThreadStatus::Starting
@@ -536,5 +541,20 @@ mod tests {
         assert_eq!(label("2026-01-02T01:01:00Z"), "2h");
         assert_eq!(label("2026-01-04T01:00:00Z"), "3d");
         assert_eq!(label("9999-12-31T00:00:00.000Z"), "Hidden");
+    }
+
+    #[test]
+    fn a_waiting_guest_blocks_snooze_and_ends_one() {
+        let snoozed = json!({
+            "snoozedAt": "2026-01-02T00:00:00Z", "snoozedUntil": "2030-01-01T00:00:00Z",
+        });
+        let now = Utc.with_ymd_and_hms(2026, 3, 1, 0, 0, 0).unwrap();
+        let quiet = thread(snoozed.clone());
+        assert!(can_snooze(&quiet) && is_snoozed(&quiet, now));
+
+        let mut waiting = snoozed;
+        waiting["pendingGuestMessageCount"] = json!(1);
+        let waiting = thread(waiting);
+        assert!(!can_snooze(&waiting) && !is_snoozed(&waiting, now));
     }
 }

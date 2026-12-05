@@ -34,6 +34,8 @@ pub enum DisplayRow {
         run_id: String,
         started_at: Option<String>,
     },
+    /// A guest's message waiting for the owner, after everything the thread holds.
+    GuestPending { message_id: String },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +50,24 @@ pub struct PlannedRow {
 
 pub fn fold_key(run_id: &str) -> String {
     format!("fold:{run_id}")
+}
+
+/// Lists the guest messages waiting for the owner at the end of the feed, where the web's
+/// timeline footer has them.
+pub fn push_guest_rows<'a>(rows: &mut Vec<PlannedRow>, ids: impl Iterator<Item = &'a str>) {
+    for message_id in ids {
+        if let Some(last) = rows.last_mut() {
+            last.gap = TURN_GAP;
+        }
+        rows.push(PlannedRow {
+            id: format!("guest:{message_id}"),
+            row: DisplayRow::GuestPending {
+                message_id: message_id.to_owned(),
+            },
+            gap: 0.0,
+            terminal: false,
+        });
+    }
 }
 
 pub fn run_id(item: &TurnItem) -> Option<&str> {
@@ -535,5 +555,20 @@ pub(crate) mod tests {
         assert_eq!(format_duration(187_000), "3m 7s");
         assert_eq!(format_duration(3_723_000), "1h 2m 3s");
         assert_eq!(format_duration(120_000), "2m");
+    }
+
+    #[test]
+    fn waiting_guest_messages_follow_the_last_row() {
+        let items = [item("u", "r", "user_message")];
+        let mut rows = plan_rows(&items, &[], &Default::default());
+        let before = rows.len();
+        push_guest_rows(&mut rows, ["g1", "g2"].into_iter());
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids[before..], ["guest:g1", "guest:g2"]);
+        assert!(rows[..rows.len() - 1].iter().all(|r| r.gap > 0.0));
+        assert_eq!(rows.last().map(|r| r.gap), Some(0.0));
+
+        push_guest_rows(&mut rows, std::iter::empty());
+        assert_eq!(rows.len(), before + 2);
     }
 }

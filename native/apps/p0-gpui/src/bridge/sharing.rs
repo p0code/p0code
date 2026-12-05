@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use p0_client::{ClientError, RelayCredential};
+use p0_client::{ClientError, RelayCredential, RpcClient};
 use p0_protocol::SelfRelayStatus;
 use tracing::warn;
 
@@ -38,6 +38,28 @@ pub struct Sharing {
 }
 
 impl AppBridge {
+    /// Runs one call on the client for a caller that shows its own outcome.
+    pub fn call<R, F, M>(
+        &self,
+        make: M,
+    ) -> impl Future<Output = Result<R, ClientError>> + use<R, F, M>
+    where
+        M: FnOnce(RpcClient) -> F,
+        R: Send + 'static,
+        F: Future<Output = Result<R, ClientError>> + Send + 'static,
+    {
+        let task = self.rt.spawn(make(self.client.clone()));
+        let changed = self.changed.clone();
+        async move {
+            let result = match task.await {
+                Ok(result) => result,
+                Err(_) => Err(ClientError::Closed),
+            };
+            changed.notify_one();
+            result
+        }
+    }
+
     pub fn relay(&self) -> RelayView {
         self.sharing.relay.lock().unwrap().clone()
     }

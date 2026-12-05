@@ -173,6 +173,12 @@ impl P0App {
                 .into_any_element(),
         });
 
+        if let Some(id) = thread.map(|t| t.id.clone())
+            && let Some(indicator) = self.render_guest_indicator(&id, palette, cx)
+        {
+            crumbs = crumbs.child(indicator);
+        }
+
         // Both panels belong to a thread; a draft shows the toggles disabled.
         let ready = thread.is_some();
         let terminal_open = self.terminal.is_some();

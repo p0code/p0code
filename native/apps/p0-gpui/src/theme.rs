@@ -40,6 +40,10 @@ pub struct AppPalette {
     pub error: Hsla,
     pub error_surface: Hsla,
     pub info: Hsla,
+    /// A guest link's messages and the sidebar's Request status.
+    pub guest: Hsla,
+    pub guest_foreground: Hsla,
+    pub guest_surface: Hsla,
     pub backdrop: Hsla,
     pub sidebar: Hsla,
     pub sidebar_foreground: Hsla,
@@ -171,6 +175,9 @@ impl AppPalette {
             error: c(a.error_foreground),
             error_surface: c(a.error_surface),
             info: c(a.info_foreground),
+            guest: c(a.guest),
+            guest_foreground: c(a.guest_foreground),
+            guest_surface: c(a.guest_surface),
             // The web's `dialog-backdrop` (index.css), which also blurs.
             backdrop: c(a.background).opacity(if dark { 0.64 } else { 0.6 }),
             sidebar: c(s.sidebar),

@@ -286,6 +286,18 @@ impl P0App {
             Some("U"),
             PaletteAction::OpenUsage,
         );
+        if let Some(id) = self
+            .selected_thread_id
+            .clone()
+            .filter(|_| self.linked.is_none() && self.can_share_with_guest())
+        {
+            action(
+                t("Share with guest"),
+                "user-plus",
+                None,
+                PaletteAction::ShareWithGuest(id),
+            );
+        }
         action(t("Reconnect"), "refresh-cw", None, PaletteAction::Reconnect);
         if let Some(first) = items.first_mut() {
             first.strong = current.map(|(_, title)| title);
@@ -467,6 +479,7 @@ impl P0App {
             PaletteAction::NewThreadIn(project) => self.start_new_thread(Some(project), window, cx),
             PaletteAction::NewScratchThread => self.start_scratch_thread(cx),
             PaletteAction::AddProject => self.open_add_project(window, cx),
+            PaletteAction::ShareWithGuest(id) => self.open_guest_share(id, window, cx),
             PaletteAction::SwitchModel(selection) => self.pick_model(selection, cx),
             PaletteAction::OpenSettings(path) => self.open_settings(path, cx),
             PaletteAction::OpenUsage => self.open_usage(cx),

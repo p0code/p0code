@@ -38,6 +38,7 @@ mod chrome;
 mod details;
 mod drag;
 mod flow;
+mod guest;
 mod hero;
 mod history;
 mod hover;
@@ -170,6 +171,7 @@ pub struct P0App {
     notify_timer: Option<(i64, gpui_kit::Task<()>)>,
     toasts: toasts::Toasts,
     welcome: welcome::Welcome,
+    pub(crate) guest: guest::GuestUi,
     toast_timer: Option<gpui_kit::Task<()>>,
     /// The window has focus, which is when toasts are shown and their clocks run.
     window_active: bool,
@@ -298,6 +300,7 @@ impl P0App {
             notify_timer: None,
             toasts: Default::default(),
             welcome: Default::default(),
+            guest: Default::default(),
             toast_timer: None,
             window_active: true,
             hovered_row: None,
@@ -1063,8 +1066,9 @@ impl Render for P0App {
         let relay_on_screen = matches!(
             self.view,
             View::Settings("/settings/access" | "/settings/connections")
-        );
+        ) || matches!(self.dialog, Some(threads::Dialog::GuestShare(_)));
         self.sync_relay_poll(relay_on_screen, cx);
+        self.sync_guest_expiry(cx);
         // A webview paints over everything the app draws, so a modal hides it, and so does a
         // panel that is still sliding.
         self.sync_webview_visibility(

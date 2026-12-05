@@ -38,6 +38,8 @@ pub enum Dialog {
         input: Entity<InputState>,
         _sub: Subscription,
     },
+    /// The web's "Share with guest".
+    GuestShare(Box<super::guest::GuestShareDialog>),
     /// The web's `PullRequestThreadDialog`, opened from the branch picker.
     CheckoutPullRequest(Box<super::pr_dialog::PullRequestDialog>),
     /// The web's `CustomSnoozeDialog`; the date can be typed or picked from a calendar.
@@ -409,6 +411,7 @@ impl P0App {
             Some(Dialog::CheckoutPullRequest(_)) => {
                 self.check_out_pull_request("worktree", window, cx)
             }
+            Some(Dialog::GuestShare(_)) => {}
             Some(Dialog::CustomSnooze {
                 thread_id,
                 by_date,
