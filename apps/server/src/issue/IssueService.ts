@@ -152,7 +152,7 @@ function listCursorKey(project: ProjectTrackerBinding): string {
 }
 
 function viewerKey(project: ProjectTrackerBinding): string {
-  return project.tracker === "github"
+  return project.tracker === "github" || project.tracker === "forgejo"
     ? `${project.host} ${project.scope}`
     : project.accountId === null
       ? project.host

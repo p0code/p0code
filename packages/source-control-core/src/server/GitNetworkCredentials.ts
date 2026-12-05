@@ -14,12 +14,15 @@ export type Resolver = (
   url: URL,
 ) => Effect.Effect<Redacted.Redacted<string> | undefined, GitNetworkCredentialError>;
 
-/** Registered after drivers load, so Git transport does not depend on forge discovery. */
+/**
+ * Registered after drivers load, so Git transport does not depend on forge discovery. Each forge
+ * registers one resolver under its own name; the first that answers for a URL wins.
+ */
 export class GitNetworkCredentials extends Context.Service<
   GitNetworkCredentials,
   {
     readonly active: Effect.Effect<boolean>;
-    readonly register: (resolve: Resolver) => Effect.Effect<void>;
+    readonly register: (name: string, resolve: Resolver) => Effect.Effect<void>;
     readonly authorization: (
       url: URL,
     ) => Effect.Effect<Redacted.Redacted<string> | undefined, GitNetworkCredentialError>;
@@ -27,13 +30,19 @@ export class GitNetworkCredentials extends Context.Service<
 >()("@t3tools/source-control-core/server/GitNetworkCredentials") {}
 
 export const make = Effect.gen(function* () {
-  const resolver = yield* Ref.make<Resolver | undefined>(undefined);
+  const resolvers = yield* Ref.make<ReadonlyMap<string, Resolver>>(new Map());
   return GitNetworkCredentials.of({
-    active: Ref.get(resolver).pipe(Effect.map((resolve) => resolve !== undefined)),
-    register: Effect.fn("GitNetworkCredentials.register")((resolve) => Ref.set(resolver, resolve)),
-    authorization: Effect.fn("GitNetworkCredentials.authorization")((url) =>
-      Ref.get(resolver).pipe(Effect.flatMap((resolve) => resolve?.(url) ?? Effect.undefined)),
+    active: Ref.get(resolvers).pipe(Effect.map((all) => all.size > 0)),
+    register: Effect.fn("GitNetworkCredentials.register")((name, resolve) =>
+      Ref.update(resolvers, (all) => new Map(all).set(name, resolve)),
     ),
+    authorization: Effect.fn("GitNetworkCredentials.authorization")(function* (url) {
+      for (const resolve of (yield* Ref.get(resolvers)).values()) {
+        const authorization = yield* resolve(url);
+        if (authorization !== undefined) return authorization;
+      }
+      return undefined;
+    }),
   });
 });
 export const layer = Layer.effect(GitNetworkCredentials, make);

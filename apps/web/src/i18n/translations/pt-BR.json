@@ -13387,5 +13387,7 @@
   "1bc9e950a90ac82f": "Implantando…",
   "0b368305b31a99a7": "Implantar app",
   "c1b27cad36ba9390": "Reimplantar",
-  "58c9024be4791706": "Imagem"
+  "58c9024be4791706": "Imagem",
+  "35ae349f7df7a3bf": "Logins",
+  "832c321fd6556f7d": "Um por linha: uma URL de servidor, proprietário ou repositório e, em seguida, o login do tea ou a conta a usar ali. Caso contrário, o p0code escolhe a conta do proprietário e depois uma que possa escrever."
 }

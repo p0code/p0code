@@ -69,7 +69,7 @@ const makeInstance = Effect.gen(function* () {
     Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
       if (Option.isSome(network))
-        yield* network.value.register((url) => {
+        yield* network.value.register("github", (url) => {
           if (url.protocol !== "https:" || url.username !== "" || url.password !== "")
             return Effect.undefined;
           const repository = url.pathname.slice(1).replace(/\.git\/?$/, "");

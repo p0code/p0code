@@ -87,6 +87,15 @@ account. Settings shows the detected CLI. Forgejo and Gitea share one integratio
 Servers hosted under a URL subpath, such as `https://example.com/forgejo`, use `tea` because
 fj does not preserve the subpath when checking its account.
 
+fj keeps one login per server, so sign several accounts on one server in with `tea login add`.
+For each repository p0code then uses the account that owns it, otherwise one that can write
+to it, then one that can read it. The choice is cached briefly. To choose yourself, list a
+server, owner or repository URL and a login or account name per line under **Settings →
+Source control & issues → Forgejo → Logins**; the longest matching URL wins, and a
+chosen login that is signed out is an error. Server-run HTTPS fetches, pushes and clones use
+the same account, sending its token only to that login's own HTTPS server. p0code never
+changes tea's default login.
+
 When cloning or publishing, use a full repository URL to select a specific server.
 You can use `owner/repo` when only one fj server is configured, or with your default `tea`
 login when fj is unavailable or unconfigured. With multiple fj servers, use the full URL.

@@ -1511,7 +1511,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 (cause) =>
                   new GitCommandError({
                     ...gitCommandContext(commandInput),
-                    detail: "Could not choose a GitHub account for this repository.",
+                    detail: "Could not choose an account for this repository.",
                     cause,
                   }),
               ),

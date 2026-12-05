@@ -12028,7 +12028,7 @@ it.effect(
     Effect.gen(function* () {
       const selected: string[] = [];
       const network = yield* GitNetworkCredentials.make;
-      yield* network.register((url) => {
+      yield* network.register("test", (url) => {
         selected.push(url.href);
         return Effect.succeed(Redacted.make("AUTHORIZATION: basic fake-work-credential"));
       });

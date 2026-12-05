@@ -13388,5 +13388,7 @@
   "1bc9e950a90ac82f": "Wird bereitgestellt…",
   "0b368305b31a99a7": "App bereitstellen",
   "c1b27cad36ba9390": "Erneut bereitstellen",
-  "58c9024be4791706": "Image"
+  "58c9024be4791706": "Image",
+  "35ae349f7df7a3bf": "Anmeldungen",
+  "832c321fd6556f7d": "Eine pro Zeile: eine Server-, Besitzer- oder Repository-URL, dann die tea-Anmeldung oder das Konto für diese Stelle. Andernfalls wählt p0code das Konto des Besitzers, danach eines mit Schreibzugriff."
 }

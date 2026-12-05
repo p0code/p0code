@@ -391,7 +391,8 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
       kind: KIND,
       capabilities: CAPABILITIES,
 
-      getViewer: (input) => getViewer({ ...input, scope: "" }, "getViewer"),
+      // The repository decides which of several accounts on its server is the viewer.
+      getViewer: (input) => getViewer({ ...input, scope: input.scope ?? "" }, "getViewer"),
 
       listIssues: Effect.fn("ForgejoIssueTracker.listIssues")(function* (input) {
         const page = parsePage(input.cursor);
