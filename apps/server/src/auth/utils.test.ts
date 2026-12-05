@@ -173,4 +173,22 @@ describe("session cookie isolation", () => {
 
     expect(first).toBe(second);
   });
+
+  it("keeps a p0d server's cookie stable across its port changes, per data folder", () => {
+    const name = (port: number, instanceKey: string, mode: "web" | "desktop" = "web") =>
+      resolveSessionCookieName({
+        mode,
+        port,
+        host: "127.0.0.1",
+        instanceKey,
+        environmentId: "environment-one",
+        development: false,
+        supervised: true,
+      });
+
+    expect(name(37761, "/home/a/userdata")).toBe(name(45125, "/home/a/userdata"));
+    expect(name(37761, "/home/a/userdata", "desktop")).toBe(name(45125, "/home/a/userdata"));
+    expect(name(37761, "/home/a/userdata")).not.toBe(name(37761, "/home/b/userdata"));
+    expect(name(37761, "/home/a/userdata")).toMatch(/^t3_session_[a-f0-9]{12}$/);
+  });
 });

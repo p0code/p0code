@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,13 +24,20 @@ var AllScopes = []string{"orchestration:read", "orchestration:operate", "termina
 
 // Home is a temp <base>/userdata folder with a signing key and an auth_sessions table.
 type Home struct {
-	Dir string
-	Key []byte
-	db  *sql.DB
+	Dir    string
+	Key    []byte
+	db     *sql.DB
+	schema string
 }
 
 // New creates the home. The schema matches apps/server's auth_sessions.
-func New(t testing.TB) *Home {
+func New(t testing.TB) *Home { return newHome(t, SessionsSchema) }
+
+// NewPreThumbprint is a home whose state database predates proof_key_thumbprint, the way an
+// install does until the legacy server has run its migrations after an upgrade.
+func NewPreThumbprint(t testing.TB) *Home { return newHome(t, PreThumbprintSessionsSchema) }
+
+func newHome(t testing.TB, schema string) *Home {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "userdata")
 	if err := os.MkdirAll(filepath.Join(dir, "secrets"), 0o700); err != nil {
@@ -45,16 +53,69 @@ func New(t testing.TB) *Home {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	_, err = db.Exec(`CREATE TABLE auth_sessions (
-		session_id TEXT PRIMARY KEY, subject TEXT NOT NULL, scopes TEXT NOT NULL, method TEXT NOT NULL,
-		client_label TEXT, client_ip_address TEXT, client_user_agent TEXT,
-		client_device_type TEXT NOT NULL DEFAULT 'unknown', client_os TEXT, client_browser TEXT,
-		issued_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_connected_at TEXT, revoked_at TEXT,
-		client_surface TEXT, client_app_version TEXT, proof_key_thumbprint TEXT)`)
+	if _, err = db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	return &Home{Dir: dir, Key: key, db: db, schema: schema}
+}
+
+// SessionsSchema matches apps/server's auth_sessions.
+const SessionsSchema = `CREATE TABLE auth_sessions (
+	session_id TEXT PRIMARY KEY, subject TEXT NOT NULL, scopes TEXT NOT NULL, method TEXT NOT NULL,
+	client_label TEXT, client_ip_address TEXT, client_user_agent TEXT,
+	client_device_type TEXT NOT NULL DEFAULT 'unknown', client_os TEXT, client_browser TEXT,
+	issued_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_connected_at TEXT, revoked_at TEXT,
+	client_surface TEXT, client_app_version TEXT, proof_key_thumbprint TEXT)`
+
+// PreThumbprintSessionsSchema is SessionsSchema before migration 032 added proof_key_thumbprint.
+var PreThumbprintSessionsSchema = strings.Replace(SessionsSchema, ",\n\tclient_surface TEXT, client_app_version TEXT, proof_key_thumbprint TEXT)", ")", 1)
+
+// UpgradeSessionsSchema is what the legacy server's migrations do to a PreThumbprint home.
+const UpgradeSessionsSchema = `ALTER TABLE auth_sessions ADD COLUMN proof_key_thumbprint TEXT`
+
+// Row is a stored session, for assertions.
+type Row struct {
+	Subject, Method, Scopes, DeviceType  string
+	Label, IPAddress, UserAgent, OS      sql.NullString
+	Browser, RevokedAt, ProofKeyThumbprt sql.NullString
+}
+
+// Session reads a session row.
+func (h *Home) Session(t testing.TB, sessionID string) Row {
+	t.Helper()
+	var r Row
+	err := h.db.QueryRow(`SELECT subject, method, scopes, client_device_type, client_label, client_ip_address,
+		client_user_agent, client_os, client_browser, revoked_at, proof_key_thumbprint
+		FROM auth_sessions WHERE session_id = ?`, sessionID).
+		Scan(&r.Subject, &r.Method, &r.Scopes, &r.DeviceType, &r.Label, &r.IPAddress, &r.UserAgent, &r.OS, &r.Browser, &r.RevokedAt, &r.ProofKeyThumbprt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Home{Dir: dir, Key: key, db: db}
+	return r
+}
+
+// LiveSessions counts unrevoked sessions for subject.
+func (h *Home) LiveSessions(t testing.TB, subject string) int {
+	t.Helper()
+	var n int
+	if err := h.db.QueryRow(`SELECT COUNT(*) FROM auth_sessions WHERE subject = ? AND revoked_at IS NULL`, subject).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// WriteDesktopSecret writes a fresh mode-0600 desktop secret file and returns its path
+// and contents.
+func (h *Home) WriteDesktopSecret(t testing.TB) (path, secret string) {
+	t.Helper()
+	raw := make([]byte, 32)
+	rand.Read(raw)
+	secret = base64.RawURLEncoding.EncodeToString(raw)
+	path = filepath.Join(filepath.Dir(h.Dir), "desktop-secret")
+	if err := os.WriteFile(path, []byte(secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path, secret
 }
 
 func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
@@ -68,6 +129,14 @@ func (h *Home) AddSession(t testing.TB, sessionID, subject string, scopes []stri
 		thumb = jkt
 	}
 	now := time.Now()
+	if h.schema == PreThumbprintSessionsSchema {
+		if _, err := h.db.Exec(`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
+			VALUES (?, ?, ?, 'bearer-access-token', ?, ?)`,
+			sessionID, subject, string(scopesJSON), iso(now), iso(now.Add(30*24*time.Hour))); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	_, err := h.db.Exec(`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at, proof_key_thumbprint)
 		VALUES (?, ?, ?, 'bearer-access-token', ?, ?, ?)`,
 		sessionID, subject, string(scopesJSON), iso(now), iso(now.Add(30*24*time.Hour)), thumb)

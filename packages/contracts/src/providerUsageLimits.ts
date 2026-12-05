@@ -124,6 +124,8 @@ export const UsageLimitSourceSnapshot = Schema.Struct({
   checkedAt: IsoDateTime,
   accounts: ForwardCompatibleArray(UsageLimitSourceAccount),
   quotaAccounts: Schema.optional(ForwardCompatibleArray(HttpQuotaAccount)),
+  /** Hub provider names of enabled accounts that T3 Code cannot read. */
+  unreadProviders: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   /** Set when a running plugin reports this source; such sources use the `http` shape. */
   pluginId: Schema.optional(TrimmedNonEmptyString),
   error: Schema.optional(TrimmedNonEmptyString),

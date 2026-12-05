@@ -11,15 +11,17 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/zalando/go-keyring"
 )
 
-// The legacy server keeps credentials in the OS keychain once this marker exists in
-// the secrets folder (see packages/shared/src/credentialKeychain.ts), otherwise as
-// <secretsDir>/<name>.bin.
+// The legacy server keeps credentials as <secretsDir>/<name>.bin. Only with
+// P0CODE_SECRET_BACKEND=keychain does it keep them in the OS keychain and leave this
+// marker in the secrets folder (see packages/shared/src/credentialKeychain.ts).
 const (
-	keychainService    = "hhhcode" // kept from before the rename to p0code
+	keychainService    = "p0code"
 	keychainMarkerFile = "keychain-backend"
 )
 
@@ -34,13 +36,26 @@ func readSecret(secretsDir, name string) ([]byte, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if os.Getenv("P0CODE_SECRET_BACKEND") == "file" || os.Getenv("HHHCODE_SECRET_BACKEND") == "file" {
+	if !keychainBacked(secretsDir) {
 		return nil, errSecretMissing
 	}
-	if _, err := os.Stat(filepath.Join(secretsDir, keychainMarkerFile)); err != nil {
-		return nil, errSecretMissing
+	return keychainReads.await(filepath.Join(secretsDir, name), func() ([]byte, error) {
+		return readKeychainSecret(secretsDir, name)
+	})
+}
+
+// keychainBacked mirrors the legacy server: reading the keychain nobody asked for
+// would raise a macOS prompt, whatever marker an older version left behind.
+func keychainBacked(secretsDir string) bool {
+	backend := os.Getenv("P0CODE_SECRET_BACKEND")
+	if backend == "" {
+		backend = os.Getenv("HHHCODE_SECRET_BACKEND")
 	}
-	return readKeychainSecret(secretsDir, name)
+	if !strings.EqualFold(strings.TrimSpace(backend), "keychain") {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(secretsDir, keychainMarkerFile))
+	return err == nil
 }
 
 // credentialNamespace mirrors credentialNamespace(): sha256 of the resolved secrets
@@ -98,6 +113,70 @@ func readKeychainSecret(secretsDir, name string) ([]byte, error) {
 		b64.WriteString(chunk)
 	}
 	return base64.StdEncoding.DecodeString(b64.String())
+}
+
+var errKeychainWaiting = errors.New("the OS keychain is waiting to be unlocked or allowed on this server's computer")
+
+// A keychain lookup can sit behind a prompt that nobody is there to answer.
+var keychainReads = &boundedReads{wait: 3 * time.Second, retry: time.Minute}
+
+// boundedReads runs one lookup per key at a time and never holds a caller longer than
+// wait after the lookup started. A late answer serves later callers; a failed lookup is
+// not repeated, and so does not prompt again, until retry has passed.
+type boundedReads struct {
+	wait, retry time.Duration
+	mu          sync.Mutex
+	reads       map[string]*boundedRead
+}
+
+type boundedRead struct {
+	started time.Time
+	done    chan struct{}
+	// Written before done closes, read only after.
+	finished time.Time
+	value    []byte
+	err      error
+}
+
+func (b *boundedReads) await(key string, read func() ([]byte, error)) ([]byte, error) {
+	b.mu.Lock()
+	r := b.reads[key]
+	if r != nil {
+		select {
+		case <-r.done:
+			if r.err != nil && time.Since(r.finished) >= b.retry {
+				r = nil
+			}
+		default:
+		}
+	}
+	if r == nil {
+		r = &boundedRead{started: time.Now(), done: make(chan struct{})}
+		if b.reads == nil {
+			b.reads = map[string]*boundedRead{}
+		}
+		b.reads[key] = r
+		go func() {
+			r.value, r.err = read()
+			r.finished = time.Now()
+			close(r.done)
+		}()
+	}
+	b.mu.Unlock()
+
+	timer := time.NewTimer(b.wait - time.Since(r.started))
+	defer timer.Stop()
+	select {
+	case <-r.done:
+	case <-timer.C:
+		// Both may be ready; a finished lookup wins.
+		select {
+		case <-r.done:
+		default:
+			return nil, errKeychainWaiting
+		}
+	}
+	return r.value, r.err
 }
 
 // createMarker writes a single-use marker file, failing with os.ErrExist when it is
