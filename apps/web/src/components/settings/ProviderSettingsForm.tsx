@@ -242,6 +242,13 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
       "A git.cafe token, used before CAFE_TOKEN and the cafe login, so GitCafe works without the CLI signed in.",
     ),
   ],
+  ["Logins", msg("Logins", { $context: "settings field, which account signs in where" })],
+  [
+    "One per line: a server, owner or repository URL, then the tea login or account to use there. Otherwise p0code picks the owner's account, then one that can write.",
+    msg(
+      "One per line: a server, owner or repository URL, then the tea login or account to use there. Otherwise p0code picks the owner's account, then one that can write.",
+    ),
+  ],
   ["e.g. --chrome", msg("e.g. --chrome")],
   ["e.g. 300000", msg("e.g. 300000")],
   ["Optional", msg("Optional", { $context: "placeholder of an optional settings field" })],

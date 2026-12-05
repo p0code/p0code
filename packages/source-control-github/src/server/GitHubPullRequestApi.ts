@@ -515,6 +515,7 @@ export class GitHubPullRequestApi extends Context.Service<
     readonly getRoutingIdentity: (input: {
       readonly cwd: string;
       readonly host: string;
+      readonly repository?: string;
     }) => Effect.Effect<
       { readonly accountId: string; readonly viewer: string },
       GitHubPullRequestApiError
@@ -1184,6 +1185,7 @@ export const make = Effect.gen(function* () {
             host,
             token,
             credentialFingerprint,
+            account: viewer,
           }),
         ),
       ),
@@ -1201,6 +1203,7 @@ export const make = Effect.gen(function* () {
       readonly cwd: string;
       readonly host: string;
       readonly operation: string;
+      readonly repository?: string | undefined;
       readonly allowReserve?: boolean | undefined;
     }) =>
     <A, E, R>(
@@ -1217,6 +1220,7 @@ export const make = Effect.gen(function* () {
         GitHubGraphQlClient.call({
           host: input.host,
           operation: input.operation,
+          repository: input.repository,
           ...(input.allowReserve === true ? { allowReserve: true } : {}),
         }),
         Effect.mapError((error) =>
@@ -1382,7 +1386,9 @@ export const make = Effect.gen(function* () {
     input: RestReadInput<A>,
   ) {
     const host = normalizeHost(input.host);
-    const { token, fingerprint } = yield* api.credential(host);
+    const { token, fingerprint } = yield* api.credential(host, {
+      repository: /^repos\/([^/]+\/[^/?]+)/.exec(input.path)?.[1],
+    });
     const key = `${fingerprint}\0${host}\0${input.path}`;
     const previous = yield* Cache.get(validators, key);
     const response = yield* api
@@ -1622,7 +1628,7 @@ export const make = Effect.gen(function* () {
       read: (requestedReviewers: number) => Effect.Effect<A, E, R>,
     ) {
       const host = normalizeHost(input.host);
-      const { fingerprint } = yield* api.credential(host);
+      const { fingerprint } = yield* api.credential(host, { repository: input.repository });
       const key = `${fingerprint}\0${host}\0${input.repository.toLowerCase()}\0${input.number}`;
       if (yield* Cache.has(refusedReviewers, key)) return yield* read(0);
       return yield* read(wanted).pipe(
@@ -2115,7 +2121,7 @@ export const make = Effect.gen(function* () {
       // the credential that request carried. A personal credential is pinned for the whole
       // read, so a token changed mid-read does not split it; the app keeps the policy's fallback.
       const host = normalizeHost(input.host);
-      return api.credential(host).pipe(
+      return api.credential(host, { repository: input.repository }).pipe(
         Effect.flatMap(({ token, fingerprint, source }) =>
           source === undefined || source === "app"
             ? listed

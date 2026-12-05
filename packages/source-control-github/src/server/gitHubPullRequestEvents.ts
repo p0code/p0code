@@ -1,3 +1,4 @@
+import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import { normalizeHost } from "@t3tools/source-control-core/server/pullRequestUtils";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -74,8 +75,15 @@ export const make = Effect.gen(function* () {
     input: PullRequestEventsInput,
   ) {
     const resourceUrl = `https://${input.host}/${input.repository}/pull/${input.number}`;
+    const held = yield* rest
+      .credential(input.host, { repository: input.repository })
+      .pipe(Effect.option);
+    if (Option.isNone(held)) return Option.none();
+    const { fingerprint } = held.value;
+    const accountKey = `${fingerprint}\0${input.host}`;
+    const resourceKey = `${fingerprint}\0${resourceUrl}`;
     const now = yield* Clock.currentTimeMillis;
-    if (Math.max(pausedUntil.get(input.host) ?? 0, pausedUntil.get(resourceUrl) ?? 0) > now) {
+    if (Math.max(pausedUntil.get(accountKey) ?? 0, pausedUntil.get(resourceKey) ?? 0) > now) {
       return Option.none();
     }
     const pause = (key: string, duration: Duration.Duration) =>
@@ -92,12 +100,12 @@ export const make = Effect.gen(function* () {
         Effect.asSome,
         Effect.catchTags({
           GitHubApiNotFoundError: () =>
-            pause(resourceUrl, REFUSED_PAUSE).pipe(Effect.as(Option.none())),
+            pause(resourceKey, REFUSED_PAUSE).pipe(Effect.as(Option.none())),
           GitHubApiResponseError: (error) =>
             (error.status === 403
-              ? pause(input.host, REFUSED_PAUSE)
+              ? pause(accountKey, REFUSED_PAUSE)
               : error.status === 422
-                ? pause(input.host, LIMIT_PAUSE)
+                ? pause(accountKey, LIMIT_PAUSE)
                 : Effect.void
             ).pipe(Effect.as(Option.none())),
         }),
@@ -133,10 +141,11 @@ export const make = Effect.gen(function* () {
     host: string,
     eventsUrl: string,
     personal: boolean,
+    repository: string,
   ): Stream.Stream<"changed" | Ending> =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const held = yield* rest.credential(host, { personal });
+        const held = yield* rest.credential(host, { personal, repository });
         const response = yield* (
           httpClient
             .execute(
@@ -202,7 +211,7 @@ export const make = Effect.gen(function* () {
           Effect.map((openedAt) => {
             let ending: Ending = "reconnect";
             let changes = 0;
-            return connection(target.host, eventsUrl, personal).pipe(
+            return connection(target.host, eventsUrl, personal, target.repository).pipe(
               Stream.flatMap((element) => {
                 if (element === "changed") {
                   changes += 1;
@@ -280,6 +289,6 @@ export const make = Effect.gen(function* () {
         Effect.map((app) => (Option.isSome(app) ? subscribed() : Stream.empty)),
         Effect.orElseSucceed(() => Stream.empty),
       ),
-    );
+    ).pipe(Stream.provideService(GitHubRequestPolicy.Repository, target.repository));
   };
 });

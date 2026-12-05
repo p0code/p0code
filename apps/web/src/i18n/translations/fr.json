@@ -13387,5 +13387,7 @@
   "1bc9e950a90ac82f": "Déploiement…",
   "0b368305b31a99a7": "Déployer une app",
   "c1b27cad36ba9390": "Redéployer",
-  "58c9024be4791706": "Image"
+  "58c9024be4791706": "Image",
+  "35ae349f7df7a3bf": "Connexions",
+  "832c321fd6556f7d": "Une par ligne : une URL de serveur, de propriétaire ou de dépôt, puis la connexion tea ou le compte à y utiliser. Sinon, p0code choisit le compte du propriétaire, puis un compte pouvant écrire."
 }
