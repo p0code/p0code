@@ -1,9 +1,9 @@
 # Usage and limits
 
-Track token usage, cache hit rates, estimated API-equivalent costs, and pooled subscription quotas across all connected environments.
+Track token usage, cache hit rates, estimated API-equivalent costs, pooled subscription quotas, and p0code home storage across all connected environments.
 
 - **Open Usage**: Click **Usage** in the sidebar, press `mod+u` (web/desktop outside terminals), or pick **Usage** on mobile.
-- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+Shift+1/2/3/4` (24h / 7d / 30d / 90d), `Esc` (back).
+- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+f` (Search models), `mod+Shift+1/2/3/4` (24h / 7d / 30d / 90d), `Esc` (back).
 
 ## Understand your usage
 
@@ -51,6 +51,13 @@ saved totals first, then updates them when Cursor's API responds.
 
 If recent work is missing or a new model shows no cost, refresh to rescan session history and
 update model pricing.
+
+Under **Breakdown → Model** on web and desktop, use **Search models** (or press `mod+f` on Cost or
+Tokens) to filter the list by model name or OpenCode upstream provider; matching rows keep their
+overall rank and share bar. OpenCode models list their upstream providers below the model name on
+web, desktop, and mobile. Selecting an OpenCode model on web or desktop shows its upstream provider
+in the model dialog, or a per-provider cost and token breakdown when the same model was used through
+more than one upstream provider.
 
 ## Inspect individual chats
 
@@ -189,8 +196,29 @@ or endpoint configurations do not report subscription limits.
 Muse Code reports its session and weekly windows and its tier once the Muse CLI has run in a thread.
 Until then it shows no limits. Readings are not kept across a server restart.
 
+Antigravity reports separate 5-hour and weekly windows for Gemini models and for shared Claude and
+GPT models on Google sign-ins, including usage outside p0code. See
+[Antigravity](./providers-antigravity.md#check-access-and-troubleshoot).
+
 API-key accounts may not report subscription limits. This also applies to Claude connections
 using a proxy through `ANTHROPIC_AUTH_TOKEN`.
+
+### Auto-resume and pre-reset compaction
+
+- **Resume when limit resets**: Turn on **Resume after usage limits** in
+  **Settings → Threads → Usage limits** (off by default) to automatically continue limited threads
+  once the provider reports a reset time. To override that default for a single thread before or
+  after it hits a limit, toggle **Resume when limit resets** in the model picker (on mobile,
+  **Resume automatically when limit resets** in the model sheet); turning it off also cancels a
+  scheduled continuation. See [Inspect agent work](./thread-sidebar.md#inspect-agent-work) for
+  snooze and cancellation details.
+- **Auto-compact before a limit resets (Claude)**: Unless
+  **Settings → Providers → Advanced → Compact idle threads** (default: **When you return**,
+  overridable per Claude instance) is set to **Never**, p0code automatically compacts recently used,
+  idle Claude threads over 200,000 tokens in the hour before a weekly or monthly limit resets while
+  unused allowance remains, so returning to them spends less of the next window. A 5-hour window
+  resetting on its own does not trigger this. See
+  [Compact long conversations](./providers-claude.md#compact-long-conversations).
 
 ## Switch accounts with profiles
 
@@ -273,6 +301,21 @@ Claude quotas. Tap it to open **Usage → Limits**; on Android this works while 
 the background, otherwise open the app from the launcher. On iOS, use **Edit Widget** to choose
 Session, Weekly, or both for each provider. Reopen T3 to refresh expired readings.
 
+## Inspect and clean up storage
+
+On web and desktop, the bottom of **Usage** shows a **Storage** section for each selected connected
+environment when your client has **View diagnostics and usage** (`diagnostics:read`) permission.
+Choose **Measure storage** (or **Refresh** after measuring) to total that machine's p0code home
+folder across **User data**, **Worktrees and scratch**, **Tools**, **Caches**, and **Other**.
+
+Clients with **Change environment settings** (`settings:write`) permission can also choose
+**Purge agent cache and dependencies** when reclaimable files are found. After you confirm, p0code
+removes unused cached npm downloads and verified device tool installations (`agent-device` and
+`expo-device-hub`), then measures storage again. Cleanup is paused while threads are active on that
+machine and skips anything currently in use or inside a registered project or Git repository. For
+automatic worktree, browser capture, and log retention, see
+[Storage cleanup](./project-settings.md#storage-cleanup).
+
 ## Let agents read usage
 
 Agents running in p0code can answer questions like "which chat cost the most this week?" or "how much of my Claude weekly limit is left?" on their own. They look up the `p0` API with tool search, then run one short script with the `p0_code` tool that reads your account limits and the spend of the current chat, its project, or all chats. Costs are estimates at API list prices, whatever your subscription is. The script can only read usage; it cannot change anything.
@@ -281,6 +324,8 @@ Agents running in p0code can answer questions like "which chat cost the most thi
 
 On web and desktop, open Usage from the command palette. While on Usage,
 press `C`, `T`, or `L` for Cost, Tokens, or Limits while not typing in a field.
+On Cost or Tokens, press `Ctrl+F` (`Cmd+F` on macOS) to switch to the model breakdown and focus
+**Search models**.
 Use `Ctrl+Shift+1/2/3/4` (`Cmd+Shift+1/2/3/4` on macOS) for the past
 24 hours, 7 days, 30 days, or 90 days. Period shortcuts do nothing on Limits.
 Press `Escape` to return to the previous page. Customize these shortcuts in
