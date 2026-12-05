@@ -124,14 +124,13 @@ impl Inline {
         }
     }
 
+    fn has_thread_link(&self) -> bool {
+        self.runs.iter().any(is_thread_link)
+    }
+
     /// This inline with each thread link shown as `look` says, or `None` when it has none.
     fn with_thread_links(&self, look: &dyn Fn(&str) -> ThreadLinkLook) -> Option<Self> {
-        let is_thread = |run: &Run| {
-            run.link
-                .as_deref()
-                .is_some_and(|l| parse_thread_link(l).is_some())
-        };
-        if !self.runs.iter().any(is_thread) {
+        if !self.has_thread_link() {
             return None;
         }
         let mut out = Self::default();
@@ -144,7 +143,7 @@ impl Inline {
             out.text.push_str(&self.text[cursor..run.range.start]);
             // The runs of one link: its label can be styled in parts.
             let mut end = at + 1;
-            while is_thread(run)
+            while is_thread_link(run)
                 && self.runs.get(end).is_some_and(|next| {
                     next.link == run.link && next.range.start == self.runs[end - 1].range.end
                 })
@@ -154,7 +153,7 @@ impl Inline {
             let range = run.range.start..self.runs[end - 1].range.end;
             let written = &self.text[range.clone()];
             let start = out.text.len();
-            match run.link.as_deref().filter(|_| is_thread(run)) {
+            match run.link.as_deref().filter(|_| is_thread_link(run)) {
                 Some(href) => {
                     let look = look(href);
                     let link = look.open.then(|| href.to_owned());
@@ -195,6 +194,12 @@ impl Inline {
     }
 }
 
+fn is_thread_link(run: &Run) -> bool {
+    run.link
+        .as_deref()
+        .is_some_and(|l| parse_thread_link(l).is_some())
+}
+
 /// How a thread link reads where it is written.
 pub struct ThreadLinkLook {
     /// Replaces the address of a link written without a label.
@@ -202,16 +207,29 @@ pub struct ThreadLinkLook {
     pub open: bool,
 }
 
-/// `blocks` with their thread links shown as `look` says, or `None` when they have none.
+/// `blocks` with their thread links shown as `look` says, or `None` when they have none. It runs
+/// on every render, so nothing is copied unless a link is there.
 pub fn show_thread_links(
     blocks: &[MdBlock],
     look: &dyn Fn(&str) -> ThreadLinkLook,
 ) -> Option<Vec<MdBlock>> {
-    let mut changed = false;
-    let mut apply = |inline: &mut Inline| {
+    let linked = |block: &MdBlock| match block {
+        MdBlock::Heading { inline, .. }
+        | MdBlock::Paragraph(inline)
+        | MdBlock::ListItem { inline, .. }
+        | MdBlock::Quote(inline) => inline.has_thread_link(),
+        MdBlock::Table { header, rows } => header
+            .iter()
+            .chain(rows.iter().flatten())
+            .any(Inline::has_thread_link),
+        MdBlock::Code { .. } | MdBlock::Rule => false,
+    };
+    if !blocks.iter().any(linked) {
+        return None;
+    }
+    let apply = |inline: &mut Inline| {
         if let Some(next) = inline.with_thread_links(look) {
             *inline = next;
-            changed = true;
         }
     };
     let mut out = blocks.to_vec();
@@ -225,12 +243,12 @@ pub fn show_thread_links(
                 header
                     .iter_mut()
                     .chain(rows.iter_mut().flatten())
-                    .for_each(&mut apply);
+                    .for_each(apply);
             }
             MdBlock::Code { .. } | MdBlock::Rule => {}
         }
     }
-    changed.then_some(out)
+    Some(out)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
