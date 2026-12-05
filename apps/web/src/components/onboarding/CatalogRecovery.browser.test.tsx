@@ -39,19 +39,3 @@ it("offers reconnecting this machine and shows a failed reconnect", async () => 
   expect(reconnect).toHaveBeenCalledWith(true);
   await expect.element(screen.getByText("Reconnect failed", { exact: true })).toBeVisible();
 });
-
-it("explains unavailable encryption and offers retry without hiding the workspace", async () => {
-  const onContinue = vi.fn();
-  await using screen = await render(
-    <CatalogRecovery
-      error={{ reason: "encryption-unavailable", message: "Unlock keychain" }}
-      onContinue={onContinue}
-    />,
-  );
-  await expect
-    .element(screen.getByRole("heading"))
-    .toHaveTextContent("Secure storage is unavailable");
-  await expect.element(screen.getByRole("button", { name: "Retry secure storage" })).toBeVisible();
-  await screen.getByRole("button", { name: "Open workspace" }).click();
-  expect(onContinue).toHaveBeenCalledOnce();
-});

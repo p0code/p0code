@@ -198,3 +198,11 @@ a macOS prompt waits for someone at the computer, and a server driven remotely h
 - **Desktop and mobile.** Desktop seals its saved environment and catalog secrets with Electron
   `safeStorage` (keychain-backed key); mobile uses `expo-secure-store` (iOS Keychain / Android
   Keystore).
+- **Desktop prompts on macOS.** The synchronous `safeStorage` calls, `isEncryptionAvailable`
+  included, freeze the main process while a Keychain prompt is open. macOS therefore uses the
+  asynchronous API, which reads the same key on a worker thread and keeps the same data format.
+  Every encrypt and decrypt is gated on a bounded availability check, because the calls themselves
+  wait without limit; while it fails, sealed data is left untouched. Electron reads the key once per
+  run, so a refusal lasts until restart. Linux stays synchronous: its asynchronous providers answer
+  a refusal by falling back to a built-in key, which would make saved data look unreadable. See
+  [`ElectronSafeStorage.ts`](../../apps/desktop/src/electron/ElectronSafeStorage.ts).
