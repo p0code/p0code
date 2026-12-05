@@ -33,10 +33,7 @@ impl P0App {
                 .projects
                 .iter()
                 .find(|p| p.id == thread.project_id),
-            None => self
-                .draft_project_id
-                .as_deref()
-                .and_then(|id| self.project(id)),
+            None => self.draft_project(),
         };
         // The header holds the window controls once the sidebar has slid away.
         let sidebar_hidden = self.sidebar_width() <= 0.0;

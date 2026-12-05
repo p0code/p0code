@@ -10,6 +10,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window, div, point, px,
     svg,
 };
+use p0_client::EnvKey;
 use p0_i18n::Key;
 use p0_protocol::ThreadShell;
 use p0_theme as tokens;
@@ -376,6 +377,61 @@ impl P0App {
             row.project = project;
             items.push(row);
         }
+        // The paired environments' projects and threads, each marked with where it is.
+        for view in self.bridge.remote_environments() {
+            let env = EnvKey::Remote(view.id.clone());
+            let shell = self.shell_of(&env);
+            for project in shell.projects.iter().filter(|p| p.archived_at.is_none()) {
+                let mut row = item(
+                    PaletteGroup::Projects,
+                    format!("{} · {}", project.title, view.label),
+                    PaletteAction::NewThreadInRemote(view.id.clone(), project.id.clone()),
+                );
+                row.detail = t("New thread");
+                row.project = Some(project.title.clone());
+                items.push(row);
+            }
+            let mut threads: Vec<&ThreadShell> = shell
+                .threads
+                .iter()
+                .filter(|t| t.deleted_at.is_none() && t.archived_at.is_none())
+                .collect();
+            threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            for thread in threads {
+                let title = if thread.title.trim().is_empty() {
+                    self.i18n.get(Key::UntitledThread).to_owned()
+                } else {
+                    thread.title.clone()
+                };
+                let mut row = item(
+                    PaletteGroup::Threads,
+                    title,
+                    PaletteAction::OpenRemoteThread(view.id.clone(), thread.id.clone()),
+                );
+                let project = shell
+                    .projects
+                    .iter()
+                    .find(|p| p.id == thread.project_id)
+                    .map(|p| p.title.clone());
+                row.detail = [
+                    project.clone(),
+                    Some(view.label.clone()),
+                    Some(super::sidebar::relative_time(
+                        &thread.updated_at,
+                        &self.i18n,
+                    )),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+                row.show_detail = true;
+                row.icon = Some("icons/message-square.svg".to_owned());
+                row.project = project;
+                items.push(row);
+            }
+        }
         items
     }
 
@@ -480,6 +536,12 @@ impl P0App {
         }
         match action {
             PaletteAction::OpenThread(id) => self.open_thread(id, cx),
+            PaletteAction::OpenRemoteThread(env, id) => {
+                self.open_thread_in(EnvKey::Remote(env), id, cx)
+            }
+            PaletteAction::NewThreadInRemote(env, project) => {
+                self.open_draft_in(EnvKey::Remote(env), project, window, cx)
+            }
             PaletteAction::NewThreadIn(project) => self.start_new_thread(Some(project), window, cx),
             PaletteAction::NewScratchThread => self.start_scratch_thread(cx),
             PaletteAction::AddProject => self.open_add_project(window, cx),

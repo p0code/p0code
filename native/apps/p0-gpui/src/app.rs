@@ -148,6 +148,8 @@ pub struct P0App {
     pub(crate) selected_env: EnvKey,
     /// The shells of the paired environments that are switched on.
     pub(crate) remote_shells: Vec<(EnvironmentId, ShellState)>,
+    /// The environment a new thread is being drafted in.
+    pub(crate) draft_env: EnvKey,
     /// What a lookup in an environment that has no shell returns.
     no_shell: ShellState,
     /// The open thread's project, once the thread is listed.
@@ -290,6 +292,7 @@ impl P0App {
             focus: cx.focus_handle(),
             selected_thread_id: None,
             selected_env: EnvKey::Local,
+            draft_env: EnvKey::Local,
             remote_shells: Vec::new(),
             no_shell: ShellState::default(),
             selected_project_id: None,
@@ -417,6 +420,10 @@ impl P0App {
     /// value, so what it displays is what a send uses. Without loaded settings it is the
     /// supervised mode, never full access.
     pub fn default_runtime_mode(&self) -> RuntimeMode {
+        // This machine's default is a setting of this machine's server.
+        if !self.composer_env().is_local() {
+            return RuntimeMode::ApprovalRequired;
+        }
         self.bridge
             .server_settings()
             .map(|s| crate::settings::GeneralServerSettings::from_json(&s).default_runtime_mode)
@@ -570,7 +577,10 @@ impl P0App {
                 .unwrap_or_else(|| self.default_runtime_mode());
             self.launching = true;
             let outcomes = self.outcomes.clone();
+            let env = self.draft_env.clone();
+            let launched_in = env.clone();
             self.bridge.launch_thread(
+                &env,
                 NewThreadSetup {
                     project_id,
                     model_selection: model,
@@ -580,7 +590,10 @@ impl P0App {
                 Some(text),
                 attachments,
                 move |result| {
-                    outcomes.lock().unwrap().push(Outcome::Launched(result));
+                    outcomes
+                        .lock()
+                        .unwrap()
+                        .push(Outcome::Launched(launched_in, result));
                 },
             );
             // The message stays in the composer until the thread exists.
@@ -682,9 +695,22 @@ impl P0App {
 
     /// The folder a new thread will start in, while one is being drafted.
     pub(crate) fn draft_project_root(&self) -> Option<String> {
+        // A remote project's folder is on that machine.
+        if !self.draft_env.is_local() {
+            return None;
+        }
         let id = self.draft_project_id.as_deref()?;
         let project = self.shell.projects.iter().find(|p| p.id == id)?;
         Some(project.workspace_root.clone())
+    }
+
+    /// The project the new thread is being drafted in, from its environment.
+    pub(crate) fn draft_project(&self) -> Option<&p0_protocol::ProjectShell> {
+        let id = self.draft_project_id.as_deref()?;
+        self.shell_of(&self.draft_env)
+            .projects
+            .iter()
+            .find(|p| p.id == id)
     }
 
     /// A thread's folder: its worktree, else its project's root.
@@ -834,7 +860,14 @@ impl P0App {
                     EnvKey::Remote(env) => history::Place::RemoteThread(env.clone(), id),
                 })
                 .or_else(|| self.linked.clone().map(history::Place::Linked))
-                .or_else(|| self.draft_project_id.clone().map(history::Place::Draft)),
+                .or_else(|| {
+                    self.draft_project_id
+                        .clone()
+                        .map(|id| match &self.draft_env {
+                            EnvKey::Local => history::Place::Draft(id),
+                            EnvKey::Remote(env) => history::Place::RemoteDraft(env.clone(), id),
+                        })
+                }),
         }
     }
 
@@ -846,6 +879,11 @@ impl P0App {
                 .thread_by_id(id)
                 .is_some_and(flow::is_live),
             history::Place::Draft(project) => self.project(project).is_some(),
+            history::Place::RemoteDraft(env, project) => self
+                .shell_of(&EnvKey::Remote(env.clone()))
+                .projects
+                .iter()
+                .any(|p| &p.id == project),
             history::Place::Linked(_)
             | history::Place::Settings(_)
             | history::Place::Usage
@@ -867,6 +905,10 @@ impl P0App {
                 .find(|(remote, _)| remote == env)
                 .is_some_and(|(_, shell)| shell.thread_by_id(id).is_some_and(flow::is_live)),
             history::Place::Draft(project) => shell.projects.iter().any(|p| &p.id == project),
+            history::Place::RemoteDraft(env, project) => remote_shells
+                .iter()
+                .find(|(remote, _)| remote == env)
+                .is_some_and(|(_, shell)| shell.projects.iter().any(|p| &p.id == project)),
             history::Place::Linked(_)
             | history::Place::Settings(_)
             | history::Place::Usage
@@ -879,6 +921,9 @@ impl P0App {
                 self.open_thread_in(EnvKey::Remote(env), id, cx)
             }
             Some(history::Place::Draft(project)) => self.open_draft(project, window, cx),
+            Some(history::Place::RemoteDraft(env, project)) => {
+                self.open_draft_in(EnvKey::Remote(env), project, window, cx)
+            }
             Some(history::Place::Settings(path)) => self.open_settings(path, cx),
             Some(history::Place::Usage) => self.open_usage(cx),
             Some(history::Place::Page(kind)) => self.open_page(kind, window, cx),

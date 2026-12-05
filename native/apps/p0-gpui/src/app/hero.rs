@@ -9,6 +9,7 @@ use gpui_kit::{
     Anchor, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px, svg,
 };
+use p0_client::EnvKey;
 use p0_theme as tokens;
 
 use super::threads::Dialog;
@@ -145,14 +146,38 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let current = self.draft_project_id.clone();
-        let projects: Vec<(String, String, bool)> = self
+        let mut projects: Vec<(EnvKey, String, String, bool)> = self
             .picker_groups()
             .iter()
             .map(|g| {
-                let here = current.as_deref().is_some_and(|c| g.contains(c));
-                (g.representative.id.clone(), self.group_label(g), here)
+                let here =
+                    self.draft_env.is_local() && current.as_deref().is_some_and(|c| g.contains(c));
+                (
+                    EnvKey::Local,
+                    g.representative.id.clone(),
+                    self.group_label(g),
+                    here,
+                )
             })
             .collect();
+        // The paired environments' projects, each named with where it is.
+        for view in self.bridge.remote_environments() {
+            let env = EnvKey::Remote(view.id.clone());
+            for project in self
+                .shell_of(&env)
+                .projects
+                .iter()
+                .filter(|p| p.archived_at.is_none())
+            {
+                let here = self.draft_env == env && current.as_deref() == Some(project.id.as_str());
+                projects.push((
+                    env.clone(),
+                    project.id.clone(),
+                    format!("{} · {}", project.title, view.label),
+                    here,
+                ));
+            }
+        }
         let add = self.tr("Add project");
         let view = cx.entity();
         Button::new("hero-project")
@@ -177,13 +202,15 @@ impl P0App {
             )
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
                 menu = menu.min_w(px(224.0)).max_h(px(320.0)).scrollable(true);
-                for (id, name, here) in &projects {
-                    let (id, view) = (id.clone(), view.clone());
+                for (env, id, name, here) in &projects {
+                    let (env, id, view) = (env.clone(), id.clone(), view.clone());
                     menu = menu.item(
                         PopupMenuItem::new(SharedString::from(name.clone()))
                             .checked(*here)
                             .on_click(move |_, window, cx| {
-                                view.update(cx, |app, cx| app.open_draft(id.clone(), window, cx));
+                                view.update(cx, |app, cx| {
+                                    app.open_draft_in(env.clone(), id.clone(), window, cx)
+                                });
                             }),
                     );
                 }
@@ -205,12 +232,16 @@ impl P0App {
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let project = self
-            .draft_project_id
-            .as_deref()
-            .and_then(|id| self.project(id));
-        let scratch = project.is_some_and(|p| self.is_scratch(p));
-        let label = project.map_or_else(|| self.tr("Choose a project"), |p| self.project_label(p));
+        let project = self.draft_project();
+        let remote = (!self.draft_env.is_local())
+            .then(|| self.environment_label(&self.draft_env))
+            .flatten();
+        let scratch = project.is_some_and(|p| self.draft_env.is_local() && self.is_scratch(p));
+        let label = match (project, remote) {
+            (Some(p), Some(env)) => format!("{} · {env}", p.title),
+            (Some(p), None) => self.project_label(p),
+            (None, _) => self.tr("Choose a project"),
+        };
         let heading = |text: String| {
             div()
                 .text_size(px(HERO_TEXT))
@@ -254,7 +285,7 @@ impl P0App {
                             .child(heading(after.trim_end().to_owned())),
                     ),
             );
-            if self.scratch_root().is_some() {
+            if self.draft_env.is_local() && self.scratch_root().is_some() {
                 column = column.child(
                     div()
                         .id("hero-without-project")

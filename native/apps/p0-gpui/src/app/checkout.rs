@@ -161,7 +161,9 @@ impl P0App {
 
     /// The project a draft is in, unless it is the scratch project, which has no git.
     fn checkout_project(&self) -> Option<(String, String)> {
-        if self.selected_thread_id.is_some() {
+        // Branches and worktrees are listed on this machine; a remote draft starts in the
+        // project's folder there.
+        if self.selected_thread_id.is_some() || !self.draft_env.is_local() {
             return None;
         }
         let project = self.project(self.draft_project_id.as_deref()?)?;

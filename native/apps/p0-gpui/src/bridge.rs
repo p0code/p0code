@@ -395,6 +395,14 @@ impl AppBridge {
         }
     }
 
+    /// The settings of one environment: its defaults are its own.
+    pub fn server_settings_for(&self, env: &EnvKey) -> Option<Value> {
+        match env {
+            EnvKey::Local => self.server_settings(),
+            EnvKey::Remote(id) => self.remote_settings(id),
+        }
+    }
+
     pub fn server_settings(&self) -> Option<Value> {
         self.settings.lock().unwrap().clone()
     }
@@ -1455,12 +1463,17 @@ impl AppBridge {
     /// Starts a thread in `project_id`'s root checkout; `on_done` gets the new thread id.
     pub fn launch_thread(
         &self,
+        env: &EnvKey,
         thread: NewThreadSetup,
         text: Option<String>,
         attachments: Vec<Value>,
         on_done: impl FnOnce(Result<String, String>) + Send + 'static,
     ) {
-        let client = self.client.clone();
+        let Some(client) = self.client_for("Start thread", env) else {
+            on_done(Err("that environment is not connected".to_owned()));
+            self.touch();
+            return;
+        };
         let input = LaunchThreadInput {
             command_id: Uuid::new_v4().to_string(),
             project_id: thread.project_id,

@@ -114,11 +114,16 @@ impl P0App {
         let section = || div().flex().flex_col().px(px(8.0)).pt(px(8.0)).pb(px(10.0));
 
         // A remote thread says where it lives; its folder, files and changes are on that machine.
-        let remote = thread.is_some() && !self.selected_env.is_local();
-        let machine_name = if remote {
-            self.environment_label(&self.selected_env)
+        let here = if thread.is_some() {
+            &self.selected_env
         } else {
+            &self.draft_env
+        };
+        let remote = thread.is_some() && !self.selected_env.is_local();
+        let machine_name = if here.is_local() {
             machine_label()
+        } else {
+            self.environment_label(here)
         };
         let mut machine = row(
             palette,

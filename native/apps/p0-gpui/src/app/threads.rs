@@ -21,7 +21,7 @@ use crate::composer::composer_providers;
 /// A request answered on another thread, handled on the next repaint.
 pub enum Outcome {
     /// The first message of a new thread: the thread's id.
-    Launched(Result<String, String>),
+    Launched(EnvKey, Result<String, String>),
     /// The scratch project is ready for a thread.
     ScratchReady(Result<String, String>),
     ProjectAdded(Result<String, String>),
@@ -121,6 +121,7 @@ impl P0App {
     pub(crate) fn composer_env(&self) -> &EnvKey {
         match self.selected_thread_id {
             Some(_) => &self.selected_env,
+            None if self.draft_project_id.is_some() => &self.draft_env,
             None => &EnvKey::Local,
         }
     }
@@ -139,20 +140,21 @@ impl P0App {
             }
         }
         let project_default = self
-            .draft_project_id
-            .as_deref()
-            .and_then(|id| self.project(id))
+            .draft_project()
             .and_then(|p| p.default_model_selection.as_ref());
+        // This machine's default model names this machine's providers.
         let server_default: Option<ModelSelection> = self
             .bridge
-            .server_settings()
+            .server_settings_for(self.composer_env())
             .and_then(|s| serde_json::from_value(s["defaultModelSelection"].clone()).ok());
+        // The last model picked is a pick among this machine's providers.
+        let last_model = self
+            .composer_env()
+            .is_local()
+            .then_some(self.prefs.last_model.as_ref())
+            .flatten();
         flow::draft_model(
-            &[
-                project_default,
-                server_default.as_ref(),
-                self.prefs.last_model.as_ref(),
-            ],
+            &[project_default, server_default.as_ref(), last_model],
             &composer_providers(self),
         )
     }
@@ -186,6 +188,7 @@ impl P0App {
                     // A project of another environment cannot be a draft here.
                     self.draft_project_id =
                         project.filter(|id| !was_remote && self.project(id).is_some());
+                    self.draft_env = EnvKey::Local;
                 }
                 _ => {}
             }
@@ -235,8 +238,26 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_draft_in(EnvKey::Local, project_id, window, cx);
+    }
+
+    /// A new thread in a project of `env`. Where it starts is part of the draft: the model list,
+    /// the defaults and the send all come from that environment.
+    pub(crate) fn open_draft_in(
+        &mut self,
+        env: EnvKey,
+        project_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.view = View::Chat;
         self.dialog = None;
+        if self.draft_env != env {
+            // A model picked for another environment's providers means nothing here.
+            self.selected_model = None;
+            self.selected_runtime_mode = None;
+        }
+        self.draft_env = env;
         self.draft_project_id = Some(project_id);
         self.linked = None;
         if self.selected_thread_id.take().is_some() {
@@ -265,7 +286,7 @@ impl P0App {
         let outcomes = std::mem::take(&mut *self.outcomes.lock().unwrap());
         for outcome in outcomes {
             match outcome {
-                Outcome::Launched(result) => {
+                Outcome::Launched(env, result) => {
                     self.launching = false;
                     match result {
                         Ok(id) => {
@@ -273,8 +294,13 @@ impl P0App {
                                 .update(cx, |state, cx| state.set_value("", window, cx));
                             self.attachments.clear();
                             // Back skips the draft, which is now this thread.
-                            self.history.replace(Place::Thread(id.clone()));
-                            self.open_thread(id, cx);
+                            self.history.replace(match &env {
+                                EnvKey::Local => Place::Thread(id.clone()),
+                                EnvKey::Remote(remote) => {
+                                    Place::RemoteThread(remote.clone(), id.clone())
+                                }
+                            });
+                            self.open_thread_in(env, id, cx);
                         }
                         // The message stays in the composer to be sent again.
                         Err(err) => self.bridge.set_notice(format!(

@@ -9,6 +9,8 @@ pub enum Place {
     RemoteThread(p0_client::EnvironmentId, String),
     /// A new thread in the project.
     Draft(String),
+    /// A new thread in a project of a paired environment.
+    RemoteDraft(p0_client::EnvironmentId, String),
     /// A linked environment's thread, read only.
     Linked(super::linked::LinkedTarget),
     Settings(&'static str),

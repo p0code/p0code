@@ -11,7 +11,10 @@ const RECENT_THREADS: usize = 12;
 #[derive(Debug, Clone, PartialEq)]
 pub enum PaletteAction {
     OpenThread(String),
+    /// A thread of a paired environment, which the id alone would not find.
+    OpenRemoteThread(p0_client::EnvironmentId, String),
     NewThreadIn(String),
+    NewThreadInRemote(p0_client::EnvironmentId, String),
     NewScratchThread,
     AddProject,
     SwitchModel(ModelSelection),

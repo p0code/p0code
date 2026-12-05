@@ -14,8 +14,10 @@ use p0_client::{
     resolve_pairing_target, run_durable_stream, wait_until_connected,
 };
 use p0_protocol::{
-    RPC_ORCHESTRATION_SUBSCRIBE_SHELL, ServerConfig, ShellStreamItem, SubscribeShellInput,
+    RPC_ORCHESTRATION_SUBSCRIBE_SHELL, RPC_SERVER_SUBSCRIBE_CONFIG, ServerConfig,
+    ServerConfigEvent, ShellStreamItem, SubscribeShellInput,
 };
+use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tracing::warn;
@@ -50,6 +52,7 @@ pub(super) struct RemoteEnv {
     pub shell: Arc<ShellStore>,
     pub thread: Arc<ThreadStore>,
     config: Arc<Mutex<Option<ServerConfig>>>,
+    settings: Arc<Mutex<Option<Value>>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     pub thread_task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -153,6 +156,7 @@ impl Remotes {
             shell: Arc::new(ShellStore::new()),
             thread: Arc::new(ThreadStore::new()),
             config: Arc::new(Mutex::new(None)),
+            settings: Arc::new(Mutex::new(None)),
             tasks: Mutex::new(Vec::new()),
             thread_task: Mutex::new(None),
         });
@@ -205,8 +209,31 @@ impl Remotes {
             |err| warn!(error = %err, "a remote environment's shell stream failed"),
         )));
 
-        // The server's own name and version, read on every (re)connect.
-        let (config, changed) = (env.config.clone(), self.changed.clone());
+        // The server's config follows its own stream: provider statuses change after connecting.
+        let (config, settings, changed) = (
+            env.config.clone(),
+            env.settings.clone(),
+            self.changed.clone(),
+        );
+        tasks.push(self.rt.spawn(run_durable_stream(
+            client.clone(),
+            RPC_SERVER_SUBSCRIBE_CONFIG,
+            || serde_json::json!({}),
+            move |event: ServerConfigEvent| {
+                if !matches!(event, ServerConfigEvent::UsageLimitSourcesUpdated { .. }) {
+                    event.apply(&mut config.lock().unwrap(), &mut settings.lock().unwrap());
+                }
+                changed.notify_one();
+            },
+            |err| warn!(error = %err, "a remote environment's config stream failed"),
+        )));
+
+        // The server's own name and version and its settings, read on every (re)connect.
+        let (config, settings, changed) = (
+            env.config.clone(),
+            env.settings.clone(),
+            self.changed.clone(),
+        );
         tasks.push(self.rt.spawn(async move {
             let mut state_rx = client.subscribe_connection_state();
             loop {
@@ -216,6 +243,10 @@ impl Remotes {
                 match client.get_config().await {
                     Ok(value) => *config.lock().unwrap() = Some(value),
                     Err(err) => warn!(error = %err, "server.getConfig failed on a remote"),
+                }
+                match client.get_settings().await {
+                    Ok(value) => *settings.lock().unwrap() = Some(value),
+                    Err(err) => warn!(error = %err, "server.getSettings failed on a remote"),
                 }
                 changed.notify_one();
                 loop {
@@ -425,6 +456,10 @@ impl AppBridge {
 
     pub(super) fn remote_thread_store(&self, id: &EnvironmentId) -> Option<Arc<ThreadStore>> {
         Some(self.remotes.env(id)?.thread.clone())
+    }
+
+    pub(super) fn remote_settings(&self, id: &EnvironmentId) -> Option<Value> {
+        self.remotes.env(id)?.settings.lock().unwrap().clone()
     }
 
     pub(super) fn remote_config(&self, id: &EnvironmentId) -> Option<ServerConfig> {

@@ -86,8 +86,13 @@ impl P0App {
                 .into_iter()
                 .filter(|thread| !super::is_settled(thread) && thread.snoozed_until.is_none())
                 .collect();
+            let (new_env, new_project) = (env.clone(), project.id.clone());
             section = section.child(
                 div()
+                    .id(SharedString::from(format!(
+                        "remote-project-{}-{}",
+                        view.id, project.id
+                    )))
                     .h(px(28.0))
                     .flex_none()
                     .flex()
@@ -104,6 +109,19 @@ impl P0App {
                             .min_w_0()
                             .truncate()
                             .child(SharedString::from(project.title.clone())),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "remote-project-new-{}-{}",
+                                view.id, project.id
+                            )))
+                            .button_named(SharedString::from(self.i18n.tr("New thread").to_owned()))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_draft_in(new_env.clone(), new_project.clone(), window, cx)
+                            }))
+                            .child(icon("square-pen", 14.0, palette.sidebar_icon)),
                     ),
             );
             for thread in threads {
