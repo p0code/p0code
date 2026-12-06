@@ -1524,7 +1524,7 @@ const restartedServer = Effect.fnUntraced(function* (location: string) {
   yield* Queue.fail(first, "stopped");
   yield* TestClock.adjust("1 second");
   const listing = { current: [model("big-pickle"), model("startup-only")] };
-  const events = yield* Queue.unbounded<OpenCode2CatalogEvent>();
+  const events = yield* Queue.unbounded<OpenCode2CatalogEvent, "dropped">();
   yield* watch.follow(
     "b",
     Effect.succeed(Stream.fromQueue(events)),
@@ -1581,6 +1581,100 @@ it.effect("replaces the held catalog once a restarted server stays silent for 15
     yield* TestClock.adjust("10 seconds");
     NodeAssert.deepEqual(seen.at(-1), full);
     yield* TestClock.adjust("6 seconds");
+    NodeAssert.deepEqual(seen.at(-1), [model("big-pickle")]);
+  }),
+);
+
+it.effect("rereads a restarted server whose event stream ends before it announces", () =>
+  Effect.gen(function* () {
+    const { watch, seen, listing, events } = yield* restartedServer("/work");
+    const rescans: Array<string> = [];
+    yield* Stream.runForEach(watch.rescans, (cwd) => Effect.sync(() => rescans.push(cwd))).pipe(
+      Effect.forkScoped,
+    );
+    yield* watch.follow(
+      "b",
+      Effect.succeed(Stream.fromQueue(events)),
+      Effect.sync(() => listing.current),
+      "/work",
+      { cwd: "/work" },
+    );
+    // The stream drops while the server keeps running, so no announcement will ever come.
+    yield* Queue.fail(events, "dropped");
+    listing.current = [model("big-pickle")];
+    yield* TestClock.adjust("20 seconds");
+    NodeAssert.deepEqual(seen.at(-1), [model("big-pickle")]);
+    NodeAssert.deepEqual(rescans, ["/work"]);
+    NodeAssert.equal(yield* watch.discovered("b", "/work"), true);
+  }),
+);
+
+it.effect("keeps the held catalog while a slow cold start is still loading its plugins", () =>
+  Effect.gen(function* () {
+    const { watch, seen, full, listing, events } = yield* restartedServer("/work");
+    const loading = Queue.offer(events, {
+      type: "plugin.updated",
+      location: { directory: "/work" },
+    });
+    yield* TestClock.adjust("10 seconds");
+    yield* loading;
+    yield* TestClock.adjust("10 seconds");
+    yield* loading;
+    yield* TestClock.adjust("10 seconds");
+    NodeAssert.deepEqual(seen.at(-1), full);
+    NodeAssert.equal(yield* watch.discovered("b", "/work"), false);
+
+    listing.current = [model("big-pickle"), model("first-round")];
+    yield* Queue.offer(events, { type: "model.updated", location: { directory: "/work" } });
+    yield* TestClock.adjust("1 second");
+    listing.current = [model("big-pickle")];
+    yield* Queue.offer(events, { type: "model.updated", location: { directory: "/work" } });
+    yield* TestClock.adjust("4 seconds");
+    NodeAssert.deepEqual(seen.at(-1), [model("big-pickle")]);
+    NodeAssert.ok(seen.every((catalog) => catalog?.[1]?.id !== "first-round"));
+  }),
+);
+
+it.effect("waits for a cold start that announces after the fallback to go quiet again", () =>
+  Effect.gen(function* () {
+    const { watch, seen, listing, events } = yield* restartedServer("/work");
+    yield* TestClock.adjust("16 seconds");
+    NodeAssert.deepEqual(seen.at(-1), listing.current);
+
+    listing.current = [model("big-pickle"), model("first-round")];
+    yield* Queue.offer(events, { type: "model.updated", location: { directory: "/work" } });
+    yield* TestClock.adjust("1 second");
+    NodeAssert.equal(yield* watch.discovered("b", "/work"), false);
+    listing.current = [model("big-pickle")];
+    yield* Queue.offer(events, { type: "model.updated", location: { directory: "/work" } });
+    yield* TestClock.adjust("4 seconds");
+    NodeAssert.deepEqual(seen.at(-1), [model("big-pickle")]);
+    NodeAssert.ok(seen.every((catalog) => catalog?.[1]?.id !== "first-round"));
+    NodeAssert.equal(yield* watch.discovered("b", "/work"), true);
+  }),
+);
+
+it.effect("keeps a new server's discovery reread from an earlier server still streaming", () =>
+  Effect.gen(function* () {
+    const full = [model("big-pickle"), model("gpt-5")];
+    const watch = yield* makeOpenCode2CatalogWatch();
+    const seen: Array<ReadonlyArray<OpenCode2Model> | undefined> = [];
+    yield* Stream.runForEach(watch.changes, (catalog) =>
+      Effect.sync(() => seen.push(catalog)),
+    ).pipe(Effect.forkScoped);
+    yield* watch.follow("a", Effect.succeed(Stream.never), Effect.succeed(full), "/work");
+    yield* TestClock.adjust("1 second");
+    NodeAssert.deepEqual(seen.at(-1), full);
+
+    const events = yield* Queue.unbounded<OpenCode2CatalogEvent>();
+    yield* watch.follow(
+      "b",
+      Effect.succeed(Stream.fromQueue(events)),
+      Effect.succeed([model("big-pickle")]),
+      "/work",
+    );
+    yield* Queue.offer(events, { type: "model.updated", location: { directory: "/work" } });
+    yield* TestClock.adjust("4 seconds");
     NodeAssert.deepEqual(seen.at(-1), [model("big-pickle")]);
   }),
 );

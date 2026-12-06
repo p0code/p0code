@@ -360,6 +360,11 @@ const makeAnnouncingOpenCode2Instance = Effect.gen(function* () {
           }
         }
       }),
+    // The server stays up; only its event streams end.
+    dropEvents: Effect.sync(() => {
+      for (const stream of streams) stream.close();
+      streams.clear();
+    }),
   };
 });
 
@@ -1204,6 +1209,42 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
+  it.effect("lists a discovered project at once after an external server's events reconnect", () =>
+    Effect.gen(function* () {
+      const project = "/work/loaded-project";
+      const { instance, bigPickle, catalogs, skillsRead, send, dropEvents } =
+        yield* makeAnnouncingOpenCode2Instance;
+      catalogs.set(project, [bigPickle, openCode2Model("uni", "medium-gpt", "Medium GPT")]);
+      const scan = Effect.gen(function* () {
+        skillsRead.current = yield* Deferred.make<void>();
+        const read = yield* instance.snapshotForCwd!(project).pipe(Effect.forkChild);
+        yield* Deferred.await(skillsRead.current);
+        yield* send("command.updated", project);
+        yield* send("skill.updated", project);
+        yield* TestClock.adjust("1 second");
+        return yield* Fiber.join(read);
+      });
+      yield* scan;
+      // The location had loaded before the watch subscribed, so it never announces.
+      yield* TestClock.adjust("15 seconds");
+      assert.deepStrictEqual(slugsOf((yield* scan).workspaceModels), [
+        "opencode/big-pickle",
+        "uni/medium-gpt",
+      ]);
+
+      // Each new watch of the same external server starts with no discovered locations.
+      yield* dropEvents;
+      yield* TestClock.adjust("1 second");
+      yield* scan;
+      const resubscribed = yield* scan;
+      assert.strictEqual(resubscribed.workspaceModelsPending, undefined);
+      assert.deepStrictEqual(slugsOf(resubscribed.workspaceModels), [
+        "opencode/big-pickle",
+        "uni/medium-gpt",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  );
+
   it.effect("lists models added to OpenCode's config while its managed server was stopped", () =>
     Effect.gen(function* () {
       const { instance, catalogs, servers, borrowWithoutCatalogRead, idleOut } =
@@ -1521,6 +1562,8 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       const initialReason =
         scenario.enabled && !scenario.unsupported ? "probeFailed" : "unsupported";
       assert.strictEqual(failed?.usageLimits?.unavailable?.reason, initialReason);
+      // The catalog watch's own discovery fallback reads once without borrowing the server.
+      yield* TestClock.adjust("15 seconds");
       const catalogReads = modelReads;
       const starts = serverStarts;
 

@@ -437,6 +437,24 @@ export const OpenCodeDriver: ProviderDriver<
       ),
     });
     const catalogWatch = yield* makeOpenCode2CatalogWatch(processEnv);
+    // An external server outlives the watches of its event streams, and a location it has loaded
+    // never announces again, so each new watch would otherwise wait out the discovery fallback.
+    const discoveredExternally = new Set<string>();
+    const locationDiscovered = (
+      connection: OpenCode2Server.OpenCode2Connection,
+      location: string,
+    ) => {
+      const key = `${connection.url}\n${location}`;
+      return connection.external && discoveredExternally.has(key)
+        ? Effect.succeed(true)
+        : catalogWatch.discovered(connection.url, location).pipe(
+            Effect.tap((discovered) =>
+              Effect.sync(() => {
+                if (discovered && connection.external) discoveredExternally.add(key);
+              }),
+            ),
+          );
+    };
     // An external server may not have the host's cwd; without a location it uses its own default.
     const machineDirectory = (connection: OpenCode2Server.OpenCode2Connection) =>
       connection.external ? undefined : host.paths.cwd;
@@ -867,10 +885,11 @@ export const OpenCodeDriver: ProviderDriver<
                       snapshot.getSnapshot,
                       // A project's opencode.jsonc can define its own providers.
                       openCode2Server
-                        .withConnection(({ client, events, url }) => {
+                        .withConnection((connection) => {
+                          const { client, events, url } = connection;
                           const read = loadOpenCode2DirectoryCatalog(client, cwd);
                           const location = pathService.resolve(cwd);
-                          return catalogWatch.discovered(url, location).pipe(
+                          return locationDiscovered(connection, location).pipe(
                             Effect.flatMap((discovered) =>
                               readSettledOpenCode2Catalog(read, processEnv).pipe(
                                 // Until the location announces its catalog it lists a startup one,
