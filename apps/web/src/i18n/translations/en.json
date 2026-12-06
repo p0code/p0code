@@ -13455,5 +13455,14 @@
   "7c5b42bcaab248a3": "Choose a plugin folder, or upload a .zip or .tgz. Source folders build only when picked from the server's computer. Uploaded files are sent to the selected server.",
   "1a952155ac31b681": "Could not build this plugin from source. The server needs git, Node, and pnpm; the server log has the details.",
   "35ae349f7df7a3bf": "Logins",
-  "832c321fd6556f7d": "One per line: a server, owner or repository URL, then the tea login or account to use there. Otherwise p0code picks the owner's account, then one that can write."
+  "832c321fd6556f7d": "One per line: a server, owner or repository URL, then the tea login or account to use there. Otherwise p0code picks the owner's account, then one that can write.",
+  "f01a43e97d574f7d": "Blocked for subagents",
+  "4779c3f0c5d7e445": "Block {name} for subagents",
+  "ba5d6a2dbeaf4fa2": "Block a model",
+  "bb5251fd919e346b": "All models",
+  "b1477b765c9aec93": "Unblock {label}",
+  "d69eb536d3194d8e": "Unblock",
+  "7acfb1fe6801627b": "Agents cannot start delegated tasks, judges or new threads on a blocked account or model. A provider's own built-in subagents are not affected.",
+  "98aca02f20dbfa53": "Select an environment to edit its blocked models.",
+  "9def335e97007dd6": "block deny delegate subagents models accounts providers"
 }

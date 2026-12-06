@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  type BlockedSubagentModel,
   EnvironmentId,
   GitCommandError,
   ProjectId,
@@ -66,6 +67,7 @@ const clientLaunchHarness = (input: {
   readonly hostedAppUrl?: string;
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
+  readonly blockedSubagentModels?: ReadonlyArray<BlockedSubagentModel>;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -83,6 +85,9 @@ const clientLaunchHarness = (input: {
     }),
     ServerSettings.layerTest({
       fallbackModelSelection: input.fallbackModel ?? null,
+      ...(input.blockedSubagentModels === undefined
+        ? {}
+        : { blockedSubagentModels: input.blockedSubagentModels }),
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
@@ -469,6 +474,57 @@ it.effect("a launch with a model its provider does not advertise creates no thre
     });
     expect(launched).toHaveLength(2);
   }),
+);
+
+it.effect(
+  "a task delegated here from a linked environment refuses a model blocked in Settings",
+  () =>
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+        runtimeModeCeiling: "auto",
+        launched,
+        blockedSubagentModels: [{ providerInstanceId: ProviderInstanceId.make("claudeAgent") }],
+      });
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+      const launch = (delegated: boolean) =>
+        toolkit
+          .handle("t3_thread_launch", {
+            title: "Fix",
+            projectId,
+            modelSelection,
+            ...(delegated
+              ? {
+                  delegatedFrom: {
+                    environmentId: EnvironmentId.make("environment:other"),
+                    threadId: ThreadId.make("thread:other"),
+                    title: "Parent there",
+                  },
+                }
+              : {}),
+          })
+          .pipe(
+            Stream.unwrap,
+            Stream.runCollect,
+            Effect.map((result) => result.at(-1)?.result),
+            Effect.provide(dependencies),
+          );
+
+      expect(yield* launch(true)).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("claudeAgent/claude-opus is blocked in Settings"),
+      });
+      expect(launched).toHaveLength(0);
+      // The owner's own client is not an agent starting a subagent.
+      expect(yield* launch(false)).toMatchObject({ modelSelection });
+      expect(launched).toHaveLength(1);
+    }),
 );
 
 it.effect(
