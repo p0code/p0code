@@ -287,9 +287,11 @@ impl P0App {
             Some("U"),
             PaletteAction::OpenUsage,
         );
-        if let Some(id) = self.selected_thread_id.clone().filter(|_| {
-            self.linked.is_none() && self.selected_env.is_local() && self.can_share_with_guest()
-        }) {
+        if let Some(id) = self
+            .selected_thread_id
+            .clone()
+            .filter(|_| self.linked.is_none() && self.can_share_with_guest())
+        {
             action(
                 t("Share with guest"),
                 "user-plus",

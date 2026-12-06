@@ -96,7 +96,12 @@ impl P0App {
             cwd.as_deref(),
             checkpoints,
         );
-        self.right_panel.files.sync(cwd.as_deref());
+        self.right_panel
+            .files
+            .sync(&self.selected_env, cwd.as_deref());
+        self.right_panel
+            .preview
+            .sync(&self.selected_env, thread_id.as_deref());
     }
 
     pub(crate) fn render_right_panel(

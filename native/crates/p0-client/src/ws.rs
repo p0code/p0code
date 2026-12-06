@@ -275,6 +275,16 @@ impl RpcClient {
         tag: &str,
         payload: &P,
     ) -> Result<R, ClientError> {
+        self.request_with_timeout(tag, payload, self.request_timeout)
+            .await
+    }
+
+    pub(crate) async fn request_with_timeout<P: Serialize, R: DeserializeOwned>(
+        &self,
+        tag: &str,
+        payload: &P,
+        timeout: Duration,
+    ) -> Result<R, ClientError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let value = serde_json::to_value(payload)?;
         let (reply_tx, reply_rx) = oneshot::channel();
@@ -288,7 +298,7 @@ impl RpcClient {
             })
             .map_err(|_| ClientError::Closed)?;
 
-        let result = tokio::time::timeout(self.request_timeout, reply_rx)
+        let result = tokio::time::timeout(timeout, reply_rx)
             .await
             .map_err(|_| {
                 let _ = self.cmd_tx.send(ActorCmd::Interrupt { id });

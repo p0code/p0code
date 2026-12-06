@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use p0_client::{ClientError, RelayCredential, RpcClient};
+use p0_client::{ClientError, EnvKey, RelayCredential, RpcClient};
 use p0_protocol::SelfRelayStatus;
 use tracing::warn;
 
@@ -48,12 +48,29 @@ impl AppBridge {
         R: Send + 'static,
         F: Future<Output = Result<R, ClientError>> + Send + 'static,
     {
-        let task = self.rt.spawn(make(self.client.clone()));
+        self.call_in(&EnvKey::Local, make)
+    }
+
+    pub fn call_in<R, F, M>(
+        &self,
+        env: &EnvKey,
+        make: M,
+    ) -> impl Future<Output = Result<R, ClientError>> + use<R, F, M>
+    where
+        M: FnOnce(RpcClient) -> F,
+        R: Send + 'static,
+        F: Future<Output = Result<R, ClientError>> + Send + 'static,
+    {
+        let client = match env {
+            EnvKey::Local => Some(self.client.clone()),
+            EnvKey::Remote(_) => self.remote_client(env),
+        };
+        let task = client.map(|client| self.rt.spawn(make(client)));
         let changed = self.changed.clone();
         async move {
-            let result = match task.await {
-                Ok(result) => result,
-                Err(_) => Err(ClientError::Closed),
+            let result = match task {
+                Some(task) => task.await.unwrap_or(Err(ClientError::Closed)),
+                None => Err(ClientError::Closed),
             };
             changed.notify_one();
             result

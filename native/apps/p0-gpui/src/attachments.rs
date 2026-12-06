@@ -198,10 +198,6 @@ impl P0App {
         preview: Option<Preview>,
         cx: &mut Context<Self>,
     ) {
-        // The upload goes to this machine's server; another environment could not read it.
-        if !self.composer_env().is_local() {
-            return;
-        }
         let tray = &mut self.attachments;
         let id = tray.next_id;
         tray.next_id += 1;
@@ -213,7 +209,9 @@ impl P0App {
             preview,
             upload: Upload::Uploading,
         });
-        let upload = self.bridge.upload_attachment(name, mime_type, bytes);
+        let upload = self
+            .bridge
+            .upload_attachment(self.composer_env(), name, mime_type, bytes);
         cx.spawn(async move |this, cx| {
             let result = upload.await;
             this.update(cx, |app, cx| {
@@ -233,6 +231,7 @@ impl P0App {
 
     pub(crate) fn attach_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         for path in paths {
+            let env = self.composer_env().clone();
             let read_path = path.clone();
             let read = cx
                 .background_executor()
@@ -240,6 +239,9 @@ impl P0App {
             cx.spawn(async move |this, cx| {
                 let bytes = read.await;
                 this.update(cx, |app, cx| {
+                    if app.composer_env() != &env {
+                        return;
+                    }
                     let name = path
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())

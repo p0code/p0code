@@ -103,6 +103,17 @@ pub async fn fetch_attachment_bytes(
     Ok(bytes)
 }
 
+pub async fn fetch_workspace_file(
+    client: &RpcClient,
+    server: &ServerAddress,
+    thread_id: String,
+    path: String,
+) -> Result<Vec<u8>, ClientError> {
+    let target = asset_url(client, AssetResource::WorkspaceFile { thread_id, path }).await?;
+    let (_, bytes) = download(server, &target).await?;
+    Ok(bytes)
+}
+
 /// The last path segment the server signs for a project without a favicon.
 const NO_FAVICON: &str = "project-favicon-missing";
 

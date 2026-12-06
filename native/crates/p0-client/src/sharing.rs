@@ -124,7 +124,7 @@ impl RpcClient {
             .map(drop)
     }
 
-    async fn post_json<R: DeserializeOwned>(
+    pub(crate) async fn post_json<R: DeserializeOwned>(
         &self,
         path: &str,
         body: &Value,

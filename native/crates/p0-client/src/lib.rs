@@ -3,6 +3,7 @@ pub mod auth;
 pub mod error;
 pub mod linked;
 pub mod p0d;
+mod preview;
 pub mod remote;
 pub mod server;
 pub mod sharing;
@@ -19,6 +20,7 @@ pub use auth::{
 pub use error::ClientError;
 pub use linked::{LinkedFailure, LinkedStreamState, load_earlier, run_linked_thread};
 pub use p0d::{P0dLaunchConfig, P0dProcess, ReadyFilePayload};
+pub use preview::PreviewUpdate;
 pub use remote::{
     EnvKey, EnvironmentId, EnvironmentStore, PairedEnvironment, PairingInputError, PairingTarget,
     SavedEnvironment, fetch_descriptor, is_loopback_host, pair, resolve_pairing_target,

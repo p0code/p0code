@@ -2,6 +2,7 @@
 //! the branch (`BranchToolbar` and `BranchToolbar.logic.ts` in the web app).
 
 use gpui_kit::AppContext as _;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -11,6 +12,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     Window, anchored, deferred, div, point, px, svg,
 };
+use p0_client::EnvKey;
 use p0_protocol::{VcsListRefsResult, VcsRef, WorkspaceStrategy};
 use p0_theme as tokens;
 
@@ -31,7 +33,7 @@ pub(super) enum EnvMode {
 /// The draft's checkout choice, for one project at a time.
 #[derive(Default)]
 pub(super) struct Checkout {
-    project_id: Option<String>,
+    key: Option<(EnvKey, String, String)>,
     /// `None` until the refs arrive.
     refs: Option<VcsListRefsResult>,
     /// A listing or a branch switch is on its way.
@@ -134,8 +136,23 @@ fn strategy(
 
 impl P0App {
     /// The folder the draft's project works in, when it has git to check a pull request out in.
+    fn checkout_env(&self) -> &EnvKey {
+        self.composer_env()
+    }
+
+    fn remote_checkout(&self) -> Option<&p0_protocol::ThreadShell> {
+        if self.selected_env.is_local() {
+            return None;
+        }
+        self.selected_shell()
+            .thread_by_id(self.selected_thread_id.as_deref()?)
+    }
+
     pub(super) fn checkout_root(&self) -> Option<String> {
-        self.checkout_project().map(|(_, root)| root)
+        self.draft_env
+            .is_local()
+            .then(|| self.checkout_project().map(|(_, root)| root))
+            .flatten()
     }
 
     /// Puts a checked-out pull request's branch on the draft: the project folder when it was
@@ -161,30 +178,36 @@ impl P0App {
 
     /// The project a draft is in, unless it is the scratch project, which has no git.
     fn checkout_project(&self) -> Option<(String, String)> {
-        // Branches and worktrees are listed on this machine; a remote draft starts in the
-        // project's folder there.
-        if self.selected_thread_id.is_some() || !self.draft_env.is_local() {
-            return None;
+        if self.selected_thread_id.is_some() {
+            let thread = self.remote_checkout()?;
+            return Some((thread.id.clone(), self.thread_cwd(&thread.id)?));
         }
-        let project = self.project(self.draft_project_id.as_deref()?)?;
-        (!self.is_scratch(project)).then(|| (project.id.clone(), project.workspace_root.clone()))
+        let project = self.draft_project()?;
+        let scratch = self
+            .bridge
+            .server_config_for(&self.draft_env)
+            .and_then(|config| config.scratch_workspace_root);
+        (!scratch.is_some_and(|root| flow::same_folder(&root, &project.workspace_root)))
+            .then(|| (project.id.clone(), project.workspace_root.clone()))
     }
 
     /// Lists the draft's refs afresh, keeping the count that marks late answers as stale.
     pub(super) fn refresh_checkout(&mut self, cx: &mut Context<Self>) {
-        self.checkout.project_id = None;
+        self.checkout.key = None;
         self.sync_checkout(cx);
     }
 
     /// Starts over when the draft moves to another project, and lists its refs.
     pub(super) fn sync_checkout(&mut self, cx: &mut Context<Self>) {
         let project = self.checkout_project();
-        let id = project.as_ref().map(|(id, _)| id.clone());
-        if id == self.checkout.project_id {
+        let key = project
+            .as_ref()
+            .map(|(id, root)| (self.checkout_env().clone(), id.clone(), root.clone()));
+        if key == self.checkout.key {
             return;
         }
         self.checkout = Checkout {
-            project_id: id,
+            key,
             generation: self.checkout.generation + 1,
             ..Checkout::default()
         };
@@ -196,7 +219,7 @@ impl P0App {
     fn list_refs(&mut self, root: String, cx: &mut Context<Self>) {
         self.checkout.pending = true;
         let generation = self.checkout.generation;
-        let fetch = self.bridge.list_refs(root, REF_LIMIT);
+        let fetch = self.bridge.list_refs(self.checkout_env(), root, REF_LIMIT);
         cx.spawn(async move |this, cx| {
             let result = fetch.await;
             this.update(cx, |app, cx| {
@@ -217,18 +240,18 @@ impl P0App {
     }
 
     fn env_mode(&self) -> EnvMode {
+        if self.selected_thread_id.is_some() {
+            return EnvMode::Local;
+        }
         if let Some(mode) = self.checkout.mode {
             return mode;
         }
         let project = self
-            .checkout
-            .project_id
-            .as_deref()
-            .and_then(|id| self.project(id))
+            .draft_project()
             .and_then(|p| p.default_thread_env_mode.clone());
         let default = project.or_else(|| {
             self.bridge
-                .server_settings()?
+                .server_settings_for(&self.draft_env)?
                 .get("defaultThreadEnvMode")?
                 .as_str()
                 .map(str::to_owned)
@@ -242,7 +265,7 @@ impl P0App {
     fn start_from_origin(&self) -> bool {
         self.checkout.start_from_origin.unwrap_or_else(|| {
             self.bridge
-                .server_settings()
+                .server_settings_for(&self.draft_env)
                 .and_then(|s| s.get("newWorktreesStartFromOrigin")?.as_bool())
                 .unwrap_or(true)
         })
@@ -291,6 +314,10 @@ impl P0App {
         let Some((_, root)) = self.checkout_project() else {
             return;
         };
+        if self.remote_checkout().is_some() {
+            self.change_remote_checkout(root, branch.name.clone(), Some(branch), cx);
+            return;
+        }
         if self.env_mode() == EnvMode::Worktree {
             self.checkout.base = Some(branch.name);
             cx.notify();
@@ -303,7 +330,9 @@ impl P0App {
                 self.checkout.worktree = None;
                 self.checkout.pending = true;
                 let generation = self.checkout.generation;
-                let switch = self.bridge.switch_ref(root.clone(), branch.name);
+                let switch = self
+                    .bridge
+                    .switch_ref(&self.draft_env, root.clone(), branch.name);
                 cx.spawn(async move |this, cx| {
                     let result = switch.await;
                     this.update(cx, |app, cx| {
@@ -378,7 +407,9 @@ impl P0App {
     fn pick_first_ref(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.branch_query(cx);
         // The pull request row leads the list, so Enter takes it.
-        if let Some(reference) = parse_reference(&query) {
+        if self.checkout_env().is_local()
+            && let Some(reference) = parse_reference(&query)
+        {
             self.close_branch_picker(window, cx);
             self.open_pull_request_dialog(reference, window, cx);
             return;
@@ -405,10 +436,14 @@ impl P0App {
             return;
         };
         self.close_branch_picker(window, cx);
+        if self.remote_checkout().is_some() {
+            self.change_remote_checkout(root, name, None, cx);
+            return;
+        }
         self.checkout.worktree = None;
         self.checkout.pending = true;
         let generation = self.checkout.generation;
-        let create = self.bridge.create_ref(root.clone(), name);
+        let create = self.bridge.create_ref(&self.draft_env, root.clone(), name);
         cx.spawn(async move |this, cx| {
             let result = create.await;
             this.update(cx, |app, cx| {
@@ -428,6 +463,106 @@ impl P0App {
         })
         .detach();
         cx.notify();
+    }
+
+    fn change_remote_checkout(
+        &mut self,
+        cwd: String,
+        name: String,
+        picked: Option<VcsRef>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(thread) = self.remote_checkout() else {
+            return;
+        };
+        if self.checkout.pending || self.thread.active_run_id().is_some() {
+            return;
+        }
+        let thread_id = thread.id.clone();
+        let previous_worktree = thread.worktree_path.clone();
+        let previous_branch = thread.branch.clone();
+        let project_root = self
+            .selected_shell()
+            .projects
+            .iter()
+            .find(|p| p.id == thread.project_id)
+            .map(|p| p.workspace_root.clone());
+        let worktree = match picked.as_ref().map(|branch| local_pick(branch, &cwd)) {
+            Some(Pick::Worktree(path)) => Some(path).filter(|path| {
+                !project_root
+                    .as_ref()
+                    .is_some_and(|root| flow::same_folder(root, path))
+            }),
+            _ => previous_worktree.clone(),
+        };
+        let env = self.selected_env.clone();
+        let bridge = self.bridge.clone();
+        self.checkout.pending = true;
+        let generation = self.checkout.generation;
+        cx.spawn(async move |this, cx| {
+            let result = async {
+                let branch = match picked.as_ref().map(|branch| local_pick(branch, &cwd)) {
+                    Some(Pick::Switch) => bridge
+                        .query_in::<_, serde_json::Value>(
+                            &env,
+                            p0_protocol::RPC_VCS_SWITCH_REF,
+                            p0_protocol::VcsSwitchRefInput {
+                                cwd: cwd.clone(),
+                                ref_name: name.clone(),
+                            },
+                        )
+                        .await?["refName"]
+                        .as_str()
+                        .unwrap_or(&name)
+                        .to_owned(),
+                    None => bridge
+                        .query_in::<_, serde_json::Value>(
+                            &env,
+                            p0_protocol::RPC_VCS_CREATE_REF,
+                            p0_protocol::VcsCreateRefInput {
+                                cwd: cwd.clone(),
+                                ref_name: name.clone(),
+                                switch_ref: true,
+                            },
+                        )
+                        .await?["refName"]
+                        .as_str()
+                        .unwrap_or(&name)
+                        .to_owned(),
+                    _ => name,
+                };
+                bridge
+                    .query_in::<_, serde_json::Value>(
+                        &env,
+                        p0_protocol::RPC_ORCHESTRATION_DISPATCH_COMMAND,
+                        serde_json::json!({
+                            "type": "thread.metadata.update",
+                            "commandId": uuid::Uuid::new_v4().to_string(),
+                            "threadId": thread_id,
+                            "branch": branch,
+                            "worktreePath": worktree,
+                            "expectedWorktreePath": previous_worktree,
+                            "expectedBranch": previous_branch,
+                        }),
+                    )
+                    .await
+            }
+            .await;
+            let _ = this.update(cx, |app, cx| {
+                if app.checkout.generation != generation {
+                    return;
+                }
+                if let Err(err) = result {
+                    app.bridge
+                        .set_notice(format!("{} {err}", app.i18n.tr("Failed to switch ref.")));
+                }
+                if let Some((_, root)) = app.checkout_project() {
+                    app.list_refs(root, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn render_branch_panel(
@@ -491,7 +626,9 @@ impl P0App {
                     })),
             );
         }
-        if let Some(reference) = parse_reference(&query) {
+        if self.checkout_env().is_local()
+            && let Some(reference) = parse_reference(&query)
+        {
             list = list.child(
                 row(SharedString::from("branch-checkout-pull-request"))
                     .child(
@@ -692,6 +829,7 @@ impl P0App {
             )
         };
 
+        let draft = self.selected_thread_id.is_none();
         let in_worktree = self.checkout.worktree.is_some();
         let local_label = if mode == EnvMode::Local && in_worktree {
             "Current worktree"
@@ -746,6 +884,7 @@ impl P0App {
         };
         let picker_open = self.checkout.picker.is_some();
         let branch_button = trigger("checkout-branch", "git-branch", label)
+            .disabled(!draft && (self.checkout.pending || self.thread.active_run_id().is_some()))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_branch_picker(window, cx)));
         let branch_menu = div()
             .relative()
@@ -760,7 +899,7 @@ impl P0App {
                 .items_center()
                 .gap(px(4.0))
                 .min_w_0()
-                .child(mode_menu)
+                .children(draft.then_some(mode_menu))
                 .child(branch_menu)
                 .into_any_element(),
         )

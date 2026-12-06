@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use p0_client::{
-    AuthMode, ClientConfig, ClientError, ConnectionState, EnvKey, EnvironmentId, LinkedStreamState,
+    AuthMode, ClientConfig, ClientError, ConnectionState, EnvKey, LinkedStreamState,
     P0dLaunchConfig, P0dProcess, RpcClient, ServerAddress, ShellState, ShellStore, ThreadState,
     ThreadStore, read_desktop_secret_file, run_durable_stream, wait_until_connected,
 };
@@ -46,6 +46,8 @@ use p0_terminal::rpc::{
     TerminalAttachStreamEvent, TerminalResizeInput, TerminalWriteInput,
 };
 
+mod peers;
+mod preview;
 mod remote;
 mod sharing;
 use remote::Remotes;
@@ -103,6 +105,7 @@ pub struct AppBridge {
     linked_state: Arc<Mutex<LinkedStreamState>>,
     linked_retry: Arc<Notify>,
     terminal_task: Mutex<Option<JoinHandle<()>>>,
+    remote_terminal_input: Mutex<Option<tokio::sync::mpsc::Sender<TerminalRequest>>>,
     plugins_task: Mutex<Option<JoinHandle<()>>>,
     device_task: Mutex<Option<JoinHandle<()>>>,
     storage_tasks: Mutex<Option<(JoinHandle<()>, JoinHandle<()>)>>,
@@ -111,6 +114,20 @@ pub struct AppBridge {
     remotes: Arc<Remotes>,
     p0d: P0dSlot,
     signals: QuitSignals,
+}
+
+enum TerminalRequest {
+    Write(TerminalWriteInput),
+    Resize(TerminalResizeInput),
+}
+
+async fn next_terminal_input(
+    input: &mut Option<tokio::sync::mpsc::Receiver<TerminalRequest>>,
+) -> Option<TerminalRequest> {
+    match input {
+        Some(input) => input.recv().await,
+        None => std::future::pending().await,
+    }
 }
 
 /// A stream kept subscribed for as long as this lives.
@@ -218,6 +235,7 @@ impl AppBridge {
             linked_state: Arc::new(Mutex::new(LinkedStreamState::Reading)),
             linked_retry: Arc::new(Notify::new()),
             terminal_task: Mutex::new(None),
+            remote_terminal_input: Mutex::new(None),
             plugins_task: Mutex::new(None),
             device_task: Mutex::new(None),
             storage_tasks: Mutex::new(None),
@@ -732,66 +750,6 @@ impl AppBridge {
         self.peer_link_busy.load(Ordering::Relaxed)
     }
 
-    /// Links an environment; the form stays up until the server answers, so a refused code can
-    /// be corrected. Returns false while an earlier link is still being made.
-    pub fn link_peer(&self, url: String, pairing_code: String, access: String) -> bool {
-        self.link_peer_with(url, Ok(pairing_code), access)
-    }
-
-    /// Links a paired environment without asking for its code: the code is made on it, with this
-    /// app's own session there, at the level the link is to have. `false` when that environment
-    /// is not connected or an earlier link is still being made.
-    pub fn link_peer_via(&self, machine: &EnvironmentId, url: String, access: String) -> bool {
-        match self.remote_client(&EnvKey::Remote(machine.clone())) {
-            Some(client) => self.link_peer_with(url, Err(client), access),
-            None => {
-                self.set_notice("Link environment: that environment is not connected.".to_owned());
-                false
-            }
-        }
-    }
-
-    /// `code` is the pairing code, or the connection of the machine to make one on.
-    fn link_peer_with(&self, url: String, code: Result<String, RpcClient>, access: String) -> bool {
-        if self.peer_link_busy.swap(true, Ordering::Relaxed) {
-            return false;
-        }
-        let client = self.client.clone();
-        let links = self.peer_links.clone();
-        let busy = self.peer_link_busy.clone();
-        let done = self.peer_link_done.clone();
-        let names = self.peer_link_names.clone();
-        let notice = self.notice.clone();
-        let changed = self.changed.clone();
-        self.rt.spawn(async move {
-            let linked = async {
-                let pairing_code = match code {
-                    Ok(code) => code,
-                    Err(machine) => machine.create_link_code(&access).await?.credential,
-                };
-                client.link_peer(&url, &pairing_code, &access).await?;
-                client.list_peer_links().await
-            }
-            .await;
-            // The next want reads the names again.
-            names.lock().unwrap().asked_at = None;
-            match linked {
-                Ok(res) => {
-                    *links.lock().unwrap() = Some(res.links);
-                    done.store(true, Ordering::Relaxed);
-                }
-                Err(err) => {
-                    warn!(error = %err, "Link environment failed");
-                    let said = crate::app::readable_rpc_error(&err.to_string());
-                    *notice.lock().unwrap() = Some(format!("Link environment: {said}"));
-                }
-            }
-            busy.store(false, Ordering::Relaxed);
-            changed.notify_one();
-        });
-        true
-    }
-
     pub fn unlink_peer(&self, environment_id: String) {
         let client = self.client.clone();
         let links = self.peer_links.clone();
@@ -1290,17 +1248,20 @@ impl AppBridge {
 
     pub fn upload_attachment(
         &self,
+        env: &EnvKey,
         name: String,
         mime_type: String,
         bytes: Vec<u8>,
     ) -> impl Future<Output = Result<p0_protocol::ChatAttachment, String>> + use<> {
-        let client = self.client.clone();
-        let server = self.server.clone();
-        let task = self.rt.spawn(async move {
-            p0_client::attachments::upload_attachment(&client, &server, name, mime_type, bytes)
-                .await
+        let route = self.http_route(env);
+        let task = route.map(|(client, server)| {
+            self.rt.spawn(async move {
+                p0_client::attachments::upload_attachment(&client, &server, name, mime_type, bytes)
+                    .await
+            })
         });
         async move {
+            let task = task.ok_or_else(|| "that environment is not connected".to_owned())?;
             match task.await {
                 Ok(result) => result.map_err(|err| err.to_string()),
                 Err(err) => Err(err.to_string()),
@@ -1310,15 +1271,19 @@ impl AppBridge {
 
     pub fn list_refs(
         &self,
+        env: &EnvKey,
         cwd: String,
         limit: u32,
     ) -> impl Future<Output = Result<VcsListRefsResult, String>> + use<> {
-        let client = self.client.clone();
-        let task = self.rt.spawn(async move {
-            let input = VcsListRefsInput { cwd, limit };
-            client.request(RPC_VCS_LIST_REFS, &input).await
+        let client = self.client_for("Source control", env);
+        let task = client.map(|client| {
+            self.rt.spawn(async move {
+                let input = VcsListRefsInput { cwd, limit };
+                client.request(RPC_VCS_LIST_REFS, &input).await
+            })
         });
         async move {
+            let task = task.ok_or_else(|| "that environment is not connected".to_owned())?;
             match task.await {
                 Ok(result) => result.map_err(|err| err.to_string()),
                 Err(err) => Err(err.to_string()),
@@ -1328,18 +1293,22 @@ impl AppBridge {
 
     pub fn switch_ref(
         &self,
+        env: &EnvKey,
         cwd: String,
         ref_name: String,
     ) -> impl Future<Output = Result<(), String>> + use<> {
-        let client = self.client.clone();
-        let task = self.rt.spawn(async move {
-            let input = VcsSwitchRefInput { cwd, ref_name };
-            client
-                .request::<_, Value>(RPC_VCS_SWITCH_REF, &input)
-                .await
-                .map(|_| ())
+        let client = self.client_for("Source control", env);
+        let task = client.map(|client| {
+            self.rt.spawn(async move {
+                let input = VcsSwitchRefInput { cwd, ref_name };
+                client
+                    .request::<_, Value>(RPC_VCS_SWITCH_REF, &input)
+                    .await
+                    .map(|_| ())
+            })
         });
         async move {
+            let task = task.ok_or_else(|| "that environment is not connected".to_owned())?;
             match task.await {
                 Ok(result) => result.map_err(|err| err.to_string()),
                 Err(err) => Err(err.to_string()),
@@ -1399,22 +1368,26 @@ impl AppBridge {
     /// Creates a branch and checks it out (`vcs.createRef` with `switchRef`).
     pub fn create_ref(
         &self,
+        env: &EnvKey,
         cwd: String,
         ref_name: String,
     ) -> impl Future<Output = Result<(), String>> + use<> {
-        let client = self.client.clone();
-        let task = self.rt.spawn(async move {
-            let input = VcsCreateRefInput {
-                cwd,
-                ref_name,
-                switch_ref: true,
-            };
-            client
-                .request::<_, Value>(RPC_VCS_CREATE_REF, &input)
-                .await
-                .map(|_| ())
+        let client = self.client_for("Source control", env);
+        let task = client.map(|client| {
+            self.rt.spawn(async move {
+                let input = VcsCreateRefInput {
+                    cwd,
+                    ref_name,
+                    switch_ref: true,
+                };
+                client
+                    .request::<_, Value>(RPC_VCS_CREATE_REF, &input)
+                    .await
+                    .map(|_| ())
+            })
         });
         async move {
+            let task = task.ok_or_else(|| "that environment is not connected".to_owned())?;
             match task.await {
                 Ok(result) => result.map_err(|err| err.to_string()),
                 Err(err) => Err(err.to_string()),
@@ -1440,16 +1413,27 @@ impl AppBridge {
         }
     }
 
+    fn http_route(&self, env: &EnvKey) -> Option<(RpcClient, ServerAddress)> {
+        match env {
+            EnvKey::Local => Some((self.client.clone(), self.server.clone())),
+            EnvKey::Remote(id) => self.remote_client(env).zip(self.remote_server(id)),
+        }
+    }
+
+    pub fn server_for(&self, env: &EnvKey) -> Option<ServerAddress> {
+        match env {
+            EnvKey::Local => Some(self.server.clone()),
+            EnvKey::Remote(id) => self.remote_server(id),
+        }
+    }
+
     /// A file attached to a message, from the environment whose thread holds it.
     pub fn fetch_attachment_bytes(
         &self,
         env: &EnvKey,
         attachment: p0_protocol::ChatAttachment,
     ) -> impl Future<Output = Result<Vec<u8>, String>> + use<> {
-        let route = match env {
-            EnvKey::Local => Some((self.client.clone(), self.server.clone())),
-            EnvKey::Remote(id) => self.remote_client(env).zip(self.remote_server(id)),
-        };
+        let route = self.http_route(env);
         let task = route.map(|(client, server)| {
             self.rt.spawn(async move {
                 p0_client::attachments::fetch_attachment_bytes(&client, &server, &attachment).await
@@ -1469,14 +1453,21 @@ impl AppBridge {
     /// A public file the web bundle serves from the server's root.
     pub fn fetch_static_text(
         &self,
+        env: &EnvKey,
         path: &'static str,
     ) -> impl Future<Output = Result<String, p0_client::attachments::StaticFetchError>> + use<>
     {
-        let server = self.server.clone();
-        let task = self
-            .rt
-            .spawn(async move { p0_client::attachments::fetch_static_text(&server, path).await });
+        let task = self.server_for(env).map(|server| {
+            self.rt.spawn(
+                async move { p0_client::attachments::fetch_static_text(&server, path).await },
+            )
+        });
         async move {
+            let task = task.ok_or_else(|| {
+                p0_client::attachments::StaticFetchError::Transport(
+                    "that environment is not connected".to_owned(),
+                )
+            })?;
             match task.await {
                 Ok(result) => result,
                 Err(err) => Err(p0_client::attachments::StaticFetchError::Transport(
@@ -1808,6 +1799,7 @@ impl AppBridge {
     /// Attaches the thread's default terminal (opening it in `cwd` when it is not running).
     pub fn attach_terminal(
         &self,
+        env: &EnvKey,
         thread_id: String,
         cwd: String,
         cols: u16,
@@ -1815,7 +1807,15 @@ impl AppBridge {
     ) -> SharedTerminal {
         self.detach_terminal();
         let shared = crate::terminal::new_shared(cols, rows);
-        let client = self.client.clone();
+        let Some(client) = self.client_for("Terminal", env) else {
+            shared.lock().unwrap().status = Some("that environment is not connected".to_owned());
+            return shared;
+        };
+        let mut remote_input = (!env.is_local()).then(|| {
+            let (tx, rx) = tokio::sync::mpsc::channel(512);
+            *self.remote_terminal_input.lock().unwrap() = Some(tx);
+            rx
+        });
         let changed = self.changed.clone();
         let term = shared.clone();
         let input = TerminalAttachInput {
@@ -1831,7 +1831,8 @@ impl AppBridge {
                 let mut sub = client
                     .subscribe::<_, TerminalAttachStreamEvent>(TERMINAL_ATTACH, &input)
                     .await?;
-                while let Some(event) = sub.recv().await {
+                let mut next = sub.recv().await;
+                while let Some(event) = next {
                     let reply = apply_event(&mut term.lock().unwrap(), event?);
                     changed.notify_one();
                     if !reply.is_empty() {
@@ -1844,6 +1845,20 @@ impl AppBridge {
                         };
                         client.request::<_, Value>(TERMINAL_WRITE, &write).await?;
                     }
+                    next = loop {
+                        tokio::select! {
+                            event = sub.recv() => break event,
+                            input = next_terminal_input(&mut remote_input) => match input {
+                                Some(TerminalRequest::Write(input)) => {
+                                    client.request::<_, Value>(TERMINAL_WRITE, &input).await?;
+                                }
+                                Some(TerminalRequest::Resize(input)) => {
+                                    client.request::<_, Value>(TERMINAL_RESIZE, &input).await?;
+                                }
+                                None => break None,
+                            },
+                        }
+                    };
                 }
                 Ok::<_, ClientError>(())
             }
@@ -1858,19 +1873,26 @@ impl AppBridge {
 
     /// Hides the terminal; its session keeps running on the server.
     pub fn detach_terminal(&self) {
+        self.remote_terminal_input.lock().unwrap().take();
         if let Some(task) = self.terminal_task.lock().unwrap().take() {
             task.abort();
         }
     }
 
-    pub fn terminal_write(&self, thread_id: String, data: String) {
-        let client = self.client.clone();
+    pub fn terminal_write(&self, env: &EnvKey, thread_id: String, data: String) {
         let input = TerminalWriteInput {
             thread_id,
             terminal_id: DEFAULT_TERMINAL_ID.to_owned(),
             data,
             ..TerminalWriteInput::default()
         };
+        if !env.is_local() {
+            if let Some(queue) = self.remote_terminal_input.lock().unwrap().as_ref() {
+                let _ = queue.try_send(TerminalRequest::Write(input));
+            }
+            return;
+        }
+        let client = self.client.clone();
         self.run(
             "Terminal",
             async move { client.request::<_, Value>(TERMINAL_WRITE, &input).await },
@@ -1878,14 +1900,20 @@ impl AppBridge {
         );
     }
 
-    pub fn terminal_resize(&self, thread_id: String, cols: u16, rows: u16) {
-        let client = self.client.clone();
+    pub fn terminal_resize(&self, env: &EnvKey, thread_id: String, cols: u16, rows: u16) {
         let input = TerminalResizeInput {
             thread_id,
             terminal_id: DEFAULT_TERMINAL_ID.to_owned(),
             cols,
             rows,
         };
+        if !env.is_local() {
+            if let Some(queue) = self.remote_terminal_input.lock().unwrap().as_ref() {
+                let _ = queue.try_send(TerminalRequest::Resize(input));
+            }
+            return;
+        }
+        let client = self.client.clone();
         self.run(
             "Terminal",
             async move { client.request::<_, Value>(TERMINAL_RESIZE, &input).await },

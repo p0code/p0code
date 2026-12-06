@@ -5,6 +5,7 @@
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod native;
 pub mod policy;
+pub(crate) mod remote;
 mod slot;
 
 use gpui_kit::component::Disableable as _;
@@ -14,7 +15,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, Global, IntoElement, ParentElement as _, SharedString,
     Styled as _, Subscription, WeakEntity, Window, div, px,
 };
-use p0_client::ServerAddress;
+use p0_client::{EnvKey, ServerAddress};
 use p0_protocol::{
     AssetResource, ChatAttachment, CreateAssetUrlInput, CreateAssetUrlResult, RPC_ASSETS_CREATE_URL,
 };
@@ -65,6 +66,7 @@ impl DocSource {
 pub enum Content {
     Empty,
     Page(Url),
+    RemotePage,
     Document {
         source: DocSource,
         /// `None` while the signed URL is being minted.
@@ -74,6 +76,10 @@ pub enum Content {
 }
 
 pub struct PreviewPanel {
+    scope: Option<(EnvKey, String)>,
+    remote: Option<remote::RemotePreview>,
+    remote_focus: Option<gpui_kit::FocusHandle>,
+    ports: Option<remote::RemotePorts>,
     pub content: Content,
     pub error: Option<UrlError>,
     pub web: WebSlot,
@@ -85,11 +91,35 @@ pub struct PreviewPanel {
 impl PreviewPanel {
     pub fn new() -> Self {
         Self {
+            scope: None,
+            remote: None,
+            remote_focus: None,
+            ports: None,
             content: Content::Empty,
             error: None,
             web: WebSlot::default(),
             address: None,
             pending_address: None,
+        }
+    }
+
+    pub fn sync(&mut self, env: &EnvKey, thread_id: Option<&str>) {
+        let scope = thread_id.map(|id| (env.clone(), id.to_owned()));
+        if self.scope != scope {
+            if !env.is_local()
+                || self
+                    .scope
+                    .as_ref()
+                    .is_some_and(|(previous, _)| !previous.is_local())
+            {
+                self.content = Content::Empty;
+                self.remote = None;
+                self.ports = None;
+                self.error = None;
+                self.web = WebSlot::default();
+                self.pending_address = Some(String::new());
+            }
+            self.scope = scope;
         }
     }
 
@@ -100,7 +130,7 @@ impl PreviewPanel {
             && match &self.content {
                 Content::Page(_) => true,
                 Content::Document { url, error, .. } => url.is_some() && error.is_none(),
-                Content::Empty => false,
+                Content::Empty | Content::RemotePage => false,
             }
     }
 
@@ -123,7 +153,6 @@ struct AssetsUrl {
 /// Lets chat links, rendered by free functions with only `&mut App`, reach the Preview tab.
 pub struct LinkTarget {
     pub app: WeakEntity<P0App>,
-    pub server_base: String,
 }
 
 impl Global for LinkTarget {}
@@ -138,19 +167,22 @@ pub fn open_link(url: &str, cx: &mut App) {
         }
         return;
     }
-    // The Preview tab belongs to a thread of this machine.
-    let reading_linked = app.is_some_and(|app| app.read(cx).reading_linked());
-    let target = cx
-        .try_global::<LinkTarget>()
-        .filter(|t| EMBEDDED && !reading_linked && policy::is_previewable_link(url, &t.server_base))
-        .map(|t| t.app.clone());
-    let opened = target.is_some_and(|app| {
-        app.update(cx, |app, cx| app.open_preview(url, Origin::Link, cx))
-            .is_ok()
-    });
-    if !opened {
-        crate::external::open(url, cx);
+    if let Some(app) = app {
+        let view = app.read(cx);
+        let env = &view.selected_env;
+        let can_preview = (EMBEDDED || !env.is_local())
+            && !view.reading_linked()
+            && view.selected_thread_id().is_some()
+            && view
+                .bridge
+                .server_for(env)
+                .is_some_and(|server| policy::is_previewable_link(url, server.http_base()));
+        if can_preview {
+            app.update(cx, |app, cx| app.open_preview(url, Origin::Link, cx));
+            return;
+        }
     }
+    crate::external::open(url, cx);
 }
 
 /// The tooltip a link shows, which only a linked environment's thread has.
@@ -162,10 +194,27 @@ pub fn link_hint(url: &str, cx: &App) -> Option<String> {
 impl P0App {
     /// Opens `text` in the Preview tab when the policy allows it; refusals show in the tab.
     pub(crate) fn open_preview(&mut self, text: &str, origin: Origin, cx: &mut Context<Self>) {
-        let base = self.bridge.server().http_base().to_owned();
+        let Some(server) = self.bridge.server_for(&self.selected_env) else {
+            return;
+        };
+        let base = server.http_base();
+        let thread_id = self.selected_thread_id().map(ToOwned::to_owned);
         let preview = &mut self.right_panel.preview;
-        match policy::resolve(text, &base, origin) {
-            Ok(url) => preview.show_page(url),
+        match policy::resolve(text, base, origin) {
+            Ok(url) if self.selected_env.is_local() => preview.show_page(url),
+            Ok(url) => {
+                let Some(thread_id) = thread_id else {
+                    return;
+                };
+                preview.pending_address = Some(url.to_string());
+                preview.error = None;
+                preview.content = Content::RemotePage;
+                preview.remote = Some(self.bridge.remote_preview(
+                    &self.selected_env,
+                    thread_id,
+                    url,
+                ));
+            }
             Err(err) => preview.error = Some(err),
         }
         self.show_right_panel(PanelTab::Preview, cx);
@@ -173,6 +222,7 @@ impl P0App {
 
     pub(crate) fn open_document(&mut self, source: DocSource, cx: &mut Context<Self>) {
         let preview = &mut self.right_panel.preview;
+        preview.remote = None;
         preview.pending_address = Some(source.name().to_owned());
         preview.error = None;
         preview.content = Content::Document {
@@ -180,10 +230,14 @@ impl P0App {
             url: None,
             error: None,
         };
+        let env = self.selected_env.clone();
         let mint = self.mint_asset_url(&source);
         cx.spawn(async move |this, cx| {
             let result = mint.await;
             this.update(cx, |app, cx| {
+                if app.selected_env != env {
+                    return;
+                }
                 let preview = &mut app.right_panel.preview;
                 let Content::Document {
                     source: s,
@@ -219,13 +273,15 @@ impl P0App {
     ) -> impl Future<Output = Result<Url, String>> + use<> {
         // The webview and the browser cannot open a socket file, so `p0d` is asked for an
         // address that serves signed asset URLs and nothing else.
-        let base = match self.bridge.server() {
-            ServerAddress::Url(url) => Ok(url.clone()),
-            ServerAddress::Socket(_) => Err(self
+        let base = match self.bridge.server_for(&self.selected_env) {
+            Some(ServerAddress::Url(url)) => Some(Ok(url)),
+            Some(ServerAddress::Socket(_)) => Some(Err(self
                 .bridge
-                .query_local::<_, AssetsUrl>("p0d.assetsUrl", serde_json::json!({}))),
+                .query_local::<_, AssetsUrl>("p0d.assetsUrl", serde_json::json!({})))),
+            None => None,
         };
-        let fetch = self.bridge.query_local::<_, CreateAssetUrlResult>(
+        let fetch = self.bridge.query_in::<_, CreateAssetUrlResult>(
+            &self.selected_env,
             RPC_ASSETS_CREATE_URL,
             CreateAssetUrlInput {
                 resource: source.resource(),
@@ -233,7 +289,7 @@ impl P0App {
         );
         async move {
             let signed = fetch.await?;
-            let base = match base {
+            let base = match base.ok_or_else(|| "that environment is not connected".to_owned())? {
                 Ok(url) => url,
                 Err(assets) => assets.await?.url,
             };
@@ -246,7 +302,7 @@ impl P0App {
     /// (signed URLs expire, and carry no session credential).
     fn open_preview_externally(&mut self, cx: &mut Context<Self>) {
         match &self.right_panel.preview.content {
-            Content::Empty => {}
+            Content::Empty | Content::RemotePage => {}
             Content::Page(url) => {
                 let current = self.right_panel.preview.web.current_url();
                 let target = current
@@ -263,6 +319,12 @@ impl P0App {
                 })
                 .detach();
             }
+        }
+    }
+
+    fn send_preview_input(&self, message: serde_json::Value) {
+        if let Some(remote) = &self.right_panel.preview.remote {
+            let _ = remote.input.try_send(message);
         }
     }
 
@@ -299,12 +361,27 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        if self.right_panel.preview.ports.is_none()
+            && !self.selected_env.is_local()
+            && let Some(thread_id) = self.selected_thread_id()
+        {
+            self.right_panel.preview.ports = self
+                .bridge
+                .remote_ports(&self.selected_env, thread_id.to_owned());
+        }
+        if self.right_panel.preview.remote.is_some()
+            && self.right_panel.preview.remote_focus.is_none()
+        {
+            self.right_panel.preview.remote_focus = Some(cx.focus_handle());
+        }
         let address = self.preview_address(window, cx);
         let t = |s: &'static str| SharedString::from(self.i18n.tr(s).to_owned());
         let nav = |id: &'static str, label: &'static str, tip: SharedString| {
             Button::new(id).label(label).compact().ghost().tooltip(tip)
         };
-        let has_content = self.right_panel.preview.content != Content::Empty;
+        let content = &self.right_panel.preview.content;
+        let has_content = !matches!(content, Content::Empty | Content::RemotePage);
+        let remote = self.right_panel.preview.remote.is_some();
         let mut toolbar = div()
             .flex_none()
             .flex()
@@ -314,7 +391,32 @@ impl P0App {
             .py(px(6.0))
             .border_b_1()
             .border_color(palette.border);
-        if EMBEDDED {
+        if remote {
+            for (id, glyph, label, message) in [
+                (
+                    "preview-back",
+                    "←",
+                    "Back",
+                    serde_json::json!({ "type": "history", "delta": -1 }),
+                ),
+                (
+                    "preview-forward",
+                    "→",
+                    "Forward",
+                    serde_json::json!({ "type": "history", "delta": 1 }),
+                ),
+                (
+                    "preview-reload",
+                    "⟳",
+                    "Reload",
+                    serde_json::json!({ "type": "reload" }),
+                ),
+            ] {
+                toolbar = toolbar.child(nav(id, glyph, t(label)).on_click(
+                    cx.listener(move |this, _, _, _| this.send_preview_input(message.clone())),
+                ));
+            }
+        } else if EMBEDDED {
             toolbar =
                 toolbar
                     .child(
@@ -331,16 +433,31 @@ impl P0App {
         }
         toolbar = toolbar
             .child(div().flex_1().min_w_0().child(Input::new(&address)))
-            .child(
+            .children((!remote).then(|| {
                 Button::new("preview-external")
                     .label(t("Open in browser"))
                     .compact()
                     .outline()
                     .disabled(!has_content)
-                    .on_click(cx.listener(|this, _, _, cx| this.open_preview_externally(cx))),
-            );
+                    .on_click(cx.listener(|this, _, _, cx| this.open_preview_externally(cx)))
+            }));
 
         let preview = &self.right_panel.preview;
+        if let Some(ports) = &preview.ports {
+            for (port, url, process) in ports.urls.lock().unwrap().iter().take(8) {
+                let target = url.clone();
+                toolbar = toolbar.child(
+                    Button::new(("preview-port", *port as usize))
+                        .label(port.to_string())
+                        .tooltip(SharedString::from(process.clone()))
+                        .compact()
+                        .ghost()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_preview(&target, Origin::Link, cx)
+                        })),
+                );
+            }
+        }
         let message = |text: SharedString, color| {
             div()
                 .px(px(12.0))
@@ -357,6 +474,25 @@ impl P0App {
             body = body.child(message(SharedString::from(err), palette.error));
         }
         body = match &preview.content {
+            Content::RemotePage => {
+                if let Some(remote) = &preview.remote {
+                    let frame = remote.frame.lock().unwrap();
+                    match (&frame.error, &frame.image, &preview.remote_focus) {
+                        (Some(error), _, _) => {
+                            body.child(message(error.clone().into(), palette.error))
+                        }
+                        (None, Some(image), Some(focus)) => body.child(remote::view(
+                            image.clone(),
+                            frame.viewport,
+                            remote.input.clone(),
+                            focus.clone(),
+                        )),
+                        _ => body.child(message(t("Loading…"), palette.muted_foreground)),
+                    }
+                } else {
+                    body
+                }
+            }
             Content::Empty => body.child(message(
                 t("Preview a local dev server, this server's forwarded ports, or an https page."),
                 palette.muted_foreground,

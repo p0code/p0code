@@ -165,6 +165,7 @@ impl P0App {
         if let EnvKey::Remote(id) = &self.selected_env
             && !self.remote_shells.iter().any(|(remote, _)| remote == id)
         {
+            self.sync_workspace_environment(&EnvKey::Local);
             self.selected_thread_id = None;
             self.selected_project_id = None;
             self.selected_env = EnvKey::Local;
@@ -179,6 +180,7 @@ impl P0App {
                 // Archived or deleted: carry on with a new thread in the same project. A thread
                 // just launched is not listed yet and is left alone.
                 _ if self.selected_project_id.is_some() => {
+                    self.sync_workspace_environment(&EnvKey::Local);
                     let project = self.selected_project_id.take();
                     self.selected_thread_id = None;
                     let was_remote = !self.selected_env.is_local();
@@ -252,6 +254,7 @@ impl P0App {
     ) {
         self.view = View::Chat;
         self.dialog = None;
+        self.sync_workspace_environment(&env);
         if self.draft_env != env {
             // A model picked for another environment's providers means nothing here.
             self.selected_model = None;

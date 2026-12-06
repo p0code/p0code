@@ -1351,7 +1351,7 @@ impl P0App {
         let label = |s: &str| SharedString::from(self.i18n.tr(s).to_owned());
         let (rename, archive, delete) = (label("Rename thread"), label("Archive"), label("Delete"));
         let share = self
-            .can_share_with_guest()
+            .can_share_with_guest_in(&p0_client::EnvKey::Local)
             .then(|| label("Share with guest"));
         let pin = self.server_capability("threadPinning").then(|| {
             let pinned = thread.pinned_at.is_some();
@@ -1434,7 +1434,9 @@ impl P0App {
                 .separator()
                 .item(item(rename.clone(), P0App::open_rename));
             if let Some(text) = &share {
-                menu = menu.item(item(text.clone(), P0App::open_guest_share));
+                menu = menu.item(item(text.clone(), |app, id, window, cx| {
+                    app.open_guest_share_in(p0_client::EnvKey::Local, id, window, cx);
+                }));
             }
             menu.item(item(archive.clone(), P0App::archive_thread_asking))
                 .separator()

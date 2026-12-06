@@ -12,6 +12,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
+use p0_client::EnvKey;
 use p0_protocol::{
     EntriesResult, ListEntriesInput, ProjectEntry, ProjectEntryKind, RPC_PROJECTS_LIST_ENTRIES,
     RPC_PROJECTS_READ_FILE, ReadFileInput, ReadFileResult,
@@ -30,6 +31,7 @@ struct OpenFile {
     error: Option<String>,
     /// An image on this machine's disk, drawn directly: the server reads files as text.
     image: Option<std::path::PathBuf>,
+    remote_image: Option<std::sync::Arc<gpui_kit::Image>>,
 }
 
 /// Formats the viewer can draw as pictures.
@@ -62,6 +64,8 @@ fn unreadable_message(path: &str, error: &str) -> String {
 
 pub struct FileExplorer {
     tree: Entity<TreeState>,
+    env: EnvKey,
+    generation: u64,
     cwd: Option<String>,
     /// Folder (`""` is the root) to its entries, once listed.
     listings: HashMap<String, Vec<ProjectEntry>>,
@@ -81,6 +85,8 @@ impl FileExplorer {
         });
         Self {
             tree,
+            env: EnvKey::Local,
+            generation: 0,
             cwd: None,
             listings: HashMap::new(),
             loading: HashSet::new(),
@@ -93,10 +99,12 @@ impl FileExplorer {
     }
 
     /// Starts over when the thread's folder changes.
-    pub fn sync(&mut self, cwd: Option<&str>) {
-        if self.cwd.as_deref() == cwd {
+    pub fn sync(&mut self, env: &EnvKey, cwd: Option<&str>) {
+        if &self.env == env && self.cwd.as_deref() == cwd {
             return;
         }
+        self.env = env.clone();
+        self.generation += 1;
         self.cwd = cwd.map(ToOwned::to_owned);
         self.listings.clear();
         self.loading.clear();
@@ -185,8 +193,9 @@ impl P0App {
         if explorer.listings.contains_key(&dir) || !explorer.loading.insert(dir.clone()) {
             return;
         }
+        let generation = explorer.generation;
         let fetch = self.bridge.query_in::<_, EntriesResult>(
-            &self.selected_env,
+            &explorer.env,
             RPC_PROJECTS_LIST_ENTRIES,
             ListEntriesInput {
                 cwd: cwd.clone(),
@@ -197,7 +206,7 @@ impl P0App {
             let result = fetch.await;
             this.update(cx, |app, cx| {
                 let explorer = &mut app.right_panel.files;
-                if explorer.cwd.as_deref() != Some(cwd.as_str()) {
+                if explorer.generation != generation {
                     return;
                 }
                 explorer.loading.remove(&dir);
@@ -252,6 +261,7 @@ impl P0App {
             }
             return;
         }
+        let thread_id = self.selected_thread_id().map(ToOwned::to_owned);
         let explorer = &mut self.right_panel.files;
         let Some(cwd) = explorer.cwd.clone() else {
             return;
@@ -259,7 +269,8 @@ impl P0App {
         if explorer.open.as_ref().is_some_and(|f| f.path == path) {
             return;
         }
-        let image = is_image(&path).then(|| std::path::Path::new(&cwd).join(&path));
+        let image = (explorer.env.is_local() && is_image(&path))
+            .then(|| std::path::Path::new(&cwd).join(&path));
         let is_picture = image.is_some();
         explorer.open = Some(OpenFile {
             path: path.clone(),
@@ -267,13 +278,47 @@ impl P0App {
             truncated: false,
             error: None,
             image,
+            remote_image: None,
         });
         if is_picture {
             cx.notify();
             return;
         }
+        let generation = explorer.generation;
+        if !explorer.env.is_local()
+            && let Some(thread_id) = thread_id
+            && let Some(format) = crate::attachments::image_format_for_mime("", &path)
+        {
+            let fetch = self
+                .bridge
+                .fetch_workspace_image(&explorer.env, thread_id, path.clone());
+            cx.spawn(async move |this, cx| {
+                let result = fetch.await;
+                let _ = this.update(cx, |app, cx| {
+                    let explorer = &mut app.right_panel.files;
+                    if explorer.generation == generation
+                        && let Some(open) = explorer.open.as_mut().filter(|file| file.path == path)
+                    {
+                        match result {
+                            Ok(bytes) => {
+                                open.remote_image = Some(std::sync::Arc::new(
+                                    gpui_kit::Image::from_bytes(format, bytes),
+                                ))
+                            }
+                            Err(err) => {
+                                open.error = Some(unreadable_message(&path, &err.to_string()))
+                            }
+                        }
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+            cx.notify();
+            return;
+        }
         let fetch = self.bridge.query_in::<_, ReadFileResult>(
-            &self.selected_env,
+            &explorer.env,
             RPC_PROJECTS_READ_FILE,
             ReadFileInput {
                 cwd,
@@ -285,13 +330,11 @@ impl P0App {
             let result = fetch.await;
             cx.update_window(window_handle, |_, window, cx| {
                 this.update(cx, |app, cx| {
-                    let Some(open) = app
-                        .right_panel
-                        .files
-                        .open
-                        .as_mut()
-                        .filter(|f| f.path == path)
-                    else {
+                    let explorer = &mut app.right_panel.files;
+                    if explorer.generation != generation {
+                        return;
+                    }
+                    let Some(open) = explorer.open.as_mut().filter(|f| f.path == path) else {
                         return;
                     };
                     match result {
@@ -383,11 +426,23 @@ impl P0App {
                     .child(SharedString::from(err.clone())),
             );
         }
-        let tree_box = div().min_h_0().p(px(4.0)).child(file_tree);
+        let tree_box = div()
+            .min_h_0()
+            .p(px(4.0))
+            .children(explorer.listings.contains_key("").then_some(file_tree));
         let Some(open) = &explorer.open else {
             return col.child(tree_box.flex_1());
         };
         let viewer = match (&open.editor, &open.error) {
+            _ if let Some(image) = open.remote_image.clone() => div()
+                .size_full()
+                .p(px(8.0))
+                .child(
+                    gpui_kit::img(image)
+                        .max_w_full()
+                        .object_fit(gpui_kit::ObjectFit::Contain),
+                )
+                .into_any_element(),
             _ if open.image.is_some() => div()
                 .id("explorer-image")
                 .size_full()

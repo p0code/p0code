@@ -220,6 +220,7 @@ pub struct P0App {
 }
 
 struct TerminalPane {
+    env: EnvKey,
     thread_id: String,
     shared: SharedTerminal,
     focus: FocusHandle,
@@ -259,10 +260,7 @@ impl P0App {
 
         // One repaint per frame at most, and none while nothing changes.
         let link_app = cx.entity().downgrade();
-        cx.set_global(crate::preview::LinkTarget {
-            app: link_app,
-            server_base: bridge.server().http_base().to_owned(),
-        });
+        cx.set_global(crate::preview::LinkTarget { app: link_app });
         let waiter = bridge.clone();
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -625,6 +623,7 @@ impl P0App {
             |spec| env.is_local() && spec.thread.as_deref() == Some(thread_id.as_str()),
             cx,
         );
+        self.sync_workspace_environment(&env);
         self.view = View::Chat;
         self.dialog = None;
         self.draft_project_id = None;
@@ -634,6 +633,13 @@ impl P0App {
         {
             cx.notify();
             return;
+        }
+        if !env.is_local() {
+            self.reset_completions();
+            if self.terminal.take().is_some() {
+                self.bridge.detach_terminal();
+            }
+            self.motion.leaving_terminal = None;
         }
         self.selected_env = env.clone();
         self.selected_thread_id = Some(thread_id.clone());
@@ -653,6 +659,7 @@ impl P0App {
         self.expanded_items.clear();
         self.bridge.select_thread(&env, thread_id);
         self.thread = self.bridge.thread_state();
+        self.sync_checkout(cx);
         self.sync_feed(cx);
         self.sync_right_panel();
         cx.notify();
@@ -695,13 +702,7 @@ impl P0App {
 
     /// The folder a new thread will start in, while one is being drafted.
     pub(crate) fn draft_project_root(&self) -> Option<String> {
-        // A remote project's folder is on that machine.
-        if !self.draft_env.is_local() {
-            return None;
-        }
-        let id = self.draft_project_id.as_deref()?;
-        let project = self.shell.projects.iter().find(|p| p.id == id)?;
-        Some(project.workspace_root.clone())
+        Some(self.draft_project()?.workspace_root.clone())
     }
 
     /// The project the new thread is being drafted in, from its environment.
@@ -715,19 +716,27 @@ impl P0App {
 
     /// A thread's folder: its worktree, else its project's root.
     pub(crate) fn thread_cwd(&self, thread_id: &str) -> Option<String> {
-        // A remote thread's folder is on that machine, and the terminal, the files and the diff
-        // here still read this one.
-        if !self.selected_env.is_local() {
-            return None;
-        }
-        let thread = self.shell.thread_by_id(thread_id)?;
+        let shell = self.selected_shell();
+        let thread = shell.thread_by_id(thread_id)?;
         thread.worktree_path.clone().or_else(|| {
-            self.shell
+            shell
                 .projects
                 .iter()
                 .find(|p| p.id == thread.project_id)
                 .map(|p| p.workspace_root.clone())
         })
+    }
+
+    fn sync_workspace_environment(&mut self, env: &EnvKey) {
+        if self.composer_env() != env {
+            self.attachments.clear();
+            self.reset_completions();
+        }
+        if self.terminal.as_ref().is_some_and(|pane| &pane.env != env) {
+            self.terminal = None;
+            self.motion.leaving_terminal = None;
+            self.bridge.detach_terminal();
+        }
     }
 
     fn terminal_cols(&self, window: &Window) -> u16 {
@@ -758,12 +767,13 @@ impl P0App {
             return;
         };
         let size = (self.terminal_cols(window), DRAWER_ROWS);
-        let shared = self
-            .bridge
-            .attach_terminal(thread_id.clone(), cwd, size.0, size.1);
+        let shared =
+            self.bridge
+                .attach_terminal(&self.selected_env, thread_id.clone(), cwd, size.0, size.1);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         self.terminal = Some(TerminalPane {
+            env: self.selected_env.clone(),
             thread_id,
             shared,
             focus,
@@ -790,6 +800,7 @@ impl P0App {
             return false;
         };
         self.bridge.terminal_write(
+            &t.env,
             t.thread_id.clone(),
             String::from_utf8_lossy(&bytes).into_owned(),
         );
@@ -806,7 +817,7 @@ impl P0App {
             t.size = size;
             t.shared.lock().unwrap().engine.resize(size.0, size.1);
             self.bridge
-                .terminal_resize(t.thread_id.clone(), size.0, size.1);
+                .terminal_resize(&t.env, t.thread_id.clone(), size.0, size.1);
         }
     }
 

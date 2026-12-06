@@ -13,7 +13,7 @@ use gpui_kit::{
     AnyElement, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Task, Window, div, px, relative,
 };
-use p0_client::{ClientError, attachments::StaticFetchError};
+use p0_client::{ClientError, EnvKey, attachments::StaticFetchError};
 use p0_protocol::{
     DispatchMode, GuestMessageStatus, OrchestrationCommand, ThreadGuestMessage, ThreadGuestShare,
 };
@@ -27,6 +27,8 @@ use crate::settings::ui;
 use crate::theme::AppPalette;
 
 pub(crate) struct GuestShareDialog {
+    env: EnvKey,
+    remote_relay: Option<p0_protocol::SelfRelayStatus>,
     thread_id: String,
     state: CreateState,
     /// Whether the server serves the page a guest opens; unknown until it answers.
@@ -77,17 +79,17 @@ impl P0App {
     /// The web's `canShareWithGuestAtom`: the Guest links beta is on. The desktop session this
     /// app signs in with holds every permission.
     pub(crate) fn can_share_with_guest(&self) -> bool {
+        self.can_share_with_guest_in(&self.selected_env)
+    }
+
+    pub(crate) fn can_share_with_guest_in(&self, env: &EnvKey) -> bool {
         self.bridge
-            .server_settings()
+            .server_settings_for(env)
             .is_some_and(|s| s["guestSharingEnabled"].as_bool() == Some(true))
     }
 
     /// The share on the thread the chat shows, if that is `thread_id`.
     fn shown_share(&self, thread_id: &str) -> Option<&ThreadGuestShare> {
-        // Guest links are made and closed on this machine's server.
-        if !self.selected_env.is_local() {
-            return None;
-        }
         self.thread
             .projection
             .as_ref()
@@ -99,8 +101,8 @@ impl P0App {
 
     /// Whether the thread has guest messages the owner has not answered, which the server
     /// requires before a new link replaces the old one.
-    fn has_waiting_guest(&self, thread_id: &str) -> bool {
-        self.shell
+    fn has_waiting_guest(&self, env: &EnvKey, thread_id: &str) -> bool {
+        self.shell_of(env)
             .thread_by_id(thread_id)
             .is_some_and(|t| t.pending_guest_message_count > 0)
     }
@@ -111,27 +113,54 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_guest_share_in(self.selected_env.clone(), thread_id, window, cx);
+    }
+
+    pub(crate) fn open_guest_share_in(
+        &mut self,
+        env: EnvKey,
+        thread_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.palette = None;
         self.dialog = Some(Dialog::GuestShare(Box::new(GuestShareDialog {
-            thread_id,
+            env: env.clone(),
+            remote_relay: None,
+            thread_id: thread_id.clone(),
             state: CreateState::Idle,
             page_served: None,
             copied: false,
         })));
         // Nothing here takes the keyboard, and Esc must still reach the dialog.
         window.focus(&self.focus, cx);
-        self.bridge.refresh_relay();
-        // A server without a web build answers 503, and a guest would see only that.
-        let page = self.bridge.fetch_static_text("/guest");
+        let relay = if env.is_local() {
+            self.bridge.refresh_relay();
+            None
+        } else {
+            Some(self.bridge.call_in(
+                &env,
+                |client| async move { client.relay_status(None).await },
+            ))
+        };
+        let page = self.bridge.fetch_static_text(&env, "/guest");
         cx.spawn(async move |this, cx| {
             let served = match page.await {
                 Ok(_) => Some(true),
                 Err(StaticFetchError::Status(_)) => Some(false),
                 Err(StaticFetchError::Transport(_)) => None,
             };
+            let remote_relay = match relay {
+                Some(relay) => relay.await.ok(),
+                None => None,
+            };
             let _ = this.update(cx, |this, cx| {
-                if let Some(Dialog::GuestShare(dialog)) = &mut this.dialog {
+                if let Some(Dialog::GuestShare(dialog)) = &mut this.dialog
+                    && dialog.env == env
+                    && dialog.thread_id == thread_id
+                {
                     dialog.page_served = served;
+                    dialog.remote_relay = remote_relay;
                     cx.notify();
                 }
             });
@@ -149,7 +178,8 @@ impl P0App {
         }
         dialog.state = CreateState::Creating;
         let thread_id = dialog.thread_id.clone();
-        let request = self.bridge.call({
+        let env = dialog.env.clone();
+        let request = self.bridge.call_in(&env, {
             let thread_id = thread_id.clone();
             move |client| async move { client.create_guest_share(&thread_id).await }
         });
@@ -164,6 +194,7 @@ impl P0App {
                     )),
                 };
                 if let Some(Dialog::GuestShare(dialog)) = &mut this.dialog
+                    && dialog.env == env
                     && dialog.thread_id == thread_id
                 {
                     dialog.state = state;
@@ -179,8 +210,13 @@ impl P0App {
     /// The second value stops Create link.
     fn guest_share_blockers(&self, dialog: &GuestShareDialog) -> (Vec<(String, bool)>, bool) {
         let mut notes = Vec::new();
-        let relay = self.bridge.relay();
-        match &relay.status {
+        let local_relay = self.bridge.relay();
+        let relay = if dialog.env.is_local() {
+            local_relay.status.as_ref()
+        } else {
+            dialog.remote_relay.as_ref()
+        };
+        match relay {
             Some(status) if status.public_origin.is_none() => {
                 notes.push((self.tr("Guest links need a public HTTPS origin."), true));
             }
@@ -198,7 +234,7 @@ impl P0App {
             // The server says for itself whether it has somewhere to point a link.
             None => {}
         }
-        if self.has_waiting_guest(&dialog.thread_id) {
+        if self.has_waiting_guest(&dialog.env, &dialog.thread_id) {
             notes.push((
                 self.tr("Answer or dismiss waiting guest messages before replacing this link."),
                 true,
@@ -221,11 +257,12 @@ impl P0App {
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let needs_origin = self
-            .bridge
-            .relay()
-            .status
-            .is_some_and(|s| s.public_origin.is_none());
+        let needs_origin = dialog.env.is_local()
+            && self
+                .bridge
+                .relay()
+                .status
+                .is_some_and(|s| s.public_origin.is_none());
         // Once a link is made, what would stop making another is not news.
         let (notes, blocked) = if matches!(dialog.state, CreateState::Created(_)) {
             (Vec::new(), false)
@@ -285,11 +322,15 @@ impl P0App {
             _ => card.child(
                 ui::text_sm(div())
                     .text_color(palette.muted_foreground)
-                    .child(self.text(if self.shown_share(&dialog.thread_id).is_some() {
-                        "A new link ends the current one."
-                    } else {
-                        "The link works once and expires in 24 hours."
-                    })),
+                    .child(self.text(
+                        if dialog.env == self.selected_env
+                            && self.shown_share(&dialog.thread_id).is_some()
+                        {
+                            "A new link ends the current one."
+                        } else {
+                            "The link works once and expires in 24 hours."
+                        },
+                    )),
             ),
         };
         for (note, blocks) in notes {
@@ -424,7 +465,9 @@ impl P0App {
     ) {
         let request = self
             .bridge
-            .call(move |client| async move { client.dispatch_command(&command).await });
+            .call_in(&self.selected_env, move |client| async move {
+                client.dispatch_command(&command).await
+            });
         cx.spawn(async move |this, cx| {
             let result = request.await;
             let _ = this.update(cx, |this, cx| {
