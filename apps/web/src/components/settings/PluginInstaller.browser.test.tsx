@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { EnvironmentId, type PluginManifest, type PluginsInstalledList } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import * as Cause from "effect/Cause";
 import { render } from "../../../test/render";
 import "~/index.css";
@@ -304,4 +305,47 @@ it("ignores a drop while a dialog is open", async () => {
     environmentId: "remote",
     input: { source: "owner/repo" },
   });
+});
+
+it("adds a dropped plugin even after an Update dialog was closed", async () => {
+  reset();
+  stage();
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
+  );
+  await screen.getByRole("button", { name: "Update", exact: true }).click();
+  await expect.element(screen.getByRole("textbox", { name: "GitHub URL" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByRole("textbox", { name: "GitHub URL" })).not.toBeInTheDocument();
+  dropOn(screen.getByTestId("plugin-drop-zone").element(), new File(["zip"], "plugin.zip"));
+  await vi.waitFor(() => expect(state.commands.pluginsInstall).toHaveBeenCalledOnce());
+  expect(state.commands.pluginsUpdate).not.toHaveBeenCalled();
+});
+
+it("shows where a staged version came from when it differs from the active one", async () => {
+  reset();
+  const staged = stage().value.record;
+  const active = {
+    ...staged.versions[0]!,
+    version: "1.0.0",
+    source: { kind: "github" as const, url: "owner/repo" },
+    consented: true,
+  };
+  state.data = {
+    ...state.data,
+    installations: [
+      {
+        ...staged,
+        versions: [
+          active,
+          { ...staged.versions[0]!, source: { kind: "local" as const, path: "/tmp/other" } },
+        ],
+      },
+    ],
+  };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await screen.getByRole("button", { name: "Review and activate" }).click();
+  await expect.element(screen.getByRole("dialog").getByText("Source: /tmp/other")).toBeVisible();
 });

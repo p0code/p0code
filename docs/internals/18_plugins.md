@@ -23,11 +23,14 @@ plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never
   Linux; needs `git`, `node` and `pnpm` on the server's `PATH`). Plugins depend on unpublished
   `workspace:*` packages, so the build mounts the source at `plugins/_sideload` inside a sparse,
   shallow p0code checkout at `<stateDir>/plugin-toolchain` (several hundred MB on first clone,
-  fetched from `main` before every build; `P0_PLUGIN_TOOLCHAIN` points at an existing checkout
-  instead), runs `pnpm install --ignore-scripts` for the plugin and its workspace dependencies, and
-  bundles it with esbuild. Without a shipped `manifest.json`, the manifest is read from the bundle in
-  a separate Node process under the permission model, allowed to read only the build folder. Each
-  step times out after 10 minutes. Settings panels are hard-coded in the web app for bundled
+  fetched from `main` before every build, not the running server's commit;
+  `P0_PLUGIN_TOOLCHAIN` names a local checkout whose committed `HEAD` is cloned instead, so the
+  build never writes to that checkout), runs `pnpm install --ignore-scripts` for the plugin and its
+  workspace dependencies, and bundles it with esbuild. The source must ship a `manifest.json`: the
+  manifest is never read from the bundle, because importing it would run plugin code before
+  consent. git runs without prompts (`GIT_ASKPASS`, `GCM_INTERACTIVE=never`), so a repository that
+  needs credentials the server lacks fails instead of hanging. Each step times out after 10
+  minutes. Settings panels are hard-coded in the web app for bundled
   plugins, so a sideloaded plugin's own panel never loads. Agents call `p0.plugins.install`
   (full-access threads only); it stages in the background, keeps per-source status in memory for
   `p0.plugins.list`, and still needs consent in Settings.

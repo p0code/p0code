@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Paths are checked the way the installer resolves them.
+import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -15,9 +17,22 @@ export type PluginsServices =
 
 const NAMESPACE = "plugins";
 
+/**
+ * What `install` accepts: an absolute path on the server (drive letters and UNC shares on Windows),
+ * a GitHub URL, or `owner/repo[@tag]`. `owner/repo` is also a valid relative path; the server's own
+ * folders are never meant.
+ */
+export const isInstallSource = (
+  source: string,
+  path: Pick<typeof NodePath, "isAbsolute"> = NodePath,
+) =>
+  path.isAbsolute(source) ||
+  source.startsWith("https://") ||
+  parseRepositorySource(source) !== null;
+
 const failure = (error: { readonly message: string }) => new P0ApiError({ detail: error.message });
 
-/** Staging a plugin can run its build and manifest code on the host, so it takes full access. */
+/** Staging a plugin can build it on the host, so it takes full access. */
 const assertFullAccessCaller = loadCaller().pipe(
   Effect.tap((caller) =>
     assertFullAccess(
@@ -75,12 +90,7 @@ const install = method(NAMESPACE, {
   output: Schema.Struct({ status: Schema.Literal("installing") }),
   run: Effect.fn("p0.plugins.install")(function* ({ source }) {
     yield* assertFullAccessCaller;
-    // `owner/repo` is also a valid relative path; the server's own folders are never meant.
-    if (
-      !source.startsWith("/") &&
-      !source.startsWith("https://") &&
-      !parseRepositorySource(source)
-    ) {
+    if (!isInstallSource(source)) {
       return yield* new P0ApiError({
         detail: "Give an absolute path, a GitHub URL, or owner/repo[@tag].",
       });

@@ -4,6 +4,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 import type { Bundle } from "./installSources.ts";
 
@@ -11,7 +12,8 @@ import type { Bundle } from "./installSources.ts";
  * Turns a plugin source folder into the `manifest.json` + `plugin.mjs` pair the installer takes.
  *
  * Plugins depend on p0code's unpublished packages (`workspace:*`), so they build inside a p0code
- * checkout kept under the state dir. Dependency install scripts never run.
+ * checkout kept under the state dir. Dependency install scripts never run, and no plugin code runs
+ * before the user consents, so the manifest must ship as a file.
  */
 const P0CODE_REPOSITORY = "https://github.com/p0code/p0code";
 const ESBUILD = "esbuild@0.25.12";
@@ -23,14 +25,22 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 export type Run = (
   command: string,
   args: ReadonlyArray<string>,
-  options: { readonly cwd: string; readonly env?: NodeJS.ProcessEnv },
+  options: { readonly cwd: string },
 ) => Promise<string>;
 
 const run: Run = async (command, args, options) => {
   try {
     const result = await execFile(command, [...args], {
       cwd: options.cwd,
-      env: options.env ?? { ...process.env, GIT_TERMINAL_PROMPT: "0", CI: "true" },
+      // A build runs unattended: git fails instead of waiting on a password prompt or dialog.
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_ASKPASS: "echo",
+        SSH_ASKPASS: "echo",
+        GCM_INTERACTIVE: "never",
+        CI: "true",
+      },
       timeout: STEP_TIMEOUT_MS,
       maxBuffer: 16 * 1024 * 1024,
     });
@@ -48,12 +58,6 @@ const run: Run = async (command, args, options) => {
   }
 };
 
-const exists = (path: string) =>
-  NodeFSP.access(path).then(
-    () => true,
-    () => false,
-  );
-
 /**
  * Only what pnpm and the bundler read: root files, every package.json, and the shared packages.
  * The whole repository is hundreds of megabytes.
@@ -68,31 +72,35 @@ const SPARSE_PATHS = [
   "!/.repos/",
 ];
 
-/** The checkout plugins build in: `P0_PLUGIN_TOOLCHAIN`, or a clone refreshed before each build. */
+/**
+ * The checkout plugins build in: a clone under the state dir, refreshed before each build, of
+ * p0code's `main`, or of the committed HEAD of the checkout `P0_PLUGIN_TOOLCHAIN` names. The build
+ * installs packages and rewrites the lockfile, so it never runs in the user's own checkout.
+ */
 const toolchain = async (stateDir: string, exec: Run) => {
   const override = process.env.P0_PLUGIN_TOOLCHAIN?.trim();
-  if (override) return override;
+  const repository = override
+    ? NodeURL.pathToFileURL(NodePath.resolve(override)).href
+    : P0CODE_REPOSITORY;
   const dir = NodePath.join(stateDir, "plugin-toolchain");
   // Written last, so an interrupted first clone starts over instead of being reused.
   const ready = NodePath.join(dir, ".git", "p0-ready");
-  if (await exists(ready)) {
-    await exec("git", ["fetch", "--depth", "1", "origin", "main"], { cwd: dir });
-    await exec("git", ["reset", "--hard", "FETCH_HEAD"], { cwd: dir });
-    // Drop what the previous build installed, so one plugin's packages never reach the next.
-    await exec("git", ["clean", "-ffdxq"], { cwd: dir });
-  } else {
+  if ((await NodeFSP.readFile(ready, "utf8").catch(() => null)) !== repository) {
     await NodeFSP.rm(dir, { recursive: true, force: true });
     await exec(
       "git",
-      ["clone", "--depth", "1", "--filter=blob:none", "--no-checkout", P0CODE_REPOSITORY, dir],
+      ["clone", "--depth", "1", "--filter=blob:none", "--no-checkout", repository, dir],
       { cwd: stateDir },
     );
     await exec("git", ["sparse-checkout", "set", "--no-cone", ...SPARSE_PATHS], { cwd: dir });
-    await exec("git", ["checkout", "main"], { cwd: dir });
   }
+  await exec("git", ["fetch", "--depth", "1", "origin", override ? "HEAD" : "main"], { cwd: dir });
+  await exec("git", ["reset", "--hard", "FETCH_HEAD"], { cwd: dir });
+  // Drop what the previous build installed, so one plugin's packages never reach the next.
+  await exec("git", ["clean", "-ffdxq"], { cwd: dir });
   // The server depends on the bundled plugins, which are submodules; pnpm needs them present.
   await exec("git", ["submodule", "update", "--init", "--depth", "1", "plugins"], { cwd: dir });
-  await NodeFSP.writeFile(ready, "");
+  await NodeFSP.writeFile(ready, repository);
   return dir;
 };
 
@@ -142,33 +150,6 @@ if (!plugin) throw new Error("The package exports no plugin.");
 export default plugin;
 `;
 
-/**
- * Reads the manifest out of a built bundle. That runs the module's top-level code before anyone
- * has consented, so it runs in a separate Node process that may only read the build folder: no
- * network, file writes, child processes or workers, and none of the server's environment. Node
- * only blocks the network from version 25; older servers need a shipped manifest.json.
- */
-const readManifest = async (outDir: string, exec: Run) => {
-  const major = Number((await exec("node", ["--version"], { cwd: outDir })).slice(1).split(".")[0]);
-  if (!(major >= 25))
-    throw new Error(
-      "Source build failed: add a manifest.json to the plugin, or run the server with Node 25 or newer.",
-    );
-  const real = await NodeFSP.realpath(outDir);
-  const script = `import(${JSON.stringify("./plugin.mjs")}).then((m) => process.stdout.write(JSON.stringify(m.default.manifest)));`;
-  return exec(
-    "node",
-    [
-      "--permission",
-      `--allow-fs-read=${real}`,
-      `--allow-fs-read=${NodePath.join(real, "*")}`,
-      "-e",
-      script,
-    ],
-    { cwd: real, env: { PATH: process.env.PATH } },
-  );
-};
-
 /** Dependencies and history are not copied, nor files that would reconfigure pnpm. */
 const SKIPPED = /^(node_modules|\.git|\.npmrc|\.pnpmfile\..*|\.yarnrc.*|pnpm-workspace\.yaml)$/;
 
@@ -213,6 +194,14 @@ const build = async (sourceDir: string, stateDir: string, exec: Run): Promise<Bu
     );
   }
   const entry = sourceEntry(packageJson);
+  // Reading the manifest out of the bundle would run plugin code before the user consents.
+  const manifest = await NodeFSP.readFile(NodePath.join(sourceDir, "manifest.json"), "utf8").catch(
+    () => {
+      throw new Error(
+        "Source build failed: add a manifest.json next to the plugin's package.json. It is read before any plugin code runs.",
+      );
+    },
+  );
   const root = await toolchain(stateDir, exec);
   const mount = NodePath.join(root, MOUNT);
   const out = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0-plugin-"));
@@ -244,13 +233,7 @@ const build = async (sourceDir: string, stateDir: string, exec: Run): Promise<Bu
       // From the toolchain root, so pnpm never reads configuration from the plugin's folder.
       { cwd: root },
     );
-    const shipped = NodePath.join(sourceDir, "manifest.json");
-    return {
-      code: await NodeFSP.readFile(bundle),
-      manifest: (await exists(shipped))
-        ? await NodeFSP.readFile(shipped, "utf8")
-        : await readManifest(out, exec),
-    };
+    return { code: await NodeFSP.readFile(bundle), manifest };
   } finally {
     await NodeFSP.rm(mount, { recursive: true, force: true });
     await NodeFSP.rm(out, { recursive: true, force: true });

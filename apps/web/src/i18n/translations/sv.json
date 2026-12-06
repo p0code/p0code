@@ -9408,6 +9408,15 @@
   ],
   "843a39a2e2bb5c3d": "Behåll förberedd",
   "005a3625e6935561": "Bekräfta och aktivera",
+  "bfec4a0f6a01090b": [
+    "Källa: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "411c0834fb8aab3d": "Uppladdad fil",
   "a57ddb42c6453412": "Mappar kan bara släppas i skrivbordsappen på serverns dator. Släpp en .zip eller .tgz i stället.",
   "977dd365c3fd3dd9": "Installerade insticksprogram",
   "8e589c76d9bd6f9a": "Inaktiv",

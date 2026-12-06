@@ -17,8 +17,8 @@ Choose **Add plugin**, then one of:
 
 You can also drag a plugin folder or archive onto the **Installed plugins** section.
 
-A prebuilt plugin is a `manifest.json` and a `plugin.mjs`. A folder with a `package.json` and no
-`plugin.mjs` is plugin source, and the server builds it.
+A prebuilt plugin is a `manifest.json` and a `plugin.mjs`. A folder with a `package.json`, a
+`manifest.json` and no `plugin.mjs` is plugin source, and the server builds it.
 
 Folders are read by the server, so dropping or choosing one works in the desktop app when the
 environment runs on the same computer. For any other environment, drop or upload a `.zip` or
@@ -34,9 +34,10 @@ Building from source runs on the server and can take a few minutes. The server n
 - Room for a p0code checkout. The first build downloads one into the server's state folder,
   several hundred MB; later builds update it.
 
-Private repositories use the server's own git credentials. Dependency install scripts never run.
-If the source has no `manifest.json`, the server reads the manifest from the built plugin in a
-separate Node process that can only read the build folder.
+Private repositories use the server's own git credentials; git never prompts for a password, so
+a repository the server cannot reach fails instead of waiting. Dependency install scripts never
+run. The source must include a `manifest.json`: the server never runs plugin code to find out what
+it is before you approve it.
 If a build fails, the error says so and the server log has the tool output.
 
 A plugin built from source does not load its own settings panel in Settings → Plugins.
@@ -44,7 +45,7 @@ A plugin built from source does not load its own settings panel in Settings → 
 ## Review and turn on
 
 A new plugin does not run in the server until you approve it. After it is added, p0code shows the
-capabilities it asks for. Choose **Confirm and activate**, then turn the plugin on with its switch. Choose
+capabilities it asks for and where that version came from. Choose **Confirm and activate**, then turn the plugin on with its switch. Choose
 **Keep staged** to decide later; the plugin shows **Review and activate** until you do.
 
 ## Update, roll back, or remove

@@ -59,7 +59,11 @@ export function PluginInstaller({
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [review, setReview] = useState<PluginManifest | null>(null);
+  /** The staged manifest and where that version came from, which may differ from the active one. */
+  const [review, setReview] = useState<{
+    readonly manifest: PluginManifest;
+    readonly source: string;
+  } | null>(null);
   const [removing, setRemoving] = useState<PluginInstallRecord | null>(null);
   const [purge, setPurge] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -83,6 +87,12 @@ export function PluginInstaller({
             typeof bootstrap.runningDistro === "string",
         ),
     }) === "local";
+  const sourceText = (record: PluginInstallRecord, version: string) => {
+    const origin = record.versions.find((item) => item.version === version)?.source;
+    if (origin?.kind === "github") return origin.url;
+    if (origin?.kind === "catalog") return gt("Plugin shop");
+    return origin?.path || gt("Uploaded file");
+  };
   const fail = (cause: Cause.Cause<unknown>) =>
     setError(m(pluginInstallError(Cause.squash(cause))));
   const refresh = () => {
@@ -95,8 +105,9 @@ export function PluginInstaller({
     const result = await action();
     if (result._tag === "Failure") fail(result.cause);
     else {
-      if (result.value.record.stagedVersion && result.value.manifest)
-        setReview(result.value.manifest);
+      const { record, manifest } = result.value;
+      if (record.stagedVersion && manifest)
+        setReview({ manifest, source: sourceText(record, manifest.version) });
       refresh();
     }
     setBusy(false);
@@ -116,7 +127,8 @@ export function PluginInstaller({
     )
       setMode("closed");
   };
-  const upload = async (files: FileList | null) => {
+  /** `target` is the plugin being updated, or null to add one; never read from state at drop time. */
+  const upload = async (files: FileList | null, target: string | null) => {
     if (!files?.length) return;
     setBusy(true);
     const prepared = await pluginUpload(files).then(
@@ -131,17 +143,17 @@ export function PluginInstaller({
     const input = prepared.input;
     if (
       await run(() =>
-        updateId
-          ? update({ environmentId, input: { ...input, id: updateId } })
+        target
+          ? update({ environmentId, input: { ...input, id: target } })
           : install({ environmentId, input }),
       )
     )
       setMode("closed");
   };
-  const addPath = (path: string) =>
+  const addPath = (path: string, target: string | null) =>
     run(() =>
-      updateId
-        ? update({ environmentId, input: { id: updateId, source: path } })
+      target
+        ? update({ environmentId, input: { id: target, source: path } })
         : install({ environmentId, input: { source: path } }),
     );
   const pickFolder = async () => {
@@ -153,7 +165,7 @@ export function PluginInstaller({
     const path = await api.dialogs
       .pickFolder(nativeTarget ? { targetEnvironmentId: nativeTarget } : undefined)
       .catch(() => null);
-    if (path && (await addPath(path))) setMode("closed");
+    if (path && (await addPath(path, updateId))) setMode("closed");
   };
   // The dialogs show their own status and errors.
   const dialogOpen = mode !== "closed" || review !== null || removing !== null;
@@ -167,7 +179,7 @@ export function PluginInstaller({
     if (files.length === 1 && serverSeesLocalPaths()) {
       const path = resolveDroppedFolderPath(files[0]!, window.desktopBridge?.getPathForFile);
       if (path && (isFolder || /\.(zip|tgz|tar\.gz)$/i.test(path))) {
-        await addPath(path);
+        await addPath(path, null);
         return;
       }
     }
@@ -179,7 +191,7 @@ export function PluginInstaller({
       );
       return;
     }
-    await upload(transfer.files);
+    await upload(transfer.files, null);
   };
   return (
     <>
@@ -203,7 +215,6 @@ export function PluginInstaller({
           event.preventDefault();
           setDragging(false);
           if (!allowed || busy || dialogOpen) return;
-          setUpdateId(null);
           setError(null);
           void drop(event.dataTransfer);
         }}
@@ -300,7 +311,11 @@ export function PluginInstaller({
                           disabled={!allowed || busy || !staged}
                           onClick={() => {
                             setError(null);
-                            setReview(staged ?? null);
+                            if (staged && record.stagedVersion)
+                              setReview({
+                                manifest: staged,
+                                source: sourceText(record, record.stagedVersion),
+                              });
                           }}
                         >
                           <T>Review and activate</T>
@@ -463,7 +478,7 @@ export function PluginInstaller({
                   accept=".zip,.tgz,.gz,.json,.mjs"
                   aria-label={gt("Plugin files")}
                   onChange={(event) => {
-                    void upload(event.target.files);
+                    void upload(event.target.files, updateId);
                     event.target.value = "";
                   }}
                 />
@@ -475,7 +490,7 @@ export function PluginInstaller({
                   {...{ webkitdirectory: "" }}
                   aria-label={gt("Plugin folder")}
                   onChange={(event) => {
-                    void upload(event.target.files);
+                    void upload(event.target.files, updateId);
                     event.target.value = "";
                   }}
                 />
@@ -495,7 +510,8 @@ export function PluginInstaller({
         </DialogPopup>
       </Dialog>
       <PluginConsentDialog
-        manifest={review}
+        manifest={review?.manifest ?? null}
+        source={review?.source}
         open={review !== null}
         busy={busy}
         allowed={allowed}
@@ -509,9 +525,9 @@ export function PluginInstaller({
               consent({
                 environmentId,
                 input: {
-                  id: review.id,
-                  version: review.version,
-                  capabilities: review.capabilities,
+                  id: review.manifest.id,
+                  version: review.manifest.version,
+                  capabilities: review.manifest.capabilities,
                 },
               }),
             ).then((ok) => {
