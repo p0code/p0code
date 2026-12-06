@@ -8,7 +8,7 @@ use gpui_kit::{
     AssetSource as _, Context, Div, FontWeight, Hsla, Image, ImageFormat, ImageSource, ObjectFit,
     ParentElement as _, SharedString, Styled as _, StyledImage as _, div, img, px, rgba, svg,
 };
-use p0_client::ConnectionState;
+use p0_client::{ConnectionState, EnvKey};
 use p0_protocol::{ProjectIcon, ProjectShell};
 use p0_theme as tokens;
 
@@ -27,10 +27,16 @@ enum Favicon {
 
 /// Favicons by workspace root and chosen file, fetched once per run.
 #[derive(Default)]
-pub(super) struct IconCache(HashMap<(String, Option<String>), Favicon>);
+pub(super) struct IconCache(HashMap<IconKey, Favicon>);
 
-fn key(project: &ProjectShell) -> (String, Option<String>) {
-    (project.workspace_root.clone(), project.favicon_path.clone())
+type IconKey = (EnvKey, String, Option<String>);
+
+fn key(env: EnvKey, project: &ProjectShell) -> IconKey {
+    (
+        env,
+        project.workspace_root.clone(),
+        project.favicon_path.clone(),
+    )
 }
 
 /// A user's pick replaces the repository's favicon; an unknown kind of pick does not.
@@ -83,22 +89,28 @@ fn monogram(text: &str, color: Hsla, size: f32) -> Div {
 impl P0App {
     /// Starts fetching the favicon of every listed project that needs one.
     pub(super) fn sync_project_icons(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.bridge.connection_state(), ConnectionState::Connected) {
-            return;
-        }
-        let wanted: Vec<_> = self
-            .shell
-            .projects
-            .iter()
-            .filter(|p| uses_favicon(p))
-            .map(key)
+        let environments = std::iter::once((EnvKey::Local, &self.shell))
+            .filter(|_| matches!(self.bridge.connection_state(), ConnectionState::Connected))
+            .chain(
+                self.remote_shells
+                    .iter()
+                    .map(|(env, shell)| (EnvKey::Remote(env.clone()), shell)),
+            );
+        let wanted: Vec<_> = environments
+            .flat_map(|(env, shell)| {
+                shell
+                    .projects
+                    .iter()
+                    .filter(|p| uses_favicon(p))
+                    .map(move |project| key(env.clone(), project))
+            })
             .filter(|key| !self.project_icons.0.contains_key(key))
             .collect();
         for key in wanted {
             self.project_icons.0.insert(key.clone(), Favicon::Loading);
             let fetch = self
                 .bridge
-                .fetch_project_favicon(key.0.clone(), key.1.clone());
+                .fetch_project_favicon(&key.0, key.1.clone(), key.2.clone());
             cx.spawn(async move |this, cx| {
                 let icon = match fetch.await {
                     Ok(Some((content_type, bytes))) if bytes.len() <= MAX_ICON_BYTES => {
@@ -131,8 +143,23 @@ impl P0App {
         size: f32,
         palette: &AppPalette,
     ) -> Div {
+        self.project_icon_in(&EnvKey::Local, project, size, palette)
+    }
+
+    pub(super) fn project_icon_in(
+        &self,
+        env: &EnvKey,
+        project: &ProjectShell,
+        size: f32,
+        palette: &AppPalette,
+    ) -> Div {
         let named = || {
-            let (text, color) = tokens::project_identity(&self.project_label(project));
+            let label = if env.is_local() {
+                self.project_label(project)
+            } else {
+                project.title.clone()
+            };
+            let (text, color) = tokens::project_identity(&label);
             monogram(&text, tint(color.name, palette.dark), size)
         };
         match &project.project_icon {
@@ -159,15 +186,17 @@ impl P0App {
                         .text_color(tint(color, palette.dark)),
                 )
             }
-            None | Some(ProjectIcon::Unknown) => match self.project_icons.0.get(&key(project)) {
-                Some(Favicon::Ready(image)) => slot(size).child(
-                    img(ImageSource::Image(image.clone()))
-                        .size(px(size))
-                        .rounded(px(size / 4.0))
-                        .object_fit(ObjectFit::Contain),
-                ),
-                _ => named(),
-            },
+            None | Some(ProjectIcon::Unknown) => {
+                match self.project_icons.0.get(&key(env.clone(), project)) {
+                    Some(Favicon::Ready(image)) => slot(size).child(
+                        img(ImageSource::Image(image.clone()))
+                            .size(px(size))
+                            .rounded(px(size / 4.0))
+                            .object_fit(ObjectFit::Contain),
+                    ),
+                    _ => named(),
+                }
+            }
         }
     }
 }

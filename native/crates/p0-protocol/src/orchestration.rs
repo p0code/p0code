@@ -98,6 +98,10 @@ pub struct ProjectShell {
     pub repository_identity: Option<RepositoryIdentity>,
     #[serde(rename = "workspaceRoot")]
     pub workspace_root: String,
+    #[serde(default)]
+    pub scripts: Vec<serde_json::Value>,
+    #[serde(rename = "trackedFolders", default)]
+    pub tracked_folders: Vec<ProjectTrackedFolder>,
     /// The image file chosen as the project's favicon.
     #[serde(rename = "faviconPath", default)]
     pub favicon_path: Option<String>,
@@ -115,6 +119,14 @@ pub struct ProjectShell {
     pub created_at: String,
     #[serde(rename = "updatedAt")]
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectTrackedFolder {
+    pub path: String,
+    pub name: String,
+    #[serde(default)]
+    pub discovered: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -22,10 +22,19 @@ use gpui_kit::Entity;
 /// `GIT_LIST_BRANCHES_MAX_LIMIT`.
 pub(crate) const REF_LIMIT: u32 = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum EnvMode {
     Local,
     Worktree,
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub(super) struct CheckoutChoice {
+    mode: Option<EnvMode>,
+    base: Option<String>,
+    root_ref: Option<String>,
+    worktree: Option<(String, String)>,
+    start_from_origin: Option<bool>,
 }
 
 /// The draft's checkout choice, for one project at a time.
@@ -39,6 +48,7 @@ pub(super) struct Checkout {
     mode: Option<EnvMode>,
     /// The base picked for a new worktree.
     base: Option<String>,
+    root_ref: Option<String>,
     /// An existing worktree picked with its branch.
     worktree: Option<(String, String)>,
     start_from_origin: Option<bool>,
@@ -132,10 +142,26 @@ fn strategy(
     })
 }
 
+impl Checkout {
+    pub(super) fn choice(&self) -> CheckoutChoice {
+        CheckoutChoice {
+            mode: self.mode,
+            base: self.base.clone(),
+            root_ref: self.root_ref.clone(),
+            worktree: self.worktree.clone(),
+            start_from_origin: self.start_from_origin,
+        }
+    }
+}
+
 impl P0App {
     /// The folder the draft's project works in, when it has git to check a pull request out in.
     pub(super) fn checkout_root(&self) -> Option<String> {
-        self.checkout_project().map(|(_, root)| root)
+        self.draft_env
+            .is_local()
+            .then(|| self.checkout_project())
+            .flatten()
+            .map(|(_, root)| root)
     }
 
     /// Puts a checked-out pull request's branch on the draft: the project folder when it was
@@ -147,6 +173,7 @@ impl P0App {
         cx: &mut Context<Self>,
     ) {
         self.checkout.mode = Some(EnvMode::Local);
+        self.checkout.root_ref = Some(branch.clone());
         match worktree_path {
             Some(path) => self.checkout.worktree = Some((path, branch)),
             None => {
@@ -156,18 +183,20 @@ impl P0App {
                 }
             }
         }
+        self.save_draft_checkout();
         cx.notify();
     }
 
     /// The project a draft is in, unless it is the scratch project, which has no git.
     fn checkout_project(&self) -> Option<(String, String)> {
-        // Branches and worktrees are listed on this machine; a remote draft starts in the
-        // project's folder there.
-        if self.selected_thread_id.is_some() || !self.draft_env.is_local() {
-            return None;
-        }
-        let project = self.project(self.draft_project_id.as_deref()?)?;
-        (!self.is_scratch(project)).then(|| (project.id.clone(), project.workspace_root.clone()))
+        let project = self.draft_project()?;
+        let scratch = self
+            .bridge
+            .server_config_for(&self.draft_env)
+            .and_then(|config| config.scratch_workspace_root)
+            .is_some_and(|root| super::flow::same_folder(&root, &project.workspace_root));
+        (self.selected_thread_id.is_none() && !scratch)
+            .then(|| (project.id.clone(), project.workspace_root.clone()))
     }
 
     /// Lists the draft's refs afresh, keeping the count that marks late answers as stale.
@@ -183,8 +212,14 @@ impl P0App {
         if id == self.checkout.project_id {
             return;
         }
+        let choice = self.draft_checkout();
         self.checkout = Checkout {
             project_id: id,
+            mode: choice.mode,
+            base: choice.base,
+            root_ref: choice.root_ref,
+            worktree: choice.worktree,
+            start_from_origin: choice.start_from_origin,
             generation: self.checkout.generation + 1,
             ..Checkout::default()
         };
@@ -196,7 +231,7 @@ impl P0App {
     fn list_refs(&mut self, root: String, cx: &mut Context<Self>) {
         self.checkout.pending = true;
         let generation = self.checkout.generation;
-        let fetch = self.bridge.list_refs(root, REF_LIMIT);
+        let fetch = self.bridge.list_refs(&self.draft_env, root, REF_LIMIT);
         cx.spawn(async move |this, cx| {
             let result = fetch.await;
             this.update(cx, |app, cx| {
@@ -221,14 +256,11 @@ impl P0App {
             return mode;
         }
         let project = self
-            .checkout
-            .project_id
-            .as_deref()
-            .and_then(|id| self.project(id))
+            .draft_project()
             .and_then(|p| p.default_thread_env_mode.clone());
         let default = project.or_else(|| {
             self.bridge
-                .server_settings()?
+                .server_settings_for(&self.draft_env)?
                 .get("defaultThreadEnvMode")?
                 .as_str()
                 .map(str::to_owned)
@@ -242,7 +274,7 @@ impl P0App {
     fn start_from_origin(&self) -> bool {
         self.checkout.start_from_origin.unwrap_or_else(|| {
             self.bridge
-                .server_settings()
+                .server_settings_for(&self.draft_env)
                 .and_then(|s| s.get("newWorktreesStartFromOrigin")?.as_bool())
                 .unwrap_or(true)
         })
@@ -266,13 +298,19 @@ impl P0App {
         if self.checkout.pending && (mode == EnvMode::Worktree || self.checkout.refs.is_some()) {
             return None;
         }
-        strategy(
+        let strategy = strategy(
             mode,
             self.checkout.refs.as_ref(),
             self.checkout.base.as_deref(),
             self.checkout.worktree.as_ref(),
             self.start_from_origin(),
-        )
+        )?;
+        match strategy {
+            WorkspaceStrategy::Root { branch } => Some(WorkspaceStrategy::Root {
+                branch: self.checkout.root_ref.clone().or(branch),
+            }),
+            _ => Some(strategy),
+        }
     }
 
     /// Says why a send did nothing, unless it only has to wait, and lists the refs again.
@@ -293,17 +331,24 @@ impl P0App {
         };
         if self.env_mode() == EnvMode::Worktree {
             self.checkout.base = Some(branch.name);
+            self.save_draft_checkout();
             cx.notify();
             return;
         }
         match local_pick(&branch, &root) {
             Pick::Worktree(path) => self.checkout.worktree = Some((path, branch.name)),
-            Pick::Keep => self.checkout.worktree = None,
+            Pick::Keep => {
+                self.checkout.worktree = None;
+                self.checkout.root_ref = Some(branch.name);
+            }
             Pick::Switch => {
                 self.checkout.worktree = None;
                 self.checkout.pending = true;
                 let generation = self.checkout.generation;
-                let switch = self.bridge.switch_ref(root.clone(), branch.name);
+                let branch = branch.name;
+                let switch = self
+                    .bridge
+                    .switch_ref(&self.draft_env, root.clone(), branch.clone());
                 cx.spawn(async move |this, cx| {
                     let result = switch.await;
                     this.update(cx, |app, cx| {
@@ -315,6 +360,9 @@ impl P0App {
                                 "{} {err}",
                                 app.i18n.tr("Failed to switch ref.")
                             ));
+                        } else {
+                            app.checkout.root_ref = Some(branch);
+                            app.save_draft_checkout();
                         }
                         app.list_refs(root, cx);
                         cx.notify();
@@ -408,7 +456,9 @@ impl P0App {
         self.checkout.worktree = None;
         self.checkout.pending = true;
         let generation = self.checkout.generation;
-        let create = self.bridge.create_ref(root.clone(), name);
+        let create = self
+            .bridge
+            .create_ref(&self.draft_env, root.clone(), name.clone());
         cx.spawn(async move |this, cx| {
             let result = create.await;
             this.update(cx, |app, cx| {
@@ -420,6 +470,9 @@ impl P0App {
                         "{} {err}",
                         app.i18n.tr("Failed to create and switch ref.")
                     ));
+                } else {
+                    app.checkout.root_ref = Some(name);
+                    app.save_draft_checkout();
                 }
                 app.list_refs(root, cx);
                 cx.notify();
@@ -487,6 +540,7 @@ impl P0App {
                     ))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.checkout.start_from_origin = Some(!on);
+                        this.save_draft_checkout();
                         cx.notify();
                     })),
             );
@@ -637,6 +691,7 @@ impl P0App {
                 .worktree
                 .as_ref()
                 .map(|(_, branch)| branch.as_str())
+                .or(self.checkout.root_ref.as_deref())
                 .or(current)
                 .map_or_else(|| self.i18n.tr("Select ref").to_owned(), str::to_owned),
             EnvMode::Worktree => {
@@ -721,6 +776,7 @@ impl P0App {
                             .on_click(move |_, _, cx| {
                                 view.update(cx, |app, cx| {
                                     app.checkout.mode = Some(value);
+                                    app.save_draft_checkout();
                                     cx.notify();
                                 });
                             }),
@@ -737,6 +793,7 @@ impl P0App {
                 .worktree
                 .as_ref()
                 .map(|(_, branch)| branch.clone())
+                .or_else(|| self.checkout.root_ref.clone())
                 .or_else(|| current_ref(&refs).map(|r| r.name.clone())),
             EnvMode::Worktree => self
                 .checkout

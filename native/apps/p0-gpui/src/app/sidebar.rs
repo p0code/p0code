@@ -212,12 +212,17 @@ impl P0App {
         let now = Utc::now();
         if self.group_by_project {
             return self
-                .shell
-                .projects
-                .iter()
-                .flat_map(|p| {
-                    self.cards(self.shell.threads_for_project(&p.id).into_iter(), now)
-                        .main
+                .groups_of(&EnvKey::Local)
+                .into_iter()
+                .flat_map(|group| {
+                    self.cards(
+                        self.shell
+                            .threads
+                            .iter()
+                            .filter(|thread| group.contains(&thread.project_id)),
+                        now,
+                    )
+                    .main
                 })
                 .collect();
         }
@@ -272,10 +277,16 @@ impl P0App {
             *top += ROW_HEIGHT + 4.0;
         };
         if self.group_by_project {
-            for project in &self.shell.projects {
+            for group in self.groups_of(&EnvKey::Local) {
                 top += 4.0 + 32.0;
                 for thread in self
-                    .cards(self.shell.threads_for_project(&project.id).into_iter(), now)
+                    .cards(
+                        self.shell
+                            .threads
+                            .iter()
+                            .filter(|thread| group.contains(&thread.project_id)),
+                        now,
+                    )
                     .main
                 {
                     place(thread, &mut top);
@@ -359,8 +370,15 @@ impl P0App {
         let working_count = self.cards(self.shell.threads.iter(), now).working.len();
         let shelved = working_count + snoozed_count + hidden_count + settled_count;
 
+        let drafts = self.sidebar_drafts(palette, cx);
+        let has_drafts = !drafts.is_empty();
+        list = list.children(drafts).when(has_drafts, |list| {
+            list.child(div().my(px(6.0)).h(px(1.0)).bg(palette.sidebar_edge))
+        });
         let no_projects = self.shell.projects.is_empty();
-        if no_projects || threads.is_empty() && shelved == 0 && !self.group_by_project {
+        if no_projects
+            || threads.is_empty() && shelved == 0 && !self.group_by_project && !has_drafts
+        {
             // `No threads found` is the web's answer to a search; an empty project list says so.
             let text = if no_projects {
                 self.i18n.get(Key::NoProjectsYet)
@@ -393,10 +411,14 @@ impl P0App {
                 );
             }
         } else if self.group_by_project {
-            for project in &self.shell.projects {
-                list = list.child(self.render_project_header(project, palette, cx));
-                let own = self.shell.threads_for_project(&project.id);
-                for thread in self.cards(own.into_iter(), now).main {
+            for group in self.groups_of(&EnvKey::Local) {
+                list = list.child(self.render_project_header(group.representative, palette, cx));
+                let own = self
+                    .shell
+                    .threads
+                    .iter()
+                    .filter(|thread| group.contains(&thread.project_id));
+                for thread in self.cards(own, now).main {
                     let row = self.render_thread_card(thread, palette, dark, false, window, cx);
                     list = list.child(moving_row(&self.motion.main, &thread.id, frame, row));
                 }
@@ -634,6 +656,10 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let new_pid = project.id.clone();
+        let target = super::ProjectTarget {
+            env: EnvKey::Local,
+            id: project.id.clone(),
+        };
         let name = self.project_label(project);
         div()
             .id(SharedString::from(format!("proj-{}", project.id)))
@@ -656,6 +682,17 @@ impl P0App {
                     .min_w_0()
                     .truncate()
                     .child(SharedString::from(name)),
+            )
+            .child(
+                crate::settings::ui::ghost_icon_button(
+                    palette,
+                    format!("proj-settings-{}", project.id),
+                    "settings",
+                    self.i18n.tr("Project settings").to_owned(),
+                )
+                .on_click(cx.listener(move |app, _, window, cx| {
+                    app.open_project_page(target.clone(), window, cx)
+                })),
             )
             .child(
                 div()
@@ -1348,8 +1385,13 @@ impl P0App {
     {
         let view = cx.entity();
         let id = thread.id.clone();
+        let project = super::ProjectTarget {
+            env: EnvKey::Local,
+            id: thread.project_id.clone(),
+        };
         let label = |s: &str| SharedString::from(self.i18n.tr(s).to_owned());
         let (rename, archive, delete) = (label("Rename thread"), label("Archive"), label("Delete"));
+        let project_settings = label("Project settings");
         let share = self
             .can_share_with_guest()
             .then(|| label("Share with guest"));
@@ -1386,6 +1428,14 @@ impl P0App {
                     })
                 };
             let mut menu = menu.min_w(px(176.0));
+            let (project_view, target) = (view.clone(), project.clone());
+            menu = menu.item(PopupMenuItem::new(project_settings.clone()).on_click(
+                move |_, window, cx| {
+                    project_view.update(cx, |app, cx| {
+                        app.open_project_page(target.clone(), window, cx)
+                    });
+                },
+            ));
             if let Some((text, pinned)) = &pin {
                 menu = menu.item(item(
                     text.clone(),

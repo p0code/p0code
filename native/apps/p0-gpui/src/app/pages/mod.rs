@@ -66,7 +66,7 @@ impl PageKind {
 #[derive(Default)]
 pub(crate) struct Pages {
     /// The page a Settings or Usage modal is open over.
-    pub(super) behind: Option<PageKind>,
+    pub(super) behind: Option<View>,
     pull_requests: pull_requests::State,
     issues: issues::State,
     workflows: workflows::State,

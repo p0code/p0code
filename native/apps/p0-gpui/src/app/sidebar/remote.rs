@@ -87,6 +87,10 @@ impl P0App {
                 .filter(|thread| !super::is_settled(thread) && thread.snoozed_until.is_none())
                 .collect();
             let (new_env, new_project) = (env.clone(), project.id.clone());
+            let target = crate::app::ProjectTarget {
+                env: env.clone(),
+                id: project.id.clone(),
+            };
             section = section.child(
                 div()
                     .id(SharedString::from(format!(
@@ -102,13 +106,26 @@ impl P0App {
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(palette.sidebar_muted_foreground)
-                    .child(icon("folder", 14.0, palette.sidebar_icon))
+                    .child(self.project_icon_in(&env, project, 14.0, palette))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .child(SharedString::from(project.title.clone())),
+                    )
+                    .child(
+                        crate::settings::ui::ghost_icon_button(
+                            palette,
+                            format!("remote-project-settings-{}-{}", view.id, project.id),
+                            "settings",
+                            self.i18n.tr("Project settings").to_owned(),
+                        )
+                        .on_click(cx.listener(
+                            move |app, _, window, cx| {
+                                app.open_project_page(target.clone(), window, cx)
+                            },
+                        )),
                     )
                     .child(
                         div()

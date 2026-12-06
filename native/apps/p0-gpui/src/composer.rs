@@ -362,7 +362,7 @@ pub fn render_composer(
         .child(icon("icons/mic.svg", 16.0, palette.muted_foreground));
 
     let send_enabled = has_content
-        && !app.attachments.is_uploading()
+        && !app.attachments.blocks_send()
         && !app.is_launching()
         && current_model.is_some();
     let send = div()
@@ -524,6 +524,7 @@ pub fn render_composer(
                 .pb(px(8.0))
                 .child(
                     Textarea::new(app.composer_input())
+                        .disabled(app.is_launching())
                         .appearance(false)
                         .xsmall()
                         .mx(px(-4.0))
@@ -535,7 +536,8 @@ pub fn render_composer(
                         }),
                 ),
         )
-        .child(footer);
+        .child(footer)
+        .children(app.discard_draft_control(palette, cx));
 
     // A new thread's access mode sits under the card, at the end of the web's context strip;
     // an open thread's is in the model picker's footer.

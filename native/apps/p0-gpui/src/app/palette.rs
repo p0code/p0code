@@ -281,6 +281,42 @@ impl P0App {
                 );
             }
         }
+        let context_project = self
+            .project_page
+            .target
+            .as_ref()
+            .filter(|_| self.view == super::View::Project)
+            .cloned()
+            .or_else(|| {
+                self.selected_project_id
+                    .as_ref()
+                    .map(|id| super::ProjectTarget {
+                        env: self.selected_env.clone(),
+                        id: id.clone(),
+                    })
+            })
+            .or_else(|| {
+                self.draft_project_id
+                    .as_ref()
+                    .map(|id| super::ProjectTarget {
+                        env: self.draft_env.clone(),
+                        id: id.clone(),
+                    })
+            })
+            .or_else(|| {
+                self.shell.projects.first().map(|p| super::ProjectTarget {
+                    env: EnvKey::Local,
+                    id: p.id.clone(),
+                })
+            });
+        if let Some(target) = context_project {
+            action(
+                t("Project settings"),
+                "folder",
+                None,
+                PaletteAction::OpenProject(target),
+            );
+        }
         action(
             t("Open usage"),
             "chart-no-axes-column",
@@ -549,6 +585,7 @@ impl P0App {
             PaletteAction::UseInAnotherApp => self.open_use_in_another_app(window, cx),
             PaletteAction::SwitchModel(selection) => self.pick_model(selection, cx),
             PaletteAction::OpenSettings(path) => self.open_settings(path, cx),
+            PaletteAction::OpenProject(target) => self.open_project_page(target, window, cx),
             PaletteAction::OpenUsage => self.open_usage(cx),
             PaletteAction::OpenPage(kind) => {
                 self.close_modal(cx);

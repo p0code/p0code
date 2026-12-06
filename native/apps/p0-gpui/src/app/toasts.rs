@@ -49,6 +49,7 @@ pub(super) enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Action {
     OpenThread(String),
+    RestoreDraft,
 }
 
 /// What a toast shows. `icon` and `tone` override the icon its kind has.
@@ -266,6 +267,14 @@ impl P0App {
         let now = Instant::now();
         let counting = self.window_active && !self.toasts.hovered;
         let next = self.toasts.tick(now, counting);
+        if !self
+            .toasts
+            .items
+            .iter()
+            .any(|item| matches!(item.spec.action, Some((_, Action::RestoreDraft))))
+        {
+            self.expire_discarded_draft();
+        }
         self.toast_timer = next.map(|at| {
             let delay = at.saturating_duration_since(now) + Duration::from_millis(20);
             cx.spawn(async move |this, cx| {
@@ -282,6 +291,7 @@ impl P0App {
 
     fn run_toast_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         match action {
+            Action::RestoreDraft => self.undo_discard_draft(window, cx),
             Action::OpenThread(id) => {
                 self.view = super::View::Chat;
                 self.open_thread(id, cx);

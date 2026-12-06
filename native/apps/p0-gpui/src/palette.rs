@@ -21,6 +21,7 @@ pub enum PaletteAction {
     OpenSettings(&'static str),
     OpenUsage,
     OpenPage(crate::app::PageKind),
+    OpenProject(crate::app::ProjectTarget),
     ToggleSidebar,
     FocusComposer,
     ToggleTerminal,
