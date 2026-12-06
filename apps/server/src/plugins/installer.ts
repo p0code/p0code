@@ -7,6 +7,7 @@ import {
   PluginOperationError,
 } from "@t3tools/contracts";
 import { PLUGIN_API_VERSION } from "@t3tools/plugin-api";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -19,6 +20,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 import { readGithub, readArchive, type Bundle } from "./installSources.ts";
+import { buildFromRepository, buildFromSource, parseRepositorySource } from "./sourceBuild.ts";
 import { ServerConfig } from "../config.ts";
 import {
   BUILTIN_DEPLOY_PROVIDER_IDS,
@@ -43,9 +45,21 @@ export interface BundleExpectation {
   readonly apiVersion?: number;
 }
 
+export interface BackgroundInstall {
+  readonly source: string;
+  readonly status: "installing" | "waiting-for-approval" | "failed";
+  readonly pluginId?: string;
+  readonly error?: string;
+}
+
 export interface InstallerOptions {
   readonly github?: (source: string) => Promise<Bundle>;
   readonly hostPackages?: Readonly<Record<string, string>>;
+  readonly buildSource?: (dir: string) => Promise<Bundle>;
+  readonly buildRepository?: (repository: {
+    readonly url: string;
+    readonly ref: string | undefined;
+  }) => Promise<Bundle>;
 }
 
 /**
@@ -102,6 +116,11 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
   options: InstallerOptions = {},
 ) {
   const { stateDir } = yield* ServerConfig;
+  const platform = yield* HostProcess.Platform;
+  const assertCanBuild = () => {
+    if (platform === "win32")
+      throw new Error("Source build failed: building from source is not supported on Windows.");
+  };
   const host = yield* PluginHost;
   const secrets = yield* ServerSecretStore;
   const bundledIds = new Set([
@@ -247,10 +266,13 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
     io("", async () => {
       let bundle: Bundle;
       let origin: PluginInstallRecord["versions"][number]["source"];
-      const local = await NodeFSP.stat(source).then(
-        (stat) => stat.isDirectory(),
-        () => false,
-      );
+      // Absolute only: `owner/repo` must never mean a folder under the server's working directory.
+      const local =
+        NodePath.isAbsolute(source) &&
+        (await NodeFSP.stat(source).then(
+          (stat) => stat.isDirectory(),
+          () => false,
+        ));
       if (upload) {
         bundle = await readArchive(Buffer.from(upload.data, "base64"), upload.name);
         origin = { kind: "local", path: "" };
@@ -259,17 +281,43 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
         /^(https?:|[\w.-]+\/[\w.-]+(?:@.*)?$)/.test(source) &&
         !NodePath.isAbsolute(source)
       ) {
-        bundle = await (options.github ?? readGithub)(source);
+        try {
+          bundle = await (options.github ?? readGithub)(source);
+        } catch (error) {
+          // A repository with no usable release is built from its source. Anything else wrong
+          // with a release (checksum, manifest) stays an error.
+          const repository = parseRepositorySource(source);
+          const message = error instanceof Error ? error.message : "";
+          if (!repository || !/No release assets|No prebuilt plugin asset/.test(message))
+            throw error;
+          assertCanBuild();
+          bundle = await (
+            options.buildRepository ?? ((value) => buildFromRepository(value, stateDir))
+          )(repository);
+        }
         origin = { kind: "github", url: source };
       } else if (local) {
         const dir = NodePath.resolve(source);
-        try {
-          bundle = {
-            manifest: await NodeFSP.readFile(NodePath.join(dir, "manifest.json"), "utf8"),
-            code: await NodeFSP.readFile(NodePath.join(dir, "plugin.mjs")),
-          };
-        } catch {
-          throw new Error("No manifest.json + plugin.mjs bundle. Choose a prebuilt plugin folder.");
+        const prebuilt = await NodeFSP.access(NodePath.join(dir, "plugin.mjs")).then(
+          () => true,
+          () => false,
+        );
+        if (prebuilt) {
+          try {
+            bundle = {
+              manifest: await NodeFSP.readFile(NodePath.join(dir, "manifest.json"), "utf8"),
+              code: await NodeFSP.readFile(NodePath.join(dir, "plugin.mjs")),
+            };
+          } catch {
+            throw new Error(
+              "No manifest.json + plugin.mjs bundle. Choose a prebuilt plugin folder.",
+            );
+          }
+        } else {
+          assertCanBuild();
+          bundle = await (options.buildSource ?? ((value) => buildFromSource(value, stateDir)))(
+            dir,
+          );
         }
         origin = { kind: "local", path: dir };
       } else if (/\.(zip|tgz|tar\.gz)$/.test(source) && NodePath.isAbsolute(source)) {
@@ -288,7 +336,10 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
     upload?: { readonly name: string; readonly data: string },
   ) {
     const resolved = yield* resolve(source, upload);
-    return yield* accept(resolved.bundle, resolved.origin, expectedId ? { id: expectedId } : {});
+    // Only the write is locked: a source build takes minutes and must not block removing a plugin.
+    return yield* lock.withPermits(1)(
+      accept(resolved.bundle, resolved.origin, expectedId ? { id: expectedId } : {}),
+    );
   });
   const installBundle = Effect.fn("PluginInstaller.installBundle")(function* (input: {
     readonly bundle: Bundle;
@@ -313,42 +364,86 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
     yield* host.replace(next.id, plugin);
     return { record: next, manifest, restartRequired: false };
   });
+  /**
+   * Installs started by `installInBackground`, newest state per source. A source build takes
+   * minutes, longer than an agent's call may wait. Memory only: a restart forgets them.
+   */
+  const backgroundInstalls = new Map<string, BackgroundInstall>();
+  const installInBackground = Effect.fn("PluginInstaller.installInBackground")(function* (
+    source: string,
+  ) {
+    if (backgroundInstalls.get(source)?.status === "installing") return;
+    backgroundInstalls.set(source, { source, status: "installing" });
+    yield* stage(source).pipe(
+      Effect.matchEffect({
+        onSuccess: ({ record }) =>
+          Effect.sync(() => {
+            backgroundInstalls.set(source, {
+              source,
+              status: "waiting-for-approval",
+              pluginId: record.id,
+            });
+          }),
+        onFailure: (error) =>
+          Effect.logWarning("Plugin install failed", { source, error: error.message }).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                backgroundInstalls.set(source, {
+                  source,
+                  status: "failed",
+                  error: error.message,
+                });
+              }),
+            ),
+          ),
+      }),
+      Effect.forkDetach,
+    );
+  });
+  const update = Effect.fn("PluginInstaller.update")(function* (input: {
+    readonly id: string;
+    readonly source?: string;
+    readonly upload?: { readonly name: string; readonly data: string };
+  }) {
+    const old = yield* io(input.id, () => record(input.id));
+    const last = old.versions.at(-1)?.source;
+    if (!input.source && !input.upload && last?.kind === "catalog")
+      return yield* new PluginOperationError({
+        pluginId: input.id,
+        message: "Update this plugin from the Shop tab.",
+      });
+    const source =
+      input.source ??
+      (last?.kind === "local" ? last.path : last?.kind === "github" ? last.url : undefined);
+    if (!source && !input.upload)
+      return yield* new PluginOperationError({
+        pluginId: input.id,
+        message: "Provide an update source.",
+      });
+    return yield* stage(source ?? "", input.id, input.upload);
+  });
   return {
     list,
+    installInBackground,
+    backgroundInstalls: Effect.sync(() => [...backgroundInstalls.values()]),
     install: (input: {
       readonly source: string;
       readonly upload?: { readonly name: string; readonly data: string };
-    }) => lock.withPermits(1)(stage(input.source, undefined, input.upload)),
+    }) =>
+      stage(input.source, undefined, input.upload).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Plugin install failed", {
+            source: input.source,
+            error: error.message,
+          }),
+        ),
+      ),
     installBundle: (input: {
       readonly bundle: Bundle;
       readonly origin: PluginInstallRecord["versions"][number]["source"];
       readonly expected: BundleExpectation;
     }) => lock.withPermits(1)(installBundle(input)),
-    update: (input: {
-      readonly id: string;
-      readonly source?: string;
-      readonly upload?: { readonly name: string; readonly data: string };
-    }) =>
-      lock.withPermits(1)(
-        Effect.gen(function* () {
-          const old = yield* io(input.id, () => record(input.id));
-          const last = old.versions.at(-1)?.source;
-          if (!input.source && !input.upload && last?.kind === "catalog")
-            return yield* new PluginOperationError({
-              pluginId: input.id,
-              message: "Update this plugin from the Shop tab.",
-            });
-          const source =
-            input.source ??
-            (last?.kind === "local" ? last.path : last?.kind === "github" ? last.url : undefined);
-          if (!source && !input.upload)
-            return yield* new PluginOperationError({
-              pluginId: input.id,
-              message: "Provide an update source.",
-            });
-          return yield* stage(source ?? "", input.id, input.upload);
-        }),
-      ),
+    update,
     consent: (input: {
       readonly id: string;
       readonly version: string;

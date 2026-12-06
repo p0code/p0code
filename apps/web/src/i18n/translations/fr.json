@@ -9433,11 +9433,9 @@
   ],
   "6a7bcb30c183652b": "Examiner et activer",
   "6b1da89bf7daab6e": "Mettre à jour",
-  "b553c0b57e926f61": "Choisissez un plugin précompilé. Vous examinerez ses capacités avant de l’activer.",
   "edc701b9676bf2d8": "URL GitHub",
   "82dbebde5fac782f": "Dossier ou fichier local",
   "b848773fd942cc02": "Installer",
-  "be44efc28750fc03": "Choisissez un dossier contenant manifest.json et plugin.mjs, ou téléversez un .zip ou .tgz. Les fichiers sont envoyés au serveur sélectionné.",
   "23e7449cfd05fb45": "Choisir un dossier",
   "4ded69266072369e": "Traitement…",
   "5cdacf538fb66959": "Supprimer le plugin ?",
@@ -13426,5 +13424,21 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "bfec4a0f6a01090b": [
+    "Source : ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "411c0834fb8aab3d": "Fichier importé",
+  "a57ddb42c6453412": "Les dossiers ne peuvent être déposés que dans l’app de bureau sur l’ordinateur du serveur. Déposez plutôt un .zip ou un .tgz.",
+  "5c218185e5a3ace2": "Déposez ici un dossier de plugin ou un .zip pour l’ajouter.",
+  "844d5b8a771fc6ce": "Choisissez un plugin. Le code source est compilé sur le serveur, ce qui peut prendre quelques minutes. Vous examinerez ses capacités avant l’activation.",
+  "7c5b42bcaab248a3": "Choisissez un dossier de plugin, ou envoyez un .zip ou un .tgz. Les dossiers source ne sont compilés que s’ils sont choisis depuis l’ordinateur du serveur. Les fichiers envoyés vont au serveur sélectionné.",
+  "1a952155ac31b681": "Impossible de compiler ce plugin depuis le code source. Le serveur a besoin de git, Node et pnpm ; le journal du serveur contient les détails.",
+  "35ae349f7df7a3bf": "Connexions",
+  "832c321fd6556f7d": "Une par ligne : une URL de serveur, de propriétaire ou de dépôt, puis la connexion tea ou le compte à y utiliser. Sinon, p0code choisit le compte du propriétaire, puis un compte pouvant écrire."
 }

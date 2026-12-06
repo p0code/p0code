@@ -9438,11 +9438,9 @@
   ],
   "6a7bcb30c183652b": "Granska och aktivera",
   "6b1da89bf7daab6e": "Uppdatera",
-  "b553c0b57e926f61": "Välj ett färdigbyggt insticksprogram. Du granskar dess funktioner före aktivering.",
   "edc701b9676bf2d8": "GitHub-URL",
   "82dbebde5fac782f": "Lokal mapp eller fil",
   "b848773fd942cc02": "Installera",
-  "be44efc28750fc03": "Välj en mapp med manifest.json och plugin.mjs eller ladda upp en .zip eller .tgz. Filerna skickas till den valda servern.",
   "23e7449cfd05fb45": "Välj mapp",
   "4ded69266072369e": "Arbetar…",
   "5cdacf538fb66959": "Ta bort insticksprogram?",
@@ -13432,5 +13430,21 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "bfec4a0f6a01090b": [
+    "Källa: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "411c0834fb8aab3d": "Uppladdad fil",
+  "a57ddb42c6453412": "Mappar kan bara släppas i skrivbordsappen på serverns dator. Släpp en .zip eller .tgz i stället.",
+  "5c218185e5a3ace2": "Släpp en mapp eller .zip med ett insticksprogram här för att lägga till det.",
+  "844d5b8a771fc6ce": "Välj ett insticksprogram. Källkod byggs på servern, vilket kan ta några minuter. Du granskar dess funktioner innan aktivering.",
+  "7c5b42bcaab248a3": "Välj en mapp med ett insticksprogram eller ladda upp en .zip eller .tgz. Källmappar byggs bara när de väljs från serverns dator. Uppladdade filer skickas till den valda servern.",
+  "1a952155ac31b681": "Det gick inte att bygga det här insticksprogrammet från källkod. Servern behöver git, Node och pnpm; serverloggen har detaljerna.",
+  "35ae349f7df7a3bf": "Inloggningar",
+  "832c321fd6556f7d": "En per rad: en server-, ägar- eller arkiv-URL och sedan den tea-inloggning eller det konto som ska användas där. Annars väljer p0code ägarens konto och sedan ett som kan skriva."
 }

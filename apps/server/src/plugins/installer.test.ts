@@ -189,6 +189,30 @@ describe("plugin installer", () => {
         );
       }),
     );
+    it.effect("builds a repository without a release, but never one with a bad checksum", () =>
+      Effect.gen(function* () {
+        const value = manifest("1.0.0", [], "zz-built-fixture");
+        const built: string[] = [];
+        const buildRepository = async ({ url }: { readonly url: string }) => {
+          built.push(url);
+          return { manifest: JSON.stringify(value), code: new TextEncoder().encode(code(value)) };
+        };
+        const broken = yield* makeInstaller({
+          github: () => Promise.reject(new Error("Checksum mismatch.")),
+          buildRepository,
+        });
+        yield* Effect.flip(broken.install({ source: "owner/built" }));
+        assert.deepEqual(built, []);
+        const installer = yield* makeInstaller({
+          github: () => Promise.reject(new Error("No prebuilt plugin asset.")),
+          buildRepository,
+        });
+        const staged = yield* installer.install({ source: "owner/built" });
+        assert.deepEqual(built, ["https://github.com/owner/built"]);
+        assert.equal(staged.record.stagedVersion, "1.0.0");
+        assert.equal(staged.record.activeVersion, null);
+      }),
+    );
     it.effect("installs, consents, invokes, updates, rolls back and retains or purges data", () =>
       Effect.gen(function* () {
         const { stateDir } = yield* ServerConfig;

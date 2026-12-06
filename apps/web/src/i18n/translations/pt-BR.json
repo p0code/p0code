@@ -9432,11 +9432,9 @@
   ],
   "6a7bcb30c183652b": "Revisar e ativar",
   "6b1da89bf7daab6e": "Atualizar",
-  "b553c0b57e926f61": "Escolha um plugin pré-compilado. Você revisará suas capacidades antes da ativação.",
   "edc701b9676bf2d8": "URL do GitHub",
   "82dbebde5fac782f": "Pasta ou arquivo local",
   "b848773fd942cc02": "Instalar",
-  "be44efc28750fc03": "Escolha uma pasta com manifest.json e plugin.mjs ou envie um .zip ou .tgz. Os arquivos são enviados ao servidor selecionado.",
   "23e7449cfd05fb45": "Escolher pasta",
   "4ded69266072369e": "Processando…",
   "5cdacf538fb66959": "Remover plugin?",
@@ -13426,5 +13424,21 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "bfec4a0f6a01090b": [
+    "Origem: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "411c0834fb8aab3d": "Arquivo enviado",
+  "a57ddb42c6453412": "Pastas só podem ser soltas no app para desktop no computador do servidor. Solte um .zip ou .tgz.",
+  "5c218185e5a3ace2": "Solte aqui uma pasta de plugin ou um .zip para adicioná-lo.",
+  "844d5b8a771fc6ce": "Escolha um plugin. O código-fonte é compilado no servidor, o que pode levar alguns minutos. Você revisará as capacidades antes da ativação.",
+  "7c5b42bcaab248a3": "Escolha uma pasta de plugin ou envie um .zip ou .tgz. Pastas de código-fonte só são compiladas quando escolhidas no computador do servidor. Os arquivos enviados vão para o servidor selecionado.",
+  "1a952155ac31b681": "Não foi possível compilar este plugin a partir do código-fonte. O servidor precisa de git, Node e pnpm; o log do servidor tem os detalhes.",
+  "35ae349f7df7a3bf": "Logins",
+  "832c321fd6556f7d": "Um por linha: uma URL de servidor, proprietário ou repositório e, em seguida, o login do tea ou a conta a usar ali. Caso contrário, o p0code escolhe a conta do proprietário e depois uma que possa escrever."
 }

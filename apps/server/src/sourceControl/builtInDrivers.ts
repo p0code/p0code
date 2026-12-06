@@ -3,6 +3,7 @@ import type {
   SourceControlDriverInstance,
 } from "@t3tools/source-control-core/server/driver";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import * as GitNetworkCredentials from "@t3tools/source-control-core/server/GitNetworkCredentials";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -40,5 +41,6 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(SourceControlDrivers, make).pipe(
   Layer.provideMerge(ServerSourceControlHost.layer),
+  Layer.provide(GitNetworkCredentials.layer),
   Layer.provideMerge(SourceControlRateLimit.layer),
 );
