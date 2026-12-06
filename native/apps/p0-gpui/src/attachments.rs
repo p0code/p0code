@@ -15,11 +15,13 @@ use gpui_kit::{
     PathPromptOptions, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Subscription, Window, div, img, px,
 };
-use p0_client::attachments::mime_for_name;
+use p0_client::{EnvKey, attachments::mime_for_name};
 use p0_protocol::ChatAttachment;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
-use crate::app::P0App;
+use crate::app::{ComposerKey, P0App};
 use crate::theme::AppPalette;
 use p0_theme as tokens;
 
@@ -100,8 +102,17 @@ enum Preview {
     Image(Arc<Image>),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DraftFile {
+    pub id: Uuid,
+    name: String,
+    mime: String,
+    size: u64,
+}
+
 struct Pending {
-    id: u64,
+    id: Uuid,
+    file: Option<DraftFile>,
     name: String,
     size: String,
     preview: Option<Preview>,
@@ -111,15 +122,29 @@ struct Pending {
 #[derive(Default)]
 pub struct AttachmentTray {
     items: Vec<Pending>,
-    next_id: u64,
     path_input: Option<(Entity<InputState>, Subscription)>,
 }
 
 impl AttachmentTray {
-    pub fn is_uploading(&self) -> bool {
+    pub(crate) fn files(&self) -> Vec<DraftFile> {
         self.items
             .iter()
-            .any(|p| matches!(p.upload, Upload::Uploading))
+            .filter_map(|item| item.file.clone())
+            .collect()
+    }
+
+    pub(crate) fn has_items(&self) -> bool {
+        !self.items.is_empty()
+    }
+
+    pub(crate) fn close_path_input(&mut self) {
+        self.path_input = None;
+    }
+
+    pub fn blocks_send(&self) -> bool {
+        self.items
+            .iter()
+            .any(|p| !matches!(p.upload, Upload::Ready(_)))
     }
 
     /// The uploaded attachments as `message.dispatch` takes them.
@@ -193,31 +218,95 @@ impl P0App {
     fn add_attachment(
         &mut self,
         name: String,
-        mime_type: String,
+        mime: String,
         bytes: Vec<u8>,
         preview: Option<Preview>,
         cx: &mut Context<Self>,
     ) {
-        // The upload goes to this machine's server; another environment could not read it.
-        if !self.composer_env().is_local() {
+        if self.is_launching() {
             return;
         }
-        let tray = &mut self.attachments;
-        let id = tray.next_id;
-        tray.next_id += 1;
+        let Some(key) = self.composer_key() else {
+            return;
+        };
         let size = bytes.len() as u64;
+        let max = p0_protocol::AttachmentType::for_mime(&mime).max_bytes();
+        if size == 0 || size > max {
+            self.bridge.set_notice(format!(
+                "{name} is {size} bytes. Attachments must be 1 to {max} bytes."
+            ));
+            return;
+        }
+        let file = DraftFile {
+            id: Uuid::new_v4(),
+            name,
+            mime,
+            size,
+        };
+        let path = self.attachment_path(file.id);
+        let saved = (|| -> std::io::Result<()> {
+            std::fs::create_dir_all(path.parent().expect("attachment directory"))?;
+            let mut options = std::fs::OpenOptions::new();
+            options.create_new(true).write(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                options.mode(0o600);
+            }
+            std::io::Write::write_all(&mut options.open(&path)?, &bytes)
+        })();
+        if let Err(error) = saved {
+            let _ = std::fs::remove_file(path);
+            self.bridge.set_notice(error.to_string());
+            return;
+        }
+        let env = self.composer_env().clone();
+        let Some(id) = self.queue_draft_file(&key, file.clone(), preview) else {
+            let _ = std::fs::remove_file(path);
+            return;
+        };
+        self.save_composer_draft(cx);
+        self.upload_draft_file(key, env, id, file, bytes, cx);
+    }
+
+    fn queue_draft_file(
+        &mut self,
+        key: &ComposerKey,
+        file: DraftFile,
+        preview: Option<Preview>,
+    ) -> Option<Uuid> {
+        let tray = self.attachment_tray_for(key)?;
+        let id = Uuid::new_v4();
         tray.items.push(Pending {
             id,
-            name: name.clone(),
-            size: human_size(size),
+            name: file.name.clone(),
+            size: human_size(file.size),
             preview,
+            file: Some(file),
             upload: Upload::Uploading,
         });
-        let upload = self.bridge.upload_attachment(name, mime_type, bytes);
+        Some(id)
+    }
+
+    fn upload_draft_file(
+        &mut self,
+        key: ComposerKey,
+        env: EnvKey,
+        id: Uuid,
+        file: DraftFile,
+        bytes: Vec<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        let upload = self
+            .bridge
+            .upload_attachment(&env, file.name, file.mime, bytes);
         cx.spawn(async move |this, cx| {
             let result = upload.await;
             this.update(cx, |app, cx| {
-                if let Some(p) = app.attachments.items.iter_mut().find(|p| p.id == id) {
+                if let Some(p) = app
+                    .attachment_tray_for(&key)
+                    .and_then(|tray| tray.items.iter_mut().find(|p| p.id == id))
+                {
                     p.upload = match result {
                         Ok(a) => Upload::Ready(a),
                         Err(err) => Upload::Failed(err),
@@ -231,15 +320,62 @@ impl P0App {
         cx.notify();
     }
 
+    pub(crate) fn restore_attachment(
+        &mut self,
+        key: ComposerKey,
+        env: EnvKey,
+        file: DraftFile,
+        cx: &mut Context<Self>,
+    ) {
+        let path = self.attachment_path(file.id);
+        let preview = file
+            .mime
+            .starts_with("image/")
+            .then(|| Preview::Path(path.clone()));
+        let Some(id) = self.queue_draft_file(&key, file.clone(), preview) else {
+            return;
+        };
+        let read = cx
+            .background_executor()
+            .spawn(async move { std::fs::read(path) });
+        cx.spawn(async move |this, cx| {
+            let result = read.await;
+            this.update(cx, |app, cx| {
+                let Some(item) = app
+                    .attachment_tray_for(&key)
+                    .and_then(|tray| tray.items.iter_mut().find(|p| p.id == id))
+                else {
+                    return;
+                };
+                match result {
+                    Ok(bytes) => app.upload_draft_file(key, env, id, file, bytes, cx),
+                    Err(error) => {
+                        item.upload = Upload::Failed(error.to_string());
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(crate) fn attach_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let Some(key) = self.composer_key() else {
+            return;
+        };
         for path in paths {
             let read_path = path.clone();
+            let key = key.clone();
             let read = cx
                 .background_executor()
                 .spawn(async move { std::fs::read(&read_path) });
             cx.spawn(async move |this, cx| {
                 let bytes = read.await;
                 this.update(cx, |app, cx| {
+                    if app.composer_key().as_ref() != Some(&key) {
+                        return;
+                    }
                     let name = path
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
@@ -250,18 +386,7 @@ impl P0App {
                             let preview = mime.starts_with("image/").then_some(Preview::Path(path));
                             app.add_attachment(name, mime, bytes, preview, cx);
                         }
-                        Err(err) => {
-                            let id = app.attachments.next_id;
-                            app.attachments.next_id += 1;
-                            app.attachments.items.push(Pending {
-                                id,
-                                name,
-                                size: String::new(),
-                                preview: None,
-                                upload: Upload::Failed(err.to_string()),
-                            });
-                            cx.notify();
-                        }
+                        Err(err) => app.bridge.set_notice(err.to_string()),
                     }
                 })
                 .ok();
@@ -378,6 +503,7 @@ impl P0App {
         let (mut has_tiles, mut has_chips) = (false, false);
         for item in &tray.items {
             let id = item.id;
+            let file_id = item.file.as_ref().map(|file| file.id);
             let failed = matches!(item.upload, Upload::Failed(_));
             let status = match &item.upload {
                 Upload::Uploading => Some(self.i18n.tr("Uploading…").to_owned()),
@@ -385,11 +511,18 @@ impl P0App {
                 Upload::Failed(err) => Some(err.clone()),
             };
             let remove = div()
-                .id(("attachment-remove", id))
+                .id(SharedString::from(format!("attachment-remove-{id}")))
                 .flex_none()
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.is_launching() {
+                        return;
+                    }
                     this.attachments.items.retain(|p| p.id != id);
+                    this.save_composer_draft(cx);
+                    if let Some(file_id) = file_id {
+                        let _ = std::fs::remove_file(this.attachment_path(file_id));
+                    }
                     cx.notify();
                 }));
             let tile_image = match &item.preview {
@@ -401,7 +534,7 @@ impl P0App {
                 has_tiles = true;
                 tiles = tiles.child(
                     div()
-                        .id(("attachment", id))
+                        .id(SharedString::from(format!("attachment-{id}")))
                         .relative()
                         .flex_none()
                         .size(px(64.0))
@@ -446,7 +579,7 @@ impl P0App {
             chips =
                 chips.child(
                     div()
-                        .id(("attachment", id))
+                        .id(SharedString::from(format!("attachment-{id}")))
                         .flex()
                         .items_center()
                         .gap(px(4.0))

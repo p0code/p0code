@@ -1013,6 +1013,30 @@ impl AppBridge {
         );
     }
 
+    pub fn mutate_project(
+        &self,
+        env: &EnvKey,
+        project_id: &str,
+        operation: &'static str,
+        mut payload: serde_json::Map<String, Value>,
+    ) {
+        let Some(client) = self.client_for("Project settings", env) else {
+            return;
+        };
+        payload.insert("type".into(), operation.into());
+        payload.insert("commandId".into(), Uuid::new_v4().to_string().into());
+        payload.insert("projectId".into(), project_id.into());
+        self.run(
+            "Project settings",
+            async move {
+                client
+                    .request::<_, Value>(RPC_PROJECTS_MUTATE, &payload)
+                    .await
+            },
+            |_| {},
+        );
+    }
+
     /// Runs a mutation once and hands its result back, for a caller that shows its own errors.
     fn report<T: Send + 'static>(
         &self,
@@ -1290,61 +1314,50 @@ impl AppBridge {
 
     pub fn upload_attachment(
         &self,
+        env: &EnvKey,
         name: String,
         mime_type: String,
         bytes: Vec<u8>,
     ) -> impl Future<Output = Result<p0_protocol::ChatAttachment, String>> + use<> {
-        let client = self.client.clone();
-        let server = self.server.clone();
-        let task = self.rt.spawn(async move {
-            p0_client::attachments::upload_attachment(&client, &server, name, mime_type, bytes)
-                .await
+        let route = match env {
+            EnvKey::Local => Some((self.client.clone(), self.server.clone())),
+            EnvKey::Remote(id) => self.remote_client(env).zip(self.remote_server(id)),
+        };
+        let task = route.map(|(client, server)| {
+            self.rt.spawn(async move {
+                p0_client::attachments::upload_attachment(&client, &server, name, mime_type, bytes)
+                    .await
+            })
         });
         async move {
-            match task.await {
-                Ok(result) => result.map_err(|err| err.to_string()),
-                Err(err) => Err(err.to_string()),
+            match task {
+                None => Err("that environment is not connected".to_owned()),
+                Some(task) => match task.await {
+                    Ok(result) => result.map_err(|err| err.to_string()),
+                    Err(err) => Err(err.to_string()),
+                },
             }
         }
     }
 
     pub fn list_refs(
         &self,
+        env: &EnvKey,
         cwd: String,
         limit: u32,
     ) -> impl Future<Output = Result<VcsListRefsResult, String>> + use<> {
-        let client = self.client.clone();
-        let task = self.rt.spawn(async move {
-            let input = VcsListRefsInput { cwd, limit };
-            client.request(RPC_VCS_LIST_REFS, &input).await
-        });
-        async move {
-            match task.await {
-                Ok(result) => result.map_err(|err| err.to_string()),
-                Err(err) => Err(err.to_string()),
-            }
-        }
+        self.query_in(env, RPC_VCS_LIST_REFS, VcsListRefsInput { cwd, limit })
     }
 
     pub fn switch_ref(
         &self,
+        env: &EnvKey,
         cwd: String,
         ref_name: String,
     ) -> impl Future<Output = Result<(), String>> + use<> {
-        let client = self.client.clone();
-        let task = self.rt.spawn(async move {
-            let input = VcsSwitchRefInput { cwd, ref_name };
-            client
-                .request::<_, Value>(RPC_VCS_SWITCH_REF, &input)
-                .await
-                .map(|_| ())
-        });
-        async move {
-            match task.await {
-                Ok(result) => result.map_err(|err| err.to_string()),
-                Err(err) => Err(err.to_string()),
-            }
-        }
+        let call =
+            self.query_in::<_, Value>(env, RPC_VCS_SWITCH_REF, VcsSwitchRefInput { cwd, ref_name });
+        async move { call.await.map(|_| ()) }
     }
 
     /// Looks up the pull request a reference names (`git.resolvePullRequest`).
@@ -1399,43 +1412,44 @@ impl AppBridge {
     /// Creates a branch and checks it out (`vcs.createRef` with `switchRef`).
     pub fn create_ref(
         &self,
+        env: &EnvKey,
         cwd: String,
         ref_name: String,
     ) -> impl Future<Output = Result<(), String>> + use<> {
-        let client = self.client.clone();
-        let task = self.rt.spawn(async move {
-            let input = VcsCreateRefInput {
+        let call = self.query_in::<_, Value>(
+            env,
+            RPC_VCS_CREATE_REF,
+            VcsCreateRefInput {
                 cwd,
                 ref_name,
                 switch_ref: true,
-            };
-            client
-                .request::<_, Value>(RPC_VCS_CREATE_REF, &input)
-                .await
-                .map(|_| ())
-        });
-        async move {
-            match task.await {
-                Ok(result) => result.map_err(|err| err.to_string()),
-                Err(err) => Err(err.to_string()),
-            }
-        }
+            },
+        );
+        async move { call.await.map(|_| ()) }
     }
 
     pub fn fetch_project_favicon(
         &self,
+        env: &EnvKey,
         cwd: String,
         path: Option<String>,
     ) -> impl Future<Output = Result<Option<(String, Vec<u8>)>, String>> + use<> {
-        let client = self.client.clone();
-        let server = self.server.clone();
-        let task = self.rt.spawn(async move {
-            p0_client::attachments::fetch_project_favicon(&client, &server, cwd, path).await
+        let route = match env {
+            EnvKey::Local => Some((self.client.clone(), self.server.clone())),
+            EnvKey::Remote(id) => self.remote_client(env).zip(self.remote_server(id)),
+        };
+        let task = route.map(|(client, server)| {
+            self.rt.spawn(async move {
+                p0_client::attachments::fetch_project_favicon(&client, &server, cwd, path).await
+            })
         });
         async move {
-            match task.await {
-                Ok(result) => result.map_err(|err| err.to_string()),
-                Err(err) => Err(err.to_string()),
+            match task {
+                None => Err("that environment is not connected".to_owned()),
+                Some(task) => match task.await {
+                    Ok(result) => result.map_err(|err| err.to_string()),
+                    Err(err) => Err(err.to_string()),
+                },
             }
         }
     }
@@ -1497,6 +1511,7 @@ impl AppBridge {
         self.touch();
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn send_message(
         &self,
         env: &EnvKey,
@@ -1505,26 +1520,32 @@ impl AppBridge {
         attachments: Vec<Value>,
         model_selection: Option<ModelSelection>,
         active_run_id: Option<String>,
+        on_done: impl FnOnce(Result<(), String>) + Send + 'static,
     ) {
-        self.dispatch(
-            "Send",
-            env,
-            OrchestrationCommand::MessageDispatch {
-                created_by: "user".to_owned(),
-                creation_source: "web".to_owned(),
-                command_id: Uuid::new_v4().to_string(),
-                thread_id,
-                message_id: Uuid::new_v4().to_string(),
-                text,
-                attachments,
-                model_selection,
-                dispatch_mode: if active_run_id.is_some() {
-                    DispatchMode::QueueAfterActive
-                } else {
-                    DispatchMode::StartImmediately
-                },
-                guest_message_id: None,
+        let Some(client) = self.client_for("Send", env) else {
+            on_done(Err("that environment is not connected".to_owned()));
+            self.touch();
+            return;
+        };
+        let command = OrchestrationCommand::MessageDispatch {
+            created_by: "user".to_owned(),
+            creation_source: "web".to_owned(),
+            command_id: Uuid::new_v4().to_string(),
+            thread_id,
+            message_id: Uuid::new_v4().to_string(),
+            text,
+            attachments,
+            model_selection,
+            dispatch_mode: if active_run_id.is_some() {
+                DispatchMode::QueueAfterActive
+            } else {
+                DispatchMode::StartImmediately
             },
+            guest_message_id: None,
+        };
+        self.report(
+            async move { client.dispatch_command(&command).await.map(|_| ()) },
+            on_done,
         );
     }
 
@@ -1682,8 +1703,22 @@ impl AppBridge {
 
     /// Patches server settings; the server's answer replaces the local copy.
     pub fn update_settings(&self, patch: Value) {
-        let client = self.client.clone();
-        let settings = self.settings.clone();
+        self.update_settings_in(&EnvKey::Local, patch);
+    }
+
+    pub fn update_settings_in(&self, env: &EnvKey, patch: Value) {
+        let Some(client) = self.client_for("Settings", env) else {
+            return;
+        };
+        let settings = match env {
+            EnvKey::Local => self.settings.clone(),
+            EnvKey::Remote(id) => {
+                let Some(settings) = self.remote_settings_store(id) else {
+                    return;
+                };
+                settings
+            }
+        };
         self.run(
             "Settings",
             async move { client.update_settings(&patch).await },

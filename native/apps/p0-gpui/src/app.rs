@@ -36,6 +36,8 @@ mod calendar;
 mod checkout;
 mod chrome;
 mod details;
+mod drafts;
+pub(crate) use drafts::ComposerKey;
 mod drag;
 mod flow;
 mod guest;
@@ -54,6 +56,8 @@ mod pages;
 mod palette;
 mod pr_dialog;
 mod project_groups;
+mod project_page;
+pub(crate) use project_page::ProjectTarget;
 mod project_icon;
 mod pull_request;
 mod shelves;
@@ -133,6 +137,7 @@ pub enum View {
     Usage,
     /// A full page in the main pane (pull requests, issues, workflows).
     Page(PageKind),
+    Project,
 }
 
 pub struct P0App {
@@ -160,7 +165,7 @@ pub struct P0App {
     pub(crate) linked: Option<linked::LinkedTarget>,
     outcomes: Arc<Mutex<Vec<Outcome>>>,
     /// A new thread's first message is on its way.
-    launching: bool,
+    sending: HashSet<ComposerKey>,
     dialog: Option<Dialog>,
     history: history::History,
     /// A press on a title row that may still become a window move.
@@ -205,6 +210,8 @@ pub struct P0App {
     selected_runtime_mode: Option<RuntimeMode>,
     pub(crate) model_picker: crate::model_picker::PickerState,
     composer_input: Entity<TextareaState>,
+    drafts: drafts::Drafts,
+    project_page: project_page::ProjectPage,
     pub(crate) palette: Option<Palette>,
     pub(crate) settings_ui: crate::settings::SettingsUiState,
     pub(crate) modal: ModalState,
@@ -240,7 +247,10 @@ impl P0App {
             window,
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { shift: false, .. } => this.submit_composer(window, cx),
-                InputEvent::Change => this.update_completion(cx),
+                InputEvent::Change => {
+                    this.save_composer_draft(cx);
+                    this.update_completion(cx);
+                }
                 _ => {}
             },
         );
@@ -285,6 +295,8 @@ impl P0App {
             motion,
             shell: bridge.shell_state(),
             thread: bridge.thread_state(),
+            drafts: drafts::Drafts::load(bridge.home()),
+            project_page: Default::default(),
             bridge,
             i18n,
             prefs,
@@ -299,7 +311,7 @@ impl P0App {
             draft_project_id: None,
             linked: None,
             outcomes: Arc::default(),
-            launching: false,
+            sending: HashSet::new(),
             dialog: None,
             history: Default::default(),
             titlebar_pressed: false,
@@ -359,7 +371,7 @@ impl P0App {
         self.sync_notifications(cx);
         self.surface_errors(cx);
         self.handle_outcomes(window, cx);
-        self.sync_selection(cx);
+        self.sync_selection(window, cx);
         self.sync_checkout(cx);
         self.sync_visit(window);
         self.sync_feed(cx);
@@ -382,7 +394,8 @@ impl P0App {
     }
 
     pub(crate) fn is_launching(&self) -> bool {
-        self.launching
+        self.composer_key()
+            .is_some_and(|key| self.sending.contains(&key))
     }
 
     pub fn selected_thread_id(&self) -> Option<&str> {
@@ -515,11 +528,12 @@ impl P0App {
     pub fn pick_model(&mut self, selection: ModelSelection, cx: &mut Context<Self>) {
         self.selected_model = Some(selection.clone());
         // The last model is a default for new threads here; another environment's model is not.
-        if self.selected_env.is_local() || self.selected_thread_id.is_none() {
+        if self.composer_env().is_local() {
             self.prefs.last_model = Some(selection.clone());
             self.prefs.save();
         }
         self.model_picker.open = false;
+        self.save_composer_draft(cx);
         if let Some(tid) = &self.selected_thread_id {
             self.bridge
                 .set_model_selection(&self.selected_env, tid.clone(), selection);
@@ -529,6 +543,7 @@ impl P0App {
 
     pub fn set_runtime_mode(&mut self, mode: RuntimeMode, cx: &mut Context<Self>) {
         self.selected_runtime_mode = Some(mode);
+        self.save_composer_draft(cx);
         if let Some(tid) = &self.selected_thread_id {
             self.bridge
                 .set_runtime_mode(&self.selected_env, tid.clone(), mode);
@@ -545,13 +560,22 @@ impl P0App {
     }
 
     pub fn submit_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_composer_draft(window, cx);
+        let Some(key) = self.composer_key() else {
+            return;
+        };
         let text = self.composer_input.read(cx).value().trim().to_owned();
         let attachments = self.attachments.ready();
-        if (text.is_empty() && attachments.is_empty()) || self.attachments.is_uploading() {
+        if self.sending.contains(&key)
+            || (text.is_empty() && attachments.is_empty())
+            || self.attachments.blocks_send()
+        {
             return;
         }
         if let Some(tid) = self.selected_thread_id.clone() {
             let active_run = self.thread.active_run_id().map(ToOwned::to_owned);
+            self.sending.insert(key.clone());
+            let outcomes = self.outcomes.clone();
             self.bridge.send_message(
                 &self.selected_env,
                 tid,
@@ -559,11 +583,12 @@ impl P0App {
                 attachments,
                 self.selected_model.clone(),
                 active_run,
+                move |result| outcomes.lock().unwrap().push(Outcome::Sent(key, result)),
             );
-        } else if let Some(project_id) = self.draft_project_id.clone() {
-            if self.launching {
-                return;
-            }
+        } else if let (ComposerKey::Draft(draft_id), Some(project_id)) =
+            (&key, self.draft_project_id.clone())
+        {
+            let draft_id = *draft_id;
             let Some(model) = self.composer_model() else {
                 return;
             };
@@ -575,7 +600,7 @@ impl P0App {
             let runtime_mode = self
                 .selected_runtime_mode
                 .unwrap_or_else(|| self.default_runtime_mode());
-            self.launching = true;
+            self.sending.insert(key);
             let outcomes = self.outcomes.clone();
             let env = self.draft_env.clone();
             let launched_in = env.clone();
@@ -593,7 +618,7 @@ impl P0App {
                     outcomes
                         .lock()
                         .unwrap()
-                        .push(Outcome::Launched(launched_in, result));
+                        .push(Outcome::Launched(draft_id, launched_in, result));
                 },
             );
             // The message stays in the composer until the thread exists.
@@ -602,9 +627,6 @@ impl P0App {
         } else {
             return;
         }
-        self.composer_input
-            .update(cx, |state, cx| state.set_value("", window, cx));
-        self.attachments.clear();
         self.feed.follow_tail(cx);
         cx.notify();
     }
@@ -628,6 +650,7 @@ impl P0App {
         self.view = View::Chat;
         self.dialog = None;
         self.draft_project_id = None;
+        self.leave_draft();
         self.linked = None;
         if self.selected_env == env
             && self.selected_thread_id.as_deref() == Some(thread_id.as_str())
@@ -852,6 +875,11 @@ impl P0App {
             View::Settings(path) => Some(history::Place::Settings(path)),
             View::Usage => Some(history::Place::Usage),
             View::Page(kind) => Some(history::Place::Page(kind)),
+            View::Project => self
+                .project_page
+                .target
+                .clone()
+                .map(history::Place::Project),
             View::Chat => self
                 .selected_thread_id
                 .clone()
@@ -860,14 +888,7 @@ impl P0App {
                     EnvKey::Remote(env) => history::Place::RemoteThread(env.clone(), id),
                 })
                 .or_else(|| self.linked.clone().map(history::Place::Linked))
-                .or_else(|| {
-                    self.draft_project_id
-                        .clone()
-                        .map(|id| match &self.draft_env {
-                            EnvKey::Local => history::Place::Draft(id),
-                            EnvKey::Remote(env) => history::Place::RemoteDraft(env.clone(), id),
-                        })
-                }),
+                .or_else(|| self.drafts.active.map(history::Place::Draft)),
         }
     }
 
@@ -878,12 +899,8 @@ impl P0App {
                 .shell_of(&EnvKey::Remote(env.clone()))
                 .thread_by_id(id)
                 .is_some_and(flow::is_live),
-            history::Place::Draft(project) => self.project(project).is_some(),
-            history::Place::RemoteDraft(env, project) => self
-                .shell_of(&EnvKey::Remote(env.clone()))
-                .projects
-                .iter()
-                .any(|p| &p.id == project),
+            history::Place::Draft(id) => self.drafts.contains(id),
+            history::Place::Project(target) => self.project_at(target).is_some(),
             history::Place::Linked(_)
             | history::Place::Settings(_)
             | history::Place::Usage
@@ -896,6 +913,7 @@ impl P0App {
             history,
             shell,
             remote_shells,
+            drafts,
             ..
         } = self;
         let step = history.go(forward, |place| match place {
@@ -904,11 +922,17 @@ impl P0App {
                 .iter()
                 .find(|(remote, _)| remote == env)
                 .is_some_and(|(_, shell)| shell.thread_by_id(id).is_some_and(flow::is_live)),
-            history::Place::Draft(project) => shell.projects.iter().any(|p| &p.id == project),
-            history::Place::RemoteDraft(env, project) => remote_shells
-                .iter()
-                .find(|(remote, _)| remote == env)
-                .is_some_and(|(_, shell)| shell.projects.iter().any(|p| &p.id == project)),
+            history::Place::Draft(id) => drafts.contains(id),
+            history::Place::Project(target) => {
+                let selected = match &target.env {
+                    EnvKey::Local => Some(&*shell),
+                    EnvKey::Remote(id) => remote_shells
+                        .iter()
+                        .find(|(env, _)| env == id)
+                        .map(|(_, shell)| shell),
+                };
+                selected.is_some_and(|shell| shell.projects.iter().any(|p| p.id == target.id))
+            }
             history::Place::Linked(_)
             | history::Place::Settings(_)
             | history::Place::Usage
@@ -920,13 +944,11 @@ impl P0App {
             Some(history::Place::RemoteThread(env, id)) => {
                 self.open_thread_in(EnvKey::Remote(env), id, cx)
             }
-            Some(history::Place::Draft(project)) => self.open_draft(project, window, cx),
-            Some(history::Place::RemoteDraft(env, project)) => {
-                self.open_draft_in(EnvKey::Remote(env), project, window, cx)
-            }
+            Some(history::Place::Draft(id)) => self.reopen_draft(id, window, cx),
             Some(history::Place::Settings(path)) => self.open_settings(path, cx),
             Some(history::Place::Usage) => self.open_usage(cx),
             Some(history::Place::Page(kind)) => self.open_page(kind, window, cx),
+            Some(history::Place::Project(target)) => self.open_project_page(target, window, cx),
             None => {}
         }
     }
@@ -1188,6 +1210,7 @@ impl P0App {
 
 impl Render for P0App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_composer_draft(window, cx);
         let palette = self.palette_colors(window);
         if let Some(place) = self.place() {
             self.history.visit(place);
@@ -1306,18 +1329,19 @@ impl Render for P0App {
                     .child(self.render_sidebar(&palette, window, cx)),
             );
         }
-        let page_view = match self.view {
-            View::Page(kind) => Some(kind),
-            View::Settings(_) | View::Usage => self.pages.behind,
-            View::Chat => None,
+        let page_view = if self.modal_open() {
+            self.pages.behind.unwrap_or(View::Chat)
+        } else {
+            self.view
         };
         root = match page_view {
-            Some(kind) => root.child(self.render_page(kind, palette, window, cx)),
-            None => root.child(self.render_chat(palette, window, cx)),
+            View::Page(kind) => root.child(self.render_page(kind, palette, window, cx)),
+            View::Project => root.child(self.render_project_page(&palette, window, cx)),
+            _ => root.child(self.render_chat(palette, window, cx)),
         };
         let panel_width = self.motion.right_panel;
         if panel_width > 0.0
-            && page_view.is_none()
+            && page_view == View::Chat
             && let Some(panel) = self.render_right_panel(&palette, window, cx)
         {
             root = root.child(
@@ -1339,7 +1363,7 @@ impl Render for P0App {
                 root = root.child(self.render_settings(path, &palette, window, cx));
             }
             Some(View::Usage) => root = root.child(self.render_usage(&palette, window, cx)),
-            Some(View::Chat) | Some(View::Page(_)) | None => {}
+            Some(View::Chat | View::Page(_) | View::Project) | None => {}
         }
         root = root.child(hover::clear_hover_on_exit());
         if let Some(dialog) = self.render_dialog(&palette, cx) {

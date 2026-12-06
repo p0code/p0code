@@ -440,6 +440,18 @@ impl P0App {
         .detach();
     }
 
+    pub(crate) fn render_project_settings_nav(
+        &mut self,
+        palette: &AppPalette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let projects = find_section("/settings/projects").unwrap_or(&SECTIONS[0]);
+        let search = self.settings_search(window, cx);
+        let rail = f32::from(window.viewport_size().width) < 1000.0;
+        self.render_settings_nav(projects, &search, rail, palette, cx)
+    }
+
     fn render_settings_nav(
         &mut self,
         current: &'static Section,

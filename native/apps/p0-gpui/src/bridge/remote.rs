@@ -474,6 +474,13 @@ impl AppBridge {
         Some(ServerAddress::Url(url))
     }
 
+    pub(super) fn remote_settings_store(
+        &self,
+        id: &EnvironmentId,
+    ) -> Option<Arc<Mutex<Option<Value>>>> {
+        Some(self.remotes.env(id)?.settings.clone())
+    }
+
     pub(super) fn remote_settings(&self, id: &EnvironmentId) -> Option<Value> {
         self.remotes.env(id)?.settings.lock().unwrap().clone()
     }

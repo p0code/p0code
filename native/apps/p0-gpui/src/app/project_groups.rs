@@ -190,11 +190,14 @@ fn group_label(key: &str, representative: &ProjectShell, members: &[&ProjectShel
 }
 
 /// The web's `buildProjectGroups`, in the order the projects are given.
-pub(crate) fn build<'a>(projects: &'a [ProjectShell], mode: GroupingMode) -> Vec<ProjectGroup<'a>> {
+pub(crate) fn build(
+    projects: &[ProjectShell],
+    mode_for: impl Fn(&ProjectShell) -> GroupingMode,
+) -> Vec<ProjectGroup<'_>> {
     let mut order: Vec<String> = Vec::new();
     let mut members: HashMap<String, Vec<&ProjectShell>> = HashMap::new();
     for project in projects {
-        let key = logical_key(project, mode);
+        let key = logical_key(project, mode_for(project));
         members
             .entry(key.clone())
             .or_insert_with(|| {
@@ -302,10 +305,10 @@ pub(crate) fn pickable<'a, 'b>(groups: &'b [ProjectGroup<'a>]) -> Vec<&'b Projec
 pub(crate) fn for_pickers<'a>(
     projects: &'a [ProjectShell],
     threads: &[ThreadShell],
-    mode: GroupingMode,
+    mode_for: impl Fn(&ProjectShell) -> GroupingMode,
     order: SortOrder,
 ) -> Vec<ProjectGroup<'a>> {
-    let mut groups = build(projects, mode);
+    let mut groups = build(projects, mode_for);
     sort(&mut groups, threads, order);
     let open = pickable(&groups);
     let keys: Vec<String> = open.iter().map(|g| g.key.clone()).collect();
@@ -354,11 +357,11 @@ mod tests {
             project("b", "/code/app/web", repo("github.com/o/app", "/code/app")),
             project("c", "/code/other", json!({})),
         ];
-        let by = |mode| build(&projects, mode).len();
+        let by = |mode| build(&projects, |_| mode).len();
         assert_eq!(by(GroupingMode::Repository), 2);
         assert_eq!(by(GroupingMode::RepositoryPath), 3);
         assert_eq!(by(GroupingMode::Separate), 3);
-        let groups = build(&projects, GroupingMode::Repository);
+        let groups = build(&projects, |_| GroupingMode::Repository);
         assert_eq!(groups[0].members.len(), 2);
         // A new thread starts in the repository's own folder.
         assert_eq!(groups[0].representative.id, "a");
@@ -373,7 +376,7 @@ mod tests {
             project("a", "/c/app", repo("github.com/o/app", "/c/app")),
             project("b", "/c/fork", origin),
         ];
-        let groups = build(&projects, GroupingMode::Repository);
+        let groups = build(&projects, |_| GroupingMode::Repository);
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].members.len(), 2);
         assert_eq!(groups[0].label, "o/app");
@@ -385,7 +388,7 @@ mod tests {
             project("a", "/code/app/", json!({})),
             project("b", "/code/app", json!({})),
         ];
-        assert_eq!(build(&projects, GroupingMode::Separate).len(), 1);
+        assert_eq!(build(&projects, |_| GroupingMode::Separate).len(), 1);
     }
 
     #[test]
@@ -401,7 +404,7 @@ mod tests {
         ];
         let threads = [thread("t", "old", "2026-12-01T00:00:00Z")];
         let ids = |order| {
-            let mut groups = build(&projects, GroupingMode::Separate);
+            let mut groups = build(&projects, |_| GroupingMode::Separate);
             sort(&mut groups, &threads, order);
             groups
                 .iter()
@@ -421,7 +424,12 @@ mod tests {
             project("b", "/b", json!({"pinnedAt": "2026-02-01T00:00:00Z"})),
             project("c", "/c", json!({"archivedAt": "2026-02-01T00:00:00Z"})),
         ];
-        let groups = for_pickers(&projects, &[], GroupingMode::Separate, SortOrder::Manual);
+        let groups = for_pickers(
+            &projects,
+            &[],
+            |_| GroupingMode::Separate,
+            SortOrder::Manual,
+        );
         let ids: Vec<_> = groups
             .iter()
             .map(|g| g.representative.id.as_str())

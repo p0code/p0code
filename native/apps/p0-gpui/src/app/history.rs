@@ -7,16 +7,14 @@ pub enum Place {
     Thread(String),
     /// A thread of a paired environment.
     RemoteThread(p0_client::EnvironmentId, String),
-    /// A new thread in the project.
-    Draft(String),
-    /// A new thread in a project of a paired environment.
-    RemoteDraft(p0_client::EnvironmentId, String),
+    Draft(uuid::Uuid),
     /// A linked environment's thread, read only.
     Linked(super::linked::LinkedTarget),
     Settings(&'static str),
     Usage,
     /// Pull requests, issues or workflows in the main pane.
     Page(super::PageKind),
+    Project(super::ProjectTarget),
 }
 
 impl Place {
@@ -131,7 +129,7 @@ mod tests {
     fn a_launched_draft_is_replaced_by_its_thread() {
         let mut history = History::default();
         history.visit(thread("a"));
-        history.visit(Place::Draft("p".into()));
+        history.visit(Place::Draft(uuid::Uuid::nil()));
         history.replace(thread("new"));
         assert_eq!(history.go(false, |_| true), Some(thread("a")));
         assert_eq!(history.go(true, |_| true), Some(thread("new")));

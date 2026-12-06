@@ -37,7 +37,10 @@ pub mod worktrees;
 
 pub(crate) use shell::icon_path as section_icon_path;
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use gpui_kit::{AnyElement, Empty, IntoElement};
 use p0_client::ServerAddress;
@@ -209,6 +212,7 @@ pub struct LocalPrefs {
     /// The web's `sidebarProjectGroupingMode`: `repository`, `repository_path` or `separate`.
     #[serde(default = "default_grouping")]
     pub sidebar_project_grouping_mode: String,
+    pub project_grouping_overrides: BTreeMap<String, String>,
     /// The grouping the switch returns to when turned back on (the web keeps it in browser
     /// storage).
     #[serde(default = "default_grouping")]
@@ -279,6 +283,7 @@ impl Default for LocalPrefs {
             hidden_expanded: false,
             working_expanded: false,
             sidebar_project_grouping_mode: default_grouping(),
+            project_grouping_overrides: BTreeMap::new(),
             last_enabled_project_grouping_mode: default_grouping(),
             sidebar_project_sort_order: default_project_order(),
             sidebar_working_shelf_enabled: true,

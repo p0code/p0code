@@ -1,15 +1,14 @@
-//! Projects settings (`/settings/projects`): lists registered projects from the shell snapshot,
-//! toggles global `defaultAutoPull` and per-project `projectAutoPullOverrides` via
-//! `server.updateSettings`, and links to the web app for scripts, icons, and checkouts.
-
 use std::collections::HashMap;
 
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, SharedString};
+use gpui_kit::{
+    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+};
 use serde_json::{Value, json};
 
-use crate::app::P0App;
-use crate::settings::{ui, web_control, web_url};
+use crate::app::{P0App, ProjectTarget};
+use crate::settings::ui;
 use crate::theme::AppPalette;
+use p0_client::EnvKey;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectsServerSettings {
@@ -52,7 +51,6 @@ impl P0App {
         };
         let ps = ProjectsServerSettings::from_json(&settings);
         let shell = self.bridge.shell_state();
-        let web_projects_url = web_url(self.bridge.server(), "/settings/projects");
 
         let mut thread_counts: HashMap<&str, usize> = HashMap::new();
         for t in &shell.threads {
@@ -67,18 +65,13 @@ impl P0App {
             ps.default_auto_pull,
             cx,
         );
-        let edit = web_control(web_projects_url, |url| {
-            ui::ghost_button(
-                palette,
-                "proj-open-web",
-                "external-link",
-                self.text("Edit scripts & icons in browser"),
-            )
-            .on_click(move |_, _, cx| crate::external::open(&url, cx))
-        });
-
-        let mut projects = self.section(palette, "Projects").action(edit);
-        if shell.projects.is_empty() {
+        let mut projects = self.section(palette, "Projects");
+        if shell.projects.is_empty()
+            && self
+                .remote_shells
+                .iter()
+                .all(|(_, shell)| shell.projects.is_empty())
+        {
             projects = projects.row(ui::muted_row(
                 palette,
                 self.text("No projects registered on this environment."),
@@ -87,6 +80,10 @@ impl P0App {
         for project in &shell.projects {
             let count = thread_counts.get(project.id.as_str()).copied().unwrap_or(0);
             let id = project.id.clone();
+            let target = ProjectTarget {
+                env: EnvKey::Local,
+                id: id.clone(),
+            };
             let pull = self.select_of(
                 palette,
                 SharedString::from(format!("proj-ap-{}", project.id)),
@@ -104,8 +101,59 @@ impl P0App {
             projects = projects.row(
                 ui::row(palette, project.title.clone())
                     .description(format!("{} · {count} thread(s)", project.workspace_root))
-                    .control(pull),
+                    .control(
+                        gpui_kit::div()
+                            .flex()
+                            .items_center()
+                            .gap(gpui_kit::px(8.0))
+                            .child(pull)
+                            .child(
+                                ui::ghost_button(
+                                    palette,
+                                    format!("project-detail-{}", project.id),
+                                    "arrow-right",
+                                    self.text("Project settings"),
+                                )
+                                .on_click(cx.listener(
+                                    move |app, _, window, cx| {
+                                        app.open_project_page(target.clone(), window, cx)
+                                    },
+                                )),
+                            ),
+                    ),
             );
+        }
+
+        for (env, shell) in &self.remote_shells {
+            let env = EnvKey::Remote(env.clone());
+            for project in &shell.projects {
+                let target = ProjectTarget {
+                    env: env.clone(),
+                    id: project.id.clone(),
+                };
+                projects = projects.row(
+                    ui::row(palette, project.title.clone())
+                        .description(format!(
+                            "{} · {}",
+                            self.environment_label(&env)
+                                .unwrap_or_else(|| self.i18n.tr("Environment").to_owned()),
+                            project.workspace_root
+                        ))
+                        .control(
+                            ui::ghost_button(
+                                palette,
+                                format!("remote-project-detail-{:?}-{}", env, project.id),
+                                "arrow-right",
+                                self.text("Project settings"),
+                            )
+                            .on_click(cx.listener(
+                                move |app, _, window, cx| {
+                                    app.open_project_page(target.clone(), window, cx)
+                                },
+                            )),
+                        ),
+                );
+            }
         }
 
         ui::page()

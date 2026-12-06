@@ -209,7 +209,7 @@ impl P0App {
                             .checked(*here)
                             .on_click(move |_, window, cx| {
                                 view.update(cx, |app, cx| {
-                                    app.open_draft_in(env.clone(), id.clone(), window, cx)
+                                    app.retarget_draft(env.clone(), id.clone(), window, cx)
                                 });
                             }),
                     );

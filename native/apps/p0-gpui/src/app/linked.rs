@@ -90,7 +90,7 @@ impl P0App {
     pub(crate) fn reading_linked(&self) -> bool {
         let chat_pane = match self.view {
             View::Chat => true,
-            View::Page(_) => false,
+            View::Page(_) | View::Project => false,
             // A modal draws over whatever was there.
             View::Settings(_) | View::Usage => self.pages.behind.is_none(),
         };
@@ -208,6 +208,7 @@ impl P0App {
         self.selected_env = p0_client::EnvKey::Local;
         self.selected_project_id = None;
         self.draft_project_id = None;
+        self.leave_draft();
         self.visit_pending = None;
         self.selected_model = None;
         self.selected_runtime_mode = None;

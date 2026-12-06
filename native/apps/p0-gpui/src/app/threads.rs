@@ -21,7 +21,8 @@ use crate::composer::composer_providers;
 /// A request answered on another thread, handled on the next repaint.
 pub enum Outcome {
     /// The first message of a new thread: the thread's id.
-    Launched(EnvKey, Result<String, String>),
+    Launched(uuid::Uuid, EnvKey, Result<String, String>),
+    Sent(super::ComposerKey, Result<(), String>),
     /// The scratch project is ready for a thread.
     ScratchReady(Result<String, String>),
     ProjectAdded(Result<String, String>),
@@ -79,13 +80,33 @@ impl P0App {
         project_groups::GroupingMode::from_setting(&self.prefs.sidebar_project_grouping_mode)
     }
 
+    pub(super) fn checkout_grouping_key(env: &EnvKey, project_id: &str) -> String {
+        serde_json::to_string(&(env.remote(), project_id)).expect("serializable checkout key")
+    }
+
+    pub(super) fn grouping_mode_for(&self, env: &EnvKey, id: &str) -> project_groups::GroupingMode {
+        self.prefs
+            .project_grouping_overrides
+            .get(&Self::checkout_grouping_key(env, id))
+            .map_or_else(
+                || self.grouping_mode(),
+                |mode| project_groups::GroupingMode::from_setting(mode),
+            )
+    }
+
+    pub(super) fn groups_of(&self, env: &EnvKey) -> Vec<project_groups::ProjectGroup<'_>> {
+        project_groups::build(&self.shell_of(env).projects, |project| {
+            self.grouping_mode_for(env, &project.id)
+        })
+    }
+
     /// The projects a picker or the palette offers: matching repositories as one, pinned first,
     /// archived left out, in the order chosen under Settings -> General -> Sidebar.
     pub(crate) fn picker_groups(&self) -> Vec<project_groups::ProjectGroup<'_>> {
         project_groups::for_pickers(
             &self.shell.projects,
             &self.shell.threads,
-            self.grouping_mode(),
+            |project| self.grouping_mode_for(&EnvKey::Local, &project.id),
             project_groups::SortOrder::from_setting(&self.prefs.sidebar_project_sort_order),
         )
     }
@@ -96,14 +117,12 @@ impl P0App {
         if self.is_scratch(project) {
             return self.i18n.tr("No project").to_owned();
         }
-        if self.grouping_mode() != project_groups::GroupingMode::Separate {
-            let groups = project_groups::build(&self.shell.projects, self.grouping_mode());
-            if let Some(group) = groups
-                .iter()
-                .find(|g| g.members.len() > 1 && g.contains(&project.id))
-            {
-                return group.label.clone();
-            }
+        if let Some(group) = self
+            .groups_of(&EnvKey::Local)
+            .into_iter()
+            .find(|g| g.members.len() > 1 && g.contains(&project.id))
+        {
+            return group.label;
         }
         project.title.clone()
     }
@@ -160,7 +179,7 @@ impl P0App {
     }
 
     /// Keeps the selection pointing at something that exists, and picks one when nothing is.
-    pub(crate) fn sync_selection(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn sync_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The environment of the open thread was forgotten.
         if let EnvKey::Remote(id) = &self.selected_env
             && !self.remote_shells.iter().any(|(remote, _)| remote == id)
@@ -186,9 +205,10 @@ impl P0App {
                     self.bridge.clear_thread();
                     self.thread = self.bridge.thread_state();
                     // A project of another environment cannot be a draft here.
-                    self.draft_project_id =
-                        project.filter(|id| !was_remote && self.project(id).is_some());
-                    self.draft_env = EnvKey::Local;
+                    if let Some(id) = project.filter(|id| !was_remote && self.project(id).is_some())
+                    {
+                        self.begin_draft(EnvKey::Local, id, window, cx);
+                    }
                 }
                 _ => {}
             }
@@ -200,9 +220,12 @@ impl P0App {
         {
             return;
         }
+        if self.resume_draft(window, cx) {
+            return;
+        }
         match flow::landing(&self.shell, self.prefs.last_thread_id.as_deref()) {
             Landing::Thread(id) => self.open_thread(id, cx),
-            Landing::Draft(id) => self.draft_project_id = Some(id),
+            Landing::Draft(id) => self.begin_draft(EnvKey::Local, id, window, cx),
             Landing::NoProjects => {}
         }
     }
@@ -214,6 +237,20 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if project_id.is_none()
+            && self.view == View::Project
+            && let Some(target) = self.project_page.target.clone()
+        {
+            return self.open_draft_in(target.env, target.id, window, cx);
+        }
+        if project_id.is_none()
+            && let Some(id) = self
+                .selected_project_id
+                .as_ref()
+                .or(self.draft_project_id.as_ref())
+        {
+            return self.open_draft_in(self.composer_env().clone(), id.clone(), window, cx);
+        }
         let project_id = project_id
             .or_else(|| {
                 // Only a local thread's project is a project of this machine.
@@ -250,13 +287,18 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.begin_draft(env, project_id, window, cx);
+    }
+
+    pub(super) fn show_draft(
+        &mut self,
+        env: EnvKey,
+        project_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.view = View::Chat;
         self.dialog = None;
-        if self.draft_env != env {
-            // A model picked for another environment's providers means nothing here.
-            self.selected_model = None;
-            self.selected_runtime_mode = None;
-        }
         self.draft_env = env;
         self.draft_project_id = Some(project_id);
         self.linked = None;
@@ -269,6 +311,7 @@ impl P0App {
         self.model_picker.open = false;
         self.bridge.clear_thread();
         self.thread = self.bridge.thread_state();
+        self.sync_composer_draft(window, cx);
         self.refresh_checkout(cx);
         self.sync_feed(cx);
         self.focus_composer(window, cx);
@@ -286,13 +329,29 @@ impl P0App {
         let outcomes = std::mem::take(&mut *self.outcomes.lock().unwrap());
         for outcome in outcomes {
             match outcome {
-                Outcome::Launched(env, result) => {
-                    self.launching = false;
+                Outcome::Sent(key, result) => {
+                    self.sending.remove(&key);
+                    match result {
+                        Ok(()) => {
+                            self.consume_composer(key);
+                            self.sync_composer_draft(window, cx);
+                        }
+                        Err(error) => self.bridge.set_notice(error),
+                    }
+                }
+                Outcome::Launched(draft, env, result) => {
+                    self.sending.remove(&super::ComposerKey::Draft(draft));
                     match result {
                         Ok(id) => {
-                            self.composer_input
-                                .update(cx, |state, cx| state.set_value("", window, cx));
-                            self.attachments.clear();
+                            self.consume_composer(super::ComposerKey::Draft(draft));
+                            if self.drafts.active != Some(draft) {
+                                continue;
+                            }
+                            if self.view != View::Chat {
+                                self.leave_draft();
+                                self.draft_project_id = None;
+                                continue;
+                            }
                             // Back skips the draft, which is now this thread.
                             self.history.replace(match &env {
                                 EnvKey::Local => Place::Thread(id.clone()),
