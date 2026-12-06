@@ -1,6 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeCrypto from "node:crypto";
+import * as Semaphore from "effect/Semaphore";
+import { measureStorage, planAgentPurge, purgeAgentStorage } from "./agentStorage.ts";
 import * as NodeFSP from "node:fs/promises";
 import {
+  StorageInspectionError,
+  type StorageUsage,
+  type AgentStoragePurgeResult,
   CheckpointScopeId,
   GitCommandError,
   OrchestrationV2AppThreadJson,
@@ -318,6 +324,10 @@ export function storageCleanupPullRequestMerged(
 export class StorageCleanup extends Context.Service<
   StorageCleanup,
   {
+    readonly inspectStorage: Effect.Effect<StorageUsage, StorageInspectionError>;
+    readonly purgeAgentStorage: (
+      plan: string,
+    ) => Effect.Effect<AgentStoragePurgeResult, StorageInspectionError>;
     readonly runNow: Effect.Effect<StorageCleanupReport, ServerSettingsError>;
     readonly latestReport: Effect.Effect<StorageCleanupReport | null>;
     readonly reports: Stream.Stream<StorageCleanupReport | null>;
@@ -2342,9 +2352,87 @@ const make = Effect.gen(function* () {
       ),
     );
   });
+  const storagePlatform = yield* HostProcess.Platform;
+  const storageLock = Semaphore.makeUnsafe(1);
+  // One preview per recent inspection, so a client refreshing sizes does not expire another
+  // client's plan. A purge re-verifies every entry, so an older plan cannot remove anything changed.
+  const previews = new Map<string, Awaited<ReturnType<typeof planAgentPurge>>>();
+  const MAX_PREVIEWS = 8;
+  const inspectionFailure = () =>
+    new StorageInspectionError({
+      message: "Storage could not be fully inspected. Refresh and retry.",
+    });
+  const protectsProject = Effect.fnUntraced(function* (file: string) {
+    for (const project of yield* projectStore.listShells()) {
+      const root = yield* fs
+        .realPath(project.workspaceRoot)
+        .pipe(Effect.orElseSucceed(() => path.resolve(project.workspaceRoot)));
+      if (pathKey(file) === pathKey(root) || inside(file, root) || inside(root, file)) return true;
+    }
+    return false;
+  });
+  const storageBusy = Effect.gen(function* () {
+    const { threads } = yield* readThreads();
+    const settings = yield* settingsService.getSettings;
+    const now = yield* Clock.currentTimeMillis;
+    return threads.some((thread) => !threadIdle(thread, now, settings));
+  }).pipe(Effect.orElseSucceed(() => true));
+  const inspectStorage = storageLock.withPermit(
+    Effect.gen(function* () {
+      const sizes = yield* Effect.tryPromise({
+        try: () => measureStorage(config.baseDir, storagePlatform),
+        catch: inspectionFailure,
+      });
+      const busy = yield* storageBusy;
+      const planned = yield* Effect.tryPromise({
+        try: () => planAgentPurge(config.baseDir, busy, storagePlatform),
+        catch: inspectionFailure,
+      });
+      const candidates = yield* Effect.filter(planned, (candidate) =>
+        protectsProject(candidate.file).pipe(
+          Effect.map((protectedPath) => !protectedPath),
+          Effect.orElseSucceed(() => false),
+        ),
+      );
+      const plan = NodeCrypto.randomUUID();
+      previews.set(plan, candidates);
+      if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!);
+      return {
+        sizes,
+        busy,
+        plan,
+        reclaimable: candidates.reduce((sum, entry) => sum + entry.bytes, 0),
+      };
+    }),
+  );
+  const purge = (id: string) =>
+    storageLock.withPermit(
+      Effect.gen(function* () {
+        const candidates = previews.get(id);
+        if (candidates === undefined)
+          return yield* new StorageInspectionError({
+            message: "Storage preview expired. Refresh and retry.",
+          });
+        previews.delete(id);
+        const run = Effect.runPromiseWith(yield* Effect.context<never>());
+        const busy = (file: string) =>
+          run(
+            storageBusy.pipe(
+              Effect.flatMap((active) => (active ? Effect.succeed(true) : protectsProject(file))),
+              Effect.orElseSucceed(() => true),
+            ),
+          );
+        return yield* Effect.tryPromise({
+          try: () => purgeAgentStorage(candidates, busy),
+          catch: inspectionFailure,
+        });
+      }),
+    );
   yield* start();
   return StorageCleanup.of({
     runNow,
+    inspectStorage,
+    purgeAgentStorage: purge,
     latestReport: SubscriptionRef.get(reportRef),
     reports: SubscriptionRef.changes(reportRef),
     drain: worker.drain,

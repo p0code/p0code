@@ -991,6 +991,13 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
   const append = (input: Parameters<typeof options>[0]) =>
     (options(input).systemPrompt as { readonly append?: string }).append ?? "";
 
+  it("swaps Claude's cron tools for p0code scheduled tasks when T3 tools are there", () => {
+    const withT3 = options({ mcp: true, deviceToolsAvailable: false });
+    assert.includeMembers(withT3.disallowedTools ?? [], ["CronCreate", "CronDelete", "CronList"]);
+    assert.include(append({ mcp: true, deviceToolsAvailable: false }), "`schedule_task`, which");
+    assert.isUndefined(options({ mcp: false, deviceToolsAvailable: false }).disallowedTools);
+  });
+
   it("gives a session with device access the device block and the ToolSearch line to load it", () => {
     const text = append({ mcp: true, deviceToolsAvailable: true });
     assert.include(text, T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH);

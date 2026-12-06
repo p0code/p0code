@@ -1,3 +1,4 @@
+import { ProviderInstanceId, type AgentTeam } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 
 import {
@@ -7,6 +8,9 @@ import {
   t3AcpPromptWithInstructions,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
+  t3TeamPrompt,
+  t3ThreadTeamPrompt,
+  t3TeamInstructions,
 } from "./orchestrationInstructions.ts";
 
 describe("T3 device instructions", () => {
@@ -96,5 +100,84 @@ describe("T3 device instructions", () => {
       "Again.",
     );
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
+  });
+});
+
+describe("thread team instructions", () => {
+  const team: AgentTeam = {
+    orchestrator: { providerInstanceId: ProviderInstanceId.make("coordinator"), model: "small" },
+    members: [
+      {
+        id: "builder",
+        name: "Builder",
+        providerInstanceId: ProviderInstanceId.make("worker"),
+        model: "large",
+        options: [{ id: "reasoning", value: "high" }],
+        runtimeMode: "approval-required",
+        whenToUse: "Hard tasks",
+        instructions: "Run focused tests",
+      },
+    ],
+  };
+  it("carries exact delegate targets, options, access and instructions every turn", () => {
+    const text = t3TeamInstructions(team);
+    assert.include(text, "delegate_task");
+    assert.include(text, "parallel");
+    assert.include(
+      text,
+      JSON.stringify({
+        providerInstanceId: "worker",
+        model: "large",
+        options: [{ id: "reasoning", value: "high" }],
+      }),
+    );
+    assert.include(text, "Run focused tests");
+    assert.include(text, '"runtimeMode":"approval-required"');
+    assert.include(t3TeamPrompt("First", team), text);
+    assert.include(t3TeamPrompt("Following turn", team), text);
+    const changed = { ...team, members: [] };
+    assert.notInclude(t3TeamPrompt("Next", changed), "worker");
+  });
+  it("revokes old team guidance when disabled and preserves native slash commands", () => {
+    assert.include(t3TeamPrompt("Continue", null), "Disregard any earlier team roster");
+    assert.equal(t3TeamPrompt("/compact", team), "/compact");
+  });
+  it("sends the off notice only to threads that opted out", () => {
+    const base = { threadId: "a", delegated: false, hasT3Mcp: true };
+    // A saved global "off" or an inherited default must not tag every message.
+    assert.equal(t3ThreadTeamPrompt("Hi", { ...base, settings: { defaultTeam: null } }), "Hi");
+    assert.equal(
+      t3ThreadTeamPrompt("Hi", {
+        ...base,
+        settings: { defaultTeam: null, threadTeams: { a: "default" } },
+      }),
+      "Hi",
+    );
+    assert.include(
+      t3ThreadTeamPrompt("Hi", {
+        ...base,
+        settings: { defaultTeam: team, threadTeams: { a: null } },
+      }),
+      "The thread team is off",
+    );
+    assert.include(
+      t3ThreadTeamPrompt("Hi", { ...base, settings: { defaultTeam: team } }),
+      "Builder",
+    );
+  });
+  it("leaves delegated children and providers without p0code tools alone", () => {
+    const settings = { defaultTeam: team, threadTeams: { a: null } };
+    assert.equal(
+      t3ThreadTeamPrompt("Hi", { settings, threadId: "b", delegated: true, hasT3Mcp: true }),
+      "Hi",
+    );
+    assert.equal(
+      t3ThreadTeamPrompt("Hi", { settings, threadId: "b", delegated: false, hasT3Mcp: false }),
+      "Hi",
+    );
+    assert.equal(
+      t3ThreadTeamPrompt("Hi", { settings, threadId: "a", delegated: false, hasT3Mcp: false }),
+      "Hi",
+    );
   });
 });

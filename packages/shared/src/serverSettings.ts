@@ -412,6 +412,8 @@ export function applyServerSettingsPatch(
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAccountProfileIds: projectAccountProfileIdsPatch,
     threadAccountProfileIds: threadAccountProfileIdsPatch,
+    threadTeams: threadTeamsPatch,
+    defaultTeam: defaultTeamPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
@@ -507,6 +509,17 @@ export function applyServerSettingsPatch(
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacementsBase = {
     ...next,
+    ...(threadTeamsPatch === undefined
+      ? {}
+      : {
+          // "default" means inherit, which is the same as no entry, so drop it instead of storing it.
+          threadTeams: Object.fromEntries(
+            Object.entries({ ...current.threadTeams, ...threadTeamsPatch }).filter(
+              ([, team]) => team !== "default",
+            ),
+          ),
+        }),
+    ...(defaultTeamPatch === undefined ? {} : { defaultTeam: defaultTeamPatch }),
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

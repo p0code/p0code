@@ -4,6 +4,7 @@ import {
   EventId,
   MessageId,
   type OrchestrationV2ThreadProjection,
+  type ServerProvider,
   NodeId,
   ProjectId,
   ProviderDriverKind,
@@ -22,12 +23,18 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as IdleCompactionService from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as UsageExpiryCompactionService from "./UsageExpiryCompactionService.ts";
 
-import { idleCompactionWindow, type IdleCompactionRecords } from "./IdleCompaction.ts";
+import {
+  expiringUsageLeft,
+  idleCompactionWindow,
+  type IdleCompactionRecords,
+} from "./IdleCompaction.ts";
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;
@@ -443,6 +450,165 @@ describe("IdleCompactionService", () => {
         yield* TestClock.adjust(9 * MINUTE_MS);
       }).pipe(Effect.provide(dependencies));
       expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-2"]);
+    }),
+  );
+});
+
+const weekly = (resetsInMs: number, usedPercent = 80) => ({
+  id: "weekly",
+  kind: "weekly" as const,
+  label: "Weekly",
+  usedPercent,
+  resetsAt: DateTime.formatIso(at(resetsInMs)),
+});
+const usageLimits = (...windows: Array<ReturnType<typeof weekly>>) => ({
+  checkedAt: DateTime.formatIso(at()),
+  windows,
+});
+
+describe("expiringUsageLeft", () => {
+  const session = { ...weekly(10 * MINUTE_MS), id: "session", kind: "session" as const };
+  it.each([
+    { name: "weekly resets soon with usage left", windows: [weekly(30 * MINUTE_MS)], left: true },
+    { name: "weekly resets later", windows: [weekly(120 * MINUTE_MS)], left: false },
+    { name: "weekly nearly spent", windows: [weekly(30 * MINUTE_MS, 97)], left: false },
+    { name: "weekly already reset", windows: [weekly(-MINUTE_MS)], left: false },
+    { name: "only the session resets soon", windows: [session], left: false },
+    {
+      name: "session is spent",
+      windows: [weekly(30 * MINUTE_MS), { ...session, usedPercent: 100 }],
+      left: false,
+    },
+    {
+      name: "another model's window resets soon",
+      windows: [{ ...weekly(30 * MINUTE_MS), modelIds: ["claude-fable-5-2"] }],
+      left: false,
+    },
+  ])("$name", ({ windows, left }) => {
+    expect(expiringUsageLeft({ ...usageLimits(), windows }, "claude-opus-5-5", NOW_MS)).toBe(left);
+  });
+});
+
+describe("UsageExpiryCompactionService", () => {
+  /** A thread whose last run finished, and which was last updated, `idleMs` ago. */
+  const idleThread = (id: string, idleMs: number) => {
+    const data = records({ cacheExpiresInMs: -MINUTE_MS });
+    const thread = { ...data.thread, id: ThreadId.make(id), updatedAt: at(-idleMs) };
+    return {
+      ...data,
+      thread: { ...thread, lastVisitedAt: at(-idleMs) },
+      runs: data.runs.map((run) => ({ ...run, threadId: thread.id, completedAt: at(-idleMs) })),
+    };
+  };
+
+  /** Runs one sweep and returns what it dispatched. */
+  const sweep = (
+    threads: ReadonlyArray<ReturnType<typeof idleThread>>,
+    idleCompaction: "onReturn" | "beforeCacheExpires" | "off" = "onReturn",
+  ) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const dispatched: Array<string> = [];
+      const secondSweep = yield* Deferred.make<void>();
+      let sweeps = 0;
+      const byId = new Map(threads.map((data) => [data.thread.id, data]));
+      const dependencies = Layer.mergeAll(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command.commandId);
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          listActiveThreads: () =>
+            Effect.succeed(
+              threads.map(({ thread }) => ({
+                id: thread.id,
+                projectId: thread.projectId,
+                title: thread.title,
+                lineage: thread.lineage,
+                delegatedFrom: undefined,
+                settledOverride: null,
+                settledAt: null,
+                snoozedUntil: null,
+                updatedAt: thread.updatedAt,
+              })),
+            ),
+          getThread: (id) => Effect.succeed(byId.get(id)!.thread),
+          getThreadRecords: (id) =>
+            Effect.succeed(byId.get(id) as unknown as OrchestrationV2ThreadProjection),
+        }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          // The second sweep sees no account, so the first one's dispatches are all there is.
+          getProviders: Effect.suspend(() => {
+            sweeps += 1;
+            if (sweeps === 1) {
+              return Effect.succeed([
+                {
+                  instanceId,
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  enabled: true,
+                  usageLimits: usageLimits(weekly(30 * MINUTE_MS)),
+                } as unknown as ServerProvider,
+              ]);
+            }
+            Deferred.doneUnsafe(secondSweep, Effect.void);
+            return Effect.succeed([]);
+          }),
+        }),
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, idleCompaction }),
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* UsageExpiryCompactionService.make;
+        yield* service.start();
+        yield* TestClock.adjust(5 * MINUTE_MS);
+        yield* Deferred.await(secondSweep);
+      }).pipe(Effect.provide(dependencies));
+      return dispatched;
+    });
+
+  it.effect("compacts one idle thread per sweep, cache expired or not", () =>
+    Effect.gen(function* () {
+      const dispatched = yield* sweep([
+        idleThread("idle-thread", 30 * MINUTE_MS),
+        idleThread("other-thread", 40 * MINUTE_MS),
+      ]);
+      expect(dispatched).toEqual([`server:idle-compact:idle-thread:${runId}`]);
+    }),
+  );
+
+  it.effect("leaves a thread that just finished or was just opened to the user", () =>
+    Effect.gen(function* () {
+      const opened = idleThread("opened", 30 * MINUTE_MS);
+      expect(
+        yield* sweep([
+          idleThread("just-finished", 2 * MINUTE_MS),
+          { ...opened, thread: { ...opened.thread, lastVisitedAt: at(-MINUTE_MS) } },
+        ]),
+      ).toEqual([]);
+    }),
+  );
+
+  it.effect("picks the most recently used idle thread first", () =>
+    Effect.gen(function* () {
+      const dispatched = yield* sweep([
+        idleThread("old", 3 * 60 * MINUTE_MS),
+        idleThread("busy", 5 * MINUTE_MS),
+        idleThread("recent", 20 * MINUTE_MS),
+      ]);
+      expect(dispatched).toEqual([`server:idle-compact:recent:${runId}`]);
+    }),
+  );
+
+  it.effect("runs in every mode except off, as the setting describes", () =>
+    Effect.gen(function* () {
+      const threads = [idleThread("idle-thread", 30 * MINUTE_MS)];
+      expect(yield* sweep(threads, "off")).toEqual([]);
+      expect(yield* sweep(threads, "beforeCacheExpires")).toHaveLength(1);
+      expect(yield* sweep(threads, "onReturn")).toHaveLength(1);
     }),
   );
 });

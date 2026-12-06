@@ -2,6 +2,7 @@ import {
   CommandId,
   IDLE_COMPACTION_TEXT,
   MessageId,
+  type OrchestrationV2AppThread,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   type RunId,
@@ -18,6 +19,85 @@ import * as ServerSettings from "../serverSettings.ts";
 import { idleCompactionWindow } from "./IdleCompaction.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+
+const queryRecords = (
+  projections: ProjectionStore.ProjectionStoreV2["Service"],
+  thread: OrchestrationV2AppThread,
+  runId: RunId,
+) => {
+  const activeProviderThreadIds =
+    thread.activeProviderThreadId === null ? [] : [thread.activeProviderThreadId];
+  return projections.getThreadRecords(
+    thread.id,
+    [
+      "runs",
+      "messages",
+      "providerThreads",
+      "providerTurns",
+      "runtimeRequests",
+      "turnItems",
+      "contextTransfers",
+    ],
+    {
+      messageRunIds: [runId],
+      turnItemStatuses: ["pending", "running", "waiting"],
+      // The latest run, active runs that hold background work, and rolled-back runs whose
+      // items it ignores.
+      runStatuses: ["preparing", "starting", "running", "rolled_back"],
+      includeLatestRun: true,
+      // Without an active provider thread there is no session to compact.
+      providerThreadIds: activeProviderThreadIds,
+      providerTurnThreadIds: activeProviderThreadIds,
+      latestProviderTurnUsageOnly: true,
+      runtimeRequestStatuses: ["pending"],
+      contextTransferStatuses: ["pending"],
+    },
+  );
+};
+
+const latestStartedRun = <
+  Run extends { readonly status: string; readonly startedAt: unknown; readonly ordinal: number },
+>(
+  runs: ReadonlyArray<Run>,
+) =>
+  runs
+    .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
+    .reduce<Run | undefined>(
+      (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+      undefined,
+    );
+
+/** The records that decide whether a thread's latest run can be compacted, or null without one. */
+export const readIdleCompactionRecords = Effect.fn("IdleCompactionService.readRecords")(function* (
+  projections: ProjectionStore.ProjectionStoreV2["Service"],
+  thread: OrchestrationV2AppThread,
+) {
+  const { runs } = yield* projections.getThreadRecords(thread.id, ["runs"], {
+    runStatuses: [],
+    includeLatestRun: true,
+  });
+  const run = latestStartedRun(runs);
+  return run === undefined ? null : yield* queryRecords(projections, thread, run.id);
+});
+
+export const dispatchIdleCompaction = (
+  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  threadId: ThreadId,
+  runId: RunId,
+) =>
+  orchestrator.dispatch({
+    type: "message.dispatch",
+    // One compaction per completed run, even across duplicate events.
+    commandId: CommandId.make(`server:idle-compact:${threadId}:${runId}`),
+    messageId: MessageId.make(`idle-compact:${threadId}:${runId}`),
+    threadId,
+    text: IDLE_COMPACTION_TEXT,
+    attachments: [],
+    createdBy: "agent",
+    creationSource: "server",
+    idleCompaction: "beforeCacheExpires",
+    dispatchMode: { type: "start_immediately" },
+  });
 
 /**
  * Beta: when a run completes on a Claude instance set to compact before the
@@ -50,34 +130,7 @@ export const make = Effect.gen(function* () {
           )
         )
           return;
-        const activeProviderThreadIds =
-          thread.activeProviderThreadId === null ? [] : [thread.activeProviderThreadId];
-        const records = yield* projections.getThreadRecords(
-          threadId,
-          [
-            "runs",
-            "messages",
-            "providerThreads",
-            "providerTurns",
-            "runtimeRequests",
-            "turnItems",
-            "contextTransfers",
-          ],
-          {
-            messageRunIds: [runId],
-            turnItemStatuses: ["pending", "running", "waiting"],
-            // The latest run, active runs that hold background work, and rolled-back runs whose
-            // items it ignores.
-            runStatuses: ["preparing", "starting", "running", "rolled_back"],
-            includeLatestRun: true,
-            // Without an active provider thread there is no session to compact.
-            providerThreadIds: activeProviderThreadIds,
-            providerTurnThreadIds: activeProviderThreadIds,
-            latestProviderTurnUsageOnly: true,
-            runtimeRequestStatuses: ["pending"],
-            contextTransferStatuses: ["pending"],
-          },
-        );
+        const records = yield* queryRecords(projections, thread, runId);
         if (
           resolveIdleCompaction(current, records.thread.providerInstanceId) !==
             "beforeCacheExpires" ||
@@ -88,12 +141,7 @@ export const make = Effect.gen(function* () {
           )
         )
           return;
-        const latestRun = records.runs
-          .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
-          .reduce<(typeof records.runs)[number] | undefined>(
-            (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
-            undefined,
-          );
+        const latestRun = latestStartedRun(records.runs);
         // A late update for an earlier run replaced the latest run's timer, so take it over.
         if (latestRun?.status === "completed" && latestRun.id !== runId) {
           runId = latestRun.id;
@@ -106,19 +154,7 @@ export const make = Effect.gen(function* () {
           yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
           continue;
         }
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          // One compaction per completed run, even across duplicate events.
-          commandId: CommandId.make(`server:idle-compact:${threadId}:${runId}`),
-          messageId: MessageId.make(`idle-compact:${threadId}:${runId}`),
-          threadId,
-          text: IDLE_COMPACTION_TEXT,
-          attachments: [],
-          createdBy: "agent",
-          creationSource: "server",
-          idleCompaction: "beforeCacheExpires",
-          dispatchMode: { type: "start_immediately" },
-        });
+        yield* dispatchIdleCompaction(orchestrator, threadId, runId);
         return;
       }
     },

@@ -48,10 +48,10 @@ p0code uses the Claude configuration on the connected server.
 
 - **Auto-compact threshold**: Set **Auto-compact after** (`100000`–`1000000` tokens) in the Claude instance settings to trigger summarization earlier without changing the model's context window.
 - **Manual compaction**: Send `/compact` in chat.
-- **Idle compaction (>200k tokens)**: Configure **Settings → Providers → Advanced → Compact idle threads** (overridable per instance):
+- **Idle compaction (>200k tokens)**: Configure **Settings → Providers → Advanced → Compact idle threads** (overridable per instance). Unless set to **Never**, recently used idle threads over 200,000 tokens are also compacted automatically in the hour before a weekly or monthly usage limit resets while unused allowance remains (so returning to them uses less of the next window; a 5-hour window resetting on its own does not trigger this):
   - **When you return** (default): Shows a **Compact** chip next to Send once Claude's prompt cache expires (~1 hour on subscriptions, 5 min on API/Bedrock/Vertex). Click it to switch to **Keep** if you want full history.
   - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
-  - **Never**: Disables idle compaction prompts.
+  - **Never**: Disables idle compaction prompts and pre-reset compaction.
 
 ## Steering, usage limits, and tasks
 

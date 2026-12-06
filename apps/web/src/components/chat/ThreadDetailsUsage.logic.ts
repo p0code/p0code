@@ -40,13 +40,26 @@ export function resolveThreadDetailsLimits(
   const own =
     report?.accounts.find((entry) => entry.instanceId === provider.instanceId)?.limits ?? fallback;
   if (!own) return null;
+  // With no known model, its route is unknown too, so only account-wide windows apply.
+  const limits = model === null ? accountWideLimits(own) : own;
   // The selected model's backend reports no quota, so another route's windows must not stand in.
-  if (model !== null && own.windows.length === 0 && (provider.usageLimits?.windows.length ?? 0) > 0)
+  if (
+    limits.windows.length === 0 &&
+    (limits !== own || (model !== null && (provider.usageLimits?.windows.length ?? 0) > 0))
+  )
     return null;
   const hubs = instanceHubs(provider, sources);
-  if (limitsNotice(own) === null || hubs.length === 0) return { kind: "instance", limits: own };
+  if (limitsNotice(limits) === null || hubs.length === 0) return { kind: "instance", limits };
   // An instance sent to a hub reads no limits of its own; its hub pools the accounts it spends.
-  return hubPool(provider.driver, model, providers, hubs, now) ?? { kind: "instance", limits: own };
+  return hubPool(provider.driver, model, providers, hubs, now) ?? { kind: "instance", limits };
+}
+
+/** Drop windows that meter only some models or routes, such as OpenCode Go's plan. */
+function accountWideLimits(limits: ServerProviderUsageLimits): ServerProviderUsageLimits {
+  const windows = limits.windows.filter(
+    (window) => window.modelIds === undefined && window.providerIds === undefined,
+  );
+  return windows.length === limits.windows.length ? limits : { ...limits, windows };
 }
 
 export function resolveThreadHttpQuotas(

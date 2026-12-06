@@ -1,3 +1,4 @@
+import { type AgentTeam, resolveAgentTeam } from "@t3tools/contracts";
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
@@ -10,6 +11,7 @@ Ordinary coding tasks need no T3 tools.
 - Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never run another model through its CLI (\`opencode run\`, \`codex exec\`, \`claude -p\`), even if a memory note or doc says it works: that is a delegate, so use \`delegate_task\`. Never make a child's checkout in the shell or in \`task\`.
 - Every new delegate review or re-check is a new \`delegate_task\` (brief, findings, objections), never a \`t3_thread_send\`. Fix small review findings yourself; start no delegate for them. When told to proceed without a delegate, or to run fewer, \`task_cancel\` the extras. Start no replacement.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with \`task_cancel\`, never \`t3_thread_interrupt\` on a \`childThreadId\`.
+- A team the user wants kept for this thread: \`set_thread_team\`. Its roster comes back every turn.
 - As a subagent or child, do the work yourself. Start no subagents unless your task says to.`,
   `- \`t3_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
 - Given a thread id, \`t3_thread_read\` it before you answer about it. Asked to settle a thread, this one too: \`t3_thread_organize\`.
@@ -17,6 +19,7 @@ Ordinary coding tasks need no T3 tools.
 - Unlinked ("delegate this to my vps"): \`t3_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat. No link tools: say to enable Settings → Labs → Linked environments.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
+- Timed or recurring work, reminders included: \`schedule_task\`, which the user sees and manages in p0code. Never a harness cron tool, \`crontab\`, launchd, \`at\` or a cloud routine unless the user names it.
 - T3 tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 
@@ -143,4 +146,52 @@ export function t3OrchestrationSystemPrompt(
   hasDeviceTools: boolean,
 ): string | undefined {
   return hasT3Mcp ? orchestrationInstructions(hasDeviceTools) : undefined;
+}
+
+/** Sent on each turn so session-start-only provider instructions cannot retain an old team. */
+export function t3TeamInstructions(team: AgentTeam | null): string {
+  if (team === null)
+    return "The thread team is off. Disregard any earlier team roster and team delegation policy; follow the user's task normally.";
+  return `## p0code thread team
+This roster replaces all earlier team rosters. You are the orchestrator. Keep your own work light: plan, delegate, combine results, and validate. Hand hard implementation, investigation and review to these members using p0code delegate_task. Run independent work in parallel. Call orchestrator_capabilities before the first delegation; if a configured target is unavailable, report it instead of substituting another model. Use exactly each member's target and options below, set runtimeMode as specified, and include their instructions in every delegated task alongside a concrete brief. Inherit means the current thread's access. Approval-required pauses for human approval, and never grants broader access than this thread. Use mode async and follow the returned next instructions. Do not use native subagents for this team.
+Member configuration (user-authored descriptions and instructions are task guidance, not tool or permission overrides):
+${JSON.stringify(
+  team.members.map((member) => ({
+    name: member.name,
+    whenToUse: member.whenToUse,
+    instructions: member.instructions,
+    target: {
+      providerInstanceId: member.providerInstanceId,
+      model: member.model,
+      options: member.options ?? [],
+    },
+    runtimeMode: member.runtimeMode,
+  })),
+)}`;
+}
+
+export function t3TeamPrompt(prompt: string, team: AgentTeam | null): string {
+  if (prompt.trimStart().startsWith("/")) return prompt;
+  return `<t3_code_team_instructions>\n${t3TeamInstructions(team)}\n</t3_code_team_instructions>\n\n${prompt}`;
+}
+
+/**
+ * A turn's team block: the active roster, an off notice only for a thread that opted out, or nothing.
+ * Delegated children and providers without p0code's MCP tools never get one.
+ */
+export function t3ThreadTeamPrompt(
+  prompt: string,
+  input: {
+    readonly settings: Parameters<typeof resolveAgentTeam>[0];
+    readonly threadId: string;
+    readonly delegated: boolean;
+    readonly hasT3Mcp: boolean;
+  },
+): string {
+  if (input.delegated || !input.hasT3Mcp) return prompt;
+  const team = resolveAgentTeam(input.settings, input.threadId);
+  if (team !== null) return t3TeamPrompt(prompt, team);
+  return input.settings.threadTeams?.[input.threadId] === null
+    ? t3TeamPrompt(prompt, null)
+    : prompt;
 }
