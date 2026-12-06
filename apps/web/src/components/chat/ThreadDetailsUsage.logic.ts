@@ -12,6 +12,7 @@ import {
   displayLimitWindows,
   hubRoutes,
   instanceHubs,
+  sortUsageWindows,
   type LimitPoolWindow,
   usageLimitsForModel,
 } from "@t3tools/shared/usageLimits";
@@ -36,7 +37,11 @@ export function resolveThreadDetailsLimits(
   const report = collectProviderUsageLimits(provider.instanceId, providers, sources, now, model);
   // Only this instance's data: the report keeps one instance per login, and any other entry may be
   // a different login or workspace, so fall back to the instance's own snapshot.
-  const fallback = provider.usageLimits && usageLimitsForModel(provider.usageLimits, model);
+  const modelLimits = provider.usageLimits && usageLimitsForModel(provider.usageLimits, model);
+  const fallback = modelLimits && {
+    ...modelLimits,
+    windows: sortUsageWindows(provider.driver, modelLimits.windows),
+  };
   const own =
     report?.accounts.find((entry) => entry.instanceId === provider.instanceId)?.limits ?? fallback;
   if (!own) return null;
