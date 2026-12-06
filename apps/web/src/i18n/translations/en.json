@@ -13402,5 +13402,7 @@
   "1bc9e950a90ac82f": "Deploying…",
   "0b368305b31a99a7": "Deploy app",
   "c1b27cad36ba9390": "Redeploy",
-  "58c9024be4791706": "Image"
+  "58c9024be4791706": "Image",
+  "35ae349f7df7a3bf": "Logins",
+  "832c321fd6556f7d": "One per line: a server, owner or repository URL, then the tea login or account to use there. Otherwise p0code picks the owner's account, then one that can write."
 }

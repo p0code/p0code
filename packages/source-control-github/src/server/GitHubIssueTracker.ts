@@ -153,7 +153,9 @@ export const make = Effect.gen(function* () {
         reason: reasonFor(error),
         detail: GraphQLClientError.isGraphQLClientError(error)
           ? `GitHub returned an unreadable ${operation} response.`
-          : FAILURE_DETAIL[reasonFor(error)],
+          : error._tag === "GitHubRepositoryAccountError"
+            ? error.message
+            : FAILURE_DETAIL[reasonFor(error)],
         ...("retryAt" in error && error.retryAt !== undefined ? { retryAt: error.retryAt } : {}),
         cause: error,
       });
@@ -233,12 +235,31 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  return {
+  const captureCredential = (input: { readonly host: string; readonly scope: string }) =>
+    api.credential(input.host, { repository: input.scope }).pipe(
+      Effect.map((held) => ({
+        fingerprint: held.fingerprint,
+        use: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
+              host: input.host.toLowerCase(),
+              token: held.token,
+              credentialFingerprint: held.fingerprint,
+              ...(held.account === undefined ? {} : { account: held.account }),
+              ...(held.source === undefined ? {} : { source: held.source }),
+            }),
+          ),
+      })),
+      Effect.mapError(fail("credential")),
+    );
+  const tracker = {
+    captureCredential,
     kind: KIND,
     capabilities: CAPABILITIES,
 
     getViewer: (input) =>
       client.IssueViewer({}).pipe(
+        Effect.provideService(GitHubRequestPolicy.Repository, input.scope),
         graphql(input.host, "getViewer"),
         Effect.map(({ viewer }) => viewer.login),
       ),
@@ -599,4 +620,27 @@ export const make = Effect.gen(function* () {
         ),
       ),
   } satisfies IssueTrackerApi;
+  const scoped =
+    <I extends { readonly scope: string; readonly host: string }, A, E, R>(
+      run: (input: I) => Effect.Effect<A, E, R>,
+    ) =>
+    (input: I) =>
+      captureCredential(input).pipe(
+        Effect.flatMap((credential) => credential.use(run(input))),
+        Effect.provideService(GitHubRequestPolicy.Repository, input.scope),
+      );
+  return {
+    ...tracker,
+    getComments: scoped(tracker.getComments),
+    comment: scoped(tracker.comment),
+    getIssueLink: scoped(tracker.getIssueLink),
+    listIssues: scoped(tracker.listIssues),
+    getIssue: scoped(tracker.getIssue),
+    create: scoped(tracker.create),
+    update: scoped(tracker.update),
+    setState: scoped(tracker.setState),
+    setReaction: scoped(tracker.setReaction),
+    listTemplates: scoped(tracker.listTemplates),
+    listCandidates: scoped(tracker.listCandidates),
+  };
 });

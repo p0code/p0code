@@ -13382,5 +13382,7 @@
   "1bc9e950a90ac82f": "Desplegando…",
   "0b368305b31a99a7": "Desplegar app",
   "c1b27cad36ba9390": "Volver a desplegar",
-  "58c9024be4791706": "Imagen"
+  "58c9024be4791706": "Imagen",
+  "35ae349f7df7a3bf": "Inicios de sesión",
+  "832c321fd6556f7d": "Uno por línea: una URL de servidor, propietario o repositorio y, después, el inicio de sesión de tea o la cuenta que se usará allí. Si no, p0code elige la cuenta del propietario y luego una que pueda escribir."
 }

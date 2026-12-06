@@ -140,6 +140,7 @@ export const make = Effect.gen(function* () {
       {
         host,
         operation: input.operation,
+        repository: /\/repos\/([^/]+\/[^/?]+)/.exec(new URL(input.request.url).pathname)?.[1],
         // All current paths spend `core`; search would need a different resource.
         resource: "core",
         allowReserve: input.allowReserve,

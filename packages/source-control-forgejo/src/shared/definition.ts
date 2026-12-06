@@ -1,4 +1,6 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { makeProviderSettingsSchema, SourceControlProviderKind } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { canonicalRepositoryPath } from "@t3tools/shared/git";
 import {
   buildCommitUrl,
@@ -38,6 +40,50 @@ function isForgejoHost(hostname: string): boolean {
   );
 }
 
+export const settings = makeProviderSettingsSchema({
+  logins: Schema.String.pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+    Schema.annotateKey({
+      title: "Logins",
+      description:
+        "One per line: a server, owner or repository URL, then the tea login or account to use there. Otherwise p0code picks the owner's account, then one that can write.",
+      providerSettingsForm: {
+        control: "textarea",
+        placeholder: "https://codeberg.org/my-org work",
+      },
+    }),
+  ),
+});
+export type ForgejoSettings = typeof settings.Type;
+
+/**
+ * The login a `logins` setting names for a repository web URL: the longest URL prefix wins.
+ * Schemes are ignored, since a choice names an account, not where its token may go.
+ */
+export function chosenForgejoLogin(
+  logins: string,
+  repositoryUrl: string,
+): { readonly prefix: string; readonly login: string } | undefined {
+  const bare = (url: string) =>
+    url
+      .trim()
+      .replace(/^[a-z][a-z0-9+.-]*:\/\//iu, "")
+      .replace(/\/+$/u, "")
+      .toLowerCase();
+  const target = `${bare(repositoryUrl)}/`;
+  let chosen: { readonly prefix: string; readonly login: string } | undefined;
+  for (const line of logins.split("\n")) {
+    const [prefix, login, ...rest] = line.trim().split(/\s+/u);
+    if (!prefix || !login || rest.length > 0) continue;
+    if (
+      target.startsWith(`${bare(prefix)}/`) &&
+      bare(prefix).length > (chosen?.prefix.length ?? -1)
+    )
+      chosen = { prefix: bare(prefix), login };
+  }
+  return chosen;
+}
+
 const changeRequestHeadRef = (number: number) => `refs/pull/${number}/head`;
 
 /**
@@ -75,6 +121,7 @@ export const definition = defineSourceControl({
   pickerLabel: "Forgejo / Gitea",
   icon,
   searchKeywords: ["gitea", "tea", "codeberg"],
+  settings,
   changeRequest: {
     shortLabel: "PR",
     shortLabelWithArticle: "a PR",
