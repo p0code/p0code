@@ -586,9 +586,11 @@ const settleOpenCode2Catalog = <E>(
 
 const OPENCODE_2_CATALOG_SETTLE_TIMEOUT_MS = 5_000;
 
+/** `held` is the catalog a watch holds, which a restarted server's startup list must not replace. */
 export const makeOpenCode2ModelLoader = <E>(
   list: Effect.Effect<ReadonlyArray<OpenCode2Model>, E>,
   environment?: NodeJS.ProcessEnv,
+  held: Effect.Effect<ReadonlyArray<OpenCode2Model> | undefined> = Effect.undefined,
 ) =>
   Effect.sync(() => {
     let lastLoaded: ReadonlyArray<OpenCode2Model> = [];
@@ -628,6 +630,7 @@ export const makeOpenCode2ModelLoader = <E>(
           else if (latest.length > 0) lastLoaded = latest;
           return lastLoaded;
         }),
+        Effect.flatMap((loaded) => Effect.map(held, (catalog) => catalog ?? loaded)),
       );
     });
   });
@@ -646,32 +649,76 @@ export const readSettledOpenCode2Catalog = <E>(
 
 // The registry keeps this many per-directory snapshots; older directories need no watch.
 const WATCHED_DIRECTORIES = 16;
+// A cold location announces its catalog in up to two rounds a few seconds apart, with plugin
+// activations between them, and the first round can still be partial.
+const DISCOVERY_QUIET = "3 seconds";
+// A location that loaded before the watch subscribed never announces its catalog.
+const DISCOVERY_FALLBACK = "15 seconds";
+const DISCOVERY_EVENTS = new Set([
+  "config.updated",
+  "plugin.updated",
+  "provider.updated",
+  "model.updated",
+]);
+
+export interface OpenCode2CatalogEvent {
+  readonly type: string;
+  readonly location?: { readonly directory?: string } | undefined;
+}
 
 interface WatchedCatalog {
   readonly read: Effect.Effect<ReadonlyArray<OpenCode2Model>, OpenCodeRuntime.OpenCodeRuntimeError>;
+  readonly location: string | undefined;
   previous: string | undefined;
 }
 
+interface WatchedLocation {
+  announced: boolean;
+  discovered: boolean;
+  events: number;
+}
+
+interface WatchedServer {
+  readonly server: string;
+  machine: WatchedCatalog | undefined;
+  readonly directories: Map<string, WatchedCatalog>;
+  readonly locations: Map<string | undefined, WatchedLocation>;
+  // Its own, so the stream of an earlier server still ending cannot take this watch's rereads.
+  readonly reads: Queue.Queue<void>;
+  // Once its events end nothing takes `reads`, but its server may still be up.
+  ended: boolean;
+}
+
+const fingerprintOf = (catalog: ReadonlyArray<OpenCode2Model> | undefined) =>
+  catalog?.length ? catalogFingerprint(catalog) : undefined;
+
 /**
- * OpenCode serves a startup snapshot until discovery ends and only `model.updated` says when, so
- * no wait proves a catalog complete. The watch re-reads after each followed read and each change
- * while the server's event stream lasts, borrowing nothing so a managed server still idles out.
+ * OpenCode serves a startup snapshot until discovery ends and only `model.updated` says when. The
+ * watch re-reads on each followed read and change, borrowing nothing so a managed server idles
+ * out, and keeps its catalog across restarts until the new server's location announces one.
  */
 export const makeOpenCode2CatalogWatch = Effect.fn(
   "OpencodeProviderStatus.makeOpenCode2CatalogWatch",
 )(function* (environment?: NodeJS.ProcessEnv) {
   const scope = yield* Effect.scope;
   const latest = yield* SubscriptionRef.make<ReadonlyArray<OpenCode2Model> | undefined>(undefined);
+  let held: ReadonlyArray<OpenCode2Model> | undefined;
+  const hold = (catalog: ReadonlyArray<OpenCode2Model> | undefined) =>
+    Effect.suspend(() => {
+      held = catalog;
+      return SubscriptionRef.set(latest, catalog);
+    });
   const rescans = yield* Queue.unbounded<string, Cause.Done>();
   yield* Effect.addFinalizer(() => Queue.end(rescans));
-  const reads = yield* Queue.sliding<void>(1);
-  let following:
-    | {
-        readonly server: string;
-        machine: WatchedCatalog | undefined;
-        readonly directories: Map<string, WatchedCatalog>;
-      }
-    | undefined;
+  let following: WatchedServer | undefined;
+  // A server whose events cannot be read announces nothing, so its reads are final.
+  let unwatched: string | undefined;
+  const isDiscovered = (watching: WatchedServer, location: string | undefined) =>
+    watching.locations.get(location)?.discovered === true;
+  // The first catalog shows at once; later ones wait, so a restart cannot show a startup list.
+  const machineMayChange = (watching: WatchedServer) =>
+    watching.machine !== undefined &&
+    (held === undefined || isDiscovered(watching, watching.machine.location));
   const reread = (
     watched: WatchedCatalog,
     changed: (catalog: ReadonlyArray<OpenCode2Model>) => Effect.Effect<unknown>,
@@ -682,7 +729,7 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
   ) =>
     read.pipe(
       Effect.flatMap((catalog) => {
-        const fingerprint = catalog.length > 0 ? catalogFingerprint(catalog) : undefined;
+        const fingerprint = fingerprintOf(catalog);
         if (fingerprint === undefined || fingerprint === watched.previous) return Effect.void;
         watched.previous = fingerprint;
         return changed(catalog);
@@ -693,93 +740,210 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
       Effect.timeout("30 seconds"),
       Effect.ignore,
     );
+  const rereadAll = (watching: WatchedServer) =>
+    Effect.suspend(() =>
+      Effect.forEach(
+        [
+          ...(watching.machine && machineMayChange(watching)
+            ? [reread(watching.machine, hold)]
+            : []),
+          ...Array.from(watching.directories).flatMap(([cwd, watched]) =>
+            isDiscovered(watching, watched.location)
+              ? [reread(watched, () => Queue.offer(rescans, cwd))]
+              : [],
+          ),
+        ],
+        (effect) => effect,
+        { concurrency: 4, discard: true },
+      ),
+    );
+  const discover = (watching: WatchedServer, location: string | undefined) =>
+    Effect.suspend(() => {
+      const watched = watching.locations.get(location);
+      if (watched === undefined || watched.discovered) return Effect.void;
+      watched.discovered = true;
+      const waiting =
+        following === watching &&
+        ((held !== undefined && watching.machine?.location === location) ||
+          Array.from(watching.directories.values()).some(
+            (directory) => directory.location === location,
+          ));
+      if (!waiting) return Effect.void;
+      // An ended stream takes no requests, so the reread this discovery owes runs here.
+      return watching.ended
+        ? rereadAll(watching)
+        : Queue.offer(watching.reads, undefined).pipe(Effect.asVoid);
+    });
+  // A location counts as discovered once its announcements have been quiet for a while. Before it
+  // announces, its other discovery events show it is still loading, so they postpone the fallback.
+  const discoverWhenQuiet = (
+    watching: WatchedServer,
+    location: string | undefined,
+    watched: WatchedLocation,
+  ) => {
+    const seen = ++watched.events;
+    return Effect.sleep(watched.announced ? DISCOVERY_QUIET : DISCOVERY_FALLBACK).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          watched.events === seen ? discover(watching, location) : Effect.void,
+        ),
+      ),
+      Effect.forkIn(scope),
+      Effect.asVoid,
+    );
+  };
+  const track = (watching: WatchedServer, location: string | undefined) => {
+    if (watching.locations.has(location)) return Effect.void;
+    const watched: WatchedLocation = { announced: false, discovered: false, events: 0 };
+    watching.locations.set(location, watched);
+    return discoverWhenQuiet(watching, location, watched);
+  };
+  const noteEvent = (watching: WatchedServer, event: OpenCode2CatalogEvent) =>
+    Effect.suspend(() => {
+      if (!DISCOVERY_EVENTS.has(event.type)) return Effect.void;
+      const location = event.location?.directory;
+      const announcing = event.type === "model.updated";
+      let watched = watching.locations.get(location);
+      if (watched === undefined) {
+        if (!announcing) return Effect.void;
+        watched = { announced: false, discovered: false, events: 0 };
+        watching.locations.set(location, watched);
+      }
+      if (announcing && !watched.announced) {
+        watched.announced = true;
+        // A cold start outlasted the fallback, and its first announcement can still be partial,
+        // so the location waits to go quiet and its directories rescan once it has.
+        if (watched.discovered) {
+          watched.discovered = false;
+          for (const directory of watching.directories.values()) {
+            if (directory.location === location) directory.previous = undefined;
+          }
+        }
+      }
+      return watched.discovered ? Effect.void : discoverWhenQuiet(watching, location, watched);
+    });
   return {
     /** The newest machine catalog the watch read; undefined when the last check knows better. */
     changes: SubscriptionRef.changes(latest),
+    /** The machine catalog the watch holds, which a check's own read must not replace. */
+    held: Effect.sync(() => held),
     /** Directories whose catalog no longer matches the one their scan was given. */
     rescans: Stream.fromQueue(rescans),
+    /** Whether `location` on `server` has announced its catalog, so reads list more than startup. */
+    discovered: (server: string, location: string | undefined) =>
+      Effect.sync(
+        () =>
+          unwatched === server ||
+          (following?.server === server && isDiscovered(following, location)),
+      ),
     /**
-     * Call beside each catalog read. `read` must not borrow the server. A `directory` read
-     * reports the catalog its scan settled on, if any, and is rescanned once that changes.
+     * Call beside each catalog read of `location`. `read` must not borrow the server. A
+     * `directory` read reports the catalog its scan settled on, if any, and is rescanned once
+     * that changes.
      */
     follow: <E, SE>(
       server: string,
-      subscribe: Effect.Effect<Stream.Stream<{ readonly type: string }, SE>, E, Scope.Scope>,
+      subscribe: Effect.Effect<Stream.Stream<OpenCode2CatalogEvent, SE>, E, Scope.Scope>,
       read: Effect.Effect<ReadonlyArray<OpenCode2Model>, OpenCodeRuntime.OpenCodeRuntimeError>,
+      location: string | undefined,
       directory?: { readonly cwd: string; readonly settled?: ReadonlyArray<OpenCode2Model> },
     ) =>
-      Effect.suspend(() => {
-        const started = following?.server !== server;
-        const watching = started
-          ? { server, machine: undefined, directories: new Map<string, WatchedCatalog>() }
-          : following!;
-        following = watching;
-        if (directory === undefined) {
-          watching.machine = { read, previous: watching.machine?.previous };
-        } else {
-          const { cwd, settled } = directory;
-          const previous = settled?.length
-            ? catalogFingerprint(settled)
-            : watching.directories.get(cwd)?.previous;
-          watching.directories.delete(cwd);
-          watching.directories.set(cwd, { read, previous });
-          for (const oldest of watching.directories.keys()) {
-            if (watching.directories.size <= WATCHED_DIRECTORIES) break;
-            watching.directories.delete(oldest);
+      Effect.flatMap(Queue.sliding<void>(1), (reads) =>
+        Effect.suspend(() => {
+          const started = following === undefined || following.server !== server || following.ended;
+          const watching: WatchedServer = started
+            ? {
+                server,
+                machine: undefined,
+                directories: new Map(),
+                locations: new Map(),
+                reads,
+                ended: false,
+              }
+            : following!;
+          following = watching;
+          if (directory === undefined) {
+            watching.machine = { read, location, previous: fingerprintOf(held) };
+          } else {
+            const { cwd, settled } = directory;
+            const previous = settled?.length
+              ? catalogFingerprint(settled)
+              : watching.directories.get(cwd)?.previous;
+            watching.directories.delete(cwd);
+            watching.directories.set(cwd, { read, location, previous });
+            for (const oldest of watching.directories.keys()) {
+              if (watching.directories.size <= WATCHED_DIRECTORIES) break;
+              watching.directories.delete(oldest);
+            }
           }
-        }
-        const requested = Queue.offer(reads, undefined).pipe(Effect.asVoid);
-        if (!started) return requested;
-        const rereadAll = Effect.suspend(() =>
-          Effect.forEach(
-            [
-              ...(watching.machine
-                ? [reread(watching.machine, (catalog) => SubscriptionRef.set(latest, catalog))]
-                : []),
-              ...Array.from(watching.directories, ([cwd, watched]) =>
-                reread(watched, () => Queue.offer(rescans, cwd)),
+          const requested = track(watching, location).pipe(
+            Effect.andThen(Queue.offer(watching.reads, undefined)),
+            Effect.asVoid,
+          );
+          if (!started) return requested;
+          // A new server lists its startup snapshot first; nothing else reads it unless a check did.
+          const settleMachine = Effect.suspend(() => {
+            const machine = watching.machine;
+            return machine === undefined || !machineMayChange(watching)
+              ? Effect.void
+              : reread(
+                  machine,
+                  hold,
+                  readSettledOpenCode2Catalog(machine.read, environment).pipe(
+                    Effect.map(Option.getOrElse((): ReadonlyArray<OpenCode2Model> => [])),
+                  ),
+                );
+          });
+          // Directories scanned before the failure was known waited for an announcement; rescan
+          // them once, so a server that keeps failing cannot rescan them forever.
+          const unwatchable = Effect.suspend(() => {
+            if (unwatched === server) return Effect.void;
+            unwatched = server;
+            return Effect.forEach(
+              Array.from(watching.directories).filter(
+                ([, watched]) => watched.previous === undefined,
               ),
-            ],
-            (effect) => effect,
-            { concurrency: 4, discard: true },
-          ),
-        );
-        // A new server lists its startup snapshot first; nothing else reads it unless a check did.
-        const settleMachine = Effect.suspend(() => {
-          const machine = watching.machine;
-          return machine === undefined
-            ? Effect.void
-            : reread(
-                machine,
-                (catalog) => SubscriptionRef.set(latest, catalog),
-                readSettledOpenCode2Catalog(machine.read, environment).pipe(
-                  Effect.map(Option.getOrElse((): ReadonlyArray<OpenCode2Model> => [])),
-                ),
-              );
-        });
-        const watch = subscribe.pipe(
-          Effect.tap(() => settleMachine),
-          Effect.flatMap((events) =>
-            events.pipe(
-              Stream.filter((event) => event.type === "model.updated"),
-              Stream.merge(Stream.fromQueue(reads), { haltStrategy: "left" }),
-              // OpenCode announces one change as a burst of events.
-              Stream.debounce("250 millis"),
-              Stream.runForEach(() => rereadAll),
-              Effect.ignore,
+              ([cwd]) => Queue.offer(rescans, cwd),
+              { discard: true },
+            );
+          });
+          const watch = subscribe.pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (unwatched === server) unwatched = undefined;
+              }),
             ),
-          ),
-          // Unwatched, a catalog kept from an earlier server would override every later check.
-          Effect.catch(() => SubscriptionRef.set(latest, undefined)),
-          Effect.scoped,
-          Effect.ensuring(
-            Effect.sync(() => {
-              if (following === watching) following = undefined;
-            }),
-          ),
-        );
-        return requested.pipe(Effect.andThen(Effect.forkIn(watch, scope)), Effect.asVoid);
-      }),
+            Effect.tap(() => settleMachine),
+            Effect.flatMap((events) =>
+              events.pipe(
+                Stream.tap((event) => noteEvent(watching, event)),
+                Stream.filter((event) => event.type === "model.updated"),
+                Stream.merge(Stream.fromQueue(watching.reads), { haltStrategy: "left" }),
+                // OpenCode announces one change as a burst of events.
+                Stream.debounce("250 millis"),
+                Stream.runForEach(() => rereadAll(watching)),
+                Effect.ignore,
+                // A dropped stream or a stopped server: discovery still comes due and reads then.
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    watching.ended = true;
+                  }),
+                ),
+              ),
+            ),
+            // Unwatched, a catalog kept from an earlier server would override every later check.
+            Effect.catch(() => hold(undefined).pipe(Effect.andThen(unwatchable))),
+            Effect.scoped,
+            // An ended watch still answers for its locations until the next follow replaces it.
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (following === watching && !watching.ended) following = undefined;
+              }),
+            ),
+          );
+          return requested.pipe(Effect.andThen(Effect.forkIn(watch, scope)), Effect.asVoid);
+        }),
+      ),
   };
 });
 

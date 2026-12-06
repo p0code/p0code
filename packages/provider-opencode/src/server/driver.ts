@@ -437,6 +437,24 @@ export const OpenCodeDriver: ProviderDriver<
       ),
     });
     const catalogWatch = yield* makeOpenCode2CatalogWatch(processEnv);
+    // An external server outlives the watches of its event streams, and a location it has loaded
+    // never announces again, so each new watch would otherwise wait out the discovery fallback.
+    const discoveredExternally = new Set<string>();
+    const locationDiscovered = (
+      connection: OpenCode2Server.OpenCode2Connection,
+      location: string,
+    ) => {
+      const key = `${connection.url}\n${location}`;
+      return connection.external && discoveredExternally.has(key)
+        ? Effect.succeed(true)
+        : catalogWatch.discovered(connection.url, location).pipe(
+            Effect.tap((discovered) =>
+              Effect.sync(() => {
+                if (discovered && connection.external) discoveredExternally.add(key);
+              }),
+            ),
+          );
+    };
     // An external server may not have the host's cwd; without a location it uses its own default.
     const machineDirectory = (connection: OpenCode2Server.OpenCode2Connection) =>
       connection.external ? undefined : host.paths.cwd;
@@ -445,6 +463,7 @@ export const OpenCodeDriver: ProviderDriver<
         connection.url,
         connection.events,
         loadOpenCode2DirectoryCatalog(connection.client, machineDirectory(connection)),
+        connection.external ? undefined : pathService.resolve(host.paths.cwd),
       );
     // Locations whose scan T3 saw end on the current server; a scan is announced only once.
     let scans = { url: "", scanned: new Set<string>() };
@@ -517,6 +536,7 @@ export const OpenCodeDriver: ProviderDriver<
         ),
       ),
       processEnv,
+      catalogWatch.held,
     );
     const listOpenCode2Workspace = (cwd: string) =>
       openCode2Server.withConnection((connection) =>
@@ -865,11 +885,24 @@ export const OpenCodeDriver: ProviderDriver<
                       snapshot.getSnapshot,
                       // A project's opencode.jsonc can define its own providers.
                       openCode2Server
-                        .withConnection(({ client, events, url }) => {
+                        .withConnection((connection) => {
+                          const { client, events, url } = connection;
                           const read = loadOpenCode2DirectoryCatalog(client, cwd);
-                          return readSettledOpenCode2Catalog(read, processEnv).pipe(
+                          const location = pathService.resolve(cwd);
+                          return locationDiscovered(connection, location).pipe(
+                            Effect.flatMap((discovered) =>
+                              readSettledOpenCode2Catalog(read, processEnv).pipe(
+                                // Until the location announces its catalog it lists a startup one,
+                                // so the scan stays pending and the watch rescans it after.
+                                Effect.map((settled) =>
+                                  discovered
+                                    ? settled
+                                    : Option.none<ReadonlyArray<OpenCode2Model>>(),
+                                ),
+                              ),
+                            ),
                             Effect.tap((settled) =>
-                              catalogWatch.follow(url, events, read, {
+                              catalogWatch.follow(url, events, read, location, {
                                 cwd,
                                 ...Option.match(settled, {
                                   onNone: () => ({}),
