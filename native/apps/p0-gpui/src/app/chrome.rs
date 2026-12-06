@@ -2,7 +2,7 @@
 //! a project / thread breadcrumb and the panel toggles.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
@@ -233,6 +233,32 @@ impl P0App {
                     }
                 })),
             );
+
+        if let Some(thread) = thread
+            && !self.selected_env.is_local()
+        {
+            let env = self.selected_env.clone();
+            let id = thread.id.clone();
+            let header = self.drag_region(row, cx).child(crumbs).child(controls);
+            return if self.can_share_with_guest() {
+                let view = cx.entity();
+                let label = self.text("Share with guest");
+                header
+                    .context_menu(move |menu, _, _| {
+                        let (view, env, id) = (view.clone(), env.clone(), id.clone());
+                        menu.item(PopupMenuItem::new(label.clone()).on_click(
+                            move |_, window, cx| {
+                                view.update(cx, |app, cx| {
+                                    app.open_guest_share_in(env.clone(), id.clone(), window, cx)
+                                });
+                            },
+                        ))
+                    })
+                    .into_any_element()
+            } else {
+                header.into_any_element()
+            };
+        }
 
         match thread {
             Some(thread) => self

@@ -119,7 +119,6 @@ impl P0App {
         } else {
             &self.draft_env
         };
-        let remote = thread.is_some() && !self.selected_env.is_local();
         let machine_name = if here.is_local() {
             machine_label()
         } else {
@@ -131,7 +130,7 @@ impl P0App {
             "monitor",
             machine_name.unwrap_or_else(|| t("This machine")),
         );
-        if let Some(folder) = folder.map(PathBuf::from) {
+        if let Some(folder) = folder.filter(|_| here.is_local()).map(PathBuf::from) {
             machine = machine.child(
                 div()
                     .id("details-open-folder")
@@ -150,7 +149,7 @@ impl P0App {
         let mut git = None;
         // Files and changes belong to a thread's folder; a draft has none yet.
         if let Some(thread) = thread {
-            if !remote {
+            if thread.worktree_path.is_some() || self.thread_cwd(&thread.id).is_some() {
                 workspace = workspace.child(
                     clickable(
                         row(palette, "details-files", "folder-open", t("Open in Files")),
@@ -174,7 +173,7 @@ impl P0App {
                     .children(
                         branch.map(|branch| row(palette, "details-branch", "git-branch", branch)),
                     )
-                    .children((!remote).then(|| {
+                    .child({
                         clickable(
                             row(palette, "details-changes", "file-diff", t("Changes")),
                             palette,
@@ -189,7 +188,7 @@ impl P0App {
                             this.show_right_panel(PanelTab::Diff, cx);
                             this.pick_diff_source(DiffSource::WorkingTree, cx);
                         }))
-                    })),
+                    }),
             );
         }
         Some(

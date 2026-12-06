@@ -162,7 +162,9 @@ impl P0App {
         state.load = Load::Loading;
         state.generation += 1;
         let generation = state.generation;
-        let fetch = self.bridge.fetch_static_text(MANIFEST_PATH);
+        let fetch = self
+            .bridge
+            .fetch_static_text(&p0_client::EnvKey::Local, MANIFEST_PATH);
         cx.spawn(async move |this, cx| {
             let result = fetch.await;
             this.update(cx, |app, cx| {

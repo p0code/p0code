@@ -424,12 +424,7 @@ pub fn render_composer(
         .min_w_0()
         .px(px(8.0))
         .pb(px(8.0))
-        // A file is uploaded to this machine's server; another environment cannot read it.
-        .children(
-            app.composer_env()
-                .is_local()
-                .then(|| div().mr(px(8.0)).child(attach)),
-        )
+        .child(div().mr(px(8.0)).child(attach))
         .child(
             div()
                 .flex_1()
@@ -576,7 +571,12 @@ pub fn render_composer(
     if no_provider {
         wrapper = wrapper.child(no_provider_notice(app, palette, cx));
     }
-    wrapper.child(card).when(is_draft, |w| w.child(access))
+    wrapper
+        .child(card)
+        .when(is_draft, |w| w.child(access))
+        .when(!is_draft && !app.composer_env().is_local(), |w| {
+            w.children(app.render_checkout(palette, cx))
+        })
 }
 
 /// Shown over the composer when no provider can take a message, with the way to enable one.

@@ -351,6 +351,12 @@ impl P0App {
         cx.notify();
     }
 
+    pub(crate) fn reset_completions(&mut self) {
+        self.completion.search_generation += 1;
+        self.completion.trigger = None;
+        self.completion.items.clear();
+    }
+
     fn search_mentions(&mut self, query: String, cx: &mut Context<Self>) {
         let Some(cwd) = self
             .selected_thread_id()

@@ -4,7 +4,7 @@
 
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, Context, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _,
     Window, div, px,
@@ -32,7 +32,19 @@ struct LinkForm {
     /// The paired environment to link without typing a code for it; empty is "Another address".
     machine: String,
     access: &'static str,
+    also_link_back: bool,
+    back: LinkBack,
+    _address_sub: gpui_kit::Subscription,
     submitted: bool,
+}
+
+/// What the web's `linkBackOffer` decides: offered, blocked with one line, or not shown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinkBack {
+    Hidden,
+    Offered,
+    TargetLinksOff,
+    SourceNoAddress,
 }
 
 #[derive(Default)]
@@ -75,10 +87,39 @@ fn clean_address(raw: &str) -> String {
 }
 
 fn link_address_ok(address: &str) -> bool {
-    address
-        .strip_prefix("https://")
-        .or_else(|| address.strip_prefix("http://"))
-        .is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
+    !address.contains(char::is_whitespace)
+        && url::Url::parse(address).is_ok_and(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+}
+
+fn address_is_local(address: &str) -> bool {
+    url::Url::parse(address)
+        .ok()
+        .is_some_and(|url| match url.host() {
+            Some(url::Host::Ipv4(ip)) => {
+                ip.is_loopback()
+                    || ip.is_private()
+                    || ip.is_link_local()
+                    || (ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
+            }
+            Some(url::Host::Ipv6(ip)) => {
+                ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local()
+            }
+            Some(url::Host::Domain(host)) => {
+                let host = host.trim_end_matches('.');
+                crate::preview::policy::is_loopback_host(host)
+                    || host.ends_with(".local")
+                    || host.ends_with(".localdomain")
+                    || host == "home.arpa"
+                    || host.ends_with(".home.arpa")
+                    || !host.contains('.')
+            }
+            None => false,
+        })
 }
 
 impl P0App {
@@ -268,12 +309,20 @@ impl P0App {
         let mut code = None;
         let placeholder = self.text("From Sharing & access there, or p0 pair");
         let code = ui::field(&mut code, String::new(), placeholder, window, cx);
+        let address_sub = cx.subscribe(&address, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         self.settings_ui.connections.link_form = Some(LinkForm {
             address,
             code,
             machine: String::new(),
             access: "approval-required",
             submitted: false,
+            also_link_back: false,
+            back: LinkBack::Hidden,
+            _address_sub: address_sub,
         });
         cx.notify();
     }
@@ -289,12 +338,50 @@ impl P0App {
             if link_address_ok(&address) && !code.is_empty() {
                 self.bridge.link_peer(address, code, form.access.to_owned());
             }
-        } else if link_address_ok(&address) {
+        } else {
             let machine = p0_client::EnvironmentId::new(form.machine.clone());
             self.bridge
-                .link_peer_via(&machine, address, form.access.to_owned());
+                .link_peer_via(&machine, form.access.to_owned(), form.also_link_back);
         }
         cx.notify();
+    }
+
+    fn check_link_back(&mut self, machine: &str, cx: &mut Context<Self>) {
+        let Some(source) = self.bridge.peer_link_source() else {
+            return;
+        };
+        let env = p0_client::EnvKey::Remote(p0_client::EnvironmentId::new(machine));
+        let Some(config) = self.bridge.server_config_for(&env) else {
+            return;
+        };
+        let machine = machine.to_owned();
+        if config.environment.capabilities["peerLinks"].as_bool() != Some(true)
+            || config.settings["linkedEnvironmentsEnabled"].as_bool() != Some(true)
+        {
+            set_link_back(self, &machine, LinkBack::TargetLinksOff, cx);
+            return;
+        }
+        if source.urls.is_empty() {
+            set_link_back(self, &machine, LinkBack::SourceNoAddress, cx);
+            return;
+        }
+        let request = self
+            .bridge
+            .call_in(&env, |client| async move { client.list_peer_links().await });
+        cx.spawn(async move |this, cx| {
+            let back = match request.await {
+                Ok(result)
+                    if !result.links.iter().any(|link| {
+                        link.environment_id == source.id && link.status != "expired"
+                    }) =>
+                {
+                    LinkBack::Offered
+                }
+                _ => LinkBack::Hidden,
+            };
+            let _ = this.update(cx, |app, cx| set_link_back(app, &machine, back, cx));
+        })
+        .detach();
     }
 
     fn link_form(&self, palette: &AppPalette, cx: &mut Context<Self>) -> AnyElement {
@@ -336,6 +423,8 @@ impl P0App {
                 cx.listener(move |this, machine: &String, window, cx| {
                     if let Some(form) = this.settings_ui.connections.link_form.as_mut() {
                         form.machine.clone_from(machine);
+                        form.also_link_back = false;
+                        form.back = LinkBack::Hidden;
                         // Its address is the one this app reaches it at.
                         let url = urls
                             .iter()
@@ -346,6 +435,7 @@ impl P0App {
                                 .update(cx, |state, cx| state.set_value(url, window, cx));
                         }
                     }
+                    this.check_link_back(machine, cx);
                     cx.notify();
                 }),
             )
@@ -398,7 +488,24 @@ impl P0App {
                     .child(ui::text_sm(div()).child(self.text("Machine")))
                     .child(picker)
             }))
-            .child(field("Address", &form.address, address_error))
+            .children((!by_machine).then(|| field("Address", &form.address, address_error)))
+            .children((!by_machine && !address.is_empty()).then(|| {
+                let destination = url::Url::parse(&address).ok().map_or_else(
+                    || address.clone(), |url| url.origin().ascii_serialization(),
+                );
+                let mut warning = div().flex().flex_col().gap(px(4.0))
+                    .child(ui::text_sm(div()).text_color(palette.warning).child(self.text("Check this address")))
+                    .child(ui::note(palette, self.text(
+                        "This app cannot confirm it is one of your machines. The pairing code you paste is sent there.",
+                    )))
+                    .child(ui::note(palette, destination));
+                if address_is_local(&address) {
+                    warning = warning.child(ui::note(palette, self.text(
+                        "The linking server must be able to reach this address.",
+                    )));
+                }
+                warning
+            }))
             .children((!by_machine).then(|| field("Pairing code", &form.code, code_error)))
             .child(
                 div()
@@ -415,6 +522,7 @@ impl P0App {
                         ),
                     )),
             )
+            .children(by_machine.then(|| self.link_back_row(palette, form, cx)))
             .child(
                 div()
                     .flex()
@@ -440,6 +548,90 @@ impl P0App {
     }
 }
 
+fn set_link_back(app: &mut P0App, machine: &str, back: LinkBack, cx: &mut Context<P0App>) {
+    if let Some(form) = app.settings_ui.connections.link_form.as_mut()
+        && form.machine == machine
+    {
+        form.back = back;
+        cx.notify();
+    }
+}
+
+impl P0App {
+    fn link_back_row(
+        &self,
+        palette: &AppPalette,
+        form: &LinkForm,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let names = |template: String| {
+            let source = self
+                .bridge
+                .peer_link_source()
+                .map(|source| source.label)
+                .unwrap_or_default();
+            let target = self
+                .environment_label(&p0_client::EnvKey::Remote(p0_client::EnvironmentId::new(
+                    form.machine.clone(),
+                )))
+                .unwrap_or_default();
+            template
+                .replace("{source}", &source)
+                .replace("{target}", &target)
+        };
+        match form.back {
+            LinkBack::Hidden => div().into_any_element(),
+            LinkBack::TargetLinksOff => ui::note(
+                palette,
+                names(self.text("{target} cannot link back: Linked environments is off there.").to_string()),
+            )
+            .into_any_element(),
+            LinkBack::SourceNoAddress => ui::note(
+                palette,
+                names(
+                    self.text("{target} cannot link back: this app has no address for {source} it can reach.")
+                        .to_string(),
+                ),
+            )
+            .into_any_element(),
+            LinkBack::Offered => {
+                let label = SharedString::from(names(self.text("Also link {target} back to {source}").to_string()));
+                let toggle = ui::switch(
+                    palette,
+                    "conn-link-back",
+                    form.also_link_back,
+                    label.clone(),
+                    cx.listener(|this, checked: &bool, _, cx| {
+                        if !this.bridge.peer_link_busy()
+                            && let Some(form) = this.settings_ui.connections.link_form.as_mut()
+                        {
+                            form.also_link_back = *checked;
+                            cx.notify();
+                        }
+                    }),
+                );
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(toggle)
+                            .child(ui::text_sm(div()).child(label)),
+                    )
+                    .child(ui::note(
+                        palette,
+                        names(self.text("Agents on {target} can then work on {source} too.").to_string()),
+                    ))
+                    .into_any_element()
+            }
+        }
+    }
+}
+
 fn status_dot(color: gpui_kit::Hsla) -> gpui_kit::Div {
     div().flex_none().size(px(8.0)).rounded_full().bg(color)
 }
@@ -459,6 +651,11 @@ mod tests {
         assert!(!link_address_ok("box.example.ts.net"));
         assert!(!link_address_ok("https://"));
         assert!(!link_address_ok("https://a b"));
+        assert!(!link_address_ok("https://user:secret@box.example"));
+        assert!(address_is_local("http://127.0.0.1:3773"));
+        assert!(address_is_local("http://192.168.1.10:3773"));
+        assert!(address_is_local("http://[fd00::1]:3773"));
+        assert!(!address_is_local("https://box.example"));
     }
 
     #[test]

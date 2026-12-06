@@ -204,6 +204,7 @@ impl P0App {
             cx.notify();
             return;
         }
+        self.sync_workspace_environment(&p0_client::EnvKey::Local);
         self.selected_thread_id = None;
         self.selected_env = p0_client::EnvKey::Local;
         self.selected_project_id = None;
