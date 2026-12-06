@@ -1,5 +1,6 @@
 // Agents publishing tunnels through `p0_code`: approval per mode, refusals, own-thread scoping.
 // @effect-diagnostics nodeBuiltinImport:off
+import * as PluginInstaller from "../../../plugins/installer.ts";
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -147,6 +148,7 @@ const harness = (workspaceRoot: string, options: Options = {}) => {
         Layer.mock(ProviderRegistry.ProviderRegistry)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({}),
         Layer.mock(ProjectCostService.ProjectCostService)({}),
+        Layer.mock(PluginInstaller.PluginInstaller)({}),
       ),
     ),
   );
