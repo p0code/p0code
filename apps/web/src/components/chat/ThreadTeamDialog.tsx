@@ -3,6 +3,7 @@ import {
   type TeamAgent,
   type EnvironmentId,
   type ThreadId,
+  isDelegatedAppThread,
   resolveAgentTeam,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
@@ -21,6 +22,17 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { TeamEditor } from "../settings/TeamEditor";
 
 type TeamChoice = "default" | "off" | "custom";
+
+/**
+ * The thread a team applies to. Delegated children never run one (the server skips them), so they
+ * get none here either; otherwise the orchestrator sync would overwrite the model they were given.
+ */
+export function teamThreadIdFor(
+  threadId: ThreadId | null,
+  thread: Parameters<typeof isDelegatedAppThread>[0] | undefined,
+): ThreadId | null {
+  return thread !== undefined && isDelegatedAppThread(thread) ? null : threadId;
+}
 
 /**
  * The thread's team dialog. It stays mounted while closed so the orchestrator is applied to the

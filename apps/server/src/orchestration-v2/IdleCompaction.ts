@@ -18,6 +18,8 @@ const LEAD_MS = 2 * 60_000;
 // How close to its reset a usage window counts as expiring, and how much must be left.
 const USAGE_EXPIRY_LEAD_MS = 60 * 60_000;
 const MIN_USAGE_LEFT_PERCENT = 5;
+// A thread that just finished or was just opened may still be read or replied to; leave it alone.
+const USAGE_EXPIRY_MIN_IDLE_MS = 15 * 60_000;
 
 /**
  * Whether the model's quota is about to lapse unused: a weekly or monthly window
@@ -59,7 +61,7 @@ export type IdleCompactionRecords = Pick<
  * An idle Claude thread large enough to compact, with its latest usage, or null
  * when compacting it would be wrong.
  */
-export function idleCompactionCandidate(
+function idleCompactionCandidate(
   {
     thread,
     runs,
@@ -127,6 +129,21 @@ export function idleCompactionCandidate(
     .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
   if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
   return { runId: latestRun.id, usage: usages[0]! };
+}
+
+/**
+ * An idle compaction candidate for spending expiring quota, or null while the user may still be on
+ * the thread: its last run finished, or they last opened it, under 15 minutes ago.
+ */
+export function usageExpiryCompactionCandidate(records: IdleCompactionRecords, nowMs: number) {
+  const candidate = idleCompactionCandidate(records, nowMs);
+  if (candidate === null) return null;
+  const completedAt = records.runs.find((run) => run.id === candidate.runId)?.completedAt;
+  const lastActiveMs = Math.max(
+    completedAt == null ? nowMs : DateTime.toEpochMillis(completedAt),
+    records.thread.lastVisitedAt == null ? 0 : DateTime.toEpochMillis(records.thread.lastVisitedAt),
+  );
+  return nowMs - lastActiveMs < USAGE_EXPIRY_MIN_IDLE_MS ? null : candidate;
 }
 
 /**

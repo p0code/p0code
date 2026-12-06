@@ -7,6 +7,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { StorageUsage } from "@t3tools/contracts";
+import DEVICE_TOOL_VERSIONS from "./device/deviceToolVersions.json" with { type: "json" };
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const fingerprintFile = ".p0code-install-sha256";
@@ -127,6 +128,8 @@ interface Candidate {
   readonly digest: string;
   readonly directory: boolean;
   readonly bytes: number;
+  /** npm index entries that point at this download; left behind, npm would fail reading them once. */
+  readonly index?: readonly string[];
 }
 
 async function plain(file: string) {
@@ -184,8 +187,9 @@ async function children(directory: string) {
   return NodeFSP.readdir(directory, { withFileTypes: true });
 }
 
+/** Each npm registry download in the cache, with the index files that point at it. */
 async function indexedBlobs(cache: string) {
-  const blobs = new Set<string>();
+  const blobs = new Map<string, string[]>();
   const index = NodePath.join(cache, "index-v5");
   for (const a of await children(index)) {
     if (!a.isDirectory() || !/^[0-9a-f]{2}$/.test(a.name)) continue;
@@ -209,7 +213,10 @@ async function indexedBlobs(cache: string) {
             typeof data.integrity === "string" &&
             /^sha512-[A-Za-z0-9+/]{86}==$/.test(data.integrity)
           ) {
-            blobs.add(Buffer.from(data.integrity.slice(7), "base64").toString("hex"));
+            const digest = Buffer.from(data.integrity.slice(7), "base64").toString("hex");
+            const files = blobs.get(digest) ?? [];
+            if (!files.includes(file)) files.push(file);
+            blobs.set(digest, files);
           }
         }
       }
@@ -263,7 +270,9 @@ export async function planAgentPurge(
     const owner = NodePath.join(npm, entry.name);
     if (!(await unused(owner, platform))) continue;
     const cache = NodePath.join(owner, "_cacache");
-    for (const digest of await indexedBlobs(cache).catch(() => [])) {
+    for (const [digest, index] of await indexedBlobs(cache).catch(
+      () => new Map<string, string[]>(),
+    )) {
       const file = NodePath.join(
         cache,
         "content-v2",
@@ -272,13 +281,15 @@ export async function planAgentPurge(
         digest.slice(2, 4),
         digest.slice(4),
       );
-      await add({ platform, base, file, owner, digest, bytes: 0, directory: false });
+      await add({ platform, base, file, owner, digest, bytes: 0, directory: false, index });
     }
   }
-  for (const name of ["agent-device", "expo-device-hub"]) {
+  for (const name of ["agent-device", "expo-device-hub"] as const) {
     const parent = NodePath.join(base, "tools", name);
     for (const entry of await children(parent).catch(() => [])) {
       if (!entry.isDirectory() || !/^\d+\.\d+\.\d+$/.test(entry.name)) continue;
+      // The current version may be launched at any moment without the install lock; keep it.
+      if (entry.name === DEVICE_TOOL_VERSIONS[name]) continue;
       const file = NodePath.join(parent, entry.name);
       const marker = NodePath.join(file, fingerprintFile);
       if (!(await plain(marker).catch(() => false)) || !(await unused(file, platform))) continue;
@@ -296,54 +307,127 @@ export async function planAgentPurge(
   return candidates;
 }
 
-async function purgeCandidate(candidate: Candidate, busy: (file: string) => Promise<boolean>) {
-  if (await busy(candidate.file)) return 0;
-  const bytes = await inspect(candidate).catch(() => null);
-  if (
-    bytes === null ||
-    bytes !== candidate.bytes ||
-    !(await unused(candidate.owner, candidate.platform)) ||
-    (await busy(candidate.file))
-  )
-    return 0;
-  if (
-    !(await plain(candidate.base)) ||
-    !(await plain(candidate.file)) ||
-    !(await outsideRepository(NodePath.dirname(candidate.file)))
-  )
-    return 0;
-  // Claim the exact entry before the final verification. A concurrent reinstall
-  // can populate the original name without ever becoming the deletion target.
-  const holding = await NodeFSP.mkdtemp(NodePath.join(candidate.base, ".agent-purge-"));
-  const claimed = NodePath.join(holding, "entry");
-  try {
-    await NodeFSP.rename(candidate.file, claimed);
-    const available = (await unused(holding, candidate.platform)) && !(await busy(candidate.file));
-    const verified = available
-      ? await inspect({ ...candidate, file: claimed }).catch(() => null)
-      : null;
-    if (verified !== bytes) {
-      // Keep both entries if another installer has already published a replacement.
-      const occupied = await NodeFSP.lstat(candidate.file).then(
-        () => true,
-        (e: NodeJS.ErrnoException) => e.code !== "ENOENT",
-      );
-      if (occupied || !(await plain(NodePath.dirname(candidate.file))))
-        throw new Error("Could not restore claimed cache entry");
-      if (candidate.directory) await NodeFSP.rename(claimed, candidate.file);
-      else {
-        await NodeFSP.link(claimed, candidate.file);
-        await NodeFSP.unlink(claimed);
-      }
-      return 0;
+const HOLDING_PREFIX = ".agent-purge-";
+const CLAIMS_FILE = "claims.json";
+
+/** Puts a claimed entry back, unless something new already took its place. */
+async function restore(claimed: string, file: string) {
+  const occupied = await NodeFSP.lstat(file).then(
+    () => true,
+    (e: NodeJS.ErrnoException) => e.code !== "ENOENT",
+  );
+  if (occupied || !(await plain(NodePath.dirname(file))))
+    throw new Error(`Could not restore claimed cache entry ${file}`);
+  if ((await NodeFSP.lstat(claimed)).isDirectory()) await NodeFSP.rename(claimed, file);
+  else {
+    // A link never replaces a file published in the meantime.
+    await NodeFSP.link(claimed, file);
+    await NodeFSP.unlink(claimed);
+  }
+}
+
+/** Removes a holding directory once only its claim list is left; otherwise keeps it for recovery. */
+async function releaseHolding(holding: string) {
+  const left = await NodeFSP.readdir(holding);
+  if (left.some((name) => name !== CLAIMS_FILE)) return false;
+  await NodeFSP.rm(NodePath.join(holding, CLAIMS_FILE), { force: true });
+  await NodeFSP.rmdir(holding);
+  return true;
+}
+
+/**
+ * Puts back entries an earlier purge could not restore because their place was taken then. Best
+ * effort: an entry whose place is still taken stays held.
+ */
+async function restoreStranded(base: string) {
+  for (const entry of await children(base)) {
+    if (!entry.isDirectory() || !entry.name.startsWith(HOLDING_PREFIX)) continue;
+    const holding = NodePath.join(base, entry.name);
+    const claims = await NodeFSP.readFile(NodePath.join(holding, CLAIMS_FILE), "utf8")
+      .then((text) => JSON.parse(text) as unknown)
+      .catch(() => null);
+    if (!Array.isArray(claims)) continue;
+    for (const [index, file] of claims.entries()) {
+      // Only paths this purge wrote, under the same home.
+      if (typeof file !== "string" || !file.startsWith(base + NodePath.sep)) continue;
+      await restore(NodePath.join(holding, String(index)), file).catch(() => {});
     }
-    if (candidate.directory) await NodeFSP.rm(claimed, { recursive: true });
-    else await NodeFSP.unlink(claimed);
-    return bytes;
+    await releaseHolding(holding).catch(() => {});
+  }
+}
+
+/**
+ * Purges one owner's entries (an npm cache, or one tool version) with a single set of process,
+ * thread and project checks, so a large cache is not inspected once per file.
+ */
+async function purgeOwner(
+  group: readonly Candidate[],
+  busy: (file: string) => Promise<boolean>,
+): Promise<{ bytesFreed: number; failed: boolean }> {
+  const { owner, platform, base } = group[0]!;
+  const none = { bytesFreed: 0, failed: false };
+  if (await busy(owner)) return none;
+  const verified: Candidate[] = [];
+  for (const candidate of group) {
+    if ((await inspect(candidate).catch(() => null)) === candidate.bytes) verified.push(candidate);
+  }
+  if (verified.length === 0 || !(await unused(owner, platform)) || (await busy(owner))) return none;
+  if (!(await plain(base))) return none;
+  const ready: Candidate[] = [];
+  for (const candidate of verified) {
+    if (
+      (await plain(candidate.file)) &&
+      (await outsideRepository(NodePath.dirname(candidate.file)))
+    )
+      ready.push(candidate);
+  }
+  if (ready.length === 0) return none;
+  // Claim the exact entries before the final verification. A concurrent reinstall
+  // can populate an original name without ever becoming the deletion target.
+  const holding = await NodeFSP.mkdtemp(NodePath.join(base, HOLDING_PREFIX));
+  let bytesFreed = 0;
+  let failed = false;
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(holding, CLAIMS_FILE),
+      JSON.stringify(ready.map((candidate) => candidate.file)),
+    );
+    const claimed: Array<{ candidate: Candidate; path: string }> = [];
+    for (const [index, candidate] of ready.entries()) {
+      const path = NodePath.join(holding, String(index));
+      await NodeFSP.rename(candidate.file, path).then(
+        () => claimed.push({ candidate, path }),
+        () => {
+          failed = true;
+        },
+      );
+    }
+    const available = (await unused(holding, platform)) && !(await busy(owner));
+    for (const { candidate, path } of claimed) {
+      try {
+        const bytes = available
+          ? await inspect({ ...candidate, file: path }).catch(() => null)
+          : null;
+        if (bytes !== candidate.bytes) {
+          await restore(path, candidate.file);
+          continue;
+        }
+        if (candidate.directory) await NodeFSP.rm(path, { recursive: true });
+        else await NodeFSP.unlink(path);
+        bytesFreed += bytes;
+        for (const index of candidate.index ?? []) {
+          if (await plain(index).catch(() => false)) await NodeFSP.unlink(index);
+        }
+      } catch {
+        // Whatever could not be restored stays in the holding directory for the next purge.
+        failed = true;
+      }
+    }
   } finally {
     // Never recursively clean a holding directory after a failed verification.
-    await NodeFSP.rmdir(holding);
+    if (!(await releaseHolding(holding).catch(() => false))) failed = true;
   }
+  return { bytesFreed, failed };
 }
 
 export async function purgeAgentStorage(
@@ -352,10 +436,14 @@ export async function purgeAgentStorage(
 ) {
   let bytesFreed = 0;
   let failed = false;
-  for (const candidate of candidates) {
-    // Each entry is verified on its own, so one that fails does not stop the rest.
+  if (candidates[0] !== undefined) await restoreStranded(candidates[0].base).catch(() => {});
+  const owners = Map.groupBy(candidates, (candidate) => candidate.owner);
+  for (const group of owners.values()) {
+    // Each owner is verified on its own, so one that fails does not stop the rest.
     try {
-      bytesFreed += await purgeCandidate(candidate, busy);
+      const result = await purgeOwner(group, busy);
+      bytesFreed += result.bytesFreed;
+      failed ||= result.failed;
     } catch {
       failed = true;
     }

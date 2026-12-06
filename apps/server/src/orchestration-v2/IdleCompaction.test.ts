@@ -490,59 +490,125 @@ describe("expiringUsageLeft", () => {
 });
 
 describe("UsageExpiryCompactionService", () => {
-  it.effect("compacts one thread per sweep, cache expired or not", () =>
+  /** A thread whose last run finished, and which was last updated, `idleMs` ago. */
+  const idleThread = (id: string, idleMs: number) => {
+    const data = records({ cacheExpiresInMs: -MINUTE_MS });
+    const thread = { ...data.thread, id: ThreadId.make(id), updatedAt: at(-idleMs) };
+    return {
+      ...data,
+      thread: { ...thread, lastVisitedAt: at(-idleMs) },
+      runs: data.runs.map((run) => ({ ...run, threadId: thread.id, completedAt: at(-idleMs) })),
+    };
+  };
+
+  /** Runs one sweep and returns what it dispatched. */
+  const sweep = (
+    threads: ReadonlyArray<ReturnType<typeof idleThread>>,
+    idleCompaction: "onReturn" | "beforeCacheExpires" | "off" = "onReturn",
+  ) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
-      const data = records({ cacheExpiresInMs: -MINUTE_MS });
       const dispatched: Array<string> = [];
-      const first = yield* Deferred.make<void>();
+      const secondSweep = yield* Deferred.make<void>();
+      let sweeps = 0;
+      const byId = new Map(threads.map((data) => [data.thread.id, data]));
       const dependencies = Layer.mergeAll(
         Layer.mock(Orchestrator.OrchestratorV2)({
           dispatch: (command) =>
             Effect.sync(() => {
               dispatched.push(command.commandId);
-              Deferred.doneUnsafe(first, Effect.void);
               return { sequence: 1, storedEvents: [] };
             }),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           listActiveThreads: () =>
             Effect.succeed(
-              [threadId, ThreadId.make("other-thread")].map((id) => ({
-                id,
-                projectId: data.thread.projectId,
-                title: data.thread.title,
-                lineage: data.thread.lineage,
+              threads.map(({ thread }) => ({
+                id: thread.id,
+                projectId: thread.projectId,
+                title: thread.title,
+                lineage: thread.lineage,
                 delegatedFrom: undefined,
                 settledOverride: null,
                 settledAt: null,
                 snoozedUntil: null,
-                updatedAt: at(),
+                updatedAt: thread.updatedAt,
               })),
             ),
-          getThread: () => Effect.succeed(data.thread),
-          getThreadRecords: () => Effect.succeed(data as OrchestrationV2ThreadProjection),
+          getThread: (id) => Effect.succeed(byId.get(id)!.thread),
+          getThreadRecords: (id) =>
+            Effect.succeed(byId.get(id) as unknown as OrchestrationV2ThreadProjection),
         }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
-          getProviders: Effect.succeed([
-            {
-              instanceId,
-              driver: ProviderDriverKind.make("claudeAgent"),
-              enabled: true,
-              usageLimits: usageLimits(weekly(30 * MINUTE_MS)),
-            } as unknown as ServerProvider,
-          ]),
+          // The second sweep sees no account, so the first one's dispatches are all there is.
+          getProviders: Effect.suspend(() => {
+            sweeps += 1;
+            if (sweeps === 1) {
+              return Effect.succeed([
+                {
+                  instanceId,
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  enabled: true,
+                  usageLimits: usageLimits(weekly(30 * MINUTE_MS)),
+                } as unknown as ServerProvider,
+              ]);
+            }
+            Deferred.doneUnsafe(secondSweep, Effect.void);
+            return Effect.succeed([]);
+          }),
         }),
         Layer.mock(ServerSettings.ServerSettingsService)({
-          getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+          getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, idleCompaction }),
         }),
       );
       yield* Effect.gen(function* () {
         const service = yield* UsageExpiryCompactionService.make;
         yield* service.start();
-        yield* Deferred.await(first);
+        yield* TestClock.adjust(5 * MINUTE_MS);
+        yield* Deferred.await(secondSweep);
       }).pipe(Effect.provide(dependencies));
-      expect(dispatched).toEqual([`server:idle-compact:${threadId}:${runId}`]);
+      return dispatched;
+    });
+
+  it.effect("compacts one idle thread per sweep, cache expired or not", () =>
+    Effect.gen(function* () {
+      const dispatched = yield* sweep([
+        idleThread("idle-thread", 30 * MINUTE_MS),
+        idleThread("other-thread", 40 * MINUTE_MS),
+      ]);
+      expect(dispatched).toEqual([`server:idle-compact:idle-thread:${runId}`]);
+    }),
+  );
+
+  it.effect("leaves a thread that just finished or was just opened to the user", () =>
+    Effect.gen(function* () {
+      const opened = idleThread("opened", 30 * MINUTE_MS);
+      expect(
+        yield* sweep([
+          idleThread("just-finished", 2 * MINUTE_MS),
+          { ...opened, thread: { ...opened.thread, lastVisitedAt: at(-MINUTE_MS) } },
+        ]),
+      ).toEqual([]);
+    }),
+  );
+
+  it.effect("picks the most recently used idle thread first", () =>
+    Effect.gen(function* () {
+      const dispatched = yield* sweep([
+        idleThread("old", 3 * 60 * MINUTE_MS),
+        idleThread("busy", 5 * MINUTE_MS),
+        idleThread("recent", 20 * MINUTE_MS),
+      ]);
+      expect(dispatched).toEqual([`server:idle-compact:recent:${runId}`]);
+    }),
+  );
+
+  it.effect("runs in every mode except off, as the setting describes", () =>
+    Effect.gen(function* () {
+      const threads = [idleThread("idle-thread", 30 * MINUTE_MS)];
+      expect(yield* sweep(threads, "off")).toEqual([]);
+      expect(yield* sweep(threads, "beforeCacheExpires")).toHaveLength(1);
+      expect(yield* sweep(threads, "onReturn")).toHaveLength(1);
     }),
   );
 });

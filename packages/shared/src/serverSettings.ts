@@ -511,7 +511,14 @@ export function applyServerSettingsPatch(
     ...next,
     ...(threadTeamsPatch === undefined
       ? {}
-      : { threadTeams: { ...current.threadTeams, ...threadTeamsPatch } }),
+      : {
+          // "default" means inherit, which is the same as no entry, so drop it instead of storing it.
+          threadTeams: Object.fromEntries(
+            Object.entries({ ...current.threadTeams, ...threadTeamsPatch }).filter(
+              ([, team]) => team !== "default",
+            ),
+          ),
+        }),
     ...(defaultTeamPatch === undefined ? {} : { defaultTeam: defaultTeamPatch }),
     favorites,
     providerModelPreferences: nextModelPreferences,

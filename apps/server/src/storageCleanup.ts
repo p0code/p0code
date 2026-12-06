@@ -2354,7 +2354,10 @@ const make = Effect.gen(function* () {
   });
   const storagePlatform = yield* HostProcess.Platform;
   const storageLock = Semaphore.makeUnsafe(1);
-  let preview: { id: string; candidates: Awaited<ReturnType<typeof planAgentPurge>> } | undefined;
+  // One preview per recent inspection, so a client refreshing sizes does not expire another
+  // client's plan. A purge re-verifies every entry, so an older plan cannot remove anything changed.
+  const previews = new Map<string, Awaited<ReturnType<typeof planAgentPurge>>>();
+  const MAX_PREVIEWS = 8;
   const inspectionFailure = () =>
     new StorageInspectionError({
       message: "Storage could not be fully inspected. Refresh and retry.",
@@ -2391,11 +2394,13 @@ const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => false),
         ),
       );
-      preview = { id: NodeCrypto.randomUUID(), candidates };
+      const plan = NodeCrypto.randomUUID();
+      previews.set(plan, candidates);
+      if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!);
       return {
         sizes,
         busy,
-        plan: preview.id,
+        plan,
         reclaimable: candidates.reduce((sum, entry) => sum + entry.bytes, 0),
       };
     }),
@@ -2403,12 +2408,12 @@ const make = Effect.gen(function* () {
   const purge = (id: string) =>
     storageLock.withPermit(
       Effect.gen(function* () {
-        if (!preview || preview.id !== id)
+        const candidates = previews.get(id);
+        if (candidates === undefined)
           return yield* new StorageInspectionError({
             message: "Storage preview expired. Refresh and retry.",
           });
-        const { candidates } = preview;
-        preview = undefined;
+        previews.delete(id);
         const run = Effect.runPromiseWith(yield* Effect.context<never>());
         const busy = (file: string) =>
           run(

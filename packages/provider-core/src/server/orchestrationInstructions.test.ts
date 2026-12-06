@@ -9,6 +9,7 @@ import {
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
   t3TeamPrompt,
+  t3ThreadTeamPrompt,
   t3TeamInstructions,
 } from "./orchestrationInstructions.ts";
 
@@ -140,5 +141,43 @@ describe("thread team instructions", () => {
   it("revokes old team guidance when disabled and preserves native slash commands", () => {
     assert.include(t3TeamPrompt("Continue", null), "Disregard any earlier team roster");
     assert.equal(t3TeamPrompt("/compact", team), "/compact");
+  });
+  it("sends the off notice only to threads that opted out", () => {
+    const base = { threadId: "a", delegated: false, hasT3Mcp: true };
+    // A saved global "off" or an inherited default must not tag every message.
+    assert.equal(t3ThreadTeamPrompt("Hi", { ...base, settings: { defaultTeam: null } }), "Hi");
+    assert.equal(
+      t3ThreadTeamPrompt("Hi", {
+        ...base,
+        settings: { defaultTeam: null, threadTeams: { a: "default" } },
+      }),
+      "Hi",
+    );
+    assert.include(
+      t3ThreadTeamPrompt("Hi", {
+        ...base,
+        settings: { defaultTeam: team, threadTeams: { a: null } },
+      }),
+      "The thread team is off",
+    );
+    assert.include(
+      t3ThreadTeamPrompt("Hi", { ...base, settings: { defaultTeam: team } }),
+      "Builder",
+    );
+  });
+  it("leaves delegated children and providers without p0code tools alone", () => {
+    const settings = { defaultTeam: team, threadTeams: { a: null } };
+    assert.equal(
+      t3ThreadTeamPrompt("Hi", { settings, threadId: "b", delegated: true, hasT3Mcp: true }),
+      "Hi",
+    );
+    assert.equal(
+      t3ThreadTeamPrompt("Hi", { settings, threadId: "b", delegated: false, hasT3Mcp: false }),
+      "Hi",
+    );
+    assert.equal(
+      t3ThreadTeamPrompt("Hi", { settings, threadId: "a", delegated: false, hasT3Mcp: false }),
+      "Hi",
+    );
   });
 });

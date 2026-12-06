@@ -13,6 +13,7 @@ import {
   purgeAgentStorage,
   recordDeviceInstall,
 } from "./agentStorage.ts";
+import DEVICE_TOOL_VERSIONS from "./device/deviceToolVersions.json" with { type: "json" };
 
 let fixture: string;
 let base: string;
@@ -23,6 +24,8 @@ const withProcessInspection = it.skipIf(
 );
 let install: string;
 let blob: string;
+let cache: string;
+let indexFile: string;
 const idle = async () => false;
 beforeEach(async () => {
   fixture = await NodeFSP.realpath(
@@ -36,14 +39,15 @@ beforeEach(async () => {
   const contents = "a cached package";
   const hash = NodeCrypto.createHash("sha512").update(contents).digest();
   const hex = hash.toString("hex");
-  const cache = NodePath.join(base, "caches/npm/codex/_cacache");
+  cache = NodePath.join(base, "caches/npm/codex/_cacache");
   blob = NodePath.join(cache, "content-v2/sha512", hex.slice(0, 2), hex.slice(2, 4), hex.slice(4));
   await NodeFSP.mkdir(NodePath.dirname(blob), { recursive: true });
   await NodeFSP.writeFile(blob, contents);
   const bucket = NodePath.join(cache, "index-v5/aa/bb");
   await NodeFSP.mkdir(bucket, { recursive: true });
+  indexFile = NodePath.join(bucket, "1234");
   await NodeFSP.writeFile(
-    NodePath.join(bucket, "1234"),
+    indexFile,
     "\nkey\t" +
       JSON.stringify({
         key: "make-fetch-happen:request-cache:https://registry.npmjs.org/codex",
@@ -206,11 +210,96 @@ withProcessInspection("keeps cleaning after one entry fails", async () => {
   const plan = await planAgentPurge(base, false);
   expect(plan).toHaveLength(2);
   const result = await purgeAgentStorage(plan, async (file) => {
-    if (file === plan[0]!.file) throw new Error("inspection failed");
+    if (file === plan[0]!.owner) throw new Error("inspection failed");
     return false;
   });
   expect(result).toEqual({ bytesFreed: plan[1]!.bytes, failed: true });
 });
+
+/** Adds another download to the npm cache, indexed under its own key. */
+async function addDownload(contents: string) {
+  const hash = NodeCrypto.createHash("sha512").update(contents).digest();
+  const hex = hash.toString("hex");
+  const file = NodePath.join(
+    cache,
+    "content-v2/sha512",
+    hex.slice(0, 2),
+    hex.slice(2, 4),
+    hex.slice(4),
+  );
+  await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+  await NodeFSP.writeFile(file, contents);
+  await NodeFSP.writeFile(
+    NodePath.join(NodePath.dirname(indexFile), hex.slice(0, 8)),
+    "\nkey\t" +
+      JSON.stringify({
+        key: `make-fetch-happen:request-cache:https://registry.npmjs.org/${contents}`,
+        integrity: "sha512-" + hash.toString("base64"),
+      }),
+  );
+  return file;
+}
+
+withProcessInspection("checks threads and projects once per cache, not once per file", async () => {
+  const extra = await Promise.all(["one", "two", "three"].map(addDownload));
+  const plan = await planAgentPurge(base, false);
+  expect(plan.filter((candidate) => !candidate.directory)).toHaveLength(4);
+  const checked: string[] = [];
+  const result = await purgeAgentStorage(plan, async (file) => {
+    checked.push(file);
+    return false;
+  });
+  expect(result.failed).toBe(false);
+  for (const file of [blob, ...extra])
+    await expect(NodeFSP.stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+  // Three checks (before, before claiming, after claiming) for each owner: the cache and the tool.
+  expect(checked).toHaveLength(6);
+});
+
+withProcessInspection("removes the npm index entries of a purged download", async () => {
+  const plan = await planAgentPurge(base, false);
+  expect((await purgeAgentStorage(plan, idle)).failed).toBe(false);
+  // npm would otherwise find the entry and fail once reading the missing content.
+  await expect(NodeFSP.stat(indexFile)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+withProcessInspection("keeps the device tool version p0code currently uses", async () => {
+  const current = NodePath.join(base, "tools/agent-device", DEVICE_TOOL_VERSIONS["agent-device"]);
+  await NodeFSP.mkdir(NodePath.join(current, "node_modules"), { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(current, "node_modules", "device.js"), "current");
+  await recordDeviceInstall(current);
+  expect((await planAgentPurge(base, false)).map((candidate) => candidate.file)).not.toContain(
+    current,
+  );
+});
+
+withProcessInspection(
+  "keeps an entry it cannot put back and restores it on the next purge",
+  async () => {
+    const plan = (await planAgentPurge(base, false)).filter((candidate) => candidate.directory);
+    let checks = 0;
+    const occupant = NodePath.join(install, "replacement.txt");
+    const result = await purgeAgentStorage(plan, async () => {
+      // After the claim, report a running thread while a new install takes the old place.
+      if (++checks === 3) {
+        await NodeFSP.mkdir(install);
+        await NodeFSP.writeFile(occupant, "new install");
+        return true;
+      }
+      return false;
+    });
+    expect(result).toEqual({ bytesFreed: 0, failed: true });
+    expect(await NodeFSP.readFile(occupant, "utf8")).toBe("new install");
+    await NodeFSP.rm(install, { recursive: true });
+    await purgeAgentStorage(plan, async () => true);
+    expect(await NodeFSP.readFile(NodePath.join(install, "node_modules/device.js"), "utf8")).toBe(
+      "package contents",
+    );
+    expect(
+      (await NodeFSP.readdir(base)).filter((name) => name.startsWith(".agent-purge-")),
+    ).toEqual([]);
+  },
+);
 
 it.skipIf(HostProcess.Platform.defaultValue() === "win32" || process.getuid?.() === 0)(
   "measures the rest of the home around an unreadable folder",

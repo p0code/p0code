@@ -4458,6 +4458,19 @@ it.effect("keeps saved usage data when removing a settled checkout", () =>
   ),
 );
 
+it.live("keeps one client's storage plan valid when another client inspects", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const fixture = yield* cleanupFixture();
+      const first = yield* fixture.service.inspectStorage;
+      const second = yield* fixture.service.inspectStorage;
+      expect(first.plan).not.toBe(second.plan);
+      expect((yield* fixture.service.purgeAgentStorage(first.plan)).failed).toBe(false);
+      expect((yield* fixture.service.purgeAgentStorage(second.plan)).failed).toBe(false);
+    }),
+  ),
+);
+
 it.live("pauses agent cache cleanup when a thread in another project is running", () =>
   runCleanupTest(
     Effect.gen(function* () {

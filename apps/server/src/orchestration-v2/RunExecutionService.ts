@@ -1,5 +1,5 @@
-import { t3TeamPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { resolveAgentTeam } from "@t3tools/contracts";
+import { t3ThreadTeamPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -707,6 +707,7 @@ export const layer: Layer.Layer<
   | ProviderEventIngestor.ProviderEventIngestorV2
   | ServerSettings.ServerSettingsService
   | McpAppModelContext.McpAppModelContext
+  | McpProviderSessions.McpProviderSessions
   | PreviewAgentActivity.PreviewAgentActivity
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | ThreadCommandExecutor.ThreadCommandExecutor
@@ -720,6 +721,7 @@ export const layer: Layer.Layer<
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
+    const mcpProviderSessions = yield* McpProviderSessions.McpProviderSessions;
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
@@ -2225,15 +2227,15 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
-        const { teamSettings } = executionSettings;
+        // The roster names p0code's delegate tools, so a session without them gets none.
+        const hasT3Mcp = (yield* mcpProviderSessions.read(input.run.threadId)) !== undefined;
         // Delegated children have their own brief and must not recursively inherit the default roster.
-        const team = isDelegatedAppThread(input.appThread)
-          ? null
-          : resolveAgentTeam(teamSettings, input.run.threadId);
-        const hasTeamSetting =
-          !isDelegatedAppThread(input.appThread) &&
-          (teamSettings.defaultTeam !== undefined ||
-            Object.hasOwn(teamSettings.threadTeams ?? {}, input.run.threadId));
+        const teamText = t3ThreadTeamPrompt(input.message.text, {
+          settings: executionSettings.teamSettings,
+          threadId: input.run.threadId,
+          delegated: isDelegatedAppThread(input.appThread),
+          hasT3Mcp,
+        });
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2251,9 +2253,8 @@ export const layer: Layer.Layer<
           attemptId: input.attemptId,
           rootNodeId: input.rootNode.id,
           providerThread: input.providerThread,
-          message: hasTeamSetting
-            ? { ...input.message, text: t3TeamPrompt(input.message.text, team) }
-            : input.message,
+          message:
+            teamText === input.message.text ? input.message : { ...input.message, text: teamText },
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
           ...(appContext.length === 0 ? {} : { appContext }),

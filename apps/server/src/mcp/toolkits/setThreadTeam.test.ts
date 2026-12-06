@@ -148,7 +148,8 @@ it.effect("turns the team off, then back to the user's default", () =>
     expect(yield* threadTeam(threadId)).toBeNull();
     const fallback = yield* setTeam({ mode: "default" });
     expect(fallback.isError).toBe(false);
-    expect(yield* threadTeam(threadId)).toBe("default");
+    // Inheriting the default leaves no entry, so the thread stops counting as opted out.
+    expect(yield* threadTeam(threadId)).toBeUndefined();
   }).pipe(Effect.provide(layer)),
 );
 

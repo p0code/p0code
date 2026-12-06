@@ -11,7 +11,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useRef, useState } from "react";
 import { render } from "../../../test/render";
-import { ThreadTeamDialog } from "./ThreadTeamDialog";
+import { ThreadTeamDialog, teamThreadIdFor } from "./ThreadTeamDialog";
 import { ComposerPickerFooter } from "./ComposerModelEffort";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { useComposerMenuProps } from "./composerEventScope";
@@ -60,6 +60,37 @@ it("applies the default orchestrator and lets a thread switch off and restore in
   expect(state.save.mock.calls[1]?.[0]).toEqual({
     threadTeams: { "reserved-draft-thread": "default" },
   });
+});
+
+it("keeps a delegated child's assigned model instead of applying the global orchestrator", async () => {
+  const select = vi.fn();
+  const threadId = ThreadId.make("delegated-child");
+  const child = { lineage: { relationshipToParent: "subagent" as const }, delegatedFrom: null };
+  await using _screen = await render(
+    <>
+      <ThreadTeamDialog
+        environmentId={EnvironmentId.make("test")}
+        threadId={teamThreadIdFor(threadId, child)}
+        disabled={false}
+        open={false}
+        onClose={() => {}}
+        onOrchestratorChange={select}
+      />
+      <ThreadTeamDialog
+        environmentId={EnvironmentId.make("test")}
+        threadId={teamThreadIdFor(ThreadId.make("top-level"), {
+          lineage: { relationshipToParent: null },
+          delegatedFrom: null,
+        })}
+        disabled={false}
+        open={false}
+        onClose={() => {}}
+        onOrchestratorChange={select}
+      />
+    </>,
+  );
+  // The top-level thread still follows the team, which proves the effects ran.
+  await vi.waitFor(() => expect(select.mock.calls).toEqual([[team.orchestrator]]));
 });
 
 function PickerWithTeam({ disabled = false }: { disabled?: boolean }) {

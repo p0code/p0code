@@ -1,4 +1,4 @@
-import { ThreadTeamDialog } from "./ThreadTeamDialog";
+import { ThreadTeamDialog, teamThreadIdFor } from "./ThreadTeamDialog";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -675,11 +675,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
   const applyThreadModelPick = useApplyThreadModelPick();
-  const teamThreadId = useComposerDraftStore((store) =>
+  const draftTeamThreadId = useComposerDraftStore((store) =>
     typeof composerDraftTarget === "string"
       ? (store.draftThreadsByThreadKey[composerDraftTarget]?.threadId ?? activeThreadId)
       : composerDraftTarget.threadId,
   );
+  const teamThreadId = teamThreadIdFor(draftTeamThreadId, activeThread);
   const composerDraft = useComposerThreadDraft(composerDraftTarget);
   const composerDraftTargetKeyRef = useRef("");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed draft target key to a ref read by async handlers

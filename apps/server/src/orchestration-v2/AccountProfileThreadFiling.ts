@@ -10,7 +10,8 @@ import * as Orchestrator from "./Orchestrator.ts";
 
 /**
  * Files each new listed thread under the active account profile, so "No project" threads separate
- * like projects do, and forgets deleted threads. Threads under a filed project need no entry.
+ * like projects do, and forgets deleted threads (their profile and team entries). Threads under a
+ * filed project need no entry.
  */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -27,6 +28,10 @@ export const layer = Layer.effectDiscard(
         const current = yield* settings.getSettings;
         if (Object.hasOwn(current.threadAccountProfileIds, event.threadId)) {
           yield* settings.updateSettings({ threadAccountProfileIds: { [event.threadId]: null } });
+        }
+        // Saving "default" removes the thread's team entry.
+        if (Object.hasOwn(current.threadTeams ?? {}, event.threadId)) {
+          yield* settings.updateSettings({ threadTeams: { [event.threadId]: "default" } });
         }
       }
     });

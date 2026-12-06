@@ -1,4 +1,4 @@
-import { type AgentTeam } from "@t3tools/contracts";
+import { type AgentTeam, resolveAgentTeam } from "@t3tools/contracts";
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
@@ -173,4 +173,25 @@ ${JSON.stringify(
 export function t3TeamPrompt(prompt: string, team: AgentTeam | null): string {
   if (prompt.trimStart().startsWith("/")) return prompt;
   return `<t3_code_team_instructions>\n${t3TeamInstructions(team)}\n</t3_code_team_instructions>\n\n${prompt}`;
+}
+
+/**
+ * A turn's team block: the active roster, an off notice only for a thread that opted out, or nothing.
+ * Delegated children and providers without p0code's MCP tools never get one.
+ */
+export function t3ThreadTeamPrompt(
+  prompt: string,
+  input: {
+    readonly settings: Parameters<typeof resolveAgentTeam>[0];
+    readonly threadId: string;
+    readonly delegated: boolean;
+    readonly hasT3Mcp: boolean;
+  },
+): string {
+  if (input.delegated || !input.hasT3Mcp) return prompt;
+  const team = resolveAgentTeam(input.settings, input.threadId);
+  if (team !== null) return t3TeamPrompt(prompt, team);
+  return input.settings.threadTeams?.[input.threadId] === null
+    ? t3TeamPrompt(prompt, null)
+    : prompt;
 }

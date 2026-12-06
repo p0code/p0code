@@ -7,7 +7,7 @@ import * as Schedule from "effect/Schedule";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { expiringUsageLeft, idleCompactionCandidate } from "./IdleCompaction.ts";
+import { expiringUsageLeft, usageExpiryCompactionCandidate } from "./IdleCompaction.ts";
 import { dispatchIdleCompaction, readIdleCompactionRecords } from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -17,10 +17,9 @@ const SWEEP_EVERY = Duration.minutes(5);
 const RECENT_MS = 7 * 24 * 60 * 60_000;
 
 /**
- * Spends quota that would otherwise lapse: while a Claude account's weekly or
- * monthly window is about to reset with usage left, compacts its large idle
- * threads, so returning to them costs less of the next window. At most one per
- * instance per sweep, so the next sweep sees what the last one used.
+ * Spends quota about to lapse: before a Claude weekly or monthly window resets with usage left,
+ * compacts one large idle thread per instance per sweep, the most recently used first. Threads the
+ * user may still be on are skipped (see usageExpiryCompactionCandidate).
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -66,7 +65,7 @@ export const make = Effect.gen(function* () {
       )
         continue;
       const records = yield* readIdleCompactionRecords(projections, thread);
-      const candidate = records === null ? null : idleCompactionCandidate(records, nowMs);
+      const candidate = records === null ? null : usageExpiryCompactionCandidate(records, nowMs);
       if (candidate === null) continue;
       yield* dispatchIdleCompaction(orchestrator, id, candidate.runId);
       accounts.delete(thread.providerInstanceId);

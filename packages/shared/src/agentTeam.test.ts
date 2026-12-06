@@ -33,6 +33,9 @@ it("replaces rosters and options, preserves other threads, and restores inherita
   expect(settings.threadTeams?.b).toBeNull();
   settings = applyServerSettingsPatch(settings, { threadTeams: { a: "default" } });
   expect(resolveAgentTeam(settings, "a")).toEqual(changed);
+  // Inheriting leaves no entry behind, so the thread no longer counts as having its own choice.
+  expect(Object.hasOwn(settings.threadTeams ?? {}, "a")).toBe(false);
+  expect(settings.threadTeams?.b).toBeNull();
   settings = applyServerSettingsPatch(settings, { defaultTeam: null });
   expect(resolveAgentTeam(settings, "a")).toBeNull();
 });
