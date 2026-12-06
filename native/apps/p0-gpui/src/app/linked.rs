@@ -194,6 +194,21 @@ impl P0App {
         }
     }
 
+    /// A link from outside the window (a launch argument). False while the thread is not known
+    /// yet, so the caller can ask again as the lists arrive.
+    pub(crate) fn open_outside_link(&mut self, href: &str, cx: &mut Context<Self>) -> bool {
+        let Some(link) = parse_thread_link(href) else {
+            return true;
+        };
+        let resolved = self.resolve_thread(&link);
+        if matches!(resolved, Resolved::Local { .. } | Resolved::Linked { .. }) {
+            self.open_resolved(resolved, None, cx);
+            true
+        } else {
+            false
+        }
+    }
+
     pub(crate) fn open_linked(&mut self, target: LinkedTarget, cx: &mut Context<Self>) {
         self.view = View::Chat;
         self.dialog = None;

@@ -33,6 +33,11 @@ pub struct Cli {
     /// Run headless connectivity smoke check: connect, fetch shell snapshot, print counts, exit.
     #[arg(long)]
     pub smoke: bool,
+
+    /// A thread link (`t3-thread://v2/...` or a hosted `/threads/...` link) to open. A copy
+    /// already running on this home opens it instead.
+    #[arg(value_name = "THREAD_LINK")]
+    pub link: Option<String>,
 }
 
 impl Cli {

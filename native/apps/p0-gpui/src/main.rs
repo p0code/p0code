@@ -61,10 +61,29 @@ fn main() {
     let _instance = match InstanceLock::acquire(&cli.resolved_home()) {
         Ok(lock) => lock,
         Err(err) => {
+            if let (Some(link), instance::LockError::Held { .. }) = (cli.link.as_deref(), &err) {
+                if crate::thread_links::parse_thread_link(link).is_none() {
+                    eprintln!("p0-gpui: not a thread link: {link}");
+                    std::process::exit(2);
+                }
+                match instance::send_link(&cli.resolved_home(), link) {
+                    Ok(()) => {
+                        println!("p0-gpui: sent the link to the running copy");
+                        return;
+                    }
+                    Err(io) => eprintln!("p0-gpui: could not hand the link over: {io}"),
+                }
+            }
             eprintln!("p0-gpui: {err}");
             std::process::exit(3);
         }
     };
+    if let Some(link) = cli.link.as_deref()
+        && crate::thread_links::parse_thread_link(link).is_none()
+    {
+        eprintln!("p0-gpui: not a thread link: {link}");
+        std::process::exit(2);
+    }
 
     if cli.smoke {
         if let Err(err) = AppBridge::run_smoke(&cli) {
@@ -82,5 +101,5 @@ fn main() {
         }
     };
 
-    app::run_gui(bridge);
+    app::run_gui(bridge, cli.link.clone());
 }

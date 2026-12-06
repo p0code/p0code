@@ -11,6 +11,8 @@ use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 pub const LOCK_FILE: &str = "p0-gpui.lock";
+/// Where a second launch leaves a thread link for the running copy.
+pub const LINK_FILE: &str = "open-link";
 
 /// Holds the lock until dropped. The file is opened close-on-exec (Rust's default), so the `p0d`
 /// and terminals this app starts do not inherit it and keep the home locked after it exits.
@@ -91,9 +93,41 @@ impl InstanceLock {
     }
 }
 
+/// Leaves `link` for the copy running on `home`, replacing one it has not picked up yet.
+pub fn send_link(home: &Path, link: &str) -> io::Result<()> {
+    let staged = home.join(format!("{LINK_FILE}.{}.tmp", std::process::id()));
+    std::fs::write(&staged, link)?;
+    std::fs::rename(&staged, home.join(LINK_FILE))
+}
+
+/// The link a later launch left, taken so it opens once.
+pub fn take_link(home: &Path) -> Option<String> {
+    let path = home.join(LINK_FILE);
+    let link = std::fs::read_to_string(&path).ok()?;
+    std::fs::remove_file(&path).ok()?;
+    let link = link.trim();
+    (!link.is_empty()).then(|| link.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_left_by_a_second_launch_is_taken_once() {
+        let home = std::env::temp_dir().join(format!("p0-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        assert_eq!(take_link(&home), None);
+        send_link(&home, "t3-thread://v2/env/thread").unwrap();
+        send_link(&home, "t3-thread://v2/env/other").unwrap();
+        assert_eq!(
+            take_link(&home).as_deref(),
+            Some("t3-thread://v2/env/other")
+        );
+        assert_eq!(take_link(&home), None);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     fn temp_home(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("p0-lock-{name}-{}", std::process::id()));

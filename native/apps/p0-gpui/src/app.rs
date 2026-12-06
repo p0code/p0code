@@ -1397,7 +1397,46 @@ fn catalog_for(prefs: &LocalPrefs) -> Catalog {
     }
 }
 
-pub fn run_gui(bridge: Arc<AppBridge>) {
+const LINK_POLL: Duration = Duration::from_secs(1);
+const LINK_PATIENCE: u32 = 30;
+
+/// Opens the launch link, and any a later launch leaves in the home, once its thread is known.
+fn watch_for_links(
+    view: &Entity<P0App>,
+    home: std::path::PathBuf,
+    first: Option<String>,
+    cx: &mut App,
+) {
+    let view = view.downgrade();
+    cx.spawn(async move |cx| {
+        let mut waiting: Option<(String, u32)> = first.map(|link| (link, 0));
+        loop {
+            cx.background_executor().timer(LINK_POLL).await;
+            let taken = cx
+                .background_executor()
+                .spawn({
+                    let home = home.clone();
+                    async move { crate::instance::take_link(&home) }
+                })
+                .await;
+            if let Some(link) = taken {
+                waiting = Some((link, 0));
+            }
+            let Some((link, tries)) = waiting.take() else {
+                continue;
+            };
+            let Ok(opened) = view.update(cx, |app, cx| app.open_outside_link(&link, cx)) else {
+                return;
+            };
+            if !opened && tries < LINK_PATIENCE {
+                waiting = Some((link, tries + 1));
+            }
+        }
+    })
+    .detach();
+}
+
+pub fn run_gui(bridge: Arc<AppBridge>, initial_link: Option<String>) {
     let on_quit = bridge.clone();
     gpui_kit::application()
         .with_assets(crate::assets::AppAssets)
@@ -1420,6 +1459,7 @@ pub fn run_gui(bridge: Arc<AppBridge>) {
             let bridge_w = bridge.clone();
             gpui_kit::open_window(titlebar::window_options(), cx, move |window, cx| {
                 let view = cx.new(|cx| P0App::new(bridge_w.clone(), window, cx));
+                watch_for_links(&view, bridge_w.home().to_owned(), initial_link.clone(), cx);
                 let focus = view.read(cx).focus.clone();
                 window.focus(&focus, cx);
                 cx.new(|cx| Root::new(view, window, cx))
