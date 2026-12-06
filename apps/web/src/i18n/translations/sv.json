@@ -13396,5 +13396,7 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "35ae349f7df7a3bf": "Inloggningar",
+  "832c321fd6556f7d": "En per rad: en server-, ägar- eller arkiv-URL och sedan den tea-inloggning eller det konto som ska användas där. Annars väljer p0code ägarens konto och sedan ett som kan skriva."
 }

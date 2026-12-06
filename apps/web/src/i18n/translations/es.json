@@ -13385,5 +13385,7 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
+  "35ae349f7df7a3bf": "Inicios de sesión",
+  "832c321fd6556f7d": "Uno por línea: una URL de servidor, propietario o repositorio y, después, el inicio de sesión de tea o la cuenta que se usará allí. Si no, p0code elige la cuenta del propietario y luego una que pueda escribir."
 }

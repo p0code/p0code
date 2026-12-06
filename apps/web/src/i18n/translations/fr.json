@@ -13390,5 +13390,7 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "35ae349f7df7a3bf": "Connexions",
+  "832c321fd6556f7d": "Une par ligne : une URL de serveur, de propriétaire ou de dépôt, puis la connexion tea ou le compte à y utiliser. Sinon, p0code choisit le compte du propriétaire, puis un compte pouvant écrire."
 }

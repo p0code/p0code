@@ -391,7 +391,27 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
       kind: KIND,
       capabilities: CAPABILITIES,
 
-      getViewer: (input) => getViewer({ ...input, scope: "" }, "getViewer"),
+      // Keeps one account's cached issues from being served after the choice changes.
+      captureCredential: (input) =>
+        cli.resolveRepository({ cwd: input.cwd, host: input.host, repository: input.scope }).pipe(
+          Effect.map(({ command, baseUrl, login }) => ({
+            fingerprint: `${command}:${baseUrl}:${login}`,
+            use: <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
+          })),
+          Effect.mapError(
+            (error) =>
+              new IssueTrackerError({
+                tracker: KIND,
+                operation: "credential",
+                reason: reasonFor(error),
+                detail: error.detail,
+                cause: error,
+              }),
+          ),
+        ),
+
+      // The repository decides which of several accounts on its server is the viewer.
+      getViewer: (input) => getViewer({ ...input, scope: input.scope ?? "" }, "getViewer"),
 
       listIssues: Effect.fn("ForgejoIssueTracker.listIssues")(function* (input) {
         const page = parsePage(input.cursor);

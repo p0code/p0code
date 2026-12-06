@@ -13390,5 +13390,7 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "35ae349f7df7a3bf": "Logins",
+  "832c321fd6556f7d": "Um por linha: uma URL de servidor, proprietário ou repositório e, em seguida, o login do tea ou a conta a usar ali. Caso contrário, o p0code escolhe a conta do proprietário e depois uma que possa escrever."
 }
