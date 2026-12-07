@@ -13490,8 +13490,18 @@
   "ba5d6a2dbeaf4fa2": "Bloquer un modèle",
   "bb5251fd919e346b": "Tous les modèles",
   "b1477b765c9aec93": "Débloquer {label}",
-  "d69eb536d3194d8e": "Débloquer",
+  "3fa9109eef877005": "Débloquer",
   "7acfb1fe6801627b": "Les agents ne peuvent pas lancer de tâches déléguées, de juges ni de nouveaux fils sur un compte ou un modèle bloqué. Les sous-agents intégrés d'un fournisseur ne sont pas concernés.",
   "98aca02f20dbfa53": "Sélectionnez un environnement pour modifier ses modèles bloqués.",
-  "9def335e97007dd6": "bloquer refuser déléguer sous-agents modèles comptes fournisseurs"
+  "9def335e97007dd6": "bloquer refuser déléguer sous-agents modèles comptes fournisseurs",
+  "c071125fefc07230": "Déjà bloqué",
+  "189387f6b34302ba": "Rien n'est bloqué. Les agents peuvent utiliser n'importe quel compte ou modèle.",
+  "74f86f33a6bbcd79": "Compte entier",
+  "26350943731933cf": "Modèle",
+  "5ec91dd3780d99f3": "Absent du catalogue",
+  "d3b06c6bfe291ebb": "Bloquer des comptes entiers",
+  "693a20c0d45b710f": "Activez un compte pour bloquer tous ses modèles pour les sous-agents.",
+  "032d66e767d42d1f": "Aucun compte activé.",
+  "9adb332bc6ce753f": "Masquer les comptes désactivés",
+  "61b98b85a7be1143": "Afficher les comptes désactivés"
 }

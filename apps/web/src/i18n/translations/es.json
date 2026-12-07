@@ -13485,8 +13485,18 @@
   "ba5d6a2dbeaf4fa2": "Bloquear un modelo",
   "bb5251fd919e346b": "Todos los modelos",
   "b1477b765c9aec93": "Desbloquear {label}",
-  "d69eb536d3194d8e": "Desbloquear",
+  "3fa9109eef877005": "Desbloquear",
   "7acfb1fe6801627b": "Los agentes no pueden iniciar tareas delegadas, jueces ni hilos nuevos en una cuenta o un modelo bloqueado. Los subagentes integrados de un proveedor no se ven afectados.",
   "98aca02f20dbfa53": "Selecciona un entorno para editar sus modelos bloqueados.",
-  "9def335e97007dd6": "bloquear denegar delegar subagentes modelos cuentas proveedores"
+  "9def335e97007dd6": "bloquear denegar delegar subagentes modelos cuentas proveedores",
+  "c071125fefc07230": "Ya bloqueado",
+  "189387f6b34302ba": "No hay nada bloqueado. Los agentes pueden usar cualquier cuenta o modelo.",
+  "74f86f33a6bbcd79": "Cuenta completa",
+  "26350943731933cf": "Modelo",
+  "5ec91dd3780d99f3": "No está en el catálogo",
+  "d3b06c6bfe291ebb": "Bloquear cuentas completas",
+  "693a20c0d45b710f": "Activa una cuenta para bloquear todos sus modelos para los subagentes.",
+  "032d66e767d42d1f": "No hay cuentas habilitadas.",
+  "9adb332bc6ce753f": "Ocultar cuentas deshabilitadas",
+  "61b98b85a7be1143": "Mostrar cuentas deshabilitadas"
 }

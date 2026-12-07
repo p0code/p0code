@@ -1,17 +1,46 @@
 import type { BlockedSubagentModel } from "@t3tools/contracts";
 import { isBlockedForSubagents } from "@t3tools/shared/serverSettings";
-import { Trash2Icon } from "lucide-react";
+import { BanIcon, ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
+import { useState } from "react";
+import { cn } from "~/lib/utils";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useEnvironmentProviders } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { getAppModelOptionsForInstance } from "../../modelSelection";
-import { providerInstanceEntriesFor } from "../../providerInstances";
+import { providerInstanceEntriesFor, type ProviderInstanceEntry } from "../../providerInstances";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { getDisplayModelName } from "../chat/providerIconUtils";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Switch } from "../ui/switch";
 import { SettingsSection } from "./settingsLayout";
+
+const isSame = (left: BlockedSubagentModel, right: BlockedSubagentModel) =>
+  left.providerInstanceId === right.providerInstanceId && left.model === right.model;
+
+function AccountIcon({ entry }: { entry: ProviderInstanceEntry | undefined }) {
+  return (
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background/60">
+      {entry ? (
+        <ProviderInstanceIcon
+          driverKind={entry.driverKind}
+          displayName={entry.displayName}
+          accentColor={entry.accentColor}
+          acpRegistryAgentId={entry.acpRegistryAgentId}
+          acpRegistryIconUrl={entry.acpRegistryIconUrl}
+          className="size-4"
+          iconClassName="size-4"
+        />
+      ) : (
+        <BanIcon aria-hidden className="size-4 text-muted-foreground" />
+      )}
+    </span>
+  );
+}
 
 /** Accounts and models agents may not start delegated tasks on. Kept even after they leave the catalog. */
 export function BlockedSubagentsSettingsSection() {
@@ -31,45 +60,57 @@ export function BlockedSubagentsSettingsSection() {
   const blocked = settings.blockedSubagentModels;
   const save = (next: ReadonlyArray<BlockedSubagentModel>) =>
     update({ blockedSubagentModels: next });
-  const isSame = (left: BlockedSubagentModel, right: BlockedSubagentModel) =>
-    left.providerInstanceId === right.providerInstanceId && left.model === right.model;
   const toggle = (entry: BlockedSubagentModel) =>
     save(
       blocked.some((other) => isSame(other, entry))
         ? blocked.filter((other) => !isSame(other, entry))
         : [...blocked, entry],
     );
-  const nameOf = (instanceId: string) =>
-    entries.find((entry) => entry.instanceId === instanceId)?.displayName ?? instanceId;
+  const enabledEntries = entries.filter((entry) => entry.enabled);
+  const disabledEntries = entries.filter((entry) => !entry.enabled);
+  const [showDisabled, setShowDisabled] = useState(false);
   const firstEntry = entries[0];
+
+  const accountSwitch = (entry: ProviderInstanceEntry) => {
+    const checked = isBlockedForSubagents(settings, entry.instanceId);
+    return (
+      <label
+        key={entry.instanceId}
+        className={cn(
+          "flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-sm transition-colors",
+          checked
+            ? "border-destructive/40 bg-destructive/5"
+            : "border-border/70 bg-background/40 hover:bg-accent/40",
+        )}
+      >
+        <AccountIcon entry={entry} />
+        <span className="min-w-0 flex-1 truncate">{entry.displayName}</span>
+        <Switch
+          checked={checked}
+          onCheckedChange={() => toggle({ providerInstanceId: entry.instanceId })}
+          aria-label={gt("Block {name} for subagents", { name: entry.displayName })}
+        />
+      </label>
+    );
+  };
+
   return (
     <SettingsSection id="blocked-subagents" title={gt("Blocked for subagents")}>
-      <div className="space-y-3 px-3 py-3 sm:px-4">
-        <p className="text-xs text-muted-foreground">
-          <T>
-            Agents cannot start delegated tasks, judges or new threads on a blocked account or
-            model. A provider's own built-in subagents are not affected.
-          </T>
-        </p>
-        {disabled ? (
-          <p className="text-xs text-muted-foreground">
-            <T>Select an environment to edit its blocked models.</T>
-          </p>
-        ) : null}
-        <fieldset disabled={disabled} className="space-y-2.5">
-          {entries.map((entry) => (
-            <label
-              key={entry.instanceId}
-              className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/40 px-3 py-2 text-sm"
-            >
-              <Switch
-                checked={isBlockedForSubagents(settings, entry.instanceId)}
-                onCheckedChange={() => toggle({ providerInstanceId: entry.instanceId })}
-                aria-label={gt("Block {name} for subagents", { name: entry.displayName })}
-              />
-              <span className="truncate">{entry.displayName}</span>
-            </label>
-          ))}
+      <fieldset disabled={disabled} className="min-w-0 space-y-3 px-3 py-3 sm:px-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-64 space-y-1">
+            <p className="text-xs text-muted-foreground">
+              <T>
+                Agents cannot start delegated tasks, judges or new threads on a blocked account or
+                model. A provider's own built-in subagents are not affected.
+              </T>
+            </p>
+            {disabled ? (
+              <p className="text-xs text-muted-foreground">
+                <T>Select an environment to edit its blocked models.</T>
+              </p>
+            ) : null}
+          </div>
           {firstEntry ? (
             <ProviderModelPicker
               environmentId={environment?.environmentId ?? null}
@@ -78,39 +119,133 @@ export function BlockedSubagentsSettingsSection() {
               lockedProvider={null}
               instanceEntries={entries}
               modelOptionsByInstance={modelOptions}
+              popupAlign="end"
               triggerLabel={gt("Block a model")}
+              triggerIcon={<PlusIcon aria-hidden className="size-4" />}
+              triggerClassName="border-input bg-popover text-foreground shadow-xs/5 dark:bg-input/32"
+              getModelDisabledReason={(providerInstanceId, model) =>
+                isBlockedForSubagents(settings, providerInstanceId, model)
+                  ? gt("Already blocked")
+                  : null
+              }
               onInstanceModelChange={(providerInstanceId, model) => {
                 const entry = { providerInstanceId, model };
                 if (!blocked.some((other) => isSame(other, entry))) save([...blocked, entry]);
               }}
             />
           ) : null}
-          {blocked.length > 0 ? (
-            <ul className="space-y-1">
-              {blocked.map((entry) => {
-                const label = `${nameOf(entry.providerInstanceId)} / ${entry.model ?? gt("All models")}`;
-                return (
-                  <li
-                    key={`${entry.providerInstanceId}:${entry.model ?? ""}`}
-                    className="flex items-center gap-2 text-sm"
+        </div>
+        {blocked.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-center text-xs text-muted-foreground">
+            <T>Nothing blocked. Agents can use any account or model.</T>
+          </p>
+        ) : (
+          <ul className="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/70 bg-background/40">
+            {blocked.map((item) => {
+              const entry = entries.find((other) => other.instanceId === item.providerInstanceId);
+              const accountName = entry?.displayName ?? item.providerInstanceId;
+              const option =
+                item.model === undefined
+                  ? undefined
+                  : modelOptions.get(item.providerInstanceId)?.find((o) => o.slug === item.model);
+              const title =
+                item.model === undefined
+                  ? accountName
+                  : option
+                    ? getDisplayModelName(option)
+                    : item.model;
+              const detail =
+                item.model === undefined
+                  ? gt("All models")
+                  : [accountName, option?.subProvider].filter(Boolean).join(" · ");
+              const label = item.model === undefined ? title : `${title} · ${accountName}`;
+              return (
+                <li
+                  key={`${item.providerInstanceId}:${item.model ?? ""}`}
+                  className="flex items-center gap-2.5 px-2.5 py-2"
+                >
+                  <AccountIcon entry={entry} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className={cn("truncate text-sm", !option && item.model && "font-mono")}
+                      >
+                        {title}
+                      </span>
+                      {item.model === undefined ? (
+                        <Badge variant="error" size="sm">
+                          <T context="badge on a block that covers every model of an account">
+                            Whole account
+                          </T>
+                        </Badge>
+                      ) : option ? (
+                        <Badge variant="outline" size="sm">
+                          <T context="badge on a block that covers one model">Model</T>
+                        </Badge>
+                      ) : (
+                        <Badge variant="warning" size="sm">
+                          <T context="badge on a blocked model the catalog no longer lists">
+                            Not in catalog
+                          </T>
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="truncate text-xs text-muted-foreground">{detail}</p>
+                  </div>
+                  <Button
+                    size="xs"
+                    variant="ghost-destructive"
+                    aria-label={gt("Unblock {label}", { label })}
+                    onClick={() => toggle(item)}
                   >
-                    <span className="min-w-0 flex-1 truncate">{label}</span>
-                    <Button
-                      size="icon-xs"
-                      variant="ghost-destructive"
-                      aria-label={gt("Unblock {label}", { label })}
-                      title={gt("Unblock")}
-                      onClick={() => toggle(entry)}
-                    >
-                      <Trash2Icon />
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-        </fieldset>
-      </div>
+                    <XIcon />
+                    <T>Unblock</T>
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </fieldset>
+      <fieldset disabled={disabled} className="min-w-0 space-y-2.5 px-3 py-3 sm:px-4">
+        <div className="space-y-0.5">
+          <h3 className="text-sm font-medium">
+            <T>Block whole accounts</T>
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            <T>Switch an account on to block all of its models for subagents.</T>
+          </p>
+        </div>
+        {enabledEntries.length > 0 ? (
+          <div className="grid gap-2 sm:grid-cols-2">{enabledEntries.map(accountSwitch)}</div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            <T>No enabled accounts.</T>
+          </p>
+        )}
+        {disabledEntries.length > 0 ? (
+          <Collapsible open={showDisabled} onOpenChange={setShowDisabled}>
+            <CollapsibleTrigger className="flex min-h-7 items-center gap-1.5 rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              <ChevronRightIcon
+                aria-hidden
+                className={cn(
+                  "size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                  showDisabled && "rotate-90",
+                )}
+              />
+              {showDisabled ? <T>Hide disabled accounts</T> : <T>Show disabled accounts</T>}
+              <Badge variant="secondary" size="sm">
+                {disabledEntries.length}
+              </Badge>
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              <div className="grid gap-2 pt-1.5 sm:grid-cols-2">
+                {disabledEntries.map(accountSwitch)}
+              </div>
+            </CollapsiblePanel>
+          </Collapsible>
+        ) : null}
+      </fieldset>
     </SettingsSection>
   );
 }
