@@ -185,20 +185,19 @@ export const make = Effect.gen(function* () {
     // selected, a crashed helper); the same work then goes to another ready provider.
     return yield* run(attempted).pipe(
       Effect.catchTags({
-        TextGenerationError: (error) =>
-          Effect.gen(function* () {
-            if (operation === "generateReviewGuide") return yield* error;
-            const settings = yield* readSettings.pipe(Effect.mapError(() => error));
-            const next = pickFallback(settings, attempted, false);
-            if (next === null) return yield* error;
-            yield* Effect.logWarning("Text generation failed; retrying on another provider", {
-              operation,
-              from: attempted.instanceId,
-              to: next.instanceId,
-              detail: error.detail,
-            });
-            return yield* run(next).pipe(Effect.mapError(() => error));
-          }),
+        TextGenerationError: Effect.fn("TextGeneration.retryOnFallback")(function* (error) {
+          if (operation === "generateReviewGuide") return yield* error;
+          const settings = yield* readSettings.pipe(Effect.mapError(() => error));
+          const next = pickFallback(settings, attempted, false);
+          if (next === null) return yield* error;
+          yield* Effect.logWarning("Text generation failed; retrying on another provider", {
+            operation,
+            from: attempted.instanceId,
+            to: next.instanceId,
+            detail: error.detail,
+          });
+          return yield* run(next).pipe(Effect.mapError(() => error));
+        }),
       }),
     );
   });
