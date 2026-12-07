@@ -11,6 +11,7 @@ import { cn } from "~/lib/utils";
 import { environmentThreadDetails } from "../../state/threads";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { EnvironmentSubagentAvatar, SubagentElapsed, V2LifecycleRow } from "./V2LifecycleRow";
+import { HandoffRequestCard } from "./HandoffRequestCard";
 import { WorkLogBlock } from "./WorkLog";
 
 import { LinkRequestCard } from "./LinkRequestCard";
@@ -34,6 +35,15 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     );
   }
   if (item.type === "feedback_request") return null;
+  if (item.type === "handoff_request") {
+    return (
+      <HandoffRequestCard
+        environmentId={ctx.activeThreadEnvironmentId}
+        item={item}
+        visibility={visibility}
+      />
+    );
+  }
   if (item.type === "link_request") {
     return (
       <LinkRequestCard
