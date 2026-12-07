@@ -30,7 +30,12 @@ import {
 } from "../ui/dialog";
 import { SettingsSection } from "./settingsLayout";
 import { PluginConsentDialog } from "./PluginConsentDialog";
-import { pluginInstallError, pluginUpload, validGithubInput } from "./pluginInstall.logic";
+import {
+  isPluginAlreadyUpToDate,
+  pluginInstallError,
+  pluginUpload,
+  validGithubInput,
+} from "./pluginInstall.logic";
 
 export function PluginInstaller({
   environmentId,
@@ -60,6 +65,7 @@ export function PluginInstaller({
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   /** The staged manifest and where that version came from, which may differ from the active one. */
   const [review, setReview] = useState<{
     readonly manifest: PluginManifest;
@@ -94,8 +100,11 @@ export function PluginInstaller({
     if (origin?.kind === "catalog") return gt("Plugin shop");
     return origin?.path || gt("Uploaded file");
   };
-  const fail = (cause: Cause.Cause<unknown>) =>
-    setError(m(pluginInstallError(Cause.squash(cause))));
+  const fail = (cause: Cause.Cause<unknown>) => {
+    const failure = Cause.squash(cause);
+    if (isPluginAlreadyUpToDate(failure)) setNotice(m(pluginInstallError(failure)));
+    else setError(m(pluginInstallError(failure)));
+  };
   const refresh = () => {
     installations.refresh();
     onChange?.();
@@ -103,6 +112,7 @@ export function PluginInstaller({
   const run = async (action: () => ReturnType<typeof install>) => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     const result = await action();
     if (result._tag === "Failure") fail(result.cause);
     else {
@@ -247,6 +257,11 @@ export function PluginInstaller({
                 {error}
               </p>
             ) : null}
+            {notice && !dialogOpen ? (
+              <p role="status" className="text-muted-foreground">
+                {notice}
+              </p>
+            ) : null}
             <p className="text-muted-foreground">
               <T>Drop a plugin folder or .zip here to add it.</T>
             </p>
@@ -360,22 +375,34 @@ export function PluginInstaller({
                         disabled={
                           !allowed ||
                           busy ||
-                          !installed.snapshot.plugins.find(
+                          !installed.snapshot.plugins.some(
                             (plugin) => plugin.manifest.id === record.id,
-                          )?.enabled
+                          )
                         }
                         onClick={async () => {
+                          const enabled =
+                            installed.snapshot.plugins.find(
+                              (plugin) => plugin.manifest.id === record.id,
+                            )?.enabled !== true;
+                          setError(null);
+                          setNotice(null);
                           setBusy(true);
                           const result = await setEnabled({
                             environmentId,
-                            input: { pluginId: record.id, enabled: false },
+                            input: { pluginId: record.id, enabled },
                           });
                           if (result._tag === "Failure") fail(result.cause);
                           refresh();
                           setBusy(false);
                         }}
                       >
-                        <T>Disable</T>
+                        {installed.snapshot.plugins.find(
+                          (plugin) => plugin.manifest.id === record.id,
+                        )?.enabled === true ? (
+                          <T>Disable</T>
+                        ) : (
+                          <T>Enable</T>
+                        )}
                       </Button>
                       <Button
                         size="sm"
