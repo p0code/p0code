@@ -13491,8 +13491,18 @@
   "ba5d6a2dbeaf4fa2": "Modell sperren",
   "bb5251fd919e346b": "Alle Modelle",
   "b1477b765c9aec93": "{label} entsperren",
-  "d69eb536d3194d8e": "Entsperren",
+  "3fa9109eef877005": "Entsperren",
   "7acfb1fe6801627b": "Agenten können auf einem gesperrten Konto oder Modell keine delegierten Aufgaben, Richter oder neuen Threads starten. Die eingebauten Subagenten eines Anbieters sind nicht betroffen.",
   "98aca02f20dbfa53": "Wähle eine Umgebung, um ihre gesperrten Modelle zu bearbeiten.",
-  "9def335e97007dd6": "sperren verbieten delegieren subagenten modelle konten anbieter"
+  "9def335e97007dd6": "sperren verbieten delegieren subagenten modelle konten anbieter",
+  "c071125fefc07230": "Bereits gesperrt",
+  "189387f6b34302ba": "Nichts gesperrt. Agenten können jedes Konto und jedes Modell nutzen.",
+  "74f86f33a6bbcd79": "Ganzes Konto",
+  "26350943731933cf": "Modell",
+  "5ec91dd3780d99f3": "Nicht im Katalog",
+  "d3b06c6bfe291ebb": "Ganze Konten sperren",
+  "693a20c0d45b710f": "Schalte ein Konto ein, um alle seine Modelle für Subagenten zu sperren.",
+  "032d66e767d42d1f": "Keine aktivierten Konten.",
+  "9adb332bc6ce753f": "Deaktivierte Konten ausblenden",
+  "61b98b85a7be1143": "Deaktivierte Konten anzeigen"
 }

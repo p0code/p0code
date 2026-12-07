@@ -13505,8 +13505,18 @@
   "ba5d6a2dbeaf4fa2": "Block a model",
   "bb5251fd919e346b": "All models",
   "b1477b765c9aec93": "Unblock {label}",
-  "d69eb536d3194d8e": "Unblock",
+  "3fa9109eef877005": "Unblock",
   "7acfb1fe6801627b": "Agents cannot start delegated tasks, judges or new threads on a blocked account or model. A provider's own built-in subagents are not affected.",
   "98aca02f20dbfa53": "Select an environment to edit its blocked models.",
-  "9def335e97007dd6": "block deny delegate subagents models accounts providers"
+  "9def335e97007dd6": "block deny delegate subagents models accounts providers",
+  "c071125fefc07230": "Already blocked",
+  "189387f6b34302ba": "Nothing blocked. Agents can use any account or model.",
+  "74f86f33a6bbcd79": "Whole account",
+  "26350943731933cf": "Model",
+  "5ec91dd3780d99f3": "Not in catalog",
+  "d3b06c6bfe291ebb": "Block whole accounts",
+  "693a20c0d45b710f": "Switch an account on to block all of its models for subagents.",
+  "032d66e767d42d1f": "No enabled accounts.",
+  "9adb332bc6ce753f": "Hide disabled accounts",
+  "61b98b85a7be1143": "Show disabled accounts"
 }

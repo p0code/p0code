@@ -13496,8 +13496,18 @@
   "ba5d6a2dbeaf4fa2": "Blockera en modell",
   "bb5251fd919e346b": "Alla modeller",
   "b1477b765c9aec93": "Avblockera {label}",
-  "d69eb536d3194d8e": "Avblockera",
+  "3fa9109eef877005": "Avblockera",
   "7acfb1fe6801627b": "Agenter kan inte starta delegerade uppgifter, domare eller nya trådar på ett blockerat konto eller en blockerad modell. En leverantörs egna inbyggda underagenter påverkas inte.",
   "98aca02f20dbfa53": "Välj en miljö för att redigera dess blockerade modeller.",
-  "9def335e97007dd6": "blockera neka delegera underagenter modeller konton leverantörer"
+  "9def335e97007dd6": "blockera neka delegera underagenter modeller konton leverantörer",
+  "c071125fefc07230": "Redan blockerad",
+  "189387f6b34302ba": "Inget är blockerat. Agenter kan använda alla konton och modeller.",
+  "74f86f33a6bbcd79": "Hela kontot",
+  "26350943731933cf": "Modell",
+  "5ec91dd3780d99f3": "Finns inte i katalogen",
+  "d3b06c6bfe291ebb": "Blockera hela konton",
+  "693a20c0d45b710f": "Slå på ett konto för att blockera alla dess modeller för underagenter.",
+  "032d66e767d42d1f": "Inga aktiverade konton.",
+  "9adb332bc6ce753f": "Dölj inaktiverade konton",
+  "61b98b85a7be1143": "Visa inaktiverade konton"
 }
