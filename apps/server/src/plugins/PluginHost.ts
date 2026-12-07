@@ -501,6 +501,10 @@ const make = Effect.gen(function* () {
           }
           const index = plugins.findIndex((candidate) => candidate.manifest.id === id);
           const current = plugins[index];
+          // A new version keeps the plugin on or off as it was, and a first install is turned on:
+          // the person already consented to it. Removing a plugin turns it off.
+          const wasEnabled = infos.get(id)?.enabled === true;
+          const enabled = plugin !== null && (current === undefined || wasEnabled);
           if (current) {
             yield* stop(current);
             plugins.splice(index, 1);
@@ -516,9 +520,10 @@ const make = Effect.gen(function* () {
               message: null,
             });
           }
-          yield* settingsService
-            .updateSettings({ plugins: { [id]: { enabled: false } } })
+          const settings = yield* settingsService
+            .updateSettings({ plugins: { [id]: { enabled } } })
             .pipe(Effect.orDie);
+          yield* reconcileUnlocked(settings.plugins);
           yield* publish;
         }),
       ),
