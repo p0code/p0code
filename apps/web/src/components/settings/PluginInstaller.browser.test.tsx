@@ -28,6 +28,7 @@ vi.mock("../../state/server", async () => {
         "pluginsInstall",
         "pluginsConsent",
         "pluginsUpdate",
+        "pluginsShopUpdate",
         "pluginsRollback",
         "pluginsRemove",
         "pluginsSetEnabled",
@@ -101,6 +102,7 @@ function reset() {
   state.commands = {
     pluginsInstall: vi.fn(async () => stage()),
     pluginsUpdate: vi.fn(async () => stage()),
+    pluginsShopUpdate: vi.fn(async () => stage()),
     pluginsConsent: vi.fn(async () => {
       const result = stage();
       const record = { ...result.value.record, activeVersion: "2.0.0", stagedVersion: null };
