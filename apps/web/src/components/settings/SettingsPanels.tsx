@@ -6,6 +6,7 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import {
+  AuthDiagnosticsReadScope,
   type DesktopUpdateChannel,
   globalIdleCompaction,
   IDLE_COMPACTION_MODES,
@@ -38,7 +39,7 @@ import { CheckIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { m as resolveMessage } from "~/i18n/messages";
 import { environmentIdsKey } from "~/state/environmentAtomList";
-import { environmentSessionStatesAtom } from "~/state/session";
+import { environmentSessionStatesAtom, useEnvironmentsWithScope } from "~/state/session";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import {
   canCheckForUpdate,
@@ -2690,8 +2691,15 @@ export function AboutSettingsPanel() {
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { connectedEnvironments } = useSettingsScope();
+  const diagnosticsReaders = useEnvironmentsWithScope(
+    connectedEnvironments,
+    AuthDiagnosticsReadScope,
+  );
+  // Measuring storage needs the diagnostics permission, as the Usage page it came from did.
   const storageEnvironments = connectedEnvironments.filter(
-    (environment) => environment.serverConfig?.environment.capabilities.agentStorage === true,
+    (environment) =>
+      environment.serverConfig?.environment.capabilities.agentStorage === true &&
+      diagnosticsReaders.has(environment.environmentId),
   );
 
   return (
