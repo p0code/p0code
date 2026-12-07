@@ -476,7 +476,12 @@ export function SourceControlSettingsPanel() {
         }),
     useMessages(),
   );
-  const result = discovery.data ?? EMPTY_DISCOVERY_RESULT;
+  const discovered = discovery.data ?? EMPTY_DISCOVERY_RESULT;
+  // Version control systems we cannot drive yet (Jujutsu) stay out of the list.
+  const result = {
+    ...discovered,
+    versionControlSystems: discovered.versionControlSystems.filter((item) => item.implemented),
+  };
   const hasVersionControlSystems = result.versionControlSystems.length > 0;
   const hasDiscoveryItems = hasVersionControlSystems || result.sourceControlProviders.length > 0;
   const isInitialScanPending = discovery.isPending && discovery.data === null;
