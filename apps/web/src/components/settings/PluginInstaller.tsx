@@ -51,6 +51,7 @@ export function PluginInstaller({
   const install = useAtomCommand(serverEnvironment.pluginsInstall, { reportFailure: false });
   const setEnabled = useAtomCommand(serverEnvironment.pluginsSetEnabled, { reportFailure: false });
   const update = useAtomCommand(serverEnvironment.pluginsUpdate, { reportFailure: false });
+  const shopUpdate = useAtomCommand(serverEnvironment.pluginsShopUpdate, { reportFailure: false });
   const consent = useAtomCommand(serverEnvironment.pluginsConsent, { reportFailure: false });
   const rollback = useAtomCommand(serverEnvironment.pluginsRollback, { reportFailure: false });
   const remove = useAtomCommand(serverEnvironment.pluginsRemove, { reportFailure: false });
@@ -336,8 +337,9 @@ export function PluginInstaller({
                           } else if (origin?.kind === "local" && !origin.path) {
                             setUpdateId(record.id);
                             setMode("local");
-                          } else
-                            void run(() => update({ environmentId, input: { id: record.id } }));
+                          } else if (origin?.kind === "catalog")
+                            void run(() => shopUpdate({ environmentId, input: { id: record.id } }));
+                          else void run(() => update({ environmentId, input: { id: record.id } }));
                         }}
                       >
                         <T>Update</T>
