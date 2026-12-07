@@ -207,5 +207,4 @@ describe("AddProjectToMachineDialog", () => {
     await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
     expect(onReady).toHaveBeenCalledWith(scopeProjectRef(targetEnvironmentId, projectId));
   });
-
 });
