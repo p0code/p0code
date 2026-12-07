@@ -14,7 +14,7 @@ you can also sign in from **Settings > Providers** in the mobile app.
 
 - **Remote sign-in**: Paste the temporary code (or full URL) from Google's completion page into p0code's code field.
 - **Manual binary**: Install [Antigravity CLI](https://antigravity.google/docs/getting-started) and set **Binary path** to `agy`. Leave blank to use the managed runtime (or `PATH`).
-- **Updates**: Click **Update Antigravity** in provider settings. p0code requires Antigravity **1.5.1+** (1.5.12+ recommended); running threads finish on their original runtime.
+- **Updates**: Click **Update Antigravity** in provider settings. p0code requires Antigravity **1.5.1+** (1.5.22+ recommended); running threads finish on their original runtime.
 
 ### Sign-in methods
 
@@ -149,9 +149,9 @@ T3 does not support Antigravity goal status, pause, resume, or clear commands.
 ## Check access and troubleshoot
 
 Open **Usage > Limits** to see the remaining Gemini and shared Claude/GPT allowances
-for Google sign-ins. p0code reads them from the Antigravity CLI's `/usage` prompt,
-which reports the same five-hour and weekly limits and reset times as the agent; a
-reading is kept for five minutes. Limits include usage outside p0code.
+for Google sign-ins. p0code reads them with `agy usage`, which needs Antigravity
+1.5.22 or newer and reports the same five-hour and weekly limits and reset times as
+the agent. Limits are re-read at most every five minutes and include usage outside p0code.
 
 A server restart keeps your Google sign-in. The provider shows the saved account
 until a session, a refresh, or a sign-out reports something new.

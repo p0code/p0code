@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { EnvironmentId, type PluginManifest, type PluginsInstalledList } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import * as Cause from "effect/Cause";
 import { render } from "../../../test/render";
 import "~/index.css";
@@ -27,6 +28,7 @@ vi.mock("../../state/server", async () => {
         "pluginsInstall",
         "pluginsConsent",
         "pluginsUpdate",
+        "pluginsShopUpdate",
         "pluginsRollback",
         "pluginsRemove",
         "pluginsSetEnabled",
@@ -37,6 +39,8 @@ vi.mock("../../state/server", async () => {
     ),
   };
 });
+vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "local" }));
+vi.mock("../../state/session", () => ({ readPreparedConnection: () => null }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: { name: string }) => state.commands[command.name],
 }));
@@ -98,6 +102,7 @@ function reset() {
   state.commands = {
     pluginsInstall: vi.fn(async () => stage()),
     pluginsUpdate: vi.fn(async () => stage()),
+    pluginsShopUpdate: vi.fn(async () => stage()),
     pluginsConsent: vi.fn(async () => {
       const result = stage();
       const record = { ...result.value.record, activeVersion: "2.0.0", stagedVersion: null };
@@ -231,4 +236,118 @@ it("routes the native folder picker to the selected desktop backend", async () =
     input: { source: "/fixture/dist" },
   });
   expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
+});
+
+const dropOn = (target: Element, file: File) => {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(file);
+  target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+};
+
+it("uploads a dropped archive and waits for consent", async () => {
+  reset();
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
+  );
+  dropOn(screen.getByTestId("plugin-drop-zone").element(), new File(["zip"], "plugin.zip"));
+  await expect
+    .element(screen.getByRole("heading", { name: "Review plugin capabilities" }))
+    .toBeVisible();
+  expect(state.commands.pluginsInstall).toHaveBeenCalledWith(
+    expect.objectContaining({
+      input: expect.objectContaining({ upload: expect.objectContaining({ name: "plugin.zip" }) }),
+    }),
+  );
+  expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
+});
+
+it("hands the local desktop server the path of a dropped archive", async () => {
+  reset();
+  const previous = Object.getOwnPropertyDescriptor(window, "desktopBridge");
+  Object.defineProperty(window, "desktopBridge", {
+    configurable: true,
+    value: {
+      getLocalEnvironmentBootstraps: () => [],
+      getLocalEnvironmentEnabled: () => true,
+      getPathForFile: () => "/downloads/plugin.zip",
+    },
+  });
+  using _bridge = {
+    [Symbol.dispose]() {
+      if (previous) Object.defineProperty(window, "desktopBridge", previous);
+      else Reflect.deleteProperty(window, "desktopBridge");
+    },
+  };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  dropOn(screen.getByTestId("plugin-drop-zone").element(), new File(["zip"], "plugin.zip"));
+  await vi.waitFor(() =>
+    expect(state.commands.pluginsInstall).toHaveBeenCalledWith({
+      environmentId: "local",
+      input: { source: "/downloads/plugin.zip" },
+    }),
+  );
+});
+
+it("ignores a drop while a dialog is open", async () => {
+  reset();
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
+  );
+  await screen.getByRole("button", { name: "Add plugin" }).click();
+  dropOn(screen.getByTestId("plugin-drop-zone").element(), new File(["zip"], "plugin.zip"));
+  await screen.getByRole("textbox", { name: "GitHub URL" }).fill("owner/repo");
+  await screen.getByRole("button", { name: "Install" }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Review plugin capabilities" }))
+    .toBeVisible();
+  expect(state.commands.pluginsInstall).toHaveBeenCalledOnce();
+  expect(state.commands.pluginsInstall).toHaveBeenCalledWith({
+    environmentId: "remote",
+    input: { source: "owner/repo" },
+  });
+});
+
+it("adds a dropped plugin even after an Update dialog was closed", async () => {
+  reset();
+  stage();
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
+  );
+  await screen.getByRole("button", { name: "Update", exact: true }).click();
+  await expect.element(screen.getByRole("textbox", { name: "GitHub URL" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByRole("textbox", { name: "GitHub URL" })).not.toBeInTheDocument();
+  dropOn(screen.getByTestId("plugin-drop-zone").element(), new File(["zip"], "plugin.zip"));
+  await vi.waitFor(() => expect(state.commands.pluginsInstall).toHaveBeenCalledOnce());
+  expect(state.commands.pluginsUpdate).not.toHaveBeenCalled();
+});
+
+it("shows where a staged version came from when it differs from the active one", async () => {
+  reset();
+  const staged = stage().value.record;
+  const active = {
+    ...staged.versions[0]!,
+    version: "1.0.0",
+    source: { kind: "github" as const, url: "owner/repo" },
+    consented: true,
+  };
+  state.data = {
+    ...state.data,
+    installations: [
+      {
+        ...staged,
+        versions: [
+          active,
+          { ...staged.versions[0]!, source: { kind: "local" as const, path: "/tmp/other" } },
+        ],
+      },
+    ],
+  };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await screen.getByRole("button", { name: "Review and activate" }).click();
+  await expect.element(screen.getByRole("dialog").getByText("Source: /tmp/other")).toBeVisible();
 });

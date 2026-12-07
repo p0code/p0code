@@ -16,6 +16,7 @@ import { pluginCapabilityCopy, pluginCapabilityLabel } from "./pluginCapabilityC
 /** The one consent dialog every install path shows before plugin code can run. */
 export function PluginConsentDialog({
   manifest,
+  source,
   open,
   busy,
   allowed,
@@ -24,6 +25,8 @@ export function PluginConsentDialog({
   onConfirm,
 }: {
   readonly manifest: PluginManifest | null;
+  /** Where this version came from, shown because an update can come from somewhere new. */
+  readonly source?: string | undefined;
   readonly open: boolean;
   readonly busy: boolean;
   readonly allowed: boolean;
@@ -59,6 +62,13 @@ export function PluginConsentDialog({
               <p className="font-mono">
                 {manifest.id} · {manifest.version}
               </p>
+              {source ? (
+                <p className="break-all">
+                  <T>
+                    Source: <Var>{source}</Var>
+                  </T>
+                </p>
+              ) : null}
               <p>{manifest.description}</p>
               <p>
                 <T>

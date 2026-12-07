@@ -152,7 +152,11 @@ function listCursorKey(project: ProjectTrackerBinding): string {
 }
 
 function viewerKey(project: ProjectTrackerBinding): string {
-  return project.accountId === null ? project.host : `${project.host} ${project.accountId}`;
+  return project.tracker === "github" || project.tracker === "forgejo"
+    ? `${project.host} ${project.scope}`
+    : project.accountId === null
+      ? project.host
+      : `${project.host} ${project.accountId}`;
 }
 
 function isTrackerUnusable(error: IssueTrackerError): boolean {
@@ -246,7 +250,9 @@ const make = Effect.gen(function* () {
   });
   /** After a write, the next read must see it. */
   const invalidateDetail = (project: ProjectTrackerBinding, key: string) =>
-    Cache.invalidate(details, new DetailRead(detailCacheKey(project, key), Effect.never));
+    project.tracker === "github"
+      ? Cache.invalidateAll(details)
+      : Cache.invalidate(details, new DetailRead(detailCacheKey(project, key), Effect.never));
 
   const resolveStandaloneBindings = (
     binding: IssueTrackerProjectBinding | undefined,
@@ -427,7 +433,11 @@ const make = Effect.gen(function* () {
       if (viewerRequests.has(key)) continue;
       const request = yield* Effect.cached(
         project.api
-          .getViewer({ cwd: project.project.workspaceRoot, host: project.host })
+          .getViewer({
+            cwd: project.project.workspaceRoot,
+            host: project.host,
+            scope: project.scope,
+          })
           .pipe(Effect.tap((viewer) => Effect.sync(() => viewers.set(key, viewer)))),
       );
       viewerRequests.set(key, request);
@@ -595,20 +605,38 @@ const make = Effect.gen(function* () {
         input.refresh === true ? invalidateDetail(project, input.key) : Effect.void,
       ),
       Effect.flatMap((project) =>
-        Cache.get(
-          details,
-          new DetailRead(
-            detailCacheKey(project, input.key),
-            project.api
-              .getIssue({
-                cwd: project.project.workspaceRoot,
-                host: project.host,
-                scope: project.scope,
-                key: input.key,
-              })
-              .pipe(Effect.mapError(toIssueError("detail"))),
-          ),
-        ).pipe(Effect.map((issue) => toDetail(project, issue))),
+        Effect.gen(function* () {
+          const target = {
+            cwd: project.project.workspaceRoot,
+            host: project.host,
+            scope: project.scope,
+          };
+          const credential =
+            project.api.captureCredential === undefined
+              ? undefined
+              : yield* project.api
+                  .captureCredential(target)
+                  .pipe(Effect.mapError(toIssueError("detail")));
+          const use = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            credential?.use(effect) ?? effect;
+          return yield* use(
+            Cache.get(
+              details,
+              new DetailRead(
+                detailCacheKey(project, input.key) +
+                  (credential === undefined ? "" : ` ${credential.fingerprint}`),
+                project.api
+                  .getIssue({
+                    cwd: project.project.workspaceRoot,
+                    host: project.host,
+                    scope: project.scope,
+                    key: input.key,
+                  })
+                  .pipe(Effect.mapError(toIssueError("detail"))),
+              ),
+            ).pipe(Effect.map((issue) => toDetail(project, issue))),
+          );
+        }),
       ),
     );
 

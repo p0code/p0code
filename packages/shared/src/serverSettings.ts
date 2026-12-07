@@ -61,6 +61,25 @@ export function isModelSelectionProviderEnabled(
   return isUnconfiguredDefaultInstanceEnabled(selection.instanceId);
 }
 
+/**
+ * Whether Settings blocks agents from starting delegated tasks on this instance and model.
+ * Without a model, only a block on the whole instance counts.
+ */
+export function isBlockedForSubagents(
+  settings: Pick<ServerSettings, "blockedSubagentModels">,
+  instanceId: string,
+  model?: string,
+): boolean {
+  return settings.blockedSubagentModels.some(
+    (entry) =>
+      entry.providerInstanceId === instanceId &&
+      (entry.model === undefined || entry.model === model),
+  );
+}
+
+export const blockedForSubagentsMessage = (instanceId: string, model?: string) =>
+  `${model === undefined ? instanceId : `${instanceId}/${model}`} is blocked in Settings for subagents. Pick another model from orchestrator_capabilities.`;
+
 const TEXT_GENERATION_FALLBACK_DRIVERS = [
   "codex",
   "claudeAgent",
@@ -412,6 +431,8 @@ export function applyServerSettingsPatch(
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAccountProfileIds: projectAccountProfileIdsPatch,
     threadAccountProfileIds: threadAccountProfileIdsPatch,
+    threadTeams: threadTeamsPatch,
+    defaultTeam: defaultTeamPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
@@ -507,6 +528,17 @@ export function applyServerSettingsPatch(
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacementsBase = {
     ...next,
+    ...(threadTeamsPatch === undefined
+      ? {}
+      : {
+          // "default" means inherit, which is the same as no entry, so drop it instead of storing it.
+          threadTeams: Object.fromEntries(
+            Object.entries({ ...current.threadTeams, ...threadTeamsPatch }).filter(
+              ([, team]) => team !== "default",
+            ),
+          ),
+        }),
+    ...(defaultTeamPatch === undefined ? {} : { defaultTeam: defaultTeamPatch }),
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

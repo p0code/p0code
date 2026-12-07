@@ -482,7 +482,12 @@ export const make = Effect.gen(function* () {
               new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, { stream: truncated }),
             catch: binaryFileError,
           });
-          return { relativePath: target.relativePath, contents, byteLength: stat.size, truncated };
+          return {
+            relativePath: target.relativePath,
+            contents,
+            byteLength: truncated ? stat.size : offset,
+            truncated,
+          };
         }),
       (handle) =>
         handle === null

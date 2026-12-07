@@ -1394,6 +1394,31 @@ export function databaseReclaimMinutes(status: DatabaseStorageStatus): number {
   return Math.max(1, Math.ceil(liveGiB / 2));
 }
 
+export const StorageUsage = Schema.Struct({
+  sizes: Schema.Struct({
+    caches: Schema.Number,
+    tools: Schema.Number,
+    worktrees: Schema.Number,
+    userdata: Schema.Number,
+    other: Schema.Number,
+  }),
+  reclaimable: Schema.Number,
+  plan: Schema.String,
+  busy: Schema.Boolean,
+});
+export type StorageUsage = typeof StorageUsage.Type;
+
+export const AgentStoragePurgeResult = Schema.Struct({
+  bytesFreed: Schema.Number,
+  failed: Schema.Boolean,
+});
+export type AgentStoragePurgeResult = typeof AgentStoragePurgeResult.Type;
+
+export class StorageInspectionError extends Schema.TaggedError<StorageInspectionError>()(
+  "StorageInspectionError",
+  { message: Schema.String },
+) {}
+
 export const StorageCleanupReportEntry = Schema.Struct({
   kind: Schema.Literals(["worktree", "browser-artifacts", "logs"]),
   outcome: Schema.Literals(["removed", "kept", "failed"]),
@@ -1455,6 +1480,44 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
 });
 
+export const TeamAgent = Schema.Struct({
+  providerInstanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString,
+  options: Schema.optionalKey(ProviderOptionSelections),
+});
+export type TeamAgent = typeof TeamAgent.Type;
+export const TeamMember = Schema.Struct({
+  ...TeamAgent.fields,
+  id: Schema.String,
+  name: Schema.String,
+  whenToUse: Schema.String,
+  instructions: Schema.String,
+  runtimeMode: Schema.Literals(["inherit", "approval-required"]),
+});
+export type TeamMember = typeof TeamMember.Type;
+export const AgentTeam = Schema.Struct({
+  orchestrator: TeamAgent,
+  members: Schema.Array(TeamMember),
+});
+export type AgentTeam = typeof AgentTeam.Type;
+export const ThreadTeamOverrides = Schema.Record(
+  Schema.String,
+  Schema.Union([Schema.Literal("default"), Schema.NullOr(AgentTeam)]),
+);
+
+export function resolveAgentTeam(
+  settings: {
+    readonly defaultTeam?: AgentTeam | null;
+    readonly threadTeams?: typeof ThreadTeamOverrides.Type;
+  },
+  threadId: string,
+): AgentTeam | null {
+  const override = settings.threadTeams?.[threadId];
+  return override === undefined || override === "default"
+    ? (settings.defaultTeam ?? null)
+    : override;
+}
+
 export const JudgeMember = Schema.Struct({
   id: Schema.optionalKey(Schema.String),
   providerInstanceId: Schema.optionalKey(ProviderInstanceId),
@@ -1464,6 +1527,13 @@ export const JudgeMember = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type JudgeMember = typeof JudgeMember.Type;
+/** An account, or one model on it, that agents may not start delegated tasks on. */
+export const BlockedSubagentModel = Schema.Struct({
+  providerInstanceId: ProviderInstanceId,
+  /** Omitted blocks every model on the instance. */
+  model: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type BlockedSubagentModel = typeof BlockedSubagentModel.Type;
 const DEFAULT_JUDGE_INSTRUCTIONS =
   "Review independently for correctness bugs, security vulnerabilities, missed surfaces, and missing tests that would catch real regressions. Inspect the actual code. Report only actionable findings with severity (P0/P1/P2/P3), concrete file:line locations, impact, and evidence. No style nits. Do not edit files, commit, or run commands that modify the project. If no issues are found, say so explicitly.";
 export const DEFAULT_JUDGES: ReadonlyArray<JudgeMember> = [
@@ -1494,6 +1564,8 @@ export const DEFAULT_JUDGES: ReadonlyArray<JudgeMember> = [
 ];
 
 export const ServerSettings = Schema.Struct({
+  defaultTeam: Schema.optionalKey(Schema.NullOr(AgentTeam)),
+  threadTeams: Schema.optionalKey(ThreadTeamOverrides),
   judges: Schema.Array(JudgeMember).pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_JUDGES)),
   ),
@@ -1509,6 +1581,9 @@ export const ServerSettings = Schema.Struct({
   ),
   judgeRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed<RuntimeMode>("auto")),
+  ),
+  blockedSubagentModels: Schema.Array(BlockedSubagentModel).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
   ),
 
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
@@ -2177,10 +2252,13 @@ export const ServerSettingsPatch = Schema.Struct({
     }),
   ),
   sourceControlWriterModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  defaultTeam: Schema.optionalKey(Schema.NullOr(AgentTeam)),
+  threadTeams: Schema.optionalKey(ThreadTeamOverrides),
   judges: Schema.optionalKey(Schema.Array(JudgeMember)),
   judgeInstructions: Schema.optionalKey(Schema.String),
   judgeDefaultScope: Schema.optionalKey(Schema.String),
   judgeRuntimeMode: Schema.optionalKey(RuntimeMode),
+  blockedSubagentModels: Schema.optionalKey(Schema.Array(BlockedSubagentModel)),
   reviewGuidesEnabled: Schema.optionalKey(Schema.Boolean),
   reviewGuideModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   reviewGuideInstructions: Schema.optionalKey(TrimmedString),

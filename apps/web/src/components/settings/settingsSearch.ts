@@ -543,10 +543,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide hidden archive days pull request automatically cleanup")],
   },
   {
+    id: "team",
+    title: msg("Team"),
+    to: "/settings/threads",
+    searchTerms: [msg("orchestrator subagents members parallel delegation")],
+  },
+  {
     id: "judges",
     title: msg("Judges"),
     to: "/settings/threads",
     searchTerms: [msg("reviewers swarm panel models review instructions permissions approvals")],
+  },
+  {
+    id: "blocked-subagents",
+    title: msg("Blocked for subagents"),
+    to: "/settings/threads",
+    searchTerms: [msg("block deny delegate subagents models accounts providers")],
   },
   {
     id: "auto-resume-limited-threads",

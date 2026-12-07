@@ -106,9 +106,17 @@ export type IssueInvolvementFilter =
 export interface IssueTrackerApi {
   readonly kind: IssueTrackerKind;
   readonly capabilities: IssueCapabilities;
+  readonly captureCredential?: (input: IssueScopeTarget) => Effect.Effect<
+    {
+      readonly fingerprint: string;
+      readonly use: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+    },
+    IssueTrackerError
+  >;
 
   /** The signed-in account, which is what involvement filtering compares against. */
   readonly getViewer: (input: {
+    readonly scope?: string;
     readonly cwd: string;
     readonly host: string;
   }) => Effect.Effect<string, IssueTrackerError>;

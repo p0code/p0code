@@ -9,6 +9,8 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 | **T3-delegated subagent**    | Agent calls `delegate_task` (supports choosing another provider/model, an isolated git worktree, or a [linked machine](./remote-access.md#link-another-environment)) | Yes—has its own composer                    | In the child thread (and surfaced via parent)            |
 | **Provider-native subagent** | Spawned internally by Claude, Codex, Cursor, Antigravity, fx, or Pi                                                                                                  | Read-only—message the parent thread instead | Bubbles up to the parent thread with the subagent's name |
 
+> Tip: To keep a standing roster of models for a thread, with a cheap orchestrator handing work to them, set up a [team](./teams.md).
+
 > Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
 
 ## Follow and manage subagents
@@ -18,5 +20,6 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 - **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.
 - **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
 - **Judges panel**: Judges and their coordinator run at the permission mode set in **Settings → Threads → Judges** (Auto by default), lowered to the permission mode of the thread that starts the panel. Auto and Full access skip approval prompts; judges are only told to inspect, not prevented from editing. A provider without Auto uses Full access instead.
+- **Blocked models**: In **Settings → Threads → Blocked for subagents**, block a whole account or single models. Agents then cannot start delegated tasks, judges or new threads on them, and they are left out of `orchestrator_capabilities`. A block is checked on the machine that runs the task, so a linked machine follows its own list. Provider-native subagents are not affected.
 - **PR watching**: Subagents cannot watch pull requests—the parent thread watches PRs instead.
 - **Linked machines**: Delegating to a linked machine runs a regular thread on that host and wakes the parent when done; you can watch it live (read-only) without pairing directly ([Read a linked machine's threads](./remote-access.md#read-a-linked-machines-threads)).

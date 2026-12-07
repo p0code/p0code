@@ -1340,6 +1340,7 @@ describe("OrchestratorMcpService", () => {
   const cancelOverRaisedGrandchild = (child: {
     readonly deleted: boolean;
     readonly raisedDuringStop?: boolean;
+    readonly stopParent?: boolean;
   }) =>
     Effect.gen(function* () {
       const parentThreadId = ThreadId.make("thread:mcp-cancel-grandchild-parent");
@@ -1465,7 +1466,7 @@ describe("OrchestratorMcpService", () => {
             ),
           dispatch: (command) =>
             Ref.update(dispatched, (commands) => [...commands, command]).pipe(
-              Effect.as({} as never),
+              Effect.as({ storedEvents: [] } as never),
             ),
           cancelDelegatedTask: ({ command, stopDescendants }) =>
             stopDescendants(() => Effect.die("No remote descendants in this test")).pipe(
@@ -1518,9 +1519,18 @@ describe("OrchestratorMcpService", () => {
 
       return yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        const error = yield* service
-          .cancelTask(scope, { taskId, clientRequestId: "cancel-grandchild-above-modes" })
-          .pipe(Effect.flip);
+        const error =
+          child.stopParent === true
+            ? yield* service
+                .interruptThread(scope, {
+                  threadId: parentThreadId,
+                  stop: true,
+                  clientRequestId: "stop-grandchild-above-modes",
+                })
+                .pipe(Effect.flip)
+            : yield* service
+                .cancelTask(scope, { taskId, clientRequestId: "cancel-grandchild-above-modes" })
+                .pipe(Effect.flip);
         // No read decodes every task a thread has dispatched.
         for (const filter of yield* Ref.get(subagentReads)) {
           assert.isTrue(
@@ -1550,6 +1560,19 @@ describe("OrchestratorMcpService", () => {
       const outcome = yield* cancelOverRaisedGrandchild({ deleted: false, raisedDuringStop: true });
       assert.equal(outcome.code, "runtime_mode_escalation_denied");
       assert.isFalse(outcome.stoppedBelow);
+    }),
+  );
+
+  it.effect("stops a thread's tasks within the caller's modes", () =>
+    Effect.gen(function* () {
+      const outcome = yield* cancelOverRaisedGrandchild({
+        deleted: false,
+        raisedDuringStop: true,
+        stopParent: true,
+      });
+      assert.equal(outcome.code, "runtime_mode_escalation_denied");
+      assert.isFalse(outcome.stoppedBelow);
+      assert.deepInclude(outcome.dispatched[0], { type: "thread.stop", stopDelegatedTasks: false });
     }),
   );
 
@@ -2988,6 +3011,133 @@ describe("OrchestratorMcpService provider resolution", () => {
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
     }),
   );
+
+  describe("models blocked for subagents", () => {
+    const altInstanceId = ProviderInstanceId.make("codex-alt");
+    const thirdInstanceId = ProviderInstanceId.make("codex-third");
+    const codexDriver = ProviderDriverKind.make("codex");
+    const withModels = (instanceId: ProviderInstanceId, slugs: ReadonlyArray<string>) => ({
+      ...providerSnapshot({ instanceId, driver: codexDriver }),
+      models: slugs.map((slug) => ({ slug, name: slug, isCustom: false, capabilities: null })),
+    });
+    const withBlocks = <A, E>(
+      effect: Effect.Effect<A, E, OrchestratorMcpService.OrchestratorMcpService>,
+      dispatched: Array<unknown> = [],
+    ) =>
+      effect.pipe(
+        Effect.provide(
+          layerOrchestratorService.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                NodeServices.layer,
+                NodeCrypto.layer,
+                Layer.mock(ThreadManagementService.ThreadManagementService)({
+                  hasReceipt: () => Effect.succeed(false),
+                  getThreadRecords: (threadId) =>
+                    Effect.succeed(
+                      threadId === parentThreadId ? parentProjection([]) : childProjection,
+                    ),
+                  isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+                  assertProviderInstanceEnabled: () => Effect.void,
+                  dispatch: (command) =>
+                    Effect.sync(() => dispatched.push(command)).pipe(
+                      Effect.andThen(Effect.die("dispatch is only recorded")),
+                    ),
+                }),
+                ServerSettings.layerTest({
+                  blockedSubagentModels: [
+                    { providerInstanceId: codexInstanceId, model: "gpt-5.4" },
+                    { providerInstanceId: altInstanceId },
+                    { providerInstanceId: thirdInstanceId, model: "gpt-5.4" },
+                  ],
+                }),
+                providerRegistryLayer([
+                  withModels(codexInstanceId, ["gpt-5.4", "gpt-6"]),
+                  withModels(altInstanceId, ["gpt-5.4"]),
+                  withModels(thirdInstanceId, ["gpt-5.4", "gpt-6"]),
+                ]),
+                adapterRegistryLayer([codexInstanceId, altInstanceId, thirdInstanceId]),
+                Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+                Layer.mock(SecretRequests.SecretRequests)({}),
+                Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+                Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+              ),
+            ),
+          ),
+        ),
+      );
+    const refusal = (target: OrchestratorMcpTarget | undefined) =>
+      withBlocks(
+        Effect.flatMap(OrchestratorMcpService.OrchestratorMcpService, (service) =>
+          service.delegateTask(scope, {
+            task: "Summarize the diff.",
+            ...(target === undefined ? {} : { target }),
+            mode: "async",
+          }),
+        ).pipe(Effect.flip),
+      );
+
+    it.effect("refuses an inherited, named or driver-picked target that Settings blocks", () =>
+      Effect.gen(function* () {
+        for (const [target, message] of [
+          [undefined, "codex/gpt-5.4 is blocked in Settings"],
+          [{ model: "gpt-5.4" }, "codex/gpt-5.4 is blocked in Settings"],
+          [
+            { providerInstanceId: altInstanceId, model: "gpt-5.4" },
+            "codex-alt is blocked in Settings",
+          ],
+          [{ providerInstanceId: altInstanceId }, "codex-alt is blocked in Settings"],
+          [{ driverKind: codexDriver }, "codex/gpt-5.4 is blocked in Settings"],
+        ] as const) {
+          const refused = yield* refusal(target);
+          assert.equal(refused.code, "invalid_request");
+          assert.include(refused.message, message);
+        }
+      }),
+    );
+
+    it.effect("picks another account's first model that is not blocked", () =>
+      Effect.gen(function* () {
+        const dispatched: Array<unknown> = [];
+        yield* withBlocks(
+          Effect.flatMap(OrchestratorMcpService.OrchestratorMcpService, (service) =>
+            service.delegateTask(scope, {
+              task: "Summarize the diff.",
+              target: { providerInstanceId: thirdInstanceId },
+              mode: "async",
+            }),
+          ).pipe(Effect.exit),
+          dispatched,
+        );
+        assert.lengthOf(dispatched, 1);
+        assert.deepInclude(
+          (dispatched[0] as { modelSelection: { instanceId: string; model: string } })
+            .modelSelection,
+          { instanceId: thirdInstanceId, model: "gpt-6" },
+        );
+      }),
+    );
+
+    it.effect("orchestrator_capabilities hides blocked models and marks a blocked account", () =>
+      Effect.gen(function* () {
+        const { providers } = yield* withBlocks(
+          Effect.flatMap(OrchestratorMcpService.OrchestratorMcpService, (service) =>
+            service.capabilities(scope, {}),
+          ),
+        );
+        const codex = providers.find((entry) => entry.providerInstanceId === codexInstanceId);
+        const alt = providers.find((entry) => entry.providerInstanceId === altInstanceId);
+        assert.deepEqual(
+          codex?.models.map((model) => model.id),
+          ["gpt-6"],
+        );
+        assert.isTrue(codex?.canRunChildTask);
+        assert.isFalse(alt?.canRunChildTask);
+        assert.deepEqual(alt?.models, []);
+        assert.include(alt?.constraints.join(" "), "codex-alt is blocked in Settings");
+      }),
+    );
+  });
 
   it.effect("reports the dispatch cause instead of the generic wrapper when delegating fails", () =>
     Effect.gen(function* () {

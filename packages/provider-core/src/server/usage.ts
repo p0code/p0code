@@ -13,6 +13,7 @@ export type UsageSpeed = "standard" | "fast" | "ultrafast";
 
 export interface UsageRecord {
   readonly provider: UsageProviderKind;
+  readonly upstreamProviderId?: string;
   readonly timestampMs: number;
   readonly model: string;
   readonly rateModel?: string;

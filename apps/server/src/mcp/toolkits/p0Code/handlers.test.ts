@@ -1,3 +1,4 @@
+import * as PluginInstaller from "../../../plugins/installer.ts";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -95,6 +96,7 @@ const layerFor = (scope: Partial<McpInvocationContext.McpInvocationScope> = {}) 
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
         }),
+        Layer.mock(PluginInstaller.PluginInstaller)({}),
         Layer.mock(PublicTunnels.PublicTunnels)({
           allowName: () => false,
           activeNames: () => [],
@@ -162,7 +164,7 @@ it.live("returns the API declarations from p0.help", () =>
     expect(result).toEqual({
       result: [
         declarationsFor(P0_NAMESPACES, "cost"),
-        "No p0 API matches. Namespaces: usage, tunnels.",
+        "No p0 API matches. Namespaces: usage, tunnels, plugins.",
       ],
     });
   }),
@@ -200,5 +202,14 @@ it.live("refuses a credential that cannot read threads", () =>
   Effect.gen(function* () {
     const result = yield* callTool(`return 1;`, { capabilities: new Set() });
     expect(result).toMatchObject({ code: "capability_denied" });
+  }),
+);
+
+it.live("never lets a read-only client sideload a plugin", () =>
+  Effect.gen(function* () {
+    const refused = yield* callTool(`return await p0.plugins.install({ source: "owner/repo" });`, {
+      client: { access: "read-only" } as McpInvocationContext.McpInvocationScope["client"],
+    });
+    expect(JSON.stringify(refused)).toContain("read-only");
   }),
 );

@@ -875,6 +875,14 @@ function ModelsSection(props: {
               <Text className="text-base text-foreground" numberOfLines={1}>
                 {model.model}
               </Text>
+              {model.upstreamProviders?.some(({ providerId }) => providerId !== null) ? (
+                <Text className="text-sm text-foreground-muted" numberOfLines={1}>
+                  {model.upstreamProviders
+                    .map(({ providerId }) => providerId)
+                    .filter(Boolean)
+                    .join(", ")}
+                </Text>
+              ) : null}
               <Text className="text-sm text-foreground-muted">
                 {metric === "tokens"
                   ? isModelCostUnknown(model)

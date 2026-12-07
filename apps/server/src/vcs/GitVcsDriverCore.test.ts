@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
+import * as GitNetworkCredentials from "@t3tools/source-control-core/server/GitNetworkCredentials";
+import * as Redacted from "effect/Redacted";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -5840,15 +5842,30 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* initRepoWithCommit(cwd);
           const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
           const untrackedScanRoots: string[][] = [];
+          const indexCommands = new Set<string>();
           const spawner = ChildProcessSpawner.make((command) => {
-            if (
-              ChildProcess.isStandardCommand(command) &&
-              command.args.includes("ls-files") &&
-              command.args.includes("--others")
-            ) {
-              untrackedScanRoots.push(
-                command.args.slice(command.args.indexOf("--") + 1).map(String),
-              );
+            if (ChildProcess.isStandardCommand(command)) {
+              const indexCommand = [
+                "status",
+                "diff-index",
+                "ls-files",
+                "diff",
+                "update-index",
+                "add",
+              ].find((name) => command.args.includes(name));
+              if (indexCommand !== undefined) {
+                assert.deepStrictEqual(
+                  command.args.slice(0, 4),
+                  ["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"],
+                  indexCommand,
+                );
+                indexCommands.add(indexCommand);
+              }
+              if (indexCommand === "ls-files" && command.args.includes("--others")) {
+                untrackedScanRoots.push(
+                  command.args.slice(command.args.indexOf("--") + 1).map(String),
+                );
+              }
             }
             return delegate.spawn(command);
           });
@@ -5901,6 +5918,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
               assert.lengthOf(status.workingTree.files, 1_001);
             }
           }
+          assert.sameMembers(
+            [...indexCommands],
+            ["status", "diff-index", "ls-files", "diff", "update-index", "add"],
+          );
         }),
     );
 
@@ -8960,6 +8981,115 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.isTrue(NodeFS.lstatSync(link).isSymbolicLink());
         assert.deepEqual(NodeFS.readdirSync(pathService.dirname(worktreePath)), ["linked"]);
       }),
+    );
+
+    // A read-only folder stops the delete partway, as a process still writing into it does.
+    it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32" || process.getuid?.() === 0)(
+      "keeps a worktree Git can remove again when its folder cannot be fully deleted",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          const pathService = yield* Path.Path;
+          const worktreePath = pathService.join(yield* makeTmpDir("git-worktrees-"), "stuck");
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          yield* driver.createWorktree({
+            cwd,
+            path: worktreePath,
+            refName: initialBranch,
+            newRefName: "feature/stuck",
+          });
+          const locked = pathService.join(worktreePath, "build");
+          yield* writeTextFile(worktreePath, "build/out.txt", "output\n");
+          NodeFS.chmodSync(locked, 0o555);
+
+          const result = yield* Effect.result(
+            driver.removeWorktree({ cwd, path: worktreePath, force: true }),
+          );
+          NodeFS.chmodSync(locked, 0o755);
+
+          assert.isTrue(Result.isFailure(result));
+          assert.include(yield* git(cwd, ["worktree", "list", "--porcelain"]), worktreePath);
+          yield* git(worktreePath, ["rev-parse", "--git-dir"]);
+          yield* driver.removeWorktree({ cwd, path: worktreePath, force: true });
+          assert.isFalse(NodeFS.existsSync(worktreePath));
+        }),
+    );
+
+    it.effect("removes a worktree when called from inside it", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const pathService = yield* Path.Path;
+        const worktreePath = pathService.join(yield* makeTmpDir("git-worktrees-"), "self");
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* driver.createWorktree({
+          cwd,
+          path: worktreePath,
+          refName: initialBranch,
+          newRefName: "feature/self",
+        });
+
+        yield* driver.removeWorktree({ cwd: worktreePath, path: worktreePath, force: true });
+
+        assert.isFalse(NodeFS.existsSync(worktreePath));
+        assert.notInclude(yield* git(cwd, ["worktree", "list", "--porcelain"]), worktreePath);
+      }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)("removes a worktree given through a symlink to it", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const pathService = yield* Path.Path;
+        const root = yield* makeTmpDir("git-worktrees-");
+        const worktreePath = pathService.join(root, "actual");
+        const alias = pathService.join(root, "alias");
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* driver.createWorktree({
+          cwd,
+          path: worktreePath,
+          refName: initialBranch,
+          newRefName: "feature/aliased",
+        });
+        NodeFS.symlinkSync(worktreePath, alias, "junction");
+
+        yield* driver.removeWorktree({ cwd, path: alias, force: true });
+
+        assert.isFalse(NodeFS.existsSync(worktreePath));
+        assert.notInclude(yield* git(cwd, ["worktree", "list", "--porcelain"]), "actual");
+      }),
+    );
+
+    it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+      "keeps a hard-linked copy of a worktree that Git does not list",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          const pathService = yield* Path.Path;
+          const root = yield* makeTmpDir("git-worktrees-");
+          const worktreePath = pathService.join(root, "original");
+          const copy = pathService.join(root, "copy");
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          yield* driver.createWorktree({
+            cwd,
+            path: worktreePath,
+            refName: initialBranch,
+            newRefName: "feature/copied",
+          });
+          NodeFS.mkdirSync(copy);
+          for (const name of NodeFS.readdirSync(worktreePath))
+            NodeFS.linkSync(pathService.join(worktreePath, name), pathService.join(copy, name));
+
+          const result = yield* Effect.result(
+            driver.removeWorktree({ cwd, path: copy, force: true }),
+          );
+
+          assert.isTrue(Result.isFailure(result));
+          assert.isTrue(NodeFS.existsSync(pathService.join(copy, ".git")));
+          assert.include(yield* git(cwd, ["worktree", "list", "--porcelain"]), "original");
+        }),
     );
 
     it.effect("prunes stale registrations when removing an already-gone worktree", () =>
@@ -12031,3 +12161,77 @@ it.layer(layerTest)("branch change totals after a failed read", (it) => {
     }),
   );
 });
+
+it.effect("clones a non-HTTPS source from outside any repository", () =>
+  Effect.gen(function* () {
+    const network = yield* GitNetworkCredentials.make;
+    yield* network.register("test", () => Effect.die("no HTTPS URL to resolve"));
+    const driver = yield* makeGitVcsDriverCore().pipe(
+      Effect.provideService(GitNetworkCredentials.GitNetworkCredentials, network),
+    );
+    const source = yield* makeTmpDir();
+    yield* driver.execute({ operation: "testInit", cwd: source, args: ["init", "--bare"] });
+    const parent = yield* makeTmpDir();
+    yield* driver.execute({ operation: "testClone", cwd: parent, args: ["clone", source, "copy"] });
+    yield* driver.execute({ operation: "testList", cwd: parent, args: ["ls-remote", source] });
+  }).pipe(
+    Effect.provide(
+      layerServerConfig.pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
+it.effect(
+  "pins HTTPS Git authorization to the selected remote without changing argv or global config",
+  () =>
+    Effect.gen(function* () {
+      const selected: string[] = [];
+      const network = yield* GitNetworkCredentials.make;
+      yield* network.register("test", (url) => {
+        selected.push(url.href);
+        return Effect.succeed(Redacted.make("AUTHORIZATION: basic fake-work-credential"));
+      });
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          assert(ChildProcess.isStandardCommand(command));
+          if (command.args[0] === "remote")
+            return makeSuccessfulHandle(
+              "origin\thttps://github.com/personal/app.git (fetch)\nwork\thttps://github.com/org/app.git (fetch)\n",
+            );
+          assert.deepEqual(command.args, ["fetch", "work"]);
+          const env = command.options.env ?? {};
+          const count = Number(env.GIT_CONFIG_COUNT);
+          const config = new Map(
+            Array.from({ length: count }, (_, index) => [
+              env[`GIT_CONFIG_KEY_${index}`],
+              env[`GIT_CONFIG_VALUE_${index}`],
+            ]),
+          );
+          assert.equal(
+            config.get("http.https://github.com/org/app.git.extraheader"),
+            "AUTHORIZATION: basic fake-work-credential",
+          );
+          assert.equal(config.get("http.https://github.com/org/app.git.followRedirects"), "false");
+          assert.equal(config.get("credential.https://github.com/org/app.git.helper"), "");
+          assert.equal(config.get("credential.https://github.com/org/app.git.useHttpPath"), "true");
+          assert.isFalse(config.has("http.https://github.com/personal/app.git.extraheader"));
+          return makeSuccessfulHandle("");
+        }),
+      );
+      const driver = yield* makeGitVcsDriverCore().pipe(
+        Effect.provideService(GitNetworkCredentials.GitNetworkCredentials, network),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      const cwd = yield* makeTmpDir();
+      yield* driver.execute({ operation: "testFetch", cwd, args: ["fetch", "work"] });
+      assert.deepEqual(selected, ["https://github.com/org/app.git"]);
+    }).pipe(
+      Effect.provide(
+        layerServerConfig.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);

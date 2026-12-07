@@ -1,0 +1,118 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, StorageUsage } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { useState } from "react";
+import { formatBytes } from "../../lib/formatBytes";
+import { ensureLocalApi } from "../../localApi";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { Button } from "../ui/button";
+
+export function UsageStorage({
+  environmentId,
+  label,
+}: {
+  environmentId: EnvironmentId;
+  label: string;
+}) {
+  const gt = useGT();
+  const inspect = useAtomCommand(serverEnvironment.inspectStorage);
+  const purge = useAtomCommand(serverEnvironment.purgeAgentStorage);
+  const allowed = useAtomValue(serverEnvironment.purgeAgentStorage.permissionAtom(environmentId));
+  const [usage, setUsage] = useState<StorageUsage | null>(null);
+  const [pending, setPending] = useState(false);
+  const [status, setStatus] = useState("");
+  const scan = async () => {
+    const result = await inspect({ environmentId, input: {} });
+    setUsage(result._tag === "Success" ? result.value : null);
+    if (result._tag !== "Success") {
+      const error = gt("Could not measure storage.");
+      setStatus((previous) => [previous, error].filter(Boolean).join(" "));
+    }
+  };
+  const purgeAndScan = async (remove: boolean) => {
+    if (remove && usage) {
+      const confirmed = await ensureLocalApi().dialogs.confirm(
+        gt(
+          "Remove up to {size} of cached npm downloads and verified device tool installations on {machine}?",
+          { size: formatBytes(usage.reclaimable), machine: label },
+        ),
+        { variant: "destructive" },
+      );
+      if (!confirmed) return;
+      const result = await purge({ environmentId, input: { plan: usage.plan } });
+      const recovered =
+        result._tag === "Success"
+          ? gt("Recovered {size}.", { size: formatBytes(result.value.bytesFreed) })
+          : "";
+      const failure =
+        result._tag !== "Success" || result.value.failed
+          ? gt("Cleanup failed. Refresh and try again.")
+          : "";
+      setStatus([recovered, failure].filter(Boolean).join(" "));
+    }
+    await scan();
+  };
+  const run = async (remove: boolean) => {
+    if (pending) return;
+    setPending(true);
+    setStatus("");
+    await purgeAndScan(remove).catch(() => setStatus(gt("Cleanup failed. Refresh and try again.")));
+    setPending(false);
+  };
+  return (
+    <section className="mt-6 space-y-3 border-t pt-4 text-sm">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-medium">{gt("Storage on {machine}", { machine: label })}</h2>
+        <Button variant="outline" size="sm" disabled={pending} onClick={() => void run(false)}>
+          {pending ? gt("Working…") : usage ? gt("Refresh") : gt("Measure storage")}
+        </Button>
+      </div>
+      {usage && (
+        <>
+          <div className="font-medium tabular-nums">
+            {gt("{size} in the p0code home folder", {
+              size: formatBytes(Object.values(usage.sizes).reduce((sum, n) => sum + n, 0)),
+            })}
+          </div>
+          <dl className="flex flex-wrap gap-x-7 gap-y-2">
+            {(
+              [
+                [gt("User data"), usage.sizes.userdata],
+                [gt("Worktrees and scratch"), usage.sizes.worktrees],
+                [gt("Tools"), usage.sizes.tools],
+                [gt("Caches"), usage.sizes.caches],
+                [gt("Other"), usage.sizes.other],
+              ] as const
+            ).map(([name, bytes]) => (
+              <div key={name}>
+                <dt className="text-muted-foreground">{name}</dt>
+                <dd className="tabular-nums">{formatBytes(bytes)}</dd>
+              </div>
+            ))}
+          </dl>
+          {allowed && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending || !usage.reclaimable}
+              onClick={() => void run(true)}
+            >
+              {gt("Purge agent cache and dependencies ({size})", {
+                size: formatBytes(usage.reclaimable),
+              })}
+            </Button>
+          )}
+          {usage.busy && (
+            <p className="text-muted-foreground">
+              {gt("Cleanup is paused while threads are active.")}
+            </p>
+          )}
+        </>
+      )}
+      <p role="status" className="text-muted-foreground">
+        {status}
+      </p>
+    </section>
+  );
+}

@@ -1,7 +1,7 @@
 import * as JudgePanelService from "../../JudgePanelService.ts";
 import * as JudgeSettings from "../../../serverSettings.ts";
 import * as JudgeProviders from "../../../provider/ProviderRegistry.ts";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { isDelegatedAppThread, OrchestratorMcpFailure, resolveAgentTeam } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
@@ -9,6 +9,7 @@ import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
+import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import { readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -110,6 +111,60 @@ export const handlers = {
               }),
           ),
         );
+    }),
+  ),
+  set_thread_team: McpToolAccess.actsAsCaller(({ mode, members = [] }) =>
+    Effect.gen(function* () {
+      const { caller } = yield* readCaller();
+      const settings = yield* JudgeSettings.ServerSettingsService;
+      const providers = yield* (yield* JudgeProviders.ProviderRegistry).getProviders;
+      const refuse = (message: string) =>
+        new OrchestratorMcpFailure({ code: "invalid_request", message });
+      if (caller === undefined) return yield* refuse("Only a thread has a team.");
+      if (isDelegatedAppThread(caller)) {
+        return yield* refuse("A delegated task cannot have its own team.");
+      }
+      if ((mode === "custom") !== members.length > 0) {
+        return yield* refuse("Give `members` with mode `custom`, and only then.");
+      }
+      const unknown = members.find(
+        (member) => !providers.some((entry) => entry.instanceId === member.providerInstanceId),
+      );
+      if (unknown) {
+        return yield* refuse(`Unknown providerInstanceId: ${unknown.providerInstanceId}`);
+      }
+      const team =
+        mode === "custom"
+          ? {
+              orchestrator: {
+                providerInstanceId: caller.modelSelection.instanceId,
+                model: caller.modelSelection.model,
+                ...(caller.modelSelection.options === undefined
+                  ? {}
+                  : { options: caller.modelSelection.options }),
+              },
+              members: members.map((member, index) => ({
+                ...member,
+                id: `agent-${index + 1}`,
+                instructions: member.instructions ?? "",
+                runtimeMode: member.runtimeMode ?? ("inherit" as const),
+              })),
+            }
+          : mode === "off"
+            ? null
+            : ("default" as const);
+      const saved = yield* settings.updateSettings({ threadTeams: { [caller.id]: team } }).pipe(
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: "Unable to save the thread team.",
+            }),
+        ),
+      );
+      return {
+        members: resolveAgentTeam(saved, caller.id)?.members.map((member) => member.name) ?? [],
+      };
     }),
   ),
   schedule_task: McpToolAccess.either(
@@ -224,6 +279,43 @@ export const handlers = {
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.waitForThread(scope, input);
     }),
+  ),
+  t3_thread_handoff: McpToolAccess.writesThreads(
+    () => [],
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const handoff = yield* ThreadHandoff.ThreadHandoff;
+        // An agent only asks: the user confirms in the thread and picks the machine.
+        const proposed = yield* handoff
+          .propose(scope, {
+            environmentId: input.environmentId,
+            projectId: input.projectId,
+            continuationPrompt: input.continuationPrompt,
+          })
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({
+                  code:
+                    error.reason === "not_found"
+                      ? "thread_not_found"
+                      : error.reason === "refused"
+                        ? "invalid_request"
+                        : "orchestration_error",
+                  message: error.message,
+                }),
+            ),
+          );
+        return {
+          state: "proposed" as const,
+          environmentId: proposed.environmentId ?? null,
+          label: proposed.label ?? null,
+          message: `The user was asked to confirm the move${
+            proposed.label === undefined ? "" : ` to ${proposed.label}`
+          } in a card. End your turn: the thread moves if they accept and stays here if they decline. Do not ask again.`,
+        };
+      }),
   ),
   t3_environment_links: McpToolAccess.reads(() =>
     Effect.gen(function* () {

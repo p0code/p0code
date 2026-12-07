@@ -33,10 +33,12 @@ import {
 } from "./thread-context-divider";
 import {
   ThreadHandoffDivider,
+  ThreadMovedDivider,
   ThreadHandoffRow,
   ThreadModelSwitchDivider,
 } from "./thread-handoff-row";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
+import { HandoffRequestCard } from "./HandoffRequestCard";
 import {
   ThreadMarkdownVideo,
   ThreadMediaRetainContext,
@@ -82,6 +84,7 @@ import {
   type MessageId,
   type OrchestrationMessageContext,
   type OrchestrationV2ProjectedTurnItem,
+  isThreadMoveMessage,
   type RunId,
   type ScheduledTaskId,
   type ScopedThreadRef,
@@ -241,6 +244,7 @@ import {
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
   isFeedbackRequestActivityGroup,
+  isHandoffRequestActivityGroup,
   isLinkRequestActivityGroup,
   isSecretRequestActivityGroup,
   messageFoldRunId,
@@ -2219,6 +2223,16 @@ function renderFeedEntry(
 
   if (entry.type === "activity-group" && isFeedbackRequestActivityGroup(entry)) return null;
 
+  if (entry.type === "activity-group" && isHandoffRequestActivityGroup(entry)) {
+    return (
+      <HandoffRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
+
   if (entry.type === "activity-group" && isLinkRequestActivityGroup(entry)) {
     return (
       <LinkRequestCard
@@ -2285,6 +2299,15 @@ function renderFeedEntry(
           environmentId={props.environmentId}
           threadId={props.threadId}
           opening={props.workflowOpening}
+        />
+      );
+    }
+    if (isUser && isThreadMoveMessage(message)) {
+      return (
+        <ThreadMovedDivider
+          fromEnvironmentId={message.linkedSender?.environmentId}
+          toEnvironmentId={props.environmentId}
+          iconColor={iconSubtleColor}
         />
       );
     }

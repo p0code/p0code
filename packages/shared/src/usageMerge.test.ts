@@ -82,6 +82,43 @@ function environment(id: string, usageSummary: UsageSummary): EnvironmentUsage {
 }
 
 describe("mergeUsage", () => {
+  it("keeps OpenCode usage from older servers under an unknown upstream provider", () => {
+    const currentSource = { provider: "opencode" as const, hostId: "mac", homePath: "/opencode" };
+    const currentBucket = bucket({
+      provider: "opencode",
+      upstreamProviders: [
+        {
+          providerId: "openrouter",
+          costUsd: 10,
+          totalTokens: 1_160,
+          records: 5,
+          unpricedRecords: 0,
+        },
+      ],
+    });
+    const current = decodeSummary(summary([currentBucket], [currentSource]));
+    const older = decodeSummary(
+      summary(
+        [bucket({ provider: "opencode", costUsd: 2 })],
+        [{ ...currentSource, hostId: "linux" }],
+      ),
+    );
+    const merged = mergeUsage(
+      [
+        environment("mac", current),
+        environment("linux", older),
+        environment("shared", decodeSummary(current)),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.models).toHaveLength(1);
+    expect(merged.models[0]?.upstreamProviders).toEqual([
+      { providerId: "openrouter", costUsd: 10, totalTokens: 1_160, records: 5, unpricedRecords: 0 },
+      { providerId: null, costUsd: 2, totalTokens: 1_160, records: 5, unpricedRecords: 0 },
+    ]);
+  });
+
   it("counts a Cursor account once across servers while retaining each server's other providers", () => {
     const account = {
       provider: "cursor" as const,

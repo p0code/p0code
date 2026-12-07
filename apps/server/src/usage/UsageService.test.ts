@@ -2354,22 +2354,29 @@ describe("UsageService", () => {
       }),
   );
 
-  it.effect("counts unpriced tokens from the unpriced records of a mixed model", () =>
+  it.effect("counts OpenCode cost and tokens by upstream provider", () =>
     Effect.gen(function* () {
       const { settings, home } = yield* setup;
-      const message = (id: string, cost: number, input: number, output: number, minute: number) =>
+      const message = (
+        id: string,
+        providerID: string,
+        cost: number,
+        input: number,
+        output: number,
+        minute: number,
+      ) =>
         encodeUnknownJson({
           id,
           sessionID: "session-1",
           role: "assistant",
           modelID: "acme-coder-1",
-          providerID: "acme",
+          providerID,
           time: { created: Date.parse(`2026-08-01T10:0${minute}:00Z`) },
           cost,
           tokens: { input, output, reasoning: 0, cache: { read: 0, write: 0 } },
         });
-      const priced = yield* message("msg_priced", 1, 60, 40, 0);
-      const unpriced = yield* message("msg_unpriced", 0, 9_000, 900, 1);
+      const priced = yield* message("msg_priced", "acme", 1, 60, 40, 0);
+      const unpriced = yield* message("msg_unpriced", "local", 0, 9_000, 900, 1);
       yield* Effect.promise(async () => {
         const directory = NodePath.join(home, "opencode", "storage", "message", "session-1");
         await NodeFSP.mkdir(directory, { recursive: true });
@@ -2388,6 +2395,10 @@ describe("UsageService", () => {
       assert.strictEqual(model?.costUsd, 1);
       assert.strictEqual(model?.totalTokens, 10_000);
       assert.strictEqual(model?.unpricedTokens, 9_900);
+      assert.deepStrictEqual(model?.upstreamProviders, [
+        { providerId: "acme", costUsd: 1, totalTokens: 100, records: 1, unpricedRecords: 0 },
+        { providerId: "local", costUsd: 0, totalTokens: 9_900, records: 1, unpricedRecords: 1 },
+      ]);
     }),
   );
 
@@ -3177,6 +3188,40 @@ describe("UsageService", () => {
             ratesDocument: rates,
           }),
         ),
+      );
+    }),
+  );
+
+  it.effect("prices a turn's provider/model by the alias for the bare model name", () =>
+    Effect.gen(function* () {
+      const { settings, home } = yield* setup;
+      yield* Effect.gen(function* () {
+        const settingsService = yield* ServerSettings.ServerSettingsService;
+        const service = yield* UsageService.make;
+        yield* settingsService.updateSettings({
+          usagePriceOverrides: {
+            "target-model": { inputCostPerMillionTokens: 2, outputCostPerMillionTokens: 8 },
+          },
+          usageModelAliases: { "example-eco": "target-model" },
+        });
+        const totals = {
+          uncachedInputTokens: 1_000_000,
+          cachedInputTokens: 0,
+          cacheCreationTokens: 0,
+          outputTokens: 0,
+          reasoningTokens: 0,
+        };
+        assert.deepStrictEqual(
+          yield* service.priceModelTotals([
+            { model: "gateway/example-eco", totals },
+            { model: "example-eco", totals },
+            { model: "gateway/other", totals },
+          ]),
+          [2, 2, null],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerService({ prefix: "usage-service-turn-alias-test", home, settings })),
       );
     }),
   );

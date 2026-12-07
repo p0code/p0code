@@ -1,4 +1,6 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { makeProviderSettingsSchema, SourceControlProviderKind } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { canonicalRepositoryPath } from "@t3tools/shared/git";
 import {
   buildCommitUrl,
@@ -17,7 +19,7 @@ import {
 } from "@t3tools/source-control-core/shared/definition";
 import { icon } from "./icon.ts";
 
-const CHECKOUT_COMMAND = /^(?:gt\s+pr|tea\s+(?:pr|pulls?))\s+(?:checkout|co)\s+(.+)$/i;
+const CHECKOUT_COMMAND = /^tea\s+(?:pr|pulls?)\s+(?:checkout|co)\s+(.+)$/i;
 const CHANGE_REQUEST_REFERENCE =
   /^https?:\/\/[^/\s]+\/(?:[^/\s]+\/)+[^/\s]+\/pulls\/(\d+)(?:[/?#].*)?$/i;
 
@@ -36,6 +38,50 @@ function isForgejoHost(hostname: string): boolean {
     host.split(".").includes("forgejo") ||
     host.split(".").includes("gitea")
   );
+}
+
+export const settings = makeProviderSettingsSchema({
+  logins: Schema.String.pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+    Schema.annotateKey({
+      title: "Logins",
+      description:
+        "One per line: a server, owner or repository URL, then the tea login or account to use there. Otherwise p0code picks the owner's account, then one that can write.",
+      providerSettingsForm: {
+        control: "textarea",
+        placeholder: "https://codeberg.org/my-org work",
+      },
+    }),
+  ),
+});
+export type ForgejoSettings = typeof settings.Type;
+
+/**
+ * The login a `logins` setting names for a repository web URL: the longest URL prefix wins.
+ * Schemes are ignored, since a choice names an account, not where its token may go.
+ */
+export function chosenForgejoLogin(
+  logins: string,
+  repositoryUrl: string,
+): { readonly prefix: string; readonly login: string } | undefined {
+  const bare = (url: string) =>
+    url
+      .trim()
+      .replace(/^[a-z][a-z0-9+.-]*:\/\//iu, "")
+      .replace(/\/+$/u, "")
+      .toLowerCase();
+  const target = `${bare(repositoryUrl)}/`;
+  let chosen: { readonly prefix: string; readonly login: string } | undefined;
+  for (const line of logins.split("\n")) {
+    const [prefix, login, ...rest] = line.trim().split(/\s+/u);
+    if (!prefix || !login || rest.length > 0) continue;
+    if (
+      target.startsWith(`${bare(prefix)}/`) &&
+      bare(prefix).length > (chosen?.prefix.length ?? -1)
+    )
+      chosen = { prefix: bare(prefix), login };
+  }
+  return chosen;
 }
 
 const changeRequestHeadRef = (number: number) => `refs/pull/${number}/head`;
@@ -74,7 +120,8 @@ export const definition = defineSourceControl({
   label: "Forgejo",
   pickerLabel: "Forgejo / Gitea",
   icon,
-  searchKeywords: ["gitea", "gt", "codeberg"],
+  searchKeywords: ["gitea", "tea", "codeberg"],
+  settings,
   changeRequest: {
     shortLabel: "PR",
     shortLabelWithArticle: "a PR",
@@ -114,13 +161,13 @@ export const definition = defineSourceControl({
     return repositoryUrl === null || known ? repositoryUrl : url.href;
   },
   changeRequestActions: new Set(["merge", "close", "reopen", "update-branch"] as const),
-  // `fj` does not check out by number, so the command is one any clone can run.
+  // Neither `fj` nor `tea` checks out by number.
   checkoutCommand: ({ number, repositoryUrl }) =>
     repositoryUrl
       ? `git fetch '${repositoryUrl.replaceAll("'", "'\\''")}' ${changeRequestHeadRef(number)} && git checkout -B pulls/${number} FETCH_HEAD`
       : null,
-  // The archived tea also took `pull` for `pulls` and `m` for `merge`.
-  changeRequestCloseCommand: /\b(?:tea\s+(?:pr|pulls?)|(?:fj|gt)\s+pr)\s+(?:merge|m|close)\b/u,
+  // tea also takes `pull` for `pulls` and `m` for `merge`.
+  changeRequestCloseCommand: /\b(?:tea\s+(?:pr|pulls?)|fj\s+pr)\s+(?:merge|m|close)\b/u,
   authorProfileUrl: () => null,
   hardLineBreaks: true,
   // Forgejo refuses a change request review without a summary, even with inline comments.

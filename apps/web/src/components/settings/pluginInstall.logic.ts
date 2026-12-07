@@ -12,6 +12,11 @@ export function pluginInstallError(error: unknown) {
   if (/missing required scope|requires plugins:manage|EnvironmentAuthorizationError/i.test(text)) {
     return msg("Managing plugins requires owner access on this environment.");
   }
+  // First: a build error quotes tool output, which can mention anything matched below.
+  if (/Source build failed|No plugin bundle or source/i.test(text))
+    return msg(
+      "Could not build this plugin from source. The server needs git, Node, and pnpm; the server log has the details.",
+    );
   if (/shop could not be reached|plugin shop returned a catalog|plugin shop answered/i.test(text))
     return msg(
       "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",

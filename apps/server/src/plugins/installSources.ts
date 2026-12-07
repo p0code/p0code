@@ -13,10 +13,13 @@ export interface Bundle {
   readonly code: Uint8Array;
 }
 export type Download = (url: string) => Promise<Uint8Array>;
-export const download: Download = (url) =>
-  Effect.runPromise(
+const NOT_FOUND = "Download failed: not found. Check the URL and release visibility.";
+export const download: Download = (url) => {
+  let missing = false;
+  return Effect.runPromise(
     Effect.gen(function* () {
       const response = yield* HttpClient.get(url);
+      if (response.status === 404) missing = true;
       if (response.status < 200 || response.status >= 300)
         return yield* new PluginOperationError({
           pluginId: "",
@@ -40,10 +43,12 @@ export const download: Download = (url) =>
       return Buffer.concat(collected.chunks);
     }).pipe(Effect.timeout("60 seconds"), Effect.provide(FetchHttpClient.layer), Effect.scoped),
   ).catch(() => {
+    if (missing) throw new Error(NOT_FOUND);
     throw new Error(
       "Network failure. Check the server's internet connection and release URL, then retry.",
     );
   });
+};
 const bundleFromFiles = (files: Map<string, Buffer>): Bundle => {
   const manifest = files.get("manifest.json");
   const code = files.get("plugin.mjs");
@@ -197,11 +202,18 @@ export async function readGithub(source: string, get: Download = download): Prom
     !(parts[2] === "releases" && parts[3] === "tag" && parts.length === 5)
   )
     throw new Error("Bad plugin URL. Choose a repository or a release download URL.");
+  // GitHub answers 404 for a repository without releases, and for a private one.
   const release = releaseFrom(
     await json(
       `https://api.github.com/repos/${repo}/releases/${tag ? `tags/${encodeURIComponent(tag)}` : "latest"}`,
       get,
-    ),
+    ).catch((error: unknown) => {
+      if (!direct && error instanceof Error && error.message === NOT_FOUND)
+        throw new Error("No release assets. Publish a prebuilt plugin release first.", {
+          cause: error,
+        });
+      throw error;
+    }),
   );
   const asset = direct
     ? release.assets.find((item) => item.browser_download_url === url.href.split("#")[0])

@@ -111,12 +111,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       executablePath,
       [
         "#!/bin/sh",
-        // `-p "/usage"` answers like the real CLI; without this the ACP mock would wait on stdin.
-        'if [ "$1" = "-p" ] && [ "$2" = "/usage" ]; then',
-        "  printf '%s\\n' 'Gemini Models\tWeekly Limit Remaining\t100%\t2026-12-03T14:49:44Z'",
-        "  printf '%s\\n' 'Claude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z'",
-        "  exit 0",
-        "fi",
+        // `agy usage` answers like an older CLI; without this the ACP mock would wait on stdin.
+        `if [ "$1" = "usage" ]; then echo 'Error: unexpected argument "usage".' >&2; exit 1; fi`,
         ...(options.loginRequired
           ? [`printf '%s\\n' ${shellQuote(ANTIGRAVITY_AUTH_STDOUT_PREFIX + authorizationUrl)}`]
           : []),
@@ -222,8 +218,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
         return Redacted.isRedacted(value) ? Redacted.value(value) : value;
       };
       const args = command.args.map(String);
-      // The quota reader asks the same executable for `/usage`; that is not an agent launch.
-      if (args[0] === "-p") {
+      // The quota reader asks the same executable for `agy usage`; that is not an agent launch.
+      if (args[0] === "usage") {
         usageReads.push({ command: command.command, args, handle });
         return handle;
       }

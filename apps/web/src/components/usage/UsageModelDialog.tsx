@@ -57,6 +57,8 @@ export function UsageModelDialog({
   );
   const providers = [model.provider];
   const presentation = PROVIDER_PRESENTATION[model.provider];
+  const upstreamProviders = model.upstreamProviders ?? [];
+  const singleUpstream = upstreamProviders.length === 1 ? upstreamProviders[0] : undefined;
   const costUnknown = isModelCostUnknown(model);
   const hitRate = cacheHitRate(model);
   const perMillion = costPerMillionTokens(model);
@@ -88,6 +90,9 @@ export function UsageModelDialog({
           </div>
           <DialogDescription>
             {presentation.label}
+            {singleUpstream === undefined ? null : (
+              <> · {singleUpstream.providerId ?? gt("Unknown")}</>
+            )}
             {costUnknown
               ? ""
               : ` · ${gt("{share} of cost", { share: formatPercent(model.costShare) })}`}
@@ -103,6 +108,44 @@ export function UsageModelDialog({
                 </div>
               ))}
             </dl>
+
+            {upstreamProviders.length > 1 ? (
+              <table className="w-full text-sm">
+                <thead className="border-b text-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="pb-2 text-start font-medium">
+                      <T>Providers</T>
+                    </th>
+                    <th scope="col" className="pb-2 ps-4 text-end font-medium">
+                      {gt("Cost")}
+                    </th>
+                    <th scope="col" className="pb-2 ps-4 text-end font-medium">
+                      {gt("Tokens")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {upstreamProviders.map((upstream) => (
+                    <tr key={upstream.providerId ?? ""} className="border-b border-border/50">
+                      <th scope="row" className="py-2 text-start font-medium wrap-anywhere">
+                        {upstream.providerId ?? gt("Unknown")}
+                      </th>
+                      <td className="py-2 ps-4 text-end whitespace-nowrap tabular-nums">
+                        {upstream.unpricedRecords === upstream.records
+                          ? gt("Unpriced")
+                          : formatUsd(upstream.costUsd, locale)}
+                        {upstream.unpricedRecords > 0 && upstream.unpricedRecords < upstream.records
+                          ? " +"
+                          : ""}
+                      </td>
+                      <td className="py-2 ps-4 text-end whitespace-nowrap tabular-nums">
+                        {formatTokens(upstream.totalTokens)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
 
             {/* Unpriced cost is unknown, not zero, so its trend shows tokens. */}
             <UsageProviderChart
