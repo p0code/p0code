@@ -1395,6 +1395,14 @@ impl P0App {
         let share = self
             .can_share_with_guest_in(&p0_client::EnvKey::Local)
             .then(|| label("Share with guest"));
+        let continue_elsewhere = self
+            .can_continue_elsewhere(&p0_client::EnvKey::Local, thread)
+            .then(|| {
+                (
+                    label("Continue on another machine…"),
+                    thread.status.is_active(),
+                )
+            });
         let pin = self.server_capability("threadPinning").then(|| {
             let pinned = thread.pinned_at.is_some();
             (
@@ -1487,6 +1495,15 @@ impl P0App {
                 menu = menu.item(item(text.clone(), |app, id, window, cx| {
                     app.open_guest_share_in(p0_client::EnvKey::Local, id, window, cx);
                 }));
+            }
+            if let Some((text, running)) = &continue_elsewhere {
+                menu = if *running {
+                    menu.item(PopupMenuItem::new(text.clone()).disabled(true))
+                } else {
+                    menu.item(item(text.clone(), |app, id, window, cx| {
+                        app.open_handoff_dialog(p0_client::EnvKey::Local, id, None, window, cx);
+                    }))
+                };
             }
             menu.item(item(archive.clone(), P0App::archive_thread_asking))
                 .separator()

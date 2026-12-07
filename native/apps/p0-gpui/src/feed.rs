@@ -162,6 +162,14 @@ pub fn row_signature(row: &ProjectedTurnItem, expanded: bool, extra: u64) -> u64
         TurnItem::SecretRequest { secret_status, .. } => {
             std::mem::discriminant(secret_status).hash(&mut h)
         }
+        TurnItem::HandoffRequest {
+            handoff_status,
+            accepted_label,
+            ..
+        } => {
+            std::mem::discriminant(handoff_status).hash(&mut h);
+            accepted_label.hash(&mut h);
+        }
         _ => {}
     }
     h.finish()
@@ -681,6 +689,7 @@ impl P0App {
             TurnItem::ApprovalRequest { .. }
             | TurnItem::UserInputRequest { .. }
             | TurnItem::SecretRequest { .. } => self.render_card(row, palette, window, cx),
+            TurnItem::HandoffRequest { .. } => self.render_handoff_request(row, palette, cx),
             TurnItem::Unknown => div().into_any_element(),
             _ => self.render_work_item(row, false, palette, window, cx),
         }

@@ -335,6 +335,23 @@ impl P0App {
                 PaletteAction::ShareWithGuest(id),
             );
         }
+        if let Some(id) = self
+            .selected_thread_id
+            .clone()
+            .filter(|_| self.linked.is_none())
+            .filter(|id| {
+                self.selected_shell().thread_by_id(id).is_some_and(|t| {
+                    self.can_continue_elsewhere(&self.selected_env, t) && !t.status.is_active()
+                })
+            })
+        {
+            action(
+                t("Continue on another machine…"),
+                "monitor-up",
+                None,
+                PaletteAction::ContinueElsewhere(id),
+            );
+        }
         action(
             t("Use p0code in another app (MCP)"),
             "plug",
@@ -584,6 +601,10 @@ impl P0App {
             PaletteAction::NewScratchThread => self.start_scratch_thread(cx),
             PaletteAction::AddProject => self.open_add_project(window, cx),
             PaletteAction::ShareWithGuest(id) => self.open_guest_share(id, window, cx),
+            PaletteAction::ContinueElsewhere(id) => {
+                let env = self.selected_env.clone();
+                self.open_handoff_dialog(env, id, None, window, cx)
+            }
             PaletteAction::UseInAnotherApp => self.open_use_in_another_app(window, cx),
             PaletteAction::SwitchModel(selection) => self.pick_model(selection, cx),
             PaletteAction::OpenSettings(path) => self.open_settings(path, cx),

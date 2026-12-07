@@ -66,7 +66,7 @@ fn inline_button(
 }
 
 /// A question option's radio, or checkbox when several can be picked.
-fn option_mark(multi: bool, selected: bool, palette: &AppPalette) -> gpui_kit::Div {
+pub(crate) fn option_mark(multi: bool, selected: bool, palette: &AppPalette) -> gpui_kit::Div {
     let mut mark = div()
         .flex_none()
         .size(px(16.0))

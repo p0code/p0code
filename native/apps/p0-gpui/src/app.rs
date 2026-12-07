@@ -41,6 +41,7 @@ pub(crate) use drafts::ComposerKey;
 mod drag;
 mod flow;
 mod guest;
+mod handoff;
 mod hero;
 mod history;
 mod hover;
@@ -187,6 +188,7 @@ pub struct P0App {
     toasts: toasts::Toasts,
     welcome: welcome::Welcome,
     pub(crate) guest: guest::GuestUi,
+    pub(crate) handoff: handoff::HandoffUi,
     toast_timer: Option<gpui_kit::Task<()>>,
     /// The window has focus, which is when toasts are shown and their clocks run.
     window_active: bool,
@@ -325,6 +327,7 @@ impl P0App {
             toasts: Default::default(),
             welcome: Default::default(),
             guest: Default::default(),
+            handoff: Default::default(),
             toast_timer: None,
             window_active: true,
             hovered_row: None,
@@ -562,6 +565,10 @@ impl P0App {
         let Some(key) = self.composer_key() else {
             return;
         };
+        if let Some(reason) = self.handoff_send_block() {
+            self.bridge.set_notice(reason);
+            return;
+        }
         let text = self.composer_input.read(cx).value().trim().to_owned();
         let attachments = self.attachments.ready();
         if self.sending.contains(&key)
@@ -1160,6 +1167,7 @@ impl P0App {
         self.sync_terminal_size(window);
         // The composer's own 16px padding sits outside the lane.
         let drawer = self.render_question_drawer(&palette, window, cx);
+        let handoff_banner = self.render_handoff_banner(&palette, cx);
         let composer = div()
             .w_full()
             .flex_none()
@@ -1170,6 +1178,7 @@ impl P0App {
                     .flex()
                     .flex_col()
                     .children(drawer.map(|d| div().px(px(16.0)).child(d)))
+                    .children(handoff_banner)
                     .child(render_composer(self, &palette, cx)),
             );
         let pane = if self.selected_thread_id.is_some() {

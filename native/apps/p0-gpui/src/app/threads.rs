@@ -42,6 +42,8 @@ pub enum Dialog {
     },
     /// The web's "Share with guest".
     GuestShare(Box<super::guest::GuestShareDialog>),
+    /// The web's `ThreadHandoffDialog`: continue the thread on another linked machine.
+    Handoff(Box<super::handoff::HandoffDialog>),
     /// The web's "Use p0code in another app (MCP)".
     UseInAnotherApp(Box<super::mcp::McpDialog>),
     /// The web's `PullRequestThreadDialog`, opened from the branch picker.
@@ -534,7 +536,7 @@ impl P0App {
             Some(Dialog::CheckoutPullRequest(_)) => {
                 self.check_out_pull_request("worktree", window, cx)
             }
-            Some(Dialog::GuestShare(_) | Dialog::UseInAnotherApp(_)) => {}
+            Some(Dialog::GuestShare(_) | Dialog::UseInAnotherApp(_) | Dialog::Handoff(_)) => {}
             Some(Dialog::CustomSnooze {
                 thread_id,
                 by_date,

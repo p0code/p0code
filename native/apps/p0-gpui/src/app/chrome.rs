@@ -240,19 +240,48 @@ impl P0App {
             let env = self.selected_env.clone();
             let id = thread.id.clone();
             let header = self.drag_region(row, cx).child(crumbs).child(controls);
-            return if self.can_share_with_guest() {
+            let share = self
+                .can_share_with_guest()
+                .then(|| self.text("Share with guest"));
+            let elsewhere = self.can_continue_elsewhere(&env, thread).then(|| {
+                (
+                    self.text("Continue on another machine…"),
+                    thread.status.is_active(),
+                )
+            });
+            return if share.is_some() || elsewhere.is_some() {
                 let view = cx.entity();
-                let label = self.text("Share with guest");
                 header
-                    .context_menu(move |menu, _, _| {
-                        let (view, env, id) = (view.clone(), env.clone(), id.clone());
-                        menu.item(PopupMenuItem::new(label.clone()).on_click(
-                            move |_, window, cx| {
-                                view.update(cx, |app, cx| {
-                                    app.open_guest_share_in(env.clone(), id.clone(), window, cx)
-                                });
-                            },
-                        ))
+                    .context_menu(move |mut menu, _, _| {
+                        if let Some(label) = &share {
+                            let (view, env, id) = (view.clone(), env.clone(), id.clone());
+                            menu = menu.item(PopupMenuItem::new(label.clone()).on_click(
+                                move |_, window, cx| {
+                                    view.update(cx, |app, cx| {
+                                        app.open_guest_share_in(env.clone(), id.clone(), window, cx)
+                                    });
+                                },
+                            ));
+                        }
+                        if let Some((label, running)) = &elsewhere {
+                            let (view, env, id) = (view.clone(), env.clone(), id.clone());
+                            menu = menu.item(
+                                PopupMenuItem::new(label.clone())
+                                    .disabled(*running)
+                                    .on_click(move |_, window, cx| {
+                                        view.update(cx, |app, cx| {
+                                            app.open_handoff_dialog(
+                                                env.clone(),
+                                                id.clone(),
+                                                None,
+                                                window,
+                                                cx,
+                                            )
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
                     })
                     .into_any_element()
             } else {

@@ -28,6 +28,7 @@ pub enum PaletteAction {
     TogglePanel(crate::right_panel::PanelTab),
     Reconnect,
     ShareWithGuest(String),
+    ContinueElsewhere(String),
     UseInAnotherApp,
     OpenMenu(PaletteMenu),
 }

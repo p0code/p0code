@@ -255,6 +255,12 @@ pub struct ThreadShell {
     pub pending_background_tasks: Vec<PendingBackgroundTask>,
     #[serde(rename = "pendingGuestMessageCount", default)]
     pub pending_guest_message_count: u64,
+    /// Where the thread is in a move to a linked machine, while it is in one.
+    #[serde(default)]
+    pub handoff: Option<crate::ThreadHandoff>,
+    /// The linked environment whose agent started the thread here.
+    #[serde(rename = "linkOrigin", default)]
+    pub link_origin: Option<crate::LinkOrigin>,
     /// `usage_limit` when the last failure is a usage limit.
     #[serde(rename = "lastErrorClass", default)]
     pub last_error_class: Option<String>,
@@ -1145,6 +1151,32 @@ pub enum TurnItem {
         #[serde(default)]
         result: Option<String>,
     },
+    /// An agent asked the user to move its thread to a linked machine. The user picks the
+    /// machine; `environment_id` is only the agent's suggestion.
+    #[serde(rename = "handoff_request")]
+    HandoffRequest {
+        id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "runId", default)]
+        run_id: Option<String>,
+        ordinal: u64,
+        status: TurnItemStatus,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(rename = "updatedAt")]
+        updated_at: String,
+        #[serde(rename = "environmentId", default)]
+        environment_id: Option<String>,
+        #[serde(default)]
+        label: Option<String>,
+        #[serde(rename = "projectId", default)]
+        project_id: Option<String>,
+        #[serde(rename = "handoffStatus")]
+        handoff_status: crate::HandoffRequestStatus,
+        #[serde(rename = "acceptedLabel", default)]
+        accepted_label: Option<String>,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -1168,7 +1200,8 @@ impl TurnItem {
             | Self::SystemNotice { id, .. }
             | Self::Error { id, .. }
             | Self::Notification { id, .. }
-            | Self::Subagent { id, .. } => Some(id.as_str()),
+            | Self::Subagent { id, .. }
+            | Self::HandoffRequest { id, .. } => Some(id.as_str()),
             Self::Unknown => None,
         }
     }
@@ -1191,7 +1224,8 @@ impl TurnItem {
             | Self::SystemNotice { thread_id, .. }
             | Self::Error { thread_id, .. }
             | Self::Notification { thread_id, .. }
-            | Self::Subagent { thread_id, .. } => Some(thread_id.as_str()),
+            | Self::Subagent { thread_id, .. }
+            | Self::HandoffRequest { thread_id, .. } => Some(thread_id.as_str()),
             Self::Unknown => None,
         }
     }
@@ -1214,7 +1248,8 @@ impl TurnItem {
             | Self::SystemNotice { ordinal, .. }
             | Self::Error { ordinal, .. }
             | Self::Notification { ordinal, .. }
-            | Self::Subagent { ordinal, .. } => *ordinal,
+            | Self::Subagent { ordinal, .. }
+            | Self::HandoffRequest { ordinal, .. } => *ordinal,
             Self::Unknown => u64::MAX,
         }
     }
@@ -1237,7 +1272,8 @@ impl TurnItem {
             | Self::SystemNotice { updated_at, .. }
             | Self::Error { updated_at, .. }
             | Self::Notification { updated_at, .. }
-            | Self::Subagent { updated_at, .. } => updated_at.as_str(),
+            | Self::Subagent { updated_at, .. }
+            | Self::HandoffRequest { updated_at, .. } => updated_at.as_str(),
             Self::Unknown => "",
         }
     }

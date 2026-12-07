@@ -110,6 +110,14 @@ mod tests {
             }
         }
         assert!(provider_logo("openaiCompatible", false).is_none());
-        assert!(AppAssets.load("icons/paperclip.svg").unwrap().is_some());
+        for icon in ["paperclip", "monitor-up", "triangle-alert"] {
+            assert!(
+                AppAssets
+                    .load(&format!("icons/{icon}.svg"))
+                    .unwrap()
+                    .is_some(),
+                "{icon}"
+            );
+        }
     }
 }

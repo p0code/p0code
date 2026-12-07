@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod auth;
 pub mod error;
+pub mod handoff;
 pub mod linked;
 pub mod p0d;
 mod preview;

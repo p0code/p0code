@@ -493,6 +493,9 @@ impl P0App {
             Dialog::UseInAnotherApp(d) => {
                 return Some(self.render_mcp_dialog(d, interactive, palette, cx));
             }
+            Dialog::Handoff(d) => {
+                return Some(self.render_handoff_dialog(d, interactive, palette, cx));
+            }
             _ => {}
         }
         let (title, input, confirm, error, busy, folder) = match dialog {
@@ -513,7 +516,9 @@ impl P0App {
                 ("Custom snooze", None, "Snooze", error.clone(), false, false)
             }
             Dialog::CheckoutPullRequest(d) => ("", Some(&d.input), "", None, false, false),
-            Dialog::GuestShare(_) | Dialog::UseInAnotherApp(_) => unreachable!("drawn above"),
+            Dialog::GuestShare(_) | Dialog::UseInAnotherApp(_) | Dialog::Handoff(_) => {
+                unreachable!("drawn above")
+            }
         };
         let pull_request = match dialog {
             Dialog::CheckoutPullRequest(d) => Some(d),

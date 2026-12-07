@@ -88,7 +88,8 @@ pub fn run_id(item: &TurnItem) -> Option<&str> {
         | TurnItem::SystemNotice { run_id, .. }
         | TurnItem::Error { run_id, .. }
         | TurnItem::Notification { run_id, .. }
-        | TurnItem::Subagent { run_id, .. } => run_id.as_deref(),
+        | TurnItem::Subagent { run_id, .. }
+        | TurnItem::HandoffRequest { run_id, .. } => run_id.as_deref(),
         TurnItem::Unknown => None,
     }
 }
