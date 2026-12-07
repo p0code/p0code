@@ -196,7 +196,17 @@ export const make = Effect.gen(function* () {
             to: next.instanceId,
             detail: error.detail,
           });
-          return yield* run(next).pipe(Effect.mapError(() => error));
+          return yield* run(next).pipe(
+            Effect.tapError((fallbackError) =>
+              Effect.logWarning("The fallback provider could not generate text either", {
+                operation,
+                provider: next.instanceId,
+                detail: fallbackError.detail,
+              }),
+            ),
+            // The user sees the first failure, the one they can act on.
+            Effect.mapError(() => error),
+          );
         }),
       }),
     );

@@ -658,6 +658,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
 const PREFLIGHT_PRIMARY_STATES = [
   "ready",
   "ready, run fails",
+  "ready, run fails, so does the fallback",
   "pending",
   "exhausted",
   "not installed",
@@ -772,13 +773,14 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           generateReviewGuide: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
           generateThreadTitle: (input) =>
-            primaryState === "ready, run fails" && instanceId === primary
+            (primaryState === "ready, run fails" && instanceId === primary) ||
+            primaryState === "ready, run fails, so does the fallback"
               ? Effect.suspend(() => {
                   calls.push(input.modelSelection);
                   return Effect.fail(
                     new TextGenerationError({
                       operation: "generateThreadTitle",
-                      detail: "Could not select the model for text generation.",
+                      detail: `Could not select the model on ${instanceId}.`,
                     }),
                   );
                 })
@@ -836,6 +838,13 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
     if (primaryState === "disabled, fallback disabled for project") {
       expect(Exit.isFailure(generated)).toBe(true);
       expect(calls).toEqual([]);
+      return;
+    }
+    if (primaryState === "ready, run fails, so does the fallback") {
+      // The first failure is the one reported, and the fallback was tried once.
+      expect(Exit.isFailure(generated)).toBe(true);
+      expect(JSON.stringify(generated)).toContain(`Could not select the model on ${primary}.`);
+      expect(calls).toEqual([selection, threadDefault]);
       return;
     }
     expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
