@@ -239,7 +239,11 @@ describe("plugin installer", () => {
           version: "1.0.0",
           capabilities: v1.capabilities,
         });
-        yield* host.setEnabled({ pluginId: "fixture", enabled: true });
+        // Consenting to a first install turns the plugin on.
+        assert.isTrue(
+          (yield* host.snapshot).plugins.find((plugin) => plugin.manifest.id === "fixture")
+            ?.enabled,
+        );
         assert.deepEqual(yield* host.invoke({ pluginId: "fixture", action: "echo", input: 42 }), {
           action: "echo",
           input: 42,
@@ -265,19 +269,24 @@ describe("plugin installer", () => {
           version: "2.0.0",
           capabilities: v2.capabilities,
         });
-        assert.equal(
+        // An update keeps the plugin on.
+        assert.isTrue(
           (yield* host.snapshot).plugins.find((plugin) => plugin.manifest.id === "fixture")
             ?.enabled,
-          false,
         );
-        yield* host.setEnabled({ pluginId: "fixture", enabled: true });
         assert.deepEqual(yield* host.invoke({ pluginId: "fixture", action: "echo", input: 2 }), {
           action: "echo",
           input: 2,
           version: "2.0.0",
         });
+        // A plugin turned off stays off across a rollback.
+        yield* host.setEnabled({ pluginId: "fixture", enabled: false });
         const rollback = yield* installer.rollback({ id: "fixture" });
         assert.equal(rollback.record.activeVersion, "1.0.0");
+        assert.isFalse(
+          (yield* host.snapshot).plugins.find((plugin) => plugin.manifest.id === "fixture")
+            ?.enabled,
+        );
         yield* host.setEnabled({ pluginId: "fixture", enabled: true });
         assert.deepEqual(yield* host.invoke({ pluginId: "fixture", action: "echo", input: 1 }), {
           action: "echo",
