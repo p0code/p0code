@@ -13479,5 +13479,14 @@
   "ebf7cdb4da8f6c59": "No hay ningún proyecto disponible en esta máquina.",
   "38785e57e9d383b9": "Añadir proyecto y mover",
   "756c80ad262ef315": "En espera en el hilo original",
-  "21d0ab2cb7685f9c": "Ahora no"
+  "21d0ab2cb7685f9c": "Ahora no",
+  "f01a43e97d574f7d": "Bloqueado para subagentes",
+  "4779c3f0c5d7e445": "Bloquear {name} para subagentes",
+  "ba5d6a2dbeaf4fa2": "Bloquear un modelo",
+  "bb5251fd919e346b": "Todos los modelos",
+  "b1477b765c9aec93": "Desbloquear {label}",
+  "d69eb536d3194d8e": "Desbloquear",
+  "7acfb1fe6801627b": "Los agentes no pueden iniciar tareas delegadas, jueces ni hilos nuevos en una cuenta o un modelo bloqueado. Los subagentes integrados de un proveedor no se ven afectados.",
+  "98aca02f20dbfa53": "Selecciona un entorno para editar sus modelos bloqueados.",
+  "9def335e97007dd6": "bloquear denegar delegar subagentes modelos cuentas proveedores"
 }

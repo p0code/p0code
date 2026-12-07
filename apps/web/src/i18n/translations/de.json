@@ -13485,5 +13485,14 @@
   "ebf7cdb4da8f6c59": "Auf diesem Rechner ist kein Projekt verfügbar.",
   "38785e57e9d383b9": "Projekt hinzufügen und verschieben",
   "756c80ad262ef315": "Wartet im ursprünglichen Thread",
-  "21d0ab2cb7685f9c": "Nicht jetzt"
+  "21d0ab2cb7685f9c": "Nicht jetzt",
+  "f01a43e97d574f7d": "Für Subagenten gesperrt",
+  "4779c3f0c5d7e445": "{name} für Subagenten sperren",
+  "ba5d6a2dbeaf4fa2": "Modell sperren",
+  "bb5251fd919e346b": "Alle Modelle",
+  "b1477b765c9aec93": "{label} entsperren",
+  "d69eb536d3194d8e": "Entsperren",
+  "7acfb1fe6801627b": "Agenten können auf einem gesperrten Konto oder Modell keine delegierten Aufgaben, Richter oder neuen Threads starten. Die eingebauten Subagenten eines Anbieters sind nicht betroffen.",
+  "98aca02f20dbfa53": "Wähle eine Umgebung, um ihre gesperrten Modelle zu bearbeiten.",
+  "9def335e97007dd6": "sperren verbieten delegieren subagenten modelle konten anbieter"
 }

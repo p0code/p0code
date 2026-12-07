@@ -99,6 +99,7 @@ import { MigrateFromT3Row } from "./MigrateFromT3Row";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { TeamSettingsSection } from "./TeamSettingsSection";
 import { JudgesSettingsSection } from "./JudgesSettingsSection";
+import { BlockedSubagentsSettingsSection } from "./BlockedSubagentsSettingsSection";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import { NotificationSettings } from "./NotificationSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
@@ -2116,6 +2117,7 @@ export function ThreadsSettingsPanel() {
     <SettingsPageContainer>
       <TeamSettingsSection />
       <JudgesSettingsSection />
+      <BlockedSubagentsSettingsSection />
       <SettingsSection id="new-projects" title={gt("New projects")}>
         <NewProjectLocationSetting />
         <SettingsRow

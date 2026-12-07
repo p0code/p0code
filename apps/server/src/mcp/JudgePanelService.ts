@@ -19,6 +19,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { clampRuntimeMode, runtimeModeRank } from "./delegatedTaskModes.ts";
+import { isBlockedForSubagents } from "@t3tools/shared/serverSettings";
 
 interface Coordinator {
   /** The panel the main agent asked for. The coordinator launches this, whatever it passes. */
@@ -137,6 +138,7 @@ const withConfigured = (member: JudgeMember, configured: ReadonlyArray<JudgeMemb
 export function resolveJudges(
   members: ReadonlyArray<JudgeMember>,
   providers: ReadonlyArray<ServerProvider>,
+  settings: Pick<ServerSettings, "blockedSubagentModels"> = { blockedSubagentModels: [] },
 ) {
   return members
     .filter((member) => member.enabled)
@@ -146,20 +148,27 @@ export function resolveJudges(
           provider.enabled &&
           (member.providerInstanceId
             ? provider.instanceId === member.providerInstanceId
-            : provider.driver === member.driverKind),
+            : provider.driver === member.driverKind &&
+              !isBlockedForSubagents(settings, provider.instanceId)),
       );
+      const blocked =
+        provider !== undefined &&
+        isBlockedForSubagents(settings, provider.instanceId, member.model);
       return {
         member,
-        unavailableReason: !provider
-          ? "provider unavailable"
-          : !provider.installed
-            ? "provider not installed"
-            : provider.auth.status === "unauthenticated"
-              ? "provider unauthenticated"
-              : provider.status === "error"
-                ? "provider error"
-                : "model missing",
+        unavailableReason: blocked
+          ? "blocked in Settings"
+          : !provider
+            ? "provider unavailable"
+            : !provider.installed
+              ? "provider not installed"
+              : provider.auth.status === "unauthenticated"
+                ? "provider unauthenticated"
+                : provider.status === "error"
+                  ? "provider error"
+                  : "model missing",
         target:
+          !blocked &&
           provider?.installed &&
           provider.status !== "error" &&
           provider.auth.status !== "unauthenticated" &&
@@ -216,6 +225,7 @@ export function makeJudgePanel(deps: {
       const resolved = resolveJudges(
         panel.members?.map((member) => withConfigured(member, settings.judges)) ?? settings.judges,
         providers,
+        settings,
       );
       const available = resolved.flatMap((entry) =>
         entry.target ? [{ ...entry, target: entry.target }] : [],
@@ -226,8 +236,7 @@ export function makeJudgePanel(deps: {
       if (available.length === 0)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
-          message:
-            "No enabled judges have an available provider and model. Configure Judges in Settings.",
+          message: `No enabled judges have an available provider and model${skipped.length === 0 ? "" : ` (${skipped.join(", ")})`}. Configure Judges in Settings.`,
         });
       const focus = panel.focus ?? settings.judgeDefaultScope;
       if (input.asCoordinator && key !== undefined && own !== undefined) {

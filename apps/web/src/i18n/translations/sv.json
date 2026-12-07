@@ -13490,5 +13490,14 @@
   "ebf7cdb4da8f6c59": "Det finns inget tillgängligt projekt på den här maskinen.",
   "38785e57e9d383b9": "Lägg till projekt och flytta",
   "756c80ad262ef315": "Väntar i den ursprungliga tråden",
-  "21d0ab2cb7685f9c": "Inte nu"
+  "21d0ab2cb7685f9c": "Inte nu",
+  "f01a43e97d574f7d": "Blockerade för underagenter",
+  "4779c3f0c5d7e445": "Blockera {name} för underagenter",
+  "ba5d6a2dbeaf4fa2": "Blockera en modell",
+  "bb5251fd919e346b": "Alla modeller",
+  "b1477b765c9aec93": "Avblockera {label}",
+  "d69eb536d3194d8e": "Avblockera",
+  "7acfb1fe6801627b": "Agenter kan inte starta delegerade uppgifter, domare eller nya trådar på ett blockerat konto eller en blockerad modell. En leverantörs egna inbyggda underagenter påverkas inte.",
+  "98aca02f20dbfa53": "Välj en miljö för att redigera dess blockerade modeller.",
+  "9def335e97007dd6": "blockera neka delegera underagenter modeller konton leverantörer"
 }

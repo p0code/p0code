@@ -13499,5 +13499,14 @@
   "ebf7cdb4da8f6c59": "No project is available on this machine.",
   "38785e57e9d383b9": "Add project and move",
   "756c80ad262ef315": "Waiting in the original thread",
-  "21d0ab2cb7685f9c": "Not now"
+  "21d0ab2cb7685f9c": "Not now",
+  "f01a43e97d574f7d": "Blocked for subagents",
+  "4779c3f0c5d7e445": "Block {name} for subagents",
+  "ba5d6a2dbeaf4fa2": "Block a model",
+  "bb5251fd919e346b": "All models",
+  "b1477b765c9aec93": "Unblock {label}",
+  "d69eb536d3194d8e": "Unblock",
+  "7acfb1fe6801627b": "Agents cannot start delegated tasks, judges or new threads on a blocked account or model. A provider's own built-in subagents are not affected.",
+  "98aca02f20dbfa53": "Select an environment to edit its blocked models.",
+  "9def335e97007dd6": "block deny delegate subagents models accounts providers"
 }

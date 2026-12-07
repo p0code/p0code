@@ -73,6 +73,7 @@ import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3too
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { blockedForSubagentsMessage, isBlockedForSubagents } from "@t3tools/shared/serverSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
@@ -1723,6 +1724,12 @@ const make = Effect.gen(function* () {
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
     const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    // A replay starts no work, so a block added since does not undo it.
+    const blocked = (id: string, model?: string) =>
+      input.skipProjectEnablementFilter !== true && isBlockedForSubagents(settings, id, model);
     let instanceId = requestedInstanceId;
 
     if (instanceId === undefined && requestedDriver !== undefined) {
@@ -1738,7 +1745,8 @@ const make = Effect.gen(function* () {
         );
       }
       const healthyCandidates = candidates.filter(
-        (candidate) => providerConstraints(candidate, true).length === 0,
+        (candidate) =>
+          providerConstraints(candidate, true).length === 0 && !blocked(candidate.instanceId),
       );
       const inheritedCandidate = healthyCandidates.find(
         (candidate) => candidate.instanceId === input.parent.thread.modelSelection.instanceId,
@@ -1777,6 +1785,9 @@ const make = Effect.gen(function* () {
         `Provider instance ${instanceId} is not registered.`,
       );
     }
+    if (blocked(instanceId)) {
+      return yield* failure("invalid_request", blockedForSubagentsMessage(instanceId));
+    }
     if (requestedDriver !== undefined && provider.driver !== requestedDriver) {
       return yield* failure(
         "invalid_request",
@@ -1803,7 +1814,7 @@ const make = Effect.gen(function* () {
       requestedModel ??
       (instanceId === inheritedSelection.instanceId
         ? inheritedSelection.model
-        : provider.models[0]?.slug);
+        : provider.models.find((candidate) => !blocked(instanceId, candidate.slug))?.slug);
     if (model === undefined) {
       return yield* failure(
         "model_unavailable",
@@ -1812,6 +1823,9 @@ const make = Effect.gen(function* () {
     }
     if (requestedModel !== undefined) yield* requireAdvertisedModel(provider, model);
     const advertised = advertisedModel(provider, model);
+    if (blocked(instanceId, model) || (advertised && blocked(instanceId, advertised.slug))) {
+      return yield* failure("invalid_request", blockedForSubagentsMessage(instanceId, model));
+    }
     const descriptors = advertised?.capabilities?.optionDescriptors;
     const requestedOptions = yield* validateModelOptions(provider, model, input.target?.options);
     if (input.skipAgentModeRefusal !== true) {
@@ -2878,12 +2892,22 @@ const make = Effect.gen(function* () {
               parent.thread.projectId,
               provider.instanceId,
             );
-          const constraints = providerConstraints(
-            enabledForCaller ? provider : { ...provider, enabled: false },
-            orchestrationCapableInstanceIds.has(provider.instanceId),
-          );
+          const constraints = [
+            ...providerConstraints(
+              enabledForCaller ? provider : { ...provider, enabled: false },
+              orchestrationCapableInstanceIds.has(provider.instanceId),
+            ),
+            ...(isBlockedForSubagents(settings, provider.instanceId)
+              ? [blockedForSubagentsMessage(provider.instanceId)]
+              : []),
+          ];
           const { listed, omitted } = listCapabilityModels({
-            provider,
+            provider: {
+              ...provider,
+              models: provider.models.filter(
+                (model) => !isBlockedForSubagents(settings, provider.instanceId, model.slug),
+              ),
+            },
             preferences: settings.providerModelPreferences?.[provider.instanceId],
             searchTerms,
             isPinned: (model) =>

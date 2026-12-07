@@ -13484,5 +13484,14 @@
   "ebf7cdb4da8f6c59": "Aucun projet n’est disponible sur cette machine.",
   "38785e57e9d383b9": "Ajouter le projet et déplacer",
   "756c80ad262ef315": "En attente dans le fil d'origine",
-  "21d0ab2cb7685f9c": "Pas maintenant"
+  "21d0ab2cb7685f9c": "Pas maintenant",
+  "f01a43e97d574f7d": "Bloqués pour les sous-agents",
+  "4779c3f0c5d7e445": "Bloquer {name} pour les sous-agents",
+  "ba5d6a2dbeaf4fa2": "Bloquer un modèle",
+  "bb5251fd919e346b": "Tous les modèles",
+  "b1477b765c9aec93": "Débloquer {label}",
+  "d69eb536d3194d8e": "Débloquer",
+  "7acfb1fe6801627b": "Les agents ne peuvent pas lancer de tâches déléguées, de juges ni de nouveaux fils sur un compte ou un modèle bloqué. Les sous-agents intégrés d'un fournisseur ne sont pas concernés.",
+  "98aca02f20dbfa53": "Sélectionnez un environnement pour modifier ses modèles bloqués.",
+  "9def335e97007dd6": "bloquer refuser déléguer sous-agents modèles comptes fournisseurs"
 }

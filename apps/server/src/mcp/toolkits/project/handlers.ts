@@ -41,6 +41,7 @@ import {
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
+import { blockedForSubagentsMessage, isBlockedForSubagents } from "@t3tools/shared/serverSettings";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
   providerOptionDescriptors,
@@ -471,6 +472,24 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "invalid_request",
             message:
               "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
+          });
+        // An agent's launch, or a task delegated here from a linked environment, starts an
+        // agent the owner may have kept off this account. A replay starts no new work.
+        if (
+          !replaying &&
+          (caller !== undefined || input.delegatedFrom !== undefined) &&
+          isBlockedForSubagents(
+            yield* ServerSettings.ServerSettingsService.pipe(
+              Effect.flatMap((settings) => settings.getSettings),
+              Effect.mapError(unavailable),
+            ),
+            modelSelection.instanceId,
+            modelSelection.model,
+          )
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: blockedForSubagentsMessage(modelSelection.instanceId, modelSelection.model),
           });
         let startedRuntimeMode =
           projectDefaults !== undefined && input.runtimeMode === undefined
