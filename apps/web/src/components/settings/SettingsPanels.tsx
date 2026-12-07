@@ -92,6 +92,7 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AboutVersionTitle } from "./AboutVersionTitle";
+import { AgentStorageUsage } from "./AgentStorageUsage";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
@@ -2688,6 +2689,10 @@ export function AboutSettingsPanel() {
   const primaryPolicy = usePrimaryManagedPolicy();
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { connectedEnvironments } = useSettingsScope();
+  const storageEnvironments = connectedEnvironments.filter(
+    (environment) => environment.serverConfig?.environment.capabilities.agentStorage === true,
+  );
 
   return (
     <SettingsPageContainer>
@@ -2738,6 +2743,18 @@ export function AboutSettingsPanel() {
           />
         )}
       </SettingsSection>
+
+      {storageEnvironments.length === 0 ? null : (
+        <SettingsSection id="storage" title={gt("Storage")}>
+          {storageEnvironments.map((environment) => (
+            <AgentStorageUsage
+              key={environment.environmentId}
+              environmentId={environment.environmentId}
+              label={environment.label}
+            />
+          ))}
+        </SettingsSection>
+      )}
 
       <SettingsSection id="legal" title={gt("Legal")}>
         <SettingsRow
