@@ -13477,5 +13477,7 @@
   "c9df28d0ed60a48e": "No se pudo convertir en un hilo normal",
   "028a5f6cf861a4da": "Convertir en hilo normal",
   "ebf7cdb4da8f6c59": "No hay ningún proyecto disponible en esta máquina.",
-  "38785e57e9d383b9": "Añadir proyecto y mover"
+  "38785e57e9d383b9": "Añadir proyecto y mover",
+  "756c80ad262ef315": "En espera en el hilo original",
+  "21d0ab2cb7685f9c": "Ahora no"
 }
