@@ -8,7 +8,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 
-export function UsageStorage({
+export function AgentStorageUsage({
   environmentId,
   label,
 }: {
@@ -61,7 +61,7 @@ export function UsageStorage({
     setPending(false);
   };
   return (
-    <section className="mt-6 space-y-3 border-t pt-4 text-sm">
+    <section className="space-y-3 px-3 py-3 text-sm sm:px-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-medium">{gt("Storage on {machine}", { machine: label })}</h2>
         <Button variant="outline" size="sm" disabled={pending} onClick={() => void run(false)}>

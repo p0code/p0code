@@ -6,6 +6,7 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import {
+  AuthDiagnosticsReadScope,
   type DesktopUpdateChannel,
   globalIdleCompaction,
   IDLE_COMPACTION_MODES,
@@ -38,7 +39,7 @@ import { CheckIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { m as resolveMessage } from "~/i18n/messages";
 import { environmentIdsKey } from "~/state/environmentAtomList";
-import { environmentSessionStatesAtom } from "~/state/session";
+import { environmentSessionStatesAtom, useEnvironmentsWithScope } from "~/state/session";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import {
   canCheckForUpdate,
@@ -92,6 +93,7 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AboutVersionTitle } from "./AboutVersionTitle";
+import { AgentStorageUsage } from "./AgentStorageUsage";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
@@ -2688,6 +2690,17 @@ export function AboutSettingsPanel() {
   const primaryPolicy = usePrimaryManagedPolicy();
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { connectedEnvironments } = useSettingsScope();
+  const diagnosticsReaders = useEnvironmentsWithScope(
+    connectedEnvironments,
+    AuthDiagnosticsReadScope,
+  );
+  // Measuring storage needs the diagnostics permission, as the Usage page it came from did.
+  const storageEnvironments = connectedEnvironments.filter(
+    (environment) =>
+      environment.serverConfig?.environment.capabilities.agentStorage === true &&
+      diagnosticsReaders.has(environment.environmentId),
+  );
 
   return (
     <SettingsPageContainer>
@@ -2738,6 +2751,18 @@ export function AboutSettingsPanel() {
           />
         )}
       </SettingsSection>
+
+      {storageEnvironments.length === 0 ? null : (
+        <SettingsSection id="storage" title={gt("Storage")}>
+          {storageEnvironments.map((environment) => (
+            <AgentStorageUsage
+              key={environment.environmentId}
+              environmentId={environment.environmentId}
+              label={environment.label}
+            />
+          ))}
+        </SettingsSection>
+      )}
 
       <SettingsSection id="legal" title={gt("Legal")}>
         <SettingsRow

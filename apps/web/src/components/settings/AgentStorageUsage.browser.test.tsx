@@ -1,7 +1,7 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
-import { UsageStorage } from "./UsageStorage";
+import { AgentStorageUsage } from "./AgentStorageUsage";
 
 const actions = vi.hoisted(() => ({
   inspect: vi.fn(),
@@ -36,7 +36,9 @@ it("previews storage on the selected machine and confirms only its quoted cleanu
   });
   actions.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   actions.purge.mockResolvedValue({ _tag: "Success", value: { bytesFreed: 80, failed: false } });
-  await using screen = await render(<UsageStorage environmentId={environmentId} label="Remote" />);
+  await using screen = await render(
+    <AgentStorageUsage environmentId={environmentId} label="Remote" />,
+  );
   await screen.getByRole("button", { name: "Measure storage" }).click();
   await expect.element(screen.getByText("1000 B in the p0code home folder")).toBeVisible();
   const purge = screen.getByRole("button", { name: "Purge agent cache and dependencies (100 B)" });

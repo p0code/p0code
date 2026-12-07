@@ -80,7 +80,6 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import { UsageStorage } from "./UsageStorage";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -610,14 +609,6 @@ export function UsagePage() {
                 showChatGptSharing={showChatGptSharing}
                 onSelectModel={selectUsageModel}
               />
-            )}
-            {selectedEnvironments.map(({ environmentId, label, isConnected, canReadDiagnostics }) =>
-              isConnected &&
-              canReadDiagnostics &&
-              presentations.get(environmentId)?.serverConfig?.environment.capabilities
-                .agentStorage ? (
-                <UsageStorage key={environmentId} environmentId={environmentId} label={label} />
-              ) : null,
             )}
           </WorkspacePageContainer>
         </ScrollArea>
