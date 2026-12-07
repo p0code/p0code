@@ -402,6 +402,47 @@ describe("link retries", () => {
     }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
   });
 
+  it.effect("an unlink ends the retries", () => {
+    const requests: Array<string> = [];
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        requests.push(request.method);
+        return HttpClientResponse.fromWeb(request, new Response("", { status: 504 }));
+      }),
+    );
+    return Effect.gen(function* () {
+      const bridge = yield* makeBridge(Effect.void).pipe(
+        Effect.provideService(BridgeContext, makeTestContext(yield* signedIn())),
+      );
+      yield* bridge.actions.link().pipe(Effect.flip);
+      yield* bridge.actions.unlink();
+      const afterUnlink = requests.length;
+      yield* TestClock.adjust("10 minutes");
+      assert.strictEqual(requests.length, afterUnlink);
+    }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
+  });
+
+  it.effect("a newer link request replaces the retries of an older one", () => {
+    const requests: Array<string> = [];
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        requests.push(request.url);
+        return HttpClientResponse.fromWeb(request, new Response("", { status: 504 }));
+      }),
+    );
+    return Effect.gen(function* () {
+      const bridge = yield* makeBridge(Effect.void).pipe(
+        Effect.provideService(BridgeContext, makeTestContext(yield* signedIn())),
+      );
+      yield* bridge.actions.link().pipe(Effect.flip);
+      const perAttempt = requests.length;
+      yield* bridge.actions.link().pipe(Effect.flip);
+      yield* TestClock.adjust("10 minutes");
+      // Two requests of their own, then three retries from the newer one only.
+      assert.strictEqual(requests.length, perAttempt * 5);
+    }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
+  });
+
   it.effect("does not retry a refusal", () => {
     const requests: Array<string> = [];
     const http = HttpClient.make((request) =>

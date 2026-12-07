@@ -417,9 +417,13 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
     yield* onLinked;
   }).pipe(Effect.mapError(toBridgeError));
 
-  const link: Effect.Effect<void, BridgeError, BridgeServices> = linkLock.withPermits(1)(
-    linkUnlocked.pipe(Effect.tapError((error) => setState({ error: error.message }))),
+  const linkReportingError = linkUnlocked.pipe(
+    Effect.tapError((error) => setState({ error: error.message })),
   );
+  // Any new link request, and any unlink, ends the retries a failed link left pending.
+  const link: Effect.Effect<void, BridgeError, BridgeServices> = Effect.sync(
+    () => (linkRetryGeneration += 1),
+  ).pipe(Effect.andThen(linkLock.withPermits(1)(linkReportingError)));
 
   /** Cloudflare bills provisioned tunnels, so a stopped bridge releases its tunnel. */
   const releaseTunnel = Effect.gen(function* () {
@@ -467,8 +471,8 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
     yield* ctx.deviceAccess.revokeAll;
     yield* setState({ error: null });
   });
-  const unlink = linkLock.withPermits(1)(
-    Effect.sync(() => (linkRetryGeneration += 1)).pipe(Effect.andThen(unlinkUnlocked)),
+  const unlink = Effect.sync(() => (linkRetryGeneration += 1)).pipe(
+    Effect.andThen(linkLock.withPermits(1)(unlinkUnlocked)),
   );
 
   /**
@@ -476,22 +480,31 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
    * tried again up to three times, a minute apart. A refusal, a new link request or an unlink
    * ends the retries.
    */
-  const linkWithRetry: Effect.Effect<void, BridgeError, BridgeServices> = link.pipe(
-    Effect.tapError((error) => {
-      if (!transientLinkErrors.has(error)) return Effect.void;
-      const generation = (linkRetryGeneration += 1);
-      return Effect.gen(function* () {
-        for (let attempt = 1; attempt <= LINK_RETRY_ATTEMPTS; attempt += 1) {
-          yield* Effect.sleep(LINK_RETRY_DELAY);
-          if (generation !== linkRetryGeneration) return;
-          const exit = yield* link.pipe(Effect.exit);
-          if (Exit.isSuccess(exit)) return;
-          const failure = Cause.squash(exit.cause);
-          if (!isBridgeError(failure) || !transientLinkErrors.has(failure)) return;
-        }
-      }).pipe(Effect.forkIn(bridgeScope));
-    }),
-  );
+  const linkWithRetry: Effect.Effect<void, BridgeError, BridgeServices> = Effect.suspend(() => {
+    const generation = (linkRetryGeneration += 1);
+    return linkLock
+      .withPermits(1)(linkReportingError)
+      .pipe(
+        Effect.tapError((error) => {
+          if (!transientLinkErrors.has(error)) return Effect.void;
+          // Checked under the lock, so a request that got there first cannot be undone by a retry.
+          const attempt = linkLock.withPermits(1)(
+            Effect.suspend(() =>
+              generation === linkRetryGeneration ? linkReportingError : Effect.void,
+            ),
+          );
+          return Effect.gen(function* () {
+            for (let tries = 1; tries <= LINK_RETRY_ATTEMPTS; tries += 1) {
+              yield* Effect.sleep(LINK_RETRY_DELAY);
+              const exit = yield* attempt.pipe(Effect.exit);
+              if (Exit.isSuccess(exit)) return;
+              const failure = Cause.squash(exit.cause);
+              if (!isBridgeError(failure) || !transientLinkErrors.has(failure)) return;
+            }
+          }).pipe(Effect.forkIn(bridgeScope));
+        }),
+      );
+  });
 
   /** Whether `httpBaseUrl` answers as `environmentId`: the descriptor read any client makes first. */
   const answersAs = Effect.fn("bridge.answersAs")(

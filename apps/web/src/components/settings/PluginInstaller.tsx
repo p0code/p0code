@@ -384,6 +384,8 @@ export function PluginInstaller({
                             installed.snapshot.plugins.find(
                               (plugin) => plugin.manifest.id === record.id,
                             )?.enabled !== true;
+                          setError(null);
+                          setNotice(null);
                           setBusy(true);
                           const result = await setEnabled({
                             environmentId,
