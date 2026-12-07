@@ -5,6 +5,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -350,6 +351,73 @@ describe("unlinking", () => {
       ]);
       assert.isFalse(storage.has("link"));
       assert.isFalse(storage.has("want-linked"));
+    }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
+  });
+});
+
+describe("link retries", () => {
+  const signedIn = () =>
+    DateTime.now.pipe(
+      Effect.map(
+        (now) =>
+          new Map<string, string>([
+            ["config", JSON.stringify({ relayUrl: "https://relay.example" })],
+            [
+              "token",
+              JSON.stringify({
+                accessToken: "access",
+                refreshToken: "refresh",
+                expiresAtEpochMs: now.epochMilliseconds + 60 * 60_000,
+                identity: "me@example.com",
+              }),
+            ],
+          ]),
+      ),
+    );
+
+  it.effect("tries again three times, a minute apart, when T3 Connect is unavailable", () => {
+    const requests: Array<string> = [];
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        requests.push(request.url);
+        return HttpClientResponse.fromWeb(request, new Response("", { status: 504 }));
+      }),
+    );
+    return Effect.gen(function* () {
+      const bridge = yield* makeBridge(Effect.void).pipe(
+        Effect.provideService(BridgeContext, makeTestContext(yield* signedIn())),
+      );
+      const first = yield* bridge.actions.link().pipe(Effect.flip);
+      assert.include(first.message, "HTTP 504");
+      const afterFirst = requests.length;
+      assert.isAtLeast(afterFirst, 1);
+      yield* TestClock.adjust("59 seconds");
+      assert.strictEqual(requests.length, afterFirst);
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        yield* TestClock.adjust(attempt === 1 ? "1 second" : "1 minute");
+        assert.strictEqual(requests.length, afterFirst * (attempt + 1));
+      }
+      yield* TestClock.adjust("10 minutes");
+      assert.strictEqual(requests.length, afterFirst * 4);
+    }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
+  });
+
+  it.effect("does not retry a refusal", () => {
+    const requests: Array<string> = [];
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        requests.push(request.url);
+        return HttpClientResponse.fromWeb(request, new Response("", { status: 403 }));
+      }),
+    );
+    return Effect.gen(function* () {
+      const bridge = yield* makeBridge(Effect.void).pipe(
+        Effect.provideService(BridgeContext, makeTestContext(yield* signedIn())),
+      );
+      yield* bridge.actions.link().pipe(Effect.flip);
+      const afterFirst = requests.length;
+      yield* TestClock.adjust("10 minutes");
+      assert.strictEqual(requests.length, afterFirst);
     }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
   });
 });
