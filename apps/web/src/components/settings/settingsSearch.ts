@@ -555,6 +555,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("reviewers swarm panel models review instructions permissions approvals")],
   },
   {
+    id: "blocked-subagents",
+    title: msg("Blocked for subagents"),
+    to: "/settings/threads",
+    searchTerms: [msg("block deny delegate subagents models accounts providers")],
+  },
+  {
     id: "auto-resume-limited-threads",
     title: msg("Resume after usage limits"),
     to: "/settings/threads",

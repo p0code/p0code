@@ -102,6 +102,48 @@ it("resolves unpinned drivers to the first enabled instance, preserves pins, and
   ).toBeUndefined();
 });
 
+it("skips judges on an account or model blocked for subagents, trying the driver's next account", () => {
+  const members = [
+    { driverKind: ProviderDriverKind.make("codex"), model: "gpt-6.1-sol", enabled: true },
+    { providerInstanceId: ProviderInstanceId.make("third"), model: "gpt-6.1-sol", enabled: true },
+  ];
+  const resolved = resolveJudges(
+    members,
+    [provider("first"), provider("second"), provider("third")],
+    {
+      blockedSubagentModels: [
+        { providerInstanceId: ProviderInstanceId.make("first") },
+        { providerInstanceId: ProviderInstanceId.make("third"), model: "gpt-6.1-sol" },
+      ],
+    },
+  );
+  expect(resolved.map((entry) => entry.target?.providerInstanceId)).toEqual(["second", undefined]);
+  expect(resolved[1]?.unavailableReason).toBe("blocked in Settings");
+});
+
+it.effect("refuses a panel whose every judge is blocked for subagents", () =>
+  Effect.gen(function* () {
+    const panel = makeJudgePanel({
+      settings: Effect.succeed({
+        ...DEFAULT_SERVER_SETTINGS,
+        judges: [
+          {
+            providerInstanceId: ProviderInstanceId.make("first"),
+            model: "gpt-6.1-sol",
+            enabled: true,
+          },
+        ],
+        blockedSubagentModels: [{ providerInstanceId: ProviderInstanceId.make("first") }],
+      }),
+      providers: Effect.succeed([provider("first")]),
+      callerRuntimeMode: Effect.succeed("full-access"),
+      delegate: () => Effect.die("a blocked judge must not launch"),
+    });
+    const refused = yield* panel.convene(scope, {}).pipe(Effect.flip);
+    expect(refused.message).toContain("gpt-6.1-sol: blocked in Settings");
+  }),
+);
+
 it.effect("fans out every available judge and retains launches when another judge fails", () =>
   Effect.gen(function* () {
     const launched: OrchestratorMcpDelegateTaskInput[] = [];

@@ -13446,5 +13446,14 @@
   "7c5b42bcaab248a3": "Välj en mapp med ett insticksprogram eller ladda upp en .zip eller .tgz. Källmappar byggs bara när de väljs från serverns dator. Uppladdade filer skickas till den valda servern.",
   "1a952155ac31b681": "Det gick inte att bygga det här insticksprogrammet från källkod. Servern behöver git, Node och pnpm; serverloggen har detaljerna.",
   "35ae349f7df7a3bf": "Inloggningar",
-  "832c321fd6556f7d": "En per rad: en server-, ägar- eller arkiv-URL och sedan den tea-inloggning eller det konto som ska användas där. Annars väljer p0code ägarens konto och sedan ett som kan skriva."
+  "832c321fd6556f7d": "En per rad: en server-, ägar- eller arkiv-URL och sedan den tea-inloggning eller det konto som ska användas där. Annars väljer p0code ägarens konto och sedan ett som kan skriva.",
+  "f01a43e97d574f7d": "Blockerade för underagenter",
+  "4779c3f0c5d7e445": "Blockera {name} för underagenter",
+  "ba5d6a2dbeaf4fa2": "Blockera en modell",
+  "bb5251fd919e346b": "Alla modeller",
+  "b1477b765c9aec93": "Avblockera {label}",
+  "d69eb536d3194d8e": "Avblockera",
+  "7acfb1fe6801627b": "Agenter kan inte starta delegerade uppgifter, domare eller nya trådar på ett blockerat konto eller en blockerad modell. En leverantörs egna inbyggda underagenter påverkas inte.",
+  "98aca02f20dbfa53": "Välj en miljö för att redigera dess blockerade modeller.",
+  "9def335e97007dd6": "blockera neka delegera underagenter modeller konton leverantörer"
 }

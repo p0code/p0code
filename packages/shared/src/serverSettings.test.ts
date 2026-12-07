@@ -22,6 +22,7 @@ import {
   fallbackTextGenerationModelSelection,
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
+  isBlockedForSubagents,
   isModelSelectionProviderEnabled,
   parsePersistedServerObservabilitySettings,
   resolveReviewGuideModelSelection,
@@ -92,6 +93,25 @@ describe("fallbackTextGenerationModelSelection", () => {
 });
 
 describe("serverSettings helpers", () => {
+  it("saves, decodes and replaces models blocked for subagents", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const blocked = [{ providerInstanceId: codex, model: "gpt-6" }, { providerInstanceId: codex }];
+    expect(decodeServerSettings({}).blockedSubagentModels).toEqual([]);
+    const saved = applyServerSettingsPatch(
+      DEFAULT_SERVER_SETTINGS,
+      decodeServerSettingsPatch({ blockedSubagentModels: blocked }),
+    );
+    expect(saved.blockedSubagentModels).toEqual(blocked);
+    const cleared = applyServerSettingsPatch(saved, { blockedSubagentModels: [blocked[0]!] });
+    expect(cleared.blockedSubagentModels).toEqual([blocked[0]]);
+
+    expect(isBlockedForSubagents(cleared, codex, "gpt-6")).toBe(true);
+    expect(isBlockedForSubagents(cleared, codex, "gpt-5")).toBe(false);
+    // Only a block on the whole account counts when no model is named.
+    expect(isBlockedForSubagents(cleared, codex)).toBe(false);
+    expect(isBlockedForSubagents(saved, codex, "gpt-5")).toBe(true);
+    expect(isBlockedForSubagents(saved, "codex-work", "gpt-6")).toBe(false);
+  });
   it("translates a shipped client's idle compaction switch into a mode", () => {
     const off = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { idleCompaction: "off" });
     expect([off.idleCompaction, off.compactIdleThreads]).toEqual(["off", false]);

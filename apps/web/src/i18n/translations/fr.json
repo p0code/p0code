@@ -13440,5 +13440,14 @@
   "7c5b42bcaab248a3": "Choisissez un dossier de plugin, ou envoyez un .zip ou un .tgz. Les dossiers source ne sont compilés que s’ils sont choisis depuis l’ordinateur du serveur. Les fichiers envoyés vont au serveur sélectionné.",
   "1a952155ac31b681": "Impossible de compiler ce plugin depuis le code source. Le serveur a besoin de git, Node et pnpm ; le journal du serveur contient les détails.",
   "35ae349f7df7a3bf": "Connexions",
-  "832c321fd6556f7d": "Une par ligne : une URL de serveur, de propriétaire ou de dépôt, puis la connexion tea ou le compte à y utiliser. Sinon, p0code choisit le compte du propriétaire, puis un compte pouvant écrire."
+  "832c321fd6556f7d": "Une par ligne : une URL de serveur, de propriétaire ou de dépôt, puis la connexion tea ou le compte à y utiliser. Sinon, p0code choisit le compte du propriétaire, puis un compte pouvant écrire.",
+  "f01a43e97d574f7d": "Bloqués pour les sous-agents",
+  "4779c3f0c5d7e445": "Bloquer {name} pour les sous-agents",
+  "ba5d6a2dbeaf4fa2": "Bloquer un modèle",
+  "bb5251fd919e346b": "Tous les modèles",
+  "b1477b765c9aec93": "Débloquer {label}",
+  "d69eb536d3194d8e": "Débloquer",
+  "7acfb1fe6801627b": "Les agents ne peuvent pas lancer de tâches déléguées, de juges ni de nouveaux fils sur un compte ou un modèle bloqué. Les sous-agents intégrés d'un fournisseur ne sont pas concernés.",
+  "98aca02f20dbfa53": "Sélectionnez un environnement pour modifier ses modèles bloqués.",
+  "9def335e97007dd6": "bloquer refuser déléguer sous-agents modèles comptes fournisseurs"
 }

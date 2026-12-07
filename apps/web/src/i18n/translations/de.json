@@ -13441,5 +13441,14 @@
   "7c5b42bcaab248a3": "Wähle einen Plugin-Ordner oder lade eine .zip- oder .tgz-Datei hoch. Quellordner werden nur gebaut, wenn sie auf dem Computer des Servers ausgewählt werden. Hochgeladene Dateien werden an den ausgewählten Server gesendet.",
   "1a952155ac31b681": "Dieses Plugin konnte nicht aus dem Quellcode gebaut werden. Der Server braucht git, Node und pnpm; Details stehen im Serverprotokoll.",
   "35ae349f7df7a3bf": "Anmeldungen",
-  "832c321fd6556f7d": "Eine pro Zeile: eine Server-, Besitzer- oder Repository-URL, dann die tea-Anmeldung oder das Konto für diese Stelle. Andernfalls wählt p0code das Konto des Besitzers, danach eines mit Schreibzugriff."
+  "832c321fd6556f7d": "Eine pro Zeile: eine Server-, Besitzer- oder Repository-URL, dann die tea-Anmeldung oder das Konto für diese Stelle. Andernfalls wählt p0code das Konto des Besitzers, danach eines mit Schreibzugriff.",
+  "f01a43e97d574f7d": "Für Subagenten gesperrt",
+  "4779c3f0c5d7e445": "{name} für Subagenten sperren",
+  "ba5d6a2dbeaf4fa2": "Modell sperren",
+  "bb5251fd919e346b": "Alle Modelle",
+  "b1477b765c9aec93": "{label} entsperren",
+  "d69eb536d3194d8e": "Entsperren",
+  "7acfb1fe6801627b": "Agenten können auf einem gesperrten Konto oder Modell keine delegierten Aufgaben, Richter oder neuen Threads starten. Die eingebauten Subagenten eines Anbieters sind nicht betroffen.",
+  "98aca02f20dbfa53": "Wähle eine Umgebung, um ihre gesperrten Modelle zu bearbeiten.",
+  "9def335e97007dd6": "sperren verbieten delegieren subagenten modelle konten anbieter"
 }
