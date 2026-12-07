@@ -30,6 +30,7 @@ pub mod secrets;
 mod shell;
 pub mod snap_shot;
 pub mod source_control;
+pub mod teams;
 pub mod threads;
 pub mod ui;
 pub mod voice;
@@ -67,6 +68,7 @@ pub struct SettingsUiState {
     pub scheduled_tasks: scheduled_tasks::ScheduledTasksUiState,
     pub secrets: secrets::SecretsUiState,
     pub source_control: source_control::SourceControlUiState,
+    pub teams: teams::TeamsUiState,
     pub threads: threads::ThreadsUiState,
     pub voice: voice::VoiceUiState,
     pub worktrees: worktrees::WorktreesUiState,

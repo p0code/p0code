@@ -332,7 +332,11 @@ impl P0App {
                     .control(instructions),
             );
 
+        let team = self.render_team_section(palette, &settings, window, cx);
+        let blocked = self.render_blocked_section(palette, &settings, cx);
         ui::page()
+            .child(team)
+            .child(blocked)
             .child(new_projects)
             .child(new_threads)
             .child(usage_limits)

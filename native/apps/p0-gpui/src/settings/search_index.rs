@@ -40,6 +40,8 @@ pub(super) const ENTRIES: &[SettingEntry] = &[
     SettingEntry { title: "Snooze options", path: "/settings/threads", terms: &["snooze presets times later tonight tomorrow next week remind"], platform: "" },
     SettingEntry { title: "Snooze until limits reset", path: "/settings/threads", terms: &["usage quota rate limit reset wake recover continue"], platform: "" },
     SettingEntry { title: "Archive hidden threads", path: "/settings/threads", terms: &["hide hidden archive days pull request automatically cleanup"], platform: "" },
+    SettingEntry { title: "Team", path: "/settings/threads", terms: &["orchestrator members subagents delegate default team"], platform: "" },
+    SettingEntry { title: "Blocked for subagents", path: "/settings/threads", terms: &["block models accounts delegate judges agents cannot use"], platform: "" },
     SettingEntry { title: "Judges", path: "/settings/threads", terms: &["reviewers swarm panel models review instructions permissions approvals"], platform: "" },
     SettingEntry { title: "Resume after usage limits", path: "/settings/threads", terms: &["usage quota rate limit reset recover continue"], platform: "" },
     SettingEntry { title: "Working section", path: "/settings/general", terms: &["hide fold running monitoring threads inbox sidebar shelf"], platform: "" },
