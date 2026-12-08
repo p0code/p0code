@@ -1,0 +1,83 @@
+name: Upstream sync
+
+# Once a day, picks new T3 Code fixes onto sync/upstream-auto and opens a PR. It never merges.
+on:
+  schedule:
+    - cron: "17 21 * * *" # 05:17 in Taipei
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-sync
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      pushed: ${{ steps.sync.outputs.pushed }}
+    env:
+      BRANCH: sync/upstream-auto
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Pick upstream fixes
+        id: sync
+        run: |
+          # An unmerged batch may hold someone's conflict fixes, so never overwrite it.
+          if git rev-parse -q --verify "origin/$BRANCH" >/dev/null &&
+            ! git merge-base --is-ancestor "origin/$BRANCH" HEAD; then
+            echo "$BRANCH is waiting to be merged or deleted; nothing to do." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          start=$(git rev-parse HEAD)
+          scripts/upstream-sync.sh "$RUNNER_TEMP/report.md"
+          [ "$(git rev-parse HEAD)" != "$start" ] || exit 0
+          git push --force-with-lease origin "$BRANCH"
+          echo "pushed=true" >>"$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
+          # Needs "Allow GitHub Actions to create and approve pull requests" in the repo settings.
+          if ! gh pr create --base main --head "$BRANCH" \
+            --title "Upstream T3 Code fixes ($(date -u +%F))" --body-file "$RUNNER_TEMP/report.md"; then
+            echo "Open the PR by hand: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+  # A PR opened with GITHUB_TOKEN starts no CI, so check the batch here, without write access.
+  verify:
+    needs: pick
+    if: needs.pick.outputs.pushed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: sync/upstream-auto
+          submodules: true
+          persist-credentials: false
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Lint, format and translations
+        run: |
+          pnpm run lint
+          pnpm run fmt:check
+          pnpm run i18n:check
