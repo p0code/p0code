@@ -22,7 +22,8 @@ for commit in $(git rev-list --reverse --first-parent --no-merges "$base..$upstr
   [ "$tried" -lt "$limit" ] || break
   reviewed=$commit
   subject=$(git log -1 --format=%s "$commit")
-  line="- ${commit:0:10} ${subject//(#/(pingdotgg/t3code#}"
+  # "owner/repo#123" would post a backlink on every upstream PR listed, so spell it without the "#".
+  line="- ${commit:0:10} ${subject//(#/(upstream PR }"
   if ! [[ $subject =~ ^(fix|perf)(\(|:|!) ]]; then
     echo "$line" >>"$other"
     continue
