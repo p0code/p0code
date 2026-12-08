@@ -235,6 +235,19 @@ describe("server ownership", () => {
             (spy) => Effect.sync(() => spy.mockRestore()),
           );
         }
+        const stat = yield* Effect.acquireRelease(
+          Effect.sync(() => vi.spyOn(NodeFS.promises, "stat")),
+          (spy) => Effect.sync(() => spy.mockRestore()),
+        );
+        // The monitor stats the lock off the event loop, so wait for that after moving the clock.
+        const tick = TestClock.adjust("5 seconds").pipe(
+          Effect.andThen(
+            Effect.promise(() =>
+              Promise.allSettled(stat.mock.results.map((result) => result.value)),
+            ),
+          ),
+          Effect.andThen(Effect.yieldNow),
+        );
         yield* ServerOwnership.acquireServerOwnership(statePath);
         if (operation === "unlink") {
           yield* fs.remove(lockPath);
@@ -244,17 +257,17 @@ describe("server ownership", () => {
         }
         if (operation === "stat error") {
           yield* fs.chmod(root, 0);
-          yield* TestClock.adjust("15 seconds").pipe(
+          yield* Effect.all([tick, tick, tick]).pipe(
             Effect.ensuring(fs.chmod(root, 0o700).pipe(Effect.orDie)),
           );
           assert.deepEqual(warnings, [
             [`Cannot check server ownership lock at ${lockPath} (EACCES).`],
           ]);
-          yield* TestClock.adjust("5 seconds");
+          yield* tick;
           assert.deepEqual(messages, []);
           yield* fs.remove(lockPath);
         }
-        yield* TestClock.adjust("5 seconds");
+        yield* tick;
         const expected =
           operation === "unchanged"
             ? []
@@ -268,7 +281,7 @@ describe("server ownership", () => {
           yield* fs.remove(`${lockPath}-journal`, { force: true });
           yield* Effect.scoped(ServerOwnership.acquireServerOwnership(statePath));
         }
-        yield* TestClock.adjust("15 seconds");
+        yield* Effect.all([tick, tick, tick]);
         assert.deepEqual(messages, expected);
         assert.lengthOf(warnings, operation === "stat error" ? 1 : 0);
       }).pipe(
