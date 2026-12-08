@@ -11,7 +11,7 @@ export function TeamSettingsSection() {
   const update = useUpdateScopedSettings();
   const { environment, scope } = useSettingsScope();
   return (
-    <SettingsSection id="team" title={gt("Team")}>
+    <SettingsSection id="team" title={gt`Team`}>
       <fieldset
         disabled={!environment || scope.kind === "project" || scope.kind === "checkout"}
         className="space-y-3 p-4"

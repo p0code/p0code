@@ -43,7 +43,7 @@ Every user on the machine can read the policy, so do not put credentials in it.
 
 ## Where the policy goes
 
-Use **one** source per machine (having both a native policy and a policy file prevents T3 Code from starting):
+Use **one** source per machine (having both a native policy and a policy file prevents p0code from starting):
 
 | OS          | Native policy                                                                     | Policy file (admin-writable only)                 |
 | ----------- | --------------------------------------------------------------------------------- | ------------------------------------------------- |
@@ -131,6 +131,8 @@ with its default.
 
 - `"locked": false` sets a default (users can override).
 - `"locked": true` enforces the value across Settings and project overrides.
+
+Locking `linkedEnvironmentsEnabled` to `false` also disables existing links. p0code stops reading, waiting on, or interrupting threads through those links and stops checking whether linked machines are reachable. You can still unlink and revoke access. Saved links work again after removing the policy and restarting p0code if the links are still valid and linked environments are enabled.
 
 Key constraints:
 

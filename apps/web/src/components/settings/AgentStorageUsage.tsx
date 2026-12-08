@@ -26,28 +26,25 @@ export function AgentStorageUsage({
     const result = await inspect({ environmentId, input: {} });
     setUsage(result._tag === "Success" ? result.value : null);
     if (result._tag !== "Success") {
-      const error = gt("Could not measure storage.");
+      const error = gt`Could not measure storage.`;
       setStatus((previous) => [previous, error].filter(Boolean).join(" "));
     }
   };
   const purgeAndScan = async (remove: boolean) => {
     if (remove && usage) {
       const confirmed = await ensureLocalApi().dialogs.confirm(
-        gt(
-          "Remove up to {size} of cached npm downloads and verified device tool installations on {machine}?",
-          { size: formatBytes(usage.reclaimable), machine: label },
-        ),
+        gt`Remove up to ${{ size: formatBytes(usage.reclaimable) }} of cached npm downloads and verified device tool installations on ${{ machine: label }}?`,
         { variant: "destructive" },
       );
       if (!confirmed) return;
       const result = await purge({ environmentId, input: { plan: usage.plan } });
       const recovered =
         result._tag === "Success"
-          ? gt("Recovered {size}.", { size: formatBytes(result.value.bytesFreed) })
+          ? gt`Recovered ${{ size: formatBytes(result.value.bytesFreed) }}.`
           : "";
       const failure =
         result._tag !== "Success" || result.value.failed
-          ? gt("Cleanup failed. Refresh and try again.")
+          ? gt`Cleanup failed. Refresh and try again.`
           : "";
       setStatus([recovered, failure].filter(Boolean).join(" "));
     }
@@ -57,32 +54,30 @@ export function AgentStorageUsage({
     if (pending) return;
     setPending(true);
     setStatus("");
-    await purgeAndScan(remove).catch(() => setStatus(gt("Cleanup failed. Refresh and try again.")));
+    await purgeAndScan(remove).catch(() => setStatus(gt`Cleanup failed. Refresh and try again.`));
     setPending(false);
   };
   return (
     <section className="space-y-3 px-3 py-3 text-sm sm:px-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-medium">{gt("Storage on {machine}", { machine: label })}</h2>
+        <h2 className="font-medium">{gt`Storage on ${{ machine: label }}`}</h2>
         <Button variant="outline" size="sm" disabled={pending} onClick={() => void run(false)}>
-          {pending ? gt("Working…") : usage ? gt("Refresh") : gt("Measure storage")}
+          {pending ? gt`Working…` : usage ? gt`Refresh` : gt`Measure storage`}
         </Button>
       </div>
       {usage && (
         <>
           <div className="font-medium tabular-nums">
-            {gt("{size} in the p0code home folder", {
-              size: formatBytes(Object.values(usage.sizes).reduce((sum, n) => sum + n, 0)),
-            })}
+            {gt`${{ size: formatBytes(Object.values(usage.sizes).reduce((sum, n) => sum + n, 0)) }} in the p0code home folder`}
           </div>
           <dl className="flex flex-wrap gap-x-7 gap-y-2">
             {(
               [
-                [gt("User data"), usage.sizes.userdata],
-                [gt("Worktrees and scratch"), usage.sizes.worktrees],
-                [gt("Tools"), usage.sizes.tools],
-                [gt("Caches"), usage.sizes.caches],
-                [gt("Other"), usage.sizes.other],
+                [gt`User data`, usage.sizes.userdata],
+                [gt`Worktrees and scratch`, usage.sizes.worktrees],
+                [gt`Tools`, usage.sizes.tools],
+                [gt`Caches`, usage.sizes.caches],
+                [gt`Other`, usage.sizes.other],
               ] as const
             ).map(([name, bytes]) => (
               <div key={name}>
@@ -98,14 +93,12 @@ export function AgentStorageUsage({
               disabled={pending || !usage.reclaimable}
               onClick={() => void run(true)}
             >
-              {gt("Purge agent cache and dependencies ({size})", {
-                size: formatBytes(usage.reclaimable),
-              })}
+              {gt`Purge agent cache and dependencies (${{ size: formatBytes(usage.reclaimable) }})`}
             </Button>
           )}
           {usage.busy && (
             <p className="text-muted-foreground">
-              {gt("Cleanup is paused while threads are active.")}
+              {gt`Cleanup is paused while threads are active.`}
             </p>
           )}
         </>

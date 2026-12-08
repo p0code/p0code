@@ -94,7 +94,7 @@ function ThreadTeamForm({
     saved === undefined || saved === "default" ? "default" : activeTeam ? "custom" : "off",
   );
   const [draft, setDraft] = useState<AgentTeam | null>(activeTeam);
-  const labels = { default: gt("Use global default"), off: gt("Off"), custom: gt("Custom team") };
+  const labels = { default: gt`Use global default`, off: gt`Off`, custom: gt`Custom team` };
   return (
     <>
       <DialogHeader>
@@ -104,7 +104,7 @@ function ThreadTeamForm({
       </DialogHeader>
       <DialogPanel>
         <Select value={choice} onValueChange={(value) => value && setChoice(value)}>
-          <SelectTrigger aria-label={gt("Thread team")}>
+          <SelectTrigger aria-label={gt`Thread team`}>
             <SelectValue>{labels[choice]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>

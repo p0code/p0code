@@ -58,7 +58,7 @@ export function TeamEditor({
           lockedProvider={null}
           instanceEntries={entries}
           modelOptionsByInstance={modelOptions}
-          triggerAriaLabel={gt("Team model")}
+          triggerAriaLabel={gt`Team model`}
           onInstanceModelChange={(providerInstanceId, model) =>
             change({ providerInstanceId, model })
           }
@@ -109,8 +109,8 @@ export function TeamEditor({
         <div key={member.id} className="space-y-2 rounded-lg border p-3">
           <Input
             value={member.name}
-            aria-label={gt("Member name")}
-            placeholder={gt("Member name")}
+            aria-label={gt`Member name`}
+            placeholder={gt`Member name`}
             onChange={(event) => replace(index, { name: event.target.value })}
           />
           {agentPicker(member, (agent) =>
@@ -118,25 +118,25 @@ export function TeamEditor({
           )}
           <Input
             value={member.whenToUse}
-            aria-label={gt("When to use")}
-            placeholder={gt("When to use")}
+            aria-label={gt`When to use`}
+            placeholder={gt`When to use`}
             onChange={(event) => replace(index, { whenToUse: event.target.value })}
           />
           <Textarea
             value={member.instructions}
-            aria-label={gt("Member instructions")}
-            placeholder={gt("Member instructions")}
+            aria-label={gt`Member instructions`}
+            placeholder={gt`Member instructions`}
             onChange={(event) => replace(index, { instructions: event.target.value })}
           />
           <Select
             value={member.runtimeMode}
             onValueChange={(runtimeMode) => runtimeMode && replace(index, { runtimeMode })}
           >
-            <SelectTrigger aria-label={gt("Member access")}>
+            <SelectTrigger aria-label={gt`Member access`}>
               <SelectValue>
                 {member.runtimeMode === "inherit"
-                  ? gt("Inherit thread access")
-                  : gt("Pause for human approval")}
+                  ? gt`Inherit thread access`
+                  : gt`Pause for human approval`}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup>

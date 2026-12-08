@@ -14,6 +14,7 @@ import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
 
 const ALL_MCP_CAPABILITIES = [
@@ -77,6 +78,13 @@ export const LINK_EXPIRES_AT_HEADER = "t3-link-expires-at";
  * it. Read only from a linked client.
  */
 export const SENDER_THREAD_HEADER = "t3-sender-thread";
+
+/**
+ * `T3-Link-Label: <URI-encoded name>`: a linked environment's current name. The
+ * session keeps the name it had when it paired, so a rename reaches here this way.
+ * Read only from a linked client.
+ */
+export const LINK_LABEL_HEADER = "t3-link-label";
 
 export interface ClientModes {
   readonly runtimeMode: RuntimeMode;
@@ -160,6 +168,8 @@ export interface McpInvocationScope {
   readonly runtimeModeCeiling?: RuntimeMode | undefined;
   /** True while Labs → Workflows is on here; `/mcp` reads it per request. Unset is off. */
   readonly workflows?: boolean;
+  /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
+  readonly threadGroups?: boolean;
   /**
    * The origin this `/mcp` request reached, e.g. a self-hosted relay tunnel. Hosted clients cannot
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
@@ -167,6 +177,8 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
+  /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
+  readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
 /**
@@ -241,14 +253,19 @@ export const linkedCallersOnly = (): boolean => {
   return scope?.client?.linked === true;
 };
 
+/** `McpSchema.EnabledWhen` for thread group tools. Discovery only: the handler refuses the call too. */
+export const hiddenWhileThreadGroupsOff = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.threadGroups === true;
+};
+
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while the beta is off. */
 export const hiddenWhileLinksOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.linkedEnvironments !== false;
 };
-
-/** `McpSchema.EnabledWhen` for agent feedback tools, for every client including `p0 feedback`. */
 
 /** `McpSchema.EnabledWhen` for workflow event types: outside clients only, while Workflows is on. */
 export const hiddenUnlessWorkflowEvents = (): boolean => {

@@ -6,7 +6,7 @@ environment, then run `muse login` as the account that runs p0code.
 
 ## Set up Muse Code
 
-1. Install Muse Code on the server machine and run `muse login` as the user running T3 Code.
+1. Install Muse Code on the server machine and run `muse login` as the user running p0code.
 2. Open **Settings → Providers**, select the environment, enable **Muse Code** (set **Binary path** if not on `PATH`), and refresh provider status.
 
 > Note: Provider status does not verify login—if you are signed out, turns fail until you run `muse login` on the host.

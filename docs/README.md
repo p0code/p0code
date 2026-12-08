@@ -1,9 +1,9 @@
-# T3 Code docs
+# p0code docs
 
-## Using T3 Code
+## Using p0code
 
-- [Install T3 Code](./user/install.md)
-- [Moving over from T3 Code](./user/migrating-from-t3-code.md)
+- [Install p0code](./user/install.md)
+- [Moving over from p0code](./user/migrating-from-t3-code.md)
 - [Messages and context](./user/composer.md)
 - [Working with threads](./user/thread-sidebar.md)
 - [Permission modes](./user/permission-modes.md)
@@ -20,7 +20,7 @@
 - [SnapShots](./user/snap-shot.md)
 - [Visual replies](./user/html-renders.md)
 - [Import browser sessions](./user/browser-import.md)
-- [Use T3 Code as your default browser](./user/default-browser.md)
+- [Use p0code as your default browser](./user/default-browser.md)
 - [Devices](./user/devices.md)
 - [Usage and limits](./user/usage.md)
 - [Secrets](./user/secrets.md)
@@ -28,13 +28,13 @@
 - [Guest links](./user/guest-links.md)
 - [Outside agents (MCP)](./user/outside-agents.md)
 - [Running in the background](./user/background-service.md)
-- [Updating T3 Code](./user/updating.md)
+- [Updating p0code](./user/updating.md)
 - [Triage an issue](./user/triage.md)
 - Provider guides: [Codex](./user/providers-codex.md) · [Claude](./user/providers-claude.md) · [OpenCode](./user/providers-opencode.md) · [Antigravity](./user/providers-antigravity.md) · [Kiro](./user/providers-kiro.md) · [Pi](./user/providers-pi.md) · [Muse Code](./user/providers-muse.md) · [fx](./user/providers-fx.md)
 
 ---
 
-## Working on T3 Code
+## Working on p0code
 
 Start with the [development runbook](./operations/00_development.md) and
 [contribution policy](../CONTRIBUTING.md).

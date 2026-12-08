@@ -6,7 +6,7 @@ import type {
   DockerDeployInput,
   EnvironmentId,
 } from "@t3tools/contracts";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, Var, plural, part } from "gt-react";
 import { EllipsisIcon, RocketIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -47,7 +47,7 @@ export function DockerAppsSettings({ environmentId }: { readonly environmentId: 
 
   return (
     <SettingsSection
-      title={gt("Apps", { $context: "docker deploy" })}
+      title={gt({ context: "docker deploy" })`Apps`}
       titleAction={
         canDeploy && engine?.available ? (
           <Button size="xs" variant="outline" onClick={() => setDeploying(true)}>
@@ -58,16 +58,13 @@ export function DockerAppsSettings({ environmentId }: { readonly environmentId: 
       }
     >
       {engine && !engine.available ? (
-        <SettingsRow
-          title={gt("Docker is not running")}
-          description={engine.message ?? undefined}
-        />
+        <SettingsRow title={gt`Docker is not running`} description={engine.message ?? undefined} />
       ) : apps.length === 0 ? (
         <p
           className="px-4 py-3 text-sm text-muted-foreground"
           role={list.error ? "alert" : "status"}
         >
-          {list.error ?? (list.data ? gt("No apps yet.") : gt("Loading…"))}
+          {list.error ?? (list.data ? gt`No apps yet.` : gt`Loading…`)}
         </p>
       ) : (
         apps.map((app) => <DockerAppRow key={app.name} environmentId={environmentId} app={app} />)
@@ -85,22 +82,22 @@ function DockerStateBadge({ app }: { readonly app: DockerApp }) {
     return (
       <Badge variant={app.state === "exited" || app.state === "created" ? "outline" : "error"}>
         {app.state === "exited"
-          ? gt("Stopped", { $context: "container state" })
+          ? gt({ context: "container state" })`Stopped`
           : app.state === "restarting"
-            ? gt("Restarting", { $context: "container state" })
+            ? gt({ context: "container state" })`Restarting`
             : app.state === "created"
-              ? gt("Created", { $context: "container state" })
-              : gt("Failed", { $context: "container state" })}
+              ? gt({ context: "container state" })`Created`
+              : gt({ context: "container state" })`Failed`}
       </Badge>
     );
   }
   switch (app.health) {
     case "unhealthy":
-      return <Badge variant="error">{gt("Unhealthy")}</Badge>;
+      return <Badge variant="error">{gt`Unhealthy`}</Badge>;
     case "starting":
-      return <Badge variant="info">{gt("Starting", { $context: "container state" })}</Badge>;
+      return <Badge variant="info">{gt({ context: "container state" })`Starting`}</Badge>;
     default:
-      return <Badge variant="success">{gt("Running", { $context: "container state" })}</Badge>;
+      return <Badge variant="success">{gt({ context: "container state" })`Running`}</Badge>;
   }
 }
 
@@ -123,7 +120,7 @@ function DockerAppRow({
     if (
       action === "remove" &&
       !(await ensureLocalApi().dialogs.confirm(
-        gt("Remove {app}? Its container and built images are deleted.", { app: app.name }),
+        gt`Remove ${{ app: app.name }}? Its container and built images are deleted.`,
       ))
     ) {
       return;
@@ -132,7 +129,7 @@ function DockerAppRow({
     setFailure(null);
     const result = await act({ environmentId, input: { name: app.name, action } });
     setBusy(false);
-    if (result._tag === "Failure") setFailure(failureText(result, gt("The request failed.")));
+    if (result._tag === "Failure") setFailure(failureText(result, gt`The request failed.`));
   };
 
   return (
@@ -149,9 +146,7 @@ function DockerAppRow({
             {app.image}
             {app.localUrl ? ` · ${app.localUrl.replace(/^http:\/\//, "")}` : ""}
             {app.restartCount > 0
-              ? ` · ${gt("{count, plural, one {{count} restart} other {{count} restarts}}", {
-                  count: app.restartCount,
-                })}`
+              ? ` · ${gt`${plural({ count: app.restartCount }, { one: part`${{ count: app.restartCount }} restart`, other: part`${{ count: app.restartCount }} restarts` })}`}`
               : ""}
           </span>
           {failure ? (
@@ -180,7 +175,7 @@ function DockerAppRow({
                     variant="ghost-muted"
                     size="icon-xs"
                     disabled={busy}
-                    aria-label={gt("Manage {app}", { app: app.name })}
+                    aria-label={gt`Manage ${{ app: app.name }}`}
                   >
                     <EllipsisIcon />
                   </Button>
@@ -196,7 +191,7 @@ function DockerAppRow({
                   </MenuItem>
                 ) : null}
                 <MenuItem onClick={() => void run(running ? "stop" : "start")}>
-                  {running ? gt("Stop") : gt("Start")}
+                  {running ? gt`Stop` : gt`Start`}
                 </MenuItem>
                 <MenuSeparator />
                 <MenuItem variant="destructive" onClick={() => void run("remove")}>
@@ -254,7 +249,7 @@ function DockerLogLines({
     <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap px-4 pb-4 font-mono text-xs">
       {lines.length > 0
         ? lines.join("\n")
-        : (logs.error ?? (logs.data ? gt("No log lines yet.") : gt("Loading…")))}
+        : (logs.error ?? (logs.data ? gt`No log lines yet.` : gt`Loading…`))}
     </pre>
   );
 }
@@ -299,7 +294,7 @@ function DockerDeployDialog({
     const result = await deploy({ environmentId, input });
     setBusy(false);
     if (result._tag === "Failure") {
-      setFailure(failureText(result, gt("The request failed.")));
+      setFailure(failureText(result, gt`The request failed.`));
       return;
     }
     onClose();
@@ -341,17 +336,17 @@ function DockerDeployDialog({
                 <SelectTrigger size="sm" className="w-56">
                   <SelectValue>
                     {project === undefined
-                      ? gt("Image", { $context: "docker deploy source" })
-                      : gt("{project} Dockerfile", { project: project.title })}
+                      ? gt({ context: "docker deploy source" })`Image`
+                      : gt`${{ project: project.title }} Dockerfile`}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
                   <SelectItem value={IMAGE_SOURCE}>
-                    {gt("Image", { $context: "docker deploy source" })}
+                    {gt({ context: "docker deploy source" })`Image`}
                   </SelectItem>
                   {projects.map((candidate) => (
                     <SelectItem key={candidate.id} value={candidate.id}>
-                      {gt("{project} Dockerfile", { project: candidate.title })}
+                      {gt`${{ project: candidate.title }} Dockerfile`}
                     </SelectItem>
                   ))}
                 </SelectPopup>
@@ -377,7 +372,7 @@ function DockerDeployDialog({
                 className="w-56"
                 inputMode="numeric"
                 value={port}
-                placeholder={gt("From the image")}
+                placeholder={gt`From the image`}
                 onChange={(event) => setPort(event.target.value.replace(/\D/g, ""))}
               />
             </label>
@@ -394,7 +389,7 @@ function DockerDeployDialog({
           </Button>
           <Button disabled={busy || !ready} onClick={() => void submit()}>
             <RocketIcon />
-            {busy ? gt("Deploying…") : gt("Deploy")}
+            {busy ? gt`Deploying…` : gt`Deploy`}
           </Button>
         </DialogFooter>
       </DialogPopup>

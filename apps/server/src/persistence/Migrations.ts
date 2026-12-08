@@ -142,6 +142,20 @@ import Migration0123 from "./Migrations/123_AuthPluginsManageScope.ts";
 import Migration0124 from "./Migrations/124_DeployCliSubject.ts";
 import Migration0125 from "./Migrations/125_DeployAccountEnabled.ts";
 import Migration0126 from "./Migrations/126_AuthDeployOperateScope.ts";
+import Migration0127 from "./Migrations/127_PeerLinkReachabilityErrors.ts";
+import Migration0128 from "./Migrations/128_AgentFeedbackErrorCode.ts";
+import Migration0129 from "./Migrations/129_WorkflowOpenedRunReceipts.ts";
+import Migration0130 from "./Migrations/130_WorkflowRunTagIndex.ts";
+import Migration0131 from "./Migrations/131_PullRequestThreadIndex.ts";
+import Migration0132 from "./Migrations/132_WorkflowRunReferenceLookup.ts";
+import Migration0133 from "./Migrations/133_ScheduledTaskPendingOutcome.ts";
+import Migration0134 from "./Migrations/134_ScheduledRunPromptIndex.ts";
+import Migration0135 from "./Migrations/135_RunRestartContinuationIndex.ts";
+import Migration0136 from "./Migrations/136_PendingSettleScripts.ts";
+import Migration0137 from "./Migrations/137_CleanMessageSearchIndex.ts";
+import Migration0138 from "./Migrations/138_WorkflowRunResultPreviews.ts";
+import Migration0139 from "./Migrations/139_DropCommandReceiptSequenceIndex.ts";
+import Migration0140 from "./Migrations/140_StripStoredToolOutputImageBytes.ts";
 
 export { migrationManifest, skippedV2Migrations };
 
@@ -272,6 +286,20 @@ const migrationsById = {
   124: Migration0124,
   125: Migration0125,
   126: Migration0126,
+  127: Migration0127,
+  128: Migration0128,
+  129: Migration0129,
+  130: Migration0130,
+  131: Migration0131,
+  132: Migration0132,
+  133: Migration0133,
+  134: Migration0134,
+  135: Migration0135,
+  136: Migration0136,
+  137: Migration0137,
+  138: Migration0138,
+  139: Migration0139,
+  140: Migration0140,
 } as const;
 
 type KnownMigration = (typeof migrationsById)[keyof typeof migrationsById];

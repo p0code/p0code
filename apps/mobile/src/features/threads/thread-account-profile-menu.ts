@@ -37,7 +37,7 @@ export function useThreadAccountProfileMenu(thread: {
   const items: MenuAction[] = [
     {
       id: "account-profile",
-      title: move.scope === "project" ? gt("Move project to profile") : gt("Move to profile"),
+      title: move.scope === "project" ? gt`Move project to profile` : gt`Move to profile`,
       image: "person.crop.circle",
       subactions: move.profiles.map((profile) => ({
         id: `${PROFILE_PREFIX}${profile.id}`,

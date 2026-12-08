@@ -9,7 +9,7 @@ import {
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
 import { formatUsageModeWord } from "@t3tools/shared/usageLimitsCopy";
-import { msg } from "gt-react-native";
+import { msg, plural, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../i18n/messages";
 
@@ -78,7 +78,7 @@ export const WIDGET_REFRESH_INTERVAL = 5 * 60_000;
 export function createWidgetRefresher<Id>(refresh: (id: Id) => Promise<unknown>) {
   const attempted = new Map<Id, number>();
   const pending = new Set<Id>();
-  return async (connected: readonly Id[], now: number) => {
+  const run = async (connected: readonly Id[], now: number) => {
     await Promise.allSettled(
       connected.map(async (id) => {
         if (pending.has(id) || now - (attempted.get(id) ?? -Infinity) < WIDGET_REFRESH_INTERVAL)
@@ -93,6 +93,11 @@ export function createWidgetRefresher<Id>(refresh: (id: Id) => Promise<unknown>)
       }),
     );
   };
+  return Object.assign(run, {
+    resetCooldown: () => {
+      attempted.clear();
+    },
+  });
 }
 
 // Widget snapshots must not persist account emails.
@@ -100,7 +105,7 @@ function accountName(account: LimitAccount, resolve: MessageResolver) {
   if (account.displayName && !account.displayName.includes("@")) return account.displayName;
   const email = account.email ?? account.displayName;
   if (!email?.includes("@"))
-    return resolve(msg("Account", { $context: "an unnamed provider account" }));
+    return resolve(msg({ context: "an unnamed provider account" })`Account`);
   const [local = "", domain = ""] = email.split("@");
   return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase();
 }
@@ -116,15 +121,23 @@ function clockLabel(at: number, from: number) {
 }
 
 function widgetAccounts(window: LimitPoolWindow, resolve: MessageResolver): WidgetLimitAccount[] {
-  const seen = new Map<string, number>();
-  return window.columns.map((column) => {
-    // Redacted initials can collide, and the widget keys segments by name.
-    const base = accountName(column.account, resolve);
-    const count = (seen.get(base) ?? 0) + 1;
-    seen.set(base, count);
+  const bases = window.columns.map((column) => accountName(column.account, resolve));
+  // Redacted initials can collide, and the widget keys segments by name.
+  const taken = new Set(bases);
+  const used = new Set<string>();
+  return window.columns.map((column, index) => {
+    const base = bases[index] ?? "";
+    let name = base;
+    if (used.has(name)) {
+      let count = 2;
+      while (taken.has(`${base}${count}`)) count += 1;
+      name = `${base}${count}`;
+      taken.add(name);
+    }
+    used.add(name);
     const color = normalizeProviderAccentColor(column.account.accentColor);
     // expo-widgets cannot convert an explicit undefined into a Kotlin value.
-    const account = { name: count > 1 ? `${base}${count}` : base, ...(color && { color }) };
+    const account = { name, ...(color && { color }) };
     if (column.window === null) return account;
     const checkedAt = Date.parse(column.account.limits.checkedAt);
     const resetsAt = column.window.resetsAt ? Date.parse(column.window.resetsAt) : NaN;
@@ -164,61 +177,42 @@ function subscriptionUsageText(
 ): SubscriptionUsageText {
   const used = displayMode === "used";
   return {
-    refresh: resolve(msg("Open {app} to refresh", { app: "p0code" })),
+    refresh: resolve(msg`Open ${{ app: "p0code" }} to refresh`),
     noSessionLimit: resolve(msg("No session limit reported")),
     noWeeklyLimit: resolve(msg("No weekly limit reported")),
     subscriptionRemaining: used
       ? resolve(msg("Subscription used"))
       : resolve(msg("Subscription remaining")),
     percentLeft: used
-      ? resolve(msg("{remaining}% used", { remaining: "{remaining}" }))
-      : resolve(msg("{remaining}% left", { remaining: "{remaining}" })),
+      ? resolve(msg`${{ remaining: "{remaining}" }}% used`)
+      : resolve(msg`${{ remaining: "{remaining}" }}% left`),
     windowPercentLeft: used
-      ? resolve(
-          msg("{window} · {remaining}% used", { window: "{window}", remaining: "{remaining}" }),
-        )
-      : resolve(
-          msg("{window} · {remaining}% left", { window: "{window}", remaining: "{remaining}" }),
-        ),
+      ? resolve(msg`${{ window: "{window}" }} · ${{ remaining: "{remaining}" }}% used`)
+      : resolve(msg`${{ window: "{window}" }} · ${{ remaining: "{remaining}" }}% left`),
     left: formatUsageModeWord(displayMode, resolve),
-    notApplicable: resolve(msg("N/A", { $context: "no usage limit for the chosen period" })),
-    openApp: resolve(msg("Open {app}", { app: "p0code" })),
+    notApplicable: resolve(msg({ context: "no usage limit for the chosen period" })`N/A`),
+    openApp: resolve(msg`Open ${{ app: "p0code" }}`),
     noLimits: resolve(msg("No subscription limits available.")),
-    asOf: resolve(msg("As of {time}", { time: "{time}" })),
-    tapToConnect: resolve(msg("Tap to connect in {app}", { app: "p0code" })),
+    asOf: resolve(msg`As of ${{ time: "{time}" }}`),
+    tapToConnect: resolve(msg`Tap to connect in ${{ app: "p0code" }}`),
     providerAccessibility: resolve(
       // oxlint-disable-next-line t3code/no-untranslated-copy -- placeholders the widget fills in
-      msg("{provider}. {detail}.", { provider: "{provider}", detail: "{detail}" }),
+      msg`${{ provider: "{provider}" }}. ${{ detail: "{detail}" }}.`,
     ),
     windowAccessibility: used
       ? resolve(
-          msg("{provider}, {window}, {remaining} percent used. {reset}. {detail}.", {
-            provider: "{provider}",
-            window: "{window}",
-            remaining: "{remaining}",
-            reset: "{reset}",
-            // oxlint-disable-next-line t3code/no-untranslated-copy -- placeholders the widget fills in
-            detail: "{detail}",
-          }),
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- placeholders the widget fills in
+          msg`${{ provider: "{provider}" }}, ${{ window: "{window}" }}, ${{ remaining: "{remaining}" }} percent used. ${{ reset: "{reset}" }}. ${{ detail: "{detail}" }}.`,
         )
       : resolve(
-          msg("{provider}, {window}, {remaining} percent remaining. {reset}. {detail}.", {
-            provider: "{provider}",
-            window: "{window}",
-            remaining: "{remaining}",
-            reset: "{reset}",
-            // oxlint-disable-next-line t3code/no-untranslated-copy -- placeholders the widget fills in
-            detail: "{detail}",
-          }),
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- placeholders the widget fills in
+          msg`${{ provider: "{provider}" }}, ${{ window: "{window}" }}, ${{ remaining: "{remaining}" }} percent remaining. ${{ reset: "{reset}" }}. ${{ detail: "{detail}" }}.`,
         ),
     moreInApp: Object.fromEntries(
       Array.from({ length: maxHiddenWindows }, (_, index) => [
         String(index + 1),
         resolve(
-          msg("{count, plural, one {{count} more in {app}} other {{count} more in {app}}}", {
-            count: index + 1,
-            app: "p0code",
-          }),
+          msg`${plural({ count: index + 1 }, { one: part`${{ count: index + 1 }} more in ${{ app: "p0code" }}`, other: part`${{ count: index + 1 }} more in ${{ app: "p0code" }}` })}`,
         ),
       ]),
     ),
@@ -283,15 +277,16 @@ function subscriptionUsageProps(
           name,
           colors,
           detail: !fresh
-            ? resolve(msg("Open {app} to refresh", { app: "p0code" }))
+            ? resolve(msg`Open ${{ app: "p0code" }} to refresh`)
             : pool.accounts.length > 1
               ? resolve(
-                  msg(
-                    "{count, plural, one {{count} account · pooled} other {{count} accounts · pooled}}",
+                  msg`${plural(
+                    { count: pool.accounts.length },
                     {
-                      count: pool.accounts.length,
+                      one: part`${{ count: pool.accounts.length }} account · pooled`,
+                      other: part`${{ count: pool.accounts.length }} accounts · pooled`,
                     },
-                  ),
+                  )}`,
                 )
               : displayMode === "used"
                 ? resolve(msg("Subscription used"))
@@ -305,8 +300,8 @@ function subscriptionUsageProps(
                 remaining: Math.round(window.remainingPercent),
                 reset: window.resets[0]
                   ? isUpcoming(window.resets[0])
-                    ? resolve(msg("Next reset {time}", { time: resetTime(window.resets[0].at) }))
-                    : resolve(msg("Reset {time}", { time: resetTime(window.resets[0].at) }))
+                    ? resolve(msg`Next reset ${{ time: resetTime(window.resets[0].at) }}`)
+                    : resolve(msg`Reset ${{ time: resetTime(window.resets[0].at) }}`)
                   : resolve(msg("Reset time unavailable")),
                 accounts: widgetAccounts(window, resolve),
               }))
@@ -369,7 +364,7 @@ export function subscriptionUsageTimeline(snapshot: SubscriptionUsageSnapshot, n
         provider.windows.length > 0 && provider.expiresAt <= date
           ? {
               ...provider,
-              detail: snapshot.text?.refresh ?? m(msg("Open {app} to refresh", { app: "p0code" })),
+              detail: snapshot.text?.refresh ?? m(msg`Open ${{ app: "p0code" }} to refresh`),
               windows: [],
               totalWindows: 0,
             }

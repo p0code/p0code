@@ -1,4 +1,4 @@
-import { useGT } from "gt-react-native";
+import { useGT, plural, part } from "gt-react-native";
 import {
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
@@ -18,9 +18,15 @@ export function AutoSettleDaysField({ max, label, ...props }: AutoSettleDaysFiel
       {...props}
       min={MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS}
       max={max ?? MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS}
-      label={label ?? gt("Days before auto-settle")}
+      label={label ?? gt`Days before auto-settle`}
       formatValue={(value) =>
-        gt("{count, plural, one {{count} day} other {{count} days}}", { count: value })
+        gt`${plural(
+          { count: value },
+          {
+            one: part`${{ count: value }} day`,
+            other: part`${{ count: value }} days`,
+          },
+        )}`
       }
     />
   );

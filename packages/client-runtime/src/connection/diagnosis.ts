@@ -1,6 +1,6 @@
 import type { SupervisorConnectionState, ConnectionHop } from "./model.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 export type ConnectionHopResult = "ok" | "failed" | "unchecked";
 export interface ConnectionDiagnosisHop {
   readonly hop: ConnectionHop;
@@ -24,7 +24,7 @@ export interface ConnectionDiagnosisInput {
 }
 export function presentConnectionDiagnosis(
   input: ConnectionDiagnosisInput,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ConnectionDiagnosis | null {
   const failure = input.state.lastFailure;
   if (failure === null && input.state.phase !== "offline") return null;
@@ -40,7 +40,7 @@ export function presentConnectionDiagnosis(
       ),
     ],
     facts: [
-      [resolve(msg("Route", { $context: "diagnostics field label" })), input.via],
+      [resolve(msg({ context: "diagnostics field label" })`Route`), input.via],
       ...(input.serverVersion
         ? [[resolve(msg("Host version")), input.serverVersion] as const]
         : []),

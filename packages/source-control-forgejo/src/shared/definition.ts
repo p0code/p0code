@@ -19,7 +19,7 @@ import {
 } from "@t3tools/source-control-core/shared/definition";
 import { icon } from "./icon.ts";
 
-const CHECKOUT_COMMAND = /^tea\s+(?:pr|pulls?)\s+(?:checkout|co)\s+(.+)$/i;
+const CHECKOUT_COMMAND = /^(?:(?:fj|gt)\s+pr|tea\s+(?:pr|pulls?))\s+(?:checkout|co)\s+(.+)$/i;
 const CHANGE_REQUEST_REFERENCE =
   /^https?:\/\/[^/\s]+\/(?:[^/\s]+\/)+[^/\s]+\/pulls\/(\d+)(?:[/?#].*)?$/i;
 
@@ -46,7 +46,7 @@ export const settings = makeProviderSettingsSchema({
     Schema.annotateKey({
       title: "Logins",
       description:
-        "One per line: a server, owner or repository URL, then the tea login or account to use there. Otherwise p0code picks the owner's account, then one that can write.",
+        "One per line: a server, owner or repository URL, then the gt or fj account to use there. Otherwise p0code picks the owner's account, then one that can write.",
       providerSettingsForm: {
         control: "textarea",
         placeholder: "https://codeberg.org/my-org work",
@@ -160,14 +160,21 @@ export const definition = defineSourceControl({
     // Elsewhere the same path is a GitLab project nested under groups named `src` and `branch`.
     return repositoryUrl === null || known ? repositoryUrl : url.href;
   },
-  changeRequestActions: new Set(["merge", "close", "reopen", "update-branch"] as const),
-  // Neither `fj` nor `tea` checks out by number.
+  changeRequestActions: new Set([
+    "merge",
+    "close",
+    "reopen",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+  ] as const),
+  // `fj` does not check out by number, so the command is one any clone can run.
   checkoutCommand: ({ number, repositoryUrl }) =>
     repositoryUrl
       ? `git fetch '${repositoryUrl.replaceAll("'", "'\\''")}' ${changeRequestHeadRef(number)} && git checkout -B pulls/${number} FETCH_HEAD`
       : null,
-  // tea also takes `pull` for `pulls` and `m` for `merge`.
-  changeRequestCloseCommand: /\b(?:tea\s+(?:pr|pulls?)|fj\s+pr)\s+(?:merge|m|close)\b/u,
+  // The archived tea also took `pull` for `pulls` and `m` for `merge`.
+  changeRequestCloseCommand: /\b(?:tea\s+(?:pr|pulls?)|(?:fj|gt)\s+pr)\s+(?:merge|m|close)\b/u,
   authorProfileUrl: () => null,
   hardLineBreaks: true,
   // Forgejo refuses a change request review without a summary, even with inline comments.

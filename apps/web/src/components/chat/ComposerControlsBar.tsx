@@ -80,6 +80,7 @@ export function ComposerControlsBar(props: {
   showProviderUnavailable: boolean;
   providerSetupInstanceId: ProviderInstanceId | undefined;
   onOpenProviderSetup: ChatComposerProps["onOpenProviderSetup"];
+  onAddProvider: (() => void) | undefined;
   providerCatalogPending: boolean;
   isSendBusy: boolean;
   multipleModelsEnabled: boolean;
@@ -124,6 +125,7 @@ export function ComposerControlsBar(props: {
     showProviderUnavailable,
     providerSetupInstanceId,
     onOpenProviderSetup,
+    onAddProvider,
     providerCatalogPending,
     isSendBusy,
     multipleModelsEnabled,
@@ -244,7 +246,7 @@ export function ComposerControlsBar(props: {
           ) : null}
         </>
       }
-      triggerDetail={[effort.detail, teamOn ? gt("Team on") : null].filter(Boolean).join(", ")}
+      triggerDetail={[effort.detail, teamOn ? gt`Team on` : null].filter(Boolean).join(", ")}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
@@ -283,6 +285,7 @@ export function ComposerControlsBar(props: {
       onOpenChange={onModelPickerOpenChange}
       getModelDisabledReason={getModelDisabledReason}
       onOpenProviderSetup={onOpenProviderSetup}
+      {...(onAddProvider ? { onAddProvider } : {})}
     />
   );
   return showProviderUnavailable ? (
@@ -298,12 +301,14 @@ export function ComposerControlsBar(props: {
       className="shrink-0"
     >
       <CircleAlertIcon className="size-4" />
-      {providerSetupInstanceId ? gt("Open provider settings") : gt("No provider available")}
+      {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
     </ComposerControl>
   ) : (
     <>
       {composerModelPicker}
-      {props.usage ? <ComposerUsageRing usage={props.usage} size={controlSize} /> : null}
+      {props.usage ? (
+        <ComposerUsageRing environmentId={environmentId} usage={props.usage} size={controlSize} />
+      ) : null}
 
       <>
         {restingBlockDefs.map((def, index) => {

@@ -26,7 +26,7 @@ export function T3ConnectDeviceRows({
     return (
       <EnvironmentRow
         kind={resolveEnvironmentMachineKind(null)}
-        label={gt("Could not list T3 Connect devices")}
+        label={gt`Could not list T3 Connect devices`}
         dimmed
         subtitle={<span className="min-w-0 truncate">{error}</span>}
       />
@@ -44,8 +44,8 @@ export function T3ConnectDeviceRows({
           <span className="min-w-0 truncate">
             {[
               hostOf(device.httpBaseUrl),
-              device.online ? gt("Online") : gt("Offline"),
-              gt("T3 Connect"),
+              device.online ? gt`Online` : gt`Offline`,
+              gt`T3 Connect`,
             ].join(" · ")}
           </span>
         }
@@ -61,7 +61,7 @@ export function T3ConnectDeviceRows({
             })
           }
         >
-          {gt("Pair…")}
+          {gt`Pair…`}
         </Button>
       </EnvironmentRow>
     ));
@@ -75,8 +75,8 @@ export function T3ConnectRefreshButton() {
     <Button
       size="icon-xs"
       variant="ghost-muted"
-      aria-label={gt("Refresh T3 Connect")}
-      title={gt("Refresh T3 Connect")}
+      aria-label={gt`Refresh T3 Connect`}
+      title={gt`Refresh T3 Connect`}
       disabled={isPending}
       onClick={refresh}
     >

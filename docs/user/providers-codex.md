@@ -2,7 +2,7 @@
 
 Use your ChatGPT plan or an existing Codex CLI login to code in p0code.
 
-## Connect with ChatGPT
+## Set up Codex
 
 Connect during onboarding or in **Settings → Providers**. For a remote machine,
 select that environment first. p0code handles Codex installation; sign in on
@@ -91,6 +91,16 @@ state in the shadow directory; do not populate it by copying your whole Codex
 home.
 
 To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker.
+
+## Connect a ChatGPT account
+
+p0code can also run its own Codex runtime on a ChatGPT account connection. Open **Settings → Providers → Add provider → Codex** and choose **Connect a ChatGPT account instead**. Connections you made earlier keep working as before.
+
+- Manage shared usage and credits through **Manage usage** in p0code.
+- **Remote sign-in**: If sign-in doesn't return automatically, paste the full `localhost` redirect URL into the sign-in panel.
+- **Speed options**: Fast and Ultrafast speeds are not available on this connection. Use the Codex CLI sign-in for them.
+- **Use existing CLI** on the connection's settings switches it to the Codex CLI.
+- Disconnecting stops running threads while preserving history.
 
 ## Features and options
 

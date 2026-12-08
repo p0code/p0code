@@ -1,8 +1,9 @@
 import { usePaneRole } from "../../components/ui/Pane";
 import { Button } from "../../components/ui/Button";
 import {
-  applyPullRequestDraftFilterChange,
+  applyPullRequestFilterChange,
   parsePullRequestQuery,
+  pullRequestMenuFilters,
 } from "@t3tools/client-runtime/pull-request-query";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
@@ -23,7 +24,7 @@ import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useWorkspaceState } from "../../state/workspace";
 import { useProfileEnvironments, useProfileProjects } from "../../state/account-profile-projects";
-import { environmentServerConfigsAtom } from "../../state/server";
+import { environmentPresentations } from "../../state/presentation";
 import { PullRequestListRow } from "./PullRequestListRow";
 import {
   PullRequestListFilters,
@@ -36,6 +37,7 @@ import { usePullRequestList } from "./usePullRequestList";
 import { usePullRequestListControls } from "./usePullRequestListControls";
 import { usePullRequestListActions } from "./usePullRequestListActions";
 import {
+  distinctIgnoringCase,
   filterPullRequestList,
   pullRequestListFacets,
   pullRequestListInput,
@@ -46,7 +48,10 @@ import {
   pullRequestProjectChoices,
 } from "./pullRequestList";
 import { useDebouncedValue } from "../../state/queries";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import {
+  useWorkspaceTabControls,
+  useWorkspaceTabsSelector,
+} from "../layout/workspace/WorkspaceTabsContext";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
@@ -99,10 +104,12 @@ export function PullRequestsScreen(
   const navigation = useNavigation();
   const gt = useGT();
   const primaryColumn = use(NativePrimaryColumnContext);
-  const workspace = useWorkspaceTabs()!;
+  const workspace = useWorkspaceTabControls()!;
+  const tab = useWorkspaceTabsSelector((state) => state.tabs.pullRequests)!;
   const { environments: workspaceEnvironments } = useWorkspaceState();
   const environments = useProfileEnvironments(workspaceEnvironments);
-  const configs = useAtomValue(environmentServerConfigsAtom);
+  // Without providers, so a provider status check does not re-render the list.
+  const configs = useAtomValue(environmentPresentations.serverConfigsAtom);
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   // UIKit insets the list by its column's safe area, which this context can report as 0.
@@ -110,7 +117,6 @@ export function PullRequestsScreen(
   const bottomSafeArea =
     Platform.OS === "ios" ? (columnSafeBottom ?? insets.bottom) : insets.bottom;
   const listRef = useRef<LegendListRef>(null);
-  const tab = workspace.state.tabs.pullRequests;
   const [initialScrollOffset] = useState(() => workspace.getScrollOffset("pullRequests"));
   useSearchScrollRestoration(tab.searchMode, () => {
     void listRef.current?.scrollToOffset({
@@ -125,7 +131,6 @@ export function PullRequestsScreen(
   const debouncedQuery = useDebouncedValue(tab.query.trim(), 180);
   const query = tab.searchMode === "resting" ? "" : debouncedQuery;
   const typedQuery = tab.searchMode === "resting" ? "" : tab.query;
-  const typedDraft = parsePullRequestQuery(typedQuery).filters.draft;
   const listControls = usePullRequestListControls();
   const selectedEnvironmentId = listControls.environmentId;
   const environmentId = environments.some((item) => item.environmentId === selectedEnvironmentId)
@@ -201,18 +206,14 @@ export function PullRequestsScreen(
     setKnownFacets((previous) => ({
       source: facets,
       environmentId,
-      authors: [
-        ...new Set([
-          ...(previous.environmentId === environmentId ? previous.authors : []),
-          ...facets.authors,
-        ]),
-      ].sort(),
-      labels: [
-        ...new Set([
-          ...(previous.environmentId === environmentId ? previous.labels : []),
-          ...facets.labels,
-        ]),
-      ].sort(),
+      authors: distinctIgnoringCase([
+        ...(previous.environmentId === environmentId ? previous.authors : []),
+        ...facets.authors,
+      ]).sort(),
+      labels: distinctIgnoringCase([
+        ...(previous.environmentId === environmentId ? previous.labels : []),
+        ...facets.labels,
+      ]).sort(),
       labelColors: {
         ...facets.labelColors,
         ...(previous.environmentId === environmentId ? previous.labelColors : {}),
@@ -236,11 +237,12 @@ export function PullRequestsScreen(
     })),
     environmentId,
     onEnvironmentChange: listControls.setEnvironmentId,
-    value: typedDraft
-      ? { ...controls, filters: { ...controls.filters, draft: typedDraft } }
-      : controls,
+    value: {
+      ...controls,
+      filters: pullRequestMenuFilters(parsePullRequestQuery(typedQuery).filters, controls.filters),
+    },
     onChange: (next) => {
-      const update = applyPullRequestDraftFilterChange(typedQuery, controls.filters, next.filters);
+      const update = applyPullRequestFilterChange(typedQuery, controls.filters, next.filters);
       listControls.setControls(environmentId, { ...next, filters: update.filters });
       if (update.query !== typedQuery)
         workspace.dispatch({ type: "query", tab: "pullRequests", query: update.query });
@@ -332,7 +334,7 @@ export function PullRequestsScreen(
                   write={(pullRequestSavedViews) => ({ pullRequestSavedViews })}
                   list="pullRequest"
                   suggestedName={
-                    controls.involvement === "reviewing" ? gt("PRs Requesting My Review") : ""
+                    controls.involvement === "reviewing" ? gt`PRs Requesting My Review` : ""
                   }
                   matches={pullRequestViewMatches}
                   scope={{
@@ -366,7 +368,7 @@ export function PullRequestsScreen(
                 {result.data.errors.map((error) => (
                   <PullRequestListError
                     key={`${error.environmentId} ${error.projectTitle} ${error.message}`}
-                    message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt("Environment", { $context: "fallback name for a server" })}: ${error.message}`}
+                    message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt({ context: "fallback name for a server" })`Environment`}: ${error.message}`}
                   />
                 ))}
               </View>
@@ -378,15 +380,15 @@ export function PullRequestsScreen(
             <View className="items-center py-5">
               <AppActivityIndicator
                 colorClassName="accent-icon"
-                accessibilityLabel={gt("Loading more pull requests")}
+                accessibilityLabel={gt`Loading more pull requests`}
               />
             </View>
           ) : result.loadMoreError ? (
             <View className="items-center gap-2 px-8 py-4">
               <Text className="text-xs text-foreground-muted">{result.loadMoreError}</Text>
               <Button
-                label={gt("Try again")}
-                accessibilityLabel={gt("Retry loading more pull requests")}
+                label={gt`Try again`}
+                accessibilityLabel={gt`Retry loading more pull requests`}
                 onPress={() => void result.loadMore(true)}
               />
             </View>
@@ -394,8 +396,8 @@ export function PullRequestsScreen(
             // A filtered page can be too short to scroll, which leaves nothing to reach the end of.
             <View className="items-center py-4">
               <Button
-                label={gt("Load more")}
-                accessibilityLabel={gt("Load more pull requests")}
+                label={gt`Load more`}
+                accessibilityLabel={gt`Load more pull requests`}
                 onPress={() => void result.loadMore()}
               />
             </View>
@@ -411,22 +413,22 @@ export function PullRequestsScreen(
               <EmptyState
                 title={
                   result.error
-                    ? gt("Couldn't load pull requests")
+                    ? gt`Couldn't load pull requests`
                     : targets.length && connectedTargets.length === 0
-                      ? gt("Environment offline")
+                      ? gt`Environment offline`
                       : targets.length
                         ? query
-                          ? gt("No results")
-                          : gt("No matching pull requests")
-                        : gt("Connect an environment")
+                          ? gt`No results`
+                          : gt`No matching pull requests`
+                        : gt`Connect an environment`
                 }
                 detail={
                   result.error ??
                   (targets.length && connectedTargets.length === 0
-                    ? gt("Reconnect to load pull requests that aren't saved on this device.")
+                    ? gt`Reconnect to load pull requests that aren't saved on this device.`
                     : targets.length
-                      ? gt("Pull requests from the selected environments' projects appear here.")
-                      : gt("Add an environment in Settings to browse its pull requests."))
+                      ? gt`Pull requests from the selected environments' projects appear here.`
+                      : gt`Add an environment in Settings to browse its pull requests.`)
                 }
                 variant="plain"
               />

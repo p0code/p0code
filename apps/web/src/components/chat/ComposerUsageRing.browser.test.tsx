@@ -1,5 +1,6 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -77,7 +78,13 @@ describe("ComposerUsageRing usageDisplayMode", () => {
     };
 
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, usageDisplayMode: "left" });
-    await using screen = await render(<ComposerUsageRing usage={usage} size="sm" />);
+    await using screen = await render(
+      <ComposerUsageRing
+        environmentId={EnvironmentId.make("environment-local")}
+        usage={usage}
+        size="sm"
+      />,
+    );
 
     const ringButton = screen.getByRole("button", { name: "Context 45% left, show usage" });
     await expect.element(ringButton).toHaveAttribute("data-composer-usage-ring", "55");

@@ -194,7 +194,11 @@ export const readServerUsageLimits = Effect.fn("OpenCode2Client.usageLimits")(fu
         });
       }
     }
-    return { ...makeUsageLimits({ checkedAt, windows }), ...externalUsage, credentialFingerprint };
+    return {
+      ...makeUsageLimits({ checkedAt, windows }),
+      ...externalUsage,
+      credentialFingerprint,
+    };
   }).pipe(
     Effect.timeout("5 seconds"),
     Effect.orElseSucceed(() =>

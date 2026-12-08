@@ -38,7 +38,7 @@ export function AccountProfilesSection(props: {
     });
 
   return (
-    <SettingsSection title={gt("Account profiles")}>
+    <SettingsSection title={gt`Account profiles`}>
       {accountProfiles.map((profile, index) => (
         <ListChoiceRow
           key={profile.id}
@@ -52,10 +52,8 @@ export function AccountProfilesSection(props: {
         <>
           <SettingsSwitchRow
             icon="arrow.left.arrow.right"
-            label={gt("Switch accounts at usage limits")}
-            subtitle={gt(
-              "When a thread hits a usage limit, continue it on the next account in this profile instead of waiting for the reset.",
-            )}
+            label={gt`Switch accounts at usage limits`}
+            subtitle={gt`When a thread hits a usage limit, continue it on the next account in this profile instead of waiting for the reset.`}
             value={active.autoSwitchOnLimit}
             onValueChange={(autoSwitchOnLimit) =>
               void saveProfile({ ...active, autoSwitchOnLimit })
@@ -70,9 +68,7 @@ export function AccountProfilesSection(props: {
                 className="border-t border-border-subtle bg-grouped-card px-4 py-2"
               >
                 <Text className="text-sm text-foreground-muted">
-                  {gt("{provider}, first choice first", {
-                    provider: PROVIDER_DISPLAY_NAMES[driver] ?? driver,
-                  })}
+                  {gt`${{ provider: PROVIDER_DISPLAY_NAMES[driver] ?? driver }}, first choice first`}
                 </Text>
                 {ordered.map((provider, index) => {
                   const name = provider.displayName ?? provider.instanceId;
@@ -84,7 +80,7 @@ export function AccountProfilesSection(props: {
                         <View className="flex-row items-center gap-1">
                           <IconButton
                             icon="arrow.up"
-                            accessibilityLabel={gt("Move {name} up", { name })}
+                            accessibilityLabel={gt`Move ${{ name }} up`}
                             disabled={index === 0}
                             onPress={() =>
                               void saveProfile(
@@ -94,7 +90,7 @@ export function AccountProfilesSection(props: {
                           />
                           <IconButton
                             icon="arrow.down"
-                            accessibilityLabel={gt("Move {name} down", { name })}
+                            accessibilityLabel={gt`Move ${{ name }} down`}
                             disabled={index === ordered.length - 1}
                             onPress={() =>
                               void saveProfile(

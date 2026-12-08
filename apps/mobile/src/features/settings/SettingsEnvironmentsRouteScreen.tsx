@@ -1,9 +1,12 @@
 import { useNavigation } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { T, useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 
 import type { EnvironmentId } from "@t3tools/contracts";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppText as Text } from "../../components/ui/AppText";
 
 import { SettingsScreen } from "./components/SettingsScreen";
 
@@ -27,6 +30,7 @@ export function SettingsEnvironmentsRouteScreen() {
     onReconnectEnvironment,
     onRemoveEnvironmentPress,
     onSetEnvironmentEnabled,
+    onSetEnvironmentPinned,
     onUpdateEnvironment,
   } = useRemoteConnections();
   const navigation = useNavigation();
@@ -38,13 +42,17 @@ export function SettingsEnvironmentsRouteScreen() {
   const localEnvironments = SHOWCASE_ENABLED
     ? applyShowcaseLocalEnvironmentDisplayUrls(environmentSections.localEnvironments)
     : environmentSections.localEnvironments;
+  const pinnedEnvironments = localEnvironments.filter((environment) => environment.isPinned);
+  const unpinnedLocalEnvironments = localEnvironments.filter(
+    (environment) => !environment.isPinned,
+  );
   const headerIconColor = useUniwindTheme()["--color-icon"];
   const openEnvironment = (environmentId: EnvironmentId) => {
     navigation.navigate("SettingsEnvironmentDetail", { environmentId });
   };
   const handleUpdateEnvironment = (
     environmentId: EnvironmentId,
-    updates: { readonly label: string; readonly displayUrl: string },
+    updates: { readonly displayUrl: string },
   ) => {
     if (!SHOWCASE_ENABLED) return onUpdateEnvironment(environmentId, updates);
     const actualEnvironment = environmentSections.localEnvironments.find(
@@ -68,11 +76,10 @@ export function SettingsEnvironmentsRouteScreen() {
 
   return (
     <SettingsScreen
-      title={gt("Environments")}
-
+      title={gt`Environments`}
       actions={[
         {
-          accessibilityLabel: gt("Add environment"),
+          accessibilityLabel: gt`Add environment`,
           icon: "plus",
           tintColor: headerIconColor,
           onPress: () => navigation.navigate("SettingsEnvironmentNew"),
@@ -89,18 +96,49 @@ export function SettingsEnvironmentsRouteScreen() {
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
-        <LocalEnvironmentList
-          environments={localEnvironments}
-          expandedId={null}
-          onToggle={openEnvironment}
-          opensDetails
-          onReconnect={onReconnectEnvironment}
-          onRemove={onRemoveEnvironmentPress}
-          onSetEnabled={onSetEnvironmentEnabled}
-          onUpdate={handleUpdateEnvironment}
-        />
+        {pinnedEnvironments.length > 0 ? (
+          <View collapsable={false} className="mb-5 gap-3">
+            <View className="px-1">
+              <Text className="text-sm font-t3-bold uppercase text-foreground-muted">
+                <T context="section heading for pinned environments">Pinned</T>
+              </Text>
+            </View>
+            <LocalEnvironmentList
+              environments={pinnedEnvironments}
+              expandedId={null}
+              onToggle={openEnvironment}
+              opensDetails
+              onReconnect={onReconnectEnvironment}
+              onRemove={onRemoveEnvironmentPress}
+              onSetEnabled={onSetEnvironmentEnabled}
+              onSetPinned={onSetEnvironmentPinned}
+              onUpdate={handleUpdateEnvironment}
+            />
+          </View>
+        ) : null}
 
-        {/* Keep connected relays visible and removable without cloud config or sign-in; this component gates discovery. */}
+        {unpinnedLocalEnvironments.length > 0 || pinnedEnvironments.length === 0 ? (
+          <View collapsable={false} className={pinnedEnvironments.length > 0 ? "gap-3" : undefined}>
+            {pinnedEnvironments.length > 0 ? (
+              <View className="px-1">
+                <Text className="text-sm font-t3-bold uppercase text-foreground-muted">
+                  <T context="section heading for unpinned environments">Other environments</T>
+                </Text>
+              </View>
+            ) : null}
+            <LocalEnvironmentList
+              environments={unpinnedLocalEnvironments}
+              expandedId={null}
+              onToggle={openEnvironment}
+              opensDetails
+              onReconnect={onReconnectEnvironment}
+              onRemove={onRemoveEnvironmentPress}
+              onSetEnabled={onSetEnvironmentEnabled}
+              onSetPinned={onSetEnvironmentPinned}
+              onUpdate={handleUpdateEnvironment}
+            />
+          </View>
+        ) : null}
 
         <PullRequestRoutingSettings />
       </ScrollView>

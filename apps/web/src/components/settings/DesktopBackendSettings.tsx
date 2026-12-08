@@ -45,7 +45,7 @@ export function DesktopBackendSettings() {
       const next = await bridge.getStatus();
       syncFromStatus(next);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("Could not read backend status."));
+      setError(cause instanceof Error ? cause.message : gt`Could not read backend status.`);
     }
     setBusyAction(null);
   };
@@ -64,7 +64,7 @@ export function DesktopBackendSettings() {
       },
       (cause) => {
         if (active) {
-          setError(cause instanceof Error ? cause.message : gt("Could not read backend status."));
+          setError(cause instanceof Error ? cause.message : gt`Could not read backend status.`);
         }
       },
     );
@@ -76,23 +76,23 @@ export function DesktopBackendSettings() {
   if (!bridge) return null;
 
   const modeLabel = (mode: DesktopBackendMode): string => {
-    if (mode === "local-service") return gt("Background service");
-    if (mode === "remote") return gt("Remote URL (experimental)");
-    return gt("In-app backend");
+    if (mode === "local-service") return gt`Background service`;
+    if (mode === "remote") return gt`Remote URL (experimental)`;
+    return gt`In-app backend`;
   };
 
   const statusBadge = () => {
     const state = status?.status ?? "stopped";
     if (state === "running") {
-      return <Badge variant="success">{gt("Running")}</Badge>;
+      return <Badge variant="success">{gt`Running`}</Badge>;
     }
     if (state === "starting") {
-      return <Badge variant="info">{gt("Starting")}</Badge>;
+      return <Badge variant="info">{gt`Starting`}</Badge>;
     }
     if (state === "unreachable") {
-      return <Badge variant="error">{gt("Unreachable")}</Badge>;
+      return <Badge variant="error">{gt`Unreachable`}</Badge>;
     }
-    return <Badge variant="secondary">{gt("Stopped")}</Badge>;
+    return <Badge variant="secondary">{gt`Stopped`}</Badge>;
   };
 
   const normalizedDraftBinaryPath = draftBinaryPath.trim() || null;
@@ -118,13 +118,12 @@ export function DesktopBackendSettings() {
         setError(next.error);
       }
     } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : gt("Could not save backend settings.");
+      const message = cause instanceof Error ? cause.message : gt`Could not save backend settings.`;
       setError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not save backend settings"),
+          title: gt`Could not save backend settings`,
           description: message,
         }),
       );
@@ -143,12 +142,12 @@ export function DesktopBackendSettings() {
         setError(next.error);
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : gt("Backend action failed.");
+      const message = cause instanceof Error ? cause.message : gt`Backend action failed.`;
       setError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Backend action failed"),
+          title: gt`Backend action failed`,
           description: message,
         }),
       );
@@ -158,14 +157,10 @@ export function DesktopBackendSettings() {
 
   const modeDescription =
     draftMode === "local-service"
-      ? gt(
-          "Runs the backend as a background service so quitting the window leaves it running. This is an opt-in; the in-app backend is the default.",
-        )
+      ? gt`Runs the backend as a background service so quitting the window leaves it running. This is an opt-in; the in-app backend is the default.`
       : draftMode === "remote"
-        ? gt("Remote backend mode is experimental and not supported yet.")
-        : gt(
-            "Runs the backend inside the app. This is the default and always available, and quitting the window stops it.",
-          );
+        ? gt`Remote backend mode is experimental and not supported yet.`
+        : gt`Runs the backend inside the app. This is the default and always available, and quitting the window stops it.`;
 
   const statusMetaParts: string[] = [];
   if (status?.url) statusMetaParts.push(status.url);
@@ -175,7 +170,7 @@ export function DesktopBackendSettings() {
   }
 
   return (
-    <SettingsSection {...searchableSetting("desktop-backend")} title={gt("Backend")}>
+    <SettingsSection {...searchableSetting("desktop-backend")} title={gt`Backend`}>
       <p className="px-3 text-sm leading-relaxed text-muted-foreground sm:px-4">
         <T>
           The in-app backend is the default and starts with the app. A background service is an
@@ -184,10 +179,8 @@ export function DesktopBackendSettings() {
       </p>
       {status?.mode === "remote" ? (
         <SettingsRow
-          title={gt("Remote backend mode is experimental and not supported yet")}
-          description={gt(
-            "This app cannot pair with or sign in to a remote server yet. Add another machine from Settings > Connections instead.",
-          )}
+          title={gt`Remote backend mode is experimental and not supported yet`}
+          description={gt`This app cannot pair with or sign in to a remote server yet. Add another machine from Settings > Connections instead.`}
           control={
             <Button
               size="sm"
@@ -204,7 +197,7 @@ export function DesktopBackendSettings() {
         />
       ) : null}
       <SettingsRow
-        title={gt("Backend mode")}
+        title={gt`Backend mode`}
         description={modeDescription}
         control={
           <Select
@@ -219,7 +212,7 @@ export function DesktopBackendSettings() {
             <SelectTrigger
               size="sm"
               className="w-full sm:w-52"
-              aria-label={gt("Backend mode")}
+              aria-label={gt`Backend mode`}
               disabled={busyAction !== null || status === null}
             >
               <SelectValue>{modeLabel(draftMode)}</SelectValue>
@@ -238,16 +231,14 @@ export function DesktopBackendSettings() {
 
       {draftMode === "local-service" ? (
         <SettingsRow
-          title={gt("Backend binary path")}
+          title={gt`Backend binary path`}
           description={
             status?.resolvedBinaryPath ? (
               <T>
                 Optional override. Currently resolved: <Var>{status.resolvedBinaryPath}</Var>
               </T>
             ) : (
-              gt(
-                "Optional path to a background service binary. Leave blank to use the bundled server.",
-              )
+              gt`Optional path to a background service binary. Leave blank to use the bundled server.`
             )
           }
           control={
@@ -255,8 +246,8 @@ export function DesktopBackendSettings() {
               size="sm"
               font="mono"
               className="w-full sm:w-72"
-              aria-label={gt("Backend binary path")}
-              placeholder={gt("Auto-detect")}
+              aria-label={gt`Backend binary path`}
+              placeholder={gt`Auto-detect`}
               value={draftBinaryPath}
               disabled={busyAction !== null}
               onChange={(event) => setDraftBinaryPath(event.target.value)}
@@ -276,8 +267,8 @@ export function DesktopBackendSettings() {
 
       {hasUnsavedChanges ? (
         <SettingsRow
-          title={gt("Apply backend changes")}
-          description={gt("Saving changes will restart the desktop app to reconnect.")}
+          title={gt`Apply backend changes`}
+          description={gt`Saving changes will restart the desktop app to reconnect.`}
           control={
             <div className="flex items-center gap-2">
               <Button
@@ -310,7 +301,7 @@ export function DesktopBackendSettings() {
       <SettingsRow
         title={
           <span className="inline-flex items-center gap-2">
-            <span>{gt("Backend status")}</span>
+            <span>{gt`Backend status`}</span>
             {statusBadge()}
           </span>
         }
@@ -319,7 +310,7 @@ export function DesktopBackendSettings() {
             {statusMetaParts.length > 0 ? (
               <span className="font-mono text-xs">{statusMetaParts.join(" · ")}</span>
             ) : (
-              <span>{gt("No active backend endpoint.")}</span>
+              <span>{gt`No active backend endpoint.`}</span>
             )}
             {(error ?? status?.error) ? (
               <span className="text-xs text-destructive">{error ?? status?.error}</span>
@@ -355,7 +346,7 @@ export function DesktopBackendSettings() {
             <Button
               size="sm"
               variant="ghost"
-              aria-label={gt("Refresh backend status")}
+              aria-label={gt`Refresh backend status`}
               disabled={busyAction !== null}
               onClick={() => void refreshStatus()}
             >

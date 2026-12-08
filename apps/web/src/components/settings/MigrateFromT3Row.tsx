@@ -71,19 +71,15 @@ export function MigrateFromT3Row() {
   };
 
   const description = !state.hasStockData
-    ? gt("No stock T3 Code data found in {stock}.", { stock: state.stockHome })
+    ? gt`No stock T3 Code data found in ${{ stock: state.stockHome }}.`
     : state.alreadyMigrated
-      ? gt("Already imported from {stock}. You can re-import anytime; current data is backed up.", {
-          stock: state.stockHome,
-        })
-      : gt("Import threads, settings, providers, and keychain credentials from {stock}.", {
-          stock: state.stockHome,
-        });
+      ? gt`Already imported from ${{ stock: state.stockHome }}. You can re-import anytime; current data is backed up.`
+      : gt`Import threads, settings, providers, and keychain credentials from ${{ stock: state.stockHome }}.`;
 
   return (
     <>
       <SettingsRow
-        title={gt("Migrate from T3 Code")}
+        title={gt`Migrate from T3 Code`}
         description={description}
         control={
           <Button

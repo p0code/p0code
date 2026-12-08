@@ -284,6 +284,7 @@ describe("DesktopConnectionCatalogStore", () => {
           credentials: [],
           remoteDpopTokens: [],
           disabledEnvironmentIds: [],
+          pinnedEnvironmentIds: [],
         });
 
         const recovery = yield* store.recovery;
@@ -333,6 +334,7 @@ describe("DesktopConnectionCatalogStore", () => {
         credentials: [],
         remoteDpopTokens: [],
         disabledEnvironmentIds: [],
+        pinnedEnvironmentIds: [],
       });
 
       const recovery = yield* store.recovery;

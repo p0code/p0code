@@ -10,10 +10,7 @@ import { threadEnvironment } from "../state/threads";
 
 export function useConveneJudges() {
   const gt = useGT();
-  const start = useOrchestrationCommand(
-    threadEnvironment.startTurn,
-    gt("Could not convene judges"),
-  );
+  const start = useOrchestrationCommand(threadEnvironment.startTurn, gt`Could not convene judges`);
   return (
     thread: ScopedThreadRef & {
       runtimeMode: RuntimeMode;

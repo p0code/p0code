@@ -22,10 +22,10 @@ export function T3ConnectSection({ environmentId }: { readonly environmentId: En
   const invoke = useAtomCommand(serverEnvironment.t3ConnectInvoke);
   if (!status) return null;
   return (
-    <SettingsSection title={gt("T3 Connect")}>
+    <SettingsSection title={gt`T3 Connect`}>
       <ListToggleRow
-        label={gt("Unofficial T3 Connect bridge")}
-        description={status.error ?? status.hostname ?? gt("Manage sign-in from web or desktop.")}
+        label={gt`Unofficial T3 Connect bridge`}
+        description={status.error ?? status.hostname ?? gt`Manage sign-in from web or desktop.`}
         value={status.enabled}
         onValueChange={(enabled) =>
           void invoke({ environmentId, input: { action: "setEnabled", enabled } })
@@ -50,11 +50,11 @@ export function PluginsSection({ environmentId }: { readonly environmentId: Envi
     if (plugin.state === "failed" || plugin.state === "running") {
       if (plugin.message) return plugin.message;
     }
-    if (plugin.state === "starting") return gt("Starting…");
+    if (plugin.state === "starting") return gt`Starting…`;
     return plugin.manifest.description;
   };
   return (
-    <SettingsSection title={gt("Plugins")}>
+    <SettingsSection title={gt`Plugins`}>
       {snapshot.data.plugins.map((plugin) => (
         <ListToggleRow
           key={plugin.manifest.id}

@@ -233,10 +233,7 @@ export function formatStartupProgressLabel(
     case "updating-database":
       return progress.migration !== null
         ? resolve(
-            msg("Updating database ({current}/{total})", {
-              current: String(progress.migration.current),
-              total: String(progress.migration.total),
-            }),
+            msg`Updating database (${{ current: String(progress.migration.current) }}/${{ total: String(progress.migration.total) }})`,
           )
         : resolve(msg("Updating database"));
     case "connecting":
@@ -244,7 +241,7 @@ export function formatStartupProgressLabel(
     case "loading-threads":
       return resolve(msg("Loading threads"));
     case "ready":
-      return resolve(msg("Ready", { $context: "startup loading progress complete" }));
+      return resolve(msg({ context: "startup loading progress complete" })`Ready`);
   }
 }
 

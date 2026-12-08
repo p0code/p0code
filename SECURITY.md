@@ -2,7 +2,7 @@
 
 Report vulnerabilities to [security@t3.codes](mailto:security@t3.codes).
 
-The rest of this file is for agents and maintainers auditing T3 Code or triaging
+The rest of this file is for agents and maintainers auditing p0code or triaging
 reports. It defines who is trusted with what, which boundaries a real finding
 crosses, and what is intended. The reasoning behind each boundary lives in
 [environment auth](docs/internals/04_environment-auth.md),
@@ -92,7 +92,7 @@ capabilities nobody has consented to stays inactive, and one that fails to load 
 the previous version running. There is no sandbox or process isolation today, so a
 third-party plugin is code with the user's rights.
 
-## Importing a stock T3 Code home
+## Importing a stock p0code home
 
 The one-time import reads the stock `~/.t3` home without writing to it: files are
 copied, SQLite databases are snapshotted from a read-only connection, and nothing
@@ -100,7 +100,7 @@ under the source is created, renamed, or deleted. The welcome screen stages cons
 a marker; the migration runs at the next start, before the server opens its database.
 A destination that already holds data is renamed to `<home>.replaced-<time>` before the
 migrated home takes its place, so it is moved aside rather than overwritten; the CLI
-requires `--force` for that. A source written by a newer T3 Code is refused before
+requires `--force` for that. A source written by a newer p0code is refused before
 anything is replaced.
 
 ## A real finding crosses one of these
@@ -122,8 +122,10 @@ anything is replaced.
    reads another thread, acts beyond proposing messages, fetches command output, or
    survives a closed or replaced share.
 5. **Revocation that doesn't take effect.** A revoked session, device key,
-   pairing link, or peer link that still works. Documented exception: signed
-   asset URLs last until they expire.
+   pairing link, or peer link that still works. Documented exceptions: signed
+   asset URLs last until they expire, and a relay Worker isolate that already
+   accepted a host's environment credential keeps accepting it for up to 30
+   seconds after the credential or link is revoked.
 6. **Credential exposure.** Tokens or secrets reaching logs, traces, telemetry,
    the relay, socket URLs (outside short-lived tickets), the access read model,
    or error messages. A token sent to an address that has not answered as the
@@ -211,7 +213,7 @@ anything is replaced.
   Choosing a host does not make it trusted: what a configured endpoint can do
   to the server or its clients stays in scope.
 - An attacker already running code as the same OS user. That includes one whose
-  only move is to rewrite files that user owns outside a workspace: T3 Code's
+  only move is to rewrite files that user owns outside a workspace: p0code's
   data directory, its installed helpers, the user's own config. Another OS
   account on the same machine is not this attacker; neither is repository
   content or an agent below full access, which write inside a workspace without

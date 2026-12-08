@@ -23,14 +23,14 @@ export function useCommandPaletteAccountProfileItem(): CommandPaletteSubmenuItem
     kind: "submenu",
     value: "action:switch-account-profile",
     searchTerms: ["switch profile", "account profile", "personal", "work", "accounts"],
-    title: gt("Switch account profile"),
+    title: gt`Switch account profile`,
     icon: <UserRoundIcon className={ITEM_ICON_CLASS} />,
     addonIcon: <UserRoundIcon className={ADDON_ICON_CLASS} />,
     shortcutCommand: "accountProfile.cycle",
     groups: [
       {
         value: "account-profiles",
-        label: gt("Switch account profile"),
+        label: gt`Switch account profile`,
         items: accountProfiles.map((profile) => ({
           kind: "action",
           value: `account-profile:${profile.id}`,

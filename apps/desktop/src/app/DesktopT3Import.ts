@@ -108,8 +108,8 @@ export const offerT3Import = Effect.fn("desktop.offerT3Import")(function* () {
       { home: environment.baseDir, stock: stockHome },
     ),
     buttons: [
-      m(msg("Import", { $context: "button, imports data from T3 Code" })),
-      m(msg("Start fresh", { $context: "button, starts without importing" })),
+      m(msg({ context: "button, imports data from T3 Code" })`Import`),
+      m(msg({ context: "button, starts without importing" })`Start fresh`),
     ],
     defaultId: 0,
     cancelId: 1,

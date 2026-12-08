@@ -235,9 +235,7 @@ export function MoveThreadToProjectDialog({
                         </span>
                       </span>
                       <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-2xs text-muted-foreground">
-                        {project.isGitRepository
-                          ? gt("Git repository")
-                          : gt("Not a git repository")}
+                        {project.isGitRepository ? gt`Git repository` : gt`Not a git repository`}
                       </span>
                       {project.id === projectId ? (
                         <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -267,14 +265,12 @@ export function MoveThreadToProjectDialog({
                         value="keep"
                         checked={resolvedWorkspace === "keep"}
                         icon={<FolderIcon className="size-4" />}
-                        title={gt("Keep its current folder")}
+                        title={gt`Keep its current folder`}
                         detail={thread.worktreePath}
                         warning={
                           insideProject
                             ? null
-                            : gt(
-                                "This folder is outside the project. The chat keeps working there.",
-                              )
+                            : gt`This folder is outside the project. The chat keeps working there.`
                         }
                       />
                     )}
@@ -282,18 +278,18 @@ export function MoveThreadToProjectDialog({
                       value="project-root"
                       checked={resolvedWorkspace === "project-root"}
                       icon={<FolderIcon className="size-4" />}
-                      title={gt("Use the project folder")}
+                      title={gt`Use the project folder`}
                       detail={selected.workspaceRoot}
                     />
                     <WorkspaceOption
                       value="new-worktree"
                       checked={resolvedWorkspace === "new-worktree"}
                       icon={<GitBranchIcon className="size-4" />}
-                      title={gt("Create a new worktree")}
+                      title={gt`Create a new worktree`}
                       detail={
                         selected.isGitRepository
-                          ? gt("A fresh checkout on a new branch, from this project.")
-                          : gt("Needs a project with a Git repository.")
+                          ? gt`A fresh checkout on a new branch, from this project.`
+                          : gt`Needs a project with a Git repository.`
                       }
                       disabled={!selected.isGitRepository}
                     />

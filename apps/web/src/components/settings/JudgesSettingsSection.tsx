@@ -47,7 +47,7 @@ export function JudgesSettingsSection() {
     save(judges);
   };
   return (
-    <SettingsSection id="judges" title={gt("Judges")}>
+    <SettingsSection id="judges" title={gt`Judges`}>
       <div className="space-y-3 px-3 py-3 sm:px-4">
         <p className="text-xs text-muted-foreground">
           <T>
@@ -77,7 +77,7 @@ export function JudgesSettingsSection() {
                 <Switch
                   checked={member.enabled}
                   onCheckedChange={(enabled) => replace(index, { ...member, enabled })}
-                  aria-label={gt("Enable judge")}
+                  aria-label={gt`Enable judge`}
                 />
                 <ProviderModelPicker
                   environmentId={environment?.environmentId ?? null}
@@ -90,7 +90,7 @@ export function JudgesSettingsSection() {
                   lockedProvider={null}
                   instanceEntries={entries}
                   modelOptionsByInstance={modelOptions}
-                  triggerAriaLabel={gt("Judge model")}
+                  triggerAriaLabel={gt`Judge model`}
                   onInstanceModelChange={(providerInstanceId, model) =>
                     replace(index, {
                       id: member.id ?? newMessageId(),
@@ -116,8 +116,8 @@ export function JudgesSettingsSection() {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={gt("Move up")}
-                    title={gt("Move up")}
+                    aria-label={gt`Move up`}
+                    title={gt`Move up`}
                     disabled={index === 0}
                     onClick={() => move(index, -1)}
                   >
@@ -126,8 +126,8 @@ export function JudgesSettingsSection() {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={gt("Move down")}
-                    title={gt("Move down")}
+                    aria-label={gt`Move down`}
+                    title={gt`Move down`}
                     disabled={index === settings.judges.length - 1}
                     onClick={() => move(index, 1)}
                   >
@@ -136,8 +136,8 @@ export function JudgesSettingsSection() {
                   <Button
                     size="icon-xs"
                     variant="ghost-destructive"
-                    aria-label={gt("Remove")}
-                    title={gt("Remove")}
+                    aria-label={gt`Remove`}
+                    title={gt`Remove`}
                     onClick={() => save(settings.judges.filter((_, i) => i !== index))}
                   >
                     <Trash2Icon />
@@ -158,25 +158,21 @@ export function JudgesSettingsSection() {
         </fieldset>
       </div>
       <SettingsRow
-        title={gt("Reviewer instructions")}
-        description={gt(
-          "All judges use this rubric. They only inspect files; the main agent fixes validated findings.",
-        )}
+        title={gt`Reviewer instructions`}
+        description={gt`All judges use this rubric. They only inspect files; the main agent fixes validated findings.`}
         control={
           <Textarea
             disabled={disabled}
             value={settings.judgeInstructions}
             onChange={(event) => update({ judgeInstructions: event.target.value })}
-            aria-label={gt("Reviewer instructions")}
+            aria-label={gt`Reviewer instructions`}
             className="min-h-36 w-full sm:w-96"
           />
         }
       />
       <SettingsRow
-        title={gt("Judge permissions")}
-        description={gt(
-          "Applies to the panel coordinator and every judge, never above the permissions of the thread that starts the panel. Auto and Full access skip approval prompts and rely on the instruction that judges only inspect and never edit. A provider without Auto uses Full access when that thread allows it.",
-        )}
+        title={gt`Judge permissions`}
+        description={gt`Applies to the panel coordinator and every judge, never above the permissions of the thread that starts the panel. Auto and Full access skip approval prompts and rely on the instruction that judges only inspect and never edit. A provider without Auto uses Full access when that thread allows it.`}
         control={
           <Select
             disabled={disabled}
@@ -185,7 +181,7 @@ export function JudgesSettingsSection() {
               if (value) update({ judgeRuntimeMode: value });
             }}
           >
-            <SelectTrigger size="sm" aria-label={gt("Judge permissions")}>
+            <SelectTrigger size="sm" aria-label={gt`Judge permissions`}>
               <PermissionIcon className="size-3.5 shrink-0 text-muted-foreground" />
               <SelectValue>{m(runtimeModeConfig[settings.judgeRuntimeMode].label)}</SelectValue>
             </SelectTrigger>
@@ -212,13 +208,13 @@ export function JudgesSettingsSection() {
         }
       />
       <SettingsRow
-        title={gt("Default review scope")}
+        title={gt`Default review scope`}
         control={
           <Textarea
             disabled={disabled}
             value={settings.judgeDefaultScope}
             onChange={(event) => update({ judgeDefaultScope: event.target.value })}
-            aria-label={gt("Default review scope")}
+            aria-label={gt`Default review scope`}
             className="w-full sm:w-96"
           />
         }

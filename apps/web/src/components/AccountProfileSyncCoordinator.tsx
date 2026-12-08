@@ -32,9 +32,7 @@ export function AccountProfileSyncCoordinator() {
         toastManager.add({
           type: "warning",
           title: m(
-            msg("Couldn't sync profiles to {environment}", {
-              environment: readEnvironment(environmentId)?.label ?? environmentId,
-            }),
+            msg`Couldn't sync profiles to ${{ environment: readEnvironment(environmentId)?.label ?? environmentId }}`,
           ),
         }),
     }),

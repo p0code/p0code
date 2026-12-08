@@ -56,7 +56,7 @@ function labelWords(label: string): ReadonlyArray<string> {
       .split(/\s+/u)
       .map((word) => word.replace(/^['’]+|['’]+$/gu, ""))
       .filter(Boolean);
-  const words = toWords(label.replace(/[^\P{P}'’]+/gu, " "));
+  const words = toWords(label.normalize("NFC").replace(/[^\P{P}'’]+/gu, " "));
   return words.length === 1 ? toWords(words[0]!.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")) : words;
 }
 

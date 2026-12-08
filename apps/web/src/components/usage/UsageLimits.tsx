@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import {
   displayUsagePercent,
   type LimitPace,
@@ -155,20 +156,11 @@ function WindowBar({
   const summary =
     paceText === null
       ? resetsIn
-        ? gt("{label}: {usage}, {resetsIn}", { label, usage: usageText, resetsIn })
-        : gt("{label}: {usage}", { label, usage: usageText })
+        ? gt`${{ label }}: ${{ usage: usageText }}, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ usage: usageText }}`
       : resetsIn
-        ? gt("{label}: {usage}, {pace}, {resetsIn}", {
-            label,
-            usage: usageText,
-            pace: paceText,
-            resetsIn,
-          })
-        : gt("{label}: {usage}, {pace}", {
-            label,
-            usage: usageText,
-            pace: paceText,
-          });
+        ? gt`${{ label }}: ${{ usage: usageText }}, ${{ pace: paceText }}, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ usage: usageText }}, ${{ pace: paceText }}`;
 
   return (
     <Tooltip>
@@ -213,9 +205,7 @@ function WindowBar({
           ) : null}
           {resetsAt ? (
             <span className="text-muted-foreground">
-              {resetsIn
-                ? gt("Resets {resetsAt} · {resetsIn}", { resetsAt, resetsIn })
-                : gt("Resets {resetsAt}", { resetsAt })}
+              {resetsIn ? gt`Resets ${{ resetsAt }} · ${{ resetsIn }}` : gt`Resets ${{ resetsAt }}`}
             </span>
           ) : null}
         </div>
@@ -299,11 +289,7 @@ export function useResetCredit(environmentId: EnvironmentId) {
       setStatus(result.value.warning ?? m(OUTCOME_TEXT[result.value.outcome]));
       return;
     }
-    setStatus(
-      "error" in result.cause && result.cause.error instanceof Error
-        ? result.cause.error.message
-        : m(msg("Could not use the reset credit.")),
-    );
+    setStatus(resetCreditFailureText(result, m));
   };
 
   const confirm = (next: ResetCreditChoice) => {
@@ -380,7 +366,7 @@ export function ResetCredits({
               disabled={busy || !canManageProviders}
               onClick={() => confirm(choice)}
             >
-              {busy ? gt("Using…") : choice.actionLabel}
+              {busy ? gt`Using…` : choice.actionLabel}
             </Button>
           ) : null}
         </div>

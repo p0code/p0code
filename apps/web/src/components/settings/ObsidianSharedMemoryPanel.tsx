@@ -97,9 +97,7 @@ export function ObsidianSharedMemoryPanel({
     if (Option.isSome(result)) setState(result.value);
     else
       setError(
-        gt(
-          "Shared memory could not be updated. Check Obsidian Headless, credentials, and vault access.",
-        ),
+        gt`Shared memory could not be updated. Check Obsidian Headless, credentials, and vault access.`,
       );
     if (input.action === "login") await refreshVaults();
   }
@@ -124,22 +122,22 @@ export function ObsidianSharedMemoryPanel({
         )}
       </div>
       <SettingsRow
-        title={gt("Sync status")}
+        title={gt`Sync status`}
         description={
           state.lastSyncedAt
-            ? gt("Last synced: {time}", { time: new Date(state.lastSyncedAt).toLocaleString() })
-            : gt("No completed sync yet")
+            ? gt`Last synced: ${{ time: new Date(state.lastSyncedAt).toLocaleString() }}`
+            : gt`No completed sync yet`
         }
         control={
           <div className="flex items-center gap-2.5">
             <span className="text-xs font-medium text-muted-foreground">
               {state.phase === "syncing"
-                ? gt("Syncing")
+                ? gt`Syncing`
                 : state.phase === "error"
-                  ? gt("Sync error")
+                  ? gt`Sync error`
                   : state.paused
-                    ? gt("Paused")
-                    : gt("Idle")}
+                    ? gt`Paused`
+                    : gt`Idle`}
             </span>
             <Button variant="outline" size="sm" onClick={() => void refresh()}>
               <T>Refresh</T>
@@ -151,23 +149,23 @@ export function ObsidianSharedMemoryPanel({
         <div className="px-4 py-4">
           <div className="grid max-w-md gap-3">
             <Input
-              aria-label={gt("Obsidian email")}
-              placeholder={gt("Obsidian email")}
+              aria-label={gt`Obsidian email`}
+              placeholder={gt`Obsidian email`}
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
             <Input
-              aria-label={gt("Obsidian password")}
-              placeholder={gt("Obsidian password")}
+              aria-label={gt`Obsidian password`}
+              placeholder={gt`Obsidian password`}
               type="password"
               autoComplete="off"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
             <Input
-              aria-label={gt("MFA code (if enabled)")}
-              placeholder={gt("MFA code (if enabled)")}
+              aria-label={gt`MFA code (if enabled)`}
+              placeholder={gt`MFA code (if enabled)`}
               autoComplete="off"
               value={mfa}
               onChange={(e) => setMfa(e.target.value)}
@@ -185,7 +183,7 @@ export function ObsidianSharedMemoryPanel({
       ) : (
         <>
           <SettingsRow
-            title={gt("Remote vault")}
+            title={gt`Remote vault`}
             control={
               <div className="flex items-center gap-2">
                 <Button
@@ -201,7 +199,7 @@ export function ObsidianSharedMemoryPanel({
                   onValueChange={(value) => setVault(value ?? "")}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder={gt("Choose a vault")} />
+                    <SelectValue placeholder={gt`Choose a vault`} />
                   </SelectTrigger>
                   <SelectPopup>
                     {[...(vaults?.vaults ?? []), ...(vaults?.shared ?? [])].map((item) => (
@@ -217,8 +215,8 @@ export function ObsidianSharedMemoryPanel({
           <div className="px-4 py-4">
             <div className="grid max-w-md gap-3">
               <Input
-                aria-label={gt("Local memory folder")}
-                placeholder={state.folder || gt("Default folder in the server state directory")}
+                aria-label={gt`Local memory folder`}
+                placeholder={state.folder || gt`Default folder in the server state directory`}
                 value={folder}
                 onChange={(e) => setFolder(e.target.value)}
               />
@@ -230,8 +228,8 @@ export function ObsidianSharedMemoryPanel({
                 </p>
               )}
               <Input
-                aria-label={gt("Vault encryption password (if required)")}
-                placeholder={gt("Vault encryption password (if required)")}
+                aria-label={gt`Vault encryption password (if required)`}
+                placeholder={gt`Vault encryption password (if required)`}
                 type="password"
                 autoComplete="off"
                 value={vaultPassword}
@@ -256,7 +254,7 @@ export function ObsidianSharedMemoryPanel({
             </div>
           </div>
           <SettingsRow
-            title={gt("Inject shared memory instructions")}
+            title={gt`Inject shared memory instructions`}
             control={
               <Switch
                 disabled={disabled || !state.folder}
@@ -266,12 +264,12 @@ export function ObsidianSharedMemoryPanel({
             }
           />
           <SettingsRow
-            title={gt("Shared agent identity")}
+            title={gt`Shared agent identity`}
             description={state.agentId}
             control={
               <Input
-                aria-label={gt("Override agent identity")}
-                placeholder={gt("Use vault identity")}
+                aria-label={gt`Override agent identity`}
+                placeholder={gt`Use vault identity`}
                 value={agentId}
                 onChange={(e) => setAgentId(e.target.value)}
               />
@@ -292,7 +290,7 @@ export function ObsidianSharedMemoryPanel({
               disabled={disabled || !state.folder}
               onClick={() => void act({ action: state.paused ? "resume" : "pause" })}
             >
-              {state.paused ? gt("Resume sync") : gt("Pause sync")}
+              {state.paused ? gt`Resume sync` : gt`Pause sync`}
             </Button>
             <Button
               variant="outline"

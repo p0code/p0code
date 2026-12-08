@@ -73,7 +73,7 @@ export function PluginConsentDialog({
               <p>
                 <T>
                   External services:{" "}
-                  <Var>{manifest.externalServices.join(", ") || gt("None declared")}</Var>
+                  <Var>{manifest.externalServices.join(", ") || gt`None declared`}</Var>
                 </T>
               </p>
               <ul className="space-y-2 text-muted-foreground">
