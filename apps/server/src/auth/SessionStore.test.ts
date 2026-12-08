@@ -478,6 +478,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }).pipe(Effect.provide(layerSessionStore())),
   );
 
+  it.effect("lets the desktop app and the terminal client stay signed in together", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const signIn = (label: string) =>
+        sessions.issue({
+          subject: "desktop-bootstrap",
+          method: "bearer-access-token",
+          client: { label, deviceType: "desktop" },
+          replaceActiveForSubjectAndMethod: true,
+        });
+      const app = yield* signIn("p0code Desktop");
+      const tui = yield* signIn("p0tui on laptop");
+      expect((yield* sessions.verify(app.token)).sessionId).toBe(app.sessionId);
+
+      const relaunched = yield* signIn("p0code Desktop");
+      expect(Option.isNone(yield* sessions.verify(app.token).pipe(Effect.option))).toBe(true);
+      expect((yield* sessions.verify(tui.token)).sessionId).toBe(tui.sessionId);
+      expect((yield* sessions.verify(relaunched.token)).sessionId).toBe(relaunched.sessionId);
+    }).pipe(Effect.provide(layerSessionStore())),
+  );
+
   it.effect("keeps the previous desktop session valid when replacement fails", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

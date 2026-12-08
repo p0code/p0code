@@ -301,7 +301,8 @@ export const make = Effect.gen(function* () {
         SET revoked_at = ${revokedAt}
         WHERE ${
           replaceSessionId === undefined
-            ? sql`subject = ${session.subject}`
+            ? // The desktop app and p0tui share a subject; each replaces only its own sign-in.
+              sql`subject = ${session.subject} AND client_label IS ${session.client.label}`
             : sql`session_id = ${replaceSessionId}`
         }
           AND method = ${session.method}
