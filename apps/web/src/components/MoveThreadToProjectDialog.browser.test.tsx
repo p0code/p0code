@@ -39,7 +39,7 @@ function renderDialog(onConfirm = vi.fn(async () => true), onClose = vi.fn()) {
   return render(
     <MoveThreadToProjectDialog
       projects={projects}
-      thread={thread}
+      threads={[thread]}
       onClose={onClose}
       onConfirm={onConfirm}
     />,
@@ -119,5 +119,36 @@ describe("MoveThreadToProjectDialog", () => {
 
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("button", { name: "Move thread" })).toBeEnabled();
+  });
+
+  it("moves a selection of threads with one choice", async () => {
+    const onConfirm = vi.fn(async () => true);
+    await using screen = await render(
+      <MoveThreadToProjectDialog
+        projects={projects}
+        threads={[thread, { projectId: ProjectId.make("project-scratch"), worktreePath: null }]}
+        onClose={vi.fn()}
+        onConfirm={onConfirm}
+      />,
+    );
+    await expect
+      .element(screen.getByText("Pick the project these 2 chats should belong to."))
+      .toBeInTheDocument();
+    await userEvent.click(screen.getByText("Docs"));
+    await userEvent.click(screen.getByRole("radio", { name: /Keep their current folders/ }));
+    await expect
+      .element(
+        screen.getByText("Some folders are outside the project. Those chats keep working there."),
+      )
+      .toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Move 2 threads" }));
+    await vi.waitFor(() =>
+      expect(onConfirm).toHaveBeenCalledWith({
+        projectId: ProjectId.make("project-docs"),
+        workspace: "keep",
+        acceptOutOfTree: true,
+      }),
+    );
   });
 });

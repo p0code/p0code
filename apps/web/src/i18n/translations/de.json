@@ -13527,5 +13527,13 @@
   "53350f6eb0f59520": "Version {installed} installiert. {latest} ist verfügbar.",
   "dddefa2eaf0bb943": "Version {version} installiert.",
   "7d1439e0bdea273c": "Aktualisierung abbrechen",
-  "12f310277b7e0306": "Installation abbrechen"
+  "12f310277b7e0306": "Installation abbrechen",
+  "df6dbb128a87dc0b": "{count, plural, one {{count} Thread konnte nicht verschoben werden} other {{count} Threads konnten nicht verschoben werden}}",
+  "472a0a9459e74a3b": "{count, plural, one {{count} Thread verschoben} other {{count} Threads verschoben}}",
+  "814f448e8f56ee60": "Wähle das Projekt, zu dem diese {count} Chats gehören sollen.",
+  "d7ab4dc6229a79b6": "Aktuelle Ordner behalten",
+  "ade1cc1d3f29b0a5": "Jeder Chat behält den Ordner, in dem er arbeitet.",
+  "e603685b5d968561": "Einige Ordner liegen außerhalb des Projekts. Diese Chats arbeiten dort weiter.",
+  "02ec33ac7753c101": "{count} Threads verschieben",
+  "9bd3391025e05847": "In Projekt verschieben… ({count})"
 }
