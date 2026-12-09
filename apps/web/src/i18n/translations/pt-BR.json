@@ -13516,5 +13516,10 @@
     " a quais perfis?"
   ],
   "52a5a6dae2e3a9dd": "Estes perfis mostram apenas as máquinas que listam. Os projetos e conversas dela continuam ocultos nos que você deixar desmarcados.",
-  "0441c37397b9767f": "Parear com um código"
+  "0441c37397b9767f": "Parear com um código",
+  "81b0518271952735": "O que ocupa o contexto",
+  "4759d4d7fbf682da": "Contando…",
+  "de10b571bf766921": "{percent} usado",
+  "7b4eef90d671f71b": "Ferramentas MCP ({count})",
+  "0a8a38a5a8495678": "Carregado sob demanda"
 }

@@ -13531,5 +13531,10 @@
     " to which profiles?"
   ],
   "52a5a6dae2e3a9dd": "These profiles only show the machines they list. Its projects and threads stay hidden in the ones you leave unticked.",
-  "0441c37397b9767f": "Pair with a code instead"
+  "0441c37397b9767f": "Pair with a code instead",
+  "81b0518271952735": "What fills the context",
+  "4759d4d7fbf682da": "Counting…",
+  "de10b571bf766921": "{percent} used",
+  "7b4eef90d671f71b": "MCP tools ({count})",
+  "0a8a38a5a8495678": "Loaded on demand"
 }

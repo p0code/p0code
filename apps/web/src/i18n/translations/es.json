@@ -13511,5 +13511,10 @@
     " a qué perfiles?"
   ],
   "52a5a6dae2e3a9dd": "Estos perfiles solo muestran las máquinas que incluyen. Sus proyectos e hilos seguirán ocultos en los que dejes sin marcar.",
-  "0441c37397b9767f": "Vincular con un código"
+  "0441c37397b9767f": "Vincular con un código",
+  "81b0518271952735": "Qué ocupa el contexto",
+  "4759d4d7fbf682da": "Contando…",
+  "de10b571bf766921": "{percent} usado",
+  "7b4eef90d671f71b": "Herramientas MCP ({count})",
+  "0a8a38a5a8495678": "Se carga cuando hace falta"
 }

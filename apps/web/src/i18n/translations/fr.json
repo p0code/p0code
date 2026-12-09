@@ -13516,5 +13516,10 @@
     " à quels profils ?"
   ],
   "52a5a6dae2e3a9dd": "Ces profils n'affichent que les machines qu'ils listent. Ses projets et fils restent masqués dans ceux que vous ne cochez pas.",
-  "0441c37397b9767f": "Associer avec un code à la place"
+  "0441c37397b9767f": "Associer avec un code à la place",
+  "81b0518271952735": "Ce qui remplit le contexte",
+  "4759d4d7fbf682da": "Calcul…",
+  "de10b571bf766921": "{percent} utilisé",
+  "7b4eef90d671f71b": "Outils MCP ({count})",
+  "0a8a38a5a8495678": "Chargé à la demande"
 }
