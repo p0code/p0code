@@ -37,6 +37,25 @@ pub const RPC_SCHEDULED_TASKS_SUBSCRIBE: &str = "scheduledTasks.subscribe";
 pub const RPC_SCHEDULED_TASKS_SET_ENABLED: &str = "scheduledTasks.setEnabled";
 pub const RPC_SCHEDULED_TASKS_DELETE: &str = "scheduledTasks.delete";
 pub const RPC_SCHEDULED_TASKS_RUN_NOW: &str = "scheduledTasks.runNow";
+pub const RPC_DEPLOY_OVERVIEW: &str = "deploy.overview";
+pub const RPC_DEPLOY_CLI_STATUS: &str = "deploy.cliStatus";
+pub const RPC_DEPLOY_CLI_LOGIN: &str = "deploy.cliLogin";
+pub const RPC_DEPLOY_LINK: &str = "deploy.link";
+pub const RPC_DEPLOY_UNLINK: &str = "deploy.unlink";
+pub const RPC_DEPLOY_UPDATE_ACCOUNT: &str = "deploy.updateAccount";
+pub const RPC_DEPLOY_LIST_PROJECTS: &str = "deploy.listProjects";
+pub const RPC_DEPLOY_MAP_PROJECT: &str = "deploy.mapProject";
+pub const RPC_DEPLOY_START: &str = "deploy.start";
+pub const RPC_DEPLOY_DECIDE_APPROVAL: &str = "deploy.decideApproval";
+pub const RPC_DEPLOY_STATUS: &str = "deploy.status";
+pub const RPC_DEPLOY_LOGS: &str = "deploy.logs";
+pub const RPC_DEPLOY_ROLLBACK: &str = "deploy.rollback";
+pub const RPC_DEPLOY_DOMAINS: &str = "deploy.domains";
+pub const RPC_DEPLOY_SET_ENV: &str = "deploy.setEnv";
+pub const RPC_DOCKER_LIST: &str = "docker.list";
+pub const RPC_DOCKER_LOGS: &str = "docker.logs";
+pub const RPC_DOCKER_DEPLOY: &str = "docker.deploy";
+pub const RPC_DOCKER_ACTION: &str = "docker.action";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerProbeResult {

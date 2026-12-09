@@ -35,6 +35,20 @@ use p0_protocol::{
     ServerUpsertKeybindingInput, ShellStreamItem, StorageCleanupReport, SubscribeShellInput,
     SubscribeThreadInput, ThreadStreamItem, decode_server_frame, encode_client_frame,
 };
+use p0_protocol::{
+    DeployAccountInput, DeployCliInput, DeployCliLoginEvent, DeployCliLoginInput, DeployCliStatus,
+    DeployDecideApprovalInput, DeployDeploymentInput, DeployDomain, DeployLinkInput,
+    DeployLinkRpcResult, DeployLogsInput, DeployMapProjectInput, DeployOverview,
+    DeployProjectInput, DeployProviderProject, DeployRecord, DeployResult, DeployRollbackInput,
+    DeploySetEnvInput, DeployStartInput, DeployStartResult, DeployUpdateAccountInput,
+    DeploymentStatus, DockerApp, DockerAppActionInput, DockerAppList, DockerDeployInput,
+    DockerLogsInput, DockerLogsResult, RPC_DEPLOY_CLI_LOGIN, RPC_DEPLOY_CLI_STATUS,
+    RPC_DEPLOY_DECIDE_APPROVAL, RPC_DEPLOY_DOMAINS, RPC_DEPLOY_LINK, RPC_DEPLOY_LIST_PROJECTS,
+    RPC_DEPLOY_LOGS, RPC_DEPLOY_MAP_PROJECT, RPC_DEPLOY_OVERVIEW, RPC_DEPLOY_ROLLBACK,
+    RPC_DEPLOY_SET_ENV, RPC_DEPLOY_START, RPC_DEPLOY_STATUS, RPC_DEPLOY_UNLINK,
+    RPC_DEPLOY_UPDATE_ACCOUNT, RPC_DOCKER_ACTION, RPC_DOCKER_DEPLOY, RPC_DOCKER_LIST,
+    RPC_DOCKER_LOGS,
+};
 use rand::RngExt as _;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -547,6 +561,126 @@ impl RpcClient {
     pub async fn get_trace_diagnostics(&self) -> Result<ServerTraceDiagnosticsResult, ClientError> {
         self.request(RPC_SERVER_GET_TRACE_DIAGNOSTICS, &json!({}))
             .await
+    }
+
+    pub async fn deploy_overview(&self) -> Result<DeployOverview, ClientError> {
+        self.request(RPC_DEPLOY_OVERVIEW, &json!({})).await
+    }
+
+    pub async fn deploy_cli_status(
+        &self,
+        input: &DeployCliInput,
+    ) -> Result<DeployCliStatus, ClientError> {
+        self.request(RPC_DEPLOY_CLI_STATUS, input).await
+    }
+
+    /// A sign-in attempt that stays open while the person finishes in a browser.
+    pub async fn deploy_cli_login(
+        &self,
+        input: &DeployCliLoginInput,
+    ) -> Result<Subscription<DeployCliLoginEvent>, ClientError> {
+        self.subscribe(RPC_DEPLOY_CLI_LOGIN, input).await
+    }
+
+    pub async fn deploy_link(
+        &self,
+        input: &DeployLinkInput,
+    ) -> Result<DeployLinkRpcResult, ClientError> {
+        self.request(RPC_DEPLOY_LINK, input).await
+    }
+
+    pub async fn deploy_unlink(&self, input: &DeployAccountInput) -> Result<Value, ClientError> {
+        self.request(RPC_DEPLOY_UNLINK, input).await
+    }
+
+    pub async fn deploy_update_account(
+        &self,
+        input: &DeployUpdateAccountInput,
+    ) -> Result<Value, ClientError> {
+        self.request(RPC_DEPLOY_UPDATE_ACCOUNT, input).await
+    }
+
+    pub async fn deploy_list_projects(
+        &self,
+        input: &DeployAccountInput,
+    ) -> Result<Vec<DeployProviderProject>, ClientError> {
+        self.request(RPC_DEPLOY_LIST_PROJECTS, input).await
+    }
+
+    pub async fn deploy_map_project(
+        &self,
+        input: &DeployMapProjectInput,
+    ) -> Result<Value, ClientError> {
+        self.request(RPC_DEPLOY_MAP_PROJECT, input).await
+    }
+
+    pub async fn deploy_start(
+        &self,
+        input: &DeployStartInput,
+    ) -> Result<DeployStartResult, ClientError> {
+        self.request(RPC_DEPLOY_START, input).await
+    }
+
+    pub async fn deploy_decide_approval(
+        &self,
+        input: &DeployDecideApprovalInput,
+    ) -> Result<Option<DeployRecord>, ClientError> {
+        self.request(RPC_DEPLOY_DECIDE_APPROVAL, input).await
+    }
+
+    pub async fn deploy_status(
+        &self,
+        input: &DeployDeploymentInput,
+    ) -> Result<DeploymentStatus, ClientError> {
+        self.request(RPC_DEPLOY_STATUS, input).await
+    }
+
+    /// A stream of log text; each item is one line or chunk.
+    pub async fn deploy_logs(
+        &self,
+        input: &DeployLogsInput,
+    ) -> Result<Subscription<String>, ClientError> {
+        self.subscribe(RPC_DEPLOY_LOGS, input).await
+    }
+
+    pub async fn deploy_rollback(
+        &self,
+        input: &DeployRollbackInput,
+    ) -> Result<DeployResult, ClientError> {
+        self.request(RPC_DEPLOY_ROLLBACK, input).await
+    }
+
+    pub async fn deploy_domains(
+        &self,
+        input: &DeployProjectInput,
+    ) -> Result<Vec<DeployDomain>, ClientError> {
+        self.request(RPC_DEPLOY_DOMAINS, input).await
+    }
+
+    pub async fn deploy_set_env(&self, input: &DeploySetEnvInput) -> Result<Value, ClientError> {
+        self.request(RPC_DEPLOY_SET_ENV, input).await
+    }
+
+    pub async fn docker_list(&self) -> Result<DockerAppList, ClientError> {
+        self.request(RPC_DOCKER_LIST, &json!({})).await
+    }
+
+    pub async fn docker_logs(
+        &self,
+        input: &DockerLogsInput,
+    ) -> Result<DockerLogsResult, ClientError> {
+        self.request(RPC_DOCKER_LOGS, input).await
+    }
+
+    pub async fn docker_deploy(&self, input: &DockerDeployInput) -> Result<DockerApp, ClientError> {
+        self.request(RPC_DOCKER_DEPLOY, input).await
+    }
+
+    pub async fn docker_action(
+        &self,
+        input: &DockerAppActionInput,
+    ) -> Result<Option<DockerApp>, ClientError> {
+        self.request(RPC_DOCKER_ACTION, input).await
     }
 }
 
