@@ -1,19 +1,28 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 
 /**
- * Longest command or tool output text a turn item stores. Longer output keeps its start and end,
- * which hold the command line, errors and results; a few outputs of up to a megabyte each made up
- * a sixth of a heavy user's database.
+ * Longest command or tool output text a turn item stores: as much as the terminal view shows of a
+ * finished command. Longer output keeps a short start (the command line) and a long end (errors and
+ * results); a few outputs of up to a megabyte each made up a sixth of a heavy user's database.
  */
-export const STORED_TOOL_OUTPUT_LIMIT = 16_384;
+export const STORED_TOOL_OUTPUT_LIMIT = 64 * 1024;
 
-const TRIM_MARKER = "\n\n[… output trimmed to save space …]\n\n";
-const KEEP = Math.floor((STORED_TOOL_OUTPUT_LIMIT - TRIM_MARKER.length) / 2);
+/** Marks where stored output was cut; readers use it to say the output is incomplete. */
+export const STORED_OUTPUT_TRIM_MARKER = "\n\n[… output trimmed to save space …]\n\n";
+const KEEP_START = 4 * 1024;
+const KEEP_END = STORED_TOOL_OUTPUT_LIMIT - KEEP_START - STORED_OUTPUT_TRIM_MARKER.length;
+
+// Cut on code points, so an emoji or other surrogate pair is never split in half.
+const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 
 /** `text` cut to the limit, keeping its start and end; already-trimmed text stays as it is. */
 export function trimStoredOutputText(text: string): string {
   if (text.length <= STORED_TOOL_OUTPUT_LIMIT) return text;
-  return `${text.slice(0, KEEP)}${TRIM_MARKER}${text.slice(-KEEP)}`;
+  let startEnd = KEEP_START;
+  if (isLowSurrogate(text.charCodeAt(startEnd))) startEnd -= 1;
+  let endStart = text.length - KEEP_END;
+  if (isLowSurrogate(text.charCodeAt(endStart))) endStart += 1;
+  return `${text.slice(0, startEnd)}${STORED_OUTPUT_TRIM_MARKER}${text.slice(endStart)}`;
 }
 
 // Tool results are untyped; only `text` strings shrink, so image data and structure stay valid.

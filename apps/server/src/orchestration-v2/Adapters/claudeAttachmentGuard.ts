@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 
@@ -20,33 +21,69 @@ export function browsesAttachments(
 ): boolean {
   const input = (toolInput ?? {}) as Record<string, unknown>;
   const directory = NodePath.resolve(attachmentsDir);
+  // The folders that hold the attachments folder, which a search can reach it through.
+  const userData = NodePath.dirname(directory);
+  const dataRoot = NodePath.dirname(userData);
   const text = (key: string) => (typeof input[key] === "string" ? input[key] : "");
+  const resolve = (value: string) =>
+    NodePath.resolve(value.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, NodeOS.homedir()));
   const inside = (value: string) => {
     if (!value) return false;
-    const resolved = NodePath.resolve(value);
+    const resolved = resolve(value);
     return resolved === directory || resolved.startsWith(directory + NodePath.sep);
+  };
+  const reachesAttachments = (value: string) => {
+    if (!value) return false;
+    const resolved = resolve(value);
+    return (
+      resolved === dataRoot ||
+      resolved === userData ||
+      resolved.startsWith(userData + NodePath.sep + NodePath.basename(directory).slice(0, 1))
+    );
   };
   switch (toolName) {
     case "Read":
-      return text("file_path") !== "" && NodePath.resolve(text("file_path")) === directory;
-    case "Glob":
-      return inside(text("path")) || inside(text("pattern"));
+      return text("file_path") !== "" && resolve(text("file_path")) === directory;
+    case "Glob": {
+      // A relative pattern is matched inside `path`, so check the two joined.
+      const pattern = text("pattern");
+      const joined =
+        text("path") !== "" && !NodePath.isAbsolute(pattern) && !/^(?:~|\$)/.test(pattern)
+          ? NodePath.join(text("path"), pattern)
+          : pattern;
+      return [text("path"), joined].some((value) => inside(value) || reachesAttachments(value));
+    }
     case "Grep": {
       const target = text("path");
+      if (reachesAttachments(target) && !inside(target)) return true;
       if (!inside(target)) return false;
-      return !ONE_FILE.test(`/${NodePath.relative(directory, target)}`);
+      return !ONE_FILE.test(`/${NodePath.relative(directory, resolve(target))}`);
     }
     case "Bash": {
-      // The last three segments also match `~/…` and `$HOME/…` spellings.
-      const tail = directory.split(NodePath.sep).slice(-3).join("/");
-      return text("command")
-        .split(tail)
+      // The last segments, cut after one letter, also match `~/…`, `$HOME/…` and `attach*` spellings.
+      const name = NodePath.basename(directory);
+      const marker = `${NodePath.basename(dataRoot)}/${NodePath.basename(userData)}/${name.slice(0, 1)}`;
+      const command = text("command");
+      // Searching the folders above it reaches every attachment too.
+      const above = new RegExp(
+        `(?:${escapeRegExp(NodePath.basename(dataRoot))}(?:/${escapeRegExp(NodePath.basename(userData))})?)/?(?=["'\\s;|&)]|$)`,
+      );
+      if (above.test(command)) return true;
+      return command
+        .split(marker)
         .slice(1)
-        .some((rest) => !ONE_FILE.test(rest));
+        .some((rest) => {
+          const after = name.slice(1);
+          return !rest.startsWith(after) || !ONE_FILE.test(rest.slice(after.length));
+        });
     }
     default:
       return false;
   }
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export function attachmentGuardHook(attachmentsDir: string): HookCallback {
