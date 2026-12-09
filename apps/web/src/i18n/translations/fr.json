@@ -13505,5 +13505,16 @@
   "61b98b85a7be1143": "Afficher les comptes désactivés",
   "fbc54fbbd428380b": "Stockage",
   "df0b13d74a5eae90": "Activer",
+  "f746b1e0bfb2ec4a": "Pas maintenant",
+  "f64decd5e102324f": [
+    "Ajouter ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " à quels profils ?"
+  ],
+  "52a5a6dae2e3a9dd": "Ces profils n'affichent que les machines qu'ils listent. Ses projets et fils restent masqués dans ceux que vous ne cochez pas.",
   "0441c37397b9767f": "Associer avec un code à la place"
 }
