@@ -9978,7 +9978,6 @@
   "1608adbee6a360c8": "Ativar Antigravity",
   "38ba1e4df20cf7d1": "Usa o caminho de binário personalizado abaixo. A instalação mantém esse caminho.",
   "562e6d8722eaec1e": "Instalação automática indisponível. Defina um caminho de binário ou use outro ambiente.",
-  "b66d68c080ce9070": "Cancelar instalação",
   "5970e844f127f37f": "Remover runtime baixado",
   "b539d9ac22f1d10e": "Verificar status da configuração novamente",
   "75aa16ade5095511": "Pular por enquanto",
@@ -13522,5 +13521,11 @@
   "4759d4d7fbf682da": "Contando…",
   "de10b571bf766921": "{percent} usado",
   "7b4eef90d671f71b": "Ferramentas MCP ({count})",
-  "0a8a38a5a8495678": "Carregado sob demanda"
+  "0a8a38a5a8495678": "Carregado sob demanda",
+  "b3ebf90ec6229bf4": "Atualizando para {version}: {downloaded} MB.",
+  "2ce40c7e4d196a58": "Atualizando para {version}: {downloaded} de {total} MB.",
+  "53350f6eb0f59520": "Versão {installed} instalada. {latest} está disponível.",
+  "dddefa2eaf0bb943": "Versão {version} instalada.",
+  "7d1439e0bdea273c": "Cancelar atualização",
+  "12f310277b7e0306": "Cancelar instalação"
 }
