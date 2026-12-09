@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-builds p0d into dist/<os>-<arch>/p0d[.exe]. Usage: scripts/build.sh [os/arch ...]
+# Cross-builds p0d and the p0tui terminal client into dist/<os>-<arch>/. Usage: scripts/build.sh [os/arch ...]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,8 +14,10 @@ for target in "${targets[@]}"; do
   arch="${target#*/}"
   ext=""
   [ "$os" = windows ] && ext=".exe"
-  out="dist/$os-$arch/p0d$ext"
-  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-    go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$out" .
-  echo "$out $(wc -c <"$out" | tr -d ' ') bytes"
+  for pkg in p0d:. p0tui:./cmd/p0tui; do
+    out="dist/$os-$arch/${pkg%%:*}$ext"
+    CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+      go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$out" "${pkg#*:}"
+    echo "$out $(wc -c <"$out" | tr -d ' ') bytes"
+  done
 done

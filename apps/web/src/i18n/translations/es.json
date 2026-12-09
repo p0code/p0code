@@ -7051,15 +7051,40 @@
   ],
   "d71a78d5a0b8045d": "Obtener ayuda",
   "f87d2d384e3b23b9": "No se pudo mover el hilo",
+  "dba193e6b207c11d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Could not move ", ["count"], " thread"],
+        "other": ["Could not move ", ["count"], " threads"]
+      }
+    ]
+  ],
   "f58539dda26ef3a3": "Hilo movido",
+  "f04dff3afb9590ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread moved"],
+        "other": [["count"], " threads moved"]
+      }
+    ]
+  ],
+  "90f7594dfe6d751e": ["Pick the project these ", ["count"], " chats should belong to."],
   "b752d257b98e76e8": "Repositorio Git",
   "bb85590a7cccb3ff": "No es un repositorio Git",
   "b20de93556804ab9": "Mantener su carpeta actual",
+  "d10a39d6f6e209b4": "Keep their current folders",
+  "6c8a19d7aecf3bf6": "Each chat keeps the folder it works in.",
   "18092108b589c25e": "Esta carpeta está fuera del proyecto. El chat seguirá trabajando allí.",
+  "6e5ca528148f4a2a": "Some folders are outside the project. Those chats keep working there.",
   "17722751dfd401dc": "Usar la carpeta del proyecto",
   "378f789d43adaa4f": "Crear un worktree nuevo",
   "2e1fc7056c339de7": "Una copia nueva en una rama nueva, desde este proyecto.",
   "bd12f99f71d8e29f": "Necesita un proyecto con un repositorio Git.",
+  "80cbda51afecc757": ["Move ", ["count"], " threads"],
   "928b077c2e1a7563": "Mover a un proyecto",
   "6b9565b4a76a8b31": "Elige el proyecto al que debe pertenecer este chat.",
   "473e6e2207250222": "Primero añade otro proyecto.",
@@ -7092,6 +7117,16 @@
   ],
   "8fe9fce5c6d47b60": "Moviendo…",
   "dbdefddd97dbdbac": "Mover hilo",
+  "9145a516edab8a43": "Not now",
+  "0583c3597edb4e60": [
+    "Add ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to which profiles?"
+  ],
+  "52a5a6dae2e3a9dd": "Estos perfiles solo muestran las máquinas que incluyen. Sus proyectos e hilos seguirán ocultos en los que dejes sin marcar.",
   "b9e49ec03efc8383": "No hay ningún hilo activo",
   "fc7b51a6f2a86236": "Elige un hilo para continuar",
   "7543807a82fa9ccd": "Selecciona un hilo existente o crea uno nuevo para empezar.",
@@ -7570,6 +7605,7 @@
   "4155b76a259950e4": ["Resolver (", ["count"], ")"],
   "09c559484f1464e3": ["Posponer (", ["count"], ")"],
   "bc5ec5a92e253965": "Personalizado…",
+  "fa42b012b8ca6b25": ["Move to project… (", ["count"], ")"],
   "0dd9c50df357f591": ["Marcar como no leídos (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Eliminar (", ["count"], ")"],
   "67b15904fced4288": [
@@ -9484,6 +9520,11 @@
   "6df4c22a9ae17336": "Gestionar uso",
   "3cbd419a20b64b9d": "Contexto y uso",
   "c21bd3b623ec4410": ["Context ", ["usage"], ", show usage"],
+  "138d54dd776dd658": "What fills the context",
+  "d5b3e21c25254c39": "Counting…",
+  "bc3fe77f9122bf9f": [["percent"], " used"],
+  "7acd6c997188ddea": ["MCP tools (", ["count"], ")"],
+  "ed1c2f8005bf4b7c": "Loaded on demand",
   "4c363d865e9f082e": "Elige un proyecto",
   "348af08b0abfeedd": "Añade un proyecto",
   "3054a3b9fe618eeb": ["En el grupo ", ["name"]],
@@ -18584,8 +18625,20 @@
   "4a5322248e3eb6a1": "Actualización necesaria",
   "fb86ececef091faa": ["Actualiza este entorno para gestionar ", ["name"], "."],
   "4737b0dad5c901c7": ["Comprobando ", ["name"], "."],
+  "8507884300b02979": ["Updating to ", ["version"], ": ", ["downloaded"], " MB."],
+  "977b718c34ba9403": [
+    "Updating to ",
+    ["version"],
+    ": ",
+    ["downloaded"],
+    " of ",
+    ["total"],
+    " MB."
+  ],
   "194825587b4774fd": ["Descargando ", ["downloaded"], " MB de ", ["total"], " MB."],
   "db6a463e0ab588d4": ["Extrayendo ", ["name"], "."],
+  "35e9dccf6dac5d64": ["Version ", ["installed"], " installed. ", ["latest"], " is available."],
+  "3a832ac952a6e08b": ["Version ", ["version"], " installed."],
   "0d638292306b307d": "Instalado.",
   "724c25945d4c04d5": ["El binario configurado de ", ["name"], " no está disponible."],
   "15ad1883cffd8252": ["El binario configurado de ", ["name"], " aún no se ha comprobado."],
@@ -18602,6 +18655,8 @@
   "5238c68d252eb7bf": ["Instala y gestiona ", ["name"], "."],
   "eacca1311c486942": ["Descarga de ", ["name"]],
   "0f617530b2649b5d": "Cancelando la instalación",
+  "6e0be51e3ed2974f": "Cancel update",
+  "85c39a6b8c168241": "Cancel installation",
   "69c610cad71bf4d5": "Iniciando la instalación",
   "94a0ee4100b8c7f5": ["Reinstalar ", ["name"]],
   "60e3ffec40c4e36a": "Reintentar instalación",
@@ -18609,7 +18664,6 @@
   "d7e47f109b65f645": "Quitar runtime descargado",
   "38ba1e4df20cf7d1": "Usa la ruta de binario personalizada de abajo. La instalación mantiene esa ruta.",
   "562e6d8722eaec1e": "La instalación automática no está disponible. Define una ruta de binario o usa otro entorno.",
-  "b66d68c080ce9070": "Cancelar instalación",
   "5970e844f127f37f": "Quitar runtime descargado",
   "b539d9ac22f1d10e": "Reintentar estado de la configuración",
   "47707c446d5d4f6b": "Omitir por ahora",
@@ -20599,10 +20653,10 @@
   "0873c92c97f73f56": "Desvincular",
   "23a899df3d776ed6": "Vincular",
   "9086711c5cba03c0": "This unofficial bridge is not end-to-end encrypted. Cloudflare terminates TLS, and T3’s relay sees connection details and notification titles.",
+  "0c3c8cfca8a1cc57": "Pair with a code instead",
   "7090982ff3117a00": "Could not list T3 Connect devices",
   "b700919b0b439148": "Online",
   "02e1b594e2acb6ed": "T3 Connect",
-  "4d2b5276f4f8b586": "Emparejar…",
   "ca43d4a76361856a": "Actualizar T3 Connect",
   "939943fd4bba785b": "Modelo del equipo",
   "0fb2bf1d5d995ee3": "Nombre del miembro",

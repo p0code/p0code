@@ -151,26 +151,38 @@ function ProviderSetupActions({
     provider.installed || (!usesCustomBinary && installation?.installedVersion != null);
   const queryError = authQuery.error ?? installQuery.error;
   const actionsDisabled = pendingLabel !== null || queryError !== null;
+  const installedVersion = installation?.installedVersion ?? null;
+  const latestVersion = installation?.version ?? null;
+  const updateAvailable =
+    installedVersion !== null && latestVersion !== null && latestVersion !== installedVersion;
   const installationStatusMessage =
     installation === null
       ? gt`Checking ${{ name }}.`
-      : installation?.phase === "downloading"
+      : installation?.phase === "downloading" && updateAvailable
         ? installation.totalBytes === null
-          ? gt`Downloading ${{ downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1) }} MB.`
-          : gt`Downloading ${{ downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1) }} MB of ${{ total: (installation.totalBytes / 1_000_000).toFixed(1) }} MB.`
-        : installation?.phase === "extracting"
-          ? gt`Extracting ${{ name }}.`
-          : installation?.phase === "verifying"
-            ? gt`Checking ${{ name }}.`
-            : installed
-              ? gt`Installed.`
-              : usesCustomBinary
-                ? enabled
-                  ? gt`The configured ${{ name }} binary is unavailable.`
-                  : gt`The configured ${{ name }} binary has not been checked.`
-                : installation?.totalBytes
-                  ? gt`${{ size: Math.ceil(installation.totalBytes / 1_000_000) }} MB download.`
-                  : gt`Not installed.`;
+          ? gt`Updating to ${{ version: latestVersion }}: ${{ downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1) }} MB.`
+          : gt`Updating to ${{ version: latestVersion }}: ${{ downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1) }} of ${{ total: (installation.totalBytes / 1_000_000).toFixed(1) }} MB.`
+        : installation?.phase === "downloading"
+          ? installation.totalBytes === null
+            ? gt`Downloading ${{ downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1) }} MB.`
+            : gt`Downloading ${{ downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1) }} MB of ${{ total: (installation.totalBytes / 1_000_000).toFixed(1) }} MB.`
+          : installation?.phase === "extracting"
+            ? gt`Extracting ${{ name }}.`
+            : installation?.phase === "verifying"
+              ? gt`Checking ${{ name }}.`
+              : installed
+                ? updateAvailable && !usesCustomBinary
+                  ? gt`Version ${{ installed: installedVersion }} installed. ${{ latest: latestVersion }} is available.`
+                  : installedVersion !== null && !usesCustomBinary
+                    ? gt`Version ${{ version: installedVersion }} installed.`
+                    : gt`Installed.`
+                : usesCustomBinary
+                  ? enabled
+                    ? gt`The configured ${{ name }} binary is unavailable.`
+                    : gt`The configured ${{ name }} binary has not been checked.`
+                  : installation?.totalBytes
+                    ? gt`${{ size: Math.ceil(installation.totalBytes / 1_000_000) }} MB download.`
+                    : gt`Not installed.`;
 
   async function runCommand<A, E>(
     label: string,
@@ -281,7 +293,7 @@ function ProviderSetupActions({
                       );
                     }}
                   >
-                    <T>Cancel installation</T>
+                    {updateAvailable ? gt`Cancel update` : gt`Cancel installation`}
                   </Button>
                 ) : !installActive &&
                   provider.setup?.canInstall &&

@@ -30,6 +30,8 @@ export function useT3ConnectDevices(enabled = true) {
       : null,
   );
   return {
+    /** The environment whose bridge answers for T3 Connect. */
+    bridgeEnvironmentId: environmentId,
     signedIn,
     devices: query.data?.devices ?? NO_DEVICES,
     error: query.error,

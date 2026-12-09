@@ -6617,15 +6617,40 @@
   ],
   "d71a78d5a0b8045d": "도움말 보기",
   "f87d2d384e3b23b9": "스레드를 이동하지 못했습니다",
+  "dba193e6b207c11d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Could not move ", ["count"], " thread"],
+        "other": ["Could not move ", ["count"], " threads"]
+      }
+    ]
+  ],
   "f58539dda26ef3a3": "스레드 이동됨",
+  "f04dff3afb9590ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread moved"],
+        "other": [["count"], " threads moved"]
+      }
+    ]
+  ],
+  "90f7594dfe6d751e": ["Pick the project these ", ["count"], " chats should belong to."],
   "b752d257b98e76e8": "Git 저장소",
   "bb85590a7cccb3ff": "Git 저장소가 아님",
   "b20de93556804ab9": "현재 폴더 유지",
+  "d10a39d6f6e209b4": "Keep their current folders",
+  "6c8a19d7aecf3bf6": "Each chat keeps the folder it works in.",
   "18092108b589c25e": "이 폴더는 프로젝트 밖에 있습니다. 대화는 계속 그곳에서 작업합니다.",
+  "6e5ca528148f4a2a": "Some folders are outside the project. Those chats keep working there.",
   "17722751dfd401dc": "프로젝트 폴더 사용",
   "378f789d43adaa4f": "새 워크트리 만들기",
   "2e1fc7056c339de7": "이 프로젝트에서 새 브랜치로 새 체크아웃을 만듭니다.",
   "bd12f99f71d8e29f": "Git 저장소가 있는 프로젝트가 필요합니다.",
+  "80cbda51afecc757": ["Move ", ["count"], " threads"],
   "928b077c2e1a7563": "프로젝트로 이동",
   "6b9565b4a76a8b31": "이 대화가 속할 프로젝트를 선택하세요.",
   "473e6e2207250222": "먼저 다른 프로젝트를 추가하세요.",
@@ -6658,6 +6683,16 @@
   ],
   "8fe9fce5c6d47b60": "이동 중…",
   "dbdefddd97dbdbac": "스레드 이동",
+  "9145a516edab8a43": "Not now",
+  "0583c3597edb4e60": [
+    "Add ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to which profiles?"
+  ],
+  "52a5a6dae2e3a9dd": "이 프로필들은 목록에 있는 기기만 보여 줍니다. 선택하지 않은 프로필에서는 이 기기의 프로젝트와 스레드가 계속 숨겨집니다.",
   "b9e49ec03efc8383": "활성 스레드 없음",
   "fc7b51a6f2a86236": "계속할 스레드를 선택하세요",
   "7543807a82fa9ccd": "기존 스레드를 선택하거나 새 스레드를 만들어 시작하세요.",
@@ -7121,6 +7156,7 @@
   "4155b76a259950e4": ["정리(", ["count"], ")"],
   "09c559484f1464e3": ["다시 알림(", ["count"], ")"],
   "bc5ec5a92e253965": "사용자 지정…",
+  "fa42b012b8ca6b25": ["Move to project… (", ["count"], ")"],
   "0dd9c50df357f591": ["읽지 않음으로 표시(", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["삭제(", ["count"], ")"],
   "67b15904fced4288": [
@@ -8921,6 +8957,11 @@
   "6df4c22a9ae17336": "사용량 관리",
   "3cbd419a20b64b9d": "컨텍스트 및 사용량",
   "c21bd3b623ec4410": ["Context ", ["usage"], ", show usage"],
+  "138d54dd776dd658": "What fills the context",
+  "d5b3e21c25254c39": "Counting…",
+  "bc3fe77f9122bf9f": [["percent"], " used"],
+  "7acd6c997188ddea": ["MCP tools (", ["count"], ")"],
+  "ed1c2f8005bf4b7c": "Loaded on demand",
   "4c363d865e9f082e": "프로젝트 선택",
   "348af08b0abfeedd": "프로젝트 추가",
   "3054a3b9fe618eeb": ["그룹 ", ["name"]],
@@ -17656,8 +17697,20 @@
   "4a5322248e3eb6a1": "업데이트 필요",
   "fb86ececef091faa": [["name"], "을(를) 관리하려면 이 환경을 업데이트하세요."],
   "4737b0dad5c901c7": [["name"], " 확인 중입니다."],
+  "8507884300b02979": ["Updating to ", ["version"], ": ", ["downloaded"], " MB."],
+  "977b718c34ba9403": [
+    "Updating to ",
+    ["version"],
+    ": ",
+    ["downloaded"],
+    " of ",
+    ["total"],
+    " MB."
+  ],
   "194825587b4774fd": [["total"], "MB 중 ", ["downloaded"], "MB 다운로드 중입니다."],
   "db6a463e0ab588d4": [["name"], " 압축 해제 중입니다."],
+  "35e9dccf6dac5d64": ["Version ", ["installed"], " installed. ", ["latest"], " is available."],
+  "3a832ac952a6e08b": ["Version ", ["version"], " installed."],
   "0d638292306b307d": "설치되었습니다.",
   "724c25945d4c04d5": ["구성된 ", ["name"], " 바이너리를 사용할 수 없습니다."],
   "15ad1883cffd8252": ["구성된 ", ["name"], " 바이너리를 아직 확인하지 않았습니다."],
@@ -17673,6 +17726,8 @@
   "5238c68d252eb7bf": [["name"], "을(를) 설치하고 관리합니다."],
   "eacca1311c486942": [["name"], " 다운로드"],
   "0f617530b2649b5d": "설치 취소 중",
+  "6e0be51e3ed2974f": "Cancel update",
+  "85c39a6b8c168241": "Cancel installation",
   "69c610cad71bf4d5": "설치 시작 중",
   "94a0ee4100b8c7f5": [["name"], " 다시 설치"],
   "60e3ffec40c4e36a": "설치 다시 시도",
@@ -17680,7 +17735,6 @@
   "d7e47f109b65f645": "다운로드한 런타임 제거",
   "38ba1e4df20cf7d1": "아래의 사용자 지정 바이너리 경로를 사용합니다. 설치 후에도 해당 경로가 유지됩니다.",
   "562e6d8722eaec1e": "자동 설치를 사용할 수 없습니다. 바이너리 경로를 설정하거나 다른 환경을 사용하세요.",
-  "b66d68c080ce9070": "설치 취소",
   "5970e844f127f37f": "다운로드한 런타임 제거",
   "b539d9ac22f1d10e": "설정 상태 다시 확인",
   "47707c446d5d4f6b": "나중에 하기",
@@ -19611,10 +19665,10 @@
   "0873c92c97f73f56": "연결 해제",
   "23a899df3d776ed6": "연결",
   "9086711c5cba03c0": "This unofficial bridge is not end-to-end encrypted. Cloudflare terminates TLS, and T3’s relay sees connection details and notification titles.",
+  "0c3c8cfca8a1cc57": "Pair with a code instead",
   "7090982ff3117a00": "Could not list T3 Connect devices",
   "b700919b0b439148": "Online",
   "02e1b594e2acb6ed": "T3 Connect",
-  "4d2b5276f4f8b586": "페어링…",
   "ca43d4a76361856a": "T3 Connect 새로 고침",
   "939943fd4bba785b": "팀 모델",
   "0fb2bf1d5d995ee3": "멤버 이름",

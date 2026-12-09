@@ -6938,15 +6938,40 @@
   ],
   "d71a78d5a0b8045d": "獲取幫助",
   "f87d2d384e3b23b9": "無法移動會話",
+  "dba193e6b207c11d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Could not move ", ["count"], " thread"],
+        "other": ["Could not move ", ["count"], " threads"]
+      }
+    ]
+  ],
   "f58539dda26ef3a3": "會話已移動",
+  "f04dff3afb9590ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread moved"],
+        "other": [["count"], " threads moved"]
+      }
+    ]
+  ],
+  "90f7594dfe6d751e": ["Pick the project these ", ["count"], " chats should belong to."],
   "b752d257b98e76e8": "Git 儲存庫",
   "bb85590a7cccb3ff": "不是 Git 儲存庫",
   "b20de93556804ab9": "保留目前資料夾",
+  "d10a39d6f6e209b4": "Keep their current folders",
+  "6c8a19d7aecf3bf6": "Each chat keeps the folder it works in.",
   "18092108b589c25e": "此資料夾在專案之外。會話將繼續在那裡工作。",
+  "6e5ca528148f4a2a": "Some folders are outside the project. Those chats keep working there.",
   "17722751dfd401dc": "使用專案資料夾",
   "378f789d43adaa4f": "建立新工作樹",
   "2e1fc7056c339de7": "從此專案建立一個新分支上的全新取出。",
   "bd12f99f71d8e29f": "需要一個帶 Git 儲存庫的專案。",
+  "80cbda51afecc757": ["Move ", ["count"], " threads"],
   "928b077c2e1a7563": "移動到專案",
   "6b9565b4a76a8b31": "選擇此會話所屬的專案。",
   "473e6e2207250222": "請先新增另一個專案。",
@@ -6979,6 +7004,16 @@
   ],
   "8fe9fce5c6d47b60": "正在移動…",
   "dbdefddd97dbdbac": "移動會話",
+  "9145a516edab8a43": "Not now",
+  "0583c3597edb4e60": [
+    "Add ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to which profiles?"
+  ],
+  "52a5a6dae2e3a9dd": "這些設定檔只顯示列出的機器。在未勾選的設定檔中，它的專案和對話會繼續隱藏。",
   "b9e49ec03efc8383": "沒有開啟的會話",
   "fc7b51a6f2a86236": "選擇一個會話以繼續",
   "7543807a82fa9ccd": "選擇已有會話，或新建一個會話開始。",
@@ -7452,6 +7487,7 @@
   "4155b76a259950e4": ["Settle (", ["count"], ")"],
   "09c559484f1464e3": ["Snooze (", ["count"], ")"],
   "bc5ec5a92e253965": "自定義…",
+  "fa42b012b8ca6b25": ["Move to project… (", ["count"], ")"],
   "0dd9c50df357f591": ["Mark unread (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Delete (", ["count"], ")"],
   "67b15904fced4288": [
@@ -8675,7 +8711,7 @@
   ],
   "a76e3ae104cb075e": "返回首頁",
   "32f0bf2767460473": "重新載入應用",
-  "636ff2633ab8e813": "Use bundled frontend",
+  "636ff2633ab8e813": "使用內建前端",
   "e1ee7933d7e81c9e": "錯誤報告",
   "dc51ec5b41e61ba0": "主螢幕",
   "a1c2e064ead9e88d": "無法新建會話",
@@ -9350,6 +9386,11 @@
   "6df4c22a9ae17336": "管理用量",
   "3cbd419a20b64b9d": "上下文與用量",
   "c21bd3b623ec4410": ["Context ", ["usage"], ", show usage"],
+  "138d54dd776dd658": "What fills the context",
+  "d5b3e21c25254c39": "Counting…",
+  "bc3fe77f9122bf9f": [["percent"], " used"],
+  "7acd6c997188ddea": ["MCP tools (", ["count"], ")"],
+  "ed1c2f8005bf4b7c": "Loaded on demand",
   "4c363d865e9f082e": "選擇專案",
   "348af08b0abfeedd": "新增專案",
   "3054a3b9fe618eeb": ["In group ", ["name"]],
@@ -16164,7 +16205,7 @@
   "73682c3ffe85a056": ["Team: ", ["team"]],
   "366e370da9d8b04c": "開啟瀏覽器",
   "a11d2816a2b3106c": "正在載入登入終端…",
-  "6b4bbecf3df324fa": "重試登入",
+  "6b4bbecf3df324fa": "Retry sign-in",
   "9ec433045537acfc": "重新檢查",
   "73bcdc43b7e33b6f": "Use this account",
   "0efcac64ea1b8025": "部署提供者",
@@ -16203,7 +16244,7 @@
   "c06909a990e002d8": ["Display name for ", ["account"]],
   "e4b0e19d388558dd": "帳號設定檔",
   "6d5f63904f92e2ed": ["Linked · ", ["account"]],
-  "9e208b0b19987873": "新增部署供應商",
+  "9e208b0b19987873": "Add deploy provider",
   "5ea335ac4402ac71": [
     "Manage plugin-provided deploy providers in",
     " ",
@@ -16359,7 +16400,7 @@
     "."
   ],
   "cc5d2f5ce8ee576e": "環境",
-  "c317fa79a76d4963": "原始碼",
+  "c317fa79a76d4963": "Source",
   "de770505be25f1ff": "資料夾",
   "0cf4a3a1f32e799c": "允許此專案以外的資料夾",
   "5964be09b3677cef": [
@@ -17394,7 +17435,7 @@
   "9c0f379c2345a2b0": "Import…",
   "b95f654ebbae70b9": "Import old keychain items?",
   "75609d891489d599": "macOS will ask for permission for each old keychain item.",
-  "e30b840393c5dc4c": "匯入",
+  "e30b840393c5dc4c": "Import",
   "3836976622328d61": "這裡的智慧體在另一環境中的許可權",
   "b20c269e7ad96f42": "智慧體在另一環境中的許可權不會高於它在這裡的執行模式。未授予完全訪問許可權時，它只能更改透過此連線啟動的會話，不能更改該機器自身的會話、專案或設定。",
   "3aea27773d2ebc38": "其他地址…",
@@ -17876,7 +17917,7 @@
   "e47ee13f8c417c3a": "Shop plugins are not audited. p0code checks every download and asks before any plugin code runs.",
   "45333ce1140c212a": "Loading the shop…",
   "90bf2fc7bc9f493d": "No plugins match these filters.",
-  "5c174688fdb31c00": "已安裝",
+  "5c174688fdb31c00": "Installed",
   "12cf38749d105839": "Source repository",
   "cc0e82d6578ff61e": "Uninstall",
   "c8d6296584b7a685": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
@@ -18386,8 +18427,20 @@
   "4a5322248e3eb6a1": "需要更新",
   "fb86ececef091faa": ["Update this environment to manage ", ["name"], "."],
   "4737b0dad5c901c7": ["Checking ", ["name"], "."],
+  "8507884300b02979": ["Updating to ", ["version"], ": ", ["downloaded"], " MB."],
+  "977b718c34ba9403": [
+    "Updating to ",
+    ["version"],
+    ": ",
+    ["downloaded"],
+    " of ",
+    ["total"],
+    " MB."
+  ],
   "194825587b4774fd": ["Downloading ", ["downloaded"], " MB of ", ["total"], " MB."],
   "db6a463e0ab588d4": ["Extracting ", ["name"], "."],
+  "35e9dccf6dac5d64": ["Version ", ["installed"], " installed. ", ["latest"], " is available."],
+  "3a832ac952a6e08b": ["Version ", ["version"], " installed."],
   "0d638292306b307d": "已安裝。",
   "724c25945d4c04d5": ["The configured ", ["name"], " binary is unavailable."],
   "15ad1883cffd8252": ["The configured ", ["name"], " binary has not been checked."],
@@ -18404,6 +18457,8 @@
   "5238c68d252eb7bf": ["Install and manage ", ["name"], "."],
   "eacca1311c486942": [["name"], " download"],
   "0f617530b2649b5d": "正在取消安裝",
+  "6e0be51e3ed2974f": "Cancel update",
+  "85c39a6b8c168241": "Cancel installation",
   "69c610cad71bf4d5": "正在啟動安裝",
   "94a0ee4100b8c7f5": ["Reinstall ", ["name"]],
   "60e3ffec40c4e36a": "重試安裝",
@@ -18411,7 +18466,6 @@
   "d7e47f109b65f645": "移除下載的執行環境",
   "38ba1e4df20cf7d1": "使用下方的自定義可執行檔案路徑。安裝後仍保留此路徑。",
   "562e6d8722eaec1e": "無法自動安裝。請設定可執行檔案路徑或使用其他環境。",
-  "b66d68c080ce9070": "取消安裝",
   "5970e844f127f37f": "移除下載的執行環境",
   "b539d9ac22f1d10e": "重新獲取設定狀態",
   "47707c446d5d4f6b": "暫時跳過",
@@ -20403,10 +20457,10 @@
   "0873c92c97f73f56": "取消連結",
   "23a899df3d776ed6": "連結",
   "9086711c5cba03c0": "This unofficial bridge is not end-to-end encrypted. Cloudflare terminates TLS, and T3’s relay sees connection details and notification titles.",
+  "0c3c8cfca8a1cc57": "Pair with a code instead",
   "7090982ff3117a00": "Could not list T3 Connect devices",
   "b700919b0b439148": "Online",
   "02e1b594e2acb6ed": "T3 Connect",
-  "4d2b5276f4f8b586": "配對…",
   "ca43d4a76361856a": "重新整理 T3 Connect",
   "939943fd4bba785b": "團隊模型",
   "0fb2bf1d5d995ee3": "成員名稱",

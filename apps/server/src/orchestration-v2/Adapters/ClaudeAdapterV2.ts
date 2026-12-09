@@ -72,6 +72,7 @@ import {
   type SDKMessage,
   type SDKRateLimitInfo,
   type SDKResultMessage,
+  type SDKControlGetContextUsageResponse,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type {
@@ -105,6 +106,7 @@ import {
 } from "@t3tools/shared/claudeCompaction";
 import {
   type ChatAttachment,
+  type ContextBreakdown,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ClaudeSettings,
   TrimmedNonEmptyString,
@@ -887,6 +889,11 @@ export interface ClaudeAgentSdkQuerySession {
     ReadonlyArray<ClaudeMcpServerStatus>,
     ClaudeAgentSdkQueryRunnerError
   >;
+  /** The `/context` breakdown, counted per category. */
+  readonly contextUsage: Effect.Effect<
+    SDKControlGetContextUsageResponse,
+    ClaudeAgentSdkQueryRunnerError
+  >;
   readonly readMcpResource: (input: {
     readonly server: string;
     readonly uri: string;
@@ -1079,6 +1086,28 @@ const isProviderAdapterRuntimeRequestResponseError = Schema.is(
 const isProviderAdapterRollbackThreadError = Schema.is(
   ProviderAdapter.ProviderAdapterRollbackThreadError,
 );
+
+/** Claude's `/context` rows as p0code's breakdown; empty rows add nothing to the card. */
+export function claudeContextBreakdown(usage: SDKControlGetContextUsageResponse): ContextBreakdown {
+  return {
+    totalTokens: usage.totalTokens,
+    maxTokens: usage.maxTokens,
+    categories: usage.categories
+      .filter((category) => category.tokens > 0)
+      .map((category) => ({
+        ...(category.id === undefined ? {} : { id: category.id }),
+        name: category.name,
+        tokens: category.tokens,
+        kind: category.kind,
+      })),
+    mcpTools: usage.mcpTools.map((tool) => ({
+      name: tool.name,
+      server: tool.serverName,
+      tokens: tool.tokens,
+      deferred: tool.isLoaded === false,
+    })),
+  };
+}
 
 function queryRunnerError(cause: unknown, method: string): ClaudeAgentSdkQueryRunnerError {
   return isClaudeAgentSdkQueryRunnerError(cause)
@@ -2295,6 +2324,10 @@ export const layerQueryRunner: Layer.Layer<
         mcpServerStatus: Effect.tryPromise({
           try: () => queryRuntime.mcpServerStatus(),
           catch: (cause) => queryRunnerError(cause, "mcpServerStatus"),
+        }),
+        contextUsage: Effect.tryPromise({
+          try: () => queryRuntime.getContextUsage(),
+          catch: (cause) => queryRunnerError(cause, "getContextUsage"),
         }),
         readMcpResource: ({ server, uri }) =>
           Effect.tryPromise({
@@ -16747,6 +16780,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 );
             }),
           },
+          contextBreakdown: Effect.fn("ClaudeAdapterV2.contextBreakdown")(function* ({
+            providerThread,
+          }) {
+            const liveQuery = yield* liveQueryForThread(providerThread);
+            const usage = yield* liveQuery.query.contextUsage.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver: CLAUDE_PROVIDER,
+                    detail: "Claude context usage read failed.",
+                    cause,
+                  }),
+              ),
+            );
+            return claudeContextBreakdown(usage);
+          }),
           applyModelSelection: Effect.fn("ClaudeAdapterV2.applyModelSelection")(function* ({
             providerThread,
             modelSelection,

@@ -564,3 +564,51 @@ it.effect("an interrupted purge leaves a stream that still decodes", () =>
     assert.equal(Array.from(stream).at(-1)?.event.type, "thread.deleted");
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("long command output is stored trimmed, and older untrimmed rows are trimmed", () =>
+  Effect.gen(function* () {
+    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    const thread = makeThread(ThreadId.make("thread:trim-output"), now);
+    yield* writeThread(thread, now);
+    const long = `START${"x".repeat(200_000)}END`;
+    const finished = itemEvent(thread.id, now, itemSpecs[0], 69, "event:trim-output");
+    assert.equal(finished.type, "turn-item.updated");
+    if (finished.type !== "turn-item.updated" || finished.payload.type !== "command_execution") {
+      return;
+    }
+    const payload: OrchestrationV2TurnItem = { ...finished.payload, output: long };
+    const longOutput: OrchestrationV2DomainEvent = {
+      id: finished.id,
+      type: "turn-item.updated",
+      threadId: finished.threadId,
+      occurredAt: finished.occurredAt,
+      payload,
+    };
+    yield* Effect.flatMap(EventSink.EventSinkV2, (sink) => sink.write({ events: [longOutput] }));
+    const storedLength = () =>
+      sql<{ readonly length: number }>`
+        SELECT length(payload_json) AS length FROM orchestration_v2_projection_turn_items
+        WHERE turn_item_id = ${finished.payload.id}
+      `.pipe(Effect.map((rows) => rows[0]?.length ?? 0));
+    assert.isBelow(yield* storedLength(), 20_000);
+
+    // A row written before output was capped.
+    yield* sql`
+      UPDATE orchestration_v2_projection_turn_items
+      SET payload_json = json_set(payload_json, '$.output', ${long})
+      WHERE turn_item_id = ${finished.payload.id}
+    `;
+    assert.isAbove(yield* storedLength(), 200_000);
+    assert.equal((yield* maintenance.pruneEventStore()).trimmedOutputCount, 1);
+    assert.isBelow(yield* storedLength(), 20_000);
+    const output = yield* sql<{ readonly output: string }>`
+      SELECT json_extract(payload_json, '$.output') AS output
+      FROM orchestration_v2_projection_turn_items WHERE turn_item_id = ${finished.payload.id}
+    `;
+    assert.isTrue(output[0]?.output.startsWith("START"));
+    assert.isTrue(output[0]?.output.endsWith("END"));
+    assert.equal((yield* maintenance.pruneEventStore()).trimmedOutputCount, 0);
+  }).pipe(Effect.provide(layerTest)),
+);

@@ -13,7 +13,14 @@ import {
 } from "@tanstack/react-router";
 import { msg, T, useGT, Var } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type ErrorInfo,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
@@ -44,6 +51,7 @@ import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepA
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { AccountProfileSyncCoordinator } from "../components/AccountProfileSyncCoordinator";
+import { NewMachineProfilesPrompt } from "../components/NewMachineProfilesPrompt";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
@@ -118,6 +126,10 @@ export const Route = createRootRoute({
   },
   component: RootRouteView,
   errorComponent: RootRouteErrorView,
+  // The router types this with the error only; React passes its ErrorInfo too.
+  onCatch: (error: Error, info?: ErrorInfo) => {
+    if (info?.componentStack) recordComponentStack(error, info.componentStack);
+  },
   notFoundComponent: RootRouteNotFoundView,
   head: () => ({
     meta: [{ name: "title", content: APP_DISPLAY_NAME }],
@@ -218,6 +230,7 @@ function RootRouteBranch() {
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
       <AccountProfileSyncCoordinator />
+      <NewMachineProfilesPrompt />
 
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
@@ -265,13 +278,28 @@ function RootRouteBranch() {
   );
 }
 
+// The boundary reports a caught error's component stack after the error view first renders.
+const componentStacks = new WeakMap<Error, string>();
+const componentStackListeners = new Set<() => void>();
+function recordComponentStack(error: Error, componentStack: string) {
+  componentStacks.set(error, componentStack);
+  for (const listener of componentStackListeners) listener();
+}
+function subscribeComponentStacks(listener: () => void) {
+  componentStackListeners.add(listener);
+  return () => componentStackListeners.delete(listener);
+}
+
 function RootRouteErrorView({ error }: ErrorComponentProps) {
   const router = useRouter();
   const gt = useGT();
   const message = errorMessage(error) ?? gt`An unexpected router error occurred.`;
   // Router pathname rather than window.location: desktop uses hash history, where the window path is always "/".
   const pathname = useLocation({ select: (location) => location.pathname });
-  const report = errorReport(error, pathname);
+  const componentStack = useSyncExternalStore(subscribeComponentStacks, () =>
+    error instanceof Error ? componentStacks.get(error) : undefined,
+  );
+  const report = errorReport(error, pathname, componentStack);
   const restoreBundledFrontend = window.desktopBridge?.isCustomFrontend?.()
     ? window.desktopBridge.restoreBundledFrontend
     : undefined;
@@ -362,7 +390,7 @@ function errorDetails(error: unknown): string {
 const MAX_ERROR_CAUSE_DEPTH = 5;
 
 // Use only pathname to keep query tokens off the clipboard.
-function errorReport(error: unknown, pathname: string): string {
+function errorReport(error: unknown, pathname: string, componentStack?: string): string {
   const lines = [
     `${APP_DISPLAY_NAME} ${APP_VERSION}`,
     `Path: ${pathname}`,
@@ -375,6 +403,9 @@ function errorReport(error: unknown, pathname: string): string {
     lines.push("", "Caused by:", errorDetails(cause));
     cause = cause instanceof Error ? cause.cause : undefined;
   }
+  // Names the component that threw, which a minified stack alone cannot (e.g. update-depth loops).
+  const components = componentStack?.trim();
+  if (components) lines.push("", "Components:", components);
   return lines.join("\n");
 }
 

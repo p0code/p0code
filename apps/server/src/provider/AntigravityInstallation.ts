@@ -189,6 +189,20 @@ function isAntigravityCli(...candidates: ReadonlyArray<string>) {
   );
 }
 
+/**
+ * Google's self-updater is blocked so it can't swap the managed binary mid-session; p0code updates
+ * the runtime itself instead. Only a runtime someone installed is updated, and an update that
+ * failed or was cancelled waits for a person to try again.
+ */
+export function shouldAutoUpdateAntigravity(state: ProviderInstallState, latestVersion: string) {
+  if (isRunning(state) || state.installedVersion === null) return false;
+  if (compareSemverVersions(latestVersion, state.installedVersion) <= 0) return false;
+  return !(
+    (state.phase === "failed" || state.phase === "cancelled") &&
+    state.version === latestVersion
+  );
+}
+
 function parseAntigravityCliVersion(output: string): string | null {
   const match = /^(?:v|agy_acp_server_)?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/u.exec(output.trim());
   return match?.[1] ?? null;
@@ -1852,6 +1866,27 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     ),
   );
 
+  const updateChecksEnabled = options.updateChecksEnabled ?? Effect.succeed(true);
+  const checkForUpdate = Effect.gen(function* () {
+    yield* refreshRelease();
+    // Tests pin a release; only a release looked up from Google updates on its own.
+    if (options.releaseAsset !== undefined || releaseAsset === null) return;
+    if (!(yield* updateChecksEnabled)) return;
+    if (!shouldAutoUpdateAntigravity(yield* SubscriptionRef.get(state), releaseAsset.version)) {
+      return;
+    }
+    yield* Effect.logInfo("Updating the managed Antigravity runtime", {
+      version: releaseAsset.version,
+    });
+    yield* start;
+  }).pipe(Effect.ignore);
+  // refreshRelease skips lookups within the hour, so a check every hour is one request at most.
+  yield* checkForUpdate.pipe(
+    Effect.delay("1 minute"),
+    Effect.repeat(Schedule.spaced("1 hour")),
+    Effect.forkIn(serviceScope),
+  );
+
   // A startup install prunes when it activates; pruning now could delete the release it is verifying.
   if (!isRunning(yield* SubscriptionRef.get(state))) yield* pruneInactiveReleases;
 
@@ -1873,7 +1908,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     changes: SubscriptionRef.changes(state),
     latestVersion: SubscriptionRef.get(manifestVersion),
     latestVersionChanges: SubscriptionRef.changes(manifestVersion),
-    checkForUpdate: refreshRelease().pipe(Effect.asVoid, Effect.ignore),
+    checkForUpdate,
     fetchChannelVersion,
     invalidateUpdateCheck: Effect.sync(() => {
       lastUpdateCheck = undefined;

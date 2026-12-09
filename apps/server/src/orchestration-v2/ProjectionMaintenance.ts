@@ -14,6 +14,7 @@ import {
   EVENT_LOG_PRUNED_THROUGH,
 } from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { STORED_TOOL_OUTPUT_LIMIT, capStoredToolOutput } from "./storedToolOutput.ts";
 
 export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMaintenanceError>()(
   "ProjectionMaintenanceError",
@@ -33,6 +34,7 @@ export interface ProjectionMaintenanceV2Shape {
       readonly deletedEventCount: number;
       readonly deletedReceiptCount: number;
       readonly purgedRowCount: number;
+      readonly trimmedOutputCount: number;
       readonly reclaimableBytes: number;
     },
     ProjectionMaintenanceError
@@ -542,6 +544,48 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         ),
       );
 
+    // Rows stored before output was capped, and any a crash left mid-write. Finished items only, so
+    // a running command's next update cannot race the rewrite; rows that stay long (a huge
+    // input) are read again each pass and left as they are.
+    const trimStoredToolOutputs = Effect.fn("ProjectionMaintenance.trimStoredToolOutputs")(
+      function* (betweenPages: Effect.Effect<void>) {
+        let trimmed = 0;
+        let afterRowId = 0;
+        while (true) {
+          const rows = yield* sql<{ readonly row_id: number; readonly payload_json: string }>`
+            SELECT rowid AS row_id, payload_json
+            FROM orchestration_v2_projection_turn_items
+            WHERE rowid > ${afterRowId}
+              AND type IN ('command_execution', 'dynamic_tool')
+              AND status IN ('completed', 'failed', 'cancelled', 'interrupted')
+              AND inline_work_output = 0
+              AND length(payload_json) > ${STORED_TOOL_OUTPUT_LIMIT}
+            ORDER BY rowid
+            LIMIT ${PAGE_SIZE}
+          `.pipe(NodeSqliteClient.readOnly);
+          if (rows.length === 0) return trimmed;
+          afterRowId = rows.at(-1)!.row_id;
+          for (const row of rows) {
+            const item = yield* ProjectionStore.decodeTurnItemPayload(row.payload_json).pipe(
+              Effect.option,
+            );
+            if (item._tag === "None") continue;
+            const stored = capStoredToolOutput(item.value);
+            if (stored === item.value) continue;
+            const payloadJson = yield* ProjectionStore.encodeTurnItemPayload(stored);
+            // Unchanged since the read, so a concurrent write wins.
+            yield* sql`
+              UPDATE orchestration_v2_projection_turn_items
+              SET payload_json = ${payloadJson}
+              WHERE rowid = ${row.row_id} AND payload_json = ${row.payload_json}
+            `;
+            trimmed += 1;
+          }
+          yield* betweenPages;
+        }
+      },
+    );
+
     // A pass prunes through the mark the previous pass left once that mark is a day old, so
     // at least RETAINED_EVENT_HISTORY of events always remains. Receipts stay for idempotency.
     const pruneEventStore = Effect.fn("ProjectionMaintenance.pruneEventStore")(
@@ -598,6 +642,8 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
           yield* writeMetadata(LEGACY_RECEIPTS_THROUGH, legacy.legacyReceiptsThrough, now);
         }
 
+        const trimmedOutputCount = yield* trimStoredToolOutputs(betweenPages);
+
         const freelistRows = yield* sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`;
         const pageSizeRows = yield* sql<{ readonly page_size: number }>`PRAGMA page_size`;
         const reclaimableBytes =
@@ -607,6 +653,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
           deletedEventCount,
           deletedReceiptCount: legacy.deletedReceiptCount,
           purgedRowCount,
+          trimmedOutputCount,
           reclaimableBytes,
         };
       },

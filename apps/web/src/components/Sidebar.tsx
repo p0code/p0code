@@ -199,6 +199,7 @@ import {
 } from "../state/accountProfiles";
 import {
   olderSettledScopesForProfile,
+  unloadedOlderSettledCountForProfile,
   useOlderSettledShelf,
   useOlderSettledShelfGrowth,
 } from "../state/olderSettledShelf";
@@ -226,7 +227,11 @@ import {
 } from "../threadSelectionStore";
 import type { SidebarThreadSummary } from "../types";
 import { resolveProjectExpanded, useUiStateStore } from "../uiStateStore";
-import { openMoveThreadToProjectDialog } from "./MoveThreadToProjectDialog";
+import {
+  canMoveThreadsToProject,
+  openMoveThreadToProjectDialog,
+  openMoveThreadsToProjectDialog,
+} from "./MoveThreadToProjectDialog";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectRowActions } from "./ProjectComboboxRow";
@@ -645,6 +650,16 @@ function useSidebarThreads(input: {
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
+  const unloadedSettledCount = unloadedOlderSettledCountForProfile({
+    olderSettled: (environmentId) =>
+      olderSettledShelf.environments.get(environmentId)?.older ?? null,
+    scopes: olderScopes,
+    allLoadedThreads: allThreads,
+    visibility: profileVisibility,
+  });
+  const profileSeparatesThreads =
+    profileVisibility.primarySeparating !== null ||
+    profileVisibility.separatingByEnvironment.size > 0;
   const shelves = deriveThreadListShelves({
     workingThreads,
     snoozedThreads,
@@ -656,9 +671,13 @@ function useSidebarThreads(input: {
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
     isListedSettled: olderSettledShelf.isListed,
-    unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
+    unloadedSettledCount,
   });
-  useOlderSettledShelfGrowth(olderSettledShelf, shelves.listedSettledThreads);
+  useOlderSettledShelfGrowth(
+    olderSettledShelf,
+    shelves.listedSettledThreads,
+    profileSeparatesThreads ? unloadedSettledCount : null,
+  );
   const {
     settledCount,
     hiddenSettledCount,
@@ -2925,6 +2944,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const pinnedSelectedThreads = selectedThreads.filter(
         (thread) => serverConfigs.has(thread.environmentId) && thread.pinnedAt != null,
       );
+      const selectedThreadRefs = selectedThreads.map((thread) =>
+        scopeThreadRef(thread.environmentId, thread.id),
+      );
+      const canMoveSelection = canMoveThreadsToProject(selectedThreadRefs);
       const unpinMenuItem = buildBulkUnpinContextMenuItem({
         pinnedCount: pinnedSelectedThreads.length,
       });
@@ -2989,6 +3012,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     disabled:
                       titleRegenerationMenuItem.disabled ||
                       !canOperateThreads(regeneratableTitleThreads),
+                  },
+                ]
+              : []),
+            ...(canMoveSelection
+              ? [
+                  {
+                    id: "move-to-project" as const,
+                    label: gt`Move to project… (${{ count }})`,
+                    disabled: !canOperateThreads(selectedThreads),
                   },
                 ]
               : []),
@@ -3087,6 +3119,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
           ),
         );
+        clearSelection();
+        return;
+      }
+      if (clicked.value === "move-to-project") {
+        openMoveThreadsToProjectDialog(selectedThreadRefs);
         clearSelection();
         return;
       }

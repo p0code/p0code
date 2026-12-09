@@ -160,6 +160,7 @@ import {
   type TurnFoldCandidateRun,
 } from "./threadHistoryPaging.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+import { STORED_TOOL_OUTPUT_LIMIT, capStoredToolOutput } from "./storedToolOutput.ts";
 
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(
   "ProjectionStoreApplyEventError",
@@ -1674,7 +1675,7 @@ const decodeMessagePayload = Schema.decodeUnknownEffect(
 const decodePlanJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2PlanArtifactSchema),
 );
-const decodeTurnItemPayload = Schema.decodeUnknownEffect(
+export const decodeTurnItemPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2TurnItemJsonSchema),
 );
 const decodeTurnItemPayloadSync = Schema.decodeUnknownSync(
@@ -3655,7 +3656,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               break;
             }
             case "turn-item.updated": {
-              const payloadJson = yield* encodeTurnItemPayload(event.payload);
+              let payloadJson = yield* encodeTurnItemPayload(event.payload);
+              // Output the thread shows inline (HTML renders, MCP apps) is kept whole.
+              const inlineWorkOutput =
+                event.payload.type === "dynamic_tool" && isInlineWorkOutput(payloadJson);
+              if (!inlineWorkOutput && payloadJson.length > STORED_TOOL_OUTPUT_LIMIT) {
+                const stored = capStoredToolOutput(event.payload);
+                if (stored !== event.payload) payloadJson = yield* encodeTurnItemPayload(stored);
+              }
               const updatedAt = yield* encodePayloadTimestamp(event.payload.updatedAt);
               yield* sql`
               INSERT INTO orchestration_v2_projection_turn_items (
@@ -3686,7 +3694,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ${event.payload.status},
                 ${updatedAt},
                 ${payloadJson},
-                ${event.payload.type === "dynamic_tool" && isInlineWorkOutput(payloadJson) ? 1 : 0}
+                ${inlineWorkOutput ? 1 : 0}
               )
               ON CONFLICT(turn_item_id)
               DO UPDATE SET
