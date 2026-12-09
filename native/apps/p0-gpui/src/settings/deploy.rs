@@ -99,7 +99,7 @@ struct DockerForm {
 #[derive(Default)]
 pub struct DeployUiState {
     requested: bool,
-    overview: Option<DeployOverview>,
+    overview: Option<Arc<DeployOverview>>,
     overview_error: Option<String>,
     refreshing: bool,
 
@@ -301,6 +301,48 @@ fn deployment_key(account_id: &str, deployment_id: &str) -> String {
     format!("{account_id}{SEP}{deployment_id}")
 }
 
+/// What a new overview makes worth reading again.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct StaleReads {
+    /// Accounts whose provider projects may differ.
+    accounts: Vec<String>,
+    /// Projects whose domains may differ (a new target).
+    projects: Vec<String>,
+    /// Deployments whose status may differ (new, changed, or not finished).
+    deployments: Vec<String>,
+}
+
+fn stale_reads(old: Option<&DeployOverview>, new: &DeployOverview) -> StaleReads {
+    let mut stale = StaleReads::default();
+    for account in &new.accounts {
+        let same = old.is_some_and(|old| old.accounts.iter().any(|a| a == account));
+        if !same {
+            stale.accounts.push(account.id.clone());
+        }
+    }
+    for (project, mapping) in &new.mappings {
+        if old.and_then(|old| old.mappings.get(project)) != Some(mapping) {
+            stale.projects.push(project.clone());
+        }
+    }
+    for record in &new.deployments {
+        let finished = matches!(record.state.as_str(), "ready" | "error" | "canceled");
+        let same = old.is_some_and(|old| {
+            old.deployments.iter().any(|r| {
+                r.account_id == record.account_id
+                    && r.deployment_id == record.deployment_id
+                    && r.state == record.state
+            })
+        });
+        if !finished || !same {
+            stale
+                .deployments
+                .push(deployment_key(&record.account_id, &record.deployment_id));
+        }
+    }
+    stale
+}
+
 fn docker_app_action_label(action: DockerAppAction) -> &'static str {
     match action {
         DockerAppAction::Redeploy => "Redeploy",
@@ -448,13 +490,20 @@ impl P0App {
                 state.refreshing = false;
                 match result {
                     Ok(overview) => {
-                        state.overview = Some(overview);
+                        // What was read about targets, domains and deployments is asked for
+                        // again only where this overview says it may have changed.
+                        let stale = stale_reads(state.overview.as_deref(), &overview);
+                        for account in &stale.accounts {
+                            state.provider_projects_asked.remove(account);
+                        }
+                        for project in &stale.projects {
+                            state.domains_asked.remove(project);
+                        }
+                        for deployment in &stale.deployments {
+                            state.status_asked.remove(deployment);
+                        }
+                        state.overview = Some(Arc::new(overview));
                         state.overview_error = None;
-                        // What was read about targets, domains and deployments may be older than
-                        // this overview; the page asks again as it draws.
-                        state.provider_projects_asked.clear();
-                        state.domains_asked.clear();
-                        state.status_asked.clear();
                     }
                     Err(err) => state.overview_error = Some(failure_text(&err)),
                 }
@@ -1331,7 +1380,9 @@ impl P0App {
                 .into_any_element();
         }
 
-        let overview = self.settings_ui.deploy.overview.clone().unwrap();
+        let Some(overview) = self.settings_ui.deploy.overview.clone() else {
+            return ui::page().into_any_element();
+        };
         for provider in overview
             .providers
             .iter()
@@ -1405,7 +1456,13 @@ impl P0App {
             self.text("Refresh"),
             self.settings_ui.deploy.refreshing,
         )
-        .on_click(cx.listener(|this, _, _, cx| this.refresh_deploy(cx)));
+        .on_click(cx.listener(|this, _, _, cx| {
+            let state = &mut this.settings_ui.deploy;
+            state.provider_projects_asked.clear();
+            state.domains_asked.clear();
+            state.status_asked.clear();
+            this.refresh_deploy(cx);
+        }));
 
         let add = ui::ghost_button(
             palette,
@@ -3270,6 +3327,54 @@ fn docker_logs_for(state: &DeployUiState, name: &str) -> Option<AnyElement> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn overview(state: &str, target: &str, label: &str) -> DeployOverview {
+        serde_json::from_value(serde_json::json!({
+            "activeProfileId": null,
+            "providers": [],
+            "accounts": [{
+                "id": "a1", "pluginId": "vercel", "label": label, "teamId": null,
+                "createdAt": "2026-01-01T00:00:00Z",
+                "status": { "state": "linked" }
+            }],
+            "mappings": { "p1": {
+                "projectId": "p1", "accountId": "a1", "targetKind": "vercel-project",
+                "targetId": target, "targetName": target, "defaultEnvironment": "preview",
+                "sourceKind": "git"
+            } },
+            "deployments": [{
+                "pluginId": "vercel", "accountId": "a1", "deploymentId": "d1", "projectId": "p1",
+                "threadId": null, "targetKind": "vercel-project", "targetName": target,
+                "environment": "preview", "branch": null, "url": null, "state": state,
+                "createdAt": "2026-01-01T00:00:00Z"
+            }],
+            "approvals": []
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_what_changed_is_read_again() {
+        let first = overview("ready", "t1", "me");
+        // Nothing known yet: everything is read.
+        let all = stale_reads(None, &first);
+        assert_eq!(all.accounts, ["a1"]);
+        assert_eq!(all.projects, ["p1"]);
+        assert_eq!(all.deployments.len(), 1);
+        // The same overview again, with a finished deployment: nothing.
+        assert_eq!(stale_reads(Some(&first), &first), StaleReads::default());
+        // A renamed account re-reads its targets only.
+        let renamed = stale_reads(Some(&first), &overview("ready", "t1", "you"));
+        assert_eq!(renamed.accounts, ["a1"]);
+        assert!(renamed.projects.is_empty() && renamed.deployments.is_empty());
+        // A new target re-reads the domains; a deployment that moved on is read again.
+        let moved = stale_reads(Some(&first), &overview("error", "t2", "me"));
+        assert_eq!(moved.projects, ["p1"]);
+        assert_eq!(moved.deployments.len(), 1);
+        // One still building is read every time.
+        let building = overview("building", "t1", "me");
+        assert_eq!(stale_reads(Some(&building), &building).deployments.len(), 1);
+    }
 
     #[test]
     fn env_lines_skip_blanks_and_comments() {
