@@ -359,11 +359,12 @@ impl P0App {
         palette: &AppPalette,
         team: &AgentTeam,
         member: &TeamMember,
-        choices: &[(String, String)],
         target: TeamTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let choices = self.team_choices();
+        let choices = choices.as_slice();
         let name_hint: SharedString = self.i18n.tr("Member name").to_owned().into();
         let when_hint: SharedString = self.i18n.tr("When to use").to_owned().into();
         let instructions_hint = self.i18n.tr("Member instructions").to_owned();
