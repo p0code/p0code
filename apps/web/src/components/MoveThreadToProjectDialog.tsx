@@ -155,7 +155,7 @@ export function MoveThreadToProjectDialogHost() {
             moved += 1;
           } else if (!isAtomCommandInterrupted(result)) {
             failed += 1;
-            firstError ??= squashAtomCommandFailure(result);
+            if (firstError === null) firstError = squashAtomCommandFailure(result);
           }
         }
         if (failed > 0) {
