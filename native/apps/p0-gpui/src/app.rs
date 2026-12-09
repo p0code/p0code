@@ -977,6 +977,7 @@ impl P0App {
     pub(crate) fn open_settings(&mut self, path: &'static str, cx: &mut Context<Self>) {
         // Archived threads change while Settings is closed, and the page keeps no live feed.
         self.settings_ui.archived.mark_stale();
+        self.settings_ui.deploy.mark_stale();
         self.open_modal(View::Settings(path), cx);
     }
 

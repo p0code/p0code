@@ -701,6 +701,7 @@ impl P0App {
             "/settings/voice" => self.render_voice(palette, window, cx).into_any_element(),
             "/settings/browser" => self.render_browser_settings(palette, cx).into_any_element(),
             "/settings/devices" => self.render_devices(palette, window, cx).into_any_element(),
+            "/settings/deploy" => self.render_deploy(palette, window, cx).into_any_element(),
             "/settings/secrets" => self.render_secrets(palette, window, cx).into_any_element(),
             "/settings/access" => self.render_access_settings(palette, cx).into_any_element(),
             "/settings/plugins" => self.render_plugins(palette, window, cx).into_any_element(),

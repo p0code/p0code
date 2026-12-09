@@ -11,6 +11,7 @@ pub mod browser;
 pub mod chat;
 pub mod clients;
 pub mod connections;
+pub mod deploy;
 pub mod devices;
 pub mod diagnostics;
 pub mod diffs;
@@ -59,6 +60,7 @@ pub struct SettingsUiState {
     pub clients: clients::ClientsUiState,
     pub connections: connections::ConnectionsUiState,
     pub devices: devices::DevicesUiState,
+    pub deploy: deploy::DeployUiState,
     pub environments: environments::EnvironmentsUiState,
     pub diagnostics: diagnostics::DiagnosticsUiState,
     pub keybindings: keybindings::KeybindingsUiState,

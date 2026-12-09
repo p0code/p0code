@@ -46,6 +46,7 @@ use p0_terminal::rpc::{
     TerminalAttachStreamEvent, TerminalResizeInput, TerminalWriteInput,
 };
 
+mod deploy;
 mod peers;
 mod preview;
 mod remote;
