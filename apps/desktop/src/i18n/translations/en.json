@@ -57,11 +57,20 @@
   "22f6d79f6b1c145e": "This T3 Code install is newer than this p0code build understands. Update p0code, then import again.",
   "0e95b259c43cb22a": "Import from T3 Code",
   "3aa0d83d7e3af86e": "Bring your T3 Code threads, settings and providers over?",
-  "a1717e44a66303c7": "p0code keeps its data in {home}, separate from T3 Code in {stock}. Importing copies everything you need and never changes T3 Code's data. You can also do this later with `p0 migrate from-t3`.",
+  "0b88503b417fac4c": [
+    "p0code keeps its data in ",
+    ["home"],
+    ", separate from T3 Code in ",
+    ["stock"],
+    ". Importing copies everything you need and never changes T3 Code's data. You can also do this later with `p0 migrate from-t3`."
+  ],
   "32a27c42c766ea00": "Import",
   "f7d6a20e08b7e498": "Start fresh",
   "1703b585ce6137db": "Could not import from T3 Code",
-  "7afa842f230155ad": "{reason} Quit p0code and run `p0 migrate from-t3 --force` in a terminal to try again.",
+  "0333f4705c83adb3": [
+    ["reason"],
+    " Quit p0code and run `p0 migrate from-t3 --force` in a terminal to try again."
+  ],
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "31a90274d7331293": "p0code will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "WSL backend couldn't start",

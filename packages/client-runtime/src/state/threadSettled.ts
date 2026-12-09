@@ -210,11 +210,17 @@ const WEEKDAY_INDEX = {
   saturday: 6,
 } as const;
 
-/** A wake so far out it never comes; the thread stays snoozed until woken by hand. */
-const INDEFINITE_SNOOZE_UNTIL = "9999-12-31T23:59:59.000Z";
+/**
+ * A wake so far out it never comes; the thread stays snoozed until woken by hand. It sits just
+ * below OPEN_ENDED_SNOOZE_UNTIL, so it stays a plain snooze and is never hidden or auto-archived.
+ */
+const INDEFINITE_SNOOZE_UNTIL = "9999-12-30T00:00:00.000Z";
 
 export function isIndefiniteSnooze(snoozedUntil: string): boolean {
-  return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
+  return (
+    Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL) &&
+    !isOpenEndedSnooze(snoozedUntil)
+  );
 }
 
 export interface SnoozePreset {

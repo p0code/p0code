@@ -66,7 +66,8 @@ import { useDelayedStatus } from "../../lib/useDelayedStatus";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { connectionRetryLabel } from "./floating-working-status";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useThreadShell } from "../../state/entities";
+import { useEnvironmentServerConfig, useThreadShell } from "../../state/entities";
+import { resolveThreadAccountLabel } from "./thread-provider-instance";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
@@ -670,18 +671,27 @@ function ThreadRouteHeader(
     readonly statusLabel: string | null;
     readonly statusAccent: boolean;
     readonly environmentLabel: string | null;
+    readonly accountLabel: string | null;
     readonly originLabel: string | null;
   },
 ) {
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
-  const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
-    props;
+  const {
+    project,
+    statusLabel,
+    statusAccent,
+    environmentLabel,
+    accountLabel,
+    originLabel,
+    ...headerProps
+  } = props;
   const projectTitle = project
     ? resolveProjectDisplayTitle(project, projects, projectGroupingSettings)
     : null;
   const subtitle =
-    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+    statusLabel ??
+    [projectTitle, environmentLabel, accountLabel, originLabel].filter(Boolean).join(" · ");
   return (
     <ThreadHeader
       {...headerProps}
@@ -900,6 +910,10 @@ function ThreadRouteContent(
       : scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
   // The title it had at delegation, until this client sees the parent itself.
   const delegatedFromThread = useThreadShell(delegatedFromRef);
+  const threadServerConfig = useEnvironmentServerConfig(selectedThread?.environmentId ?? null);
+  const headerAccountLabel = selectedThread
+    ? resolveThreadAccountLabel(threadServerConfig?.providers, selectedThread)
+    : null;
   // A linked environment's delegated task names its parent; other linked work its origin.
   const headerOriginLabel =
     delegatedFrom !== null
@@ -1508,6 +1522,7 @@ function ThreadRouteContent(
               statusLabel={threadStatusLabel}
               statusAccent={syncingMessages}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
+              accountLabel={headerAccountLabel}
               originLabel={headerOriginLabel}
               gitControls={threadGitControlProps}
               hasThreadCwd={selectedThreadCwd !== null}

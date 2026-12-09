@@ -296,9 +296,17 @@ export function resolveThreadListV2WokeAt(
 export function resolveThreadListV2Status(
   thread: Parameters<typeof resolveThreadListStatus>[0],
 ): ThreadListStatus {
-  const status = resolveThreadListStatus(thread);
+  return withBackgroundWork(thread, resolveThreadListStatus(thread));
+}
+
+// A running thread blocked on a thread wait stays Waiting; only a settled runtime is promoted.
+function withBackgroundWork(
+  thread: Parameters<typeof resolveThreadListStatus>[0],
+  status: ThreadListStatus,
+): ThreadListStatus {
   if (thread.runtime?.pendingBackgroundWork !== true) return status;
-  return status === "waiting" || status === "ready" ? "working" : status;
+  if (status === "ready") return "working";
+  return status === "waiting" && thread.runtime.status !== "running" ? "working" : status;
 }
 
 export function threadListV2ShowMoreAccessibilityLabel(
@@ -349,7 +357,11 @@ export function threadListV2RowAccessibilityLabel(
     .join(", ");
 }
 
-export const resolveThreadListV2RowStatus = resolveThreadListRowStatus;
+export function resolveThreadListV2RowStatus(
+  thread: Parameters<typeof resolveThreadListRowStatus>[0],
+): ThreadListStatus {
+  return withBackgroundWork(thread, resolveThreadListRowStatus(thread));
+}
 
 export function getThreadListV2OrderedSection(input: {
   readonly threads: readonly EnvironmentThreadShell[];

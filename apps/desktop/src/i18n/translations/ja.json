@@ -21,7 +21,7 @@
   "409574a03a97ad01": "Use the in-app backend",
   "f0a4283faf8a9b3e": "終了",
   "eb7a98801da6a8d7": "この T3 ホームは利用できません",
-  "6295c2bf68980dee": "Enter the root URL of a running p0code development server on this device, your LAN or your tailnet.",
+  "6295c2bf68980dee": "このデバイス、LAN、または tailnet で動作している p0code 開発サーバーのルート URL を入力してください。",
   "be9c862bf6362cf6": "index.html を含むビルドフォルダーのフルパスを入力してください。",
   "2fcf62b16083c240": "フロントエンドの設定を保存できませんでした",
   "0d4569fb5cff90e0": "新しいバージョンを確認しています…",
@@ -63,47 +63,56 @@
   "22f6d79f6b1c145e": "この T3 Code のインストールはこの p0code ビルドが対応しているバージョンより新しいです。p0code を更新してから再度インポートしてください。",
   "0e95b259c43cb22a": "T3 Code からインポート",
   "3aa0d83d7e3af86e": "T3 Code のスレッド、設定、プロバイダーを引き継ぎますか？",
-  "a1717e44a66303c7": "p0code はデータを {home} に保存し、{stock} にある T3 Code のデータとは分けて管理します。インポートは必要なものをコピーするだけで、T3 Code のデータは一切変更しません。後から `p0 migrate from-t3` で実行することもできます。",
+  "0b88503b417fac4c": [
+    "p0code はデータを ",
+    ["home"],
+    " に保存し、",
+    ["stock"],
+    " にある T3 Code のデータとは分けて管理します。インポートは必要なものをコピーするだけで、T3 Code のデータは一切変更しません。後から `p0 migrate from-t3` で実行することもできます。"
+  ],
   "32a27c42c766ea00": "インポート",
   "f7d6a20e08b7e498": "新しく始める",
   "1703b585ce6137db": "T3 Code からインポートできませんでした",
-  "7afa842f230155ad": "{reason} p0code を終了し、ターミナルで `p0 migrate from-t3 --force` を実行してもう一度お試しください。",
+  "0333f4705c83adb3": [
+    ["reason"],
+    " p0code を終了し、ターミナルで `p0 migrate from-t3 --force` を実行してもう一度お試しください。"
+  ],
   "4f12f349194f1c68": "WSL バックエンドはまだ利用できません",
   "31a90274d7331293": "今回の起動では Windows バックエンドを使用し、次回アプリの起動時に WSL を再試行します。",
   "1d2cdba7f33a334f": "WSL バックエンドを起動できませんでした",
   "62bad22063e0541a": "p0code を開けるように Windows バックエンドに切り替えます。WSL ディストリビューションを修正したら、設定 > 共有とアクセスで WSL バックエンドを再度有効にしてください。",
   "05dcaa146c84facb": "バックグラウンドサービスなどの別の p0code サーバーがこのデータディレクトリを使用しているか、古いバックグラウンドサービスがこのディレクトリ用に設定されています。そのサーバーを停止するか、`p0 update` を試してください。古いランチャーが更新できない場合は、`p0 service uninstall` を実行し、必要に応じて最新の CLI から `p0 service install` で再インストールしてください。`p0` がない、または古い場合は `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh` で再インストールし、各コマンドにサービスの T3 ホームを指定した `--base-dir` を渡してください。その後、p0code を開き直してください。別の p0code_HOME を設定して、実行中のサーバーとペアリングすることもできます。",
   "c3e1db030b344a5c": [
-    "The p0code background service is using this T3 home (PID ",
+    "p0code のバックグラウンドサービスがこの T3 ホームを使用しています (PID ",
     ["pid"],
-    ", port ",
+    "、ポート ",
     ["port"],
-    ", version ",
+    "、バージョン ",
     ["version"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    ")。この T3 ホームを指定した `--base-dir` を付けて `p0 service uninstall` で停止し、p0code を開き直してください。別の p0code_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
   ],
   "51467c280b9348f4": [
-    "The p0code background service is using this T3 home (PID ",
+    "p0code のバックグラウンドサービスがこの T3 ホームを使用しています (PID ",
     ["pid"],
-    ", port ",
+    "、ポート ",
     ["port"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    ")。この T3 ホームを指定した `--base-dir` を付けて `p0 service uninstall` で停止し、p0code を開き直してください。別の p0code_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
   ],
   "b7b1b2d7023d81e3": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "別の p0code サーバー (`p0 serve` や SSH 経由で起動したものなど) がこの T3 ホームを使用しています (PID ",
     ["pid"],
-    ", port ",
+    "、ポート ",
     ["port"],
-    ", version ",
+    "、バージョン ",
     ["version"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    ")。別のマシンの p0code アプリが SSH 経由で起動した場合、そのアプリが再起動します。そのアプリで SSH 環境を削除するか切断するか、アプリを終了してください。その後サーバーを停止し、p0code を開き直してください。別の p0code_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
   ],
   "e3e469bc0c667c0c": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "別の p0code サーバー (`p0 serve` や SSH 経由で起動したものなど) がこの T3 ホームを使用しています (PID ",
     ["pid"],
-    ", port ",
+    "、ポート ",
     ["port"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    ")。別のマシンの p0code アプリが SSH 経由で起動した場合、そのアプリが再起動します。そのアプリで SSH 環境を削除するか切断するか、アプリを終了してください。その後サーバーを停止し、p0code を開き直してください。別の p0code_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
   ],
   "90ccaf218f2b1927": "画面収録を設定",
   "bec9cd92b8557fb9": "アクセシビリティを設定",
@@ -228,12 +237,12 @@
   "212f81a832f97856": "すべてを手前に移動",
   "b6cdad5a66a21f36": "ヘルプ",
   "cfbdf75fdb0c8102": "カスタムフロントエンド",
-  "2506b0bd64e062e6": "p0code will load this frontend at startup. Switch back anytime from View.",
+  "2506b0bd64e062e6": "p0code は起動時にこのフロントエンドを読み込みます。いつでも「表示」から元に戻せます。",
   "8186594f19285dea": "開発サーバーの URL またはビルドフォルダー",
   "d0e24bc088b596e9": "参照…",
   "823f1de841139edb": "信頼できるコードのみを使用してください。",
   "bcc8af7701664bbc": "このフロントエンドと今後の変更は、接続済みの環境にアクセスし、あなたの権限でコマンドを実行できます。",
-  "9b93b3c15f62a3ed": "Use at your own risk.",
+  "9b93b3c15f62a3ed": "自己責任でご利用ください。",
   "da5fddb339325f89": "カスタムフロントエンドガイド",
   "cb27bf7770f47446": "信頼して使用",
   "248cca9d2ff58753": "カスタムフロントエンドを利用できません",

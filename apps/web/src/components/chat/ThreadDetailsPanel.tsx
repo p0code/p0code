@@ -27,6 +27,7 @@ import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import {
   ThreadDetailsContext,
+  ThreadDetailsCost,
   ThreadDetailsUsage,
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
@@ -312,7 +313,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
             ) : null,
           usage: visible.usage ? (
-            <ThreadDetailsUsage {...props.usage} environmentId={props.environmentId} />
+            <>
+              <ThreadDetailsUsage {...props.usage} environmentId={props.environmentId} />
+              <ThreadDetailsCost target={props.usage.costTarget} />
+            </>
           ) : null,
           context:
             visible.context && props.usage.contextWindow ? (

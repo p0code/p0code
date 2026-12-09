@@ -21,7 +21,7 @@
   "409574a03a97ad01": "Use the in-app backend",
   "f0a4283faf8a9b3e": "종료",
   "eb7a98801da6a8d7": "이 T3 홈을 사용할 수 없습니다",
-  "6295c2bf68980dee": "Enter the root URL of a running p0code development server on this device, your LAN or your tailnet.",
+  "6295c2bf68980dee": "이 기기, LAN 또는 tailnet에서 실행 중인 p0code 개발 서버의 루트 URL을 입력하세요.",
   "be9c862bf6362cf6": "index.html이 있는 빌드 폴더의 전체 경로를 입력하세요.",
   "2fcf62b16083c240": "프런트엔드 설정을 저장하지 못했습니다",
   "0d4569fb5cff90e0": "새 버전을 확인하는 중…",
@@ -63,47 +63,56 @@
   "22f6d79f6b1c145e": "이 T3 Code 설치는 이 p0code 빌드가 지원하는 버전보다 최신입니다. p0code를 업데이트한 후 다시 가져오세요.",
   "0e95b259c43cb22a": "T3 Code에서 가져오기",
   "3aa0d83d7e3af86e": "T3 Code의 스레드, 설정, 프로바이더를 가져올까요?",
-  "a1717e44a66303c7": "p0code는 데이터를 {home}에 저장하며, {stock}에 있는 T3 Code와 분리되어 있습니다. 가져오기는 필요한 데이터만 복사하고 T3 Code의 데이터는 절대 변경하지 않습니다. 나중에 `p0 migrate from-t3`로 가져올 수도 있습니다.",
+  "0b88503b417fac4c": [
+    "p0code는 데이터를 ",
+    ["home"],
+    "에 저장하며, ",
+    ["stock"],
+    "에 있는 T3 Code와 분리되어 있습니다. 가져오기는 필요한 데이터만 복사하고 T3 Code의 데이터는 절대 변경하지 않습니다. 나중에 `p0 migrate from-t3`로 가져올 수도 있습니다."
+  ],
   "32a27c42c766ea00": "가져오기",
   "f7d6a20e08b7e498": "새로 시작",
   "1703b585ce6137db": "T3 Code에서 가져오지 못했습니다",
-  "7afa842f230155ad": "{reason} p0code를 종료한 후 터미널에서 `p0 migrate from-t3 --force`를 실행해 다시 시도하세요.",
+  "0333f4705c83adb3": [
+    ["reason"],
+    " p0code를 종료한 후 터미널에서 `p0 migrate from-t3 --force`를 실행해 다시 시도하세요."
+  ],
   "4f12f349194f1c68": "WSL 백엔드를 여전히 사용할 수 없습니다",
   "31a90274d7331293": "이번 실행에서는 p0code가 Windows 백엔드를 사용하고, 다음에 앱을 시작할 때 WSL을 다시 시도합니다.",
   "1d2cdba7f33a334f": "WSL 백엔드를 시작할 수 없습니다",
   "62bad22063e0541a": "p0code를 열 수 있도록 Windows 백엔드로 전환합니다. WSL 배포판을 고친 후 설정 > 공유 및 액세스에서 WSL 백엔드를 다시 켜세요.",
   "05dcaa146c84facb": "백그라운드 서비스 같은 다른 p0code 서버가 이 데이터 디렉터리를 사용 중이거나, 이 디렉터리에 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `p0 update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `p0 service uninstall`을 실행하고, 필요하면 최신 CLI에서 `p0 service install`로 다시 설치하세요. `p0`이 없거나 오래되었으면 `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh`로 다시 설치하고, 각 명령에 서비스의 T3 홈과 함께 `--base-dir`을 전달하세요. 그런 다음 p0code를 다시 여세요. 별도의 p0code_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다.",
   "c3e1db030b344a5c": [
-    "The p0code background service is using this T3 home (PID ",
+    "p0code 백그라운드 서비스가 이 T3 홈을 사용 중입니다(PID ",
     ["pid"],
-    ", port ",
+    ", 포트 ",
     ["port"],
-    ", version ",
+    ", 버전 ",
     ["version"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). 이 T3 홈과 함께 `--base-dir`을 전달해 `p0 service uninstall`로 중지한 후 p0code를 다시 여세요. 별도의 p0code_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
   "51467c280b9348f4": [
-    "The p0code background service is using this T3 home (PID ",
+    "p0code 백그라운드 서비스가 이 T3 홈을 사용 중입니다(PID ",
     ["pid"],
-    ", port ",
+    ", 포트 ",
     ["port"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). 이 T3 홈과 함께 `--base-dir`을 전달해 `p0 service uninstall`로 중지한 후 p0code를 다시 여세요. 별도의 p0code_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
   "b7b1b2d7023d81e3": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "다른 p0code 서버(예: `p0 serve` 또는 SSH로 시작한 서버)가 이 T3 홈을 사용 중입니다(PID ",
     ["pid"],
-    ", port ",
+    ", 포트 ",
     ["port"],
-    ", version ",
+    ", 버전 ",
     ["version"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). 다른 머신의 p0code 앱이 SSH로 시작했다면 그 앱이 서버를 다시 시작합니다. 그 앱에서 해당 SSH 환경을 제거하거나 연결을 끊거나, 앱을 종료하세요. 그런 다음 서버를 중지하고 p0code를 다시 여세요. 별도의 p0code_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
   "e3e469bc0c667c0c": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "다른 p0code 서버(예: `p0 serve` 또는 SSH로 시작한 서버)가 이 T3 홈을 사용 중입니다(PID ",
     ["pid"],
-    ", port ",
+    ", 포트 ",
     ["port"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). 다른 머신의 p0code 앱이 SSH로 시작했다면 그 앱이 서버를 다시 시작합니다. 그 앱에서 해당 SSH 환경을 제거하거나 연결을 끊거나, 앱을 종료하세요. 그런 다음 서버를 중지하고 p0code를 다시 여세요. 별도의 p0code_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
   "90ccaf218f2b1927": "화면 기록 설정",
   "bec9cd92b8557fb9": "손쉬운 사용 설정",
@@ -222,12 +231,12 @@
   "212f81a832f97856": "모두 앞으로 가져오기",
   "b6cdad5a66a21f36": "도움말",
   "cfbdf75fdb0c8102": "사용자 지정 프런트엔드",
-  "2506b0bd64e062e6": "p0code will load this frontend at startup. Switch back anytime from View.",
+  "2506b0bd64e062e6": "p0code는 시작할 때 이 프런트엔드를 불러옵니다. 언제든지 보기에서 되돌릴 수 있습니다.",
   "8186594f19285dea": "개발 서버 URL 또는 빌드 폴더",
   "d0e24bc088b596e9": "찾아보기…",
   "823f1de841139edb": "신뢰하는 코드만 사용하세요.",
   "bcc8af7701664bbc": "이 프런트엔드와 이후 변경 사항은 연결된 환경에 접근하고 사용자의 권한으로 명령을 실행할 수 있습니다.",
-  "9b93b3c15f62a3ed": "Use at your own risk.",
+  "9b93b3c15f62a3ed": "사용에 따른 위험은 본인에게 있습니다.",
   "da5fddb339325f89": "사용자 지정 프런트엔드 가이드",
   "cb27bf7770f47446": "신뢰하고 사용",
   "248cca9d2ff58753": "사용자 지정 프런트엔드를 사용할 수 없음",

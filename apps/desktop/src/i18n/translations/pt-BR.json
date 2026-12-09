@@ -21,7 +21,7 @@
   "409574a03a97ad01": "Use the in-app backend",
   "f0a4283faf8a9b3e": "Encerrar",
   "eb7a98801da6a8d7": "Este T3 home não está disponível",
-  "6295c2bf68980dee": "Enter the root URL of a running p0code development server on this device, your LAN or your tailnet.",
+  "6295c2bf68980dee": "Digite a URL raiz de um servidor de desenvolvimento do p0code em execução neste dispositivo, na sua LAN ou na sua tailnet.",
   "be9c862bf6362cf6": "Digite o caminho completo de uma pasta de compilação com index.html.",
   "2fcf62b16083c240": "Não foi possível salvar a preferência da interface",
   "0d4569fb5cff90e0": "Verificando se há uma versão mais recente…",
@@ -57,47 +57,56 @@
   "22f6d79f6b1c145e": "Esta instalação do T3 Code é mais recente do que esta compilação do p0code suporta. Atualize o p0code e importe novamente.",
   "0e95b259c43cb22a": "Importar do T3 Code",
   "3aa0d83d7e3af86e": "Trazer suas conversas, configurações e provedores do T3 Code?",
-  "a1717e44a66303c7": "O p0code guarda seus dados em {home}, separado do T3 Code em {stock}. A importação copia tudo o que é necessário e nunca altera os dados do T3 Code. Você também pode fazer isso depois com `p0 migrate from-t3`.",
+  "0b88503b417fac4c": [
+    "O p0code guarda seus dados em ",
+    ["home"],
+    ", separado do T3 Code em ",
+    ["stock"],
+    ". A importação copia tudo o que é necessário e nunca altera os dados do T3 Code. Você também pode fazer isso depois com `p0 migrate from-t3`."
+  ],
   "32a27c42c766ea00": "Importar",
   "f7d6a20e08b7e498": "Começar do zero",
   "1703b585ce6137db": "Não foi possível importar do T3 Code",
-  "7afa842f230155ad": "{reason} Feche o p0code e execute `p0 migrate from-t3 --force` em um terminal para tentar de novo.",
+  "0333f4705c83adb3": [
+    ["reason"],
+    " Feche o p0code e execute `p0 migrate from-t3 --force` em um terminal para tentar de novo."
+  ],
   "4f12f349194f1c68": "O backend do WSL continua indisponível",
   "31a90274d7331293": "O p0code vai usar o backend do Windows nesta execução e tentar o WSL de novo na próxima vez que o app iniciar.",
   "1d2cdba7f33a334f": "O backend do WSL não pôde iniciar",
   "62bad22063e0541a": "Usando o backend do Windows para que o p0code possa abrir. Reative o backend do WSL em Configurações > Compartilhamento e acesso quando a distro do WSL for corrigida.",
   "05dcaa146c84facb": "Outro servidor do p0code, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `p0 update`. Se o inicializador mais antigo não conseguir atualizar, execute `p0 service uninstall` e, se quiser, reinstale com `p0 service install` a partir de uma CLI atual. Se o `p0` estiver ausente ou desatualizado, reinstale-o com `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh` e passe `--base-dir` com o T3 home do serviço em cada comando. Depois, reabra o p0code. Você também pode definir um p0code_HOME separado e parear com o servidor em execução.",
   "c3e1db030b344a5c": [
-    "The p0code background service is using this T3 home (PID ",
+    "O serviço em segundo plano do p0code está usando este T3 home (PID ",
     ["pid"],
-    ", port ",
+    ", porta ",
     ["port"],
-    ", version ",
+    ", versão ",
     ["version"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Pare-o com `p0 service uninstall`, passando `--base-dir` com este T3 home, e reabra o p0code. Você também pode definir um p0code_HOME separado e parear com o servidor em execução."
   ],
   "51467c280b9348f4": [
-    "The p0code background service is using this T3 home (PID ",
+    "O serviço em segundo plano do p0code está usando este T3 home (PID ",
     ["pid"],
-    ", port ",
+    ", porta ",
     ["port"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Pare-o com `p0 service uninstall`, passando `--base-dir` com este T3 home, e reabra o p0code. Você também pode definir um p0code_HOME separado e parear com o servidor em execução."
   ],
   "b7b1b2d7023d81e3": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "Outro servidor do p0code (por exemplo, `p0 serve` ou um iniciado por SSH) está usando este T3 home (PID ",
     ["pid"],
-    ", port ",
+    ", porta ",
     ["port"],
-    ", version ",
+    ", versão ",
     ["version"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Se um app do p0code em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o p0code. Você também pode definir um p0code_HOME separado e parear com o servidor em execução."
   ],
   "e3e469bc0c667c0c": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "Outro servidor do p0code (por exemplo, `p0 serve` ou um iniciado por SSH) está usando este T3 home (PID ",
     ["pid"],
-    ", port ",
+    ", porta ",
     ["port"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Se um app do p0code em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o p0code. Você também pode definir um p0code_HOME separado e parear com o servidor em execução."
   ],
   "90ccaf218f2b1927": "Configurar Gravação de Tela",
   "bec9cd92b8557fb9": "Configurar Acessibilidade",
@@ -219,12 +228,12 @@
   "212f81a832f97856": "Trazer tudo para a frente",
   "b6cdad5a66a21f36": "Ajuda",
   "cfbdf75fdb0c8102": "Interface personalizada",
-  "2506b0bd64e062e6": "p0code will load this frontend at startup. Switch back anytime from View.",
+  "2506b0bd64e062e6": "O p0code carregará este frontend ao iniciar. Volte quando quiser pelo menu Visualizar.",
   "8186594f19285dea": "URL do servidor de desenvolvimento ou pasta de compilação",
   "d0e24bc088b596e9": "Procurar…",
   "823f1de841139edb": "Use apenas código em que você confia.",
   "bcc8af7701664bbc": "Esta interface e futuras alterações podem acessar seus ambientes conectados e executar comandos com suas permissões.",
-  "9b93b3c15f62a3ed": "Use at your own risk.",
+  "9b93b3c15f62a3ed": "Use por sua conta e risco.",
   "da5fddb339325f89": "Guia de interfaces personalizadas",
   "cb27bf7770f47446": "Confiar e usar",
   "248cca9d2ff58753": "Frontend personalizado indisponível",

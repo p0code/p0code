@@ -21,7 +21,7 @@
   "409574a03a97ad01": "Use the in-app backend",
   "f0a4283faf8a9b3e": "退出",
   "eb7a98801da6a8d7": "此 T3 主目录不可用",
-  "6295c2bf68980dee": "Enter the root URL of a running p0code development server on this device, your LAN or your tailnet.",
+  "6295c2bf68980dee": "输入在此设备、局域网或 tailnet 上运行的 p0code 开发服务器的根 URL。",
   "be9c862bf6362cf6": "请输入包含 index.html 的构建目录的完整路径。",
   "2fcf62b16083c240": "无法保存前端偏好设置",
   "0d4569fb5cff90e0": "正在检查新版本…",
@@ -48,47 +48,56 @@
   "22f6d79f6b1c145e": "这个 T3 Code 安装版本比此 p0code 构建所能理解的更新。请更新 p0code 后再导入。",
   "0e95b259c43cb22a": "从 T3 Code 导入",
   "3aa0d83d7e3af86e": "要把 T3 Code 的对话串、设置和 provider 搬过来吗？",
-  "a1717e44a66303c7": "p0code 把数据存放在 {home}，与 T3 Code 的 {stock} 分开。导入只会拷贝需要的数据，绝不会更动 T3 Code 的数据。之后也可以用 `p0 migrate from-t3` 再导入。",
+  "0b88503b417fac4c": [
+    "p0code 把数据存放在 ",
+    ["home"],
+    "，与 T3 Code 的 ",
+    ["stock"],
+    " 分开。导入只会拷贝需要的数据，绝不会更动 T3 Code 的数据。之后也可以用 `p0 migrate from-t3` 再导入。"
+  ],
   "32a27c42c766ea00": "导入",
   "f7d6a20e08b7e498": "重新开始",
   "1703b585ce6137db": "无法从 T3 Code 导入",
-  "7afa842f230155ad": "{reason} 请结束 p0code，并在终端机运行 `p0 migrate from-t3 --force` 再试一次。",
+  "0333f4705c83adb3": [
+    ["reason"],
+    " 请结束 p0code，并在终端机运行 `p0 migrate from-t3 --force` 再试一次。"
+  ],
   "4f12f349194f1c68": "WSL 后端仍不可用",
   "31a90274d7331293": "本次启动 p0code 将使用 Windows 后端，并在下次启动应用时重试 WSL。",
   "1d2cdba7f33a334f": "WSL 后端无法启动",
   "62bad22063e0541a": "正在回退到 Windows 后端，以便打开 p0code。修复 WSL 发行版后，请在“设置 > 共享与访问”中重新激活 WSL 后端。",
   "05dcaa146c84facb": "另一个 p0code 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `p0 update`。如果旧版启动器无法更新，请运行 `p0 service uninstall`，并可使用当前 CLI 运行 `p0 service install` 重新安装。如果 `p0` 缺失或过旧，请使用 `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh` 重新安装，并在每条命令中通过 `--base-dir` 指定该服务的 T3 主目录。然后重新打开 p0code。你也可以设置单独的 p0code_HOME，并与正在运行的服务器配对。",
   "c3e1db030b344a5c": [
-    "The p0code background service is using this T3 home (PID ",
+    "p0code 后台服务正在使用此 T3 主目录（PID ",
     ["pid"],
-    ", port ",
+    "，端口 ",
     ["port"],
-    ", version ",
+    "，版本 ",
     ["version"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "）。请使用 `p0 service uninstall` 停止它，并通过 `--base-dir` 传入此 T3 主目录，然后重新打开 p0code。你也可以设置单独的 p0code_HOME 并与正在运行的服务器配对。"
   ],
   "51467c280b9348f4": [
-    "The p0code background service is using this T3 home (PID ",
+    "p0code 后台服务正在使用此 T3 主目录（PID ",
     ["pid"],
-    ", port ",
+    "，端口 ",
     ["port"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "）。请使用 `p0 service uninstall` 停止它，并通过 `--base-dir` 传入此 T3 主目录，然后重新打开 p0code。你也可以设置单独的 p0code_HOME 并与正在运行的服务器配对。"
   ],
   "b7b1b2d7023d81e3": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "另一个 p0code 服务器（例如 `p0 serve`，或通过 SSH 启动的服务器）正在使用此 T3 主目录（PID ",
     ["pid"],
-    ", port ",
+    "，端口 ",
     ["port"],
-    ", version ",
+    "，版本 ",
     ["version"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "）。如果是另一台机器上的 p0code 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 p0code。你也可以设置单独的 p0code_HOME 并与正在运行的服务器配对。"
   ],
   "e3e469bc0c667c0c": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "另一个 p0code 服务器（例如 `p0 serve`，或通过 SSH 启动的服务器）正在使用此 T3 主目录（PID ",
     ["pid"],
-    ", port ",
+    "，端口 ",
     ["port"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "）。如果是另一台机器上的 p0code 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 p0code。你也可以设置单独的 p0code_HOME 并与正在运行的服务器配对。"
   ],
   "90ccaf218f2b1927": "设置屏幕录制",
   "bec9cd92b8557fb9": "设置辅助功能",
@@ -207,12 +216,12 @@
   "212f81a832f97856": "前置全部窗口",
   "b6cdad5a66a21f36": "帮助",
   "cfbdf75fdb0c8102": "自定义前端",
-  "2506b0bd64e062e6": "p0code will load this frontend at startup. Switch back anytime from View.",
+  "2506b0bd64e062e6": "p0code 将在启动时加载此前端。随时可以从“视图”切换回来。",
   "8186594f19285dea": "开发服务器 URL 或构建目录",
   "d0e24bc088b596e9": "浏览…",
   "823f1de841139edb": "请仅使用你信任的代码。",
   "bcc8af7701664bbc": "此前端及其后续修改可以访问已连接的环境，并以你的权限执行命令。",
-  "9b93b3c15f62a3ed": "Use at your own risk.",
+  "9b93b3c15f62a3ed": "使用风险自负。",
   "da5fddb339325f89": "自定义前端指南",
   "cb27bf7770f47446": "信任并使用",
   "248cca9d2ff58753": "自定义前端不可用",

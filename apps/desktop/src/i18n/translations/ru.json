@@ -21,7 +21,7 @@
   "409574a03a97ad01": "Use the in-app backend",
   "f0a4283faf8a9b3e": "Завершить",
   "eb7a98801da6a8d7": "Этот домашний каталог T3 недоступен",
-  "6295c2bf68980dee": "Enter the root URL of a running p0code development server on this device, your LAN or your tailnet.",
+  "6295c2bf68980dee": "Введите корневой URL запущенного сервера разработки p0code на этом устройстве, в вашей локальной сети или tailnet.",
   "be9c862bf6362cf6": "Укажите полный путь к папке сборки с файлом index.html.",
   "2fcf62b16083c240": "Не удалось сохранить выбор интерфейса",
   "0d4569fb5cff90e0": "Поиск новой версии…",
@@ -61,47 +61,56 @@
   "22f6d79f6b1c145e": "Эта установка T3 Code новее, чем поддерживает данная сборка p0code. Обновите p0code и повторите импорт.",
   "0e95b259c43cb22a": "Импорт из T3 Code",
   "3aa0d83d7e3af86e": "Перенести треды, настройки и провайдеры из T3 Code?",
-  "a1717e44a66303c7": "p0code хранит данные в {home}, отдельно от T3 Code в {stock}. Импорт копирует всё необходимое и никогда не изменяет данные T3 Code. Это можно сделать и позже командой `p0 migrate from-t3`.",
+  "0b88503b417fac4c": [
+    "p0code хранит данные в ",
+    ["home"],
+    ", отдельно от T3 Code в ",
+    ["stock"],
+    ". Импорт копирует всё необходимое и никогда не изменяет данные T3 Code. Это можно сделать и позже командой `p0 migrate from-t3`."
+  ],
   "32a27c42c766ea00": "Импортировать",
   "f7d6a20e08b7e498": "Начать заново",
   "1703b585ce6137db": "Не удалось импортировать из T3 Code",
-  "7afa842f230155ad": "{reason} Закройте p0code и выполните `p0 migrate from-t3 --force` в терминале, чтобы повторить попытку.",
+  "0333f4705c83adb3": [
+    ["reason"],
+    " Закройте p0code и выполните `p0 migrate from-t3 --force` в терминале, чтобы повторить попытку."
+  ],
   "4f12f349194f1c68": "Бэкенд WSL по-прежнему недоступен",
   "31a90274d7331293": "p0code использует бэкенд Windows при этом запуске и повторит попытку с WSL при следующем запуске приложения.",
   "1d2cdba7f33a334f": "Не удалось запустить бэкенд WSL",
   "62bad22063e0541a": "Переключение на бэкенд Windows, чтобы p0code мог открыться. Снова включите бэкенд WSL в Настройки > Общий доступ, когда дистрибутив WSL будет исправлен.",
   "05dcaa146c84facb": "Этот каталог данных использует другой сервер p0code, например фоновая служба, или для него настроена старая фоновая служба. Остановите этот сервер или попробуйте `p0 update`. Если старый лаунчер не может обновиться, выполните `p0 service uninstall` и при необходимости переустановите командой `p0 service install` из актуального CLI. Если `p0` отсутствует или устарел, переустановите его командой `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh` и передавайте в каждую команду `--base-dir` с домашним каталогом T3 этой службы. Затем снова откройте p0code. Также можно задать отдельный p0code_HOME и выполнить сопряжение с запущенным сервером.",
   "c3e1db030b344a5c": [
-    "The p0code background service is using this T3 home (PID ",
+    "Этот домашний каталог T3 использует фоновая служба p0code (PID ",
     ["pid"],
-    ", port ",
+    ", порт ",
     ["port"],
-    ", version ",
+    ", версия ",
     ["version"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Остановите её командой `p0 service uninstall`, передав `--base-dir` с этим домашним каталогом T3, и снова откройте p0code. Также можно задать отдельный p0code_HOME и выполнить сопряжение с запущенным сервером."
   ],
   "51467c280b9348f4": [
-    "The p0code background service is using this T3 home (PID ",
+    "Этот домашний каталог T3 использует фоновая служба p0code (PID ",
     ["pid"],
-    ", port ",
+    ", порт ",
     ["port"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Остановите её командой `p0 service uninstall`, передав `--base-dir` с этим домашним каталогом T3, и снова откройте p0code. Также можно задать отдельный p0code_HOME и выполнить сопряжение с запущенным сервером."
   ],
   "b7b1b2d7023d81e3": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "Этот домашний каталог T3 использует другой сервер p0code (например, `p0 serve` или запущенный через SSH) (PID ",
     ["pid"],
-    ", port ",
+    ", порт ",
     ["port"],
-    ", version ",
+    ", версия ",
     ["version"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Если его запустило через SSH приложение p0code на другом компьютере, это приложение перезапустит его: удалите или отключите там это SSH-окружение либо закройте то приложение. Затем остановите сервер и снова откройте p0code. Также можно задать отдельный p0code_HOME и выполнить сопряжение с запущенным сервером."
   ],
   "e3e469bc0c667c0c": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "Этот домашний каталог T3 использует другой сервер p0code (например, `p0 serve` или запущенный через SSH) (PID ",
     ["pid"],
-    ", port ",
+    ", порт ",
     ["port"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Если его запустило через SSH приложение p0code на другом компьютере, это приложение перезапустит его: удалите или отключите там это SSH-окружение либо закройте то приложение. Затем остановите сервер и снова откройте p0code. Также можно задать отдельный p0code_HOME и выполнить сопряжение с запущенным сервером."
   ],
   "90ccaf218f2b1927": "Настроить запись экрана",
   "bec9cd92b8557fb9": "Настроить универсальный доступ",
@@ -223,12 +232,12 @@
   "212f81a832f97856": "Все окна на передний план",
   "b6cdad5a66a21f36": "Справка",
   "cfbdf75fdb0c8102": "Свой интерфейс",
-  "2506b0bd64e062e6": "p0code will load this frontend at startup. Switch back anytime from View.",
+  "2506b0bd64e062e6": "p0code будет загружать этот интерфейс при запуске. Вернуться можно в любой момент через «Вид».",
   "8186594f19285dea": "URL сервера разработки или папка сборки",
   "d0e24bc088b596e9": "Обзор…",
   "823f1de841139edb": "Используйте только проверенный код.",
   "bcc8af7701664bbc": "Этот интерфейс и его будущие версии могут обращаться к подключённым окружениям и выполнять команды с вашими правами.",
-  "9b93b3c15f62a3ed": "Use at your own risk.",
+  "9b93b3c15f62a3ed": "Используйте на свой страх и риск.",
   "da5fddb339325f89": "Руководство по своим интерфейсам",
   "cb27bf7770f47446": "Доверять и использовать",
   "248cca9d2ff58753": "Собственный фронтенд недоступен",

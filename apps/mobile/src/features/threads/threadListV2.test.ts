@@ -274,6 +274,49 @@ describe("resolveThreadListV2Status", () => {
     ).toBe("waiting");
   });
 
+  it("applies the background-work override to row status", () => {
+    const background = makeThread({
+      id: ThreadId.make("bg-row"),
+      title: "Background row",
+      runtime: {
+        status: "idle",
+        activeRunId: null,
+        pendingBackgroundWork: true,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: null,
+        lastError: null,
+        updatedAt: NOW,
+      },
+    });
+
+    expect(resolveThreadListV2RowStatus(background)).toBe("working");
+    expect(
+      resolveThreadListV2RowStatus({
+        ...background,
+        runtime: { ...background.runtime!, pendingBackgroundWork: false },
+      }),
+    ).toBe("waiting");
+  });
+
+  it("keeps a running thread blocked on a thread wait as Waiting despite background work", () => {
+    const raw = makeRawThreadShell({
+      status: "running",
+      activeRunId: RunId.make("run-wait-bg"),
+      latestRunId: RunId.make("run-wait-bg"),
+    });
+    const blocked = presentThreadShell(
+      environmentId,
+      decodeThreadShell({ ...raw, blockedOnThreadWait: true }),
+    );
+    const withBackground = {
+      ...blocked,
+      runtime: { ...blocked.runtime!, pendingBackgroundWork: true },
+    };
+
+    expect(resolveThreadListV2Status(withBackground)).toBe("waiting");
+    expect(resolveThreadListV2RowStatus(withBackground)).toBe("waiting");
+  });
+
   it.each(["interrupted", "cancelled"] as const)(
     "does not present a %s run as an unseen completion",
     (status) => {

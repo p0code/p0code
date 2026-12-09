@@ -1,6 +1,11 @@
 // @effect-diagnostics globalDate:off -- Tests exercise local calendar snooze boundaries.
 import * as DateTime from "effect/DateTime";
-import { RunId, RuntimeRequestId } from "@t3tools/contracts";
+import {
+  isOpenEndedSnooze,
+  OPEN_ENDED_SNOOZE_UNTIL,
+  RunId,
+  RuntimeRequestId,
+} from "@t3tools/contracts";
 import { ThreadId } from "@t3tools/contracts";
 import { TurnId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -11,6 +16,7 @@ import {
   effectiveSnoozed,
   hasUnseenRunFailure,
   resolveSnoozePresets,
+  snoozeWakeLabel,
   threadWokeAt,
   isThreadWokeUnseen,
   type ThreadSnoozeShell,
@@ -273,6 +279,13 @@ describe("resolveSnoozePresets", () => {
     });
     expect(presets.map((preset) => preset.id)).toEqual(["at:monday:09:00", "indefinite"]);
     expect(new Date(presets[0]!.snoozedUntil)).toEqual(localDate(2026, 4, 20, 9));
+  });
+
+  it("keeps Indefinitely a snooze, apart from Hide, which auto-archives", () => {
+    const indefinite = resolveSnoozePresets(new Date(NOW)).at(-1)!;
+    expect(isOpenEndedSnooze(indefinite.snoozedUntil)).toBe(false);
+    expect(snoozeWakeLabel(indefinite.snoozedUntil, { now: NOW })).toBe("∞");
+    expect(snoozeWakeLabel(OPEN_ENDED_SNOOZE_UNTIL, { now: NOW })).toBe("Hidden");
   });
 });
 

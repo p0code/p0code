@@ -21,7 +21,7 @@
   "409574a03a97ad01": "Use the in-app backend",
   "f0a4283faf8a9b3e": "Avsluta",
   "eb7a98801da6a8d7": "Den här T3-hemkatalogen är inte tillgänglig",
-  "6295c2bf68980dee": "Enter the root URL of a running p0code development server on this device, your LAN or your tailnet.",
+  "6295c2bf68980dee": "Ange rot-URL:en till en körande p0code-utvecklingsserver på den här enheten, ditt LAN eller ditt tailnet.",
   "be9c862bf6362cf6": "Ange hela sökvägen till en byggmapp med index.html.",
   "2fcf62b16083c240": "Det gick inte att spara valet av gränssnitt",
   "0d4569fb5cff90e0": "Söker efter en nyare version…",
@@ -65,47 +65,56 @@
   "22f6d79f6b1c145e": "Den här T3 Code-installationen är nyare än vad den här p0code-versionen förstår. Uppdatera p0code och importera igen.",
   "0e95b259c43cb22a": "Importera från T3 Code",
   "3aa0d83d7e3af86e": "Vill du ta med trådar, inställningar och leverantörer från T3 Code?",
-  "a1717e44a66303c7": "p0code sparar sina data i {home}, åtskilt från T3 Code i {stock}. Importen kopierar allt som behövs och ändrar aldrig T3 Codes data. Du kan också göra det senare med `p0 migrate from-t3`.",
+  "0b88503b417fac4c": [
+    "p0code sparar sina data i ",
+    ["home"],
+    ", åtskilt från T3 Code i ",
+    ["stock"],
+    ". Importen kopierar allt som behövs och ändrar aldrig T3 Codes data. Du kan också göra det senare med `p0 migrate from-t3`."
+  ],
   "32a27c42c766ea00": "Importera",
   "f7d6a20e08b7e498": "Börja om",
   "1703b585ce6137db": "Det gick inte att importera från T3 Code",
-  "7afa842f230155ad": "{reason} Avsluta p0code och kör `p0 migrate from-t3 --force` i en terminal för att försöka igen.",
+  "0333f4705c83adb3": [
+    ["reason"],
+    " Avsluta p0code och kör `p0 migrate from-t3 --force` i en terminal för att försöka igen."
+  ],
   "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
   "31a90274d7331293": "p0code använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
   "62bad22063e0541a": "Faller tillbaka på Windows-backend så att p0code kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
   "05dcaa146c84facb": "En annan p0code-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `p0 update`. Om den äldre startaren inte kan uppdatera kör du `p0 service uninstall` och installerar eventuellt om med `p0 service install` från ett aktuellt CLI. Installera om `p0` med `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh` om det saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens T3-hemkatalog till varje kommando. Öppna sedan p0code igen. Du kan också ange en separat p0code_HOME och parkoppla med servern som körs.",
   "c3e1db030b344a5c": [
-    "The p0code background service is using this T3 home (PID ",
+    "p0codes bakgrundstjänst använder den här T3-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stoppa den med `p0 service uninstall`, med `--base-dir` satt till den här T3-hemkatalogen, och öppna p0code igen. Du kan också ange en separat p0code_HOME och parkoppla med servern som körs."
   ],
   "51467c280b9348f4": [
-    "The p0code background service is using this T3 home (PID ",
+    "p0codes bakgrundstjänst använder den här T3-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stoppa den med `p0 service uninstall`, med `--base-dir` satt till den här T3-hemkatalogen, och öppna p0code igen. Du kan också ange en separat p0code_HOME och parkoppla med servern som körs."
   ],
   "b7b1b2d7023d81e3": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "En annan p0code-server (till exempel `p0 serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Om en p0code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna p0code igen. Du kan också ange en separat p0code_HOME och parkoppla med servern som körs."
   ],
   "e3e469bc0c667c0c": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "En annan p0code-server (till exempel `p0 serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Om en p0code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna p0code igen. Du kan också ange en separat p0code_HOME och parkoppla med servern som körs."
   ],
   "90ccaf218f2b1927": "Konfigurera skärminspelning",
   "bec9cd92b8557fb9": "Konfigurera hjälpmedel",
@@ -224,12 +233,12 @@
   "212f81a832f97856": "Lägg alla överst",
   "b6cdad5a66a21f36": "Hjälp",
   "cfbdf75fdb0c8102": "Anpassat gränssnitt",
-  "2506b0bd64e062e6": "p0code will load this frontend at startup. Switch back anytime from View.",
+  "2506b0bd64e062e6": "p0code läser in det här gränssnittet vid start. Byt tillbaka när som helst via Visa.",
   "8186594f19285dea": "Utvecklingsserverns URL eller byggmapp",
   "d0e24bc088b596e9": "Bläddra…",
   "823f1de841139edb": "Använd bara kod du litar på.",
   "bcc8af7701664bbc": "Gränssnittet och framtida ändringar kan komma åt dina anslutna miljöer och köra kommandon med dina behörigheter.",
-  "9b93b3c15f62a3ed": "Use at your own risk.",
+  "9b93b3c15f62a3ed": "Använd på egen risk.",
   "da5fddb339325f89": "Guide till anpassade gränssnitt",
   "cb27bf7770f47446": "Lita på och använd",
   "248cca9d2ff58753": "Eget gränssnitt är inte tillgängligt",

@@ -21,7 +21,7 @@
   "409574a03a97ad01": "Use the in-app backend",
   "f0a4283faf8a9b3e": "Beenden",
   "eb7a98801da6a8d7": "Dieses T3-Home ist nicht verfügbar",
-  "6295c2bf68980dee": "Enter the root URL of a running p0code development server on this device, your LAN or your tailnet.",
+  "6295c2bf68980dee": "Gib die Stamm-URL eines laufenden p0code-Entwicklungsservers auf diesem Gerät, in deinem LAN oder deinem Tailnet ein.",
   "be9c862bf6362cf6": "Gib den vollständigen Pfad zu einem Build-Ordner mit index.html ein.",
   "2fcf62b16083c240": "Die Frontend-Einstellung konnte nicht gespeichert werden",
   "0d4569fb5cff90e0": "Nach einer neueren Version wird gesucht…",
@@ -63,47 +63,56 @@
   "22f6d79f6b1c145e": "Diese T3 Code-Installation ist neuer als diese p0code-Version. Aktualisiere p0code und importiere dann erneut.",
   "0e95b259c43cb22a": "Aus T3 Code importieren",
   "3aa0d83d7e3af86e": "Threads, Einstellungen und Provider aus T3 Code übernehmen?",
-  "a1717e44a66303c7": "p0code speichert seine Daten in {home}, getrennt von T3 Code in {stock}. Beim Import wird alles Nötige kopiert, die Daten von T3 Code werden nie verändert. Du kannst das auch später mit `p0 migrate from-t3` erledigen.",
+  "0b88503b417fac4c": [
+    "p0code speichert seine Daten in ",
+    ["home"],
+    ", getrennt von T3 Code in ",
+    ["stock"],
+    ". Beim Import wird alles Nötige kopiert, die Daten von T3 Code werden nie verändert. Du kannst das auch später mit `p0 migrate from-t3` erledigen."
+  ],
   "32a27c42c766ea00": "Importieren",
   "f7d6a20e08b7e498": "Neu beginnen",
   "1703b585ce6137db": "Import aus T3 Code fehlgeschlagen",
-  "7afa842f230155ad": "{reason} Beende p0code und führe `p0 migrate from-t3 --force` in einem Terminal aus, um es erneut zu versuchen.",
+  "0333f4705c83adb3": [
+    ["reason"],
+    " Beende p0code und führe `p0 migrate from-t3 --force` in einem Terminal aus, um es erneut zu versuchen."
+  ],
   "4f12f349194f1c68": "Das WSL-Backend ist weiterhin nicht verfügbar",
   "31a90274d7331293": "p0code verwendet für diesen Start das Windows-Backend und versucht es beim nächsten App-Start erneut mit WSL.",
   "1d2cdba7f33a334f": "Das WSL-Backend konnte nicht starten",
   "62bad22063e0541a": "Es wird auf das Windows-Backend ausgewichen, damit p0code sich öffnen kann. Aktiviere das WSL-Backend unter Einstellungen > Freigabe & Zugriff wieder, sobald die WSL-Distribution repariert ist.",
   "05dcaa146c84facb": "Ein anderer p0code-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `p0 update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `p0 service uninstall` aus und installiere ihn optional mit `p0 service install` aus einer aktuellen CLI neu. Installiere `p0` mit `curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/scripts/install.sh | sh` neu, wenn es fehlt oder veraltet ist, und übergib jedem Befehl `--base-dir` mit dem T3-Home des Dienstes. Öffne p0code dann erneut. Du kannst auch ein separates p0code_HOME setzen und mit dem laufenden Server koppeln.",
   "c3e1db030b344a5c": [
-    "The p0code background service is using this T3 home (PID ",
+    "Der p0code-Hintergrunddienst verwendet dieses T3-Home (PID ",
     ["pid"],
-    ", port ",
+    ", Port ",
     ["port"],
-    ", version ",
+    ", Version ",
     ["version"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stoppe ihn mit `p0 service uninstall` und übergib dabei `--base-dir` mit diesem T3-Home, und öffne p0code dann erneut. Du kannst auch ein separates p0code_HOME setzen und mit dem laufenden Server koppeln."
   ],
   "51467c280b9348f4": [
-    "The p0code background service is using this T3 home (PID ",
+    "Der p0code-Hintergrunddienst verwendet dieses T3-Home (PID ",
     ["pid"],
-    ", port ",
+    ", Port ",
     ["port"],
-    "). Stop it with `p0 service uninstall`, passing `--base-dir` with this T3 home, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stoppe ihn mit `p0 service uninstall` und übergib dabei `--base-dir` mit diesem T3-Home, und öffne p0code dann erneut. Du kannst auch ein separates p0code_HOME setzen und mit dem laufenden Server koppeln."
   ],
   "b7b1b2d7023d81e3": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "Ein anderer p0code-Server (zum Beispiel `p0 serve` oder einer, der über SSH gestartet wurde) verwendet dieses T3-Home (PID ",
     ["pid"],
-    ", port ",
+    ", Port ",
     ["port"],
-    ", version ",
+    ", Version ",
     ["version"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Wenn eine p0code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne p0code erneut. Du kannst auch ein separates p0code_HOME setzen und mit dem laufenden Server koppeln."
   ],
   "e3e469bc0c667c0c": [
-    "Another p0code server (for example `p0 serve`, or one started over SSH) is using this T3 home (PID ",
+    "Ein anderer p0code-Server (zum Beispiel `p0 serve` oder einer, der über SSH gestartet wurde) verwendet dieses T3-Home (PID ",
     ["pid"],
-    ", port ",
+    ", Port ",
     ["port"],
-    "). If a p0code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen p0code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Wenn eine p0code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne p0code erneut. Du kannst auch ein separates p0code_HOME setzen und mit dem laufenden Server koppeln."
   ],
   "90ccaf218f2b1927": "Bildschirmaufnahme einrichten",
   "bec9cd92b8557fb9": "Bedienungshilfen einrichten",
@@ -222,12 +231,12 @@
   "212f81a832f97856": "Alle nach vorne bringen",
   "b6cdad5a66a21f36": "Hilfe",
   "cfbdf75fdb0c8102": "Eigenes Frontend",
-  "2506b0bd64e062e6": "p0code will load this frontend at startup. Switch back anytime from View.",
+  "2506b0bd64e062e6": "p0code lädt dieses Frontend beim Start. Über „Ansicht“ kannst du jederzeit zurückwechseln.",
   "8186594f19285dea": "Entwicklungsserver-URL oder Build-Ordner",
   "d0e24bc088b596e9": "Durchsuchen…",
   "823f1de841139edb": "Verwende nur Code, dem du vertraust.",
   "bcc8af7701664bbc": "Dieses Frontend und künftige Änderungen können auf deine verbundenen Umgebungen zugreifen und Befehle mit deinen Berechtigungen ausführen.",
-  "9b93b3c15f62a3ed": "Use at your own risk.",
+  "9b93b3c15f62a3ed": "Nutzung auf eigenes Risiko.",
   "da5fddb339325f89": "Anleitung für eigene Frontends",
   "cb27bf7770f47446": "Vertrauen und verwenden",
   "248cca9d2ff58753": "Eigenes Frontend nicht verfügbar",
