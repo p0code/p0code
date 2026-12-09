@@ -81,6 +81,8 @@ struct DeployForm {
 
 struct EnvForm {
     project_id: String,
+    /// The target the values were typed for; the server resolves the project's current mapping.
+    mapping: String,
     environment: DeployEnvTarget,
     vars: Option<Entity<TextareaState>>,
     remove: Option<Entity<InputState>>,
@@ -122,6 +124,8 @@ pub struct DeployUiState {
 
     add_provider: String,
     link_token: Option<Entity<InputState>>,
+    /// Which provider and account the token field was typed for; it starts empty for another.
+    link_token_key: String,
     token_relink: Option<String>,
     cli_status: HashMap<String, DeployCliStatus>,
     cli_error: HashMap<String, String>,
@@ -446,6 +450,11 @@ impl P0App {
                     Ok(overview) => {
                         state.overview = Some(overview);
                         state.overview_error = None;
+                        // What was read about targets, domains and deployments may be older than
+                        // this overview; the page asks again as it draws.
+                        state.provider_projects_asked.clear();
+                        state.domains_asked.clear();
+                        state.status_asked.clear();
                     }
                     Err(err) => state.overview_error = Some(failure_text(&err)),
                 }
@@ -761,7 +770,7 @@ impl P0App {
     fn link_with_token(
         &mut self,
         plugin_id: String,
-        token: String,
+        token: Option<String>,
         account_id: Option<String>,
         cx: &mut Context<Self>,
     ) {
@@ -773,7 +782,7 @@ impl P0App {
                         account_id,
                         label: None,
                         team_id: None,
-                        token: Some(token),
+                        token,
                         auth: None,
                         profile_ids: None,
                     })
@@ -823,6 +832,7 @@ impl P0App {
             }
             p0_protocol::DeployLinkResult::Pending { authorize_url } => {
                 // The provider's own browser sign-in; the native page cannot embed it.
+                self.settings_ui.deploy.link_token = None;
                 crate::external::open(authorize_url, cx);
             }
             p0_protocol::DeployLinkResult::Unknown => {}
@@ -963,6 +973,7 @@ impl P0App {
         mapping: Option<DeployMappingTarget>,
         cx: &mut Context<Self>,
     ) {
+        let mapped = project_id.clone();
         self.deploy_write(
             move |client| async move {
                 client
@@ -972,7 +983,25 @@ impl P0App {
                     })
                     .await
             },
-            |_, _, _| {},
+            move |this, _, _| {
+                // Typed values and a reviewed deploy belong to the target they were opened for.
+                let state = &mut this.settings_ui.deploy;
+                state.domains.remove(&mapped);
+                if state
+                    .env_form
+                    .as_ref()
+                    .is_some_and(|f| f.project_id == mapped)
+                {
+                    state.env_form = None;
+                }
+                if state
+                    .deploy_form
+                    .as_ref()
+                    .is_some_and(|f| f.project_id == mapped)
+                {
+                    state.deploy_form = None;
+                }
+            },
             cx,
         );
     }
@@ -1123,6 +1152,7 @@ impl P0App {
         self.settings_ui.deploy.deploy_form = None;
         self.settings_ui.deploy.env_form = Some(EnvForm {
             project_id,
+            mapping: mapping_key(mapping),
             environment: match mapping.default_environment {
                 DeployEnvironment::Production => DeployEnvTarget::Production,
                 _ => DeployEnvTarget::Preview,
@@ -1139,6 +1169,16 @@ impl P0App {
             return;
         };
         let project_id = form.project_id.clone();
+        let reviewed = form.mapping.clone();
+        if self.mapping_for(&project_id).map(|m| mapping_key(&m)) != Some(reviewed) {
+            self.settings_ui.deploy.env_form = None;
+            self.settings_ui.deploy.action_error = Some(
+                self.text("The project now deploys somewhere else. Nothing was saved; open Env vars again.")
+                    .to_string(),
+            );
+            cx.notify();
+            return;
+        }
         let environment = form.environment;
         let secret = form.secret;
         let vars = form
@@ -1727,6 +1767,7 @@ impl P0App {
             selected.clone(),
             |this, value, _, cx| {
                 this.settings_ui.deploy.add_provider = value;
+                this.settings_ui.deploy.link_token = None;
                 this.settings_ui.deploy.notice = None;
                 cx.notify();
             },
@@ -1756,6 +1797,7 @@ impl P0App {
                 ui::ghost_label_button(palette, "deploy-add-cancel", self.text("Cancel")).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.settings_ui.deploy.add_provider.clear();
+                        this.settings_ui.deploy.link_token = None;
                         this.settings_ui.deploy.login = None;
                         cx.notify();
                     }),
@@ -1928,18 +1970,34 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let hint: SharedString = self.text("Access token");
-        let save_label = self.text("Link with access token");
+        let needs_token = provider.cli_auth == Some(true);
+        let save_label = if needs_token {
+            self.text("Link with access token")
+        } else {
+            self.text("Sign in")
+        };
         let suffix = account_id.as_deref().unwrap_or("add").to_owned();
-        let input = ui::field(
-            &mut self.settings_ui.deploy.link_token,
-            String::new(),
-            hint,
-            window,
-            cx,
-        );
+        let key = format!("{}/{suffix}", provider.plugin_id);
+        if self.settings_ui.deploy.link_token_key != key {
+            self.settings_ui.deploy.link_token = None;
+            self.settings_ui.deploy.link_token_key = key;
+        }
+        let input = self
+            .settings_ui
+            .deploy
+            .link_token
+            .get_or_insert_with(|| {
+                cx.new(|cx| InputState::new(window, cx).placeholder(hint).masked(true))
+            })
+            .clone();
         let plugin_id = provider.plugin_id.clone();
         let token = input.clone();
-        self.row(palette, "Access token", "Sign in with an access token.")
+        let description = if needs_token {
+            "Sign in with an access token."
+        } else {
+            "Sign in on the deploy host, or type an access token to link with it."
+        };
+        self.row(palette, "Access token", description)
             .control(
                 div()
                     .flex()
@@ -1954,8 +2012,9 @@ impl P0App {
                         )
                         .disabled(self.settings_ui.deploy.busy)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            let token = token.read(cx).value().trim().to_owned();
-                            if token.is_empty() {
+                            let typed = token.read(cx).value().trim().to_owned();
+                            let token = (!typed.is_empty()).then_some(typed);
+                            if needs_token && token.is_none() {
                                 return;
                             }
                             this.link_with_token(plugin_id.clone(), token, account_id.clone(), cx);

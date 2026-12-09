@@ -582,9 +582,17 @@ impl P0App {
         if matches!(&self.dialog, Some(Dialog::CheckoutPullRequest(d)) if d.preparing.is_some()) {
             return;
         }
+        // Creating a project cannot be taken back, and a late answer would land on whatever the
+        // user opened next.
+        if matches!(&self.dialog, Some(Dialog::NewProject { busy: true, .. })) {
+            return;
+        }
         if let Some(dialog) = self.dialog.take() {
-            // Kept while it fades out.
-            self.motion.leaving_dialog = Some(dialog);
+            // Kept while it fades out; the team dialog has inputs and closes at once.
+            self.motion.leaving_dialog = match dialog {
+                Dialog::ThreadTeam(_) => None,
+                other => Some(other),
+            };
             // A dialog opened from Settings returns there; the chat's composer would close it.
             if self.modal_open() {
                 window.focus(&self.modal.focus, cx);

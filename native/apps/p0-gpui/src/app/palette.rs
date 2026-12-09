@@ -380,7 +380,7 @@ impl P0App {
             .filter(|id| {
                 self.selected_shell()
                     .thread_by_id(id)
-                    .is_some_and(|t| self.can_count_context(t))
+                    .is_some_and(|t| self.can_count_context(&self.selected_env, t))
             })
         {
             action(

@@ -490,6 +490,9 @@ impl P0App {
             Some(dialog) => (dialog, true),
             None => (self.motion.leaving_dialog.as_ref()?, false),
         };
+        if matches!(dialog, Dialog::ThreadTeam(_)) {
+            return None;
+        }
         let fade = self.motion.dialog;
         // Neither is a field with a confirm button, so each draws its own.
         match dialog {

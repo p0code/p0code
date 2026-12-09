@@ -1407,7 +1407,7 @@ impl P0App {
             .can_set_thread_team(&p0_client::EnvKey::Local)
             .then(|| label("Thread team"));
         let context = self
-            .can_count_context(thread)
+            .can_count_context(&p0_client::EnvKey::Local, thread)
             .then(|| label("What fills the context"));
         let pin = self.server_capability("threadPinning").then(|| {
             let pinned = thread.pinned_at.is_some();

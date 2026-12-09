@@ -162,6 +162,19 @@ pub struct TeamsUiState {
     members: HashMap<String, MemberInputs>,
 }
 
+/// A member copied from the default into a thread's team keeps its id, so the inputs are kept per
+/// target; otherwise text typed in one editor would show up in, and save into, the other.
+fn member_key(target: TeamTarget, id: &str) -> String {
+    format!("{target:?}/{id}")
+}
+
+impl TeamsUiState {
+    /// A thread team dialog opens with its saved text, not what an earlier one left typed.
+    pub(crate) fn forget_thread_inputs(&mut self) {
+        self.members.retain(|key, _| !key.starts_with("Thread/"));
+    }
+}
+
 impl P0App {
     fn model_select(
         &self,
@@ -370,7 +383,7 @@ impl P0App {
             .settings_ui
             .teams
             .members
-            .entry(member.id.clone())
+            .entry(member_key(target, &member.id))
             .or_default();
         let name = ui::field(&mut inputs.name, member.name.clone(), name_hint, window, cx);
         let when = ui::field(
@@ -480,7 +493,10 @@ impl P0App {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let mut next = remove_team.clone();
                             next.members.retain(|m| m.id != remove_id);
-                            this.settings_ui.teams.members.remove(&remove_id);
+                            this.settings_ui
+                                .teams
+                                .members
+                                .remove(&member_key(target, &remove_id));
                             this.commit_team(target, Some(&next), cx);
                         })),
                     ),
@@ -688,6 +704,30 @@ impl P0App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copied_member_has_separate_inputs_per_editor() {
+        assert_ne!(
+            member_key(TeamTarget::Default, "m1"),
+            member_key(TeamTarget::Thread, "m1")
+        );
+        let mut state = TeamsUiState::default();
+        state.members.insert(
+            member_key(TeamTarget::Thread, "m1"),
+            MemberInputs::default(),
+        );
+        state.members.insert(
+            member_key(TeamTarget::Default, "m1"),
+            MemberInputs::default(),
+        );
+        state.forget_thread_inputs();
+        assert_eq!(state.members.len(), 1);
+        assert!(
+            state
+                .members
+                .contains_key(&member_key(TeamTarget::Default, "m1"))
+        );
+    }
 
     fn entry(instance: &str, model: Option<&str>) -> BlockedModel {
         BlockedModel {

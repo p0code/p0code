@@ -66,6 +66,9 @@ use crate::remote::{EnvironmentId, verify_environment};
 const DEFAULT_PING_INTERVAL: Duration = Duration::from_secs(5);
 const DEFAULT_LIVENESS_TIMEOUT: Duration = Duration::from_secs(15);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Source builds and image pulls run for many minutes on the server (up to 30 for a Docker
+/// build); the ordinary deadline would interrupt them.
+pub(crate) const BUILD_TIMEOUT: Duration = Duration::from_secs(35 * 60);
 const RETRY_BASE_DELAY: Duration = Duration::from_millis(500);
 const RETRY_MAX_DELAY: Duration = Duration::from_secs(30);
 const HEALTHY_RESET_AFTER: Duration = Duration::from_secs(30);
@@ -673,7 +676,8 @@ impl RpcClient {
     }
 
     pub async fn docker_deploy(&self, input: &DockerDeployInput) -> Result<DockerApp, ClientError> {
-        self.request(RPC_DOCKER_DEPLOY, input).await
+        self.request_with_timeout(RPC_DOCKER_DEPLOY, input, BUILD_TIMEOUT)
+            .await
     }
 
     pub async fn docker_action(

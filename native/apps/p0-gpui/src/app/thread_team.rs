@@ -66,6 +66,7 @@ impl P0App {
             .server_settings()
             .unwrap_or_else(|| serde_json::json!({}));
         let (choice, draft) = saved_choice(&settings, &thread_id);
+        self.settings_ui.teams.forget_thread_inputs();
         self.dialog = Some(Dialog::ThreadTeam(Box::new(ThreadTeamDialog {
             thread_id,
             choice,

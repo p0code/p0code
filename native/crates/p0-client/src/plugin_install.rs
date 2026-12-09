@@ -8,7 +8,7 @@ use p0_protocol::{
 use serde_json::json;
 
 use crate::error::ClientError;
-use crate::ws::RpcClient;
+use crate::ws::{BUILD_TIMEOUT, RpcClient};
 
 impl RpcClient {
     pub async fn plugins_installed_list(&self) -> Result<PluginsInstalledList, ClientError> {
@@ -21,8 +21,12 @@ impl RpcClient {
         &self,
         source: &str,
     ) -> Result<PluginInstallationResult, ClientError> {
-        self.request(RPC_PLUGINS_INSTALL, &json!({ "source": source }))
-            .await
+        self.request_with_timeout(
+            RPC_PLUGINS_INSTALL,
+            &json!({ "source": source }),
+            BUILD_TIMEOUT,
+        )
+        .await
     }
 
     /// Fetches a newer version from `source`, or from where the plugin came from.
@@ -35,14 +39,15 @@ impl RpcClient {
         if let Some(source) = source {
             input["source"] = json!(source);
         }
-        self.request(RPC_PLUGINS_UPDATE, &input).await
+        self.request_with_timeout(RPC_PLUGINS_UPDATE, &input, BUILD_TIMEOUT)
+            .await
     }
 
     pub async fn plugins_shop_update(
         &self,
         id: &str,
     ) -> Result<PluginInstallationResult, ClientError> {
-        self.request(RPC_PLUGINS_SHOP_UPDATE, &json!({ "id": id }))
+        self.request_with_timeout(RPC_PLUGINS_SHOP_UPDATE, &json!({ "id": id }), BUILD_TIMEOUT)
             .await
     }
 

@@ -58,8 +58,8 @@ fn percent(value: f64) -> String {
 
 impl P0App {
     /// Whether the thread's agent can say what fills its context (Claude only).
-    pub(crate) fn can_count_context(&self, thread: &ThreadShell) -> bool {
-        self.bridge.server_config().is_some_and(|config| {
+    pub(crate) fn can_count_context(&self, env: &EnvKey, thread: &ThreadShell) -> bool {
+        self.bridge.server_config_for(env).is_some_and(|config| {
             config.providers.iter().any(|provider| {
                 provider.instance_id == thread.model_selection.instance_id
                     && provider.driver == "claudeAgent"
