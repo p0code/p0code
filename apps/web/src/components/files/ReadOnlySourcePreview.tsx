@@ -103,6 +103,7 @@ export default function ReadOnlySourcePreview(props: {
     <div
       ref={wrapper}
       className="contents"
+      aria-keyshortcuts="Space Shift+Space"
       onCopy={copySelection}
       onPointerDown={(event) => {
         if (event.target instanceof Element && event.target.closest("[data-search-panel]")) return;

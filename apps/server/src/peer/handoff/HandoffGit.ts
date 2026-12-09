@@ -841,6 +841,9 @@ const make = Effect.gen(function* () {
         dir,
         [
           "--no-optional-locks",
+          "-c",
+          // A stash header is not a change in the working tree.
+          "status.showStash=false",
           "status",
           "--porcelain=v2",
           "-z",
@@ -1478,6 +1481,8 @@ const make = Effect.gen(function* () {
           subDir,
           [
             "--no-optional-locks",
+            "-c",
+            "status.showStash=false",
             "status",
             "--porcelain=v2",
             "-z",
@@ -1579,6 +1584,12 @@ const make = Effect.gen(function* () {
             repoRoot,
             [...NO_HOOKS_ARGS, "fetch", "--quiet", "--no-recurse-submodules", name],
             { allowNonZeroExit: true, env: noHooksEnv },
+          ).pipe(
+            // A remote that stops answering should not keep the others from being tried.
+            Effect.catchIf(
+              (error) => isTimeoutError(error.cause),
+              () => Effect.void,
+            ),
           );
           verified = yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]);
           if (verified) break;
