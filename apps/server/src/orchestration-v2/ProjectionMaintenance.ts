@@ -574,12 +574,13 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             if (stored === item.value) continue;
             const payloadJson = yield* ProjectionStore.encodeTurnItemPayload(stored);
             // Unchanged since the read, so a concurrent write wins.
-            yield* sql`
+            const updated = yield* sql`
               UPDATE orchestration_v2_projection_turn_items
               SET payload_json = ${payloadJson}
               WHERE rowid = ${row.row_id} AND payload_json = ${row.payload_json}
+              RETURNING rowid
             `;
-            trimmed += 1;
+            trimmed += updated.length;
           }
           yield* betweenPages;
         }

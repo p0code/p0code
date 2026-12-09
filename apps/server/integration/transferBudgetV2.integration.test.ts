@@ -75,6 +75,7 @@ import {
   transferBudgetViolations,
   type TransferBudgetRun,
 } from "./TransferBudgetReport.integration.ts";
+import { STORED_TOOL_OUTPUT_LIMIT } from "../src/orchestration-v2/storedToolOutput.ts";
 import { TRANSFER_HISTORY_TURN_COUNT } from "./fixtures/transferBudget.ts";
 import {
   FLEET_PROJECT_IDENTITY,
@@ -459,10 +460,13 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           );
           const measuredTurnSqlStatements = counter.count() - sqlBefore;
           const durable = yield* projection.getThreadProjection(THREAD_ID);
+          // The megabyte of tool output is stored capped.
+          const storedToolOutput = durable.turnItems.flatMap((item) =>
+            item.type === "dynamic_tool" ? [JSON.stringify(item.output).length] : [],
+          );
           assert.isTrue(
-            durable.turnItems.some(
-              (item) =>
-                item.type === "dynamic_tool" && JSON.stringify(item.output).length > 1_000_000,
+            storedToolOutput.some(
+              (length) => length > 10_000 && length < STORED_TOOL_OUTPUT_LIMIT + 4_096,
             ),
           );
           yield* second.close;

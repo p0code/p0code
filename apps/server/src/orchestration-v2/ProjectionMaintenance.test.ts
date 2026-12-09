@@ -28,6 +28,7 @@ import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { STORED_TOOL_OUTPUT_LIMIT } from "./storedToolOutput.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 
 const database = SqlitePersistence.layerMemory;
@@ -592,7 +593,7 @@ it.effect("long command output is stored trimmed, and older untrimmed rows are t
         SELECT length(payload_json) AS length FROM orchestration_v2_projection_turn_items
         WHERE turn_item_id = ${finished.payload.id}
       `.pipe(Effect.map((rows) => rows[0]?.length ?? 0));
-    assert.isBelow(yield* storedLength(), 20_000);
+    assert.isBelow(yield* storedLength(), STORED_TOOL_OUTPUT_LIMIT + 4_096);
 
     // A row written before output was capped.
     yield* sql`
@@ -602,7 +603,7 @@ it.effect("long command output is stored trimmed, and older untrimmed rows are t
     `;
     assert.isAbove(yield* storedLength(), 200_000);
     assert.equal((yield* maintenance.pruneEventStore()).trimmedOutputCount, 1);
-    assert.isBelow(yield* storedLength(), 20_000);
+    assert.isBelow(yield* storedLength(), STORED_TOOL_OUTPUT_LIMIT + 4_096);
     const output = yield* sql<{ readonly output: string }>`
       SELECT json_extract(payload_json, '$.output') AS output
       FROM orchestration_v2_projection_turn_items WHERE turn_item_id = ${finished.payload.id}

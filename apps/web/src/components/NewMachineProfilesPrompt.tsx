@@ -7,7 +7,7 @@ import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { useUpdatePrimarySettings } from "../hooks/useSettings";
-import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import { readEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -54,8 +54,12 @@ export function NewMachineProfilesPrompt() {
       missing={profilesMissingEnvironment(profiles, added.environmentId)}
       onConfirm={(profileIds) => {
         if (profileIds.length > 0) {
+          // The profiles as they are now, so edits made while the dialog was open are kept.
+          const latest =
+            (primaryId === null ? null : readEnvironment(primaryId))?.serverConfig?.settings
+              .accountProfiles ?? profiles;
           void updatePrimarySettings({
-            accountProfiles: addEnvironmentToProfiles(profiles, profileIds, added.environmentId),
+            accountProfiles: addEnvironmentToProfiles(latest, profileIds, added.environmentId),
           });
         }
         finish();
