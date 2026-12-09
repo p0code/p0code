@@ -310,9 +310,7 @@ impl P0App {
             )));
 
         for member in &team.members {
-            body = body.child(
-                self.render_team_member(palette, &team, member, &choices, target, window, cx),
-            );
+            body = body.child(self.render_team_member(palette, &team, member, target, window, cx));
         }
         let first = choices.first().and_then(|(v, _)| split_choice(v));
         let add_base = team.clone();
