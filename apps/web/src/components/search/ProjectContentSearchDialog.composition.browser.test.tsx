@@ -84,7 +84,9 @@ it("counts every match of a file, not only the rendered ones", async () => {
   try {
     await using _screen = await render(<ProjectContentSearchDialog onOpenChange={vi.fn()} />);
     await page.getByRole("combobox").fill("計画");
-    await expect.element(page.getByText("150", { exact: true })).toBeVisible();
+    // A tall window also renders line 150, so read the count from the file's own header.
+    const header = page.getByText("big.ts", { exact: true }).locator("..");
+    await expect.element(header.getByText("150", { exact: true })).toBeVisible();
   } finally {
     search.matches = matches;
   }
