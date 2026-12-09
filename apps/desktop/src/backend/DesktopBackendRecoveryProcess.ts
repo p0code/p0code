@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { resolveHeadlessNodeExecutable } from "../app/resolveHeadlessNodeExecutable.ts";
+import { recoveryDirectory } from "./DesktopBackendRecoveryDirectory.ts";
 
 export type RecoveryWorkerMessage =
   | { readonly type: "recovering"; readonly pid: number }
@@ -14,6 +15,7 @@ export type RecoveryWorkerMessage =
 const trackDeadlineMs = 5_000;
 // Covers the worker's SIGTERM and SIGKILL grace periods with room to start.
 const recoverDeadlineMs = 10_000;
+const fastCheckDeadlineMs = 100;
 
 /** Runs recovery's native process inspection in a helper so a stall cannot block desktop main. */
 export function make(input: {
@@ -98,7 +100,27 @@ export function make(input: {
           if (error.code !== "ENOENT") input.onError("forget backend");
         });
     },
-    recover: (signal: AbortSignal) =>
-      run("recover", recoverDeadlineMs, { signal }).then(() => undefined),
+    recover: async (signal: AbortSignal) => {
+      if (signal.aborted) return;
+      // Clean exits remove the last record; fall back to the worker if the probe is slow or uncertain.
+      const skipWorker = await new Promise<boolean>((resolve) => {
+        let settled = false;
+        const finish = (value: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          signal.removeEventListener("abort", onAbort);
+          resolve(value);
+        };
+        const onAbort = () => finish(true);
+        const timer = setTimeout(() => finish(false), fastCheckDeadlineMs);
+        timer.unref();
+        signal.addEventListener("abort", onAbort, { once: true });
+        void Promise.resolve()
+          .then(() => recoveryDirectory(input.appDataDirectory).hasNoPendingRecords())
+          .then(finish, () => finish(false));
+      });
+      if (!skipWorker && !signal.aborted) await run("recover", recoverDeadlineMs, { signal });
+    },
   };
 }

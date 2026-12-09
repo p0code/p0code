@@ -55,7 +55,7 @@ connected over, so an agent on the same device can reach it.
   the environment from the internet. Use the relay address. A Tailscale
   address only works from your own tailnet.
 
-Tools that act as a running T3 thread (`delegate_task`, `create_threads`, `request_secret`, `html_render`, `preview_*`, `device_*`, `t3_worktree_handoff`) only work for agents running **inside** T3 Code.
+Tools that act as a running T3 thread (`delegate_task`, `create_threads`, `request_secret`, `html_render`, `preview_*`, `device_*`, `t3_worktree_handoff`) only work for agents running **inside** p0code.
 
 The first time an agent connects, it opens a sign-in page. When the agent
 reaches the environment through a relay, the page opens on the environment's

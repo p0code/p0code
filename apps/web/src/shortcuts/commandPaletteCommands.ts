@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { msg } from "gt-react";
+import { msg, select } from "gt-react";
 
 import {
   dispatchCommandPalette,
@@ -14,13 +14,22 @@ import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { m } from "../i18n/messages";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { cycleAccountProfile } from "../state/accountProfiles";
+import { isRightPanelOpen } from "../rightPanelStore";
+import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
-import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
 
 function consume(event: KeyboardEvent): void {
   event.preventDefault();
   event.stopPropagation();
+}
+
+function isImeComposing(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
+function isCommandPaletteShortcutEvent(event: KeyboardEvent): boolean {
+  return isCommandPaletteMounted() && !isImeComposing(event);
 }
 
 const toggleOverlay =
@@ -41,10 +50,7 @@ export function installCommandPaletteCommands(
   router: AnyRouter,
   options: Pick<CommandScopeOptions, "keybindings"> = {},
 ): () => void {
-  const readRouteThreadRef = () => {
-    const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
-    return target?.kind === "server" ? target.threadRef : null;
-  };
+  const readRouteTarget = () => resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
 
   // A child search (files, contents) goes back to the palette on Escape before
   // its own widgets or the dialog can treat the key as a close.
@@ -52,9 +58,9 @@ export function installCommandPaletteCommands(
     {},
     {
       capture: true,
-      when: isCommandPaletteMounted,
+      when: isCommandPaletteShortcutEvent,
       onKeyDown: (event) => {
-        if (event.isComposing || event.keyCode === 229 || event.key !== "Escape") return false;
+        if (event.key !== "Escape") return false;
         const { open, mode } = useCommandPaletteStore.getState();
         if (!open || mode === "command") return false;
         consume(event);
@@ -79,10 +85,14 @@ export function installCommandPaletteCommands(
         toastManager.add({
           id: "appearance-cycle",
           title: m(
-            msg(
-              "{mode, select, system {Appearance: System} light {Appearance: Light} other {Appearance: Dark}}",
-            ),
-            { mode: nextMode },
+            msg`${select(
+              { mode: nextMode },
+              {
+                system: "Appearance: System",
+                light: "Appearance: Light",
+                other: "Appearance: Dark",
+              },
+            )}`,
           ),
           timeout: 1500,
         });
@@ -115,9 +125,10 @@ export function installCommandPaletteCommands(
     },
     {
       ...options,
-      when: isCommandPaletteMounted,
+      when: isCommandPaletteShortcutEvent,
       context: () => {
-        const threadRef = readRouteThreadRef();
+        const target = readRouteTarget();
+        const threadRef = target?.kind === "server" ? target.threadRef : null;
         return {
           terminalOpen: threadRef
             ? selectThreadTerminalUiState(
@@ -125,11 +136,13 @@ export function installCommandPaletteCommands(
                 threadRef,
               ).terminalOpen
             : false,
+          rightPanelOpen: isRightPanelOpen(threadRef),
           previewOpen: threadRef
             ? selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, threadRef) ===
               "preview"
             : false,
           usagePageOpen: router.state.location.pathname === "/usage",
+          draftThreadRoute: target?.kind === "draft",
         };
       },
     },

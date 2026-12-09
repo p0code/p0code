@@ -7,7 +7,6 @@ import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
 
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
-
 import { InstallT3Commands } from "./InstallT3Commands";
 
 import { Button } from "./ui/button";

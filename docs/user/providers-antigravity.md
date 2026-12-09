@@ -12,9 +12,9 @@ your project, and enable Antigravity. Install its runtime there, then choose
 account access and load models before starting a thread. Once the runtime is installed,
 you can also sign in from **Settings > Providers** in the mobile app.
 
-- **Remote sign-in**: Paste the temporary code (or full URL) from Google's completion page into T3 Code's code field.
+- **Remote sign-in**: Paste the temporary code (or full URL) from Google's completion page into p0code's code field.
 - **Manual binary**: Install [Antigravity CLI](https://antigravity.google/docs/getting-started) and set **Binary path** to `agy`. Leave blank to use the managed runtime (or `PATH`).
-- **Updates**: Click **Update Antigravity** in provider settings. T3 Code requires Antigravity **1.5+** (1.5.22+ recommended); running threads finish on their original runtime.
+- **Updates**: Click **Update Antigravity** in provider settings. p0code requires Antigravity **1.5+** (1.5.22+ recommended); running threads finish on their original runtime.
 
 ### Sign-in methods
 
@@ -98,6 +98,12 @@ Put project skills in `.agents/skills`. p0code also reads `.gemini/skills` and t
 legacy `.agent/skills` directory. Among these project locations, the first copy
 wins in this order: `.gemini/skills`, `.agents/skills`, `.agent/skills`. See
 [commands and skills](./composer.md#commands-and-skills) for invoking them.
+
+MCP servers in `~/.gemini/config/mcp_config.json` are available in Antigravity
+threads. A new session gives its profile MCP servers up to 10 seconds to finish
+starting before the first turn. While that file lists servers, Antigravity does
+not write titles or commit messages, so p0code uses another provider for them
+when one is ready.
 
 Skills for every project go in `~/.gemini/config/skills` or
 `~/.gemini/antigravity-cli/skills`. Antigravity does not read `~/.agents/skills`

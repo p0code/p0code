@@ -19,7 +19,9 @@ const MODEL_PICKER_EXACT_NAME_SCORE = -1000;
  * "Claude Sonnet 4.5" all collapse to the same space-separated tokens.
  */
 function normalizeModelSearchText(input: string): string {
+  // Model names and typed queries can mix precomposed and decomposed accents.
   return normalizeSearchQuery(input)
+    .normalize("NFC")
     .replace(/[-_./:+]+/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();

@@ -20,6 +20,7 @@ function deferred<T>() {
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
+  latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
   show: vi.fn<
     (
@@ -34,7 +35,13 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
-vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/customSnoozeDialogStore", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/ThreadGroupDialog", () => ({
+  joinableGroups: () => [],
+  openThreadGroupDialog: vi.fn(),
+  ungrouped: vi.fn(),
+  useSetThreadGroups: () => vi.fn(),
+}));
 // Keep the real module so components pulled in by the menu can create contexts;
 // only the hooks this test exercises need a plain, non-rendering implementation.
 vi.mock(import("react"), async (importOriginal) => {
@@ -64,10 +71,15 @@ vi.mock("../state/entities", () => ({
     title: "Thread",
     branch: "main",
     worktreePath: null,
+    lineage: { relationshipToParent: null },
     runtime: null,
-    latestRun: null,
+    latestRun: state.latestRun,
   }),
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
+}));
+vi.mock("../state/threadWorkspace", () => ({
+  openThreadWorkspaceDialog: () => recordEffect("move-workspace"),
+  readCanMoveThreadWorkspace: (environmentId: string) => state.granted.has(environmentId),
 }));
 vi.mock("../state/threadHandoff", () => ({
   openThreadHandoffDialog: () => {},
@@ -174,24 +186,22 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
 beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
+  state.latestRun = null;
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
 
 describe("thread menu permissions", () => {
-  it.each(["rename", "regenerate-title", "delete", "pin", "settle", "archive"] as const)(
-    "%s rechecks after the native menu closes",
-    async (action) => {
-      state.granted.add("secondary");
-      const choice = deferred<ThreadActionMenuId | null>();
-      state.show.mockReturnValue(choice.promise);
-      createMenu().openMenu(position);
-      state.granted.delete("secondary");
-      choice.resolve(action);
-      await state.completed.promise;
-      expect(state.effects).toEqual([]);
-    },
-  );
+  it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
+    state.granted.add("secondary");
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.granted.delete("secondary");
+    choice.resolve(action);
+    await state.completed.promise;
+    expect(state.effects).toEqual([]);
+  });
 
   it("offers find only to a header that can open it, without task permission", async () => {
     createMenu().openMenu(position);

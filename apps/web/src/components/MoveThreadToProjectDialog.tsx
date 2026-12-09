@@ -1,6 +1,6 @@
 import type { ProjectId, ScopedThreadRef, ThreadMoveWorkspace } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { msg, T, useGT, Var } from "gt-react";
+import { msg, part, plural, T, useGT, Var } from "gt-react";
 import {
   CheckIcon,
   FolderGit2Icon,
@@ -166,10 +166,13 @@ export function MoveThreadToProjectDialogHost() {
                 targets.length === 1
                   ? m(msg("Could not move the thread"))
                   : m(
-                      msg(
-                        "{count, plural, one {Could not move {count} thread} other {Could not move {count} threads}}",
+                      msg`${plural(
                         { count: failed },
-                      ),
+                        {
+                          one: part`Could not move ${{ count: failed }} thread`,
+                          other: part`Could not move ${{ count: failed }} threads`,
+                        },
+                      )}`,
                     ),
               description: thrownErrorMessage(firstError, m) ?? m(msg("An error occurred.")),
             }),
@@ -183,9 +186,13 @@ export function MoveThreadToProjectDialogHost() {
             targets.length === 1
               ? m(msg("Thread moved"))
               : m(
-                  msg("{count, plural, one {{count} thread moved} other {{count} threads moved}}", {
-                    count: moved,
-                  }),
+                  msg`${plural(
+                    { count: moved },
+                    {
+                      one: part`${{ count: moved }} thread moved`,
+                      other: part`${{ count: moved }} threads moved`,
+                    },
+                  )}`,
                 ),
         });
         if (targets.length === 1) {
@@ -265,7 +272,7 @@ export function MoveThreadToProjectDialog({
             {count === 1 ? (
               <T>Pick the project this chat should belong to.</T>
             ) : (
-              gt("Pick the project these {count} chats should belong to.", { count })
+              gt`Pick the project these ${{ count }} chats should belong to.`
             )}
           </DialogDescription>
         </DialogHeader>
@@ -306,9 +313,7 @@ export function MoveThreadToProjectDialog({
                         </span>
                       </span>
                       <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-2xs text-muted-foreground">
-                        {project.isGitRepository
-                          ? gt("Git repository")
-                          : gt("Not a git repository")}
+                        {project.isGitRepository ? gt`Git repository` : gt`Not a git repository`}
                       </span>
                       {project.id === projectId ? (
                         <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -339,21 +344,15 @@ export function MoveThreadToProjectDialog({
                         checked={resolvedWorkspace === "keep"}
                         icon={<FolderIcon className="size-4" />}
                         title={
-                          count === 1
-                            ? gt("Keep its current folder")
-                            : gt("Keep their current folders")
+                          count === 1 ? gt`Keep its current folder` : gt`Keep their current folders`
                         }
-                        detail={singleFolder ?? gt("Each chat keeps the folder it works in.")}
+                        detail={singleFolder ?? gt`Each chat keeps the folder it works in.`}
                         warning={
                           insideProject
                             ? null
                             : count === 1
-                              ? gt(
-                                  "This folder is outside the project. The chat keeps working there.",
-                                )
-                              : gt(
-                                  "Some folders are outside the project. Those chats keep working there.",
-                                )
+                              ? gt`This folder is outside the project. The chat keeps working there.`
+                              : gt`Some folders are outside the project. Those chats keep working there.`
                         }
                       />
                     )}
@@ -361,18 +360,18 @@ export function MoveThreadToProjectDialog({
                       value="project-root"
                       checked={resolvedWorkspace === "project-root"}
                       icon={<FolderIcon className="size-4" />}
-                      title={gt("Use the project folder")}
+                      title={gt`Use the project folder`}
                       detail={selected.workspaceRoot}
                     />
                     <WorkspaceOption
                       value="new-worktree"
                       checked={resolvedWorkspace === "new-worktree"}
                       icon={<GitBranchIcon className="size-4" />}
-                      title={gt("Create a new worktree")}
+                      title={gt`Create a new worktree`}
                       detail={
                         selected.isGitRepository
-                          ? gt("A fresh checkout on a new branch, from this project.")
-                          : gt("Needs a project with a Git repository.")
+                          ? gt`A fresh checkout on a new branch, from this project.`
+                          : gt`Needs a project with a Git repository.`
                       }
                       disabled={!selected.isGitRepository}
                     />
@@ -426,7 +425,7 @@ export function MoveThreadToProjectDialog({
             ) : count === 1 ? (
               <T>Move thread</T>
             ) : (
-              gt("Move {count} threads", { count })
+              gt`Move ${{ count }} threads`
             )}
           </Button>
         </DialogFooter>

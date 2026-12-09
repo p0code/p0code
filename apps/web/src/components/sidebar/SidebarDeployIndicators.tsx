@@ -34,15 +34,15 @@ const DEPLOY_STATE_TONE: Record<DeploymentState, string> = {
 function deploymentStateLabel(gt: ReturnType<typeof useGT>, state: DeploymentState): string {
   switch (state) {
     case "queued":
-      return gt("Queued");
+      return gt`Queued`;
     case "building":
-      return gt("Building");
+      return gt`Building`;
     case "ready":
-      return gt("Ready", { $context: "deployment state" });
+      return gt({ context: "deployment state" })`Ready`;
     case "error":
-      return gt("Failed", { $context: "deployment state" });
+      return gt({ context: "deployment state" })`Failed`;
     case "canceled":
-      return gt("Canceled");
+      return gt`Canceled`;
   }
 }
 
@@ -129,17 +129,8 @@ export function SidebarThreadDeployChip(props: {
   const stateLabel = deploymentStateLabel(gt, deployment.state);
   const host = deployUrlHost(deployment.url);
   const ariaLabel = host
-    ? gt("Deployment on {provider} ({account}): {state}, {host}", {
-        provider: summary.providerLabel,
-        account: summary.accountName,
-        state: stateLabel,
-        host,
-      })
-    : gt("Deployment on {provider} ({account}): {state}", {
-        provider: summary.providerLabel,
-        account: summary.accountName,
-        state: stateLabel,
-      });
+    ? gt`Deployment on ${{ provider: summary.providerLabel }} (${{ account: summary.accountName }}): ${{ state: stateLabel }}, ${{ host }}`
+    : gt`Deployment on ${{ provider: summary.providerLabel }} (${{ account: summary.accountName }}): ${{ state: stateLabel }}`;
 
   const control = deployment.url ? (
     <InlineButton

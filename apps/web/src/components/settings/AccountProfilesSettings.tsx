@@ -92,7 +92,7 @@ export function AccountProfilesSettings({
       ...profiles,
       newAccountProfile(
         id,
-        gt("Profile {index}", { index }),
+        gt`Profile ${{ index }}`,
         machines.map((machine) => machine.environmentId),
       ),
     ];
@@ -127,10 +127,8 @@ export function AccountProfilesSettings({
       }
     >
       <SettingsRow
-        title={gt("Active profile")}
-        description={gt(
-          "New threads start on the profile's first account that is not at its usage limit. Picking an account yourself always wins.",
-        )}
+        title={gt`Active profile`}
+        description={gt`New threads start on the profile's first account that is not at its usage limit. Picking an account yourself always wins.`}
         control={
           <Select
             items={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
@@ -140,8 +138,8 @@ export function AccountProfilesSettings({
               if (value !== null) updateSettings({ activeAccountProfileId: value });
             }}
           >
-            <SelectTrigger size="sm" className="w-40" aria-label={gt("Active profile")}>
-              <SelectValue placeholder={gt("No profile")} />
+            <SelectTrigger size="sm" className="w-40" aria-label={gt`Active profile`}>
+              <SelectValue placeholder={gt`No profile`} />
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {profiles.map((profile) => (
@@ -158,7 +156,7 @@ export function AccountProfilesSettings({
           {profiles.length > 1 ? (
             <div className="px-3 py-2 sm:px-4">
               <ToggleGroup
-                aria-label={gt("Profile to edit")}
+                aria-label={gt`Profile to edit`}
                 variant="segmented"
                 value={[editing.id]}
                 onValueChange={(next) => {
@@ -175,14 +173,14 @@ export function AccountProfilesSettings({
             </div>
           ) : null}
           <SettingsRow
-            title={gt("Name")}
+            title={gt`Name`}
             control={
               <div className="flex items-center gap-1.5">
                 <div className="w-40">
                   <Input
                     key={editing.id}
                     size="sm"
-                    aria-label={gt("Profile name")}
+                    aria-label={gt`Profile name`}
                     defaultValue={editing.name}
                     disabled={readOnly}
                     onBlur={(event) => {
@@ -195,7 +193,7 @@ export function AccountProfilesSettings({
                   <Button
                     size="icon-sm"
                     variant="ghost-muted"
-                    aria-label={gt("Remove {name}", { name: editing.name })}
+                    aria-label={gt`Remove ${{ name: editing.name }}`}
                     onClick={() => removeProfile(editing.id)}
                   >
                     <Trash2Icon />
@@ -205,7 +203,7 @@ export function AccountProfilesSettings({
             }
           />
           <SettingsRow
-            title={gt("Permissions")}
+            title={gt`Permissions`}
             control={
               <Select
                 value={editing.defaultRuntimeMode ?? "__inherit__"}
@@ -219,15 +217,15 @@ export function AccountProfilesSettings({
                   }
                 }}
               >
-                <SelectTrigger size="sm" className="w-44" aria-label={gt("Permissions")}>
+                <SelectTrigger size="sm" className="w-44" aria-label={gt`Permissions`}>
                   <SelectValue>
                     {editing.defaultRuntimeMode
                       ? m(runtimeModeConfig[editing.defaultRuntimeMode].label)
-                      : gt("Default")}
+                      : gt`Default`}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="__inherit__">{gt("Default")}</SelectItem>
+                  <SelectItem value="__inherit__">{gt`Default`}</SelectItem>
                   {runtimeModeOptions.map((mode) => (
                     <SelectItem key={mode} value={mode}>
                       {m(runtimeModeConfig[mode].label)}
@@ -238,15 +236,13 @@ export function AccountProfilesSettings({
             }
           />
           <SettingsRow
-            title={gt("Switch accounts at usage limits")}
-            description={gt(
-              "When a thread hits a usage limit, continue it on the next account in this profile instead of waiting for the reset. Without this, the thread offers the switch.",
-            )}
+            title={gt`Switch accounts at usage limits`}
+            description={gt`When a thread hits a usage limit, continue it on the next account in this profile instead of waiting for the reset. Without this, the thread offers the switch.`}
             control={
               <Switch
                 checked={editing.autoSwitchOnLimit}
                 disabled={readOnly}
-                aria-label={gt("Switch accounts at usage limits")}
+                aria-label={gt`Switch accounts at usage limits`}
                 onCheckedChange={(autoSwitchOnLimit) =>
                   saveProfile({ ...editing, autoSwitchOnLimit })
                 }
@@ -261,10 +257,8 @@ export function AccountProfilesSettings({
           />
           {drivers.length === 0 ? (
             <SettingsRow
-              title={gt("No accounts to order")}
-              description={gt(
-                "Add a second instance of a provider, such as another Claude account, to give this profile an order.",
-              )}
+              title={gt`No accounts to order`}
+              description={gt`Add a second instance of a provider, such as another Claude account, to give this profile an order.`}
             />
           ) : (
             drivers.map((driver) => (
@@ -305,10 +299,8 @@ function ProfileMachines(props: {
   const linked = props.profile.linkedEnvironmentIds;
   return (
     <SettingsRow
-      title={gt("Machines")}
-      description={gt(
-        "Only these machines' projects and threads show while this profile is active. None selected means all machines.",
-      )}
+      title={gt`Machines`}
+      description={gt`Only these machines' projects and threads show while this profile is active. None selected means all machines.`}
     >
       <div className="mt-2 grid gap-1 rounded-lg border border-border/60 p-2">
         {props.machines.map((machine) => (
@@ -369,7 +361,7 @@ function DriverOrder(props: {
     props.onChange({ ...props.profile, excludedInstanceIds: [...excluded] });
   };
   return (
-    <SettingsRow title={driverName} description={gt("First account first.")}>
+    <SettingsRow title={driverName} description={gt`First account first.`}>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -378,7 +370,7 @@ function DriverOrder(props: {
       >
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>
           <ol
-            aria-label={gt("{provider} accounts, first choice first", { provider: driverName })}
+            aria-label={gt`${{ provider: driverName }} accounts, first choice first`}
             className="mt-2 divide-y divide-border/60 rounded-lg border border-border/60"
           >
             {ordered.map((provider, index) => (
@@ -483,7 +475,7 @@ function AccountRow(props: {
                 size="icon-xs"
                 variant="ghost-muted"
                 disabled={props.position === 1}
-                aria-label={gt("Move {name} up", { name })}
+                aria-label={gt`Move ${{ name }} up`}
                 onClick={() => props.onMove(-1)}
               >
                 <ArrowUpIcon />
@@ -493,7 +485,7 @@ function AccountRow(props: {
                 size="icon-xs"
                 variant="ghost-muted"
                 disabled={props.position === props.count}
-                aria-label={gt("Move {name} down", { name })}
+                aria-label={gt`Move ${{ name }} down`}
                 onClick={() => props.onMove(1)}
               >
                 <ArrowDownIcon />

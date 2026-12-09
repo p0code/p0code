@@ -3,7 +3,7 @@ import {
   type EnvironmentId,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useClientSettings } from "../hooks/useSettings";
@@ -37,9 +37,9 @@ export function useEnvironmentLookups() {
         {
           kind: isLocal ? "local" : "remote",
           label: isPrimary
-            ? gt("Local", { $context: "machine location" })
+            ? gt({ context: "machine location" })`Local`
             : isLocal
-              ? gt("{label} (Local)", { label: environment.label })
+              ? gt`${{ label: environment.label }} (Local)`
               : environment.label,
           machine: resolveEnvironmentMachineKind(environment.serverConfig),
         },
@@ -65,6 +65,7 @@ export const selectCommandPaletteClientSettings = (settings: ClientSettings) => 
 });
 
 export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<EnvironmentId, string>) {
+  const resolve = useMessages();
   const projects = useProfileProjects(useProjects());
   const threads = useProfileThreads(useVisibleThreadShells());
   const projectOrder = useUiStateStore((store) => store.projectOrder);
@@ -83,12 +84,15 @@ export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<Environ
       legacyProjectCwdPreferenceKey(project.workspaceRoot),
     ],
   });
-  const unsortedProjectGroups = buildSidebarProjectSnapshots({
-    projects: clientSettings.sidebarProjectSortOrder === "manual" ? orderedProjects : projects,
-    settings: projectGroupingSettings,
-    primaryEnvironmentId,
-    resolveEnvironmentLabel: (environmentId) => environmentLabelById.get(environmentId) ?? null,
-  });
+  const unsortedProjectGroups = buildSidebarProjectSnapshots(
+    {
+      projects: clientSettings.sidebarProjectSortOrder === "manual" ? orderedProjects : projects,
+      settings: projectGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: (environmentId) => environmentLabelById.get(environmentId) ?? null,
+    },
+    resolve,
+  );
   return sortLogicalProjectsForSidebar(
     unsortedProjectGroups,
     threads,

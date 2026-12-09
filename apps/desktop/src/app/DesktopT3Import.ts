@@ -102,14 +102,11 @@ export const offerT3Import = Effect.fn("desktop.offerT3Import")(function* () {
     title: m(msg("Import from T3 Code")),
     message: m(msg("Bring your T3 Code threads, settings and providers over?")),
     detail: m(
-      msg(
-        "p0code keeps its data in {home}, separate from T3 Code in {stock}. Importing copies everything you need and never changes T3 Code's data. You can also do this later with `p0 migrate from-t3`.",
-      ),
-      { home: environment.baseDir, stock: stockHome },
+      msg`p0code keeps its data in ${{ home: environment.baseDir }}, separate from T3 Code in ${{ stock: stockHome }}. Importing copies everything you need and never changes T3 Code's data. You can also do this later with \`p0 migrate from-t3\`.`,
     ),
     buttons: [
-      m(msg("Import", { $context: "button, imports data from T3 Code" })),
-      m(msg("Start fresh", { $context: "button, starts without importing" })),
+      m(msg({ context: "button, imports data from T3 Code" })`Import`),
+      m(msg({ context: "button, starts without importing" })`Start fresh`),
     ],
     defaultId: 0,
     cancelId: 1,
@@ -133,10 +130,7 @@ export const offerT3Import = Effect.fn("desktop.offerT3Import")(function* () {
       m(msg("Could not import from T3 Code")),
       failure.retryWithCli
         ? m(
-            msg(
-              "{reason} Quit p0code and run `p0 migrate from-t3 --force` in a terminal to try again.",
-            ),
-            { reason: failure.message },
+            msg`${{ reason: failure.message }} Quit p0code and run \`p0 migrate from-t3 --force\` in a terminal to try again.`,
           )
         : failure.message,
     );
@@ -233,10 +227,7 @@ export const runT3ImportOnTheFly = Effect.fn("desktop.runT3ImportOnTheFly")(func
         m(msg("Could not import from T3 Code")),
         failure.retryWithCli
           ? m(
-              msg(
-                "{reason} Quit p0code and run `p0 migrate from-t3 --force` in a terminal to try again.",
-              ),
-              { reason: failure.message },
+              msg`${{ reason: failure.message }} Quit p0code and run \`p0 migrate from-t3 --force\` in a terminal to try again.`,
             )
           : failure.message,
       );

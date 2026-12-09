@@ -18,24 +18,18 @@ export function CatalogRecovery({
       <div className="flex max-w-lg flex-col items-center gap-4 text-center" role="alert">
         <h1 className="text-lg font-semibold">
           {unavailable
-            ? gt("Secure storage is unavailable")
+            ? gt`Secure storage is unavailable`
             : error.reason === "read-failed"
-              ? gt("Your saved environments could not be loaded")
-              : gt("Your saved environments could not be decrypted")}
+              ? gt`Your saved environments could not be loaded`
+              : gt`Your saved environments could not be decrypted`}
         </h1>
         <p className="text-sm text-muted-foreground">
           {unavailable
-            ? gt(
-                "Unlock your system keychain, then retry secure storage. You can open the workspace, but connection changes will only be kept until this window closes.",
-              )
-            : gt(
-                "Your projects and threads are still on disk. Reconnect this machine or add your remote environments again.",
-              )}
+            ? gt`Unlock your system keychain, then retry secure storage. You can open the workspace, but connection changes will only be kept until this window closes.`
+            : gt`Your projects and threads are still on disk. Reconnect this machine or add your remote environments again.`}
         </p>
         {error.keptPath && (
-          <p className="break-all text-sm">
-            {gt("Preserved copy: {path}", { path: error.keptPath })}
-          </p>
+          <p className="break-all text-sm">{gt`Preserved copy: ${{ path: error.keptPath }}`}</p>
         )}
         {failure && <p className="text-sm text-destructive">{failure}</p>}
         <Button
@@ -53,13 +47,13 @@ export function CatalogRecovery({
             );
           }}
         >
-          {gt("Reconnect this machine")}
+          {gt`Reconnect this machine`}
         </Button>
         <Button variant="outline" onClick={() => window.location.reload()}>
-          {unavailable ? gt("Retry secure storage") : gt("Retry")}
+          {unavailable ? gt`Retry secure storage` : gt`Retry`}
         </Button>
         <Button variant="ghost" onClick={onContinue}>
-          {gt("Open workspace")}
+          {gt`Open workspace`}
         </Button>
       </div>
     </main>

@@ -33,7 +33,6 @@ import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfig
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
-
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 
@@ -47,6 +46,7 @@ import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import { m } from "../../i18n/messages.ts";
+import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermission.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
@@ -245,6 +245,24 @@ const windowsPathToWsl = Effect.fn("desktop.ipc.window.windowsPathToWsl")(functi
   );
 });
 
+// WSL-only mode runs the WSL backend as the primary instance, so a wsl:* target may not be pooled.
+const targetRunningDistro = Effect.fn("desktop.ipc.window.targetRunningDistro")(function* (
+  targetId: string,
+  settings: DesktopAppSettings.DesktopSettings,
+) {
+  const pool = yield* DesktopBackendPool.DesktopBackendPool;
+  const pooled = yield* pool.get(DesktopBackendManager.BackendInstanceId(targetId));
+  const instance = Option.isSome(pooled)
+    ? pooled
+    : settings.wslOnly && settings.wslBackendEnabled
+      ? Option.some(yield* pool.primary)
+      : Option.none();
+  if (Option.isNone(instance)) return undefined;
+  const config = yield* instance.value.currentConfig;
+  if (Option.isNone(config) || Option.isSome(config.value.preflightFailure)) return undefined;
+  return config.value.runningDistro;
+});
+
 export const pickFolder = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PICK_FOLDER_CHANNEL,
   payload: Schema.UndefinedOr(PickFolderOptionsSchema),
@@ -290,6 +308,13 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
     }
     if (!useWsl) {
       return selectedPath.value;
+    }
+    // Only the target backend's running distro can take a Linux path; any other UNC folder keeps its
+    // distro so the renderer routes it, or asks for that distro's backend.
+    const uncDistro = extractDistroFromUncPath(selectedPath.value);
+    if (uncDistro !== null) {
+      const runningDistro = yield* targetRunningDistro(targetId, settings);
+      if (runningDistro?.toLowerCase() !== uncDistro.toLowerCase()) return selectedPath.value;
     }
     const converted = yield* windowsPathToWsl(wslDistro, selectedPath.value);
     return Option.getOrElse(converted, () => selectedPath.value);
@@ -432,6 +457,21 @@ export const readMedia = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const writeClipboardPng = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL,
+  payload: Schema.Uint8Array,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.writeClipboardPng")(function* (png) {
+    yield* Effect.promise(() =>
+      Electron.clipboard.write([
+        new Electron.ClipboardItem({
+          "image/png": new Blob([Uint8Array.from(png)], { type: "image/png" }),
+        }),
+      ]),
+    );
+  }),
+});
+
 export const openSystemSettings = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.OPEN_SYSTEM_SETTINGS_CHANNEL,
   payload: SystemSettingsPaneSchema,
@@ -514,6 +554,24 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
       return;
     }
     yield* electronWindow.reveal(window.value);
+  }),
+});
+
+export const allowThreadPopout = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.ALLOW_THREAD_POPOUT_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.allowThreadPopout")(function* (name) {
+    yield* (yield* DesktopWindow.DesktopWindow).allowThreadPopout(name);
+  }),
+});
+
+export const revealThreadPopout = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.revealThreadPopout")(function* (name) {
+    yield* (yield* DesktopWindow.DesktopWindow).revealThreadPopout(name);
   }),
 });
 

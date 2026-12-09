@@ -57,6 +57,7 @@ import {
   ensureSshEnvironment,
   fetchSshEnvironmentDescriptor,
   fetchSshSessionState,
+  releaseSshTunnelClaim,
   resolveSshHost,
   resolveSshPasswordPrompt,
 } from "./methods/sshEnvironment.ts";
@@ -69,10 +70,9 @@ import {
 } from "./methods/updates.ts";
 import * as WebLinksIpc from "./methods/webLinks.ts";
 import {
+  allowThreadPopout,
   checkSystemPermission,
   getAppBranding,
-  isCustomFrontend,
-  restoreBundledFrontend,
   getDatabaseMigrationProgress,
   getLocalEnvironmentBearerToken,
   getLocalEnvironmentBootstraps,
@@ -80,7 +80,9 @@ import {
   getPrimaryPasteEnabled,
   getSystemLocale,
   getWindowFullscreenState,
+  isCustomFrontend,
   openExternal,
+  writeClipboardPng,
   openSystemSettings,
   pasteAsText,
   pickFolder,
@@ -89,6 +91,8 @@ import {
   probeRemoteEditors,
   readMedia,
   restartAudioService,
+  restoreBundledFrontend,
+  revealThreadPopout,
   revealWindow,
   setTheme,
   showContextMenu,
@@ -146,6 +150,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(resolveSshHost);
   yield* ipc.handle(ensureSshEnvironment);
   yield* ipc.handle(disconnectSshEnvironment);
+  yield* ipc.handle(releaseSshTunnelClaim);
   yield* ipc.handle(fetchSshEnvironmentDescriptor);
   yield* ipc.handle(bootstrapSshBearerSession);
   yield* ipc.handle(fetchSshSessionState);
@@ -169,6 +174,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(showContextMenu);
   yield* ipc.handle(openExternal);
   yield* ipc.handle(readMedia);
+  yield* ipc.handle(writeClipboardPng);
   yield* ipc.handle(receiveProviderAuthCallback);
   yield* ipc.handle(cancelProviderAuthCallback);
   yield* ipc.handle(openSystemSettings);
@@ -178,6 +184,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(appleSpeechTranscribe);
   yield* ipc.handle(pasteAsText);
   yield* ipc.handle(revealWindow);
+  yield* ipc.handle(allowThreadPopout);
+  yield* ipc.handle(revealThreadPopout);
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);

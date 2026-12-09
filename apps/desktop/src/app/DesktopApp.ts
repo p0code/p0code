@@ -16,6 +16,7 @@ import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import { installDesktopIpcHandlers } from "../ipc/DesktopIpcHandlers.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
+import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { msg } from "gt-i18n";
@@ -39,7 +40,6 @@ import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as DesktopCliCommand from "./DesktopCliCommand.ts";
 import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopConnectionCatalogStore from "./DesktopConnectionCatalogStore.ts";
-import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLegacyLocalStorage from "./DesktopLegacyLocalStorage.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
@@ -180,13 +180,7 @@ const showCatalogRecoveryNotice = Effect.fn("desktop.app.showCatalogRecoveryNoti
         ),
       );
   const detail = m(
-    msg(
-      "This usually happens when the app's signature changed between versions, so macOS refuses to decrypt the saved connection list. The unreadable file was kept at {keptPath}. Pairing or remote environments may need to be added again. {reconnect}",
-      {
-        keptPath: recovery.keptPath,
-        reconnect,
-      },
-    ),
+    msg`This usually happens when the app's signature changed between versions, so macOS refuses to decrypt the saved connection list. The unreadable file was kept at ${{ keptPath: recovery.keptPath }}. Pairing or remote environments may need to be added again. ${{ reconnect }}`,
   );
   yield* electronDialog
     .showMessageBox({
@@ -316,10 +310,9 @@ const startLocalBackend = Effect.gen(function* () {
         title: m(msg("The selected backend couldn't start")),
         message: m(msg("p0code couldn't start the backend you selected.")),
         detail: m(
-          msg(
-            "{reason}\n\np0code is using the in-app backend for now. Your saved choice is unchanged, so you can retry it now or switch to the in-app backend.",
-            { reason: selectedBackend.fallbackReason },
-          ),
+          msg`${{ reason: selectedBackend.fallbackReason }}
+
+p0code is using the in-app backend for now. Your saved choice is unchanged, so you can retry it now or switch to the in-app backend.`,
         ),
         buttons: [m(msg("Retry")), m(msg("Use the in-app backend")), m(msg("Quit"))],
         defaultId: 0,
@@ -366,7 +359,7 @@ const startLocalBackend = Effect.gen(function* () {
     // A backend started while another server holds this home's lock can only exit with code 78.
     if (
       !(settings.wslOnly && settings.wslBackendEnabled) &&
-      !(yield* DesktopHomeOwner.awaitHomeOwnershipRelease())
+      !(yield* DesktopHomeOwner.awaitHomeAvailable())
     ) {
       const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
       yield* logBootstrapWarning("bootstrap found another server owning the T3 home", {
@@ -463,15 +456,19 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
   const snapShot = yield* DesktopSnapShot.DesktopSnapShot;
   const appActivation = yield* DesktopAppActivation.DesktopAppActivation;
   const settings = yield* desktopSettings.get;
-  const startAppActivation = appActivation.start.pipe(
-    Effect.tap(() => logBootstrapInfo("desktop app control socket ready")),
-    Effect.catch((error) => logStartupError("desktop app control socket unavailable", { error })),
-  );
   if (settings.localEnvironmentEnabled && (!backendStarted || (yield* Ref.get(state.quitting)))) {
     return;
   }
 
-  yield* snapShot.initialize;
+  // Register capture shortcuts concurrently so window creation does not wait on OS shortcut APIs.
+  const snapShotInitFiber = yield* Effect.forkScoped(snapShot.initialize, {
+    startImmediately: true,
+  });
+  const startAppActivation = Fiber.join(snapShotInitFiber).pipe(
+    Effect.andThen(appActivation.start),
+    Effect.tap(() => logBootstrapInfo("desktop app control socket ready")),
+    Effect.catch((error) => logStartupError("desktop app control socket unavailable", { error })),
+  );
   // Only the user's own login shell PATH shows every p0 a new terminal runs; a fresh install has
   // no cached one. Without it, the command is left to Settings.
   const installCli = (yield* DesktopCliCommand.DesktopCliCommand).installOnFirstLaunch;

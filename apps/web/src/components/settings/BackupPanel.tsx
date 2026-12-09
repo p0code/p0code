@@ -141,7 +141,7 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
       ) : null}
 
       <ToggleGroup
-        aria-label={gt("Backup target")}
+        aria-label={gt`Backup target`}
         className="w-full *:flex-1"
         value={[settings.target]}
         onValueChange={(next) => {
@@ -171,8 +171,8 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
           <Input
             type="password"
             autoComplete="new-password"
-            aria-label={gt("Passphrase")}
-            placeholder={stored.passphrase ? gt("Passphrase saved") : gt("Passphrase")}
+            aria-label={gt`Passphrase`}
+            placeholder={stored.passphrase ? gt`Passphrase saved` : gt`Passphrase`}
             value={draft.passphrase ?? ""}
             onChange={(event) => setDraft({ ...draft, passphrase: event.target.value })}
           />
@@ -187,7 +187,7 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
           {settings.target === "s3" ? (
             <>
               <Input
-                aria-label={gt("Endpoint")}
+                aria-label={gt`Endpoint`}
                 placeholder="https://s3.us-east-1.amazonaws.com"
                 value={s3.endpoint}
                 onChange={(event) =>
@@ -196,15 +196,15 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
               />
               <div className="grid grid-cols-2 gap-2">
                 <Input
-                  aria-label={gt("Bucket")}
-                  placeholder={gt("Bucket")}
+                  aria-label={gt`Bucket`}
+                  placeholder={gt`Bucket`}
                   value={s3.bucket}
                   onChange={(event) =>
                     setDraft({ ...draft, s3: { ...draft.s3, bucket: event.target.value } })
                   }
                 />
                 <Input
-                  aria-label={gt("Region")}
+                  aria-label={gt`Region`}
                   placeholder="us-east-1"
                   value={s3.region}
                   onChange={(event) =>
@@ -213,7 +213,7 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
                 />
               </div>
               <Input
-                aria-label={gt("Prefix")}
+                aria-label={gt`Prefix`}
                 placeholder="p0code/"
                 value={s3.prefix}
                 onChange={(event) =>
@@ -221,8 +221,8 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
                 }
               />
               <Input
-                aria-label={gt("Access key ID")}
-                placeholder={gt("Access key ID")}
+                aria-label={gt`Access key ID`}
+                placeholder={gt`Access key ID`}
                 value={s3.accessKeyId}
                 onChange={(event) =>
                   setDraft({ ...draft, s3: { ...draft.s3, accessKeyId: event.target.value } })
@@ -231,10 +231,8 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
               <Input
                 type="password"
                 autoComplete="off"
-                aria-label={gt("Secret access key")}
-                placeholder={
-                  stored.s3SecretAccessKey ? gt("Secret saved") : gt("Secret access key")
-                }
+                aria-label={gt`Secret access key`}
+                placeholder={stored.s3SecretAccessKey ? gt`Secret saved` : gt`Secret access key`}
                 value={draft.s3?.secretAccessKey ?? ""}
                 onChange={(event) =>
                   setDraft({ ...draft, s3: { ...draft.s3, secretAccessKey: event.target.value } })
@@ -253,8 +251,8 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
           ) : (
             <>
               <Input
-                aria-label={gt("Google client ID")}
-                placeholder={gt("Google client ID")}
+                aria-label={gt`Google client ID`}
+                placeholder={gt`Google client ID`}
                 value={drive.clientId}
                 onChange={(event) =>
                   setDraft({ ...draft, drive: { ...draft.drive, clientId: event.target.value } })
@@ -263,10 +261,8 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
               <Input
                 type="password"
                 autoComplete="off"
-                aria-label={gt("Google client secret")}
-                placeholder={
-                  stored.driveClientSecret ? gt("Secret saved") : gt("Google client secret")
-                }
+                aria-label={gt`Google client secret`}
+                placeholder={stored.driveClientSecret ? gt`Secret saved` : gt`Google client secret`}
                 value={draft.drive?.clientSecret ?? ""}
                 onChange={(event) =>
                   setDraft({
@@ -319,7 +315,7 @@ function ManageBackupPanel({ environmentId }: { readonly environmentId: Environm
       {settings.target !== "none" ? (
         <>
           <ToggleGroup
-            aria-label={gt("Schedule")}
+            aria-label={gt`Schedule`}
             className="w-full *:flex-1"
             value={[settings.frequency]}
             onValueChange={(next) => {

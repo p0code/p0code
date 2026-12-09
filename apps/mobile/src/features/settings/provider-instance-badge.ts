@@ -26,12 +26,12 @@ export function planProviderInstanceBadgeSave(input: {
   const badge = input.badge.trim();
   if (providerInstanceBadgeLength(badge) > PROVIDER_INSTANCE_BADGE_MAX_LENGTH) {
     return {
-      error: m(msg("Use up to {count} characters.", { count: PROVIDER_INSTANCE_BADGE_MAX_LENGTH })),
+      error: m(msg`Use up to ${{ count: PROVIDER_INSTANCE_BADGE_MAX_LENGTH }} characters.`),
     };
   }
   if (input.policy && isManagedSettingPath(input.policy, `providerInstances.${input.instanceId}`)) {
     return {
-      error: m(msg("Managed by {organization}.", { organization: input.policy.organization })),
+      error: m(msg`Managed by ${{ organization: input.policy.organization }}.`),
     };
   }
   const current: ProviderInstanceConfig = Object.hasOwn(input.providerInstances, input.instanceId)

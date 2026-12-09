@@ -3,13 +3,13 @@ import {
   type EnvironmentId,
   type OrchestrationV2ThreadShell,
   type Project,
-  type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
   backgroundWorkHoldsCompletion,
+  backgroundWorkNeedsUserAction,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
 
@@ -23,7 +23,8 @@ export type AgentAwarenessPhase =
   | "stale";
 
 export interface SubagentRequestAwareness {
-  readonly requestId: RuntimeRequestId;
+  /** Stable for one wait, so each wait alerts once. */
+  readonly requestId: string;
   /** The child's own update time, which moves whenever its request changes. */
   readonly updatedAt: DateTime.Utc;
   /** A card only the user can answer, rather than an approval. */
@@ -64,6 +65,7 @@ export interface ProjectThreadAwarenessV2Input {
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
+    | "delegatedFrom"
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
@@ -91,6 +93,10 @@ export function projectThreadAwarenessV2(
     return null;
   }
   if (phase === "completed" && thread.latestRunStopRequested === true) return null;
+  // Like a local subagent's, a linked environment's task outcome reaches the user through its parent.
+  if (thread.delegatedFrom != null && (phase === "completed" || phase === "failed")) {
+    return null;
+  }
   // Resolve the phase first so live or waiting work stays visible after settlement.
   const runStatus = thread.activityRunStatus ?? thread.status;
   if (
@@ -138,6 +144,9 @@ function resolveThreadAwarenessPhaseV2(
     thread.pendingRuntimeRequest.kind !== "auth_refresh"
   ) {
     return "waiting_for_approval";
+  }
+  if (backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])) {
+    return "waiting_for_input";
   }
   // The parent can finish its own turn while a delegated child keeps working,
   // so a child's request outranks the parent's run status.

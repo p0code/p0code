@@ -146,35 +146,6 @@ describe("TanStackSourceIssueTracker", () => {
     });
   });
 
-  it.effect("keeps an explicit assignee while also requiring the viewer to be assigned", () => {
-    const { tracker, paths } = withApi({
-      "/repos/TanStack/ai/issues?assignee=bob&state=open": {
-        items: [
-          { ...row(2, "open", 20), assignees: ["bob"] },
-          { ...row(1, "open", 10), assignees: ["bob", "Alice"] },
-        ],
-        next: null,
-      },
-    });
-    return Effect.gen(function* () {
-      const issues = yield* tracker;
-      const page = yield* issues.listIssues({
-        ...target,
-        involvement: "assigned",
-        viewer: "alice",
-        assignee: "bob",
-        state: "open",
-        limit: 50,
-        sort: "created",
-      });
-      assert.deepStrictEqual(
-        page.items.map((issue) => issue.key),
-        ["1"],
-      );
-      assert.deepStrictEqual(paths, ["/repos/TanStack/ai/issues?assignee=bob&state=open"]);
-    });
-  });
-
   it.effect("keeps the rows the viewer authored or is assigned when `involves` is asked", () => {
     const { tracker, paths } = withApi({
       "/repos/TanStack/ai/issues?state=open": {

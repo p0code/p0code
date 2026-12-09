@@ -149,7 +149,7 @@ export function useCommandPalettePullRequestStartAgentItem({
       "pr",
       "thread",
     ],
-    title: gt("Start agent on this branch"),
+    title: gt`Start agent on this branch`,
     description: disabledReason ?? `${prSurface.repository}#${prSurface.number}`,
     disabled: pending || disabledReason !== null,
     icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,

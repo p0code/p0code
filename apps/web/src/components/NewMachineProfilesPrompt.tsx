@@ -119,9 +119,9 @@ function ProfilesDialog(props: {
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={props.onSkip}>
-            {gt("Not now")}
+            {gt`Not now`}
           </Button>
-          <Button onClick={() => props.onConfirm([...chosen])}>{gt("Add")}</Button>
+          <Button onClick={() => props.onConfirm([...chosen])}>{gt`Add`}</Button>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

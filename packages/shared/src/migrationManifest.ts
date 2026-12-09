@@ -134,6 +134,21 @@ export const migrationManifest: Array<readonly [number, string]> = [
   [124, "DeployCliSubject"],
   [125, "DeployAccountEnabled"],
   [126, "AuthDeployOperateScope"],
+  // Upstream T3 Code numbers these 120-133; p0code already used 119-126.
+  [127, "PeerLinkReachabilityErrors"],
+  [128, "AgentFeedbackErrorCode"],
+  [129, "WorkflowOpenedRunReceipts"],
+  [130, "WorkflowRunTagIndex"],
+  [131, "PullRequestThreadIndex"],
+  [132, "WorkflowRunReferenceLookup"],
+  [133, "ScheduledTaskPendingOutcome"],
+  [134, "ScheduledRunPromptIndex"],
+  [135, "RunRestartContinuationIndex"],
+  [136, "PendingSettleScripts"],
+  [137, "CleanMessageSearchIndex"],
+  [138, "WorkflowRunResultPreviews"],
+  [139, "DropCommandReceiptSequenceIndex"],
+  [140, "StripStoredToolOutputImageBytes"],
 ];
 
 export const FIRST_V2_MIGRATION_ID = 55;

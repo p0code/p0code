@@ -25,7 +25,7 @@ parts of the process lifecycle.
 ## Permission modes
 
 - **Supervised**: Asks before commands, file edits, and extension tools (reads proceed).
-- **Auto-accept edits**: Allows Pi's edit/write tools; asks for commands and extension tools.
+- **Auto-accept edits**: Allows verified workspace edits by Pi's built-in edit and write tools. Other edits, commands, and extension tools ask for approval.
 - **Full access**: Allows all tool calls without prompts.
 
 ## Custom providers

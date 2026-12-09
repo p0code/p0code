@@ -47,13 +47,12 @@ import * as ServerConfig from "../config.ts";
 import { PublicOrigin } from "../selfRelay/PublicOrigin.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { buildBoundedThreadProjection } from "../orchestration-v2/threadHistoryPaging.ts";
 import { coalesceThreadLiveStream } from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
 import { threadStreamEventItem } from "../orchestration-v2/WireProjection.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-
-import { buildBoundedThreadProjection } from "../orchestration-v2/threadHistoryPaging.ts";
 import { guestEvent, guestRows, guestRun, guestThread, guestTurnItem } from "./guestProjection.ts";
 import { guestShareView, guestThreadModel } from "./guestView.ts";
 import {
@@ -472,6 +471,12 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.onError(() => removeStored(attachments)));
   });
 
+  const endsShareFor = (shareId: GuestShareId) => (event: OrchestrationV2DomainEvent) => {
+    if (event.type === "thread.archived" || event.type === "thread.deleted") return true;
+    const updated = threadOf(event);
+    return updated !== null && updated.guestShare?.id !== shareId;
+  };
+
   // The image replies each share's guest stream has sent, in its opening snapshot or live, so an
   // image loads while the guest's page can show its reply, inherited ones included. Keyed by
   // share, so a new link on the thread starts empty. A share with an open stream keeps its
@@ -533,11 +538,7 @@ const make = Effect.gen(function* () {
     if (initialView === null) return yield* inactive;
 
     const ended: GuestStreamEvent = { type: "ended" };
-    const endsShare = (event: OrchestrationV2DomainEvent) => {
-      if (event.type === "thread.archived" || event.type === "thread.deleted") return true;
-      const updated = threadOf(event);
-      return updated !== null && updated.guestShare?.id !== share.id;
-    };
+    const endsShare = endsShareFor(share.id);
     const live = orchestrator
       .streamStoredEventsFrom({ threadId: thread.id, afterSequence: snapshot.snapshotSequence })
       .pipe(
@@ -618,7 +619,7 @@ const make = Effect.gen(function* () {
           record.openStreams += 1;
           rememberSent(
             share.id,
-            openingSnapshot.projection.visibleTurnItems.map((row) => row.item),
+            bounded.projection.visibleTurnItems.map((row) => row.item),
           );
           return record;
         }),
@@ -637,7 +638,7 @@ const make = Effect.gen(function* () {
     session: string,
     itemId: string,
   ) {
-    const { thread } = yield* authorize(session, "session");
+    const { thread, share } = yield* authorize(session, "session");
     const id = TurnItemId.make(itemId);
     const item =
       (yield* orchestrator
@@ -650,7 +651,7 @@ const make = Effect.gen(function* () {
             Effect.map((page) => page.items[0]?.item ?? null),
             Effect.mapError(() => unavailable),
           ));
-    return item === null ? yield* unavailable : { thread, item };
+    return item === null ? yield* unavailable : { thread, share, item };
   });
 
   const render = Effect.fn("GuestShareService.render")(function* (session: string, itemId: string) {

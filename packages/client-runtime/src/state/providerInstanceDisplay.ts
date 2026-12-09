@@ -5,6 +5,7 @@ import {
   type ProviderDriverKind,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { graphemeCutIndex } from "@t3tools/shared/String";
 
 function humanizeSlug(slug: string): string {
   return slug
@@ -27,23 +28,28 @@ export function resolveProviderInstanceDisplayName(
   return trimmedSnapshotName || kindLabel;
 }
 
-// Hermes lacks Intl.Segmenter, and web and mobile must count the same way: a base character
-// keeps its marks, skin tones and ZWJ-joined parts, and a flag is its two regional indicators.
-const GRAPHEME_PATTERN =
-  /\p{Regional_Indicator}{2}|\P{M}(?:\p{M}|\p{Emoji_Modifier}|\u200d\P{M}(?:\p{M}|\p{Emoji_Modifier})*)*|\p{M}+/gu;
-
-const graphemes = (text: string): ReadonlyArray<string> => text.match(GRAPHEME_PATTERN) ?? [];
+/** Whole user-perceived characters: a flag, a joined or skin-toned emoji, or a letter with its marks. */
+export function providerInstanceGlyphs(text: string): string[] {
+  const characters = Array.from(text);
+  const ends = [...characters.keys(), characters.length].filter(
+    (end) => end > 0 && (end === characters.length || graphemeCutIndex(characters, end) === end),
+  );
+  // Marks left behind by stripped punctuation, as in "#️⃣ Work", have no letter to show.
+  return ends
+    .map((end, index) => characters.slice(ends[index - 1] ?? 0, end).join(""))
+    .filter((glyph) => !/^[\p{M}\u200d]+$/u.test(glyph));
+}
 
 export const PROVIDER_INSTANCE_BADGE_MAX_LENGTH = 3;
 
 export function providerInstanceBadgeLength(value: string): number {
-  return graphemes(value.trim()).length;
+  return providerInstanceGlyphs(value.trim()).length;
 }
 
 export function normalizeProviderInstanceBadge(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
-  return graphemes(trimmed).slice(0, PROVIDER_INSTANCE_BADGE_MAX_LENGTH).join("");
+  return providerInstanceGlyphs(trimmed).slice(0, PROVIDER_INSTANCE_BADGE_MAX_LENGTH).join("");
 }
 
 function labelWords(label: string): ReadonlyArray<string> {
@@ -56,16 +62,17 @@ function labelWords(label: string): ReadonlyArray<string> {
       .split(/\s+/u)
       .map((word) => word.replace(/^['’]+|['’]+$/gu, ""))
       .filter(Boolean);
-  const words = toWords(label.replace(/[^\P{P}'’]+/gu, " "));
+  const words = toWords(label.normalize("NFC").replace(/[^\P{P}'’]+/gu, " "));
   return words.length === 1 ? toWords(words[0]!.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")) : words;
 }
 
-const firstGrapheme = (word: string) => graphemes(word)[0]?.toUpperCase() ?? "";
+const firstGrapheme = (word: string) => providerInstanceGlyphs(word)[0]?.toUpperCase() ?? "";
 
 export function providerInstanceInitials(label: string): string {
   const words = labelWords(label);
   if (words.length === 0) return "";
-  if (words.length === 1) return graphemes(words[0]!).slice(0, 2).join("").toUpperCase();
+  if (words.length === 1)
+    return providerInstanceGlyphs(words[0]!).slice(0, 2).join("").toUpperCase();
   return words.slice(0, 2).map(firstGrapheme).join("");
 }
 
@@ -93,7 +100,7 @@ function distinguishingBadge(
   if (digits !== undefined) {
     const lead = prefix.length > 0 ? prefix : [firstGrapheme(word)];
     const room = Math.max(1, PROVIDER_INSTANCE_BADGE_MAX_LENGTH - Array.from(digits).length);
-    return graphemes([...lead.slice(0, room), digits].join(""))
+    return providerInstanceGlyphs([...lead.slice(0, room), digits].join(""))
       .slice(0, PROVIDER_INSTANCE_BADGE_MAX_LENGTH)
       .join("");
   }
@@ -169,7 +176,7 @@ export function resolveProviderInstanceBadges(
     );
     for (const candidate of ambiguous) {
       let badge = candidate.initials && !used.has(candidate.initials) ? candidate.initials : "";
-      const lead = graphemes(candidate.initials)[0] ?? "#";
+      const lead = providerInstanceGlyphs(candidate.initials)[0] ?? "#";
       for (let n = 2; !badge; n++) {
         if (!used.has(`${lead}${n}`)) badge = `${lead}${n}`;
       }

@@ -25,7 +25,6 @@ import {
   type ProviderInstanceEntry,
 } from "../providerInstances";
 import {
-  useDelegatedUnderParent,
   useProfileHiddenEnvironmentIds,
   useProfileThreads,
   useVisibleThreadShells,
@@ -118,7 +117,10 @@ function useConnectedThreadSearch(query: string) {
   );
 }
 
-type PaletteActiveThread = { readonly environmentId: EnvironmentId; readonly id: ThreadId };
+type PaletteActiveThread = {
+  readonly environmentId: EnvironmentId;
+  readonly id: ThreadId;
+};
 
 /**
  * Every visible thread as a palette item. Its own hook, so the rows are cached on the
@@ -132,7 +134,6 @@ function useThreadActionItems(input: {
   const messages = useMessages();
   const gt = useGT();
   const threads = useProfileThreads(useVisibleThreadShells());
-  const delegatedUnderParent = useDelegatedUnderParent();
   const { environments } = useEnvironments();
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
   const providerEntryByEnvironmentAndInstanceId = useProviderEntryByEnvironmentAndInstanceId();
@@ -140,7 +141,6 @@ function useThreadActionItems(input: {
   return buildThreadActionItems(
     {
       threads,
-      delegatedUnderParent,
       ...(environments.length > 1
         ? {
             environmentLabelOf: (thread: (typeof threads)[number]) =>
@@ -170,7 +170,7 @@ function useThreadActionItems(input: {
             projectTitle={projectTitle ?? null}
             environmentLabel={
               projectEnvironmentLocationById.get(thread.environmentId)?.label ??
-              gt("Remote", { $context: "machine location" })
+              gt({ context: "machine location" })`Remote`
             }
             branch={thread.branch}
             worktreePath={thread.worktreePath}
@@ -199,8 +199,9 @@ function useThreadActionItems(input: {
 export function useCommandPaletteThreadItems(input: {
   readonly activeThread: PaletteActiveThread | null;
   readonly threadSearchQuery: string;
+  readonly hasInteractedWithResults?: boolean;
 }) {
-  const { activeThread, threadSearchQuery } = input;
+  const { activeThread, threadSearchQuery, hasInteractedWithResults = false } = input;
   const messages = useMessages();
   const navigate = useNavigate();
   const messageSearch = useConnectedThreadSearch(threadSearchQuery);
@@ -266,6 +267,7 @@ export function useCommandPaletteThreadItems(input: {
           source: match.source,
           snippet: match.snippet,
           query: messageSearch.query,
+          quality: match.quality,
         },
         // Opens the thread with find on the word at the matched message, so it is in view.
         run: async () => {
@@ -284,6 +286,7 @@ export function useCommandPaletteThreadItems(input: {
     messageSearch.query,
     rankedMessageItems.map((item) => item.value),
     PALETTE_MESSAGE_LIMIT,
+    { locked: hasInteractedWithResults || messageSearch.isSettled },
   );
   if (order !== shownOrder) setShownOrder(order);
   const messageItemByValue = new Map(rankedMessageItems.map((item) => [item.value, item]));

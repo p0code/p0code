@@ -26,7 +26,7 @@ export function EnvironmentContextChip(props: {
           <ContextChip
             kind="environment"
             tabIndex={0}
-            aria-label={gt("Machine, {label}", { label })}
+            aria-label={gt`Machine, ${{ label }}`}
             data-markdown-copy={props.copyMarkdown}
           >
             <EnvironmentMachineIcon
@@ -37,7 +37,7 @@ export function EnvironmentContextChip(props: {
         }
       />
       <TooltipPopup side="top">
-        {label} · {environment ? gt("p0code environment") : gt("Machine not in this app")}
+        {label} · {environment ? gt`p0code environment` : gt`Machine not in this app`}
       </TooltipPopup>
     </Tooltip>
   );

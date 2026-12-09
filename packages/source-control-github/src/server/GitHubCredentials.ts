@@ -45,8 +45,46 @@ export interface GitHubCredential {
   readonly host: string;
   readonly token: Redacted.Redacted<string>;
   readonly source: GitHubCredentialSource;
-  readonly fingerprint: string;
+  /** The gh login the token belongs to, when gh named it. */
   readonly account?: string;
+  readonly fingerprint: string;
+}
+
+const SETTINGS = "Settings → Source control & issues";
+
+/**
+ * Follows the access hint in errors an agent reads. Without it an agent that gets the work done
+ * through gh in a shell says nothing, and the repository stays unreachable from p0code.
+ */
+export const ACCESS_HINT_STAKES =
+  "Until then p0code's own features stay broken for this repository, even if gh in a shell works, so the user needs to know.";
+
+/** A GitHub login, with the underscore enterprise-managed ones carry. Tokens are longer. */
+const LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/;
+
+/**
+ * Which credential a refused request carried and how to change it, for errors an agent or user
+ * reads. Built from the source and login only, never from the token.
+ */
+export function credentialAccessHint(input: {
+  readonly host: string;
+  readonly source?: GitHubCredentialSource | undefined;
+  readonly account?: string | undefined;
+}): string {
+  const { host, source, account } = input;
+  const as = account === undefined ? "" : ` (account ${account})`;
+  switch (source) {
+    case "gh":
+      return `p0code used ${account === undefined ? "the active gh account" : `the gh account ${account}`} for ${host}. If another account can see it, pick that account in ${SETTINGS}.`;
+    case "settings":
+      return `p0code used the token saved in Settings for ${host}${as}. If another account can see it, replace the token in ${SETTINGS}.`;
+    case "env":
+      return `p0code used the server's environment token for ${host}${as}, which outranks the account picked in ${SETTINGS}. If another account can see it, change or unset that token.`;
+    case "app":
+      return `p0code used its ${GitHubClient.APP_SIGN_IN.appName} sign-in for ${host}${as}, which reaches only repositories where the app is installed. Change how p0code signs in under ${SETTINGS}.`;
+    case undefined:
+      return `If another GitHub account can see it, pick that account in ${SETTINGS}.`;
+  }
 }
 
 export class GitHubCliMissingError extends Schema.TaggedError<GitHubCliMissingError>()(
@@ -229,6 +267,45 @@ export const make = Effect.gen(function* () {
         ),
       );
 
+  /** The login gh uses for `host` when none is asked for, read from its config without a request. */
+  const activeAccount = (host: string) =>
+    process
+      .run({
+        operation: "GitHubCredentials.activeAccount",
+        command: "gh",
+        args: ["config", "get", "user", "--host", host],
+        cwd: workingDirectory,
+        env: { GH_DEBUG: "", GH_PROMPT_DISABLED: "1" },
+        timeoutMs: 3_000,
+        concurrency: GH_PROCESS_CONCURRENCY,
+      })
+      .pipe(
+        Effect.map((output) => output.stdout.trim()),
+        // Only an error names it, so a gh that cannot say leaves the credential usable.
+        Effect.orElseSucceed(() => ""),
+      );
+
+  const unnamed = (host: string) =>
+    fromGh(host, undefined).pipe(
+      Effect.map((token) => ({ token, account: undefined as string | undefined })),
+    );
+
+  /**
+   * The active login, then that login's token by name, so the name in an error is the token's
+   * own. Nothing that is the token or does not read as a login is kept as a name.
+   */
+  const fromActive = (host: string) =>
+    activeAccount(host).pipe(
+      Effect.flatMap((login) =>
+        LOGIN.test(login)
+          ? fromGh(host, login).pipe(
+              Effect.map((token) => ({ token, account: login === token ? undefined : login })),
+              Effect.catchTags({ GitHubNotSignedInError: () => unnamed(host) }),
+            )
+          : unnamed(host),
+      ),
+    );
+
   const readSettings = (settings: ServerSettings) =>
     readSourceControlHostSettings(
       GitHubClient.settings,
@@ -260,13 +337,19 @@ export const make = Effect.gen(function* () {
   const lookup = Effect.fn("GitHubCredentials.lookup")(function* (key: string) {
     const [host = key, choice] = key.split("\u0000");
     const fromEnv = environmentToken(host, environment);
-    const token = fromEnv ?? (yield* fromGh(host, choice));
+    // A chosen account that is signed out fails rather than falling back to another sign-in.
+    const { token, account } =
+      fromEnv !== null
+        ? { token: fromEnv, account: undefined }
+        : choice === undefined
+          ? yield* fromActive(host)
+          : { token: yield* fromGh(host, choice), account: choice as string | undefined };
     return {
       host,
       token: Redacted.make(token),
       source: fromEnv !== null ? "env" : "gh",
+      ...(account === undefined ? {} : { account }),
       fingerprint: yield* fingerprintOf(host, token),
-      ...(choice === undefined || fromEnv !== null ? {} : { account: choice }),
     } satisfies GitHubCredential;
   });
 
@@ -426,17 +509,21 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const get = Effect.fn("GitHubCredentials.get")(function* (rawHost: string, repository?: string) {
+  /** `selected` is whether an account was picked for it, in Settings or by repository access. */
+  const resolve = Effect.fn("GitHubCredentials.resolve")(function* (
+    rawHost: string,
+    repository?: string,
+  ) {
     const host = normalizeHost(rawHost);
     const fromSettings = yield* saved(host);
-    if (Option.isSome(fromSettings)) return fromSettings.value;
+    if (Option.isSome(fromSettings)) return { credential: fromSettings.value, selected: false };
     const choice = (yield* hostChoice(host))?.account;
-    if (
-      repository === undefined ||
-      choice !== undefined ||
-      environmentToken(host, environment) !== null
-    )
-      return yield* Cache.get(cache, cacheKey(host, choice));
+    const fromEnv = environmentToken(host, environment) !== null;
+    if (repository === undefined || choice !== undefined || fromEnv)
+      return {
+        credential: yield* Cache.get(cache, cacheKey(host, choice)),
+        selected: choice !== undefined && !fromEnv,
+      };
     const normalized = repository.toLowerCase().replace(/\.git$/, "");
     if (
       !/^[a-z0-9_-]+\/[a-z0-9_.-]+$/i.test(normalized) ||
@@ -444,7 +531,8 @@ export const make = Effect.gen(function* () {
     )
       return yield* new GitHubNotSignedInError({ host });
     const accounts = yield* Cache.get(accountCache, host);
-    if (accounts.length < 2) return yield* Cache.get(cache, cacheKey(host, choice));
+    if (accounts.length < 2)
+      return { credential: yield* Cache.get(cache, cacheKey(host, choice)), selected: false };
     const candidates = yield* Effect.forEach(accounts, (account) =>
       Cache.get(cache, cacheKey(host, account)).pipe(Effect.option),
     );
@@ -456,18 +544,24 @@ export const make = Effect.gen(function* () {
       normalized,
       ...available.flatMap((candidate) => [candidate.account ?? "", candidate.fingerprint]),
     ].join("\0");
-    return yield* Cache.get(repositoryCache, key).pipe(
+    const credential = yield* Cache.get(repositoryCache, key).pipe(
       Effect.catchTags({
         GitHubRepositoryAccountError: () =>
           Effect.fail(new GitHubRepositoryAccountError({ host, repository: normalized, accounts })),
       }),
     );
+    return { credential, selected: true };
   });
   return GitHubCredentials.of({
-    get,
+    get: Effect.fn("GitHubCredentials.get")((host, repository) =>
+      resolve(host, repository).pipe(Effect.map(({ credential }) => credential)),
+    ),
     accountCredential: Effect.fn("GitHubCredentials.accountCredential")((host, repository) =>
-      get(host, repository).pipe(
-        Effect.map((held) => (held.account === undefined ? Option.none() : Option.some(held))),
+      resolve(host, repository).pipe(
+        // gh names its active login too, but only a picked account outranks the app sign-in.
+        Effect.map(({ credential, selected }) =>
+          selected ? Option.some(credential) : Option.none(),
+        ),
         // Git waits on this for any HTTPS host, so a stalled `gh` must not hold it up.
         Effect.timeout("5 seconds"),
         Effect.catch((error) =>

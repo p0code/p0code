@@ -88,14 +88,14 @@ export function BlockedSubagentsSettingsSection() {
         <Switch
           checked={checked}
           onCheckedChange={() => toggle({ providerInstanceId: entry.instanceId })}
-          aria-label={gt("Block {name} for subagents", { name: entry.displayName })}
+          aria-label={gt`Block ${{ name: entry.displayName }} for subagents`}
         />
       </label>
     );
   };
 
   return (
-    <SettingsSection id="blocked-subagents" title={gt("Blocked for subagents")}>
+    <SettingsSection id="blocked-subagents" title={gt`Blocked for subagents`}>
       <fieldset disabled={disabled} className="min-w-0 space-y-3 px-3 py-3 sm:px-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 basis-64 space-y-1">
@@ -120,12 +120,12 @@ export function BlockedSubagentsSettingsSection() {
               instanceEntries={entries}
               modelOptionsByInstance={modelOptions}
               popupAlign="end"
-              triggerLabel={gt("Block a model")}
+              triggerLabel={gt`Block a model`}
               triggerIcon={<PlusIcon aria-hidden className="size-4" />}
               triggerClassName="border-input bg-popover text-foreground shadow-xs/5 dark:bg-input/32"
               getModelDisabledReason={(providerInstanceId, model) =>
                 isBlockedForSubagents(settings, providerInstanceId, model)
-                  ? gt("Already blocked")
+                  ? gt`Already blocked`
                   : null
               }
               onInstanceModelChange={(providerInstanceId, model) => {
@@ -156,7 +156,7 @@ export function BlockedSubagentsSettingsSection() {
                     : item.model;
               const detail =
                 item.model === undefined
-                  ? gt("All models")
+                  ? gt`All models`
                   : [accountName, option?.subProvider].filter(Boolean).join(" · ");
               const label = item.model === undefined ? title : `${title} · ${accountName}`;
               return (
@@ -195,7 +195,7 @@ export function BlockedSubagentsSettingsSection() {
                   <Button
                     size="xs"
                     variant="ghost-destructive"
-                    aria-label={gt("Unblock {label}", { label })}
+                    aria-label={gt`Unblock ${{ label }}`}
                     onClick={() => toggle(item)}
                   >
                     <XIcon />

@@ -51,10 +51,10 @@ export function PluginSignInPanel({
     return (
       <SettingsRow
         role="status"
-        title={gt("Waiting for approval")}
+        title={gt`Waiting for approval`}
         description={
           <>
-            {gt("Enter this code in the browser:")}{" "}
+            {gt`Enter this code in the browser:`}{" "}
             <code className="font-mono tracking-widest text-foreground">{state.userCode}</code>
           </>
         }
@@ -84,9 +84,7 @@ export function PluginSignInPanel({
     return (
       <SettingsRow
         role="status"
-        title={
-          state.account ? gt("Signed in as {account}", { account: state.account }) : gt("Signed in")
-        }
+        title={state.account ? gt`Signed in as ${{ account: state.account }}` : gt`Signed in`}
         control={
           <Button
             size="sm"
@@ -103,7 +101,7 @@ export function PluginSignInPanel({
   return (
     <SettingsRow
       role="status"
-      title={gt("Not signed in")}
+      title={gt`Not signed in`}
       description={
         state.message ? (
           <span role="alert" className="text-destructive">

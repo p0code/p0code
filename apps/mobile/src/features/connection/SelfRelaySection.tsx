@@ -28,7 +28,7 @@ function PairingQr({ value }: { value: string }) {
       if (qr.getModule(x, y)) modules.push(`M${x + 4},${y + 4}h1v1h-1z`);
   return (
     <Svg
-      accessibilityLabel={gt("Pairing QR code")}
+      accessibilityLabel={gt`Pairing QR code`}
       width={200}
       height={200}
       viewBox={`0 0 ${qr.size + 8} ${qr.size + 8}`}
@@ -83,7 +83,7 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
       setUrl(`${origin}/pair#token=${encodeURIComponent(result.value.credential)}`);
   };
   return (
-    <SettingsSection title={gt("Self-hosted relay")}>
+    <SettingsSection title={gt`Self-hosted relay`}>
       <View className="gap-3 p-4">
         <Text>
           <T>
@@ -98,15 +98,14 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
           </Text>
         ))}
         {state.error ? <Text>{state.error}</Text> : null}
-        <Text>{state.data?.publicOrigin ?? gt("Not linked")}</Text>
+        <Text>{state.data?.publicOrigin ?? gt`Not linked`}</Text>
         {state.data?.linked ? (
           <>
             <Text>
-              {state.data.connected ? gt("Connected") : gt("Reconnecting")} ·{" "}
-              {state.data.certificate}
+              {state.data.connected ? gt`Connected` : gt`Reconnecting`} · {state.data.certificate}
             </Text>
             <Button
-              label={gt("Unlink relay")}
+              label={gt`Unlink relay`}
               disabled={!canUnlink}
               onPress={() => {
                 void unlink({ environmentId, input: {} }).then(() => {
@@ -119,7 +118,7 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
         ) : (
           <>
             <TextInput
-              accessibilityLabel={gt("Relay HTTPS origin")}
+              accessibilityLabel={gt`Relay HTTPS origin`}
               placeholder={RELAY_URL_PLACEHOLDER}
               value={relayUrl}
               onChangeText={setRelayUrl}
@@ -128,15 +127,15 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
               className="rounded-xl border border-border p-3 text-foreground"
             />
             <TextInput
-              accessibilityLabel={gt("Enrollment token")}
-              placeholder={gt("Enrollment token")}
+              accessibilityLabel={gt`Enrollment token`}
+              placeholder={gt`Enrollment token`}
               secureTextEntry
               value={token}
               onChangeText={setToken}
               className="rounded-xl border border-border p-3 text-foreground"
             />
             <Button
-              label={gt("Link relay")}
+              label={gt`Link relay`}
               disabled={!canLink || !relayUrl || !token}
               onPress={() => {
                 void link({ environmentId, input: { relayUrl, token } }).then((result) => {
@@ -155,8 +154,8 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
               <T>Share agent access</T>
             </Text>
             <TextInput
-              accessibilityLabel={gt("Link label")}
-              placeholder={gt("Link label")}
+              accessibilityLabel={gt`Link label`}
+              placeholder={gt`Link label`}
               value={label}
               onChangeText={setLabel}
               className="rounded-xl border border-border p-3 text-foreground"
@@ -174,18 +173,18 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
             </View>
             <View className="flex-row gap-2">
               <Button
-                label={gt("1 hour")}
+                label={gt`1 hour`}
                 onPress={() => setExpiry(3600)}
                 tone={expiry === 3600 ? "primary" : "secondary"}
               />
               <Button
-                label={gt("1 day")}
+                label={gt`1 day`}
                 onPress={() => setExpiry(86400)}
                 tone={expiry === 86400 ? "primary" : "secondary"}
               />
             </View>
             <Button
-              label={gt("Create pairing link")}
+              label={gt`Create pairing link`}
               disabled={!canShare}
               onPress={() => void share()}
             />
@@ -193,10 +192,7 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
               <>
                 <Text selectable>{url}</Text>
                 <PairingQr value={url} />
-                <Button
-                  label={gt("Share link")}
-                  onPress={() => void Share.share({ message: url })}
-                />
+                <Button label={gt`Share link`} onPress={() => void Share.share({ message: url })} />
               </>
             ) : null}
             <Text>
@@ -204,7 +200,7 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
             </Text>
             <TextInput
               keyboardType="number-pad"
-              accessibilityLabel={gt("Local port")}
+              accessibilityLabel={gt`Local port`}
               placeholder="3000"
               value={port}
               onChangeText={setPort}
@@ -214,7 +210,7 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
               {(["private", "link"] as const).map((mode) => (
                 <Button
                   key={mode}
-                  label={mode === "private" ? gt("Private") : gt("Anyone with link")}
+                  label={mode === "private" ? gt`Private` : gt`Anyone with link`}
                   disabled={!canExpose || !port}
                   onPress={() => {
                     void expose({
@@ -247,7 +243,7 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
                   }}
                 />
                 <Button
-                  label={gt("Unexpose")}
+                  label={gt`Unexpose`}
                   disabled={!canUnlink}
                   onPress={() => {
                     void unexpose({ environmentId, input: { port: entry.port } }).then(() => {

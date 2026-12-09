@@ -1,4 +1,4 @@
-import { msg, useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
 import type { SidebarProjectGroupingMode } from "@t3tools/contracts";
@@ -42,17 +42,17 @@ const GROUPING_OPTIONS: ReadonlyArray<{
 
 const USAGE_DISPLAY_OPTIONS: ReadonlyArray<{
   readonly mode: UsageDisplayMode;
-  readonly label: string;
-  readonly description: string;
+  readonly label: string | Msg;
+  readonly description: string | Msg;
 }> = [
   {
     mode: "left",
-    label: msg("Left", { $context: "usage display mode option: remaining usage" }),
+    label: msg({ context: "usage display mode option: remaining usage" })`Left`,
     description: msg("Show remaining usage limits and context left."),
   },
   {
     mode: "used",
-    label: msg("Used", { $context: "usage display mode option: consumed usage" }),
+    label: msg({ context: "usage display mode option: consumed usage" })`Used`,
     description: msg("Show usage limits and context used so far."),
   },
 ];
@@ -72,7 +72,7 @@ export function SettingsProjectGroupingRouteScreen() {
     : null;
 
   return (
-    <SettingsScreen title={gt("General")}>
+    <SettingsScreen title={gt`General`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -81,7 +81,7 @@ export function SettingsProjectGroupingRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         <LanguageSettingsSection />
-        <SettingsSection title={gt("Show usage as")}>
+        <SettingsSection title={gt`Show usage as`}>
           {USAGE_DISPLAY_OPTIONS.map((option, index) => (
             <SettingsChoiceRow
               key={option.mode}
@@ -96,7 +96,7 @@ export function SettingsProjectGroupingRouteScreen() {
             />
           ))}
         </SettingsSection>
-        <SettingsSection title={gt("Project grouping")}>
+        <SettingsSection title={gt`Project grouping`}>
           {GROUPING_OPTIONS.map((option, index) => (
             <SettingsChoiceRow
               key={option.mode}

@@ -62,13 +62,13 @@ const failureText = (result: Parameters<typeof squashAtomCommandFailure>[0], fal
 const targetKindLabel = (gt: ReturnType<typeof useGT>, kind: DeployTargetKind): string => {
   switch (kind) {
     case "pages":
-      return gt("Pages", { $context: "deploy target kind" });
+      return gt({ context: "deploy target kind" })`Pages`;
     case "worker":
-      return gt("Worker", { $context: "deploy target kind" });
+      return gt({ context: "deploy target kind" })`Worker`;
     case "vercel-project":
-      return gt("Project", { $context: "deploy target kind" });
+      return gt({ context: "deploy target kind" })`Project`;
     case "docker-app":
-      return gt("App", { $context: "deploy target kind" });
+      return gt({ context: "deploy target kind" })`App`;
   }
 };
 
@@ -93,7 +93,7 @@ export function DeploySettingsPanel({ preselect }: { readonly preselect: DeployP
           preselect={preselect}
         />
       ) : (
-        <SettingsSection title={gt("Deploy")}>
+        <SettingsSection title={gt`Deploy`}>
           <p className="px-4 py-3 text-sm text-muted-foreground">
             <T>Connect an environment running this version to deploy from it.</T>
           </p>
@@ -121,12 +121,12 @@ function EnvironmentDeploy({
   const overview = query.data;
   if (overview === null) {
     return (
-      <SettingsSection title={gt("Deploy")}>
+      <SettingsSection title={gt`Deploy`}>
         <p
           className="px-4 py-3 text-sm text-muted-foreground"
           role={query.error ? "alert" : "status"}
         >
-          {query.error ?? gt("Loading…")}
+          {query.error ?? gt`Loading…`}
         </p>
       </SettingsSection>
     );
@@ -179,9 +179,9 @@ export function ProjectDeploySettings({
 
   return (
     <>
-      <SettingsSection title={gt("Deploy")}>
+      <SettingsSection title={gt`Deploy`}>
         <ProjectRow
-          title={gt("Target")}
+          title={gt`Target`}
           environmentId={environmentId}
           projectId={projectId}
           overview={overview}
@@ -190,7 +190,7 @@ export function ProjectDeploySettings({
         />
       </SettingsSection>
       {approvals.length > 0 ? (
-        <SettingsSection title={gt("Waiting for approval")}>
+        <SettingsSection title={gt`Waiting for approval`}>
           {approvals.map((approval) => (
             <ApprovalRow
               key={approval.id}
@@ -203,7 +203,7 @@ export function ProjectDeploySettings({
         </SettingsSection>
       ) : null}
       {deployments.length > 0 ? (
-        <SettingsSection title={gt("Deployments")}>
+        <SettingsSection title={gt`Deployments`}>
           {deployments.map((deployment) => (
             <DeploymentRow
               key={JSON.stringify([deployment.accountId, deployment.deploymentId])}
@@ -251,12 +251,12 @@ function DeployDialog(props: ComponentProps<typeof DeployRunDialog>) {
     >
       <DialogPopup className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{gt("Deploy {project}", { project: props.projectTitle })}</DialogTitle>
-          <DialogDescription>{gt("Choose a deploy target for this project.")}</DialogDescription>
+          <DialogTitle>{gt`Deploy ${{ project: props.projectTitle }}`}</DialogTitle>
+          <DialogDescription>{gt`Choose a deploy target for this project.`}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <ProjectRow
-            title={gt("Target")}
+            title={gt`Target`}
             environmentId={props.environmentId}
             projectId={props.projectId}
             overview={props.overview}
@@ -364,11 +364,11 @@ function ProjectRow({
               void mapProject({ environmentId, input: { projectId, mapping } });
             }}
           >
-            <SelectTrigger size="sm" className="w-52" aria-label={gt("Deploy target")}>
-              <SelectValue>{target ? target.mapping.targetName : gt("Choose target")}</SelectValue>
+            <SelectTrigger size="sm" className="w-52" aria-label={gt`Deploy target`}>
+              <SelectValue>{target ? target.mapping.targetName : gt`Choose target`}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              <SelectItem value="">{gt("No target")}</SelectItem>
+              <SelectItem value="">{gt`No target`}</SelectItem>
               {readyAccounts.map((account) => {
                 const provider =
                   overview.providers.find((candidate) => candidate.pluginId === account.pluginId) ??
@@ -409,16 +409,16 @@ function ProjectRow({
                   });
                 }}
               >
-                <SelectTrigger size="sm" className="w-28" aria-label={gt("Default environment")}>
+                <SelectTrigger size="sm" className="w-28" aria-label={gt`Default environment`}>
                   <SelectValue>
                     {target.mapping.defaultEnvironment === "production"
-                      ? gt("Production")
-                      : gt("Preview")}
+                      ? gt`Production`
+                      : gt`Preview`}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
-                  <SelectItem value="preview">{gt("Preview")}</SelectItem>
-                  <SelectItem value="production">{gt("Production")}</SelectItem>
+                  <SelectItem value="preview">{gt`Preview`}</SelectItem>
+                  <SelectItem value="production">{gt`Production`}</SelectItem>
                 </SelectPopup>
               </Select>
               {onEditEnv ? (
@@ -630,8 +630,8 @@ function DeploymentRow({
               });
               setNote(
                 result._tag === "Success"
-                  ? gt("Rolled back to {deployment}.", { deployment: result.value.deploymentId })
-                  : failureText(result, gt("The request failed.")),
+                  ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
+                  : failureText(result, gt`The request failed.`),
               );
             }}
           >
@@ -647,15 +647,15 @@ function DeploymentStateBadge({ state }: { readonly state: DeployRecord["state"]
   const gt = useGT();
   switch (state) {
     case "queued":
-      return <Badge variant="outline">{gt("Queued")}</Badge>;
+      return <Badge variant="outline">{gt`Queued`}</Badge>;
     case "building":
-      return <Badge variant="info">{gt("Building")}</Badge>;
+      return <Badge variant="info">{gt`Building`}</Badge>;
     case "ready":
-      return <Badge variant="success">{gt("Ready", { $context: "deployment state" })}</Badge>;
+      return <Badge variant="success">{gt({ context: "deployment state" })`Ready`}</Badge>;
     case "error":
-      return <Badge variant="error">{gt("Failed", { $context: "deployment state" })}</Badge>;
+      return <Badge variant="error">{gt({ context: "deployment state" })`Failed`}</Badge>;
     case "canceled":
-      return <Badge variant="outline">{gt("Canceled")}</Badge>;
+      return <Badge variant="outline">{gt`Canceled`}</Badge>;
   }
 }
 
@@ -707,7 +707,7 @@ function DeployLogLines({
   const lines = logs.data ?? [];
   return (
     <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap px-4 pb-4 font-mono text-xs">
-      {lines.length > 0 ? lines.join("\n") : (logs.error ?? gt("Waiting for log lines…"))}
+      {lines.length > 0 ? lines.join("\n") : (logs.error ?? gt`Waiting for log lines…`)}
     </pre>
   );
 }
@@ -767,7 +767,7 @@ function DeployRunDialog({
     });
     setBusy(false);
     if (result._tag === "Failure") {
-      setFailure(failureText(result, gt("The request failed.")));
+      setFailure(failureText(result, gt`The request failed.`));
       return;
     }
     if (result.value._tag === "approval-required") {
@@ -783,7 +783,7 @@ function DeployRunDialog({
     const result = await decide({ environmentId, input: { approvalId: approval.id, approve } });
     setBusy(false);
     if (result._tag === "Failure") {
-      setFailure(failureText(result, gt("The request failed.")));
+      setFailure(failureText(result, gt`The request failed.`));
       return;
     }
     onClose();
@@ -829,12 +829,12 @@ function DeployRunDialog({
                   >
                     <SelectTrigger size="sm" className="w-40">
                       <SelectValue>
-                        {environment === "production" ? gt("Production") : gt("Preview")}
+                        {environment === "production" ? gt`Production` : gt`Preview`}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
-                      <SelectItem value="preview">{gt("Preview")}</SelectItem>
-                      <SelectItem value="production">{gt("Production")}</SelectItem>
+                      <SelectItem value="preview">{gt`Preview`}</SelectItem>
+                      <SelectItem value="production">{gt`Production`}</SelectItem>
                     </SelectPopup>
                   </Select>
                 </label>
@@ -848,12 +848,12 @@ function DeployRunDialog({
                   >
                     <SelectTrigger size="sm" className="w-40">
                       <SelectValue>
-                        {sourceKind === "git" ? gt("Git branch") : gt("Local build")}
+                        {sourceKind === "git" ? gt`Git branch` : gt`Local build`}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
-                      <SelectItem value="git">{gt("Git branch")}</SelectItem>
-                      <SelectItem value="local-build">{gt("Local build")}</SelectItem>
+                      <SelectItem value="git">{gt`Git branch`}</SelectItem>
+                      <SelectItem value="local-build">{gt`Local build`}</SelectItem>
                     </SelectPopup>
                   </Select>
                 </label>
@@ -863,7 +863,7 @@ function DeployRunDialog({
                     size="sm"
                     className="w-40"
                     value={branch}
-                    placeholder={gt("Default branch")}
+                    placeholder={gt`Default branch`}
                     onChange={(event) => setBranch(event.target.value)}
                   />
                 </label>
@@ -875,7 +875,7 @@ function DeployRunDialog({
                         size="sm"
                         className="w-40"
                         value={directory}
-                        placeholder={gt("Project root")}
+                        placeholder={gt`Project root`}
                         onChange={(event) => setDirectory(event.target.value)}
                       />
                     </label>
@@ -984,7 +984,7 @@ function SetEnvDialog({
     });
     setBusy(false);
     if (result._tag === "Failure") {
-      setFailure(failureText(result, gt("The request failed.")));
+      setFailure(failureText(result, gt`The request failed.`));
       return;
     }
     onClose();
@@ -1023,16 +1023,16 @@ function SetEnvDialog({
                 <SelectTrigger size="sm" className="w-40">
                   <SelectValue>
                     {environment === "production"
-                      ? gt("Production")
+                      ? gt`Production`
                       : environment === "development"
-                        ? gt("Development")
-                        : gt("Preview")}
+                        ? gt`Development`
+                        : gt`Preview`}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
-                  <SelectItem value="production">{gt("Production")}</SelectItem>
-                  <SelectItem value="preview">{gt("Preview")}</SelectItem>
-                  <SelectItem value="development">{gt("Development")}</SelectItem>
+                  <SelectItem value="production">{gt`Production`}</SelectItem>
+                  <SelectItem value="preview">{gt`Preview`}</SelectItem>
+                  <SelectItem value="development">{gt`Development`}</SelectItem>
                 </SelectPopup>
               </Select>
             </label>

@@ -7,6 +7,8 @@ import { useNavigationDismiss } from "~/hooks/useNavigationDismiss";
 import { cn } from "~/lib/utils";
 import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
+import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
+import { usePortalContainer } from "./portal-container";
 
 const ComboboxContext = React.createContext<{
   chipsRef: React.RefObject<Element | null> | null;
@@ -19,14 +21,15 @@ const ComboboxContext = React.createContext<{
 function Combobox<Value, Multiple extends boolean | undefined = false>(
   props: ComboboxPrimitive.Root.Props<Value, Multiple>,
 ) {
-  const localActionsRef = React.useRef<ComboboxPrimitive.Root.Actions | null>(null);
-  const actionsRef = props.actionsRef ?? localActionsRef;
-  useNavigationDismiss(() => actionsRef.current?.close());
   const chipsRef = React.useRef<Element | null>(null);
+  const actionsRef = usePopupActionsRef(props.actionsRef);
+  useNavigationDismiss(() => actionsRef.current?.close());
   const value = { chipsRef, multiple: !!props.multiple };
   return (
     <ComboboxContext value={value}>
-      <ComboboxPrimitive.Root {...props} actionsRef={actionsRef} />
+      <PopupActionsProvider value={actionsRef}>
+        <ComboboxPrimitive.Root {...props} actionsRef={actionsRef} />
+      </PopupActionsProvider>
     </ComboboxContext>
   );
 }
@@ -159,13 +162,14 @@ function ComboboxPopup({
   const anchor = anchorProp ?? (multiple ? chipsRef : undefined);
 
   return (
-    <ComboboxPrimitive.Portal>
+    <ComboboxPrimitive.Portal container={usePortalContainer()}>
+      <OpenPopupRegistration />
       <ComboboxPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
         collisionAvoidance={collisionAvoidance}
-        className="z-[130] select-none"
+        className="z-[130] select-none data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
         data-slot="combobox-positioner"
         side={side}
         sideOffset={sideOffset}

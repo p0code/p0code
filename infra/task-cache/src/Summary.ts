@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { missReasons, uploadFailures } from "./taskOutcomes.ts";
 
 const Label = Schema.String.check(Schema.isMaxLength(256));
 const Count = Schema.Number.check(
@@ -19,6 +20,9 @@ export const Summary = Schema.Struct({
       task: Label,
       source: Schema.Literals(["local", "remote", "unspecified", "executed", "failed"]),
       savedMs: Count,
+      // Older collectors omit these; executed tasks from them count only in `cache.executed`.
+      miss: Schema.optional(Schema.Literals(missReasons)),
+      upload: Schema.optional(Schema.Literals(uploadFailures)),
     }),
   ).check(Schema.isMaxLength(1000)),
 });

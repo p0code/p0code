@@ -11,7 +11,7 @@ export function StartupLoadingScreen({ progress }: { readonly progress: StartupP
   return (
     <main
       className="flex h-dvh min-h-0 w-full items-center justify-center bg-background px-6 text-foreground"
-      aria-label={gt("{appName} startup screen", { appName: APP_DISPLAY_NAME })}
+      aria-label={gt`${{ appName: APP_DISPLAY_NAME }} startup screen`}
     >
       <div className="flex flex-col items-center gap-4">
         <img
