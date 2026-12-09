@@ -98,6 +98,15 @@ when enabled. Existing installs that used the former built-in `SharedMemorySync`
 at startup into `<stateDir>/plugins/obsidian-shared-memory/` (and secret
 `plugin-obsidian-shared-memory-token`) before the plugin host reconciles enabled plugins.
 
+## Tokscale
+
+[`plugins/tokscale`](../../plugins/tokscale) runs `tokscale submit` when enabled and then every hour,
+so usage reaches [Tokscale](https://tokscale.ai) without its OS-scheduler autosubmit. Tokscale reads the
+agents' own session logs (`~/.claude/projects`, `~/.codex/sessions`, and so on), which already hold
+p0code's turns, so the plugin sends nothing itself. It runs `tokscale` from PATH, falling back to
+`bunx tokscale@latest` and then `npx -y tokscale@latest`, under whatever account `tokscale login`
+saved. The last result is the plugin's status line.
+
 ## Unofficial T3 Connect bridge
 
 The [built-in bridge](../../apps/server/src/t3Connect) links an environment to
