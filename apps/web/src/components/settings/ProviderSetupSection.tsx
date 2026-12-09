@@ -142,33 +142,55 @@ function ProviderSetupActions({
     provider.installed || (!usesCustomBinary && installation?.installedVersion != null);
   const queryError = authQuery.error ?? installQuery.error;
   const actionsDisabled = pendingLabel !== null || queryError !== null;
+  const installedVersion = installation?.installedVersion ?? null;
+  const latestVersion = installation?.version ?? null;
+  const updateAvailable =
+    installedVersion !== null && latestVersion !== null && latestVersion !== installedVersion;
   const installationStatusMessage =
     installation === null
       ? gt("Checking the Antigravity runtime.")
-      : installation?.phase === "downloading"
+      : installation?.phase === "downloading" && updateAvailable
         ? installation.totalBytes === null
-          ? gt("Downloading {downloaded} MB.", {
+          ? gt("Updating to {version}: {downloaded} MB.", {
+              version: latestVersion,
               downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1),
             })
-          : gt("Downloading {downloaded} MB of {total} MB.", {
+          : gt("Updating to {version}: {downloaded} of {total} MB.", {
+              version: latestVersion,
               downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1),
               total: (installation.totalBytes / 1_000_000).toFixed(1),
             })
-        : installation?.phase === "extracting"
-          ? gt("Extracting Antigravity.")
-          : installation?.phase === "verifying"
-            ? gt("Checking the downloaded runtime.")
-            : installed
-              ? gt("Installed.")
-              : usesCustomBinary
-                ? enabled
-                  ? gt("The configured Antigravity runtime is unavailable.")
-                  : gt("The configured Antigravity runtime has not been checked.")
-                : installation?.totalBytes
-                  ? gt("{size} MB download.", {
-                      size: Math.ceil(installation.totalBytes / 1_000_000),
+        : installation?.phase === "downloading"
+          ? installation.totalBytes === null
+            ? gt("Downloading {downloaded} MB.", {
+                downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1),
+              })
+            : gt("Downloading {downloaded} MB of {total} MB.", {
+                downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1),
+                total: (installation.totalBytes / 1_000_000).toFixed(1),
+              })
+          : installation?.phase === "extracting"
+            ? gt("Extracting Antigravity.")
+            : installation?.phase === "verifying"
+              ? gt("Checking the downloaded runtime.")
+              : installed
+                ? updateAvailable && !usesCustomBinary
+                  ? gt("Version {installed} installed. {latest} is available.", {
+                      installed: installedVersion,
+                      latest: latestVersion,
                     })
-                  : gt("Not installed.");
+                  : installedVersion !== null && !usesCustomBinary
+                    ? gt("Version {version} installed.", { version: installedVersion })
+                    : gt("Installed.")
+                : usesCustomBinary
+                  ? enabled
+                    ? gt("The configured Antigravity runtime is unavailable.")
+                    : gt("The configured Antigravity runtime has not been checked.")
+                  : installation?.totalBytes
+                    ? gt("{size} MB download.", {
+                        size: Math.ceil(installation.totalBytes / 1_000_000),
+                      })
+                    : gt("Not installed.");
 
   async function runCommand<A, E>(
     label: string,
@@ -282,7 +304,7 @@ function ProviderSetupActions({
                       );
                     }}
                   >
-                    <T>Cancel installation</T>
+                    {updateAvailable ? gt("Cancel update") : gt("Cancel installation")}
                   </Button>
                 ) : !installActive && provider.setup?.canInstall ? (
                   <Button

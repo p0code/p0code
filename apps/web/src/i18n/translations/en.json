@@ -9992,7 +9992,6 @@
   "1608adbee6a360c8": "Enable Antigravity",
   "38ba1e4df20cf7d1": "Uses the custom binary path below. Installation keeps that path.",
   "562e6d8722eaec1e": "Automatic installation unavailable. Set a binary path or use another environment.",
-  "b66d68c080ce9070": "Cancel installation",
   "5970e844f127f37f": "Remove downloaded runtime",
   "b539d9ac22f1d10e": "Retry setup status",
   "75aa16ade5095511": "Skip for now",
@@ -13537,5 +13536,11 @@
   "4759d4d7fbf682da": "Counting…",
   "de10b571bf766921": "{percent} used",
   "7b4eef90d671f71b": "MCP tools ({count})",
-  "0a8a38a5a8495678": "Loaded on demand"
+  "0a8a38a5a8495678": "Loaded on demand",
+  "b3ebf90ec6229bf4": "Updating to {version}: {downloaded} MB.",
+  "2ce40c7e4d196a58": "Updating to {version}: {downloaded} of {total} MB.",
+  "53350f6eb0f59520": "Version {installed} installed. {latest} is available.",
+  "dddefa2eaf0bb943": "Version {version} installed.",
+  "7d1439e0bdea273c": "Cancel update",
+  "12f310277b7e0306": "Cancel installation"
 }

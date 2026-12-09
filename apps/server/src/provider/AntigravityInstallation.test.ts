@@ -1,3 +1,4 @@
+import { ProviderDriverKind, type ProviderInstallState } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
@@ -223,7 +224,10 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
               }),
             );
           }
-          const response = HttpClientResponse.fromWeb(request, new Response(null));
+          const response = HttpClientResponse.fromWeb(
+            request,
+            new Response(null, { headers: { "content-length": String(archive.byteLength) } }),
+          );
           return Effect.succeed(
             Object.defineProperty(response, "stream", {
               value:
@@ -452,6 +456,55 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
         phase: "succeeded",
         installedVersion: "1.5.6",
       });
+    }),
+  );
+
+  it.effect.each([true, false])(
+    "updates an installed runtime on its own when checks are on (%s)",
+    (enabled) =>
+      Effect.gen(function* () {
+        const { installation, requests } = yield* makeHarness({
+          native: true,
+          archive: Buffer.from(serverContents),
+          platform: "win32",
+          previous: true,
+          updateChecksEnabled: Effect.succeed(enabled),
+        });
+        yield* installation.checkForUpdate;
+        if (enabled) {
+          expect(yield* terminalState(installation)).toMatchObject({
+            phase: "succeeded",
+            installedVersion: "1.5.7",
+            totalBytes: Buffer.from(serverContents).byteLength,
+          });
+        } else {
+          expect(requests).toEqual([]);
+          expect(yield* installation.state).toMatchObject({ installedVersion: previousVersion });
+        }
+      }),
+  );
+
+  it.effect("decides when to update an installed runtime on its own", () =>
+    Effect.sync(() => {
+      const idle = {
+        driver: ProviderDriverKind.make("antigravity"),
+        operationId: null,
+        phase: "idle",
+        downloadedBytes: 0,
+        totalBytes: null,
+        version: "1.5.7",
+        installedVersion: "1.5.3",
+        canRemove: true,
+        message: null,
+      } satisfies ProviderInstallState;
+      const should = AntigravityInstallation.shouldAutoUpdateAntigravity;
+      expect(should(idle, "1.5.7")).toBe(true);
+      expect(should(idle, "1.5.3")).toBe(false);
+      expect(should({ ...idle, installedVersion: null }, "1.5.7")).toBe(false);
+      expect(should({ ...idle, phase: "downloading" }, "1.5.7")).toBe(false);
+      expect(should({ ...idle, phase: "cancelled" }, "1.5.7")).toBe(false);
+      expect(should({ ...idle, phase: "failed" }, "1.5.7")).toBe(false);
+      expect(should({ ...idle, phase: "failed" }, "1.5.8")).toBe(true);
     }),
   );
 

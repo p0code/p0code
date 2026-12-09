@@ -9983,7 +9983,6 @@
   "1608adbee6a360c8": "Aktivera Antigravity",
   "38ba1e4df20cf7d1": "Använder den anpassade sökvägen till binärfilen nedan. Installationen behåller den sökvägen.",
   "562e6d8722eaec1e": "Automatisk installation är inte tillgänglig. Ange en sökväg till binärfilen eller använd en annan miljö.",
-  "b66d68c080ce9070": "Avbryt installationen",
   "5970e844f127f37f": "Ta bort nedladdad körmiljö",
   "b539d9ac22f1d10e": "Försök hämta konfigurationsstatus igen",
   "75aa16ade5095511": "Hoppa över nu",
@@ -13528,5 +13527,11 @@
   "4759d4d7fbf682da": "Räknar…",
   "de10b571bf766921": "{percent} använt",
   "7b4eef90d671f71b": "MCP-verktyg ({count})",
-  "0a8a38a5a8495678": "Laddas vid behov"
+  "0a8a38a5a8495678": "Laddas vid behov",
+  "b3ebf90ec6229bf4": "Uppdaterar till {version}: {downloaded} MB.",
+  "2ce40c7e4d196a58": "Uppdaterar till {version}: {downloaded} av {total} MB.",
+  "53350f6eb0f59520": "Version {installed} är installerad. {latest} är tillgänglig.",
+  "dddefa2eaf0bb943": "Version {version} är installerad.",
+  "7d1439e0bdea273c": "Avbryt uppdateringen",
+  "12f310277b7e0306": "Avbryt installationen"
 }
