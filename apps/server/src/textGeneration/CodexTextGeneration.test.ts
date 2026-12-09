@@ -24,7 +24,7 @@ import * as Scope from "effect/Scope";
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect } from "vite-plus/test";
 
-import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
+import { CodexSettings, ProviderInstanceId, TextGenerationError } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
@@ -657,6 +657,8 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
 
 const PREFLIGHT_PRIMARY_STATES = [
   "ready",
+  "ready, run fails",
+  "ready, run fails, so does the fallback",
   "pending",
   "exhausted",
   "not installed",
@@ -771,10 +773,21 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           generateReviewGuide: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
           generateThreadTitle: (input) =>
-            Effect.sync(() => {
-              calls.push(input.modelSelection);
-              return { title: "Generated title" };
-            }),
+            (primaryState === "ready, run fails" && instanceId === primary) ||
+            primaryState === "ready, run fails, so does the fallback"
+              ? Effect.suspend(() => {
+                  calls.push(input.modelSelection);
+                  return Effect.fail(
+                    new TextGenerationError({
+                      operation: "generateThreadTitle",
+                      detail: `Could not select the model on ${instanceId}.`,
+                    }),
+                  );
+                })
+              : Effect.sync(() => {
+                  calls.push(input.modelSelection);
+                  return { title: "Generated title" };
+                }),
         }),
       };
     });
@@ -827,7 +840,18 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       expect(calls).toEqual([]);
       return;
     }
+    if (primaryState === "ready, run fails, so does the fallback") {
+      // The first failure is the one reported, and the fallback was tried once.
+      expect(Exit.isFailure(generated)).toBe(true);
+      expect(JSON.stringify(generated)).toContain(`Could not select the model on ${primary}.`);
+      expect(calls).toEqual([selection, threadDefault]);
+      return;
+    }
     expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
+    if (primaryState === "ready, run fails") {
+      expect(calls).toEqual([selection, threadDefault]);
+      return;
+    }
     expect(calls).toEqual([
       primaryState === "ready" ||
       primaryState === "pending" ||

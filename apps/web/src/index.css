@@ -2033,6 +2033,13 @@ code {
   white-space: nowrap;
 }
 
+/* Italic ink overhangs the content box; the clip stops at the padding edge, so padding makes
+   room and the negative margin keeps the layout. (Safari lacks overflow-clip-margin.) */
+:is(em, i) .chat-markdown-file-link {
+  padding-inline-end: 0.15em;
+  margin-inline-end: -0.15em;
+}
+
 .chat-markdown-file-link > :is(svg, img) {
   display: inline;
   margin-inline-end: 0.2em;
@@ -2170,7 +2177,7 @@ code {
   background: var(--muted);
   padding: 0.8rem 0.9rem;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--contrast-border) 78%, transparent) transparent;
+  scrollbar-color: var(--app-scrollbar-thumb) transparent;
 }
 
 .chat-markdown pre code {
@@ -2185,7 +2192,11 @@ code {
 
 .chat-markdown pre::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--contrast-border) 78%, transparent);
+  background: var(--app-scrollbar-thumb);
+}
+
+.chat-markdown pre::-webkit-scrollbar-thumb:hover {
+  background: var(--app-scrollbar-thumb-hover);
 }
 
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock-header {

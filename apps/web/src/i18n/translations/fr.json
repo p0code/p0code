@@ -11482,7 +11482,6 @@
   "9086711c5cba03c0": "This unofficial bridge is not end-to-end encrypted. Cloudflare terminates TLS, and T3’s relay sees connection details and notification titles.",
   "b0b5de2fdc9514b5": "T3 Connect",
   "ff816c0bc7e61943": "Could not list T3 Connect devices",
-  "de10b503d478f420": "Associer…",
   "900f10cc3e6a04bd": "Actualiser T3 Connect",
   "3bb2cd5cac4a5f37": "Online",
   "83729e5228731819": "Point de terminaison des traces",
@@ -13652,5 +13651,24 @@
   "693a20c0d45b710f": "Activez un compte pour bloquer tous ses modèles pour les sous-agents.",
   "032d66e767d42d1f": "Aucun compte activé.",
   "9adb332bc6ce753f": "Masquer les comptes désactivés",
-  "61b98b85a7be1143": "Afficher les comptes désactivés"
+  "61b98b85a7be1143": "Afficher les comptes désactivés",
+  "fbc54fbbd428380b": "Stockage",
+  "df0b13d74a5eae90": "Activer",
+  "f746b1e0bfb2ec4a": "Pas maintenant",
+  "f64decd5e102324f": [
+    "Ajouter ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " à quels profils ?"
+  ],
+  "52a5a6dae2e3a9dd": "Ces profils n'affichent que les machines qu'ils listent. Ses projets et fils restent masqués dans ceux que vous ne cochez pas.",
+  "0441c37397b9767f": "Associer avec un code à la place",
+  "81b0518271952735": "Ce qui remplit le contexte",
+  "4759d4d7fbf682da": "Calcul…",
+  "de10b571bf766921": "{percent} utilisé",
+  "7b4eef90d671f71b": "Outils MCP ({count})",
+  "0a8a38a5a8495678": "Chargé à la demande"
 }

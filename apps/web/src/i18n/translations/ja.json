@@ -11436,7 +11436,6 @@
   "9086711c5cba03c0": "This unofficial bridge is not end-to-end encrypted. Cloudflare terminates TLS, and T3’s relay sees connection details and notification titles.",
   "b0b5de2fdc9514b5": "T3 Connect",
   "ff816c0bc7e61943": "Could not list T3 Connect devices",
-  "de10b503d478f420": "ペアリング…",
   "900f10cc3e6a04bd": "T3 Connect を更新",
   "3bb2cd5cac4a5f37": "Online",
   "83729e5228731819": "トレースのエンドポイント",
@@ -13592,5 +13591,23 @@
   "693a20c0d45b710f": "オンにすると、そのアカウントのすべてのモデルをサブエージェントで使用不可にします。",
   "032d66e767d42d1f": "有効なアカウントはありません。",
   "9adb332bc6ce753f": "無効なアカウントを隠す",
-  "61b98b85a7be1143": "無効なアカウントを表示"
+  "61b98b85a7be1143": "無効なアカウントを表示",
+  "fbc54fbbd428380b": "ストレージ",
+  "df0b13d74a5eae90": "有効化",
+  "f746b1e0bfb2ec4a": "今はしない",
+  "f64decd5e102324f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " をどのプロファイルに追加しますか？"
+  ],
+  "52a5a6dae2e3a9dd": "これらのプロファイルには、登録されたマシンだけが表示されます。チェックしないプロファイルでは、このマシンのプロジェクトとスレッドは非表示のままです。",
+  "0441c37397b9767f": "代わりにコードでペアリング",
+  "81b0518271952735": "コンテキストの内訳",
+  "4759d4d7fbf682da": "集計中…",
+  "de10b571bf766921": "{percent} 使用中",
+  "7b4eef90d671f71b": "MCP ツール ({count})",
+  "0a8a38a5a8495678": "必要時に読み込み"
 }

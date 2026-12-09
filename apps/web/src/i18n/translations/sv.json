@@ -11489,7 +11489,6 @@
   "9086711c5cba03c0": "This unofficial bridge is not end-to-end encrypted. Cloudflare terminates TLS, and T3’s relay sees connection details and notification titles.",
   "b0b5de2fdc9514b5": "T3 Connect",
   "ff816c0bc7e61943": "Could not list T3 Connect devices",
-  "de10b503d478f420": "Parkoppla…",
   "900f10cc3e6a04bd": "Uppdatera T3 Connect",
   "3bb2cd5cac4a5f37": "Online",
   "83729e5228731819": "Slutpunkt för spårningar",
@@ -13658,5 +13657,24 @@
   "693a20c0d45b710f": "Slå på ett konto för att blockera alla dess modeller för underagenter.",
   "032d66e767d42d1f": "Inga aktiverade konton.",
   "9adb332bc6ce753f": "Dölj inaktiverade konton",
-  "61b98b85a7be1143": "Visa inaktiverade konton"
+  "61b98b85a7be1143": "Visa inaktiverade konton",
+  "fbc54fbbd428380b": "Lagring",
+  "df0b13d74a5eae90": "Aktivera",
+  "f746b1e0bfb2ec4a": "Inte nu",
+  "f64decd5e102324f": [
+    "Lägg till ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " i vilka profiler?"
+  ],
+  "52a5a6dae2e3a9dd": "De här profilerna visar bara de datorer de listar. Dess projekt och trådar förblir dolda i de profiler du lämnar omarkerade.",
+  "0441c37397b9767f": "Parkoppla med en kod i stället",
+  "81b0518271952735": "Vad som fyller kontexten",
+  "4759d4d7fbf682da": "Räknar…",
+  "de10b571bf766921": "{percent} använt",
+  "7b4eef90d671f71b": "MCP-verktyg ({count})",
+  "0a8a38a5a8495678": "Laddas vid behov"
 }

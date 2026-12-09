@@ -6,6 +6,7 @@ import type * as Signature from "effect/crypto/Signature";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import type * as FileSystem from "effect/FileSystem";
@@ -20,13 +21,14 @@ import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
+import { answersAs, DpopKey, generateDpopKey, pairThroughRelay } from "./autoPair.ts";
 import { makeRouteIngress } from "./routeIngress.ts";
 import {
   BridgeConfig,
   type BridgeConfigPatch,
   type BridgeDeviceList,
   type BridgeStatus,
-  ExecutionEnvironmentDescriptor,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import {
   classifyConnectorLine,
@@ -85,6 +87,7 @@ const KEYS = {
   link: "link",
   signingKey: "signing-key",
   wantLinked: "want-linked",
+  dpopKey: "dpop-key",
 } as const;
 
 const DEFAULT_CONFIG = Schema.decodeSync(BridgeConfig)({});
@@ -110,9 +113,16 @@ interface RuntimeState {
 }
 
 const isBridgeError = Schema.is(BridgeError);
-const DEVICE_PROBE_TIMEOUT = Duration.seconds(3);
-const toBridgeError = (error: RelayRequestError | BridgeError) =>
-  isBridgeError(error) ? error : new BridgeError({ message: error.message });
+/** Link failures a retry can outlast: T3 Connect or the network was unavailable, nothing was refused. */
+const transientLinkErrors = new WeakSet<BridgeError>();
+const LINK_RETRY_DELAY = Duration.minutes(1);
+const LINK_RETRY_ATTEMPTS = 3;
+const toBridgeError = (error: RelayRequestError | BridgeError) => {
+  if (isBridgeError(error)) return error;
+  const bridgeError = new BridgeError({ message: error.message });
+  if (error.rejection === "unavailable") transientLinkErrors.add(bridgeError);
+  return bridgeError;
+};
 const uuid = SecureRandom.SecureRandom.pipe(Effect.flatMap((random) => random.uuidV4()));
 const isoFromSeconds = (seconds: number) =>
   DateTime.formatIso(DateTime.makeUnsafe(seconds * 1_000));
@@ -161,6 +171,7 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
     error: null,
   });
   const linkLock = yield* Semaphore.make(1);
+  let linkRetryGeneration = 0;
   const consumeReplay = makeReplayGuard();
   let tunnelScope: Scope.Closeable | null = null;
   let signInFiber: Fiber.Fiber<void> | null = null;
@@ -407,9 +418,13 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
     yield* onLinked;
   }).pipe(Effect.mapError(toBridgeError));
 
-  const link: Effect.Effect<void, BridgeError, BridgeServices> = linkLock.withPermits(1)(
-    linkUnlocked.pipe(Effect.tapError((error) => setState({ error: error.message }))),
+  const linkReportingError = linkUnlocked.pipe(
+    Effect.tapError((error) => setState({ error: error.message })),
   );
+  // Any new link request, and any unlink, ends the retries a failed link left pending.
+  const link: Effect.Effect<void, BridgeError, BridgeServices> = Effect.sync(
+    () => (linkRetryGeneration += 1),
+  ).pipe(Effect.andThen(linkLock.withPermits(1)(linkReportingError)));
 
   /** Cloudflare bills provisioned tunnels, so a stopped bridge releases its tunnel. */
   const releaseTunnel = Effect.gen(function* () {
@@ -457,21 +472,40 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
     yield* ctx.deviceAccess.revokeAll;
     yield* setState({ error: null });
   });
-  const unlink = linkLock.withPermits(1)(unlinkUnlocked);
-
-  /** Whether `httpBaseUrl` answers as `environmentId`: the descriptor read any client makes first. */
-  const answersAs = Effect.fn("bridge.answersAs")(
-    function* (httpBaseUrl: string, environmentId: string) {
-      const client = yield* HttpClient.HttpClient;
-      const response = yield* client.get(new URL("/.well-known/t3/environment", httpBaseUrl));
-      const descriptor = yield* HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)(
-        response,
-      );
-      return descriptor.environmentId === environmentId;
-    },
-    Effect.timeout(DEVICE_PROBE_TIMEOUT),
-    Effect.orElseSucceed(() => false),
+  const unlink = Effect.sync(() => (linkRetryGeneration += 1)).pipe(
+    Effect.andThen(linkLock.withPermits(1)(unlinkUnlocked)),
   );
+
+  /**
+   * T3 Connect being down is usually brief, so a link that failed because it was unreachable is
+   * tried again up to three times, a minute apart. A refusal, a new link request or an unlink
+   * ends the retries.
+   */
+  const linkWithRetry: Effect.Effect<void, BridgeError, BridgeServices> = Effect.suspend(() => {
+    const generation = (linkRetryGeneration += 1);
+    return linkLock
+      .withPermits(1)(linkReportingError)
+      .pipe(
+        Effect.tapError((error) => {
+          if (!transientLinkErrors.has(error)) return Effect.void;
+          // Checked under the lock, so a request that got there first cannot be undone by a retry.
+          const attempt = linkLock.withPermits(1)(
+            Effect.suspend(() =>
+              generation === linkRetryGeneration ? linkReportingError : Effect.void,
+            ),
+          );
+          return Effect.gen(function* () {
+            for (let tries = 1; tries <= LINK_RETRY_ATTEMPTS; tries += 1) {
+              yield* Effect.sleep(LINK_RETRY_DELAY);
+              const exit = yield* attempt.pipe(Effect.exit);
+              if (Exit.isSuccess(exit)) return;
+              const failure = Cause.squash(exit.cause);
+              if (!isBridgeError(failure) || !transientLinkErrors.has(failure)) return;
+            }
+          }).pipe(Effect.forkIn(bridgeScope));
+        }),
+      );
+  });
 
   const listDevices = Effect.gen(function* () {
     const [storedLink, config] = yield* Effect.all([readLink, readConfig]);
@@ -502,6 +536,36 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
       { concurrency: "unbounded" },
     );
     return { devices } satisfies BridgeDeviceList;
+  });
+
+  const dpopKey = Effect.gen(function* () {
+    const existing = yield* readJson(KEYS.dpopKey, DpopKey);
+    if (Option.isSome(existing)) return existing.value;
+    const created = yield* generateDpopKey;
+    yield* writeJson(KEYS.dpopKey, DpopKey, created);
+    return created;
+  });
+
+  /** A one-time pairing code from another machine on the account, so the app needs no code. */
+  const pair = Effect.fn("bridge.pair")(function* (environmentId: EnvironmentId) {
+    const [storedLink, config] = yield* Effect.all([readLink, readConfig]);
+    const relayUrl = storedLink?.relayUrl ?? normalizeRelayUrl(config.relayUrl);
+    if (relayUrl === null) {
+      return yield* new BridgeError({ message: "The T3 Connect relay URL must be HTTPS." });
+    }
+    const [token, key, descriptor] = yield* Effect.all([
+      validToken,
+      dpopKey,
+      ctx.environment.descriptor,
+    ]);
+    return yield* pairThroughRelay({
+      relayUrl,
+      relayIssuer: storedLink?.relayIssuer ?? relayUrl,
+      cloudToken: token.accessToken,
+      environmentId,
+      key,
+      label: descriptor.label,
+    });
   });
 
   const cancelSignIn = Effect.gen(function* () {
@@ -721,10 +785,11 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
       status: () => provided(status),
       signIn: () => withStatus(signIn),
       signOut: () => withStatus(signOut),
-      link: () => withStatus(link),
+      link: () => withStatus(linkWithRetry),
       unlink: () => withStatus(unlink),
       setConfig: (patch: BridgeConfigPatch) => withStatus(setConfig(patch)),
       listDevices: () => provided(listDevices),
+      pair: (environmentId: EnvironmentId) => provided(pair(environmentId)),
     },
   };
 });

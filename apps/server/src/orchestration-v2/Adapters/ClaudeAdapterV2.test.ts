@@ -1284,6 +1284,7 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -1413,6 +1414,7 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -1594,6 +1596,7 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -1724,6 +1727,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
               mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
               reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
               listPermissionRules: Effect.die("unexpected permission rules read"),
+              contextUsage: Effect.die("unexpected context usage read"),
               stopTask: () => Effect.void,
               interrupt: Effect.void,
               close: Effect.void,
@@ -2017,6 +2021,7 @@ describe("ClaudeAdapterV2 provider installation gate", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -2227,6 +2232,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
             mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
             reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
             listPermissionRules: Effect.die("unexpected permission rules read"),
+            contextUsage: Effect.die("unexpected context usage read"),
             stopTask: () => Effect.void,
             interrupt: Effect.void,
             close: Effect.void,
@@ -2433,6 +2439,7 @@ describe("ClaudeAdapterV2 resume compaction", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -2826,6 +2833,7 @@ describe("ClaudeAdapterV2 attachments", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: () => Effect.void,
                   interrupt: Effect.void,
                   close: Queue.shutdown(messages),
@@ -3371,6 +3379,7 @@ describe("ClaudeAdapterV2 native fork", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -3723,6 +3732,7 @@ describe("ClaudeAdapterV2 native session identity", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: () => Effect.void,
                   interrupt: Effect.void,
                   close: Effect.void,
@@ -4056,6 +4066,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ) => Effect.Effect<void>;
     readonly renameSession?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["renameSession"];
     readonly applyFlagSettings?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["applyFlagSettings"];
+    readonly contextUsage?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["contextUsage"];
     readonly stopTask?: (
       taskId: string,
     ) => Effect.Effect<void, ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError>;
@@ -4210,6 +4221,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: options?.stopTask ?? (() => Effect.void),
                   interrupt: Effect.void,
                   close: Queue.shutdown(processMessages),
@@ -4256,6 +4268,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: options?.mcp?.listPermissionRules ?? Effect.succeed([]),
+                contextUsage: options?.contextUsage ?? Effect.die("unexpected context usage read"),
                 stopTask: options?.stopTask ?? (() => Effect.void),
                 interrupt: options?.interrupt ?? Effect.void,
                 close: options?.close?.(sdkMessages) ?? Effect.void,
@@ -10542,6 +10555,100 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
+  it.effect("rollback undoes auto-memory notes the removed turns wrote", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-v2-memory-",
+      });
+      const harness = yield* makeWakeHarnessWithOptions({
+        close: (sdkMessages) => Queue.shutdown(sdkMessages),
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+      });
+      const keptUuid = "00000000-0000-4000-8000-000000051287";
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-claude-memory-kept"),
+          text: "Say hello.",
+          attachments: [],
+        }),
+      );
+      yield* Queue.offerAll(harness.sdkMessages, [
+        makeAssistantTextFrame({ uuid: keptUuid, text: "Hello." }),
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000051288", result: "Hello." }),
+      ]);
+      yield* Queue.take(harness.terminalReceipts);
+      const providerTurn = lastProviderTurn(harness.events);
+
+      const projectDir = path.join(configDir, "projects", "-repo");
+      const memoryDir = path.join(projectDir, "memory");
+      yield* fileSystem.makeDirectory(memoryDir, { recursive: true });
+      const note = path.join(memoryDir, "secret-word.md");
+      const index = path.join(memoryDir, "MEMORY.md");
+      yield* fileSystem.writeFileString(note, "pineapple");
+      // Another session added to the index after the removed turn; that write must survive.
+      yield* fileSystem.writeFileString(index, "- pineapple\n- from another session\n");
+      const entry = (uuid: string, parentUuid: string, toolUseResult: unknown) =>
+        JSON.stringify({ type: "user", uuid, parentUuid, isSidechain: false, toolUseResult });
+      yield* fileSystem.writeFileString(
+        path.join(projectDir, `${WAKE_NATIVE_SESSION}.jsonl`),
+        [
+          JSON.stringify({ type: "assistant", uuid: keptUuid, parentUuid: null }),
+          entry("removed-1", keptUuid, {
+            type: "create",
+            filePath: note,
+            content: "pineapple",
+            originalFile: null,
+          }),
+          entry("removed-2", "removed-1", {
+            type: "create",
+            filePath: index,
+            content: "- pineapple\n",
+            originalFile: null,
+          }),
+        ].join("\n"),
+      );
+
+      yield* harness.runtime.rollbackThread({
+        providerThread: harness.providerThread,
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("checkpoint-claude-memory-kept"),
+          appRunOrdinal: 1,
+          providerTurn,
+        },
+        providerThreadTurns: [
+          providerTurn,
+          {
+            ...providerTurn,
+            id: ProviderTurnId.make("provider-turn-claude-memory-removed"),
+            ordinal: 2,
+          },
+        ],
+      });
+
+      assert.isFalse(yield* fileSystem.exists(note));
+      assert.equal(
+        yield* fileSystem.readFileString(index),
+        "- pineapple\n- from another session\n",
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("an interrupted turn after a rollback stops resuming at the rolled-back head", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarnessWithOptions({
@@ -16825,6 +16932,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: isFirstProcess
@@ -17035,6 +17143,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
               reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
               listPermissionRules: Effect.die("unexpected permission rules read"),
+              contextUsage: Effect.die("unexpected context usage read"),
               stopTask: () => Effect.void,
               interrupt: Effect.void,
               close: Queue.shutdown(sdkMessages),
@@ -17297,6 +17406,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
               reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
               listPermissionRules: Effect.die("unexpected permission rules read"),
+              contextUsage: Effect.die("unexpected context usage read"),
               stopTask: () => Effect.void,
               interrupt: Effect.void,
               close: options?.holdStreamOnClose === true ? Effect.void : Queue.shutdown(queue),
@@ -17522,6 +17632,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: () => Effect.void,
                   interrupt: Effect.void,
                   close: Queue.shutdown(queue),
@@ -20994,6 +21105,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 interrupt: Effect.void,
                 close:
                   closeSignal === undefined
@@ -21450,6 +21562,162 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         finalSubagent?.type === "subagent.updated" && finalSubagent.subagent.status,
         "completed",
       );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("drops a subagent's finished background command while the root turn is idle", () =>
+    Effect.gen(function* () {
+      const TASK_ID = "task-sub-owned-bg";
+      const TOOL_USE_ID = "toolu-sub-owned-bg";
+      const BG_BASH = "toolu-sub-owned-bg-bash";
+      const BG_TASK_ID = "sub-owned-shell";
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      const latestPending = () =>
+        harness.events
+          .findLast((event) => event.type === "provider_thread.updated")
+          ?.providerThread.pendingBackgroundTasks?.map((task) => task.taskId) ?? [];
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now,
+          attemptId: RunAttemptId.make("attempt-claude-sub-owned-bg-1"),
+          text: "Audit in the background.",
+          attachments: [],
+        }),
+      );
+      for (const frame of [
+        makeSubagentTaskStartedFrame({
+          taskId: TASK_ID,
+          toolUseId: TOOL_USE_ID,
+          uuid: "00000000-0000-4000-8000-000000005031",
+        }),
+        claudeSdkFrame({
+          type: "system",
+          subtype: "background_tasks_changed",
+          tasks: [{ task_id: TASK_ID, task_type: "local_agent", description: "Audit" }],
+          uuid: "00000000-0000-4000-8000-000000005032",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+        makeResultFrame({
+          uuid: "00000000-0000-4000-8000-000000005033",
+          result: "Auditing in the background.",
+        }),
+      ]) {
+        yield* Queue.offer(harness.sdkMessages, frame);
+      }
+      yield* harness.awaitTerminal(1);
+
+      // While the root is idle, the still-running subagent backgrounds a command.
+      for (const frame of [
+        ...makeSubagentAssistantFrames({
+          parentToolUseId: TOOL_USE_ID,
+          uuid: "00000000-0000-4000-8000-000000005034",
+          bashToolUseId: BG_BASH,
+        }),
+        claudeSdkFrame({
+          type: "system",
+          subtype: "background_tasks_changed",
+          tasks: [
+            { task_id: TASK_ID, task_type: "local_agent", description: "Audit" },
+            {
+              task_id: BG_TASK_ID,
+              task_type: "local_bash",
+              description: "git log -5",
+              parent_task_id: TASK_ID,
+            },
+          ],
+          uuid: "00000000-0000-4000-8000-000000005035",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_started",
+          task_id: BG_TASK_ID,
+          owned_by_subagent: true,
+          tool_use_id: BG_BASH,
+          description: "git log -5",
+          is_backgrounded: true,
+          parent_task_id: TASK_ID,
+          task_type: "local_bash",
+          uuid: "00000000-0000-4000-8000-000000005036",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+        makeSubagentToolResultFrame({
+          parentToolUseId: TOOL_USE_ID,
+          uuid: "00000000-0000-4000-8000-000000005037",
+          toolUseId: BG_BASH,
+        }),
+      ]) {
+        yield* Queue.offer(harness.sdkMessages, frame);
+      }
+      yield* harness.until(() => latestPending().includes(BG_TASK_ID));
+
+      // The command finishes; its notice goes to the subagent, which keeps running.
+      const publishedBefore = harness.events.filter(
+        (event) => event.type === "provider_thread.updated",
+      ).length;
+      for (const frame of [
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_updated",
+          task_id: BG_TASK_ID,
+          patch: { status: "completed", end_time: 1 },
+          uuid: "00000000-0000-4000-8000-000000005038",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_notification",
+          task_id: BG_TASK_ID,
+          owned_by_subagent: true,
+          tool_use_id: BG_BASH,
+          status: "completed",
+          output_file: `/tmp/${BG_TASK_ID}.output`,
+          summary: 'Background command "git log -5" completed (exit code 0)',
+          uuid: "00000000-0000-4000-8000-000000005039",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+        claudeSdkFrame({
+          type: "system",
+          subtype: "background_tasks_changed",
+          tasks: [{ task_id: TASK_ID, task_type: "local_agent", description: "Audit" }],
+          uuid: "00000000-0000-4000-8000-000000005040",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_progress",
+          task_id: TASK_ID,
+          description: "Reading the output",
+          uuid: "00000000-0000-4000-8000-000000005041",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      ]) {
+        yield* Queue.offer(harness.sdkMessages, frame);
+      }
+      yield* harness.until(() =>
+        harness.events.some(
+          (event) =>
+            event.type === "subagent.updated" && event.subagent.progress === "Reading the output",
+        ),
+      );
+      assert.isAbove(
+        harness.events.filter((event) => event.type === "provider_thread.updated").length,
+        publishedBefore,
+      );
+
+      assert.notInclude(latestPending(), BG_TASK_ID);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -24832,6 +25100,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Queue.shutdown(sdkMessages),
@@ -25013,6 +25282,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: () => Effect.void,
                   interrupt: Effect.void,
                   close: Queue.shutdown(sdkMessages),
@@ -25194,6 +25464,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Queue.shutdown(sdkMessages),
@@ -25396,6 +25667,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.sync(() => {
@@ -25546,6 +25818,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: () => Effect.void,
                   interrupt: Effect.void,
                   close: Queue.shutdown(sdkMessages),
@@ -25671,6 +25944,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
               reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
               listPermissionRules: Effect.die("unexpected permission rules read"),
+              contextUsage: Effect.die("unexpected context usage read"),
               stopTask: () => Effect.void,
               interrupt: Effect.void,
               close: Queue.shutdown(sdkMessages),

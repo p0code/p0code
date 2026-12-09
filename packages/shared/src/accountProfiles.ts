@@ -494,3 +494,30 @@ export function syncedAccountProfilesPatch(
   };
   return Object.keys(patch).length === 0 ? undefined : patch;
 }
+
+/** Profiles that list their machines but leave `environmentId` out, so its threads are hidden there. */
+export function profilesMissingEnvironment(
+  profiles: ReadonlyArray<AccountProfile>,
+  environmentId: EnvironmentId,
+): ReadonlyArray<AccountProfile> {
+  return profiles.filter(
+    (profile) =>
+      profile.linkedEnvironmentIds.length > 0 &&
+      !profile.linkedEnvironmentIds.includes(environmentId),
+  );
+}
+
+/** Adds `environmentId` to the machine lists of the profiles in `profileIds`. */
+export function addEnvironmentToProfiles(
+  profiles: ReadonlyArray<AccountProfile>,
+  profileIds: ReadonlyArray<AccountProfile["id"]>,
+  environmentId: EnvironmentId,
+): ReadonlyArray<AccountProfile> {
+  return profiles.map((profile) =>
+    profileIds.includes(profile.id) &&
+    profile.linkedEnvironmentIds.length > 0 &&
+    !profile.linkedEnvironmentIds.includes(environmentId)
+      ? { ...profile, linkedEnvironmentIds: [...profile.linkedEnvironmentIds, environmentId] }
+      : profile,
+  );
+}

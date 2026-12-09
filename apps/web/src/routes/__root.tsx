@@ -42,6 +42,7 @@ import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepA
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { AccountProfileSyncCoordinator } from "../components/AccountProfileSyncCoordinator";
+import { NewMachineProfilesPrompt } from "../components/NewMachineProfilesPrompt";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
@@ -216,6 +217,7 @@ function RootRouteBranch() {
       <ThreadHandoffDialogHost />
       <ProjectCloneToastCoordinator />
       <AccountProfileSyncCoordinator />
+      <NewMachineProfilesPrompt />
 
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />

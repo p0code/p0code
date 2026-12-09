@@ -1457,7 +1457,31 @@ function OpenCommandPaletteDialog(props: {
       title: gt("New thread in..."),
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
-      groups: [{ value: NEW_THREAD_IN_GROUP, label: gt("Projects"), items: projectThreadItems }],
+      groups: [
+        { value: NEW_THREAD_IN_GROUP, label: gt("Projects"), items: projectThreadItems },
+        ...(newProjectEnvironmentOptions.length > 0
+          ? [
+              {
+                value: "new-thread-in-create",
+                label: "",
+                items: [
+                  {
+                    kind: "action" as const,
+                    value: "action:new-thread-in:new-project",
+                    searchTerms: ["new folder", "new project", "create", "empty", "git init"],
+                    title: gt("New project"),
+                    description: gt("Start a new Git repository from a name"),
+                    icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
+                    keepOpen: true,
+                    run: async () => {
+                      openNewProjectFlow();
+                    },
+                  },
+                ],
+              },
+            ]
+          : []),
+      ],
     });
   }
 

@@ -841,6 +841,9 @@ const make = Effect.gen(function* () {
         dir,
         [
           "--no-optional-locks",
+          "-c",
+          // A stash header is not a change in the working tree.
+          "status.showStash=false",
           "status",
           "--porcelain=v2",
           "-z",
@@ -935,13 +938,44 @@ const make = Effect.gen(function* () {
       hostPlatform,
     );
     const indexPath = path.join(gitDir, `t3-handoff-index-${input.handoffId}`);
+    const forceAddedPathsFile = `${indexPath}-force-added`;
     // The working tree as a commit on top of the tip, in a private index so
-    // the user's staging is untouched. Ignored files stay behind.
+    // the user's staging is untouched. Ignored files stay behind unless the index tracks them.
     const snapshot = yield* Effect.gen(function* () {
       const env = { ...packNoHooksEnv, GIT_INDEX_FILE: indexPath, ...IDENTITY };
+      const forceAdded: Array<string> = [];
+      yield* streamNullRecords(
+        topLevel,
+        ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard", "--full-name"],
+        (entry) => forceAdded.push(entry),
+      );
       yield* git(topLevel, [...NO_HOOKS_ARGS, "read-tree", "HEAD"], { env });
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
       yield* git(topLevel, [...NO_HOOKS_ARGS, "add", "--all", "--", ":/"], { env });
+      // `add --all` skips ignored paths that HEAD lacks, even when the user force-added them.
+      // A directory now at a force-added path would pull in every ignored file beneath it.
+      const onDisk = yield* Effect.filter(forceAdded, (entry) =>
+        fileSystem.stat(path.join(topLevel, entry)).pipe(
+          Effect.map((info) => info.type !== "Directory"),
+          Effect.orElseSucceed(() => false),
+        ),
+      );
+      if (onDisk.length > 0) {
+        yield* fileSystem
+          .writeFileString(forceAddedPathsFile, `${onDisk.join("\0")}\0`)
+          .pipe(Effect.mapError((cause) => new HandoffGitStepError({ step: "add", cause })));
+        yield* git(
+          topLevel,
+          [
+            ...NO_HOOKS_ARGS,
+            "add",
+            "--force",
+            `--pathspec-from-file=${forceAddedPathsFile}`,
+            "--pathspec-file-nul",
+          ],
+          { env: { ...env, GIT_LITERAL_PATHSPECS: "1" } },
+        );
+      }
       const tree = (yield* git(topLevel, [...NO_HOOKS_ARGS, "write-tree"], { env })).stdout.trim();
       yield* requireNoLfsPointers(topLevel, tree);
       const snapshotGitlinks = yield* listTreeGitlinks(topLevel, tree);
@@ -999,7 +1033,7 @@ const make = Effect.gen(function* () {
       )).stdout.trim();
     }).pipe(
       Effect.ensuring(
-        Effect.forEach([indexPath, `${indexPath}.lock`], (file) =>
+        Effect.forEach([indexPath, `${indexPath}.lock`, forceAddedPathsFile], (file) =>
           fileSystem.remove(file, { force: true }).pipe(Effect.ignore),
         ),
       ),
@@ -1447,6 +1481,8 @@ const make = Effect.gen(function* () {
           subDir,
           [
             "--no-optional-locks",
+            "-c",
+            "status.showStash=false",
             "status",
             "--porcelain=v2",
             "-z",
@@ -1548,6 +1584,12 @@ const make = Effect.gen(function* () {
             repoRoot,
             [...NO_HOOKS_ARGS, "fetch", "--quiet", "--no-recurse-submodules", name],
             { allowNonZeroExit: true, env: noHooksEnv },
+          ).pipe(
+            // A remote that stops answering should not keep the others from being tried.
+            Effect.catchIf(
+              (error) => isTimeoutError(error.cause),
+              () => Effect.void,
+            ),
           );
           verified = yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]);
           if (verified) break;

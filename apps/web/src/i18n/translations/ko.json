@@ -11438,7 +11438,6 @@
   "9086711c5cba03c0": "This unofficial bridge is not end-to-end encrypted. Cloudflare terminates TLS, and T3’s relay sees connection details and notification titles.",
   "b0b5de2fdc9514b5": "T3 Connect",
   "ff816c0bc7e61943": "Could not list T3 Connect devices",
-  "de10b503d478f420": "페어링…",
   "900f10cc3e6a04bd": "T3 Connect 새로 고침",
   "3bb2cd5cac4a5f37": "Online",
   "83729e5228731819": "추적 엔드포인트",
@@ -13589,5 +13588,23 @@
   "693a20c0d45b710f": "계정을 켜면 해당 계정의 모든 모델이 서브에이전트에서 차단됩니다.",
   "032d66e767d42d1f": "활성화된 계정이 없습니다.",
   "9adb332bc6ce753f": "비활성화된 계정 숨기기",
-  "61b98b85a7be1143": "비활성화된 계정 표시"
+  "61b98b85a7be1143": "비활성화된 계정 표시",
+  "fbc54fbbd428380b": "저장소",
+  "df0b13d74a5eae90": "사용",
+  "f746b1e0bfb2ec4a": "나중에",
+  "f64decd5e102324f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "을(를) 어떤 프로필에 추가할까요?"
+  ],
+  "52a5a6dae2e3a9dd": "이 프로필들은 목록에 있는 기기만 보여 줍니다. 선택하지 않은 프로필에서는 이 기기의 프로젝트와 스레드가 계속 숨겨집니다.",
+  "0441c37397b9767f": "대신 코드로 페어링",
+  "81b0518271952735": "컨텍스트 구성",
+  "4759d4d7fbf682da": "계산 중…",
+  "de10b571bf766921": "{percent} 사용",
+  "7b4eef90d671f71b": "MCP 도구 ({count})",
+  "0a8a38a5a8495678": "필요할 때 로드됨"
 }

@@ -1559,9 +1559,20 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:t3-connect:invoke",
       tag: WS_METHODS.t3ConnectInvoke,
     }),
+    /** What fills a thread's context; read when the context details open. */
+    threadContextBreakdown: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:thread:context-breakdown",
+      tag: WS_METHODS.threadContextBreakdown,
+      staleTimeMs: 5_000,
+      idleTtlMs: 60_000,
+    }),
     t3ConnectDevices: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:t3-connect:devices",
       tag: WS_METHODS.t3ConnectListDevices,
+    }),
+    t3ConnectPair: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:t3-connect:pair",
+      tag: WS_METHODS.t3ConnectPair,
     }),
     plugins: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:plugins",

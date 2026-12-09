@@ -1,4 +1,16 @@
-import { BridgeActionInput, BridgeDeviceList, BridgeError, BridgeStatus } from "./t3Connect.ts";
+import {
+  ContextBreakdown,
+  ContextBreakdownError,
+  ContextBreakdownInput,
+} from "./contextBreakdown.ts";
+import {
+  BridgeActionInput,
+  BridgeDeviceList,
+  BridgeError,
+  BridgePairInput,
+  BridgePairResult,
+  BridgeStatus,
+} from "./t3Connect.ts";
 import {
   PluginInstallInput,
   PluginConsentInput,
@@ -640,6 +652,7 @@ export const WS_METHODS = {
   mcpAppsCallTool: "mcpApps.callTool",
   mcpAppsToolInfo: "mcpApps.toolInfo",
   mcpAppsReadResource: "mcpApps.readResource",
+  threadContextBreakdown: "thread.contextBreakdown",
   mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
 
   providerUploadFeedback: "provider.uploadFeedback",
@@ -839,6 +852,7 @@ export const WS_METHODS = {
   t3ConnectSubscribe: "t3Connect.subscribe",
   t3ConnectInvoke: "t3Connect.invoke",
   t3ConnectListDevices: "t3Connect.listDevices",
+  t3ConnectPair: "t3Connect.pair",
 
   deployOverview: "deploy.overview",
   deployLink: "deploy.link",
@@ -1703,6 +1717,12 @@ const WsT3ConnectListDevicesRpc = Rpc.make(WS_METHODS.t3ConnectListDevices, {
   error: Schema.Union([BridgeError, EnvironmentAuthorizationError]),
 });
 
+const WsT3ConnectPairRpc = Rpc.make(WS_METHODS.t3ConnectPair, {
+  payload: BridgePairInput,
+  success: BridgePairResult,
+  error: Schema.Union([BridgeError, EnvironmentAuthorizationError]),
+});
+
 const DeployRpcError = Schema.Union([DeployError, EnvironmentAuthorizationError]);
 /** Providers from plugins declaring deploy:provider, project mappings, recent deploys, approvals. */
 const WsDeployCliStatusRpc = Rpc.make(WS_METHODS.deployCliStatus, {
@@ -2411,6 +2431,12 @@ const WsMcpAppsReadResourceRpc = Rpc.make(WS_METHODS.mcpAppsReadResource, {
   payload: McpAppReadResourceInput,
   success: McpAppReadResourceResult,
   error: Schema.Union([McpAppRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadContextBreakdownRpc = Rpc.make(WS_METHODS.threadContextBreakdown, {
+  payload: ContextBreakdownInput,
+  success: ContextBreakdown,
+  error: Schema.Union([ContextBreakdownError, EnvironmentAuthorizationError]),
 });
 
 const WsProviderUploadFeedbackRpc = Rpc.make(WS_METHODS.providerUploadFeedback, {
@@ -3238,6 +3264,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsT3ConnectSubscribeRpc,
   WsT3ConnectInvokeRpc,
   WsT3ConnectListDevicesRpc,
+  WsT3ConnectPairRpc,
   WsDeployOverviewRpc,
   WsDeployLinkRpc,
   WsDeployCliStatusRpc,
@@ -3333,6 +3360,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsCallToolRpc,
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,
+  WsThreadContextBreakdownRpc,
   WsMcpAppsUpdateModelContextRpc,
   WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,

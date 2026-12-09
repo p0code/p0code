@@ -11498,7 +11498,6 @@
   "9086711c5cba03c0": "This unofficial bridge is not end-to-end encrypted. Cloudflare terminates TLS, and T3’s relay sees connection details and notification titles.",
   "b0b5de2fdc9514b5": "T3 Connect",
   "ff816c0bc7e61943": "Could not list T3 Connect devices",
-  "de10b503d478f420": "Pair…",
   "900f10cc3e6a04bd": "Refresh T3 Connect",
   "3bb2cd5cac4a5f37": "Online",
   "83729e5228731819": "Traces endpoint",
@@ -13666,5 +13665,24 @@
   "693a20c0d45b710f": "Switch an account on to block all of its models for subagents.",
   "032d66e767d42d1f": "No enabled accounts.",
   "9adb332bc6ce753f": "Hide disabled accounts",
-  "61b98b85a7be1143": "Show disabled accounts"
+  "61b98b85a7be1143": "Show disabled accounts",
+  "fbc54fbbd428380b": "Storage",
+  "df0b13d74a5eae90": "Enable",
+  "f746b1e0bfb2ec4a": "Not now",
+  "f64decd5e102324f": [
+    "Add ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " to which profiles?"
+  ],
+  "52a5a6dae2e3a9dd": "These profiles only show the machines they list. Its projects and threads stay hidden in the ones you leave unticked.",
+  "0441c37397b9767f": "Pair with a code instead",
+  "81b0518271952735": "What fills the context",
+  "4759d4d7fbf682da": "Counting…",
+  "de10b571bf766921": "{percent} used",
+  "7b4eef90d671f71b": "MCP tools ({count})",
+  "0a8a38a5a8495678": "Loaded on demand"
 }

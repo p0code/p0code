@@ -4,6 +4,13 @@ import { msg } from "gt-react";
 
 const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
+/** An update that found nothing newer: a result to tell the user about, not a failure. */
+export function isPluginAlreadyUpToDate(error: unknown) {
+  const text = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  // A source build quotes tool output, and pnpm and git both print "Already up to date".
+  return !/Source build failed/i.test(text) && /already up to date/i.test(text);
+}
+
 export function pluginInstallError(error: unknown) {
   if (isEnvironmentAuthorizationError(error)) {
     return msg("Managing plugins requires owner access on this environment.");

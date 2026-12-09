@@ -5,6 +5,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
+import { ThreadDetailsContextBreakdown } from "./ContextBreakdown";
 import { ContextUsageRing, contextUsageUsedPercent } from "./ContextUsageRing";
 import { resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 import {
@@ -36,6 +37,15 @@ export function ComposerUsageRing({
       Date.parse(`${nowMinute}:00Z`),
     ) !== null;
   if (usage.contextWindow === null && !hasLimits) return null;
+  // Only Claude reports what fills its context.
+  const breakdownTarget =
+    usage.costTarget !== null &&
+    usage.providers.some(
+      (provider) =>
+        provider.instanceId === usage.providerInstanceId && provider.driver === "claudeAgent",
+    )
+      ? usage.costTarget
+      : null;
   const displayPercent = used === null ? null : usageDisplayMode === "used" ? used : 100 - used;
   const label =
     displayPercent === null
@@ -59,6 +69,13 @@ export function ComposerUsageRing({
       </PopoverTrigger>
       <PopoverPopup side="top" align="end" width="sm" padding="none">
         {usage.contextWindow ? <ThreadDetailsContext usage={usage.contextWindow} compact /> : null}
+        {breakdownTarget ? (
+          <ThreadDetailsContextBreakdown
+            environmentId={breakdownTarget.environmentId}
+            threadId={breakdownTarget.threadId}
+            compact
+          />
+        ) : null}
         <ThreadDetailsUsage
           providerInstanceId={usage.providerInstanceId}
           model={usage.model}
