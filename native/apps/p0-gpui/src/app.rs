@@ -38,6 +38,7 @@ mod chrome;
 mod details;
 mod drafts;
 pub(crate) use drafts::ComposerKey;
+mod context_breakdown;
 mod drag;
 mod flow;
 mod guest;
@@ -58,6 +59,7 @@ mod palette;
 mod pr_dialog;
 mod project_groups;
 mod project_page;
+mod thread_team;
 pub(crate) use project_page::ProjectTarget;
 mod project_icon;
 mod pull_request;
@@ -74,7 +76,8 @@ pub(crate) use pages::PageKind;
 use palette::Palette;
 pub(crate) use pull_request::readable_rpc_error;
 pub(crate) use sidebar::SIDEBAR_WIDTH;
-use threads::{Dialog, Outcome};
+pub(crate) use threads::Dialog;
+use threads::Outcome;
 pub(crate) use titlebar::set_process_name;
 pub(crate) use transitions::MAX_PANEL_ANIMATION_MS;
 use transitions::MotionState;
@@ -1386,7 +1389,7 @@ impl Render for P0App {
             Some(View::Chat | View::Page(_) | View::Project) | None => {}
         }
         root = root.child(hover::clear_hover_on_exit());
-        if let Some(dialog) = self.render_dialog(&palette, cx) {
+        if let Some(dialog) = self.render_dialog(&palette, window, cx) {
             root = root.child(dialog);
         }
         if let Some(overlay) = self.render_palette(&palette, window, cx) {

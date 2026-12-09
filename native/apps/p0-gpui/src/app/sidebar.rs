@@ -1403,6 +1403,12 @@ impl P0App {
                     thread.status.is_active(),
                 )
             });
+        let team = self
+            .can_set_thread_team(&p0_client::EnvKey::Local)
+            .then(|| label("Thread team"));
+        let context = self
+            .can_count_context(thread)
+            .then(|| label("What fills the context"));
         let pin = self.server_capability("threadPinning").then(|| {
             let pinned = thread.pinned_at.is_some();
             (
@@ -1504,6 +1510,16 @@ impl P0App {
                         app.open_handoff_dialog(p0_client::EnvKey::Local, id, None, window, cx);
                     }))
                 };
+            }
+            if let Some(text) = &team {
+                menu = menu.item(item(text.clone(), |app, id, window, cx| {
+                    app.open_thread_team(id, window, cx);
+                }));
+            }
+            if let Some(text) = &context {
+                menu = menu.item(item(text.clone(), |app, id, window, cx| {
+                    app.open_context_breakdown(p0_client::EnvKey::Local, id, window, cx);
+                }));
             }
             menu.item(item(archive.clone(), P0App::archive_thread_asking))
                 .separator()

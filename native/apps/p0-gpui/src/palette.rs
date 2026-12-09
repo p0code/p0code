@@ -31,6 +31,10 @@ pub enum PaletteAction {
     Reconnect,
     ShareWithGuest(String),
     ContinueElsewhere(String),
+    /// What fills the thread's context window.
+    ContextBreakdown(String),
+    /// The thread's own team.
+    ThreadTeam(String),
     UseInAnotherApp,
     OpenMenu(PaletteMenu),
 }

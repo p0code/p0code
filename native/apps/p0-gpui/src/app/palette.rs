@@ -360,6 +360,36 @@ impl P0App {
                 PaletteAction::ContinueElsewhere(id),
             );
         }
+        if let Some(id) = self
+            .selected_thread_id
+            .clone()
+            .filter(|_| self.linked.is_none() && self.can_set_thread_team(&self.selected_env))
+            .filter(|id| self.selected_shell().thread_by_id(id).is_some())
+        {
+            action(
+                t("Thread team"),
+                "users",
+                None,
+                PaletteAction::ThreadTeam(id),
+            );
+        }
+        if let Some(id) = self
+            .selected_thread_id
+            .clone()
+            .filter(|_| self.linked.is_none())
+            .filter(|id| {
+                self.selected_shell()
+                    .thread_by_id(id)
+                    .is_some_and(|t| self.can_count_context(t))
+            })
+        {
+            action(
+                t("What fills the context"),
+                "gauge",
+                None,
+                PaletteAction::ContextBreakdown(id),
+            );
+        }
         action(
             t("Use p0code in another app (MCP)"),
             "plug",
@@ -620,6 +650,11 @@ impl P0App {
             PaletteAction::AddProject => self.open_add_project(window, cx),
             PaletteAction::NewProject => self.open_new_project(window, cx),
             PaletteAction::ShareWithGuest(id) => self.open_guest_share(id, window, cx),
+            PaletteAction::ThreadTeam(id) => self.open_thread_team(id, window, cx),
+            PaletteAction::ContextBreakdown(id) => {
+                let env = self.selected_env.clone();
+                self.open_context_breakdown(env, id, window, cx)
+            }
             PaletteAction::ContinueElsewhere(id) => {
                 let env = self.selected_env.clone();
                 self.open_handoff_dialog(env, id, None, window, cx)

@@ -7,7 +7,8 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px, svg,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px, svg,
 };
 use p0_client::EnvKey;
 use p0_theme as tokens;
@@ -475,10 +476,15 @@ impl P0App {
     }
 
     pub(super) fn render_dialog(
-        &self,
+        &mut self,
         palette: &AppPalette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        // Its editor creates inputs, so it needs the window; it closes without fading.
+        if matches!(self.dialog, Some(Dialog::ThreadTeam(_))) {
+            return self.render_thread_team_dialog(palette, window, cx);
+        }
         // A closed dialog is drawn without input while it fades out.
         let (dialog, interactive) = match &self.dialog {
             Some(dialog) => (dialog, true),
@@ -495,6 +501,9 @@ impl P0App {
             }
             Dialog::Handoff(d) => {
                 return Some(self.render_handoff_dialog(d, interactive, palette, cx));
+            }
+            Dialog::ContextBreakdown(d) => {
+                return Some(self.render_context_dialog(d, interactive, palette, cx));
             }
             _ => {}
         }
@@ -526,7 +535,11 @@ impl P0App {
                 ("Custom snooze", None, "Snooze", error.clone(), false, false)
             }
             Dialog::CheckoutPullRequest(d) => ("", Some(&d.input), "", None, false, false),
-            Dialog::GuestShare(_) | Dialog::UseInAnotherApp(_) | Dialog::Handoff(_) => {
+            Dialog::GuestShare(_)
+            | Dialog::UseInAnotherApp(_)
+            | Dialog::Handoff(_)
+            | Dialog::ContextBreakdown(_)
+            | Dialog::ThreadTeam(_) => {
                 unreachable!("drawn above")
             }
         };

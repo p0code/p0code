@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use gpui_kit::AppContext as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, Window, div, px,
@@ -141,6 +142,14 @@ fn split_choice(value: &str) -> Option<(String, String)> {
     Some((instance.to_owned(), model.to_owned()))
 }
 
+/// Where an edit to a team goes: the environment's default team, or the draft a thread's own
+/// team dialog holds until Save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TeamTarget {
+    Default,
+    Thread,
+}
+
 #[derive(Default)]
 struct MemberInputs {
     name: Option<Entity<InputState>>,
@@ -205,12 +214,44 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let team = AgentTeam::from_settings(settings);
+        let body = self.render_team_editor(palette, team, TeamTarget::Default, window, cx);
+        self.section(palette, "Team").row(body).into_any_element()
+    }
+
+    /// Applies an edit: saved at once for the default team, held in the dialog for a thread's.
+    fn commit_team(
+        &mut self,
+        target: TeamTarget,
+        team: Option<&AgentTeam>,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            TeamTarget::Default => self.save_default_team(team, cx),
+            TeamTarget::Thread => {
+                self.set_thread_team_draft(team.cloned());
+                cx.notify();
+            }
+        }
+    }
+
+    /// The orchestrator and members of `team`, with the controls to change them.
+    pub(crate) fn render_team_editor(
+        &mut self,
+        palette: &AppPalette,
+        team: Option<AgentTeam>,
+        target: TeamTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let choices = self.team_choices();
-        let mut body = div().w_full().flex().flex_col().gap(px(12.0)).p(px(16.0)).child(
-            ui::text_xs(div()).text_color(palette.muted_foreground).child(self.text(
-                "Default team for threads in this environment. Each thread can use its own team or turn it off.",
-            )),
-        );
+        let mut body = div().w_full().flex().flex_col().gap(px(12.0)).p(px(16.0));
+        if target == TeamTarget::Default {
+            body = body.child(
+                ui::text_xs(div()).text_color(palette.muted_foreground).child(self.text(
+                    "Default team for threads in this environment. Each thread can use its own team or turn it off.",
+                )),
+            );
+        }
         let Some(team) = team else {
             let first = choices.first().and_then(|(v, _)| split_choice(v));
             body = body.child(
@@ -227,12 +268,12 @@ impl P0App {
                                     },
                                     members: Vec::new(),
                                 };
-                                this.save_default_team(Some(&team), cx);
+                                this.commit_team(target, Some(&team), cx);
                             }
                         })),
                 ),
             );
-            return self.section(palette, "Team").row(body).into_any_element();
+            return body.into_any_element();
         };
 
         body = body
@@ -259,7 +300,7 @@ impl P0App {
                             model,
                             options: None,
                         };
-                        this.save_default_team(Some(&next), cx);
+                        this.commit_team(target, Some(&next), cx);
                     },
                     cx,
                 )
@@ -269,8 +310,9 @@ impl P0App {
             )));
 
         for member in &team.members {
-            body =
-                body.child(self.render_team_member(palette, &team, member, &choices, window, cx));
+            body = body.child(
+                self.render_team_member(palette, &team, member, &choices, target, window, cx),
+            );
         }
         let first = choices.first().and_then(|(v, _)| split_choice(v));
         let add_base = team.clone();
@@ -289,16 +331,20 @@ impl P0App {
                                     model,
                                     options: None,
                                 }));
-                                this.save_default_team(Some(&next), cx);
+                                this.commit_team(target, Some(&next), cx);
                             }
                         })),
                 )
-                .child(
-                    ui::button(palette, "team-off", self.text("Turn off default team"))
-                        .on_click(cx.listener(|this, _, _, cx| this.save_default_team(None, cx))),
-                ),
+                .when(target == TeamTarget::Default, |row| {
+                    row.child(
+                        ui::button(palette, "team-off", self.text("Turn off default team"))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.save_default_team(None, cx)),
+                            ),
+                    )
+                }),
         );
-        self.section(palette, "Team").row(body).into_any_element()
+        body.into_any_element()
     }
 
     fn save_default_team(&mut self, team: Option<&AgentTeam>, cx: &mut Context<Self>) {
@@ -314,6 +360,7 @@ impl P0App {
         team: &AgentTeam,
         member: &TeamMember,
         choices: &[(String, String)],
+        target: TeamTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -369,7 +416,7 @@ impl P0App {
                     m.model = model;
                     m.options = None;
                 }
-                this.save_default_team(Some(&next), cx);
+                this.commit_team(target, Some(&next), cx);
             },
             cx,
         );
@@ -387,7 +434,7 @@ impl P0App {
                 if let Some(m) = next.members.iter_mut().find(|m| m.id == mode_id) {
                     m.runtime_mode = mode;
                 }
-                this.save_default_team(Some(&next), cx);
+                this.commit_team(target, Some(&next), cx);
             },
             cx,
         );
@@ -422,7 +469,7 @@ impl P0App {
                                 m.when_to_use = save_when.read(cx).value().trim().to_owned();
                                 m.instructions = save_instr.read(cx).value().trim().to_owned();
                             }
-                            this.save_default_team(Some(&next), cx);
+                            this.commit_team(target, Some(&next), cx);
                         })),
                     )
                     .child(
@@ -435,7 +482,7 @@ impl P0App {
                             let mut next = remove_team.clone();
                             next.members.retain(|m| m.id != remove_id);
                             this.settings_ui.teams.members.remove(&remove_id);
-                            this.save_default_team(Some(&next), cx);
+                            this.commit_team(target, Some(&next), cx);
                         })),
                     ),
             )
