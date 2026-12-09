@@ -205,7 +205,11 @@ import type { SidebarThreadSummary } from "../types";
 import { resolveProjectExpanded, useUiStateStore } from "../uiStateStore";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
-import { openMoveThreadToProjectDialog } from "./MoveThreadToProjectDialog";
+import {
+  canMoveThreadsToProject,
+  openMoveThreadToProjectDialog,
+  openMoveThreadsToProjectDialog,
+} from "./MoveThreadToProjectDialog";
 import { ProjectRowActions } from "./ProjectComboboxRow";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectFavicon } from "./ProjectFavicon";
@@ -2502,6 +2506,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const pinnedSelectedThreads = selectedThreads.filter(
         (thread) => serverConfigs.has(thread.environmentId) && thread.pinnedAt != null,
       );
+      const selectedThreadRefs = selectedThreads.map((thread) =>
+        scopeThreadRef(thread.environmentId, thread.id),
+      );
+      const canMoveSelection = canMoveThreadsToProject(selectedThreadRefs);
       const unpinMenuItem = buildBulkUnpinContextMenuItem({
         pinnedCount: pinnedSelectedThreads.length,
       });
@@ -2553,6 +2561,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     disabled:
                       titleRegenerationMenuItem.disabled ||
                       !canOperateThreads(regeneratableTitleThreads),
+                  },
+                ]
+              : []),
+            ...(canMoveSelection
+              ? [
+                  {
+                    id: "move-to-project",
+                    label: gt("Move to project… ({count})", { count }),
+                    disabled: !canOperateThreads(selectedThreads),
                   },
                 ]
               : []),
@@ -2662,6 +2679,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
           ),
         );
+        clearSelection();
+        return;
+      }
+      if (clicked.value === "move-to-project") {
+        openMoveThreadsToProjectDialog(selectedThreadRefs);
         clearSelection();
         return;
       }

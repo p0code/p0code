@@ -13522,5 +13522,13 @@
   "53350f6eb0f59520": "Versión {installed} instalada. {latest} está disponible.",
   "dddefa2eaf0bb943": "Versión {version} instalada.",
   "7d1439e0bdea273c": "Cancelar actualización",
-  "12f310277b7e0306": "Cancelar instalación"
+  "12f310277b7e0306": "Cancelar instalación",
+  "df6dbb128a87dc0b": "{count, plural, one {No se pudo mover {count} hilo} other {No se pudieron mover {count} hilos}}",
+  "472a0a9459e74a3b": "{count, plural, one {{count} hilo movido} other {{count} hilos movidos}}",
+  "814f448e8f56ee60": "Elige el proyecto al que deben pertenecer estos {count} chats.",
+  "d7ab4dc6229a79b6": "Mantener sus carpetas actuales",
+  "ade1cc1d3f29b0a5": "Cada chat mantiene la carpeta en la que trabaja.",
+  "e603685b5d968561": "Algunas carpetas están fuera del proyecto. Esos chats siguen trabajando allí.",
+  "02ec33ac7753c101": "Mover {count} hilos",
+  "9bd3391025e05847": "Mover a proyecto… ({count})"
 }

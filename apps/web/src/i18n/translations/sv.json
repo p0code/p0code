@@ -13533,5 +13533,13 @@
   "53350f6eb0f59520": "Version {installed} är installerad. {latest} är tillgänglig.",
   "dddefa2eaf0bb943": "Version {version} är installerad.",
   "7d1439e0bdea273c": "Avbryt uppdateringen",
-  "12f310277b7e0306": "Avbryt installationen"
+  "12f310277b7e0306": "Avbryt installationen",
+  "df6dbb128a87dc0b": "{count, plural, one {Kunde inte flytta {count} tråd} other {Kunde inte flytta {count} trådar}}",
+  "472a0a9459e74a3b": "{count, plural, one {{count} tråd flyttad} other {{count} trådar flyttade}}",
+  "814f448e8f56ee60": "Välj projektet som dessa {count} chattar ska tillhöra.",
+  "d7ab4dc6229a79b6": "Behåll deras nuvarande mappar",
+  "ade1cc1d3f29b0a5": "Varje chatt behåller mappen den arbetar i.",
+  "e603685b5d968561": "Vissa mappar ligger utanför projektet. De chattarna fortsätter arbeta där.",
+  "02ec33ac7753c101": "Flytta {count} trådar",
+  "9bd3391025e05847": "Flytta till projekt… ({count})"
 }
