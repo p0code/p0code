@@ -96,13 +96,24 @@ export function useOlderSettledShelf(input: {
 export function useOlderSettledShelfGrowth(
   shelf: ReturnType<typeof useOlderSettledShelf>,
   listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>,
+  /**
+   * Older settled threads the active account profile shows that are not loaded yet, or null when
+   * no profile separates threads.
+   */
+  profileUnloadedCount: number | null,
 ) {
-  const wanted = wantedOlderSettledPages({
-    requested: shelf.pages,
-    environments: shelf.environments,
-    listedCount: listedSettledThreads.length,
-    visibleCount: shelf.visibleCount,
-  });
+  // Pages hold every profile's threads; once the active profile's are all loaded, more pages
+  // only bring rows it hides, so reading on would page through the whole history. Without a
+  // profile, counts can lag a backdated settle, so they do not gate.
+  const wanted =
+    profileUnloadedCount === 0
+      ? shelf.pages
+      : wantedOlderSettledPages({
+          requested: shelf.pages,
+          environments: shelf.environments,
+          listedCount: listedSettledThreads.length,
+          visibleCount: shelf.visibleCount,
+        });
   const { grow, pages } = shelf;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests more older settled pages when the listed threads cannot fill the visible count
   useEffect(() => {

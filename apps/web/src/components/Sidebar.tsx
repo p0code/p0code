@@ -579,16 +579,22 @@ function useSidebarThreads(input: {
     visibleCount: settledVisibleCount,
   });
   const listedSettledThreads = settledThreads.filter(olderSettledShelf.isListed);
-  useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
-  const settledCount =
-    settledThreads.length +
-    unloadedOlderSettledCountForProfile({
-      olderSettled: (environmentId) =>
-        olderSettledShelf.environments.get(environmentId)?.older ?? null,
-      scopes: olderScopes,
-      allLoadedThreads: allThreads,
-      visibility: profileVisibility,
-    });
+  const unloadedSettledCount = unloadedOlderSettledCountForProfile({
+    olderSettled: (environmentId) =>
+      olderSettledShelf.environments.get(environmentId)?.older ?? null,
+    scopes: olderScopes,
+    allLoadedThreads: allThreads,
+    visibility: profileVisibility,
+  });
+  const profileSeparatesThreads =
+    profileVisibility.primarySeparating !== null ||
+    profileVisibility.separatingByEnvironment.size > 0;
+  useOlderSettledShelfGrowth(
+    olderSettledShelf,
+    listedSettledThreads,
+    profileSeparatesThreads ? unloadedSettledCount : null,
+  );
+  const settledCount = settledThreads.length + unloadedSettledCount;
   const visibleSettledThreads = (() => {
     const visible = listedSettledThreads.slice(0, settledVisibleCount);
     if (
