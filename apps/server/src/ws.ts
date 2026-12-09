@@ -2997,6 +2997,7 @@ export const layerWsRpc = (
         [WS_METHODS.t3ConnectSubscribe]: () => t3Connect.changes,
         [WS_METHODS.t3ConnectInvoke]: (input) => t3Connect.invoke(input),
         [WS_METHODS.t3ConnectListDevices]: () => t3Connect.listDevices,
+        [WS_METHODS.t3ConnectPair]: ({ environmentId }) => t3Connect.pair(environmentId),
         [WS_METHODS.deployOverview]: () => deploy.overview,
         [WS_METHODS.deployLink]: (input) => deploy.link(input),
         [WS_METHODS.deployCliStatus]: ({ pluginId }) => deploy.cliStatus(pluginId),

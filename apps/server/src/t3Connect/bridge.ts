@@ -21,13 +21,14 @@ import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
+import { answersAs, DpopKey, generateDpopKey, pairThroughRelay } from "./autoPair.ts";
 import { makeRouteIngress } from "./routeIngress.ts";
 import {
   BridgeConfig,
   type BridgeConfigPatch,
   type BridgeDeviceList,
   type BridgeStatus,
-  ExecutionEnvironmentDescriptor,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import {
   classifyConnectorLine,
@@ -86,6 +87,7 @@ const KEYS = {
   link: "link",
   signingKey: "signing-key",
   wantLinked: "want-linked",
+  dpopKey: "dpop-key",
 } as const;
 
 const DEFAULT_CONFIG = Schema.decodeSync(BridgeConfig)({});
@@ -111,7 +113,6 @@ interface RuntimeState {
 }
 
 const isBridgeError = Schema.is(BridgeError);
-const DEVICE_PROBE_TIMEOUT = Duration.seconds(3);
 /** Link failures a retry can outlast: T3 Connect or the network was unavailable, nothing was refused. */
 const transientLinkErrors = new WeakSet<BridgeError>();
 const LINK_RETRY_DELAY = Duration.minutes(1);
@@ -506,20 +507,6 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
       );
   });
 
-  /** Whether `httpBaseUrl` answers as `environmentId`: the descriptor read any client makes first. */
-  const answersAs = Effect.fn("bridge.answersAs")(
-    function* (httpBaseUrl: string, environmentId: string) {
-      const client = yield* HttpClient.HttpClient;
-      const response = yield* client.get(new URL("/.well-known/t3/environment", httpBaseUrl));
-      const descriptor = yield* HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)(
-        response,
-      );
-      return descriptor.environmentId === environmentId;
-    },
-    Effect.timeout(DEVICE_PROBE_TIMEOUT),
-    Effect.orElseSucceed(() => false),
-  );
-
   const listDevices = Effect.gen(function* () {
     const [storedLink, config] = yield* Effect.all([readLink, readConfig]);
     const relayUrl = storedLink?.relayUrl ?? normalizeRelayUrl(config.relayUrl);
@@ -549,6 +536,36 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
       { concurrency: "unbounded" },
     );
     return { devices } satisfies BridgeDeviceList;
+  });
+
+  const dpopKey = Effect.gen(function* () {
+    const existing = yield* readJson(KEYS.dpopKey, DpopKey);
+    if (Option.isSome(existing)) return existing.value;
+    const created = yield* generateDpopKey;
+    yield* writeJson(KEYS.dpopKey, DpopKey, created);
+    return created;
+  });
+
+  /** A one-time pairing code from another machine on the account, so the app needs no code. */
+  const pair = Effect.fn("bridge.pair")(function* (environmentId: EnvironmentId) {
+    const [storedLink, config] = yield* Effect.all([readLink, readConfig]);
+    const relayUrl = storedLink?.relayUrl ?? normalizeRelayUrl(config.relayUrl);
+    if (relayUrl === null) {
+      return yield* new BridgeError({ message: "The T3 Connect relay URL must be HTTPS." });
+    }
+    const [token, key, descriptor] = yield* Effect.all([
+      validToken,
+      dpopKey,
+      ctx.environment.descriptor,
+    ]);
+    return yield* pairThroughRelay({
+      relayUrl,
+      relayIssuer: storedLink?.relayIssuer ?? relayUrl,
+      cloudToken: token.accessToken,
+      environmentId,
+      key,
+      label: descriptor.label,
+    });
   });
 
   const cancelSignIn = Effect.gen(function* () {
@@ -772,6 +789,7 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
       unlink: () => withStatus(unlink),
       setConfig: (patch: BridgeConfigPatch) => withStatus(setConfig(patch)),
       listDevices: () => provided(listDevices),
+      pair: (environmentId: EnvironmentId) => provided(pair(environmentId)),
     },
   };
 });

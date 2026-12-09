@@ -79,3 +79,10 @@ export type BridgeDevice = typeof BridgeDevice.Type;
 
 export const BridgeDeviceList = Schema.Struct({ devices: Schema.Array(BridgeDevice) });
 export type BridgeDeviceList = typeof BridgeDeviceList.Type;
+
+export const BridgePairInput = Schema.Struct({ environmentId: EnvironmentId });
+export type BridgePairInput = typeof BridgePairInput.Type;
+
+/** A one-time pairing code the bridge got from a T3 Connect machine, for this app to redeem. */
+export const BridgePairResult = Schema.Struct({ host: Schema.String, pairingCode: Schema.String });
+export type BridgePairResult = typeof BridgePairResult.Type;

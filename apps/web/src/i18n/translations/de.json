@@ -11584,7 +11584,6 @@
   "ff816c0bc7e61943": "Could not list T3 Connect devices",
   "3bb2cd5cac4a5f37": "Online",
   "b0b5de2fdc9514b5": "T3 Connect",
-  "de10b503d478f420": "Koppeln…",
   "900f10cc3e6a04bd": "T3 Connect aktualisieren",
   "4bf9256c71a10495": "Team-Modell",
   "707546d9421447e5": "Name des Mitglieds",
@@ -13516,5 +13515,6 @@
     },
     " zu welchen Profilen hinzufügen?"
   ],
-  "52a5a6dae2e3a9dd": "Diese Profile zeigen nur die Rechner, die sie auflisten. In den nicht angehakten bleiben seine Projekte und Threads ausgeblendet."
+  "52a5a6dae2e3a9dd": "Diese Profile zeigen nur die Rechner, die sie auflisten. In den nicht angehakten bleiben seine Projekte und Threads ausgeblendet.",
+  "0441c37397b9767f": "Stattdessen mit einem Code koppeln"
 }

@@ -1,4 +1,9 @@
-import { AuthStandardClientScopes, BridgeError, type BridgeActionInput } from "@t3tools/contracts";
+import {
+  AuthStandardClientScopes,
+  BridgeError,
+  type BridgeActionInput,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -244,6 +249,14 @@ const make = Effect.gen(function* () {
       : Effect.fail(new BridgeError({ message: "Turn on T3 Connect first." }));
   }).pipe(Effect.mapError((error) => new BridgeError({ message: error.message })));
 
+  const pair = (environmentId: EnvironmentId) =>
+    Effect.suspend(() => {
+      const bridge = running?.bridge;
+      return bridge
+        ? bridge.actions.pair(environmentId)
+        : Effect.fail(new BridgeError({ message: "Turn on T3 Connect first." }));
+    }).pipe(Effect.mapError((error) => new BridgeError({ message: error.message })));
+
   return {
     changes: SubscriptionRef.changes(changed).pipe(
       Stream.mapEffect(() => status),
@@ -251,6 +264,7 @@ const make = Effect.gen(function* () {
     ),
     invoke,
     listDevices,
+    pair,
     routeSecret,
     route: (name: "health" | "mintCredential", body: unknown) =>
       routeGate.withPermits(1)(
