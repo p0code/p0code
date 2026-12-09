@@ -87,12 +87,14 @@ func TestUsageShowsLimitsAndSpend(t *testing.T) {
 func TestSwitchingEnvironmentStartsClean(t *testing.T) {
 	m := newModel(Options{URL: "http://home"})
 	var dialed []string
-	m.connect = func(env int, url, token string, refresh refreshFunc) { dialed = append(dialed, url+" "+token) }
+	m.connect = func(env int, url, token string, refresh refreshFunc, expect string) {
+		dialed = append(dialed, url+" "+token)
+	}
 	m.home.url, m.home.token, m.onHome = "http://home", "h", true
 	shellWith(t, m, `[{"id":"a","projectId":"p1","title":"A","status":"completed","lineage":{}}]`)
 	m.openThread("a")
 
-	m.switchEnvironment("http://studio", "s", nil, false)
+	m.switchEnvironment("http://studio", "s", nil, "env-studio")
 	if m.threadID != "" || len(m.shell.Threads) != 0 || m.onHome || m.opts.URL != "http://studio" {
 		t.Fatalf("stale state after switching: thread %q, %d threads", m.threadID, len(m.shell.Threads))
 	}

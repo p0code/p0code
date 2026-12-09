@@ -43,15 +43,15 @@ func Run(opts Options) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	stop := context.CancelFunc(func() {})
-	m.connect = func(env int, url, token string, refresh refreshFunc) {
+	m.connect = func(env int, url, token string, refresh refreshFunc, expect string) {
 		stop()
 		cctx, c := context.WithCancel(ctx)
 		stop = c
 		send := func(msg tea.Msg) { p.Send(envMsg{env, msg}) }
-		go (&connection{url: url, token: token, refresh: refresh, send: send}).run(cctx)
+		go (&connection{url: url, token: token, refresh: refresh, expect: expect, send: send}).run(cctx)
 	}
 	m.home.url, m.home.token, m.home.refresh, m.onHome = opts.URL, opts.Token, opts.Refresh, true
-	m.connect(m.env, opts.URL, opts.Token, opts.Refresh)
+	m.connect(m.env, opts.URL, opts.Token, opts.Refresh, "")
 	final, err := p.Run()
 	if fm, ok := final.(*model); ok && fm.signedOut {
 		return ErrSignedOut
@@ -136,7 +136,7 @@ type model struct {
 	}
 	homeLabel     string
 	onHome        bool
-	connect       func(env int, url, token string, refresh refreshFunc)
+	connect       func(env int, url, token string, refresh refreshFunc, expect string)
 	env           int
 	usage         *p0api.UsageSummary
 	usageCost     *p0api.ProjectCost
@@ -442,7 +442,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.unauthorized && !m.onHome {
 			cmds = append(cmds, m.notify("Signed out of that environment", true))
-			m.switchEnvironment(m.home.url, m.home.token, m.home.refresh, true)
+			m.switchEnvironment(m.home.url, m.home.token, m.home.refresh, "")
 			break
 		}
 		if msg.unauthorized {
@@ -491,7 +491,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case switchEnvMsg:
 		m.toast = ""
-		m.switchEnvironment(msg.env.URL, msg.env.Token, nil, false)
+		m.switchEnvironment(msg.env.URL, msg.env.Token, nil, msg.env.ID)
 	case usageMsg:
 		m.usage, m.usageCost, m.usageErr = msg.summary, msg.cost, ""
 		if msg.err != nil {

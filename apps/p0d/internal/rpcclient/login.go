@@ -42,6 +42,9 @@ func ParsePairingURL(raw string) (origin, token string, err error) {
 	return u.Scheme + "://" + u.Host, token, nil
 }
 
+// A redirect would resend a credential to wherever it points, so none are followed.
+var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 // ErrApprovalPending means the host must approve this device before the exchange works.
 var ErrApprovalPending = errors.New("waiting for the host to approve this device")
 
@@ -61,7 +64,7 @@ func ExchangePairingToken(ctx context.Context, origin, token, label string) (*Cr
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := noRedirect.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -132,11 +135,31 @@ func SaveCredentials(c *Credentials) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	return writePrivate(path, c)
+}
+
+// writePrivate replaces path with v as JSON that only this user can read, whatever mode
+// an existing file or folder had.
+func writePrivate(path string, v any) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(c, "", "  ")
-	return os.WriteFile(path, b, 0o600)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
+	// CreateTemp makes the file 0600, and the rename swaps it in whole.
+	f, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	b, _ := json.MarshalIndent(v, "", "  ")
+	_, err = f.Write(b)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // DeleteCredentials forgets every saved sign-in: this one and other machines'.
@@ -196,11 +219,7 @@ func SaveEnvironment(env Environment) error {
 			out = append(out, e)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	b, _ := json.MarshalIndent(out, "", "  ")
-	return os.WriteFile(path, b, 0o600)
+	return writePrivate(path, out)
 }
 
 // SignInAt exchanges a pairing credential at the first of urls that is environmentID.
@@ -213,7 +232,7 @@ func SignInAt(ctx context.Context, urls []string, environmentID, credential, lab
 			continue
 		}
 		base := parsed.Scheme + "://" + parsed.Host + strings.TrimSuffix(parsed.Path, "/")
-		if err := checkEnvironment(ctx, base, environmentID); err != nil {
+		if err := CheckEnvironment(ctx, base, environmentID); err != nil {
 			last = err
 			continue
 		}
@@ -226,14 +245,16 @@ func SignInAt(ctx context.Context, urls []string, environmentID, credential, lab
 	return nil, last
 }
 
-func checkEnvironment(ctx context.Context, base, environmentID string) error {
+// CheckEnvironment fails unless base is still the environment environmentID. Call it
+// before sending that environment's credential or session token.
+func CheckEnvironment(ctx context.Context, base, environmentID string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/.well-known/t3/environment", nil)
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := noRedirect.Do(req)
 	if err != nil {
 		return err
 	}

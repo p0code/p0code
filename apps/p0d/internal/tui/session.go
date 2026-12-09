@@ -41,7 +41,9 @@ type (
 type connection struct {
 	url, token string
 	refresh    func(ctx context.Context, unauthorized bool) (url, token string, err error)
-	send       func(tea.Msg)
+	// expect is the environment ID url must still report; empty skips the check.
+	expect string
+	send   func(tea.Msg)
 }
 
 func (c *connection) run(ctx context.Context) {
@@ -51,7 +53,15 @@ func (c *connection) run(ctx context.Context) {
 	fresh := false
 	for n := 1; ctx.Err() == nil; n++ {
 		dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		client, err := rpcclient.Dial(dctx, c.url, c.token, "tui")
+		var client *rpcclient.Client
+		var err error
+		// A saved address can come to belong to another machine, which must not get the token.
+		if c.expect != "" {
+			err = rpcclient.CheckEnvironment(dctx, c.url, c.expect)
+		}
+		if err == nil {
+			client, err = rpcclient.Dial(dctx, c.url, c.token, "tui")
+		}
 		cancel()
 		if err != nil {
 			unauthorized := errors.Is(err, rpcclient.ErrUnauthorized)

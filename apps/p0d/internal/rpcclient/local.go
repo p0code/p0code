@@ -1,6 +1,7 @@
 package rpcclient
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -30,9 +31,14 @@ type LocalHost struct {
 	userData string
 }
 
-// FindLocalHost looks for the install under $T3CODE_HOME, defaulting to ~/.p0code.
+// FindLocalHost looks for the install where p0code itself does (packages/shared appHome):
+// $P0CODE_HOME, $HHHCODE_HOME or $T3CODE_HOME, defaulting to ~/.p0code.
 func FindLocalHost() (*LocalHost, error) {
-	home := os.Getenv("T3CODE_HOME")
+	home := cmp.Or(
+		strings.TrimSpace(os.Getenv("P0CODE_HOME")),
+		strings.TrimSpace(os.Getenv("HHHCODE_HOME")),
+		strings.TrimSpace(os.Getenv("T3CODE_HOME")),
+	)
 	if home == "" {
 		dir, err := os.UserHomeDir()
 		if err != nil {

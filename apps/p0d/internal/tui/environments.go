@@ -69,13 +69,13 @@ func (m *model) showEnvironments() {
 		switch {
 		case c.home:
 			if !m.onHome {
-				m.switchEnvironment(m.home.url, m.home.token, m.home.refresh, true)
+				m.switchEnvironment(m.home.url, m.home.token, m.home.refresh, "")
 			}
 			return nil
 		case c.peer != nil:
 			return m.pairWithPeer(*c.peer)
 		}
-		m.switchEnvironment(c.env.URL, c.env.Token, nil, false)
+		m.switchEnvironment(c.env.URL, c.env.Token, nil, c.env.ID)
 		return nil
 	})
 }
@@ -111,7 +111,8 @@ func (m *model) pairWithPeer(p p0api.PeerLink) tea.Cmd {
 }
 
 // switchEnvironment drops everything from the current environment and connects to another.
-func (m *model) switchEnvironment(url, token string, refresh refreshFunc, home bool) {
+// expect is the other environment's ID, or "" to go back to the one p0tui started on.
+func (m *model) switchEnvironment(url, token string, refresh refreshFunc, expect string) {
 	if m.threadCancel != nil {
 		m.threadCancel()
 		m.threadCancel = nil
@@ -127,9 +128,9 @@ func (m *model) switchEnvironment(url, token string, refresh refreshFunc, home b
 	m.peers = nil
 	m.prompt = promptState{}
 	m.rendered = ""
-	m.opts.URL, m.onHome = url, home
+	m.opts.URL, m.onHome = url, expect == ""
 	if m.connect != nil {
-		m.connect(m.env, url, token, refresh)
+		m.connect(m.env, url, token, refresh, expect)
 	}
 }
 

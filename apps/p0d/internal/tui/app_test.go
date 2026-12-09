@@ -265,9 +265,9 @@ func TestLoadedThreadShowsShellStatus(t *testing.T) {
 
 func TestResultsFromAPreviousEnvironmentAreDropped(t *testing.T) {
 	m := newModel(Options{URL: "http://home"})
-	m.connect = func(int, string, string, refreshFunc) {}
+	m.connect = func(int, string, string, refreshFunc, string) {}
 	old := m.env
-	m.switchEnvironment("http://studio", "s", nil, false)
+	m.switchEnvironment("http://studio", "s", nil, "env-studio")
 	m.newDraft("studio-project")
 	m.Update(envMsg{old, projectAddedMsg{id: "home-project"}})
 	m.Update(envMsg{old, connUpMsg{url: "http://home"}})
