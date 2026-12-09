@@ -13522,5 +13522,10 @@
     " i vilka profiler?"
   ],
   "52a5a6dae2e3a9dd": "De här profilerna visar bara de datorer de listar. Dess projekt och trådar förblir dolda i de profiler du lämnar omarkerade.",
-  "0441c37397b9767f": "Parkoppla med en kod i stället"
+  "0441c37397b9767f": "Parkoppla med en kod i stället",
+  "81b0518271952735": "Vad som fyller kontexten",
+  "4759d4d7fbf682da": "Räknar…",
+  "de10b571bf766921": "{percent} använt",
+  "7b4eef90d671f71b": "MCP-verktyg ({count})",
+  "0a8a38a5a8495678": "Laddas vid behov"
 }

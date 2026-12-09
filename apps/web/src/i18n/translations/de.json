@@ -13516,5 +13516,10 @@
     " zu welchen Profilen hinzufügen?"
   ],
   "52a5a6dae2e3a9dd": "Diese Profile zeigen nur die Rechner, die sie auflisten. In den nicht angehakten bleiben seine Projekte und Threads ausgeblendet.",
-  "0441c37397b9767f": "Stattdessen mit einem Code koppeln"
+  "0441c37397b9767f": "Stattdessen mit einem Code koppeln",
+  "81b0518271952735": "Was den Kontext füllt",
+  "4759d4d7fbf682da": "Wird gezählt…",
+  "de10b571bf766921": "{percent} belegt",
+  "7b4eef90d671f71b": "MCP-Tools ({count})",
+  "0a8a38a5a8495678": "Wird bei Bedarf geladen"
 }
