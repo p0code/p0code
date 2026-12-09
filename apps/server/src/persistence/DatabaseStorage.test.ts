@@ -91,6 +91,7 @@ const emptyCompaction = {
   deletedEventCount: 0,
   deletedReceiptCount: 0,
   purgedRowCount: 0,
+  trimmedOutputCount: 0,
   reclaimableBytes: 0,
 };
 
