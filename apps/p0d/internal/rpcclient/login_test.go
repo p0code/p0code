@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestSignInAtSendsTheCredentialOnlyToTheExpectedEnvironment(t *testing.T) {
@@ -39,5 +40,22 @@ func TestSignInAtSendsTheCredentialOnlyToTheExpectedEnvironment(t *testing.T) {
 	}
 	if _, err := SignInAt(t.Context(), []string{stranger.URL + "/base"}, "env-1", "one-time", "p0tui"); err == nil || strangerGot != "" {
 		t.Fatalf("only a wrong environment: err %v, sent %q", err, strangerGot)
+	}
+}
+
+func TestExpiredSignInsAreIgnored(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	now := time.Now()
+	if !(&Credentials{ExpiresAt: now.Add(-time.Second)}).Expired(now) || (&Credentials{}).Expired(now) {
+		t.Fatal("Expired")
+	}
+	SaveEnvironment(Environment{ID: "old", ExpiresAt: now.Add(-time.Minute)})
+	SaveEnvironment(Environment{ID: "live", ExpiresAt: now.Add(time.Hour)})
+	SaveEnvironment(Environment{ID: "forever"})
+	ForgetEnvironment("forever")
+	envs := LoadEnvironments()
+	if len(envs) != 1 || envs[0].ID != "live" {
+		t.Fatalf("environments %+v", envs)
 	}
 }

@@ -95,7 +95,7 @@ The status line shows how full the open thread's context window is. `ctrl+x u` s
 
 ## Other machines
 
-`ctrl+x o` lists the machine you're on, machines you've opened before, and the environments this one links to. Pick a linked environment to sign in there without a pairing code; p0tui remembers it for next time. If a link doesn't have full access, pair with that machine directly with `p0tui login`.
+`ctrl+x o` lists the machine you're on, machines you've opened before, and the environments this one links to. Pick a linked environment to sign in there without a pairing code; p0tui remembers it for next time. To forget a machine you signed in to, highlight it and press `ctrl+d`. Expired sign-ins are dropped from the list; pick the linked environment again to renew one. If a link doesn't have full access, pair with that machine directly with `p0tui login`.
 
 ## Not in the terminal client yet
 
