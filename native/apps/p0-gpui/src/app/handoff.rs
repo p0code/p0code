@@ -116,10 +116,9 @@ impl P0App {
             .server_config_for(env)
             .is_some_and(|c| c.environment.capabilities["peerLinks"].as_bool() == Some(true));
         offers
-            && self
-                .bridge
-                .server_settings_for(env)
-                .is_some_and(|s| s["linkedEnvironmentsEnabled"].as_bool() == Some(true))
+            && self.bridge.read_settings(env, |s| {
+                s["linkedEnvironmentsEnabled"].as_bool() == Some(true)
+            }) == Some(true)
     }
 
     /// Whether the thread menu offers the move: nothing under way, and not while a turn runs

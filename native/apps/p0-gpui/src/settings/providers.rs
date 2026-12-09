@@ -653,8 +653,9 @@ impl P0App {
         self.bridge
             .server_config()?
             .providers
-            .into_iter()
+            .iter()
             .find(|p| p.instance_id == instance_id)
+            .cloned()
     }
 
     fn add_custom_model(

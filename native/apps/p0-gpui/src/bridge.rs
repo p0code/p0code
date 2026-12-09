@@ -55,6 +55,21 @@ use remote::Remotes;
 pub use remote::{RemoteState, RemoteView};
 use sharing::Sharing;
 
+/// One environment's server config, replaced whole when it changes.
+pub(crate) type SharedConfig = Arc<Mutex<Option<Arc<ServerConfig>>>>;
+
+fn apply_config_event(
+    event: ServerConfigEvent,
+    config: &SharedConfig,
+    settings: &Mutex<Option<Value>>,
+) {
+    let mut slot = config.lock().unwrap();
+    // Copied only if a frame still holds the old one.
+    let mut owned = slot.take().map(Arc::unwrap_or_clone);
+    event.apply(&mut owned, &mut settings.lock().unwrap());
+    *slot = owned.map(Arc::new);
+}
+
 /// Where and how a draft's first message starts its thread.
 pub struct NewThreadSetup {
     pub project_id: String,
@@ -79,7 +94,7 @@ pub struct AppBridge {
     home: PathBuf,
     shell: Arc<ShellStore>,
     thread: Arc<ThreadStore>,
-    config: Arc<Mutex<Option<ServerConfig>>>,
+    config: SharedConfig,
     usage_sources: Arc<Mutex<Vec<UsageLimitSource>>>,
     providers_refreshing: Arc<AtomicBool>,
     settings: Arc<Mutex<Option<Value>>>,
@@ -328,7 +343,7 @@ impl AppBridge {
                         *usage_sources.lock().unwrap() = payload.sources;
                     }
                     event => {
-                        event.apply(&mut config.lock().unwrap(), &mut settings.lock().unwrap());
+                        apply_config_event(event, &config, &settings);
                     }
                 }
                 changed.notify_one();
@@ -348,7 +363,7 @@ impl AppBridge {
                     return;
                 }
                 match client.get_config().await {
-                    Ok(cfg) => *config.lock().unwrap() = Some(cfg),
+                    Ok(cfg) => *config.lock().unwrap() = Some(Arc::new(cfg)),
                     Err(err) => warn!(error = %err, "server.getConfig failed"),
                 }
                 match client.get_settings().await {
@@ -402,12 +417,13 @@ impl AppBridge {
             .map_or_else(ThreadState::default, |store| store.snapshot())
     }
 
-    pub fn server_config(&self) -> Option<ServerConfig> {
+    /// Shared, because rows ask for it on every frame and it holds every provider's models.
+    pub fn server_config(&self) -> Option<Arc<ServerConfig>> {
         self.config.lock().unwrap().clone()
     }
 
     /// The config of one environment: its providers and models, which are its own.
-    pub fn server_config_for(&self, env: &EnvKey) -> Option<ServerConfig> {
+    pub fn server_config_for(&self, env: &EnvKey) -> Option<Arc<ServerConfig>> {
         match env {
             EnvKey::Local => self.server_config(),
             EnvKey::Remote(id) => self.remote_config(id),
@@ -424,6 +440,15 @@ impl AppBridge {
 
     pub fn server_settings(&self) -> Option<Value> {
         self.settings.lock().unwrap().clone()
+    }
+
+    /// Reads one environment's settings in place, for what rows ask on every frame.
+    /// `read` must not call back into the bridge's settings.
+    pub fn read_settings<R>(&self, env: &EnvKey, read: impl FnOnce(&Value) -> R) -> Option<R> {
+        match env {
+            EnvKey::Local => self.settings.lock().unwrap().as_ref().map(read),
+            EnvKey::Remote(id) => self.remote_settings(id).as_ref().map(read),
+        }
     }
 
     pub fn archived_snapshot(&self) -> Option<ArchivedShellSnapshot> {
@@ -1740,7 +1765,7 @@ impl AppBridge {
             },
             move |(updated, cfg)| {
                 *settings.lock().unwrap() = Some(updated);
-                *config.lock().unwrap() = Some(cfg);
+                *config.lock().unwrap() = Some(Arc::new(cfg));
             },
         );
     }
@@ -1771,7 +1796,7 @@ impl AppBridge {
                 client.get_config().await
             };
             match read.await {
-                Ok(cfg) => *config.lock().unwrap() = Some(cfg),
+                Ok(cfg) => *config.lock().unwrap() = Some(Arc::new(cfg)),
                 Err(err) => {
                     warn!(error = %err, "refreshing providers failed");
                     if is_user_visible(&err) {
@@ -1791,7 +1816,7 @@ impl AppBridge {
             "Keybindings",
             async move { client.upsert_keybinding(&input).await },
             move |res| {
-                if let Some(cfg) = config.lock().unwrap().as_mut() {
+                if let Some(cfg) = config.lock().unwrap().as_mut().map(Arc::make_mut) {
                     cfg.keybindings = res.keybindings;
                     cfg.issues = res.issues;
                 }
@@ -1806,7 +1831,7 @@ impl AppBridge {
             "Keybindings",
             async move { client.remove_keybinding(&input).await },
             move |res| {
-                if let Some(cfg) = config.lock().unwrap().as_mut() {
+                if let Some(cfg) = config.lock().unwrap().as_mut().map(Arc::make_mut) {
                     cfg.keybindings = res.keybindings;
                     cfg.issues = res.issues;
                 }

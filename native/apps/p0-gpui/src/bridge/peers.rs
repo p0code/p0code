@@ -138,13 +138,13 @@ impl AppBridge {
         let config = self.server_config()?;
         let urls = config
             .direct_endpoints
-            .into_iter()
-            .map(|endpoint| endpoint.url)
-            .chain(config.environment.public_origin)
+            .iter()
+            .map(|endpoint| endpoint.url.clone())
+            .chain(config.environment.public_origin.clone())
             .chain(Some(self.server.http_base().to_owned()));
         Some(PeerDestination {
-            id: config.environment.environment_id,
-            label: config.environment.label,
+            id: config.environment.environment_id.clone(),
+            label: config.environment.label.clone(),
             urls: link_back_addresses(urls),
         })
     }

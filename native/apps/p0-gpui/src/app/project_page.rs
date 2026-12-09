@@ -485,8 +485,9 @@ impl P0App {
             },
             cx,
         );
-        let models =
-            crate::composer::available_models(self.bridge.server_config_for(&target.env).as_ref());
+        let models = crate::composer::available_models(
+            self.bridge.server_config_for(&target.env).as_deref(),
+        );
         let model_target = target.clone();
         let model_options = std::iter::once((None, SharedString::from(self.tr("Inherit"))))
             .chain(models.iter().map(|model| {

@@ -102,7 +102,7 @@ impl P0App {
         let machine = self
             .bridge
             .server_config()
-            .map(|c| c.environment.label)
+            .map(|c| c.environment.label.clone())
             .unwrap_or_default();
         let (usage, pending, confirm, status) = {
             let state = &self.settings_ui.agent_storage;

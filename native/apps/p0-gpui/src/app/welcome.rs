@@ -395,7 +395,7 @@ impl P0App {
         let providers = self
             .bridge
             .server_config()
-            .map(|c| c.providers)
+            .map(|c| c.providers.clone())
             .unwrap_or_default();
         let (found, ready) = group_agents(&providers);
         let loaded = self.bridge.server_config().is_some();

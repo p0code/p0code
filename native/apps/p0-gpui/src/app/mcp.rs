@@ -187,7 +187,7 @@ impl P0App {
         let label = self
             .bridge
             .server_config()
-            .map_or_else(|| "p0code".to_owned(), |c| c.environment.label);
+            .map_or_else(|| "p0code".to_owned(), |c| c.environment.label.clone());
         let title = format!("{} · {label}", self.tr("Use p0code in another app (MCP)"));
         let mut card = dialog_card(palette, 480.0, self.motion.dialog).child(
             div()

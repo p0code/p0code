@@ -210,7 +210,7 @@ impl P0App {
         let scratch = self
             .bridge
             .server_config_for(&self.draft_env)
-            .and_then(|config| config.scratch_workspace_root);
+            .and_then(|config| config.scratch_workspace_root.clone());
         (!scratch.is_some_and(|root| flow::same_folder(&root, &project.workspace_root)))
             .then(|| (project.id.clone(), project.workspace_root.clone()))
     }

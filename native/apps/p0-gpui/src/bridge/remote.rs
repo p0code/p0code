@@ -22,7 +22,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tracing::warn;
 
-use super::AppBridge;
+use super::{AppBridge, SharedConfig, apply_config_event};
 
 /// What one paired environment is doing, as the settings page and the sidebar show it.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,7 +52,7 @@ pub(super) struct RemoteEnv {
     client: Mutex<Option<RpcClient>>,
     pub shell: Arc<ShellStore>,
     pub thread: Arc<ThreadStore>,
-    config: Arc<Mutex<Option<ServerConfig>>>,
+    config: SharedConfig,
     settings: Arc<Mutex<Option<Value>>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     pub thread_task: Mutex<Option<JoinHandle<()>>>,
@@ -92,7 +92,7 @@ pub(super) struct Remotes {
     notice: Arc<Mutex<Option<String>>>,
     store: EnvironmentStore,
     /// The server this app started, once its config is read: it is already "This machine".
-    local_config: Arc<Mutex<Option<ServerConfig>>>,
+    local_config: SharedConfig,
     envs: Mutex<Vec<Arc<RemoteEnv>>>,
     add: Mutex<AddProgress>,
     /// Bumped when an add starts or the form closes, so a result is not shown to a stale form.
@@ -105,7 +105,7 @@ impl Remotes {
         home: &std::path::Path,
         changed: Arc<Notify>,
         notice: Arc<Mutex<Option<String>>>,
-        local_config: Arc<Mutex<Option<ServerConfig>>>,
+        local_config: SharedConfig,
     ) -> Arc<Self> {
         Arc::new(Self {
             rt,
@@ -231,7 +231,7 @@ impl Remotes {
             || serde_json::json!({}),
             move |event: ServerConfigEvent| {
                 if !matches!(event, ServerConfigEvent::UsageLimitSourcesUpdated { .. }) {
-                    event.apply(&mut config.lock().unwrap(), &mut settings.lock().unwrap());
+                    apply_config_event(event, &config, &settings);
                 }
                 changed.notify_one();
             },
@@ -251,7 +251,7 @@ impl Remotes {
                     return;
                 }
                 match client.get_config().await {
-                    Ok(value) => *config.lock().unwrap() = Some(value),
+                    Ok(value) => *config.lock().unwrap() = Some(Arc::new(value)),
                     Err(err) => warn!(error = %err, "server.getConfig failed on a remote"),
                 }
                 match client.get_settings().await {
@@ -485,7 +485,7 @@ impl AppBridge {
         self.remotes.env(id)?.settings.lock().unwrap().clone()
     }
 
-    pub(super) fn remote_config(&self, id: &EnvironmentId) -> Option<ServerConfig> {
+    pub(super) fn remote_config(&self, id: &EnvironmentId) -> Option<Arc<ServerConfig>> {
         self.remotes.env(id)?.config.lock().unwrap().clone()
     }
 

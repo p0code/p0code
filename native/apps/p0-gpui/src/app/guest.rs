@@ -84,8 +84,8 @@ impl P0App {
 
     pub(crate) fn can_share_with_guest_in(&self, env: &EnvKey) -> bool {
         self.bridge
-            .server_settings_for(env)
-            .is_some_and(|s| s["guestSharingEnabled"].as_bool() == Some(true))
+            .read_settings(env, |s| s["guestSharingEnabled"].as_bool() == Some(true))
+            == Some(true)
     }
 
     /// The share on the thread the chat shows, if that is `thread_id`.

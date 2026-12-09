@@ -167,7 +167,7 @@ impl P0App {
 
     /// Whether the thread menu offers a team: the local environment's own threads.
     pub(crate) fn can_set_thread_team(&self, env: &EnvKey) -> bool {
-        env.is_local() && self.bridge.server_settings().is_some()
+        env.is_local() && self.bridge.read_settings(env, |_| ()).is_some()
     }
 }
 

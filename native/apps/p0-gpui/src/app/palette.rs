@@ -258,7 +258,7 @@ impl P0App {
             PaletteAction::TogglePanel(PanelTab::Preview),
         );
         let config = self.bridge.server_config_for(self.composer_env());
-        let models = available_models(config.as_ref());
+        let models = available_models(config.as_deref());
         if !models.is_empty() {
             action(
                 t("Models"),

@@ -1329,7 +1329,7 @@ impl P0App {
     ) -> AnyElement {
         let view = cx.entity();
         let id = thread.id.clone();
-        let settings = shelves::preset_settings(self.bridge.server_settings().as_ref());
+        let settings = self.snooze_presets();
         let i18n = self.i18n.clone();
         let clock_24h = self.prefs.timestamp_format == "24-hour";
         let muted = palette.muted_foreground;
@@ -1427,7 +1427,7 @@ impl P0App {
             (
                 label("Snooze"),
                 !shelves::can_snooze(thread),
-                shelves::preset_settings(self.bridge.server_settings().as_ref()),
+                self.snooze_presets(),
             )
         });
         let i18n = self.i18n.clone();
@@ -1528,6 +1528,14 @@ impl P0App {
     }
 
     /// Whether the connected server reports `name` among its capabilities.
+    fn snooze_presets(&self) -> Vec<shelves::PresetSetting> {
+        self.bridge
+            .read_settings(&p0_client::EnvKey::Local, |s| {
+                shelves::preset_settings(Some(s))
+            })
+            .unwrap_or_else(|| shelves::preset_settings(None))
+    }
+
     pub(crate) fn server_capability(&self, name: &str) -> bool {
         self.bridge
             .server_config()

@@ -77,7 +77,7 @@ pub enum Dialog {
 
 impl P0App {
     pub(crate) fn scratch_root(&self) -> Option<String> {
-        self.bridge.server_config()?.scratch_workspace_root
+        self.bridge.server_config()?.scratch_workspace_root.clone()
     }
 
     pub(crate) fn is_scratch(&self, project: &ProjectShell) -> bool {

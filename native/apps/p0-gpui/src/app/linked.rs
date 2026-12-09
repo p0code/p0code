@@ -98,14 +98,20 @@ impl P0App {
     }
 
     fn local_environment(&self) -> Option<String> {
-        Some(self.bridge.server_config()?.environment.environment_id)
+        Some(
+            self.bridge
+                .server_config()?
+                .environment
+                .environment_id
+                .clone(),
+        )
     }
 
     /// What this environment calls itself in "On {label} via {via}".
     fn via_label(&self) -> String {
         self.bridge.server_config().map_or_else(
             || self.i18n.tr("this environment").to_owned(),
-            |c| c.environment.label,
+            |c| c.environment.label.clone(),
         )
     }
 
