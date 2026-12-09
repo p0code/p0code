@@ -13500,5 +13500,16 @@
   "9adb332bc6ce753f": "Ocultar cuentas deshabilitadas",
   "61b98b85a7be1143": "Mostrar cuentas deshabilitadas",
   "fbc54fbbd428380b": "Almacenamiento",
-  "df0b13d74a5eae90": "Activar"
+  "df0b13d74a5eae90": "Activar",
+  "f746b1e0bfb2ec4a": "Ahora no",
+  "f64decd5e102324f": [
+    "¿Añadir ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " a qué perfiles?"
+  ],
+  "52a5a6dae2e3a9dd": "Estos perfiles solo muestran las máquinas que incluyen. Sus proyectos e hilos seguirán ocultos en los que dejes sin marcar."
 }

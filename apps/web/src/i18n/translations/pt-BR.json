@@ -13505,5 +13505,16 @@
   "9adb332bc6ce753f": "Ocultar contas desativadas",
   "61b98b85a7be1143": "Mostrar contas desativadas",
   "fbc54fbbd428380b": "Armazenamento",
-  "df0b13d74a5eae90": "Ativar"
+  "df0b13d74a5eae90": "Ativar",
+  "f746b1e0bfb2ec4a": "Agora não",
+  "f64decd5e102324f": [
+    "Adicionar ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " a quais perfis?"
+  ],
+  "52a5a6dae2e3a9dd": "Estes perfis mostram apenas as máquinas que listam. Os projetos e conversas dela continuam ocultos nos que você deixar desmarcados."
 }

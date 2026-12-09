@@ -13506,5 +13506,15 @@
   "9adb332bc6ce753f": "Deaktivierte Konten ausblenden",
   "61b98b85a7be1143": "Deaktivierte Konten anzeigen",
   "fbc54fbbd428380b": "Speicher",
-  "df0b13d74a5eae90": "Aktivieren"
+  "df0b13d74a5eae90": "Aktivieren",
+  "f746b1e0bfb2ec4a": "Nicht jetzt",
+  "f64decd5e102324f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " zu welchen Profilen hinzufügen?"
+  ],
+  "52a5a6dae2e3a9dd": "Diese Profile zeigen nur die Rechner, die sie auflisten. In den nicht angehakten bleiben seine Projekte und Threads ausgeblendet."
 }
