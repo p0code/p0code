@@ -17,6 +17,8 @@ pub enum PaletteAction {
     NewThreadInRemote(p0_client::EnvironmentId, String),
     NewScratchThread,
     AddProject,
+    /// Make a project from a name, as a new Git repository.
+    NewProject,
     SwitchModel(ModelSelection),
     OpenSettings(&'static str),
     OpenUsage,

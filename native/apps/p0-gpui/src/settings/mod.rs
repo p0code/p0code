@@ -4,6 +4,7 @@
 
 pub mod about;
 pub mod access;
+pub mod agent_storage;
 pub mod appearance;
 pub mod archived;
 pub mod browser;
@@ -64,6 +65,7 @@ pub struct SettingsUiState {
     pub labs: labs::LabsUiState,
     pub licenses: licenses::LicensesUiState,
     pub maintenance: maintenance::MaintenanceUiState,
+    pub agent_storage: agent_storage::AgentStorageUiState,
     pub plugins: plugin_installer::PluginsUiState,
     pub providers: providers::ProvidersUiState,
     pub relay: relay::RelayUiState,

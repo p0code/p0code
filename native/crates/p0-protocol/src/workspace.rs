@@ -401,3 +401,18 @@ pub struct GitPreparePullRequestThreadResult {
 fn default_true() -> bool {
     true
 }
+
+pub const RPC_PROJECTS_CREATE_NEW: &str = "projects.createNew";
+
+/// A project the server made from a name: a folder under the new-projects root, set up as a Git
+/// repository.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ProjectCreateNewResult {
+    #[serde(rename = "projectId")]
+    pub project_id: String,
+    #[serde(rename = "workspaceRoot")]
+    pub workspace_root: String,
+    /// The project and its files exist either way.
+    #[serde(rename = "commitError", default)]
+    pub commit_error: Option<String>,
+}

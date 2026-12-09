@@ -199,6 +199,14 @@ impl P0App {
                 PaletteAction::OpenMenu(PaletteMenu::Projects),
             );
         }
+        if self.can_create_new_project() {
+            action(
+                t("New project"),
+                "folder-git-2",
+                None,
+                PaletteAction::NewProject,
+            );
+        }
         action(
             t("Add project"),
             "folder-plus",
@@ -363,6 +371,16 @@ impl P0App {
             first.strong = current.map(|(_, title)| title);
         }
 
+        if self.can_create_new_project() {
+            let mut row = item(
+                PaletteGroup::Projects,
+                t("New project"),
+                PaletteAction::NewProject,
+            );
+            row.detail = t("Start a new Git repository from a name");
+            row.icon = Some("icons/folder-git-2.svg".to_owned());
+            items.push(row);
+        }
         for group in self.picker_groups() {
             let label = self.group_label(&group);
             let mut row = item(
@@ -600,6 +618,7 @@ impl P0App {
             PaletteAction::NewThreadIn(project) => self.start_new_thread(Some(project), window, cx),
             PaletteAction::NewScratchThread => self.start_scratch_thread(cx),
             PaletteAction::AddProject => self.open_add_project(window, cx),
+            PaletteAction::NewProject => self.open_new_project(window, cx),
             PaletteAction::ShareWithGuest(id) => self.open_guest_share(id, window, cx),
             PaletteAction::ContinueElsewhere(id) => {
                 let env = self.selected_env.clone();

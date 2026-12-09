@@ -694,6 +694,9 @@ pub struct ServerConfig {
     /// Where threads started without a project live; absent when the server cannot offer them.
     #[serde(rename = "scratchWorkspaceRoot", default)]
     pub scratch_workspace_root: Option<String>,
+    /// Where a project started from a name is made; absent when the server cannot offer that.
+    #[serde(rename = "newProjectsRoot", default)]
+    pub new_projects_root: Option<String>,
     #[serde(rename = "directEndpoints", default)]
     pub direct_endpoints: Vec<ServerDirectEndpoint>,
     #[serde(rename = "keybindingsConfigPath", default)]
@@ -827,4 +830,44 @@ mod config_event_tests {
             .apply(&mut config, &mut settings);
         assert_eq!(config.unwrap().providers.len(), 1);
     }
+}
+
+pub const RPC_SERVER_INSPECT_STORAGE: &str = "server.inspectStorage";
+pub const RPC_SERVER_PURGE_AGENT_STORAGE: &str = "server.purgeAgentStorage";
+
+/// Bytes in each part of the p0code home folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StorageSizes {
+    pub caches: f64,
+    pub tools: f64,
+    pub worktrees: f64,
+    pub userdata: f64,
+    pub other: f64,
+}
+
+/// What `server.inspectStorage` measured. `plan` is handed back to `server.purgeAgentStorage`
+/// so it removes what was measured and nothing newer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StorageUsage {
+    pub sizes: StorageSizes,
+    pub reclaimable: f64,
+    pub plan: String,
+    /// Cleanup is paused while threads are active.
+    #[serde(default)]
+    pub busy: bool,
+}
+
+impl StorageUsage {
+    pub fn total(&self) -> f64 {
+        let s = &self.sizes;
+        s.caches + s.tools + s.worktrees + s.userdata + s.other
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentStoragePurgeResult {
+    #[serde(rename = "bytesFreed")]
+    pub bytes_freed: f64,
+    #[serde(default)]
+    pub failed: bool,
 }

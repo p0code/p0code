@@ -509,6 +509,16 @@ impl P0App {
                 *busy,
                 true,
             ),
+            Dialog::NewProject {
+                input, error, busy, ..
+            } => (
+                "New project",
+                Some(input),
+                "Create",
+                error.clone(),
+                *busy,
+                false,
+            ),
             Dialog::Rename { input, .. } => {
                 ("Rename thread", Some(input), "Rename", None, false, false)
             }

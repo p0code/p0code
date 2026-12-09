@@ -130,6 +130,11 @@ impl P0App {
                     ),
                 ),
             );
-        ui::page().child(app).child(legal).into_any_element()
+        let storage = self.render_agent_storage(palette, cx);
+        ui::page()
+            .child(app)
+            .child(storage)
+            .child(legal)
+            .into_any_element()
     }
 }

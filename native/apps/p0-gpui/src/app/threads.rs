@@ -40,6 +40,14 @@ pub enum Dialog {
         input: Entity<InputState>,
         _sub: Subscription,
     },
+    /// The web's new-project flow: a name, made into a Git repository under the server's
+    /// new-projects folder.
+    NewProject {
+        input: Entity<InputState>,
+        error: Option<String>,
+        busy: bool,
+        _sub: Subscription,
+    },
     /// The web's "Share with guest".
     GuestShare(Box<super::guest::GuestShareDialog>),
     /// The web's `ThreadHandoffDialog`: continue the thread on another linked machine.
@@ -432,6 +440,84 @@ impl P0App {
         cx.notify();
     }
 
+    /// Whether the server offers to make a project from a name (`newProjectsRoot`).
+    pub(crate) fn can_create_new_project(&self) -> bool {
+        self.bridge
+            .server_config()
+            .is_some_and(|c| c.new_projects_root.is_some())
+    }
+
+    pub(crate) fn open_new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette = None;
+        let placeholder = self.i18n.tr("Project name").to_owned();
+        let (input, sub) = self.dialog_input(placeholder, String::new(), window, cx);
+        self.dialog = Some(Dialog::NewProject {
+            input,
+            error: None,
+            busy: false,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    fn create_new_project(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Dialog::NewProject { busy, error, .. }) = &mut self.dialog else {
+            return;
+        };
+        *busy = true;
+        *error = None;
+        let asked = self.bridge.call_in(&EnvKey::Local, {
+            let name = name.clone();
+            move |client| async move { client.project_create_new(&name).await }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = asked.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(created) => {
+                        if matches!(this.dialog, Some(Dialog::NewProject { .. })) {
+                            this.close_dialog(window, cx);
+                        }
+                        if let Some(why) = created.commit_error {
+                            this.bridge.set_notice(this.i18n.tr_format(
+                                "Created {name} without a first commit: {error} The project is in {path}.",
+                                &[
+                                    ("name", &name),
+                                    ("error", &why),
+                                    ("path", &created.workspace_root),
+                                ],
+                            ));
+                        }
+                        this.open_draft(created.project_id, window, cx);
+                    }
+                    Err(err) => {
+                        let message = format!(
+                            "{}: {}",
+                            this.i18n.tr("Could not create the project"),
+                            match &err {
+                                p0_client::ClientError::Rpc { message, error } => error
+                                    .as_ref()
+                                    .and_then(|e| e["message"].as_str())
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(|| message.clone()),
+                                other => other.to_string(),
+                            }
+                        );
+                        if let Some(Dialog::NewProject { busy, error, .. }) = &mut this.dialog {
+                            *busy = false;
+                            *error = Some(message);
+                        } else {
+                            this.bridge.set_notice(message);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(crate) fn open_rename(
         &mut self,
         thread_id: String,
@@ -521,6 +607,13 @@ impl P0App {
                         cx,
                     ),
                 }
+            }
+            Some(Dialog::NewProject { input, busy, .. }) => {
+                let name = input.read(cx).value().trim().to_owned();
+                if *busy || name.is_empty() {
+                    return;
+                }
+                self.create_new_project(name, window, cx);
             }
             Some(Dialog::Rename {
                 thread_id, input, ..

@@ -2,6 +2,7 @@ pub mod attachments;
 pub mod auth;
 pub mod error;
 pub mod handoff;
+pub mod home_storage;
 pub mod linked;
 pub mod p0d;
 pub mod plugin_install;
