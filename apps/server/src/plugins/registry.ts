@@ -1,5 +1,6 @@
 import { backupPlugin } from "@t3tools/plugin-backup";
 import { obsidianSharedMemory } from "@t3tools/plugin-obsidian-shared-memory";
+import { tokscalePlugin } from "@t3tools/plugin-tokscale";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -8,7 +9,7 @@ import { InstalledPlugins, layerWith } from "./loader.ts";
 import { BundledPlugins } from "./PluginHost.ts";
 
 /** First-party plugins shipped in this build; installed ones join them from the plugin folder. */
-const bundledPlugins = [backupPlugin, obsidianSharedMemory];
+const bundledPlugins = [backupPlugin, obsidianSharedMemory, tokscalePlugin];
 
 const reservedPluginIds = [
   ...bundledPlugins.map((plugin) => plugin.manifest.id),
