@@ -13511,5 +13511,16 @@
   "9adb332bc6ce753f": "Dölj inaktiverade konton",
   "61b98b85a7be1143": "Visa inaktiverade konton",
   "fbc54fbbd428380b": "Lagring",
-  "df0b13d74a5eae90": "Aktivera"
+  "df0b13d74a5eae90": "Aktivera",
+  "f746b1e0bfb2ec4a": "Inte nu",
+  "f64decd5e102324f": [
+    "Lägg till ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " i vilka profiler?"
+  ],
+  "52a5a6dae2e3a9dd": "De här profilerna visar bara de datorer de listar. Dess projekt och trådar förblir dolda i de profiler du lämnar omarkerade."
 }

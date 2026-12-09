@@ -13520,5 +13520,16 @@
   "9adb332bc6ce753f": "Hide disabled accounts",
   "61b98b85a7be1143": "Show disabled accounts",
   "fbc54fbbd428380b": "Storage",
-  "df0b13d74a5eae90": "Enable"
+  "df0b13d74a5eae90": "Enable",
+  "f746b1e0bfb2ec4a": "Not now",
+  "f64decd5e102324f": [
+    "Add ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " to which profiles?"
+  ],
+  "52a5a6dae2e3a9dd": "These profiles only show the machines they list. Its projects and threads stay hidden in the ones you leave unticked."
 }
