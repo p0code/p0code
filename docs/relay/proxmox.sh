@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Run on a Proxmox VE host. Creates a Debian container and installs the p0code relay in it:
+#
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/proxmox.sh)"
+#
+# It asks for anything not set in the environment:
+#   RELAY_HOST, RELAY_ACME_EMAIL, RELAY_ADMIN_USER   relay settings (see install-debian.sh)
+#   CTID (next free id)   CT_HOSTNAME (p0code-relay)   CORES (1)   MEMORY (512 MB)   DISK (4 GB)
+#   STORAGE (first storage for containers)   TEMPLATE_STORAGE (first storage for templates)
+#   BRIDGE (vmbr0)   IP (dhcp, or a CIDR like 192.168.1.50/24)   GATEWAY (with a static IP)
+#   P0CODE_REF (main)
+# To install into a Debian VM instead, run install-debian.sh inside the VM.
+set -euo pipefail
+
+REF="${P0CODE_REF:-main}"
+RAW="${P0CODE_RAW:-https://raw.githubusercontent.com/p0code/p0code/$REF}"
+
+say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
+die() {
+  printf '\033[31merror:\033[0m %s\n' "$*" >&2
+  exit 1
+}
+ask() { # ask VAR "Question" [default]
+  local value
+  read -r -p "$2${3:+ [$3]}: " value
+  printf -v "$1" '%s' "${value:-${3:-}}"
+}
+
+[ "$(id -u)" -eq 0 ] || die "Run as root on the Proxmox host."
+command -v pct >/dev/null && command -v pveam >/dev/null || die "Run this on a Proxmox VE host."
+[ -t 0 ] || [ -n "${RELAY_HOST:-}" ] || die "Run it from a terminal, or set RELAY_HOST."
+
+first_storage() { pvesm status -content "$1" 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}'; }
+
+[ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname (relay.example.com)"
+[ -n "$RELAY_HOST" ] || die "A relay hostname is required."
+[ -n "${RELAY_ACME_EMAIL+set}" ] || ask RELAY_ACME_EMAIL "ACME email for its certificate (optional)"
+[ -n "${RELAY_ADMIN_USER+set}" ] || ask RELAY_ADMIN_USER "Relay account to create (optional)"
+if [ -n "$RELAY_ADMIN_USER" ] && [ -z "${P0_RELAY_USER_PASSWORD:-}" ]; then
+  while :; do
+    read -r -s -p "Password for $RELAY_ADMIN_USER (12+ characters): " P0_RELAY_USER_PASSWORD
+    echo
+    read -r -s -p "Confirm password: " confirm
+    echo
+    [ "$P0_RELAY_USER_PASSWORD" = "$confirm" ] && [ ${#P0_RELAY_USER_PASSWORD} -ge 12 ] && break
+    echo "Passwords must match and be at least 12 characters."
+  done
+fi
+
+CTID="${CTID:-$(pvesh get /cluster/nextid)}"
+CT_HOSTNAME="${CT_HOSTNAME:-p0code-relay}"
+STORAGE="${STORAGE:-$(first_storage rootdir)}"
+TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-$(first_storage vztmpl)}"
+BRIDGE="${BRIDGE:-vmbr0}"
+[ -n "${IP:-}" ] || ask IP "Container IP (dhcp or CIDR like 192.168.1.50/24)" dhcp
+if [ "$IP" != dhcp ] && [ -z "${GATEWAY:-}" ]; then ask GATEWAY "Gateway"; fi
+[ -n "$STORAGE" ] || die "No active storage accepts containers; set STORAGE."
+[ -n "$TEMPLATE_STORAGE" ] || die "No active storage accepts templates; set TEMPLATE_STORAGE."
+pct status "$CTID" >/dev/null 2>&1 && die "Container $CTID already exists; set CTID."
+
+say "Finding the latest Debian template"
+pveam update >/dev/null || true
+template="$(pveam available --section system | awk '{print $2}' | grep -E '^debian-[0-9]+-standard_' | sort -V | tail -1)"
+[ -n "$template" ] || die "No Debian template is available from pveam."
+if ! grep -q "$template" <<<"$(pveam list "$TEMPLATE_STORAGE")"; then
+  say "Downloading $template"
+  pveam download "$TEMPLATE_STORAGE" "$template" >/dev/null
+fi
+
+net="name=eth0,bridge=$BRIDGE,ip=$IP"
+[ "$IP" = dhcp ] || net="$net,gw=$GATEWAY"
+say "Creating container $CTID ($CT_HOSTNAME) on $STORAGE"
+pct create "$CTID" "$TEMPLATE_STORAGE:vztmpl/$template" \
+  --hostname "$CT_HOSTNAME" \
+  --ostype debian \
+  --unprivileged 1 \
+  --features nesting=1 \
+  --cores "${CORES:-1}" \
+  --memory "${MEMORY:-512}" \
+  --swap 512 \
+  --rootfs "$STORAGE:${DISK:-4}" \
+  --net0 "$net" \
+  --onboot 1 \
+  --start 1 >/dev/null
+
+say "Waiting for the container's network"
+for _ in $(seq 60); do
+  pct exec "$CTID" -- getent hosts github.com >/dev/null 2>&1 && break
+  sleep 1
+done
+pct exec "$CTID" -- getent hosts github.com >/dev/null 2>&1 ||
+  die "Container $CTID has no network or DNS. Check BRIDGE and IP, then run install-debian.sh inside it."
+
+installer="$(mktemp)"
+trap 'rm -f "$installer"' EXIT
+curl -fsSL "$RAW/docs/relay/install-debian.sh" -o "$installer"
+pct push "$CTID" "$installer" /root/install-relay.sh --perms 0700
+
+# The password goes over stdin so it never shows in a process list.
+printf '%s\n' "${P0_RELAY_USER_PASSWORD:-}" | pct exec "$CTID" -- env \
+  RELAY_HOST="$RELAY_HOST" \
+  RELAY_ACME_EMAIL="$RELAY_ACME_EMAIL" \
+  RELAY_ADMIN_USER="$RELAY_ADMIN_USER" \
+  P0CODE_REF="$REF" \
+  bash -c 'IFS= read -r P0_RELAY_USER_PASSWORD; export P0_RELAY_USER_PASSWORD; exec bash /root/install-relay.sh </dev/null'
+
+echo
+say "Container $CTID is ready. Shell: pct enter $CTID   ·   Update: pct exec $CTID -- p0code-relay-update"

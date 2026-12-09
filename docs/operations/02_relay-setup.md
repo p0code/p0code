@@ -81,6 +81,39 @@ RELAY_HOST=relay.example.com RELAY_ACME_EMAIL=you@example.com \
 Compose reads its variables at `docker compose up` and again at each `docker compose exec`, so keep
 the `.env` (or exports) around.
 
+## Proxmox or Debian (no Docker)
+
+On a Proxmox VE host, one command creates an unprivileged Debian container and installs the relay
+in it as a systemd service. It asks for the relay hostname, an optional ACME email, an optional
+first relay account, and the container's IP (DHCP by default):
+
+```sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/proxmox.sh)"
+```
+
+For a Debian VM or server, run the installer it uses directly, as root:
+
+```sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install-debian.sh)"
+```
+
+Both take their answers from the environment too (`RELAY_HOST`, `RELAY_ACME_EMAIL`,
+`RELAY_ADMIN_USER`, and on Proxmox `CTID`, `STORAGE`, `BRIDGE`, `IP`, `GATEWAY`, `CORES`, `MEMORY`,
+`DISK`); the comments at the top of each script list them. What the install leaves behind:
+
+- Node from nodejs.org (checksum-verified) in `/opt/node`, and only `apps/relay` and
+  `packages/relay-tunnel` from the repository in `/opt/p0code-relay`, built like the Docker image.
+- Settings in `/etc/p0code-relay.env`; state and certificates in `/var/lib/p0code-relay`, owned by
+  the `p0relay` user. Back that directory up before upgrades.
+- The `p0code-relay` service, which binds 80 and 443 with only `CAP_NET_BIND_SERVICE`. The relay exits
+  when it cannot get its own certificate, so the service retries at most 4 times an hour to stay
+  under Let's Encrypt's failed-validation limit. Until `RELAY_HOST` resolves, the installer enables
+  it without starting it; start it with `systemctl restart p0code-relay` once DNS and port
+  forwarding are in place.
+- `hhh-relay` runs the admin commands against the service's state (`hhh-relay user add alice`,
+  `hhh-relay enroll`), and `p0code-relay-update` reinstalls the latest relay, keeping settings
+  and accounts. On Proxmox: `pct exec <ctid> -- p0code-relay-update`.
+
 ## Run with Node
 
 From the repository root (Node 26 and Vite+ installed):
