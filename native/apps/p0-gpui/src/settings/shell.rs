@@ -703,7 +703,7 @@ impl P0App {
             "/settings/devices" => self.render_devices(palette, window, cx).into_any_element(),
             "/settings/secrets" => self.render_secrets(palette, window, cx).into_any_element(),
             "/settings/access" => self.render_access_settings(palette, cx).into_any_element(),
-            "/settings/plugins" => self.render_plugins(palette, cx).into_any_element(),
+            "/settings/plugins" => self.render_plugins(palette, window, cx).into_any_element(),
             "/settings/maintenance" => self
                 .render_maintenance(palette, window, cx)
                 .into_any_element(),

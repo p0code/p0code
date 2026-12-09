@@ -19,6 +19,7 @@ pub mod keybindings;
 pub mod labs;
 pub mod licenses;
 pub mod maintenance;
+pub mod plugin_installer;
 pub mod plugins;
 pub mod projects;
 pub mod providers;
@@ -63,6 +64,7 @@ pub struct SettingsUiState {
     pub labs: labs::LabsUiState,
     pub licenses: licenses::LicensesUiState,
     pub maintenance: maintenance::MaintenanceUiState,
+    pub plugins: plugin_installer::PluginsUiState,
     pub providers: providers::ProvidersUiState,
     pub relay: relay::RelayUiState,
     pub scheduled_tasks: scheduled_tasks::ScheduledTasksUiState,

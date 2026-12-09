@@ -2,7 +2,8 @@
 //! plugins via `plugins.setEnabled`.
 
 use gpui_kit::{
-    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window,
+    div, px,
 };
 
 use crate::app::P0App;
@@ -13,6 +14,7 @@ impl P0App {
     pub(crate) fn render_plugins(
         &mut self,
         palette: &AppPalette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.bridge.ensure_plugins_subscribed();
@@ -76,14 +78,16 @@ impl P0App {
                 self.row(
                     palette,
                     "Plugins",
-                    "Plugin shop, installer, and per-plugin panels open in the web app.",
+                    "The plugin shop and per-plugin panels open in the web app.",
                 )
                 .control(open_web),
             )
         });
 
+        let installs = self.render_plugin_installs(palette, window, cx);
         ui::page()
             .child(installed)
+            .child(installs)
             .children(shop)
             .into_any_element()
     }

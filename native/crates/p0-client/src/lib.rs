@@ -4,6 +4,7 @@ pub mod error;
 pub mod handoff;
 pub mod linked;
 pub mod p0d;
+pub mod plugin_install;
 mod preview;
 pub mod remote;
 pub mod server;
