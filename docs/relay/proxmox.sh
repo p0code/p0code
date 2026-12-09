@@ -60,8 +60,10 @@ pct status "$CTID" >/dev/null 2>&1 && die "Container $CTID already exists; set C
 
 say "Finding the latest Debian template"
 pveam update >/dev/null || true
-template="$(pveam available --section system | awk '{print $2}' | grep -E '^debian-[0-9]+-standard_' | sort -V | tail -1)"
-[ -n "$template" ] || die "No Debian template is available from pveam."
+# pveam lists every architecture; a template built for another one never boots.
+arch="$(dpkg --print-architecture)"
+template="$(pveam available --section system | awk '{print $2}' | grep -E "^debian-[0-9]+-standard_.*_${arch}\." | sort -V | tail -1)"
+[ -n "$template" ] || die "No Debian $arch template is available from pveam."
 if ! grep -q "$template" <<<"$(pveam list "$TEMPLATE_STORAGE")"; then
   say "Downloading $template"
   pveam download "$TEMPLATE_STORAGE" "$template" >/dev/null
@@ -89,7 +91,7 @@ for _ in $(seq 60); do
   sleep 1
 done
 pct exec "$CTID" -- getent hosts github.com >/dev/null 2>&1 ||
-  die "Container $CTID has no network or DNS. Check BRIDGE and IP, then run install-debian.sh inside it."
+  die "Container $CTID has no network or DNS. Check BRIDGE and IP, then run install-debian.sh inside it, or remove it with: pct destroy $CTID --force"
 
 installer="$(mktemp)"
 trap 'rm -f "$installer"' EXIT
