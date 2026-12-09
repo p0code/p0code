@@ -1185,6 +1185,8 @@ export const DesktopConnectionCatalogReadResult = Schema.Struct({
 export type DesktopConnectionCatalogReadResult = typeof DesktopConnectionCatalogReadResult.Type;
 
 export interface DesktopBridge {
+  isCustomFrontend?: () => boolean;
+  restoreBundledFrontend?: () => Promise<void>;
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
   /** `null` until the desktop host has read the login shell's environment; ask again later. */
