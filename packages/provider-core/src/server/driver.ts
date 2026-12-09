@@ -69,6 +69,8 @@ export interface ProviderInstance {
   /** Model providers configured in the agent's own files, which p0code lists but never edits. */
   readonly listUserModelProviders?: Effect.Effect<ReadonlyArray<UserModelProvider>>;
   readonly invalidateCaches?: Effect.Effect<void>;
+  /** Stops idle processes T3 keeps running from the binary an update is about to replace. */
+  readonly beforeUpdate?: Effect.Effect<void>;
   /** Moves a long-lived service onto a newly updated binary before its version is read back. */
   readonly afterUpdate?: Effect.Effect<void, ProviderDriverError>;
   readonly consumeResetCredit?: (

@@ -16,6 +16,7 @@ import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import { installDesktopIpcHandlers } from "../ipc/DesktopIpcHandlers.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
+import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { msg } from "gt-i18n";
@@ -256,7 +257,9 @@ const startLocalBackend = Effect.gen(function* () {
 
   const settings = yield* desktopSettings.get;
   const electronProtocol = yield* ElectronProtocol.ElectronProtocol;
+  const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
   yield* electronProtocol.registerDesktopProtocol({
+    custom: frontend.current,
     scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
     ...(environment.isDevelopment
       ? { targetOrigin: Option.getOrThrow(environment.devServerUrl) }
@@ -356,7 +359,7 @@ p0code is using the in-app backend for now. Your saved choice is unchanged, so y
     // A backend started while another server holds this home's lock can only exit with code 78.
     if (
       !(settings.wslOnly && settings.wslBackendEnabled) &&
-      !(yield* DesktopHomeOwner.awaitHomeOwnershipRelease())
+      !(yield* DesktopHomeOwner.awaitHomeAvailable())
     ) {
       const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
       yield* logBootstrapWarning("bootstrap found another server owning the T3 home", {
@@ -577,10 +580,16 @@ const startup = Effect.gen(function* () {
   yield* updates.configure;
   yield* DesktopRemoteUpdates.listen;
   yield* DesktopStartupRecovery.listen;
+  // Resolve the saved frontend alongside the backend so the first window usually loads it.
+  const frontendStarted = yield* Effect.forkScoped(
+    (yield* DesktopCustomFrontend.DesktopCustomFrontend).start,
+    { startImmediately: true },
+  );
   const backendStarted = yield* startLocalBackend.pipe(
     Effect.catchCause((cause) => fatalStartupCause("bootstrap", cause)),
   );
   yield* previewPasskeys.configure;
+  yield* Fiber.join(frontendStarted);
   yield* applicationMenu.configure;
   // Portal identity is prepared pre-ready; MIME helpers must not gate the backend or window.
   yield* linuxUrlHandler.register.pipe(Effect.forkScoped);

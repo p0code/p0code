@@ -32,8 +32,8 @@ export const PinnedGitHubCredential = Context.Reference<{
   readonly host: string;
   readonly token: Redacted.Redacted<string>;
   readonly credentialFingerprint: string;
-  readonly account?: string;
   readonly source?: GitHubCredentials.GitHubCredentialSource;
+  readonly account?: string;
 } | null>("@t3tools/source-control-github/server/GitHubRequestPolicy/PinnedGitHubCredential", {
   defaultValue: () => null,
 });
@@ -77,14 +77,39 @@ export class GitHubApiNotFoundError extends Schema.TaggedError<GitHubApiNotFound
     githubErrors: Schema.optionalKey(Schema.Array(Schema.String)),
     /** The source of the credential the refused request carried, when known. */
     credential: Schema.optionalKey(GitHubCredentials.GitHubCredentialSource),
+    /** The login that credential belongs to, when known. */
+    account: Schema.optionalKey(Schema.String),
+    /** GitHub read the repository and missed something in it, so the credential is not why. */
+    repositoryVisible: Schema.optionalKey(Schema.Boolean),
   },
 ) {
-  override get message(): string {
-    const missing =
-      "GitHub could not find the requested resource, or the credential cannot see it.";
+  /** Which credential was refused and where to change it; none when it read the repository. */
+  get accessHint(): string | undefined {
+    return this.repositoryVisible === true
+      ? undefined
+      : GitHubCredentials.credentialAccessHint({
+          host: this.host,
+          source: this.credential,
+          account: this.account,
+        });
+  }
+
+  /** What is missing, for a caller that knows the credential can read the repository. */
+  get withinRepository(): string {
+    return `GitHub could not find the requested resource.${this.said}`;
+  }
+
+  private get said(): string {
     return this.githubErrors !== undefined && this.githubErrors.length > 0
-      ? `${missing} GitHub said: ${this.githubErrors.join("; ")}`
-      : missing;
+      ? ` GitHub said: ${this.githubErrors.join("; ")}`
+      : "";
+  }
+
+  override get message(): string {
+    const hint = this.accessHint;
+    return hint === undefined
+      ? this.withinRepository
+      : `GitHub could not find the requested resource, or the credential cannot see it.${this.said} ${hint} ${GitHubCredentials.ACCESS_HINT_STAKES}`;
   }
 }
 
@@ -214,14 +239,14 @@ export class GitHubRequestPolicy extends Context.Service<
   GitHubRequestPolicy,
   {
     /**
-     * send receives auth/version headers and the source of the credential they carry; its
+     * send receives auth/version headers and where the credential they carry came from; its
      * failures pass through unchanged.
      */
     readonly request: <A, E, R>(
       input: GitHubRequest,
       send: (
         headers: Readonly<Record<string, string>>,
-        source: GitHubCredentials.GitHubCredentialSource | undefined,
+        held: GitHubCredentialOrigin,
       ) => Effect.Effect<GitHubAnswer<A>, E, R>,
     ) => Effect.Effect<A, E | GitHubApiError, R>;
     /**
@@ -238,6 +263,17 @@ export class GitHubRequestPolicy extends Context.Service<
     ) => Effect.Effect<Option.Option<GitHubHeldCredential>, GitHubAppSignIn.GitHubAppSessionError>;
   }
 >()("@t3tools/source-control-github/server/GitHubRequestPolicy") {}
+
+/** Where a credential came from and whose it is: safe to put in an error, unlike the token. */
+export interface GitHubCredentialOrigin {
+  readonly source?: GitHubCredentials.GitHubCredentialSource;
+  readonly account?: string;
+}
+
+const originOf = (held: GitHubCredentialOrigin): GitHubCredentialOrigin => ({
+  ...(held.source === undefined ? {} : { source: held.source }),
+  ...(held.account === undefined ? {} : { account: held.account }),
+});
 
 export interface GitHubHeldCredential {
   readonly source?: GitHubCredentials.GitHubCredentialSource;
@@ -283,8 +319,7 @@ export const make = Effect.gen(function* () {
       Effect.map((held): ChosenCredential => ({
         token: held.token,
         fingerprint: held.fingerprint,
-        source: held.source,
-        ...(held.account === undefined ? {} : { account: held.account }),
+        ...originOf(held),
         fromApp: false,
       })),
     );
@@ -314,8 +349,7 @@ export const make = Effect.gen(function* () {
       return {
         token: pinned.token,
         fingerprint: pinned.credentialFingerprint,
-        ...(pinned.source === undefined ? {} : { source: pinned.source }),
-        ...(pinned.account === undefined ? {} : { account: pinned.account }),
+        ...originOf(pinned),
         fromApp: false,
       } satisfies ChosenCredential;
     }
@@ -355,11 +389,10 @@ export const make = Effect.gen(function* () {
       Effect.flatMap((repository) =>
         choose(normalizeHost(host), options?.personal === true, options?.repository ?? repository),
       ),
-      Effect.map(({ token, fingerprint, source, account }) => ({
-        token,
-        fingerprint,
-        ...(source === undefined ? {} : { source }),
-        ...(account === undefined ? {} : { account }),
+      Effect.map((held) => ({
+        token: held.token,
+        fingerprint: held.fingerprint,
+        ...originOf(held),
       })),
     );
 
@@ -368,7 +401,7 @@ export const make = Effect.gen(function* () {
     input: GitHubRequest,
     send: (
       headers: Readonly<Record<string, string>>,
-      source: GitHubCredentials.GitHubCredentialSource | undefined,
+      held: GitHubCredentialOrigin,
     ) => Effect.Effect<GitHubAnswer<A>, E, R>,
   ) {
     const host = normalizeHost(input.host);
@@ -419,6 +452,7 @@ export const make = Effect.gen(function* () {
           return yield* new GitHubApiNotFoundError({
             ...context,
             ...(held.source === undefined ? {} : { credential: held.source }),
+            ...(held.account === undefined ? {} : { account: held.account }),
           });
         case "Failed":
           return yield* new GitHubApiResponseError({
@@ -454,7 +488,7 @@ export const make = Effect.gen(function* () {
             // stalls must not hold a shared slot for undici's own five-minute body timeout.
             const answer = yield* send(
               { ...REQUEST_HEADERS, authorization: `Bearer ${Redacted.value(held.token)}` },
-              held.source,
+              originOf(held),
             ).pipe(
               Effect.timeoutOrElse({
                 duration: input.timeout ?? DEFAULT_TIMEOUT,

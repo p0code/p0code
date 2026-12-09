@@ -5,10 +5,7 @@ import {
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
-import {
-  resolveSubagentMetadata,
-  subagentCardDetail,
-} from "@t3tools/client-runtime/state/subagent-display";
+import { resolveSubagentMetadata } from "@t3tools/client-runtime/state/subagent-display";
 import { formatSubagentEffort } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentId, OrchestrationV2Subagent } from "@t3tools/contracts";
 import { msg, T, useMessages, Var } from "gt-react-native";
@@ -30,7 +27,6 @@ type SubagentRowSubagent = Pick<
   | "childThreadId"
   | "model"
   | "modelSelection"
-  | "driver"
   | "providerInstanceId"
   | "title"
   | "prompt"
@@ -39,7 +35,9 @@ type SubagentRowSubagent = Pick<
   | "result"
   | "remoteChild"
   | "contextUsage"
->;
+> & {
+  readonly driver?: OrchestrationV2Subagent["driver"] | undefined;
+};
 
 export function SubagentRow(props: {
   readonly environmentId: EnvironmentId;
@@ -60,7 +58,7 @@ export function SubagentRow(props: {
     props.canOpenRemote,
     messages,
   );
-  const detail = subagentCardDetail(presentation.detail);
+  const detail = presentation.detail;
   return (
     <View className="flex-row gap-3">
       <View className="h-5 justify-center">

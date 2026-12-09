@@ -25,6 +25,7 @@ import {
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
+import { threadPopoutsSupported } from "~/threadPopoutStore";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -35,6 +36,7 @@ export function LabsSettingsPanel() {
         <BoringSidebarRow />
 
         <ThreadGroupsRow />
+        {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         <GuestLinksRow />
         <LinkedEnvironmentsRow />
         <WorkflowsRow />
@@ -122,7 +124,28 @@ function BoringSidebarMultilineRow() {
   );
 }
 
-/** Signed out of Relay, the row offers to sign in instead of its switch. */
+function ThreadPopoutWindowsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("thread-popout-windows")}
+      devicePreference
+      description={gt`Right-click a thread to open it in its own window.`}
+      control={
+        <Switch
+          checked={settings.threadPopoutWindowsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ threadPopoutWindowsEnabled: Boolean(checked) })
+          }
+          aria-label={gt`Thread pop-out windows`}
+        />
+      }
+    />
+  );
+}
 
 function GuestLinksRow() {
   const searchableSetting = useSearchableSetting();

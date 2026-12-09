@@ -3,6 +3,7 @@ import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import { threadTitleMatchesQuery } from "@t3tools/client-runtime/state/thread-search";
 import {
   DEFAULT_WEBHOOK_PROMPT,
   emptyWebhookFilterDraft,
@@ -104,7 +105,6 @@ import {
   changeDraftProject,
   moveDraftToThread,
   scheduleDraftErrors,
-  matchesDestinationQuery,
   scheduledTaskDestinationThreads,
   toDateTimeLocalValue,
   webhookDeliveryLabel,
@@ -1345,7 +1345,7 @@ function ScheduledTaskDestination({
   });
   const items: ReadonlyArray<string> = [
     ...(query.trim() ? [] : [NEW_THREAD_DESTINATION]),
-    ...(threadId !== null && matchesDestinationQuery(currentLabel, query) ? [threadId] : []),
+    ...(threadId !== null && threadTitleMatchesQuery(currentLabel, query) ? [threadId] : []),
     ...threads.map((row) => row.id),
   ];
   const handleOpenChange = (next: boolean) => {
