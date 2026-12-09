@@ -185,9 +185,7 @@ function BreakdownBody({
               <ToolRows tools={tools.filter((tool) => !tool.deferred)} />
               {tools.some((tool) => tool.deferred) ? (
                 <>
-                  <span className="text-2xs text-muted-foreground/70">
-                    {gt`Loaded on demand`}
-                  </span>
+                  <span className="text-2xs text-muted-foreground/70">{gt`Loaded on demand`}</span>
                   <ToolRows tools={tools.filter((tool) => tool.deferred)} />
                 </>
               ) : null}

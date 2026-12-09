@@ -68,7 +68,8 @@ describe("DesktopBackendRecoveryProcess", () => {
       onRecovery: () => {},
       onError: () => {},
     });
-    await recovery.recover(new AbortController().signal);
+    // Recovery skips the worker when nothing is pending; tracking always starts it.
+    await recovery.track(1234);
 
     assert.lengthOf(forkMock.mock.calls, 1);
     assert.equal(forkMock.mock.calls[0]?.[2]?.execPath, helperPath);

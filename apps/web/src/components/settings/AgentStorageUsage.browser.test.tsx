@@ -11,10 +11,12 @@ const actions = vi.hoisted(() => ({
 vi.mock("../../localApi", () => ({
   ensureLocalApi: () => ({ dialogs: { confirm: actions.confirm } }),
 }));
-vi.mock("../../state/server", async () => {
+vi.mock("../../state/server", async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   const allowed = Atom.make(true);
   return {
+    // Other modules (theme, environments) read the real atoms.
+    ...(await importOriginal<typeof import("../../state/server")>()),
     serverEnvironment: {
       inspectStorage: actions.inspect,
       purgeAgentStorage: Object.assign(actions.purge, { permissionAtom: () => allowed }),

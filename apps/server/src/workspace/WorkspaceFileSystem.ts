@@ -500,6 +500,7 @@ export const make = Effect.gen(function* () {
             contents,
             byteLength: truncated ? stat.size : offset,
             truncated,
+            ...(target.outsideRoot ? { readOnly: true } : {}),
           };
         }),
       (handle) =>

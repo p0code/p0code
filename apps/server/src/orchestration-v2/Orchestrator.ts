@@ -17802,9 +17802,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "handoff_request.record":
         yield* dispatchHandoffRequestRecord(command, events);
         break;
-      case "handoff_request.record":
-        yield* dispatchHandoffRequestRecord(command, events);
-        break;
       case "link_request.record":
         yield* dispatchLinkRequestRecord(command, events, effects);
         break;
