@@ -197,6 +197,8 @@ pub struct P0App {
     window_active: bool,
     /// The sidebar row under the pointer, which shows its action.
     hovered_row: Option<String>,
+    /// Where the sidebar's list is scrolled, so cards out of sight are drawn as blanks.
+    sidebar_scroll: gpui_kit::ScrollHandle,
     /// The card being dragged and what it is over.
     thread_drag: Option<thread_drag::DragState>,
     /// The card whose snooze menu is open, which keeps its actions on screen.
@@ -334,6 +336,7 @@ impl P0App {
             toast_timer: None,
             window_active: true,
             hovered_row: None,
+            sidebar_scroll: gpui_kit::ScrollHandle::new(),
             thread_drag: None,
             snooze_menu_row: None,
             settled_visible: sidebar::SETTLED_INITIAL,

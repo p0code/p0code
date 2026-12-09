@@ -424,8 +424,17 @@ impl P0App {
                 }
             }
         } else {
+            // Cards have one height, so those far out of sight are blanks of that height and
+            // only the ones near the viewport are built.
+            let shown = self.sidebar_drawn_range();
+            let mut top = 0.0;
             for thread in threads {
-                let row = self.render_thread_card(thread, palette, dark, false, window, cx);
+                let row = if shown.contains(&top) {
+                    self.render_thread_card(thread, palette, dark, false, window, cx)
+                } else {
+                    div().flex_none().h(px(ROW_HEIGHT + 4.0)).into_any_element()
+                };
+                top += ROW_HEIGHT + 4.0;
                 list = list.child(moving_row(&self.motion.main, &thread.id, frame, row));
             }
         }
@@ -497,12 +506,23 @@ impl P0App {
                 div().flex_1().min_h_0().child(
                     div()
                         .id("sidebar-scroll")
+                        .track_scroll(&self.sidebar_scroll)
                         .size_full()
                         .overflow_y_scroll()
                         .child(list),
                 ),
             )
             .child(self.render_sidebar_footer(palette, cx))
+    }
+
+    /// Which card tops, counted from the first card, are drawn. The margin covers what sits
+    /// above the cards (drafts, the pin zone) and a fast scroll between frames.
+    fn sidebar_drawn_range(&self) -> std::ops::Range<f32> {
+        let viewport = f32::from(self.sidebar_scroll.bounds().size.height);
+        let viewport = if viewport > 0.0 { viewport } else { 2000.0 };
+        let scrolled = -f32::from(self.sidebar_scroll.offset().y);
+        let margin = viewport + 600.0;
+        (scrolled - margin)..(scrolled + viewport + margin)
     }
 
     /// Where a card is dropped to pin it while nothing is pinned yet (the web's pinned header).
