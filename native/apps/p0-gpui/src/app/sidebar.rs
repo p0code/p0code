@@ -1376,6 +1376,8 @@ impl P0App {
     }
 
     /// A thread's actions, as the web's thread context menu lists the ones the client has.
+    /// The thread's right-click menu. What it offers is worked out when it opens, not on every
+    /// frame for every card.
     pub(super) fn thread_menu(
         &self,
         thread: &ThreadShell,
@@ -1384,6 +1386,28 @@ impl P0App {
     ) -> impl Fn(PopupMenu, &mut Window, &mut gpui_kit::Context<PopupMenu>) -> PopupMenu + 'static + use<>
     {
         let view = cx.entity();
+        let id = thread.id.clone();
+        move |menu, window, cx| {
+            let app = view.read(cx);
+            let Some(thread) = app
+                .shell_of(&EnvKey::Local)
+                .thread_by_id(&id)
+                .or_else(|| app.selected_shell().thread_by_id(&id))
+            else {
+                return menu;
+            };
+            let build = app.thread_menu_items(thread, muted, view.clone());
+            build(menu, window, cx)
+        }
+    }
+
+    fn thread_menu_items(
+        &self,
+        thread: &ThreadShell,
+        muted: Hsla,
+        view: gpui_kit::Entity<P0App>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut gpui_kit::Context<PopupMenu>) -> PopupMenu + 'static + use<>
+    {
         let id = thread.id.clone();
         let project = super::ProjectTarget {
             env: EnvKey::Local,
