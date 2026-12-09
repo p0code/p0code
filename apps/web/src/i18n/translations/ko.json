@@ -11536,7 +11536,6 @@
   "ff816c0bc7e61943": "Could not list T3 Connect devices",
   "3bb2cd5cac4a5f37": "Online",
   "b0b5de2fdc9514b5": "T3 Connect",
-  "de10b503d478f420": "페어링…",
   "900f10cc3e6a04bd": "T3 Connect 새로 고침",
   "4bf9256c71a10495": "팀 모델",
   "707546d9421447e5": "멤버 이름",
@@ -13442,5 +13441,6 @@
   "9adb332bc6ce753f": "비활성화된 계정 숨기기",
   "61b98b85a7be1143": "비활성화된 계정 표시",
   "fbc54fbbd428380b": "저장소",
-  "df0b13d74a5eae90": "사용"
+  "df0b13d74a5eae90": "사용",
+  "0441c37397b9767f": "대신 코드로 페어링"
 }

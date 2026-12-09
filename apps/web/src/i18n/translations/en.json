@@ -11598,7 +11598,6 @@
   "ff816c0bc7e61943": "Could not list T3 Connect devices",
   "3bb2cd5cac4a5f37": "Online",
   "b0b5de2fdc9514b5": "T3 Connect",
-  "de10b503d478f420": "Pair…",
   "900f10cc3e6a04bd": "Refresh T3 Connect",
   "4bf9256c71a10495": "Team model",
   "707546d9421447e5": "Member name",
@@ -13520,5 +13519,6 @@
   "9adb332bc6ce753f": "Hide disabled accounts",
   "61b98b85a7be1143": "Show disabled accounts",
   "fbc54fbbd428380b": "Storage",
-  "df0b13d74a5eae90": "Enable"
+  "df0b13d74a5eae90": "Enable",
+  "0441c37397b9767f": "Pair with a code instead"
 }

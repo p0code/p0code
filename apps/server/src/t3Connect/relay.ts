@@ -117,17 +117,27 @@ export const relayRequest = Effect.fn("bridge.relay.request")(
   function* <A, I>(input: {
     readonly method: "GET" | "POST" | "DELETE";
     readonly url: string;
-    readonly bearer: string;
+    readonly bearer?: string;
+    /** Extra headers, such as a DPoP proof and its `DPoP` authorization. */
+    readonly headers?: Readonly<Record<string, string>>;
     readonly body?: unknown;
+    /** Sent form-encoded instead of `body`, as OAuth token endpoints expect. */
+    readonly form?: Readonly<Record<string, string>>;
     readonly schema: Schema.Codec<A, I>;
     readonly timeout?: Duration.Input;
   }) {
     const client = yield* HttpClient.HttpClient;
-    const base = HttpClientRequest.make(input.method)(input.url).pipe(
-      HttpClientRequest.bearerToken(input.bearer),
+    const made = HttpClientRequest.make(input.method)(input.url).pipe(
+      HttpClientRequest.setHeaders(input.headers ?? {}),
     );
+    const base =
+      input.bearer === undefined ? made : HttpClientRequest.bearerToken(made, input.bearer);
     const request =
-      input.body === undefined ? base : yield* HttpClientRequest.bodyJson(base, input.body);
+      input.form !== undefined
+        ? HttpClientRequest.bodyUrlParams(base, input.form)
+        : input.body === undefined
+          ? base
+          : yield* HttpClientRequest.bodyJson(base, input.body);
     const response = yield* client.execute(request);
     if (response.status < 200 || response.status >= 300) {
       return yield* yield* describeFailure(response);
