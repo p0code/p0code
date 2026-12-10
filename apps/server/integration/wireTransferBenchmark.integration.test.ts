@@ -1318,7 +1318,9 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const layerUnusedServices = Layer.mergeAll(
         Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
         Layer.mock(DocumentText.DocumentText)({}),
-        Layer.mock(ServerSecretStore.ServerSecretStore)({}),
+        Layer.mock(ServerSecretStore.ServerSecretStore)({
+          storage: { backend: "file", label: "files" },
+        }),
         Layer.mock(SecretCheck.SecretCheck)({}),
         Layer.mock(WorkspacePaths.WorkspacePaths)({}),
         Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),
@@ -1448,6 +1450,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         }),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           scratchRoot: Effect.succeedNone,
+          legacyScratchRoots: Effect.succeed([]),
           namedProjectsRoot: Effect.succeed(terminalCwd),
         }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({

@@ -66,6 +66,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { STORED_TOOL_OUTPUT_LIMIT } from "./storedToolOutput.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -834,7 +835,12 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         (item) => item.id === tool.id,
       )!;
       assert.equal(detail.type, "dynamic_tool");
-      if (detail.type === "dynamic_tool") assert.deepEqual(detail.output, output);
+      // The thread's stored copy is capped; the event log above keeps the whole body.
+      if (detail.type === "dynamic_tool") {
+        const text = (detail.output as typeof output).content[0]!.text;
+        assert.isTrue(text.startsWith("first line\n"));
+        assert.isAtMost(text.length, STORED_TOOL_OUTPUT_LIMIT);
+      }
     }),
   );
 
