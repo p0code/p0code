@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import {
+  enrollmentFailureReason,
   generateEnvironmentKeyPair,
   HandshakeChallenge,
   signHandshake,
@@ -33,4 +34,15 @@ it("binds authentication to relay, slug and fresh single-use nonce", () => {
       signature,
     ),
   ).toBe(false);
+});
+
+it("maps enrollment HTTP failures to the reason a person needs to see", () => {
+  expect(enrollmentFailureReason(400, "token")).toBe("token");
+  expect(enrollmentFailureReason(401, "token")).toBe("token");
+  expect(enrollmentFailureReason(401, "account")).toBe("credentials");
+  expect(enrollmentFailureReason(403, "account")).toBe("token");
+  expect(enrollmentFailureReason(404, "token")).toBe("version");
+  expect(enrollmentFailureReason(409, "account")).toBe("conflict");
+  expect(enrollmentFailureReason(429, "account")).toBe("rate-limited");
+  expect(enrollmentFailureReason(500, "account")).toBe("response");
 });

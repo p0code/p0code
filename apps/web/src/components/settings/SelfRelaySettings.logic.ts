@@ -29,8 +29,28 @@ export function relayLinkErrorMessage(error: unknown, resolve: MessageResolver =
       return resolve(msg("The relay slug or public key is already linked to another environment."));
     case "Enter an HTTPS relay URL (HTTP is allowed only on loopback).":
       return resolve(msg("Enter an HTTPS relay URL (HTTP is allowed only on loopback)."));
+    case "The URL does not point at this relay. Use the relay's public HTTPS origin.":
+      return resolve(
+        msg("The URL does not point at this relay. Use the relay's public HTTPS origin."),
+      );
     case "Could not reach the relay. Check the URL and your network connection.":
       return resolve(msg("Could not reach the relay. Check the URL and your network connection."));
+    case "The relay's TLS certificate could not be verified. If it uses a private CA, set T3CODE_RELAY_CA_CERT.":
+      return resolve(
+        msg(
+          "The relay's TLS certificate could not be verified. If it uses a private CA, set T3CODE_RELAY_CA_CERT.",
+        ),
+      );
+    case "The enrollment token is invalid or expired. Create a new one on the relay.":
+      return resolve(
+        msg("The enrollment token is invalid or expired. Create a new one on the relay."),
+      );
+    case "The relay is running an older or incompatible version. Update it and try again.":
+      return resolve(
+        msg("The relay is running an older or incompatible version. Update it and try again."),
+      );
+    case "Too many attempts. Wait a minute and try again.":
+      return resolve(msg("Too many attempts. Wait a minute and try again."));
     default:
       return resolve(msg("Could not link the relay. Check your relay settings and try again."));
   }

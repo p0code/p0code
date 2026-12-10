@@ -1,7 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import type { ManagedPolicyDocument } from "@t3tools/contracts";
+import { testCertificate } from "../../../../packages/relay-tunnel/src/testing/certificate.ts";
 import * as Schema from "effect/Schema";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -9,6 +15,7 @@ import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { generateEnvironmentKeyPair } from "@t3tools/relay-tunnel/auth";
 import { memoryKeychainStore } from "@t3tools/shared/credentialKeychain";
 import { expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -54,7 +61,32 @@ const makeLayer = (document?: ManagedPolicyDocument, ports: ReadonlyArray<Stored
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
   );
 };
+const makeLayerWithEnv = (env: Record<string, string>) =>
+  makeLayer().pipe(
+    Layer.provide(Layer.succeed(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(env))),
+  );
 const token = (url: string) => new URL(url).searchParams.get("t") ?? "";
+
+function startTlsRelay(cert: Buffer, key: Buffer) {
+  return new Promise<{ server: NodeHttps.Server; url: string }>((resolve, reject) => {
+    const server = NodeHttps.createServer({ cert, key }, async (request, response) => {
+      for await (const _chunk of request) {
+        // Drain the body so the response can be written.
+      }
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ slug: "linked123", relayHost: "localhost" }));
+    });
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        reject(new Error("Missing HTTPS address"));
+        return;
+      }
+      resolve({ server, url: `https://localhost:${address.port}` });
+    });
+  });
+}
 
 it.effect(
   "persists exposure, validates signed link grants, rotates old links, and revokes them",
@@ -257,13 +289,16 @@ it.live("links an account using the existing key, discovers signup, and persists
     expect(JSON.stringify(status)).not.toContain("secret-password");
     expect(yield* fs.exists(`${config.stateDir}/settings.json`)).toBe(false);
     yield* relay.unlink();
-    expect((yield* relay.statusFor(http.url)).signupUrl).toBe(`${http.url}/_hhh/auth/register`);
+    expect((yield* relay.statusFor(http.url)).linked).toBe(false);
+    expect((yield* relay.statusFor(http.url)).problem).toBeNull();
   }).pipe(Effect.provide(makeLayer())),
 );
 
 it.live.each([
   [401, "Wrong username or password"],
+  [404, "The relay is running an older or incompatible version. Update it and try again."],
   [409, "The relay slug or public key is already linked to another environment."],
+  [429, "Too many attempts. Wait a minute and try again."],
   [500, "The relay could not enroll this environment."],
 ] as const)(
   "maps account enrollment %s without exposing relay text or passwords",
@@ -318,3 +353,51 @@ it.live("reports relay network failures separately", () =>
     if (result._tag === "Failure") expect(result.failure.reason).toBe("network");
   }).pipe(Effect.provide(makeLayer())),
 );
+
+const closeServer = (server: NodeHttps.Server) =>
+  Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
+  );
+
+it.live("uses T3CODE_RELAY_CA_CERT when linking to a private-CA relay", () => {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "self-relay-ca-"));
+  const fixture = testCertificate(directory, "localhost", "relay");
+  return Effect.gen(function* () {
+    const relay = yield* SelfRelay.SelfRelay;
+    const started = yield* Effect.promise(() => startTlsRelay(fixture.cert, fixture.key));
+    try {
+      const status = yield* relay.link({
+        relayUrl: started.url,
+        username: "howard",
+        password: "correct horse battery",
+      });
+      expect(status.linked).toBe(true);
+      expect(status.slug).toBe("linked123");
+    } finally {
+      yield* closeServer(started.server);
+      yield* Effect.promise(() => NodeFSP.rm(directory, { recursive: true, force: true }));
+    }
+  }).pipe(Effect.provide(makeLayerWithEnv({ T3CODE_RELAY_CA_CERT: fixture.certFile })));
+});
+
+it.live("names a TLS failure when the private CA is not configured", () => {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "self-relay-ca-"));
+  const fixture = testCertificate(directory, "localhost", "relay");
+  return Effect.gen(function* () {
+    const relay = yield* SelfRelay.SelfRelay;
+    const started = yield* Effect.promise(() => startTlsRelay(fixture.cert, fixture.key));
+    try {
+      const result = yield* relay
+        .link({ relayUrl: started.url, username: "howard", password: "correct horse battery" })
+        .pipe(Effect.result);
+      expect(result._tag).toBe("Failure");
+      if (result._tag === "Failure") expect(result.failure.reason).toBe("tls");
+    } finally {
+      yield* closeServer(started.server);
+      yield* Effect.promise(() => NodeFSP.rm(directory, { recursive: true, force: true }));
+    }
+  }).pipe(Effect.provide(makeLayer()));
+});

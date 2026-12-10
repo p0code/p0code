@@ -1,4 +1,6 @@
 import * as NodeCrypto from "node:crypto";
+import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
 
 export function generateEnvironmentKeyPair(): { publicKey: string; privateKey: string } {
   const pair = NodeCrypto.generateKeyPairSync("ed25519");
@@ -70,31 +72,200 @@ export interface Enrollment {
   slug: string;
   relayHost: string;
 }
-export async function enrollEnvironment(
+export type RelayEnrollmentFailure =
+  | "url"
+  | "host"
+  | "credentials"
+  | "conflict"
+  | "network"
+  | "tls"
+  | "token"
+  | "version"
+  | "rate-limited"
+  | "response";
+
+export class RelayEnrollmentError extends Error {
+  readonly reason: RelayEnrollmentFailure;
+  readonly retryAfterMs: number | undefined;
+  constructor(reason: RelayEnrollmentFailure, message: string, retryAfterMs?: number) {
+    super(message);
+    this.name = "RelayEnrollmentError";
+    this.reason = reason;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+export const isRelayEnrollmentError = (value: unknown): value is RelayEnrollmentError =>
+  value instanceof RelayEnrollmentError;
+
+export interface RelayRequestOptions {
+  /** A private CA for the relay's control-channel certificate, from T3CODE_RELAY_CA_CERT. */
+  ca?: string | Buffer;
+}
+
+const TLS_ERROR_CODES = new Set([
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "ERR_TLS_CERT_SIGNATURE_ALGORITHM_UNSUPPORTED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "CERT_HAS_EXPIRED",
+  "ERR_SSL_WRONG_VERSION_NUMBER",
+  "ERR_SSL_TLSV1_ALERT_UNKNOWN_CA",
+  "EPROTO",
+]);
+
+function requestFailure(error: unknown): RelayEnrollmentError {
+  if (isRelayEnrollmentError(error)) return error;
+  const code =
+    typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+      ? error.code
+      : "";
+  const message = error instanceof Error ? error.message : String(error);
+  if (TLS_ERROR_CODES.has(code) || /certificate|\bTLS\b|\bSSL\b/i.test(message))
+    return new RelayEnrollmentError("tls", message);
+  return new RelayEnrollmentError("network", message);
+}
+
+export function enrollmentFailureReason(
+  status: number,
+  kind: "token" | "account",
+): RelayEnrollmentFailure {
+  if (status === 404) return "version";
+  if (status === 429) return "rate-limited";
+  if (status === 401) return kind === "account" ? "credentials" : "token";
+  if (status === 403) return "token";
+  if (status === 409) return "conflict";
+  if (status === 400) return kind === "token" ? "token" : "response";
+  return "response";
+}
+
+function retryAfterMs(headers: NodeHttp.IncomingHttpHeaders): number | undefined {
+  const header = Array.isArray(headers["retry-after"])
+    ? headers["retry-after"][0]
+    : headers["retry-after"];
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(header);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
+function postJson(
+  url: URL,
+  body: unknown,
+  options: RelayRequestOptions,
+): Promise<{ status: number; headers: NodeHttp.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const payload = Buffer.from(JSON.stringify(body));
+    const requestOptions: NodeHttps.RequestOptions = {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(payload.length),
+        accept: "application/json",
+      },
+      timeout: 15_000,
+      agent: false,
+      ...(options.ca === undefined ? {} : { ca: options.ca }),
+    };
+    const handleResponse = (response: NodeHttp.IncomingMessage): void => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      response.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > 64 * 1024) {
+          response.destroy(new RelayEnrollmentError("response", "Relay response was too large"));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.once("end", () =>
+        resolve({
+          status: response.statusCode ?? 0,
+          headers: response.headers,
+          body: Buffer.concat(chunks).toString(),
+        }),
+      );
+      response.on("error", (error) => reject(requestFailure(error)));
+    };
+    const request =
+      url.protocol === "https:"
+        ? NodeHttps.request(url, requestOptions, handleResponse)
+        : NodeHttp.request(url, requestOptions, handleResponse);
+    request.once("timeout", () =>
+      request.destroy(new RelayEnrollmentError("network", "Timed out reaching the relay")),
+    );
+    request.on("error", (error) => reject(requestFailure(error)));
+    request.end(payload);
+  });
+}
+
+async function enrollment(
+  url: URL,
+  body: unknown,
+  kind: "token" | "account",
+  options: RelayRequestOptions,
+): Promise<Enrollment> {
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    throw new RelayEnrollmentError("url", "Enrollment requires an HTTP(S) relay URL");
+  const response = await postJson(url, body, options);
+  if (response.status < 200 || response.status >= 300)
+    throw new RelayEnrollmentError(
+      enrollmentFailureReason(response.status, kind),
+      `Relay enrollment failed (${response.status})`,
+      retryAfterMs(response.headers),
+    );
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(response.body);
+  } catch {
+    throw new RelayEnrollmentError("version", "Invalid enrollment response");
+  }
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    !("slug" in parsed) ||
+    typeof parsed.slug !== "string" ||
+    !("relayHost" in parsed) ||
+    typeof parsed.relayHost !== "string"
+  )
+    throw new RelayEnrollmentError("version", "Invalid enrollment response");
+  return { slug: parsed.slug, relayHost: parsed.relayHost.toLowerCase() };
+}
+
+export function enrollEnvironment(
   relayUrl: string,
   token: string,
   publicKey: string,
   desiredSlug?: string,
+  options: RelayRequestOptions = {},
 ): Promise<Enrollment> {
-  const url = new URL("/_hhh/enroll", relayUrl);
-  if (url.protocol !== "https:") throw new Error("Enrollment requires HTTPS");
-  const response = await fetch(url, {
-    method: "POST",
-    redirect: "error",
-    signal: AbortSignal.timeout(15_000),
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ token, publicKey, desiredSlug }),
-  });
-  if (!response.ok) throw new Error(`Relay enrollment failed (${response.status})`);
-  const body: unknown = await response.json();
-  if (
-    !body ||
-    typeof body !== "object" ||
-    !("slug" in body) ||
-    typeof body.slug !== "string" ||
-    !("relayHost" in body) ||
-    typeof body.relayHost !== "string"
-  )
-    throw new Error("Invalid enrollment response");
-  return { slug: body.slug, relayHost: body.relayHost };
+  return enrollment(
+    new URL("/_hhh/enroll", relayUrl),
+    { token, publicKey, desiredSlug },
+    "token",
+    options,
+  );
+}
+
+export function enrollEnvironmentAccount(
+  relayUrl: string,
+  input: { username: string; password: string; desiredSlug?: string },
+  publicKey: string,
+  options: RelayRequestOptions = {},
+): Promise<Enrollment> {
+  return enrollment(
+    new URL("/_hhh/auth/enroll", relayUrl),
+    {
+      username: input.username,
+      password: input.password,
+      desiredSlug: input.desiredSlug,
+      publicKey,
+    },
+    "account",
+    options,
+  );
 }

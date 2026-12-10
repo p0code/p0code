@@ -8,7 +8,12 @@ import * as Clock from "effect/Clock";
 import * as NodeCrypto from "node:crypto";
 import type * as NodeHttp from "node:http";
 import type * as NodeTls from "node:tls";
-import { enrollEnvironment, generateEnvironmentKeyPair } from "@t3tools/relay-tunnel/auth";
+import {
+  enrollEnvironment,
+  enrollEnvironmentAccount,
+  generateEnvironmentKeyPair,
+  isRelayEnrollmentError,
+} from "@t3tools/relay-tunnel/auth";
 import { AcmeCertificateManager, HttpChallengeStore } from "@t3tools/relay-tunnel/certificates";
 import { RelayTunnelClient } from "@t3tools/relay-tunnel/client";
 import type { StreamLabel } from "@t3tools/relay-tunnel/mux";
@@ -23,10 +28,10 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { describeRelayCertificateError, describeRelayConnectionError } from "./errors.ts";
 
 const PortRecord = Schema.Struct({
   port: Schema.Int,
@@ -63,19 +68,40 @@ export class SelfRelayError extends Schema.TaggedError<SelfRelayError>()("SelfRe
   operation: Schema.Literals(["load", "link", "unlink", "expose", "unexpose", "authorize"]),
   cause: Schema.Defect(),
   reason: Schema.optionalKey(
-    Schema.Literals(["url", "credentials", "conflict", "network", "response"]),
+    Schema.Literals([
+      "url",
+      "host",
+      "credentials",
+      "conflict",
+      "network",
+      "tls",
+      "token",
+      "version",
+      "rate-limited",
+      "response",
+    ]),
   ),
 }) {
   override get message() {
     switch (this.reason) {
       case "url":
         return "Enter an HTTPS relay URL (HTTP is allowed only on loopback).";
+      case "host":
+        return "The URL does not point at this relay. Use the relay's public HTTPS origin.";
       case "credentials":
         return "Wrong username or password";
       case "conflict":
         return "The relay slug or public key is already linked to another environment.";
       case "network":
         return "Could not reach the relay. Check the URL and your network connection.";
+      case "tls":
+        return "The relay's TLS certificate could not be verified. If it uses a private CA, set T3CODE_RELAY_CA_CERT.";
+      case "token":
+        return "The enrollment token is invalid or expired. Create a new one on the relay.";
+      case "version":
+        return "The relay is running an older or incompatible version. Update it and try again.";
+      case "rate-limited":
+        return "Too many attempts. Wait a minute and try again.";
       case "response":
         return "The relay could not enroll this environment.";
       default:
@@ -152,61 +178,6 @@ export class SelfRelay extends Context.Service<
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
-  const httpClient = yield* HttpClient.HttpClient;
-  const enrollAccount = Effect.fn("SelfRelay.enrollAccount")(
-    function* (
-      relayUrl: string,
-      input: { username: string; password: string; desiredSlug?: string },
-      publicKey: string,
-    ) {
-      const response = yield* HttpClient.withScope(httpClient)
-        .execute(
-          HttpClientRequest.post(new URL("/_hhh/auth/enroll", relayUrl).href).pipe(
-            HttpClientRequest.bodyJsonUnsafe({
-              username: input.username,
-              password: input.password,
-              desiredSlug: input.desiredSlug,
-              publicKey,
-            }),
-          ),
-        )
-        .pipe(
-          Effect.mapError(
-            () => new SelfRelayError({ operation: "link", reason: "network", cause: null }),
-          ),
-        );
-      if (response.status < 200 || response.status >= 300)
-        return yield* new SelfRelayError({
-          operation: "link",
-          reason:
-            response.status === 401
-              ? "credentials"
-              : response.status === 409
-                ? "conflict"
-                : "response",
-          cause: null,
-        });
-      const body = yield* response.json.pipe(
-        Effect.flatMap(
-          Schema.decodeUnknownEffect(
-            Schema.Struct({ slug: Schema.String, relayHost: Schema.String }),
-          ),
-        ),
-        Effect.mapError(
-          () => new SelfRelayError({ operation: "link", reason: "response", cause: null }),
-        ),
-      );
-      return { slug: body.slug, relayHost: body.relayHost.toLowerCase() };
-    },
-    Effect.scoped,
-    Effect.timeout("15 seconds"),
-    Effect.catchTags({
-      TimeoutError: () =>
-        Effect.fail(new SelfRelayError({ operation: "link", reason: "network", cause: null })),
-    }),
-    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-    Effect.withTracerEnabled(false),
-  );
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const certificateKeys = {
@@ -266,6 +237,8 @@ const make = Effect.gen(function* () {
   let certificates: AcmeCertificateManager | undefined;
   let connected = false;
   let certificate: SelfRelayStatus["certificate"] = "unlinked";
+  let tunnelProblem: string | null = null;
+  let certificateProblem: string | null = null;
   let target:
     | {
         server: NodeHttp.Server;
@@ -302,6 +275,8 @@ const make = Effect.gen(function* () {
     certificates = undefined;
     connected = false;
     certificate = "unlinked";
+    tunnelProblem = null;
+    certificateProblem = null;
     notifyPublicTunnels();
   };
   const start = () => {
@@ -320,8 +295,14 @@ const make = Effect.gen(function* () {
       ...(Option.isSome(certPath) && Option.isSome(keyPath)
         ? { byo: { cert: certPath.value, key: keyPath.value } }
         : {}),
-      onError: () => {
-        if (certificates === manager) certificate = "error";
+      onError: (error, retryAt) => {
+        if (certificates !== manager) return;
+        certificate = "error";
+        certificateProblem = describeRelayCertificateError(
+          error,
+          `${current.slug}.${new URL(current.relayUrl).hostname}`,
+          retryAt,
+        );
       },
     });
     certificates = manager;
@@ -344,8 +325,10 @@ const make = Effect.gen(function* () {
           if (
             certificates === manager &&
             hostname === `${current.slug}.${new URL(current.relayUrl).hostname}`
-          )
+          ) {
             certificate = "ready";
+            certificateProblem = null;
+          }
           return context;
         } catch (error) {
           if (certificates === manager) certificate = "error";
@@ -383,11 +366,13 @@ const make = Effect.gen(function* () {
     tunnel.on("connected", () => {
       if (client !== tunnel) return;
       connected = true;
+      tunnelProblem = null;
       notifyPublicTunnels();
       void manager.getSecureContext(current.slug + "." + new URL(current.relayUrl).hostname).then(
         () => {
           if (certificates === manager) {
             certificate = "ready";
+            certificateProblem = null;
             Deferred.doneUnsafe(ready, Effect.void);
           }
         },
@@ -402,8 +387,10 @@ const make = Effect.gen(function* () {
         notifyPublicTunnels();
       }
     });
-    // Connection errors carry no credentials into logs or status read models.
-    tunnel.on("connectionError", () => {});
+    tunnel.on("connectionError", (error: unknown) => {
+      if (client !== tunnel) return;
+      tunnelProblem = describeRelayConnectionError(error, current.relayUrl);
+    });
     tunnel.start();
   };
   const writeState = (next: LinkState) => {
@@ -512,13 +499,13 @@ const make = Effect.gen(function* () {
           )
         : [];
     return {
-      signupUrl: null,
       slug: state?.slug ?? null,
       linked: state !== null,
       connected,
       relayUrl: state?.relayUrl ?? null,
       publicOrigin: origin(),
       certificate,
+      problem: tunnelProblem ?? certificateProblem,
       acmeAccountUri: accountUri,
       caaRecords:
         accountUri === null
@@ -573,27 +560,8 @@ const make = Effect.gen(function* () {
   });
   return SelfRelay.of({
     status,
-    statusFor: Effect.fn("SelfRelay.statusFor")(function* (relayUrl) {
-      const current = yield* status;
-      if (!relayUrl || current.linked) return current;
-      const url = yield* Effect.try({
-        try: () => normalizeRelayUrl(relayUrl),
-        catch: () => new SelfRelayError({ operation: "link", reason: "url", cause: null }),
-      });
-      const signup = yield* httpClient.get(new URL("/_hhh/auth/config", url).href).pipe(
-        Effect.flatMap((response) =>
-          response.status === 200 ? response.json : Effect.succeed(null),
-        ),
-        Effect.map(
-          (body) =>
-            typeof body === "object" && body !== null && "signup" in body && body.signup === true,
-        ),
-        Effect.timeout("5 seconds"),
-        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-        Effect.withTracerEnabled(false),
-        Effect.orElseSucceed(() => false),
-      );
-      return { ...current, signupUrl: signup ? new URL("/_hhh/auth/register", url).href : null };
+    statusFor: Effect.fn("SelfRelay.statusFor")(function* () {
+      return yield* status;
     }),
     publicOrigin,
     whenReady: Deferred.await(ready),
@@ -624,18 +592,34 @@ const make = Effect.gen(function* () {
           state && !("token" in input)
             ? { privateKey: state.privateKey, publicKey: state.publicKey }
             : generateEnvironmentKeyPair();
+        const requestOptions = relayCa === undefined ? {} : { ca: Buffer.from(relayCa) };
+        const enrollmentFailure = (cause: unknown) =>
+          new SelfRelayError({
+            operation: "link",
+            reason: isRelayEnrollmentError(cause) ? cause.reason : "response",
+            cause: null,
+          });
         const enrolled =
           "token" in input
             ? yield* Effect.tryPromise({
-                try: () => enrollEnvironment(relayUrl, input.token, keys.publicKey),
-                catch: () =>
-                  new SelfRelayError({ operation: "link", reason: "response", cause: null }),
+                try: () =>
+                  enrollEnvironment(
+                    relayUrl,
+                    input.token,
+                    keys.publicKey,
+                    undefined,
+                    requestOptions,
+                  ),
+                catch: enrollmentFailure,
               })
-            : yield* enrollAccount(relayUrl, input, keys.publicKey);
-        if (
-          enrolled.relayHost !== new URL(relayUrl).hostname ||
-          !/^[a-z][a-z0-9]{5,31}$/.test(enrolled.slug)
-        )
+            : yield* Effect.tryPromise({
+                try: () =>
+                  enrollEnvironmentAccount(relayUrl, input, keys.publicKey, requestOptions),
+                catch: enrollmentFailure,
+              });
+        if (enrolled.relayHost !== new URL(relayUrl).hostname)
+          return yield* new SelfRelayError({ operation: "link", reason: "host", cause: null });
+        if (!/^[a-z][a-z0-9]{5,31}$/.test(enrolled.slug))
           return yield* new SelfRelayError({ operation: "link", reason: "response", cause: null });
         const next = { ...keys, relayUrl, slug: enrolled.slug, ports: [] };
         yield* secrets
@@ -755,4 +739,4 @@ const make = Effect.gen(function* () {
     }),
   });
 });
-export const layer = Layer.effect(SelfRelay, make).pipe(Layer.provide(FetchHttpClient.layer));
+export const layer = Layer.effect(SelfRelay, make);

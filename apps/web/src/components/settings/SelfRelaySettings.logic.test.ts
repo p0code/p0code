@@ -34,4 +34,28 @@ describe("relay account form", () => {
       "Could not link the relay. Check your relay settings and try again.",
     );
   });
+  it.each([
+    [
+      "The URL does not point at this relay. Use the relay's public HTTPS origin.",
+      "The URL does not point at this relay. Use the relay's public HTTPS origin.",
+    ],
+    [
+      "The relay's TLS certificate could not be verified. If it uses a private CA, set T3CODE_RELAY_CA_CERT.",
+      "The relay's TLS certificate could not be verified. If it uses a private CA, set T3CODE_RELAY_CA_CERT.",
+    ],
+    [
+      "The enrollment token is invalid or expired. Create a new one on the relay.",
+      "The enrollment token is invalid or expired. Create a new one on the relay.",
+    ],
+    [
+      "The relay is running an older or incompatible version. Update it and try again.",
+      "The relay is running an older or incompatible version. Update it and try again.",
+    ],
+    [
+      "Too many attempts. Wait a minute and try again.",
+      "Too many attempts. Wait a minute and try again.",
+    ],
+  ])("maps %s to a specific message", (message, expected) => {
+    expect(relayLinkErrorMessage(new Error(message))).toBe(expected);
+  });
 });
