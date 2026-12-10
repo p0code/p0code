@@ -919,7 +919,7 @@ it.effect.each([
             }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-              namedProjectsRoot: "/projects",
+              namedProjectsRoot: Effect.succeed("/projects"),
               isScratchProject: () => Effect.succeed(false),
             }),
             NodeCrypto.layer,
