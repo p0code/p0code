@@ -21181,6 +21181,7 @@
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "Checksum mismatch. Retry the download or contact the plugin author. Nothing was activated.",
   "d87bd5fcd7b3c72b": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c51ede64e09bbd47": "This plugin imports a package p0code does not provide. Ask the author for a self-contained bundle.",
   "260c9f93421f24b8": "This plugin needs a different API version. Update p0code or choose a compatible plugin release.",
   "f6d409273851fab0": "This plugin is bundled with p0code. Update the app to update it.",
   "8c720eb6342dee58": "Download failed. Check the server's internet connection and the release URL, then retry.",

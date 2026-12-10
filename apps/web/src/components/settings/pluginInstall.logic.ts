@@ -41,7 +41,12 @@ export function pluginInstallError(error: unknown) {
     return msg(
       "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
     );
-  if (/api|compatible/i.test(text))
+  // Before the API check: the missing package is usually `@t3tools/plugin-api`.
+  if (/Cannot find (package|module)/i.test(text))
+    return msg(
+      "This plugin imports a package p0code does not provide. Ask the author for a self-contained bundle.",
+    );
+  if (/plugin API|API version|incompatible/i.test(text))
     return msg(
       "This plugin needs a different API version. Update p0code or choose a compatible plugin release.",
     );

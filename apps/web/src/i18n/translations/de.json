@@ -21469,6 +21469,7 @@
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "Prüfsumme stimmt nicht überein. Lade erneut herunter oder kontaktiere den Autor. Es wurde nichts aktiviert.",
   "d87bd5fcd7b3c72b": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c51ede64e09bbd47": "Dieses Plugin importiert ein Paket, das p0code nicht bereitstellt. Bitte den Autor um ein eigenständiges Bundle.",
   "260c9f93421f24b8": "Dieses Plugin benötigt eine andere API-Version. Aktualisiere p0code oder wähle eine kompatible Plugin-Version.",
   "f6d409273851fab0": "Dieses Plugin ist in p0code enthalten. Aktualisiere die App, um es zu aktualisieren.",
   "8c720eb6342dee58": "Download fehlgeschlagen. Prüfe die Internetverbindung des Servers und die Release-URL und versuche es erneut.",

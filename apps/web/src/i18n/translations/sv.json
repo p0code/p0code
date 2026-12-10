@@ -21327,6 +21327,7 @@
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "Kontrollsumman stämmer inte. Hämta igen eller kontakta författaren. Inget har aktiverats.",
   "d87bd5fcd7b3c72b": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c51ede64e09bbd47": "Det här pluginet importerar ett paket som p0code inte tillhandahåller. Be utvecklaren om ett fristående paket.",
   "260c9f93421f24b8": "Insticksprogrammet behöver en annan API-version. Uppdatera p0code eller välj en kompatibel version av insticksprogrammet.",
   "f6d409273851fab0": "Insticksprogrammet ingår i p0code. Uppdatera appen för att uppdatera det.",
   "8c720eb6342dee58": "Hämtningen misslyckades. Kontrollera serverns internetanslutning och versionens URL och försök igen.",

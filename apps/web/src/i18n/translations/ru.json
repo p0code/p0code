@@ -22737,6 +22737,7 @@
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "Контрольная сумма не совпадает. Повторите загрузку или свяжитесь с автором. Ничего не активировано.",
   "d87bd5fcd7b3c72b": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c51ede64e09bbd47": "Этот плагин импортирует пакет, которого нет в p0code. Попросите автора о самодостаточной сборке.",
   "260c9f93421f24b8": "Плагину нужна другая версия API. Обновите p0code или выберите совместимую версию плагина.",
   "f6d409273851fab0": "Этот плагин встроен в p0code. Для его обновления обновите приложение.",
   "8c720eb6342dee58": "Не удалось загрузить. Проверьте интернет-соединение сервера и URL релиза, затем повторите попытку.",
