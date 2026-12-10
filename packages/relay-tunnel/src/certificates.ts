@@ -53,7 +53,11 @@ export class AcmeCertificateManager {
   private readonly entries = new Map<string, CertificateEntry>();
   private readonly pending = new Map<string, Promise<NodeTls.SecureContext>>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly failures = new Map<string, number>();
+  /** The last failed order per host; requests wait it out so retries cannot outrun the backoff. */
+  private readonly failures = new Map<
+    string,
+    { readonly attempt: number; readonly retryAt: number; readonly error: Error }
+  >();
   private accountKey: Promise<Buffer> | undefined;
   private stopped = false;
   accountUri: string | null = null;
@@ -68,16 +72,31 @@ export class AcmeCertificateManager {
     if (cached && cached.renewAt > Date.now()) return Promise.resolve(cached.context);
     const existing = this.pending.get(hostname);
     if (existing) return existing;
+    // Every TLS handshake asks for a context, so without this a client reconnecting every few
+    // seconds would order a certificate each time and hit the Let's Encrypt limit anyway.
+    const failure = this.failures.get(hostname);
+    if (failure && failure.retryAt > Date.now()) {
+      const valid = this.entries.get(hostname);
+      return valid && valid.expiresAt > Date.now()
+        ? Promise.resolve(valid.context)
+        : Promise.reject(failure.error);
+    }
+    return this.attempt(hostname);
+  }
+  private attempt(hostname: string): Promise<NodeTls.SecureContext> {
+    const existing = this.pending.get(hostname);
+    if (existing) return existing;
     const result = this.load(hostname)
       .then((context) => {
         this.failures.delete(hostname);
         return context;
       })
-      .catch((error: unknown) => {
-        const attempt = this.failures.get(hostname) ?? 0;
-        this.failures.set(hostname, attempt + 1);
+      .catch((cause: unknown) => {
+        const error = cause instanceof Error ? cause : new Error(String(cause));
+        const attempt = this.failures.get(hostname)?.attempt ?? 0;
         const retryAt = Date.now() + certificateRetryDelay(attempt);
-        this.options.onError?.(error instanceof Error ? error : new Error(String(error)), retryAt);
+        this.failures.set(hostname, { attempt: attempt + 1, retryAt, error });
+        this.options.onError?.(error, retryAt);
         this.schedule(hostname, retryAt - Date.now());
         const valid = this.entries.get(hostname);
         if (!valid || valid.expiresAt <= Date.now()) throw error;
@@ -259,7 +278,7 @@ export class AcmeCertificateManager {
     if (this.stopped) return;
     const timer = setTimeout(
       // A failed attempt schedules its own backoff in getSecureContext's catch.
-      () => void this.getSecureContext(hostname).catch(() => {}),
+      () => void this.attempt(hostname).catch(() => {}),
       Math.min(delay, 2_147_483_647),
     );
     timer.unref();

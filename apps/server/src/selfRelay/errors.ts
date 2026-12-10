@@ -1,4 +1,5 @@
 import { classifyCertificateFailure } from "@t3tools/relay-tunnel/errors";
+import * as DateTime from "effect/DateTime";
 
 const TLS_CODES = new Set([
   "ERR_TLS_CERT_ALTNAME_INVALID",
@@ -61,7 +62,10 @@ export function describeRelayCertificateError(
   retryAt?: number,
 ): string {
   const message = detail(error);
-  const retry = retryAt === undefined ? "" : ` Retrying at ${new Date(retryAt).toISOString()}.`;
+  const retry =
+    retryAt === undefined
+      ? ""
+      : ` Retrying at ${DateTime.formatIso(DateTime.makeUnsafe(retryAt))}.`;
   switch (classifyCertificateFailure(message)) {
     case "dns":
       return `DNS for ${host} does not point at the relay, so the certificate cannot be issued.${retry}`;
