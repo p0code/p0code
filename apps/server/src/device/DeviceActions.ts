@@ -38,6 +38,7 @@ const IOS_ACTIONS: ReadonlySet<DeviceActionType> = new Set([
   "launchApp",
   "terminateApp",
   "sendPush",
+  "setPasteboard",
 ]);
 
 const ANDROID_ACTIONS: ReadonlySet<DeviceActionType> = new Set([
@@ -303,6 +304,11 @@ const runIos = Effect.fn("DeviceActions.runIos")(function* (
       );
       return;
     }
+    case "setPasteboard":
+      yield* run("xcrun", ["simctl", "pbcopy", udid], { stdin: input.text }).pipe(
+        Effect.flatMap(ok("pasteboard")),
+      );
+      return;
     case "shake":
     case "setOrientation":
       return yield* new DeviceActionUnavailableError({
@@ -459,6 +465,8 @@ const runAndroid = Effect.fn("DeviceActions.runAndroid")(function* (
     case "setColorFilter":
     case "shake":
     case "sendPush":
+    // Android types pasted text through the stream instead.
+    case "setPasteboard":
       return yield* new DeviceActionUnavailableError({
         operation: input.type,
         platform: "android",
