@@ -64,6 +64,11 @@ vi.mock("../state/presentation", async () => {
   };
 });
 
+// The real preferences store loads Expo; the widget falls back to the default usage mode.
+vi.mock("../state/preferences", async () => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  return { mobilePreferencesAtom: Atom.make(AsyncResult.initial()) };
+});
 vi.mock("./publishAgentActivityWidget", () => ({
   republishAgentActivityWidget: async () => {
     harness.republishedActivity += 1;
