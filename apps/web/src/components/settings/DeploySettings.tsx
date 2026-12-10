@@ -43,6 +43,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Textarea } from "../ui/textarea";
+import { toastManager } from "../ui/toast";
 
 import { DeployProviderSettings } from "./DeployProviderSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -556,13 +557,26 @@ function ApprovalRow({
   readonly projectTitle: string;
   readonly accountName: string;
 }) {
+  const gt = useGT();
   const canDecide = useAtomValue(deployEnvironment.decideApproval.permissionAtom(environmentId));
   const decide = useAtomCommand(deployEnvironment.decideApproval);
   const [busy, setBusy] = useState(false);
   const answer = async (approve: boolean) => {
     setBusy(true);
-    await decide({ environmentId, input: { approvalId: approval.id, approve } });
+    const result = await decide({ environmentId, input: { approvalId: approval.id, approve } });
     setBusy(false);
+    if (
+      result._tag === "Success" &&
+      result.value !== null &&
+      result.value !== undefined &&
+      "requestedAt" in result.value
+    ) {
+      toastManager.add({
+        type: "warning",
+        title: gt`The deploy config changed`,
+        description: gt`Review the updated request before approving.`,
+      });
+    }
   };
   return (
     <SettingsRow

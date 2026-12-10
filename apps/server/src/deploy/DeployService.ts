@@ -51,7 +51,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Digest from "effect/crypto/Digest";
 
 import * as P0Deploy from "@t3tools/p0deploy";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -102,7 +104,7 @@ export class DeployService extends Context.Service<
     readonly start: (input: DeployStartInput) => Effect.Effect<DeployStartResult, DeployError>;
     readonly decideApproval: (
       input: DeployDecideApprovalInput,
-    ) => Effect.Effect<DeployRecord | DeployResult | null, DeployError>;
+    ) => Effect.Effect<DeployRecord | DeployResult | DeployPendingApproval | null, DeployError>;
     readonly status: (input: DeployDeploymentInput) => Effect.Effect<DeploymentStatus, DeployError>;
     readonly logs: (input: DeployLogsInput) => Stream.Stream<string, DeployError>;
     readonly rollback: (
@@ -118,6 +120,8 @@ export class DeployService extends Context.Service<
 >()("p0/deploy/DeployService") {}
 
 const UNLINKED: DeployProviderStatus = { state: "unlinked", accountLabel: null, message: null };
+const encodeP0DeployConfig = Schema.encodeEffect(P0Deploy.DeployConfig);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /** Removes a secret the caller just handed over from any text going back out. */
 export const redact = (text: string, secret: string | undefined): string =>
@@ -136,6 +140,7 @@ const make = Effect.gen(function* () {
   const workspace = yield* DeployWorkspace;
   const store = yield* DeployStore;
   const random = yield* SecureRandom.SecureRandom;
+  const digester = yield* Digest.Digest;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -402,32 +407,82 @@ const make = Effect.gen(function* () {
     return record;
   });
 
-  /** Hosts and forwarded variable names a person should see before approving a p0deploy deploy. */
-  const approvalDetails = Effect.fn("DeployService.approvalDetails")(function* (
+  /**
+   * What the approval card shows, plus the p0deploy config digest it describes. Approving reloads
+   * the config and refuses a different one, so a held thread cannot change hosts or forwards
+   * between the card and the deploy.
+   */
+  const approvalSnapshot = Effect.fn("DeployService.approvalSnapshot")(function* (
     pluginId: string,
     directory: string,
   ) {
     if (pluginId === "claude-artifacts" || pluginId === "chatgpt-sites") {
-      return [
-        `Runs a full-access ${pluginId === "claude-artifacts" ? "Claude" : "Codex"} agent thread in this project to publish static files.`,
-      ];
+      return {
+        details: [
+          `Runs a full-access ${pluginId === "claude-artifacts" ? "Claude" : "Codex"} agent thread in this project to publish static files.`,
+        ],
+        configHash: null,
+      };
     }
-    if (pluginId !== P0DEPLOY_PROVIDER_ID) return [] as ReadonlyArray<string>;
-    return yield* P0Deploy.loadConfig(path.join(directory, "p0deploy.json")).pipe(
-      Effect.map((loaded): ReadonlyArray<string> => {
-        const forwards = loaded.config.targets.flatMap((target) => target.forwardEnv);
-        return [
-          `Hosts: ${loaded.config.targets.map((target) => target.host).join(", ")}`,
-          ...(loaded.config.build.host === undefined
-            ? []
-            : [`Build host: ${loaded.config.build.host}`]),
-          ...(forwards.length === 0 ? [] : [`Forwards: ${[...new Set(forwards)].join(", ")}`]),
-        ];
-      }),
+    if (pluginId !== P0DEPLOY_PROVIDER_ID) {
+      return { details: [] as ReadonlyArray<string>, configHash: null };
+    }
+    const configPath = path.join(directory, "p0deploy.json");
+    const loaded = yield* P0Deploy.loadConfig(configPath).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
-      Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+      Effect.mapError(
+        (cause) =>
+          new DeployError({
+            reason: "provider-failed",
+            message: `Could not read ${configPath}, so there is nothing to approve. Fix it and deploy again: ${cause.message}`,
+          }),
+      ),
     );
+    const encoded = yield* encodeP0DeployConfig(loaded.config).pipe(
+      Effect.mapError(
+        (cause) =>
+          new DeployError({
+            reason: "provider-failed",
+            message: `Could not read ${configPath}, so there is nothing to approve. Fix it and deploy again: ${String(cause)}`,
+          }),
+      ),
+    );
+    const canonical = yield* encodeJson(encoded).pipe(
+      Effect.mapError(
+        (cause) =>
+          new DeployError({
+            reason: "provider-failed",
+            message: `Could not read ${configPath}, so there is nothing to approve. Fix it and deploy again: ${String(cause)}`,
+          }),
+      ),
+    );
+    const configHash = yield* digester.digestHex(
+      Digest.sha256,
+      new TextEncoder().encode(canonical),
+    );
+    const targets = loaded.config.targets;
+    const list = <A>(values: ReadonlyArray<A>, format: (value: A) => string = String) =>
+      [...new Set(values.map(format))].join(", ");
+    const volumes = targets.flatMap((target) => target.volumes);
+    const ports = targets.flatMap((target) => target.ports);
+    const envFiles = targets.flatMap((target) =>
+      target.envFile === undefined ? [] : [target.envFile],
+    );
+    const forwards = targets.flatMap((target) => target.forwardEnv);
+    return {
+      details: [
+        `Hosts: ${list(targets, (target) => target.host)}`,
+        ...(loaded.config.build.host === undefined
+          ? []
+          : [`Build host: ${loaded.config.build.host}`]),
+        ...(volumes.length === 0 ? [] : [`Volumes: ${list(volumes)}`]),
+        ...(ports.length === 0 ? [] : [`Ports: ${list(ports)}`]),
+        ...(envFiles.length === 0 ? [] : [`Env files: ${list(envFiles)}`]),
+        ...(forwards.length === 0 ? [] : [`Forwards: ${list(forwards)}`]),
+      ],
+      configHash,
+    };
   });
 
   const hold = Effect.fn("DeployService.hold")(function* (
@@ -437,7 +492,7 @@ const make = Effect.gen(function* () {
     account: DeployAccount,
     directory: string,
   ) {
-    const details = yield* approvalDetails(account.pluginId, directory);
+    const snapshot = yield* approvalSnapshot(account.pluginId, directory);
     const approval: DeployPendingApproval = {
       id: yield* random.uuidV4(),
       operation: "deploy",
@@ -448,7 +503,8 @@ const make = Effect.gen(function* () {
       environment: input.environment ?? mapping.defaultEnvironment,
       branch: input.branch ?? null,
       directory,
-      ...(details.length === 0 ? {} : { details }),
+      ...(snapshot.details.length === 0 ? {} : { details: snapshot.details }),
+      ...(snapshot.configHash === null ? {} : { configHash: snapshot.configHash }),
       threadId,
       requestedAt: DateTime.formatIso(yield* DateTime.now),
     };
@@ -740,9 +796,32 @@ const make = Effect.gen(function* () {
         return yield* fail("unknown-approval", "This deploy request was already answered.");
       }
       if (!input.approve) return null;
-      return "rollback" in held
-        ? yield* runRollback(held.rollback)
-        : yield* runDeploy(held.request);
+      if ("rollback" in held) return yield* runRollback(held.rollback);
+      if (held.approval.configHash !== undefined) {
+        const directory = held.approval.directory;
+        const { mapping, account } = yield* requireMapping(held.request.projectId);
+        if (account.id !== held.approval.accountId) {
+          return yield* fail(
+            "account-mismatch",
+            "This project now deploys to a different account. Start the deploy again.",
+          );
+        }
+        if (directory === null) {
+          return yield* fail("provider-failed", "This deploy has no folder to re-check.");
+        }
+        const snapshot = yield* approvalSnapshot(account.pluginId, directory).pipe(Effect.option);
+        if (Option.isNone(snapshot)) {
+          return yield* fail(
+            "provider-failed",
+            "The deploy config changed and cannot be read. Fix it and start the deploy again.",
+          );
+        }
+        if (snapshot.value.configHash !== held.approval.configHash) {
+          // The card described an older config; replace it with a fresh request to review.
+          return yield* hold(held.request, held.approval.threadId, mapping, account, directory);
+        }
+      }
+      return yield* runDeploy(held.request);
     }),
     status: Effect.fn("DeployService.status")(function* (input) {
       const { ref, provider } = yield* requireAccountProvider(input.accountId, false);

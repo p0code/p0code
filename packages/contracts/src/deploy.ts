@@ -335,6 +335,8 @@ export const DeployPendingApproval = Schema.Struct({
   directory: Schema.NullOr(Schema.String),
   /** Hosts, forwarded variables or other facts the person should see before approving. */
   details: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** A digest of the provider config the card describes; approval refuses a changed one. */
+  configHash: Schema.optionalKey(TrimmedNonEmptyString),
   threadId: ThreadId,
   requestedAt: IsoDateTime,
 });

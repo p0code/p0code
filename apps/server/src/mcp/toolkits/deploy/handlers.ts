@@ -81,8 +81,9 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       });
     }),
   ),
-  deploy_status: McpToolAccess.reads((input) =>
+  deploy_status: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
+      yield* callerProject(input.projectId);
       const deploy = yield* DeployService;
       const overview = yield* deploy.overview;
       const mapping = overview.mappings[input.projectId];

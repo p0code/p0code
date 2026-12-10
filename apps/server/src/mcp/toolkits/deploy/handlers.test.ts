@@ -206,6 +206,25 @@ it.effect("refuses deploy tools from a thread started to publish a site", () =>
   ).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("refuses deploy_status for another project", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      runtimeMode = "full-access";
+      const result = yield* server
+        .callTool({ name: "deploy_status", arguments: { projectId: "project:other" } })
+        .pipe(
+          Effect.provideService(
+            McpInvocationContext.McpInvocationContext,
+            invocation(["orchestration", "background-wait"]),
+          ),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      expect(result.isError).toBe(true);
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("refuses a rollback for another project before it reaches the provider", () =>
   Effect.scoped(
     Effect.gen(function* () {

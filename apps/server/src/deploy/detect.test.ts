@@ -97,6 +97,24 @@ describe("detectProject", () => {
     ).pipe(Effect.runPromise);
   });
 
+  it("keeps the project's own .dockerignore patterns in the generated one", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          dependencies: { next: "16.0.0" },
+          scripts: { build: "next build", start: "next start" },
+        }),
+        ".dockerignore": "*.pem\nsecrets/\n",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.generatedDockerignore).toContain("*.pem");
+          expect(detection?.generatedDockerignore).toContain("secrets/");
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
   it("installs with yarn when yarn.lock is present", async () => {
     await withProject(
       {

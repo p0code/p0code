@@ -105,8 +105,19 @@ const nodeDockerfile = (input: {
   ].join("\n");
 
 /** BuildKit reads this beside the Dockerfile, so host files never shadow the image's. */
-const generatedDockerignore = (): string =>
-  [".git", ".env", ".env.*", "node_modules", ".next", ".p0code", ""].join("\n");
+const generatedDockerignore = (rootIgnore: string | null): string =>
+  [
+    ".git",
+    ".env",
+    ".env.*",
+    "node_modules",
+    ".next",
+    ".p0code",
+    ...(rootIgnore === null || rootIgnore.trim().length === 0
+      ? []
+      : ["", "# Patterns from the project's .dockerignore:", rootIgnore.trimEnd()]),
+    "",
+  ].join("\n");
 
 const staticDockerfile = (): string =>
   [
@@ -143,6 +154,10 @@ export const detectProject = Effect.fn("detectProject")(function* (directory: st
     GENERATED_DOCKERFILE_DIR,
     GENERATED_DOCKERFILE_NAME,
   );
+  const rootIgnorePath = at(".dockerignore");
+  const rootIgnore = (yield* exists(fs, rootIgnorePath))
+    ? yield* fs.readFileString(rootIgnorePath)
+    : null;
   const packageJsonPath = at("package.json");
   if (yield* exists(fs, packageJsonPath)) {
     const raw = yield* fs.readFileString(packageJsonPath);
@@ -175,7 +190,7 @@ export const detectProject = Effect.fn("detectProject")(function* (directory: st
           start,
           port: 3000,
         }),
-        generatedDockerignore: generatedDockerignore(),
+        generatedDockerignore: generatedDockerignore(rootIgnore),
       } satisfies ProjectBuild;
     }
   }
@@ -185,7 +200,7 @@ export const detectProject = Effect.fn("detectProject")(function* (directory: st
       framework: "static",
       dockerfile: generated,
       generated: staticDockerfile(),
-      generatedDockerignore: generatedDockerignore(),
+      generatedDockerignore: generatedDockerignore(rootIgnore),
     } satisfies ProjectBuild;
   }
 

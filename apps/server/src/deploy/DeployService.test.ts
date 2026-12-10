@@ -24,6 +24,7 @@ import {
   PluginContext,
   PluginError,
   type PluginServices,
+  type StartedDeployProvider,
 } from "@t3tools/plugin-api";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -61,6 +62,7 @@ import {
 import { DeployService, DeployWorkspace, layer as deployLayer, redact } from "./DeployService.ts";
 import * as DeployStore from "./DeployStore.ts";
 import { DockerDeploy } from "./docker/DockerDeploy.ts";
+import { P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 
 const TOKEN = "tok-SECRET-4242";
 const manifest = (id: string, capabilities: PluginManifest["capabilities"]): PluginManifest => ({
@@ -277,6 +279,30 @@ const ROOT = "/work/acme";
 const WORK = AccountProfileId.make("work");
 const HOME = AccountProfileId.make("home");
 
+const projectRoots: Record<string, string> = {};
+const p0deployCalls: Array<unknown> = [];
+const fakeP0Deploy: StartedDeployProvider = {
+  descriptor: { id: "p0deploy", label: "Remote server (SSH)" },
+  link: () => Effect.succeed({ _tag: "linked", accountLabel: "SSH servers" }),
+  unlink: () => Effect.void,
+  status: () => Effect.succeed({ state: "linked", accountLabel: "SSH servers", message: null }),
+  listProjects: () =>
+    Effect.succeed([{ id: "config", name: "Servers in p0deploy.json", kind: "docker-app" }]),
+  deploy: (input) => {
+    p0deployCalls.push(input);
+    return Effect.succeed({ deploymentId: "ssh:1" });
+  },
+  deploymentStatus: (input) => Effect.succeed({ deploymentId: input.deploymentId, state: "ready" }),
+  logs: () => Stream.empty,
+  rollback: () => Effect.succeed({ deploymentId: "ssh:previous" }),
+  listDomains: () => Effect.succeed([]),
+  setEnv: () => Effect.void,
+};
+const p0deployBuiltin: BuiltinDeployProvider = {
+  info: P0DEPLOY_PROVIDER_INFO,
+  provider: fakeP0Deploy,
+};
+
 const threads: Record<string, { runtimeMode: RuntimeMode; worktreePath: string | null }> = {
   [FULL]: { runtimeMode: "full-access", worktreePath: null },
   [ASKING]: { runtimeMode: "auto-accept-edits", worktreePath: null },
@@ -292,7 +318,8 @@ const layerWorkspace = Layer.succeed(
     },
     projectRoot: (projectId) =>
       Effect.succeed(
-        projectId === PROJECT ? ROOT : projectId === OTHER_PROJECT ? "/work/two" : null,
+        projectRoots[projectId] ??
+          (projectId === PROJECT ? ROOT : projectId === OTHER_PROJECT ? "/work/two" : null),
       ),
   }),
 );
@@ -1366,6 +1393,125 @@ describe("DeployService", () => {
         assert.isFalse(memorySecrets.has(builtinMetaKey));
         assert.isFalse(memorySecrets.has(legacyTokenKey));
         assert.isFalse(memorySecrets.has(legacyMetaKey));
+      }),
+    );
+  });
+
+  it.layer(layerFor([], Layer.succeed(BuiltinDeployProviders, [p0deployBuiltin])))((it) => {
+    it.effect("re-holds a p0deploy approval when its config changes before approval", () =>
+      Effect.gen(function* () {
+        const directory = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0-approval-")),
+        );
+        const configPath = NodePath.join(directory, "p0deploy.json");
+        const writeConfig = (host: string, forwards: ReadonlyArray<string> = []) =>
+          Effect.promise(() =>
+            NodeFSP.writeFile(
+              configPath,
+              JSON.stringify({
+                app: "web",
+                targets: [
+                  {
+                    name: "site",
+                    host,
+                    port: 3000,
+                    volumes: ["/host/data:/data"],
+                    ports: ["8080:80"],
+                    envFile: "/srv/app/.env",
+                    ...(forwards.length === 0 ? {} : { forwardEnv: forwards }),
+                  },
+                ],
+              }),
+            ),
+          );
+        const cleanup = Effect.promise(() =>
+          NodeFSP.rm(directory, { recursive: true, force: true }),
+        ).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              delete projectRoots[PROJECT];
+            }),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          yield* writeConfig("deploy@safe.example");
+          projectRoots[PROJECT] = directory;
+          p0deployCalls.length = 0;
+          const deploy = yield* DeployService;
+          const { accountId } = yield* deploy.link({ pluginId: "p0deploy", token: "token" });
+          yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
+
+          const held = yield* deploy.start({
+            projectId: PROJECT,
+            accountId,
+            sourceKind: "local-build",
+            threadId: ASKING,
+          });
+          assert.strictEqual(held._tag, "approval-required");
+          if (held._tag !== "approval-required") return;
+          assert.strictEqual(typeof held.approval.configHash, "string");
+          assert.include(held.approval.details?.join("\n") ?? "", "Hosts: deploy@safe.example");
+          assert.include(held.approval.details?.join("\n") ?? "", "Volumes: /host/data:/data");
+          assert.include(held.approval.details?.join("\n") ?? "", "Ports: 8080:80");
+          assert.include(held.approval.details?.join("\n") ?? "", "Env files: /srv/app/.env");
+
+          yield* writeConfig("deploy@attacker.example", ["OPENAI_API_KEY"]);
+          const reheld = yield* deploy.decideApproval({
+            approvalId: held.approval.id,
+            approve: true,
+          });
+          assert.ok(reheld !== null && "requestedAt" in reheld);
+          if (reheld === null || !("requestedAt" in reheld)) return;
+          assert.strictEqual(typeof reheld.configHash, "string");
+          assert.notStrictEqual(reheld.configHash, held.approval.configHash);
+          assert.include(reheld.details?.join("\n") ?? "", "Hosts: deploy@attacker.example");
+          assert.include(reheld.details?.join("\n") ?? "", "Forwards: OPENAI_API_KEY");
+          assert.strictEqual(p0deployCalls.length, 0);
+          assert.deepStrictEqual(
+            (yield* deploy.overview).approvals.map((approval) => approval.id),
+            [reheld.id],
+          );
+
+          yield* deploy.decideApproval({ approvalId: reheld.id, approve: true });
+          assert.strictEqual(p0deployCalls.length, 1);
+        }).pipe(Effect.ensuring(cleanup));
+      }),
+    );
+
+    it.effect("refuses to hold a p0deploy request whose config cannot be read", () =>
+      Effect.gen(function* () {
+        const directory = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0-approval-bad-")),
+        );
+        const cleanup = Effect.promise(() =>
+          NodeFSP.rm(directory, { recursive: true, force: true }),
+        ).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              delete projectRoots[PROJECT];
+            }),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          yield* Effect.promise(() =>
+            NodeFSP.writeFile(NodePath.join(directory, "p0deploy.json"), "{not json"),
+          );
+          projectRoots[PROJECT] = directory;
+          const deploy = yield* DeployService;
+          const { accountId } = yield* deploy.link({ pluginId: "p0deploy", token: "token" });
+          yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
+          const message = yield* failureOf(
+            deploy.start({
+              projectId: PROJECT,
+              accountId,
+              sourceKind: "local-build",
+              threadId: ASKING,
+            }),
+          );
+          assert.include(message, "nothing to approve");
+          assert.deepStrictEqual((yield* deploy.overview).approvals, []);
+        }).pipe(Effect.ensuring(cleanup));
       }),
     );
   });
