@@ -82,13 +82,13 @@ function makeFakeSelfRelayLayer(
         hooks.onStateChange?.(ref.state);
       }),
     status: Effect.succeed({
-      signupUrl: null,
       slug: ref.state.slug,
       linked: ref.state.linked,
       connected: ref.state.connected,
       relayUrl: ref.state.relayUrl,
       publicOrigin: ref.state.slug ? `https://${ref.state.slug}.relay.example.com` : null,
       certificate: ref.state.linked ? "ready" : "unlinked",
+      problem: null,
       acmeAccountUri: null,
       caaRecords: [],
       publicHosts: ref.state.publicHosts,

@@ -32,8 +32,14 @@ command -v pct >/dev/null && command -v pveam >/dev/null || die "Run this on a P
 
 first_storage() { pvesm status -content "$1" 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}'; }
 
-[ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname (relay.example.com)"
+[ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname"
 [ -n "$RELAY_HOST" ] || die "A relay hostname is required."
+relay_host_lower="$(printf '%s' "$RELAY_HOST" | tr '[:upper:]' '[:lower:]')"
+case "$relay_host_lower" in
+  example.com | *.example.com | example.net | *.example.net | example.org | *.example.org)
+    die "RELAY_HOST is still the documentation placeholder ($RELAY_HOST). Use a domain you own."
+    ;;
+esac
 [ -n "${RELAY_ACME_EMAIL+set}" ] || ask RELAY_ACME_EMAIL "ACME email for its certificate (optional)"
 [ -n "${RELAY_ADMIN_USER+set}" ] || ask RELAY_ADMIN_USER "Relay account to create (optional)"
 if [ -n "$RELAY_ADMIN_USER" ] && [ -z "${P0_RELAY_USER_PASSWORD:-}" ]; then

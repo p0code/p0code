@@ -5,6 +5,7 @@ import * as NodeCrypto from "node:crypto";
 import { Client, crypto } from "acme-client";
 import { expect, it, vi } from "vite-plus/test";
 import { AcmeCertificateManager, HttpChallengeStore } from "./certificates.ts";
+import { certificateRetryDelay } from "./errors.ts";
 import { testCertificate } from "./testing/certificate.ts";
 
 it("issues HTTP-01 certificates once per host, persists keys, reuses them after restart and renews at two thirds", async () => {
@@ -172,6 +173,74 @@ it("keeps private keys in the key store and moves keys earlier versions wrote to
     expect(JSON.parse(await NodeFSP.readFile(certificatePath, "utf8"))).toEqual({
       cert: fixture.cert.toString(),
     });
+  } finally {
+    manager.close();
+    vi.useRealTimers();
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("waits out the backoff after a failed order instead of retrying on every handshake", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0code-certs-"));
+  const epoch = Date.parse("2026-01-01T00:00:00Z");
+  vi.useFakeTimers({ toFake: ["Date"], now: epoch });
+  const onError = vi.fn<(error: Error, retryAt: number) => void>();
+  const manager = new AcmeCertificateManager({
+    directory,
+    challenges: new HttpChallengeStore(),
+    byo: {
+      cert: NodePath.join(directory, "missing.pem"),
+      key: NodePath.join(directory, "missing.key"),
+    },
+    onError,
+  });
+  try {
+    const first = await manager.getSecureContext("relay.test").catch((error: unknown) => error);
+    const second = await manager.getSecureContext("relay.test").catch((error: unknown) => error);
+
+    expect(first).toBeInstanceOf(Error);
+    expect(second).toBe(first);
+    expect(onError).toHaveBeenCalledTimes(1);
+    // The first retry waits the five-minute base delay.
+    expect(onError.mock.calls[0]![1]).toBe(epoch + 300_000);
+  } finally {
+    vi.useRealTimers();
+    manager.close();
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("reports success when a background retry recovers from a failed order", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0code-cert-retry-"));
+  const fixture = testCertificate(directory, "abcdef.relay.test");
+  const onSuccess = vi.fn();
+  const manager = new AcmeCertificateManager({
+    directory: NodePath.join(directory, "managed"),
+    challenges: new HttpChallengeStore(),
+    directoryUrl: "https://acme.invalid/directory",
+    onSuccess,
+  });
+  using _account = vi
+    .spyOn(Client.prototype, "createAccount")
+    .mockResolvedValue({ status: "valid", orders: "https://acme.invalid/orders" });
+  using _uri = vi
+    .spyOn(Client.prototype, "getAccountUrl")
+    .mockReturnValue("https://acme.invalid/acct/123");
+  using _csr = vi.spyOn(crypto, "createCsr").mockResolvedValue([fixture.key, Buffer.from("csr")]);
+  using issued = vi
+    .spyOn(Client.prototype, "auto")
+    .mockRejectedValueOnce(new Error("port 80 is closed"))
+    .mockResolvedValue(fixture.cert.toString());
+  vi.useFakeTimers();
+  try {
+    await expect(manager.getSecureContext("abcdef.relay.test")).rejects.toThrow(
+      "port 80 is closed",
+    );
+    expect(onSuccess).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(certificateRetryDelay(0));
+    await expect(manager.getSecureContext("abcdef.relay.test")).resolves.toBeDefined();
+    expect(issued).toHaveBeenCalledTimes(2);
+    expect(onSuccess).toHaveBeenCalledWith("abcdef.relay.test");
   } finally {
     manager.close();
     vi.useRealTimers();

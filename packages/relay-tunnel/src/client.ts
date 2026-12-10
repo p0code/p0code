@@ -93,6 +93,12 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
       handshakeTimeout: 10_000,
     });
     this.ws = ws;
+    let authenticated = false;
+    let failureReported = false;
+    const report = (error: unknown): void => {
+      failureReported = true;
+      this.report(error);
+    };
     const authTimer = setTimeout(() => ws.terminate(), 10_000);
     const authenticate = (data: WebSocket.RawData, binary: boolean): void => {
       if (this.stopped || this.ws !== ws) return;
@@ -117,6 +123,7 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
           );
         } else if (value.type === "authenticated") {
           clearTimeout(authTimer);
+          authenticated = true;
           ws.off("message", authenticate);
           const maxStreams = "maxStreams" in value ? value.maxStreams : 128;
           if (
@@ -135,15 +142,22 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
           this.emit("connected", relayInfo);
         } else throw new Error("Authentication rejected");
       } catch (error) {
-        this.report(error);
+        report(error);
         ws.terminate();
       }
     };
     ws.on("message", authenticate);
-    ws.on("error", (error) => this.report(error));
-    ws.once("close", () => {
+    ws.on("error", report);
+    ws.once("close", (code: number, reason: Buffer) => {
       clearTimeout(authTimer);
       if (this.ws !== ws) return;
+      // A relay that rejects the handshake closes instead of sending an auth error.
+      if (!authenticated && !failureReported && !this.stopped)
+        this.report(
+          new Error(
+            `Relay closed the connection (${code ?? "unknown"})${reason ? `: ${reason.toString()}` : ""}`,
+          ),
+        );
       this.relayInfo = undefined;
       this.emit("disconnected");
       if (this.stopped) return;
@@ -200,10 +214,9 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
     });
     const timer = setTimeout(() => tls.destroy(new Error("TLS handshake timeout")), 30_000);
     tls.once("close", () => clearTimeout(timer));
-    tls.on("error", (error) => {
-      this.report(error);
-      stream.destroy();
-    });
+    // A visitor aborting one forwarded connection is not a tunnel failure; reporting it here
+    // would pin the shared relay status until the tunnel reconnects.
+    tls.on("error", () => stream.destroy());
     tls.once("secure", () => {
       clearTimeout(timer);
       if (!tls.servername || tls.servername !== hostname) {
@@ -212,8 +225,7 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
       }
       try {
         this.options.onSecureConnection(tls, metadata);
-      } catch (error) {
-        this.report(error);
+      } catch {
         tls.destroy();
       }
     });
