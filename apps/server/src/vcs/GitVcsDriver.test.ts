@@ -292,6 +292,30 @@ it.effect("ignores macOS app data for a project inside a home-rooted repository"
       (yield* withMacosHome(driver.statusDetailsLocal(cloudProject))).hasWorkingTreeChanges,
     );
     assert.isNull(yield* withMacosHome(checkpoints.resolveCleanHead(cloudProject)));
+    // Committing everything from there takes only its own folder, not the rest of Library.
+    yield* withMacosHome(driver.commit(cloudProject, "Cloud notes", "", { stage: {} }));
+    const afterCloud = yield* git(["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert.deepEqual(afterCloud.stdout.split("\n").filter(Boolean), [
+      "Library/Mobile Documents/proj/notes.md",
+      "proj/app.ts",
+    ]);
+    // Opened with other casing, it still sees its own files.
+    const lowerCaseProject = path.join(home, "library", "Mobile Documents", "proj");
+    yield* fileSystem.writeFileString(path.join(cloudProject, "notes.md"), "edited\n");
+    if (yield* fileSystem.exists(lowerCaseProject)) {
+      assert.isTrue(
+        (yield* withMacosHome(driver.statusDetailsLocal(lowerCaseProject))).hasWorkingTreeChanges,
+      );
+    }
+    // With Library gitignored, only the project's tracked changes are committed.
+    yield* fileSystem.writeFileString(path.join(home, ".gitignore"), "Library/\n");
+    yield* git(["add", ".gitignore"]);
+    yield* git(["commit", "-m", "ignore library"]);
+    yield* withMacosHome(driver.commit(cloudProject, "Edit notes", "", { stage: {} }));
+    assert.equal(
+      (yield* git(["show", "HEAD:Library/Mobile Documents/proj/notes.md"])).stdout,
+      "edited\n",
+    );
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 

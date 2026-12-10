@@ -55,7 +55,7 @@ import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
 import {
   macosAppDataGitExclusions,
   macosAppDataRepoExclusions,
-  repoExcludePathspecs,
+  repoAppDataPathspecs,
 } from "./macosAppDataGitExclusions.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
@@ -2271,11 +2271,11 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         ),
         Effect.orElseSucceed(() => null),
       );
-      const appDataPathspecs = repoExcludePathspecs(
-        (yield* macosAppDataRepoExclusions(cwd, readRoot).pipe(
+      const appDataPathspecs = repoAppDataPathspecs(
+        yield* macosAppDataRepoExclusions(cwd, readRoot).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
-        )).exclusions,
+        ),
       );
       // One status reads both, so a moving HEAD cannot pair one commit with another's cleanliness.
       const status = yield* execute({
