@@ -3265,3 +3265,31 @@ it.live("pauses agent cache cleanup when a thread in another project is running"
     }),
   ),
 );
+
+it.live("deletes dependency folders only where nothing is using them", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const fixture = yield* cleanupFixture();
+      const folder = (name: string) => `${fixture.config.baseDir}/deps/${name}`;
+      for (const name of ["idle", "running", "terminal", "settling"])
+        yield* fixture.fs.makeDirectory(`${folder(name)}/node_modules/dep`, { recursive: true });
+      const thread = (name: string, overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
+        shell({ id: ThreadId.make(name), worktreePath: folder(name), ...overrides });
+      fixture.setThreads([
+        thread("idle"),
+        thread("running", { status: "running", activeRunId: RunId.make("busy") }),
+        thread("terminal"),
+        thread("settling"),
+      ]);
+      yield* fixture.openTerminal({ cwd: folder("terminal"), worktreePath: null });
+      fixture.setPendingSettleScripts(["settling"]);
+
+      const result = yield* fixture.service.purgeDependencyFolders;
+
+      expect(result).toMatchObject({ removed: 1, failed: 0, skipped: 3 });
+      expect(yield* fixture.fs.exists(`${folder("idle")}/node_modules`)).toBe(false);
+      for (const name of ["running", "terminal", "settling"])
+        expect(yield* fixture.fs.exists(`${folder(name)}/node_modules`)).toBe(true);
+    }),
+  ),
+);

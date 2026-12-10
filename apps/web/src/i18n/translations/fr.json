@@ -16447,10 +16447,10 @@
       }
     ]
   ],
-  "3138a45e975cecd6": [["count"], " ignorés, car utilisés par des fils en cours."],
+  "f0241a4d226f27ba": [["count"], " ignoré(s) car encore utilisé(s)."],
   "4f6e865a999d0dd1": [["count"], " n’ont pas pu être supprimés."],
   "a0f461534d81f555": "Supprimer les dossiers de dépendances",
-  "e7aeab0c158709a9": "Supprime node_modules, .next, .turbo et .venv dans chaque projet et worktree. Les dossiers utilisés par des fils en cours sont conservés.",
+  "012c69037549f0d4": "Supprime node_modules, .next, .turbo et .venv dans chaque projet et worktree. Les dossiers utilisés par un fil en cours ou un terminal ouvert sont conservés.",
   "78b926809086135f": "Suppression…",
   "dda0b75fc5854fda": "Supprimer",
   "69a884e0636c4ba8": ["Connecté en tant que ", ["account"]],

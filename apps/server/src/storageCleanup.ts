@@ -2679,36 +2679,49 @@ const make = Effect.gen(function* () {
     );
   const purgeDependencyFolders = storageLock.withPermit(
     Effect.gen(function* () {
-      const { projects, threads } = yield* readThreads();
-      const settings = yield* settingsService.getSettings;
-      const now = yield* Clock.currentTimeMillis;
-      const projectRoot = new Map(projects.map((project) => [project.id, project.workspaceRoot]));
-      const cwd = (thread: OrchestrationV2ThreadShell) =>
-        thread.worktreePath ?? projectRoot.get(thread.projectId) ?? null;
       const real = (target: string) =>
         fs.realPath(target).pipe(Effect.orElseSucceed(() => path.resolve(target)));
+      const snapshot = yield* readThreads();
+      const projectRoot = new Map(
+        snapshot.projects.map((project) => [project.id, project.workspaceRoot]),
+      );
+      const cwd = (thread: OrchestrationV2ThreadShell) =>
+        thread.worktreePath ?? projectRoot.get(thread.projectId) ?? null;
       // Tracked folders count too: a project rooted at the home folder is refused, its folders are not.
       const roots = [
-        ...projects.flatMap((project) => [
+        ...snapshot.projects.flatMap((project) => [
           project.workspaceRoot,
           ...(project.trackedFolders ?? []).map((folder) => folder.path),
         ]),
-        ...threads.map(cwd),
+        ...snapshot.threads.map(cwd),
       ].filter((root): root is string => root !== null && !isWslSharePath(root));
-      // A running thread's checkout, and the one this server runs from in development.
-      const serverDir = yield* real(import.meta.dirname);
-      const busyRoots = [
-        ...(yield* Effect.forEach(
-          threads.filter((thread) => !threadIdle(thread, now, settings)).map(cwd),
-          (root) => (root === null || isWslSharePath(root) ? Effect.succeed(null) : real(root)),
-        )),
-        ...(yield* Effect.forEach(roots, real)).filter((root) => inside(root, serverDir)),
-        // A thread working from the home folder would otherwise keep every project.
-      ].filter((root): root is string => root !== null && !tooBroad(root));
       const folders = yield* Effect.tryPromise({
         try: () => findDependencyFolders(roots),
         catch: inspectionFailure,
       });
+      // Read what is in use after the scan, which can take a while, so a thread started
+      // meanwhile still keeps its folders.
+      const { threads } = yield* readThreads();
+      const settings = yield* settingsService.getSettings;
+      const now = yield* Clock.currentTimeMillis;
+      const openTerminals = (yield* terminals.listMetadata)
+        .filter((terminal) => terminal.status === "starting" || terminal.status === "running")
+        .flatMap((terminal) => [terminal.cwd, terminal.worktreePath]);
+      const busyPaths = [
+        ...threads
+          .filter(
+            (thread) => !threadIdle(thread, now, settings) || pendingSettleScripts.has(thread.id),
+          )
+          .map(cwd),
+        ...openTerminals,
+      ].filter((root): root is string => root !== null && !isWslSharePath(root));
+      // The checkout this server runs from in development.
+      const serverDir = yield* real(import.meta.dirname);
+      const busyRoots = [
+        ...(yield* Effect.forEach(busyPaths, real)),
+        ...(yield* Effect.forEach(roots, real)).filter((root) => inside(root, serverDir)),
+        // A thread working from the home folder would otherwise keep every project.
+      ].filter((root) => !tooBroad(root));
       const ready = folders.filter((folder) => !busyRoots.some((root) => inside(root, folder)));
       const result = yield* Effect.tryPromise({
         try: () => deleteDependencyFolders(ready),

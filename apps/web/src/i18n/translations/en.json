@@ -16208,10 +16208,10 @@
       }
     ]
   ],
-  "3138a45e975cecd6": ["Skipped ", ["count"], " in use by running threads."],
+  "f0241a4d226f27ba": ["Skipped ", ["count"], " still in use."],
   "4f6e865a999d0dd1": [["count"], " could not be deleted."],
   "a0f461534d81f555": "Delete dependency folders",
-  "e7aeab0c158709a9": "Deletes node_modules, .next, .turbo and .venv in every project and worktree. Folders used by running threads are kept.",
+  "012c69037549f0d4": "Deletes node_modules, .next, .turbo and .venv in every project and worktree. Folders a running thread or open terminal is using are kept.",
   "78b926809086135f": "Deleting…",
   "dda0b75fc5854fda": "Delete",
   "69a884e0636c4ba8": ["Signed in as ", ["account"]],

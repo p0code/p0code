@@ -16310,10 +16310,10 @@
       }
     ]
   ],
-  "3138a45e975cecd6": ["Hoppade över ", ["count"], " som används av pågående trådar."],
+  "f0241a4d226f27ba": ["Hoppade över ", ["count"], " som fortfarande används."],
   "4f6e865a999d0dd1": [["count"], " kunde inte tas bort."],
   "a0f461534d81f555": "Ta bort beroendemappar",
-  "e7aeab0c158709a9": "Tar bort node_modules, .next, .turbo och .venv i varje projekt och worktree. Mappar som används av pågående trådar behålls.",
+  "012c69037549f0d4": "Tar bort node_modules, .next, .turbo och .venv i alla projekt och worktrees. Mappar som en körande tråd eller en öppen terminal använder behålls.",
   "78b926809086135f": "Tar bort…",
   "dda0b75fc5854fda": "Ta bort",
   "69a884e0636c4ba8": ["Inloggad som ", ["account"]],

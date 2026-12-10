@@ -53,7 +53,7 @@ export function DependencyFoldersPurge({
                 other: part`Deleted ${{ count: removed }} folders and freed ${{ size: formatBytes(bytesFreed) }}.`,
               },
             )}`,
-        skipped > 0 ? gt`Skipped ${{ count: skipped }} in use by running threads.` : "",
+        skipped > 0 ? gt`Skipped ${{ count: skipped }} still in use.` : "",
         failed > 0 ? gt`${{ count: failed }} could not be deleted.` : "",
       ]
         .filter(Boolean)
@@ -66,7 +66,7 @@ export function DependencyFoldersPurge({
       title={gt`Delete dependency folders`}
       description={
         status ||
-        gt`Deletes node_modules, .next, .turbo and .venv in every project and worktree. Folders used by running threads are kept.`
+        gt`Deletes node_modules, .next, .turbo and .venv in every project and worktree. Folders a running thread or open terminal is using are kept.`
       }
       control={
         <Button variant="outline" size="sm" disabled={pending} onClick={() => void run()}>

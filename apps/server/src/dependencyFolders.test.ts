@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { deleteDependencyFolders, findDependencyFolders } from "./dependencyFolders.ts";
 
 let base: string;
@@ -41,6 +41,19 @@ it("finds dependency folders across a monorepo without entering them or hidden f
 
 it("refuses the home folder as a root", async () => {
   expect(await findDependencyFolders([NodeOS.homedir()])).toEqual([]);
+});
+
+it("refuses a linked home folder by its real path", async () => {
+  await mkdir("real-home", "project", "node_modules");
+  const link = NodePath.join(base, "home-link");
+  await NodeFSP.symlink(NodePath.join(base, "real-home"), link);
+  vi.stubEnv("HOME", link);
+  try {
+    expect(await findDependencyFolders([NodePath.join(base, "real-home")])).toEqual([]);
+    expect(await findDependencyFolders([base])).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("deletes the folders and leaves the project", async () => {

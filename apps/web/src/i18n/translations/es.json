@@ -16377,10 +16377,10 @@
       }
     ]
   ],
-  "3138a45e975cecd6": ["Se omitieron ", ["count"], " en uso por hilos en ejecución."],
+  "f0241a4d226f27ba": ["Se omitieron ", ["count"], " que siguen en uso."],
   "4f6e865a999d0dd1": [["count"], " no se pudieron eliminar."],
   "a0f461534d81f555": "Eliminar carpetas de dependencias",
-  "e7aeab0c158709a9": "Elimina node_modules, .next, .turbo y .venv en cada proyecto y worktree. Se conservan las carpetas que usan hilos en ejecución.",
+  "012c69037549f0d4": "Elimina node_modules, .next, .turbo y .venv en cada proyecto y worktree. Se conservan las carpetas que usa un hilo en ejecución o una terminal abierta.",
   "78b926809086135f": "Eliminando…",
   "dda0b75fc5854fda": "Eliminar",
   "69a884e0636c4ba8": ["Sesión iniciada como ", ["account"]],

@@ -16430,10 +16430,10 @@
       }
     ]
   ],
-  "3138a45e975cecd6": [["count"], " übersprungen, da von laufenden Threads verwendet."],
+  "f0241a4d226f27ba": [["count"], " übersprungen, da noch in Benutzung."],
   "4f6e865a999d0dd1": [["count"], " konnten nicht gelöscht werden."],
   "a0f461534d81f555": "Abhängigkeitsordner löschen",
-  "e7aeab0c158709a9": "Löscht node_modules, .next, .turbo und .venv in jedem Projekt und Worktree. Ordner, die laufende Threads nutzen, bleiben erhalten.",
+  "012c69037549f0d4": "Löscht node_modules, .next, .turbo und .venv in jedem Projekt und Worktree. Ordner, die ein laufender Thread oder ein offenes Terminal nutzt, bleiben erhalten.",
   "78b926809086135f": "Wird gelöscht…",
   "dda0b75fc5854fda": "Löschen",
   "69a884e0636c4ba8": ["Angemeldet als ", ["account"]],

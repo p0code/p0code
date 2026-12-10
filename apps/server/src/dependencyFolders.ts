@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -11,10 +12,24 @@ export const DEPENDENCY_FOLDER_NAMES: ReadonlySet<string> = new Set([
   ".venv",
 ]);
 
-/** True for the root and the home folder, or any folder above them. */
-export function tooBroad(root: string) {
+function realHome() {
   const home = NodePath.resolve(NodeOS.homedir());
-  return root === NodePath.dirname(root) || root === home || home.startsWith(root + NodePath.sep);
+  try {
+    return NodeFS.realpathSync(home);
+  } catch {
+    return home;
+  }
+}
+
+/** True for the root and the home folder, or any folder above them. Takes a real path. */
+export function tooBroad(root: string) {
+  // Both spellings, or a linked home folder would slip past.
+  return (
+    root === NodePath.dirname(root) ||
+    [NodePath.resolve(NodeOS.homedir()), realHome()].some(
+      (home) => root === home || home.startsWith(root + NodePath.sep),
+    )
+  );
 }
 
 /**
@@ -31,11 +46,13 @@ export async function findDependencyFolders(roots: readonly string[]) {
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const child = NodePath.join(directory, entry.name);
-      if (DEPENDENCY_FOLDER_NAMES.has(entry.name)) found.add(child);
-      else if (!entry.name.startsWith(".")) {
-        const stat = await NodeFSP.lstat(child).catch(() => null);
-        if (stat?.dev === device) await visit(child, device);
-      }
+      const isDependency = DEPENDENCY_FOLDER_NAMES.has(entry.name);
+      if (!isDependency && entry.name.startsWith(".")) continue;
+      // A folder on another drive is a mount (a Docker volume, say); leave it alone.
+      const stat = await NodeFSP.lstat(child).catch(() => null);
+      if (stat?.dev !== device) continue;
+      if (isDependency) found.add(child);
+      else await visit(child, device);
     }
   }
   for (const root of roots) {
@@ -69,8 +86,10 @@ export async function deleteDependencyFolders(folders: readonly string[]) {
   let failed = 0;
   for (const folder of folders) {
     try {
-      // A link put in its place since the scan points somewhere else; leave it.
-      if (!(await NodeFSP.lstat(folder)).isDirectory()) continue;
+      // A link or mount put in its place since the scan points somewhere else; leave it.
+      const stat = await NodeFSP.lstat(folder);
+      if (!stat.isDirectory() || stat.dev !== (await NodeFSP.lstat(NodePath.dirname(folder))).dev)
+        continue;
       await NodeFSP.rm(folder, { recursive: true, force: true, maxRetries: 2 });
       removed++;
     } catch {
