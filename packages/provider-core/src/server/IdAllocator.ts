@@ -368,16 +368,26 @@ export const layer: Layer.Layer<IdAllocatorV2> = Layer.succeed(
           parts: ["fixture", input.fixtureName],
           make: ProjectId.make,
         })(input),
+      // Threads the server starts get a bare UUID, like the ones the UI makes, since the id is
+      // what people copy and paste. Test fixtures keep a readable prefix.
       thread: (input) =>
-        randomId<ThreadId, typeof input>({
-          kind: "thread",
-          prefix: "thread",
-          parts: [
-            ...(input.fixtureName === undefined ? [] : ["fixture", input.fixtureName]),
-            ...(input.projectId === undefined ? [] : ["project", input.projectId]),
-          ],
-          make: ThreadId.make,
-        })(input),
+        input.fixtureName === undefined
+          ? randomUuidV4.pipe(
+              Effect.map(ThreadId.make),
+              Effect.mapError(
+                (cause) => new IdAllocatorV2AllocationError({ kind: "thread", input, cause }),
+              ),
+            )
+          : randomId<ThreadId, typeof input>({
+              kind: "thread",
+              prefix: "thread",
+              parts: [
+                "fixture",
+                input.fixtureName,
+                ...(input.projectId === undefined ? [] : ["project", input.projectId]),
+              ],
+              make: ThreadId.make,
+            })(input),
       message: (input) =>
         randomId<MessageId, typeof input>({
           kind: "message",
