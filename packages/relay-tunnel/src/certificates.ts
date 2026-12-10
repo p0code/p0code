@@ -3,6 +3,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import * as NodeTls from "node:tls";
 import { Client, crypto, directory } from "acme-client";
+import { certificateRetryDelay } from "./errors.ts";
 
 export class HttpChallengeStore {
   private readonly entries = new Map<string, string>();
@@ -34,7 +35,8 @@ export interface CertificateManagerOptions {
   email?: string;
   directoryUrl?: string;
   byo?: CertificateFiles;
-  onError?: (error: Error) => void;
+  /** `retryAt` is when the manager tries again; ACME failures retry with exponential backoff. */
+  onError?: (error: Error, retryAt: number) => void;
 }
 interface CertificateEntry {
   context: NodeTls.SecureContext;
@@ -51,6 +53,7 @@ export class AcmeCertificateManager {
   private readonly entries = new Map<string, CertificateEntry>();
   private readonly pending = new Map<string, Promise<NodeTls.SecureContext>>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly failures = new Map<string, number>();
   private accountKey: Promise<Buffer> | undefined;
   private stopped = false;
   accountUri: string | null = null;
@@ -66,11 +69,18 @@ export class AcmeCertificateManager {
     const existing = this.pending.get(hostname);
     if (existing) return existing;
     const result = this.load(hostname)
+      .then((context) => {
+        this.failures.delete(hostname);
+        return context;
+      })
       .catch((error: unknown) => {
+        const attempt = this.failures.get(hostname) ?? 0;
+        this.failures.set(hostname, attempt + 1);
+        const retryAt = Date.now() + certificateRetryDelay(attempt);
+        this.options.onError?.(error instanceof Error ? error : new Error(String(error)), retryAt);
+        this.schedule(hostname, retryAt - Date.now());
         const valid = this.entries.get(hostname);
         if (!valid || valid.expiresAt <= Date.now()) throw error;
-        this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
-        this.schedule(hostname, 60_000);
         return valid.context;
       })
       .finally(() => this.pending.delete(hostname));
@@ -248,12 +258,8 @@ export class AcmeCertificateManager {
     clearTimeout(this.timers.get(hostname));
     if (this.stopped) return;
     const timer = setTimeout(
-      () => {
-        void this.getSecureContext(hostname).catch((error: unknown) => {
-          this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
-          this.schedule(hostname, 60_000);
-        });
-      },
+      // A failed attempt schedules its own backoff in getSecureContext's catch.
+      () => void this.getSecureContext(hostname).catch(() => {}),
       Math.min(delay, 2_147_483_647),
     );
     timer.unref();
