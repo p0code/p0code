@@ -8,6 +8,7 @@ import {
   derivePhysicalProjectKey,
   isPickableProjectMember,
   resolveScratchProjectScopeKey,
+  SCRATCH_PROJECT_SCOPE_KEY,
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
@@ -119,7 +120,17 @@ export function resolveSidebarProjectScopeKeys(input: {
   readonly canClearMissingScope?: boolean;
 }): string[] {
   return [
-    ...new Set(input.keys.flatMap((key) => resolveSidebarProjectScopeKey({ ...input, key }) ?? [])),
+    ...new Set(
+      input.keys.flatMap((key) => {
+        const resolved =
+          key === SCRATCH_PROJECT_SCOPE_KEY
+            ? SCRATCH_PROJECT_SCOPE_KEY
+            : resolveSidebarProjectScopeKey({ ...input, key });
+        if (resolved !== SCRATCH_PROJECT_SCOPE_KEY) return resolved ?? [];
+        // A merged "No project" saved before each machine got its own row still selects them all.
+        return input.groups.filter((group) => group.isScratch).map((group) => group.projectKey);
+      }),
+    ),
   ];
 }
 

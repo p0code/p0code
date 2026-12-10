@@ -376,17 +376,23 @@ function shownUnderActiveProfile(
   return active === undefined || assigned === undefined || assigned.id === active.id;
 }
 
-/** Whether a project shows under the active profile. Scratch ("No project") stays in every profile. */
+/**
+ * Whether a project shows under the active profile. An unfiled scratch ("No project") stays in
+ * every profile; once a project is filed, scratch included, it shows only there.
+ */
 export function isProjectInActiveAccountProfile(
   settings: ProjectProfileSettings | null | undefined,
   projectId: ProjectId,
   options?: { readonly isScratch?: boolean | undefined },
 ): boolean {
-  return (
-    settings == null ||
-    options?.isScratch === true ||
-    shownUnderActiveProfile(settings, projectAccountProfile(settings, projectId))
-  );
+  if (settings == null) return true;
+  if (
+    options?.isScratch === true &&
+    explicitProjectAccountProfile(settings, projectId) === undefined
+  ) {
+    return true;
+  }
+  return shownUnderActiveProfile(settings, projectAccountProfile(settings, projectId));
 }
 
 /** Whether a thread shows under the active profile. Never hides with fewer than two profiles. */

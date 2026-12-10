@@ -181,7 +181,7 @@ function ProjectAccountProfileRow({
     primarySeparating,
   );
   const choices = projectAccountProfileChoices(settings, first.id);
-  if (choices === null || members.every((member) => member.isScratch)) return null;
+  if (choices === null) return null;
   const assigned = choices.profiles.find((profile) => profile.id === choices.assignedId);
   return (
     <SettingsRow

@@ -13,7 +13,9 @@ import { normalizeProjectPathForComparison, preferredPathSeparator } from "./pro
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
+// A NUL reserves the scratch key namespace outside valid repository identities. A merged scratch
+// scope saved before each machine's "No project" got its own row still resolves to every scratch row.
+export const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
 
 export interface ProjectGroupingSettings {
   readonly sidebarProjectGroupingMode: SidebarProjectGroupingMode;

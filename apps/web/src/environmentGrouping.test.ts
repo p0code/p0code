@@ -1,8 +1,10 @@
 import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { SCRATCH_PROJECT_SCOPE_KEY } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
   buildSidebarProjectSnapshots,
+  resolveSidebarProjectScopeKeys,
 } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
 
@@ -89,6 +91,52 @@ describe("environment grouping", () => {
     });
     expect(pickerEntry?.isPreferred).toBe(true);
     expect(pickerEntry?.targetProject.id).toBe(canonical.id);
+  });
+
+  it("keeps each machine's No project on its own row and scope", () => {
+    const localScratch = makeProject({
+      id: ProjectId.make("scratch-local"),
+      title: "No project",
+      workspaceRoot: "/local/scratch",
+      isScratch: true,
+    });
+    const remoteScratch = makeProject({
+      id: ProjectId.make("scratch-remote"),
+      environmentId: remoteEnvironmentId,
+      title: "No project",
+      workspaceRoot: "/remote/scratch",
+      isScratch: true,
+    });
+    const ordinary = makeProject({ id: ProjectId.make("ordinary") });
+    const groups = buildSidebarProjectSnapshots({
+      projects: [localScratch, remoteScratch, ordinary],
+      settings: defaultGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: () => null,
+    });
+
+    const scratchGroups = groups.filter((group) => group.isScratch);
+    expect(scratchGroups.map((group) => group.memberProjectRefs)).toEqual([
+      [{ environmentId: primaryEnvironmentId, projectId: localScratch.id }],
+      [{ environmentId: remoteEnvironmentId, projectId: remoteScratch.id }],
+    ]);
+    expect(new Set(scratchGroups.map((group) => group.projectKey)).size).toBe(2);
+
+    // A merged "No project" scope saved before the split still selects both machines.
+    expect(
+      resolveSidebarProjectScopeKeys({
+        groups,
+        keys: [SCRATCH_PROJECT_SCOPE_KEY],
+        settings: defaultGroupingSettings,
+      }).sort(),
+    ).toEqual(scratchGroups.map((group) => group.projectKey).sort());
+    expect(
+      resolveSidebarProjectScopeKeys({
+        groups,
+        keys: [scratchGroups[1]!.projectKey],
+        settings: defaultGroupingSettings,
+      }),
+    ).toEqual([scratchGroups[1]!.projectKey]);
   });
 
   it("keeps the current environment when available and falls back otherwise", () => {

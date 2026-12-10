@@ -1510,9 +1510,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (!api) return;
       const [firstProjectRef] = group.memberProjectRefs;
       const profileChoices =
-        group.isScratch || firstProjectRef === undefined
-          ? null
-          : readProjectAccountProfileChoices(firstProjectRef);
+        firstProjectRef === undefined ? null : readProjectAccountProfileChoices(firstProjectRef);
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(

@@ -44,7 +44,8 @@ export function useSidebarProjectGroups() {
   const unsortedGroups = buildSidebarProjectSnapshots(
     {
       projects: sortOrder === "manual" ? orderedProjects : projects,
-      groupScratchProjects: true,
+      // Each machine's "No project" is its own row, so its threads and profile stay that machine's.
+      groupScratchProjects: false,
       settings: groupingSettings,
       primaryEnvironmentId,
       resolveEnvironmentLabel: (environmentId) => labels.get(environmentId) ?? null,

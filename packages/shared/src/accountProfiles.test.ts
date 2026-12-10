@@ -351,6 +351,54 @@ describe("project separation", () => {
     ).toBe(true);
   });
 
+  it("keeps an unfiled scratch project in every profile and files it once assigned", () => {
+    // An unfiled "No project" stays reachable from every profile.
+    expect(
+      isProjectInActiveAccountProfile(projectSettings("personal"), scratchProject, {
+        isScratch: true,
+      }),
+    ).toBe(true);
+    expect(
+      isProjectInActiveAccountProfile(projectSettings("work"), scratchProject, {
+        isScratch: true,
+      }),
+    ).toBe(true);
+
+    // Filed, it follows its profile like any project, and its threads follow it.
+    const filedScratch = {
+      ...projectSettings("personal"),
+      projectAccountProfileIds: { [scratchProject]: work },
+      threadAccountProfileIds: { [ThreadId.make("thread-personal")]: personalProfile },
+    };
+    expect(isProjectInActiveAccountProfile(filedScratch, scratchProject, { isScratch: true })).toBe(
+      false,
+    );
+    expect(
+      isProjectInActiveAccountProfile(
+        { ...filedScratch, activeAccountProfileId: work },
+        scratchProject,
+        { isScratch: true },
+      ),
+    ).toBe(true);
+    expect(
+      isThreadInActiveAccountProfile(filedScratch, {
+        id: ThreadId.make("thread-personal"),
+        projectId: scratchProject,
+        isScratchProject: true,
+      }),
+    ).toBe(false);
+    expect(
+      isThreadInActiveAccountProfile(
+        { ...filedScratch, activeAccountProfileId: work },
+        {
+          id: ThreadId.make("thread-personal"),
+          projectId: scratchProject,
+          isScratchProject: true,
+        },
+      ),
+    ).toBe(true);
+  });
+
   it("hides nothing with a single profile", () => {
     const single = {
       ...projectSettings("personal"),
