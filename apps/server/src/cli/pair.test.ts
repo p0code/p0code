@@ -286,9 +286,7 @@ describe("p0 pair", () => {
           }),
         });
 
-        const output = yield* captureStdout(
-          runCli(["pair", "--base-dir", baseDir, "--show-token"]),
-        );
+        const output = yield* captureStdout(runCli(["pair", "--base-dir", baseDir]));
 
         assert.include(output, `Pairing with pair-test (${origin})`);
         assert.include(output, `Pairing URL: ${origin}/pair#token=`);
@@ -298,6 +296,7 @@ describe("p0 pair", () => {
         const token = /#token=([A-Z2-9]+)/.exec(output)?.[1];
         assert.isString(token);
         assert.include(output, `App link: ${buildPairingAppLink(`${origin}/pair#token=${token}`)}`);
+        assert.include(output, `Token: ${token}`);
 
         const listed = yield* captureStdout(
           runCli(["auth", "pairing", "list", "--base-dir", baseDir, "--json"]),
@@ -310,9 +309,11 @@ describe("p0 pair", () => {
         assert.equal(credentials[0]?.label, "p0 pair");
         assert.deepEqual(credentials[0]?.scopes, AuthStandardClientScopes);
 
-        const withoutFlag = yield* captureStdout(runCli(["pair", "--base-dir", baseDir]));
-        assert.match(withoutFlag, /Pairing URL: .*\/pair#token=[A-Z2-9]+/);
-        assert.include(withoutFlag, "Token: ");
+        // --show-token is a deprecated no-op that existing scripts still pass.
+        const withFlag = yield* captureStdout(
+          runCli(["pair", "--base-dir", baseDir, "--show-token"]),
+        );
+        assert.match(withFlag, /Pairing URL: .*\/pair#token=[A-Z2-9]+/);
       }),
     ).pipe(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

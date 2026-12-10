@@ -18,7 +18,7 @@ var version = "dev"
 
 const usage = `usage:
   p0tui [--continue] [--thread <id>]   open the terminal client
-  p0tui login <pairing-link>           sign in to another machine with a link from "p0 pair --show-token" or Settings → Sharing & access
+  p0tui login <pairing-link>           sign in to another machine with a link from "p0 pair" or Settings → Sharing & access
   p0tui logout                         forget saved sign-ins, other machines included
   p0tui version
 
@@ -132,7 +132,7 @@ func open(args []string) error {
 func signInLocally(opts *tui.Options, saved *rpcclient.Credentials) error {
 	host, err := rpcclient.FindLocalHost()
 	if errors.Is(err, rpcclient.ErrNoLocalHost) {
-		return errors.New("not signed in. Run p0tui on the machine running p0code, or \"p0tui login <link>\" with a link from \"p0 pair --show-token\"")
+		return errors.New("not signed in. Run p0tui on the machine running p0code, or \"p0tui login <link>\" with a link from \"p0 pair\"")
 	}
 	if err != nil {
 		return err
