@@ -64,8 +64,8 @@ export const macosAppDataRepoExclusions = Effect.fn("macosAppDataRepoExclusions"
 });
 
 /**
- * Pathspecs that work from any folder in the repository. `.` alone for a scoped project: Git
- * drops everything when `.` meets a `top` exclude, and the other app-data folder is outside it.
+ * Pathspecs that work from any folder in the repository. `.` alone for a scoped project: no
+ * app-data folder can sit inside a project that is itself inside one.
  */
 export const repoAppDataPathspecs = (input: {
   readonly scoped: boolean;
