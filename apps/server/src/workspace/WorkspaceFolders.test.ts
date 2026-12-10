@@ -270,6 +270,41 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
     }).pipe(Effect.provide(layerFor())),
   );
 
+  it.effect("skips macOS app data under a home-rooted scan", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* makeTempDir;
+      for (const folder of [
+        "projects/api/.git",
+        "Library/Containers/com.example.app/.git",
+        "Library/repo/.git",
+        ".Trash/old-repo/.git",
+      ]) {
+        yield* fileSystem.makeDirectory(path.join(home, folder), { recursive: true });
+      }
+      const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+      const scan = (workspaceRoot: string) =>
+        workspaceFolders
+          .scan({ workspaceRoot })
+          .pipe(
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.provideService(HostProcess.Platform, "darwin"),
+          );
+      const scanned = yield* scan(home);
+      assert.deepEqual(
+        scanned.folders.map((folder) => path.relative(home, folder.path)),
+        [path.join("projects", "api")],
+      );
+      // A project rooted inside the Library still walks its own folders.
+      const inside = yield* scan(path.join(home, "Library"));
+      assert.deepEqual(inside.folders.map((folder) => path.relative(home, folder.path)).sort(), [
+        path.join("Library", "Containers", "com.example.app"),
+        path.join("Library", "repo"),
+      ]);
+    }).pipe(Effect.provide(layerFor())),
+  );
+
   it.effect("finds the repositories inside a project folder from disk each time", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

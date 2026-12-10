@@ -256,6 +256,30 @@ describe("BrowserImport.importCookies", () => {
   );
 });
 
+describe("BrowserImport.listSources", () => {
+  it.effect("lists Safari without reading its app data container", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { importer, home } = yield* withImporter();
+      // A readable jar and a named profile a container listing would report.
+      const library = `${home}/Library/Containers/com.apple.Safari/Data/Library`;
+      yield* fileSystem.makeDirectory(`${library}/Cookies`, { recursive: true });
+      yield* fileSystem.writeFileString(`${library}/Cookies/Cookies.binarycookies`, "");
+      const profile = `${library}/WebKit/WebsiteDataStore/01234567-89ab-cdef-0123-456789abcdef/Cookies`;
+      yield* fileSystem.makeDirectory(profile, { recursive: true });
+      yield* fileSystem.writeFileString(`${profile}/Cookies.binarycookies`, "");
+
+      const safari = (yield* importer.listSources).find((source) => source.id === "safari");
+
+      assert.deepEqual(safari, {
+        id: "safari",
+        name: "Safari",
+        profiles: [{ directory: ".", name: "Safari" }],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
 describe("BrowserImport.checkBrowserImportPolicy", () => {
   it.effect("allows imports unless a readable policy turns them off, and fails closed", () =>
     Effect.gen(function* () {

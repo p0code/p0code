@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { FileFinder } from "@ff-labs/fff-node";
 import { it, afterEach, describe, expect } from "@effect/vitest";
@@ -152,6 +153,36 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           entries: [],
           truncated: false,
         });
+      }),
+    );
+
+    it.effect("does not descend into macOS app data under a home-rooted project", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const home = yield* makeTempDir();
+        yield* writeTextFile(home, "Documents/notes.txt");
+        yield* writeTextFile(home, "Library/Containers/com.example.app/secret.txt");
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        const list = (directoryPath: string) =>
+          workspaceEntries
+            .list({ cwd: home, directoryPath })
+            .pipe(
+              Effect.provideService(HostProcess.HomeDirectory, home),
+              Effect.provideService(HostProcess.Platform, "darwin"),
+            );
+
+        expect((yield* list("")).entries.map((entry) => entry.path)).toEqual(["Documents"]);
+        expect(yield* list("Library/Containers/com.example.app")).toEqual({
+          entries: [],
+          truncated: false,
+        });
+        const library = path.join(home, "Library");
+        const readPaths = vi.mocked(NodeFSP.readdir).mock.calls.map(([target]) => String(target));
+        expect(
+          readPaths.some(
+            (target) => target === library || target.startsWith(`${library}${path.sep}`),
+          ),
+        ).toBe(false);
       }),
     );
 

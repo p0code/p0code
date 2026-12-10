@@ -1,4 +1,5 @@
 import { FileFinder, type GrepResult } from "@ff-labs/fff-node";
+import * as NodeOS from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterEach, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -17,6 +18,15 @@ const testLayer = VcsProcess.layer.pipe(Layer.provideMerge(NodeServices.layer));
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+it.live("refuses to index the home folder on macOS, even with a trailing slash", () =>
+  Effect.gen(function* () {
+    const create = vi.spyOn(FileFinder, "create");
+    const error = yield* WorkspaceSearchIndex.make(`${NodeOS.homedir()}/`).pipe(Effect.flip);
+    expect(create).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(WorkspaceSearchIndex.WorkspaceSearchIndexCreateFailed);
+  }).pipe(Effect.provide(testLayer), Effect.provideService(HostProcess.Platform, "darwin")),
+);
 
 it.live("answers content searches with git grep while a slow content index builds", () =>
   Effect.gen(function* () {

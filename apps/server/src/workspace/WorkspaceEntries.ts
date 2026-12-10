@@ -25,6 +25,10 @@ import type {
   ProjectSearchEntriesResult,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  shouldSkipMacosAppDataDirectory,
+  walkerCrossesMacosAppData,
+} from "@t3tools/shared/macosAppData";
 import { isExplicitRelativePath, isNetworkPath, isWindowsAbsolutePath } from "@t3tools/shared/path";
 import { normalizeSearchQuery, PATH_QUERY_PREFIX_PATTERN } from "@t3tools/shared/searchRanking";
 
@@ -430,6 +434,8 @@ export const make = Effect.gen(function* () {
   const list: WorkspaceEntries["Service"]["list"] = Effect.fn("WorkspaceEntries.list")(
     function* (input) {
       const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
+      const platform = yield* HostProcess.Platform;
+      const homeDirectory = yield* HostProcess.HomeDirectory;
       if (input.directoryPath !== undefined) {
         const directoryPath = input.directoryPath;
         const toError = (cause: unknown) =>
@@ -466,6 +472,22 @@ export const make = Effect.gen(function* () {
                 ? !path.relative(root, resolved).split(path.sep).includes(".git")
                 : !isNetworkPath(resolved) && !resolved.split(path.sep).includes(".git");
             const directory = await NodeFSP.realpath(target.absolutePath);
+            // A symlinked home folder still names the same Library.
+            const realHomeDirectory = await NodeFSP.realpath(homeDirectory).catch(
+              () => homeDirectory,
+            );
+            const isProtected = (candidate: string) =>
+              shouldSkipMacosAppDataDirectory({
+                directory: candidate,
+                root,
+                homeDirectory: realHomeDirectory,
+                platform,
+              });
+            // Walking the home folder must not read ~/Library or ~/.Trash: macOS asks for access
+            // to other apps' data for each of them.
+            if (isProtected(directory)) {
+              return { entries: [], nestedGitRoots: [], throughSymlink: false };
+            }
             const relative = path.relative(root, directory);
             if (!isListable(directory) || target.relativePath.split("/").includes(".git")) {
               throw new Error("Directory must not be a network share or inside .git.");
@@ -489,7 +511,9 @@ export const make = Effect.gen(function* () {
               const resolved = await NodeFSP.realpath(path.join(directory, name)).catch(
                 () => undefined,
               );
-              if (resolved === undefined || !isListable(resolved)) return undefined;
+              if (resolved === undefined || !isListable(resolved) || isProtected(resolved)) {
+                return undefined;
+              }
               const stat = await NodeFSP.stat(resolved).catch(() => undefined);
               if (stat?.isFile()) return "file";
               if (!stat?.isDirectory()) return undefined;
@@ -507,6 +531,7 @@ export const make = Effect.gen(function* () {
                     .slice(offset, offset + SYMLINK_RESOLVE_BATCH_SIZE)
                     .map(async (child): Promise<ProjectEntry["kind"] | undefined> => {
                       if (child.name === ".git") return undefined;
+                      if (isProtected(path.join(directory, child.name))) return undefined;
                       if (child.isDirectory()) return "directory";
                       if (child.isFile()) return "file";
                       return child.isSymbolicLink() ? resolveSymlinkKind(child.name) : undefined;
@@ -691,6 +716,13 @@ export const make = Effect.gen(function* () {
     "WorkspaceEntries.listIgnoredFiles",
   )(function* (input) {
     const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
+    const platform = yield* HostProcess.Platform;
+    const homeDirectory = yield* HostProcess.HomeDirectory;
+    // git walks every untracked folder in the repository, which a home-rooted project would
+    // take into ~/Library.
+    if (walkerCrossesMacosAppData(normalizedCwd, homeDirectory, platform)) {
+      return { files: [], truncated: false };
+    }
     // Filter while streaming so files past any output size stay reachable by search,
     // and keep only the first paths in sort order to bound memory.
     const query = input.query?.toLowerCase() ?? "";
