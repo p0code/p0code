@@ -33,6 +33,51 @@ created, so your other containers are never listed or changed.
 A project mapped to a Docker app under the project's Deploy settings builds that project's
 Dockerfile when you deploy it, like any other deploy provider.
 
+## Deploy a project in one click
+
+A thread's header shows a rocket button once its project has a deploy target: it shows the newest
+deployment's state and URL, and offers **Deploy again**, **Logs** and **Roll back** without leaving
+the thread. Projects with no target yet offer **Deploy with Docker**, which links Docker, maps the
+project to an app named after it, and deploys the working tree. The same button is on the project's
+page under **Settings → Projects**.
+
+When a project has no Dockerfile, p0code writes `.p0code/Dockerfile` from what it finds and builds
+that, after checking that Docker is on and reachable. It also writes
+`.p0code/Dockerfile.dockerignore` so host `node_modules`, `.git`, `.next` and `.env*` never leak into
+the image. It understands Next.js, Node apps with a `start` script, plain static folders, and
+`yarn.lock` besides `bun.lock`, `pnpm-lock.yaml` and `package-lock.json`. Edit or delete the
+generated files whenever you like — a Dockerfile you wrote is always used instead.
+
+Roll back on the header button restores Docker's previous image. Providers that cannot target a
+specific deployment hide the button; providers that can, roll back to the shown deployment.
+
+## Remote servers over SSH
+
+Add **Remote server (SSH)** under **Settings → Deploy** to build a project on this machine and ship
+it over SSH to the servers in its `p0deploy.json`. [p0deploy](../packages/p0deploy/README.md) builds
+`<app>:<git sha>`, copies the image to each target, waits for the new container to be healthy behind
+Traefik, and keeps the previous container for rollback. It uses your existing `ssh` setup; link the
+provider once per machine, then map a project to **Servers in p0deploy.json**.
+
+```sh
+p0deploy ssh setup deploy@your-server
+p0deploy init --host deploy@your-server --domain app.example.com
+p0deploy server init deploy@your-server --email you@example.com
+```
+
+Commit `p0deploy.json` with the rest of the project so a deploy from any checkout targets the same
+servers. Variables come from each target's `envFile` or `forwardEnv`; the provider's **Env vars**
+button explains this instead of writing variables into the config.
+
+## AI-hosted pages
+
+**Claude Artifacts** and **ChatGPT sites** publish a project's static output through an agent on
+that provider. They need a Claude or Codex account under **Settings → Providers**; when no account
+is set up, or its usage limit is reached, the provider is unavailable and says why. Linking one maps
+**Published site** for a project, and deploying starts a thread that builds the static files,
+publishes them and returns the public URL to the deployment. These providers are static-only: there
+is no server, database or runtime process.
+
 ## HTTP API
 
 Scripts and CI use the same API with a bearer token that holds the `deploy:operate` permission.
@@ -75,3 +120,10 @@ network, and the newest log lines), `docker_deploy`, and `docker_control`. All f
 with Full access, because containers run outside its sandbox and their logs can hold secrets. Pass
 `environmentId` to work with a linked environment's Docker apps; that also needs a link with full
 access. Reaching a Docker app through Settings → Deploy needs `deploy:operate` too.
+
+Any mapped provider can also be deployed from a thread: `deploy_project` deploys the project to the
+target in Settings → Deploy (with an approval request when the thread is below Full access),
+`deploy_status` reports the newest deployment and its live URL, `deploy_logs` returns its log lines
+(Full access only, for the calling thread's own project), and `deploy_rollback` restores an earlier
+deployment (also held for approval below Full access). Tell the agent "deploy this" and it can use
+the same target as the Deploy button.

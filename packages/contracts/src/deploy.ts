@@ -137,6 +137,8 @@ export type DeployTarget = typeof DeployTarget.Type;
 export const DeploySource = Schema.Struct({
   kind: DeploySourceKind,
   branch: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The project being deployed; absent only for callers from before it was sent. */
+  projectId: Schema.optionalKey(ProjectId),
   /** Absolute: the project's (or the thread's worktree's) root on this machine. */
   projectRoot: Schema.optionalKey(TrimmedNonEmptyString),
   /** Absolute: where to build or upload from; the root, or a folder inside it. */
@@ -282,6 +284,10 @@ export const DeployProviderSummary = Schema.Struct({
   version: Schema.optionalKey(TrimmedNonEmptyString),
   /** Short description shown in Settings → Deploy. */
   description: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Why the provider cannot be linked or used right now, e.g. no Claude account is set up. */
+  unavailableReason: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  /** One line shown where a person links an account, instead of the generic sign-in copy. */
+  linkHint: Schema.optionalKey(TrimmedNonEmptyString),
   /** Operations the provider supports. */
   supportedOperations: Schema.optionalKey(Schema.Array(DeployProviderOperation)),
   cliAuth: Schema.optionalKey(Schema.Boolean),
@@ -311,7 +317,13 @@ export type DeployRecord = typeof DeployRecord.Type;
 
 export const DeployApprovalId = TrimmedNonEmptyString;
 
+/** A held deploy or rollback; absent means a legacy deploy request. */
+export const DeployApprovalOperation = Schema.Literals(["deploy", "rollback"]);
+export type DeployApprovalOperation = typeof DeployApprovalOperation.Type;
+
 export const DeployPendingApproval = Schema.Struct({
+  /** What the thread asked to do; absent in records from before rollbacks were held. */
+  operation: Schema.optionalKey(DeployApprovalOperation),
   id: DeployApprovalId,
   projectId: ProjectId,
   pluginId: PluginId,
@@ -321,6 +333,10 @@ export const DeployPendingApproval = Schema.Struct({
   branch: Schema.NullOr(Schema.String),
   /** The folder it would deploy from, so the person sees what an agent asked for. */
   directory: Schema.NullOr(Schema.String),
+  /** Hosts, forwarded variables or other facts the person should see before approving. */
+  details: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** A digest of the provider config the card describes; approval refuses a changed one. */
+  configHash: Schema.optionalKey(TrimmedNonEmptyString),
   threadId: ThreadId,
   requestedAt: IsoDateTime,
 });
@@ -421,6 +437,8 @@ export const DeployStartInput = Schema.Struct({
   envVars: Schema.optionalKey(DeployEnvVars),
   /** The thread asking. A thread below Full access gets an approval request instead. */
   threadId: Schema.optionalKey(ThreadId),
+  /** A thread whose checkout to deploy from; a person's own click, which needs no approval. */
+  sourceThreadId: Schema.optionalKey(ThreadId),
 });
 export type DeployStartInput = typeof DeployStartInput.Type;
 
@@ -455,6 +473,8 @@ export type DeployProjectInput = typeof DeployProjectInput.Type;
 export const DeployProjectRollbackInput = Schema.Struct({
   projectId: ProjectId,
   deploymentId: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The thread asking. A thread below Full access holds the rollback for approval. */
+  threadId: Schema.optionalKey(ThreadId),
 });
 export type DeployProjectRollbackInput = typeof DeployProjectRollbackInput.Type;
 
@@ -478,6 +498,7 @@ export const DeployErrorReason = Schema.Literals([
   "unknown-project",
   "outside-project",
   "unknown-approval",
+  "approval-required",
   "provider-failed",
   "storage-failed",
 ]);

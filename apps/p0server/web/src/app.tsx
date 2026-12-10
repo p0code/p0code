@@ -125,7 +125,7 @@ function Shell({ session, reloadSession }: { session: Session; reloadSession: ()
         ) : section === "sites" ? (
           <SitesPage />
         ) : section === "settings" ? (
-          <SettingsPage onSaved={reloadSession} />
+          <SettingsPage session={session} onSaved={reloadSession} />
         ) : (
           <OverviewPage />
         )}

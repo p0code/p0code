@@ -65,6 +65,7 @@ import {
   DeployLogsInput,
   DeployMapProjectInput,
   DeployOverview,
+  DeployPendingApproval,
   DeployProjectInput,
   DeployProjectRollbackInput,
   DeployProviderProject,
@@ -1842,10 +1843,10 @@ const WsDeployStartRpc = Rpc.make(WS_METHODS.deployStart, {
   success: DeployStartResult,
   error: DeployRpcError,
 });
-/** Approving runs the held deploy; declining drops it. */
+/** Approving runs the held deploy or rollback; declining drops it. */
 const WsDeployDecideApprovalRpc = Rpc.make(WS_METHODS.deployDecideApproval, {
   payload: DeployDecideApprovalInput,
-  success: Schema.NullOr(DeployRecord),
+  success: Schema.Union([DeployRecord, DeployResult, DeployPendingApproval, Schema.Null]),
   error: DeployRpcError,
 });
 const WsDeployStatusRpc = Rpc.make(WS_METHODS.deployStatus, {

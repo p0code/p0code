@@ -1,0 +1,172 @@
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+  type ServerProviderUsageLimits,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { AGENT_PUBLISH_PROVIDERS, pickPublishAgent } from "./availability.ts";
+
+const checkedAt = "2026-12-10T10:00:00.000Z";
+const now = Date.parse(checkedAt);
+
+const provider = (overrides: Partial<ServerProvider> = {}): ServerProvider => ({
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  driver: ProviderDriverKind.make("claudeAgent"),
+  enabled: true,
+  installed: true,
+  version: "2.0.0",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt,
+  models: [
+    {
+      slug: "claude-opus-5-5",
+      name: "Opus",
+      isCustom: false,
+      isDefault: true,
+      capabilities: null,
+    },
+  ],
+  slashCommands: [],
+  skills: [],
+  ...overrides,
+});
+
+const limits = (windows: ServerProviderUsageLimits["windows"]): ServerProviderUsageLimits => ({
+  checkedAt,
+  windows,
+});
+
+const specById = (id: string) => {
+  const spec = AGENT_PUBLISH_PROVIDERS.find((candidate) => candidate.id === id);
+  if (spec === undefined) throw new Error(`Missing built-in publish provider ${id}.`);
+  return spec;
+};
+const claudeArtifacts = specById("claude-artifacts");
+
+describe("pickPublishAgent", () => {
+  it("picks the configured account's default model", () => {
+    const choice = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [provider()],
+      now,
+    });
+    expect(choice.ok).toBe(true);
+    if (choice.ok) expect(choice.agent.model).toBe("claude-opus-5-5");
+  });
+
+  it("says how to add a provider when none is set up", () => {
+    const choice = pickPublishAgent({ spec: claudeArtifacts, providers: [], now });
+    expect(choice).toEqual({
+      ok: false,
+      reason: "No Claude provider is set up. Add one in Settings → Providers.",
+    });
+  });
+
+  it("refuses a disabled or signed-out account", () => {
+    const disabled = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [provider({ enabled: false })],
+      now,
+    });
+    expect(disabled.ok).toBe(false);
+    const signedOut = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [provider({ auth: { status: "unauthenticated" } })],
+      now,
+    });
+    expect(signedOut.ok).toBe(false);
+    if (!signedOut.ok) expect(signedOut.reason).toContain("not signed in");
+  });
+
+  it("refuses an account whose usage window is exhausted, and says when it refills", () => {
+    const resetsAt = "2026-12-11T10:00:00.000Z";
+    const choice = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [
+        provider({
+          usageLimits: limits([
+            { id: "session", kind: "session", label: "Session", usedPercent: 100, resetsAt },
+          ]),
+        }),
+      ],
+      now,
+    });
+    expect(choice.ok).toBe(false);
+    if (!choice.ok) {
+      expect(choice.reason).toContain("usage limit");
+      expect(choice.reason).toContain(resetsAt);
+    }
+  });
+
+  it("uses a second instance when the first is exhausted", () => {
+    const choice = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [
+        provider({
+          usageLimits: limits([
+            {
+              id: "session",
+              kind: "session",
+              label: "Session",
+              usedPercent: 100,
+              resetsAt: "2026-12-11T10:00:00.000Z",
+            },
+          ]),
+        }),
+        provider({
+          instanceId: ProviderInstanceId.make("claudeAgent_2"),
+          models: [
+            {
+              slug: "claude-sonnet-5-5",
+              name: "Sonnet",
+              isCustom: false,
+              isDefault: true,
+              capabilities: null,
+            },
+          ],
+        }),
+      ],
+      now,
+    });
+    expect(choice.ok).toBe(true);
+    if (choice.ok) {
+      expect(choice.agent.provider.instanceId).toBe("claudeAgent_2");
+      expect(choice.agent.model).toBe("claude-sonnet-5-5");
+    }
+  });
+
+  it("uses a window that already reset", () => {
+    const choice = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [
+        provider({
+          usageLimits: limits([
+            {
+              id: "session",
+              kind: "session",
+              label: "Session",
+              usedPercent: 100,
+              resetsAt: "2026-12-09T10:00:00.000Z",
+            },
+          ]),
+        }),
+      ],
+      now,
+    });
+    expect(choice.ok).toBe(true);
+  });
+
+  it("matches ChatGPT sites to a Codex account, not a Claude one", () => {
+    const chatgptSites = specById("chatgpt-sites");
+    const choice = pickPublishAgent({
+      spec: chatgptSites,
+      providers: [provider()],
+      now,
+    });
+    expect(choice.ok).toBe(false);
+    if (!choice.ok) expect(choice.reason).toContain("No Codex provider");
+  });
+});

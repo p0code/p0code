@@ -286,7 +286,7 @@ describe("DeploySettingsPanel", () => {
     await expect
       .element(dialog.getByRole("radio", { name: "Docker on this machine" }))
       .toBeDisabled();
-    await expect.element(dialog.getByText("Coming soon")).toBeVisible();
+    await expect.element(dialog.getByRole("radio", { name: "Remote server (SSH)" })).toBeDisabled();
     await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
     await expect.element(dialog.getByRole("link", { name: "Plugins" })).toBeVisible();
   });
@@ -533,7 +533,7 @@ describe("DeploySettingsPanel", () => {
         environment: "production",
         sourceKind: "git",
         branch: "feat/v2",
-        threadId: THREAD,
+        sourceThreadId: THREAD,
       },
     });
     await expect.element(dialog.getByRole("button", { name: "Approve and deploy" })).toBeVisible();

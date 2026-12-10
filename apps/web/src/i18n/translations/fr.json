@@ -10311,6 +10311,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "Le déploiement n'a pas démarré.",
+  "654f9c25c83b1673": "Ce fil nécessite un accès complet ; le déploiement attend donc une approbation dans Réglages → Deploy.",
+  "379501cbc4ba10cb": "Déploiement démarré.",
+  "9a93abbf6a61f8e1": "Déployer ce projet",
+  "6e5ae1e810e37dec": ["Déploiement : ", ["state"]],
+  "43448054c1d0afb0": ["Restauré vers ", ["deployment"], "."],
+  "d3b2c882aa57fe9f": "Le retour arrière n'a pas démarré.",
+  "85a9033ad53f0109": "En attente des lignes de journal…",
+  "5fd3e9d8430ef53c": "En file d’attente",
+  "dbd1df6ba1f7b7fa": "Compilation",
+  "97ad719a804368ad": "Prêt",
+  "2e0222c50414bab0": "Échec",
+  "29dee37f2f93f5d4": "Annulé",
+  "8279db589cda9dcf": "Déployer",
+  "322fad8f665fdb0f": "Ce projet n'a pas encore de cible de déploiement.",
+  "c5db19d4155b1ee9": "Redéployer",
+  "e54836c4be5ecbf3": "Déployer avec Docker",
+  "7f41545dc72a20ff": "Journaux",
+  "7193ce455921f6a8": "Revenir à la version précédente",
+  "33e3a94bf32a3b45": "Compile le Dockerfile du projet ou en écrit un pour Next.js, Node ou un dossier statique.",
   "6cfcdea92cfd773f": "Gestion de versions",
   "913eaa8bec3d6292": "Pour saisir un bloc, appuie sur Espace ou Entrée. Déplace-le avec les flèches, dépose-le avec Espace ou Entrée, et annule avec Échap.",
   "aef65e1ba59f67a4": [["item"], " saisi."],
@@ -16488,7 +16508,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Aucun compte associé pour le moment.",
   "46d65943e4f39c17": ["Activer ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "Docker sur cette machine",
   "ca7881751a9ba6b3": "Serveur distant (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16496,6 +16515,7 @@
   "caba0d2991f8a230": "Avancé",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "Lier",
   "68ef4fc97532f710": "Jeton d’accès",
   "cfefe70d8d1f646e": ["Jeton d’accès ", ["provider"]],
   "97aeb8aa6a6a52f3": "ID d'équipe (facultatif)",
@@ -16544,19 +16564,15 @@
   "3523f13cff5c5356": "Déploiements",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "En attente d'approbation dans les réglages Deploy.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Choisir une cible",
   "e533edb6950f4f78": "Aucune cible",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Production",
   "a375dcd0b23c850d": "Aperçu",
-  "43448054c1d0afb0": ["Restauré vers ", ["deployment"], "."],
-  "5fd3e9d8430ef53c": "En file d’attente",
-  "dbd1df6ba1f7b7fa": "Compilation",
-  "97ad719a804368ad": "Prêt",
-  "2e0222c50414bab0": "Échec",
-  "29dee37f2f93f5d4": "Annulé",
-  "85a9033ad53f0109": "En attente des lignes de journal…",
+  "901d79aec86d5e64": "La configuration de déploiement a changé",
+  "c36af0053139e883": "Vérifiez la demande mise à jour avant d'approuver.",
   "3b7111d8626874c1": "Branche Git",
   "38e6059528fb9a46": "Build local",
   "35aeafc51ae40ad1": "Branche par défaut",
@@ -16602,7 +16618,25 @@
     "."
   ],
   "88de3ba4187a7749": "Variables d'env.",
-  "8279db589cda9dcf": "Déployer",
+  "d19489304afd8497": [
+    "Un fil sans accès complet a demandé de restaurer ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16622,8 +16656,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Approuver et restaurer",
   "4064fb5fc6c6be17": "Approuver et déployer",
-  "7f41545dc72a20ff": "Journaux",
   "a0305b61cfcc9aaa": "Restaurer celui-ci",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16975,7 +17009,6 @@
   "4a87ded5d07b7370": "Déploiement…",
   "0b368305b31a99a7": "Déployer une app",
   "c1b27cad36ba9390": "Redéployer",
-  "7193ce455921f6a8": "Revenir à la version précédente",
   "58c9024be4791706": "Image",
   "b7081d2139dc9690": [
     "Connecté en tant que ",

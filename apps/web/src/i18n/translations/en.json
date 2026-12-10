@@ -10112,6 +10112,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "The deploy did not start.",
+  "654f9c25c83b1673": "This thread needs Full access, so the deploy waits for approval in Settings → Deploy.",
+  "379501cbc4ba10cb": "Deploy started.",
+  "9a93abbf6a61f8e1": "Deploy this project",
+  "6e5ae1e810e37dec": ["Deployment: ", ["state"]],
+  "43448054c1d0afb0": ["Rolled back to ", ["deployment"], "."],
+  "d3b2c882aa57fe9f": "The rollback did not start.",
+  "85a9033ad53f0109": "Waiting for log lines…",
+  "5fd3e9d8430ef53c": "Queued",
+  "dbd1df6ba1f7b7fa": "Building",
+  "97ad719a804368ad": "Ready",
+  "2e0222c50414bab0": "Failed",
+  "29dee37f2f93f5d4": "Canceled",
+  "8279db589cda9dcf": "Deploy",
+  "322fad8f665fdb0f": "This project has no deploy target yet.",
+  "c5db19d4155b1ee9": "Deploy again",
+  "e54836c4be5ecbf3": "Deploy with Docker",
+  "7f41545dc72a20ff": "Logs",
+  "7193ce455921f6a8": "Roll back",
+  "33e3a94bf32a3b45": "Builds the project's Dockerfile, or writes one for Next.js, Node or a static folder.",
   "6cfcdea92cfd773f": "Version Control",
   "913eaa8bec3d6292": "To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.",
   "aef65e1ba59f67a4": ["Picked up ", ["item"], "."],
@@ -16241,7 +16261,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "No accounts linked yet.",
   "46d65943e4f39c17": ["Enable ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "Docker on this machine",
   "ca7881751a9ba6b3": "Remote server (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16249,6 +16268,7 @@
   "caba0d2991f8a230": "Advanced",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "Link",
   "68ef4fc97532f710": "Access token",
   "cfefe70d8d1f646e": [["provider"], " access token"],
   "97aeb8aa6a6a52f3": "Team ID (optional)",
@@ -16297,19 +16317,15 @@
   "3523f13cff5c5356": "Deployments",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "Waiting for approval in Deploy settings.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Choose target",
   "e533edb6950f4f78": "No target",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Production",
   "a375dcd0b23c850d": "Preview",
-  "43448054c1d0afb0": ["Rolled back to ", ["deployment"], "."],
-  "5fd3e9d8430ef53c": "Queued",
-  "dbd1df6ba1f7b7fa": "Building",
-  "97ad719a804368ad": "Ready",
-  "2e0222c50414bab0": "Failed",
-  "29dee37f2f93f5d4": "Canceled",
-  "85a9033ad53f0109": "Waiting for log lines…",
+  "901d79aec86d5e64": "The deploy config changed",
+  "c36af0053139e883": "Review the updated request before approving.",
   "3b7111d8626874c1": "Git branch",
   "38e6059528fb9a46": "Local build",
   "35aeafc51ae40ad1": "Default branch",
@@ -16355,7 +16371,25 @@
     "."
   ],
   "88de3ba4187a7749": "Env vars",
-  "8279db589cda9dcf": "Deploy",
+  "d19489304afd8497": [
+    "A thread without Full access asked to roll back ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16375,8 +16409,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Approve and roll back",
   "4064fb5fc6c6be17": "Approve and deploy",
-  "7f41545dc72a20ff": "Logs",
   "a0305b61cfcc9aaa": "Roll back to this",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16721,7 +16755,6 @@
   "4a87ded5d07b7370": "Deploying…",
   "0b368305b31a99a7": "Deploy app",
   "c1b27cad36ba9390": "Redeploy",
-  "7193ce455921f6a8": "Roll back",
   "58c9024be4791706": "Image",
   "b7081d2139dc9690": ["Signed in as ", ["account"], " with the access token saved here."],
   "093313bf5d058a1a": ["Signed in as ", ["account"], " with EXPO_TOKEN on the server."],

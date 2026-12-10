@@ -10224,6 +10224,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "Distributionen startades inte.",
+  "654f9c25c83b1673": "Den här tråden kräver full åtkomst, så distributionen väntar på godkännande i Inställningar → Deploy.",
+  "379501cbc4ba10cb": "Distributionen startade.",
+  "9a93abbf6a61f8e1": "Distribuera det här projektet",
+  "6e5ae1e810e37dec": ["Distribution: ", ["state"]],
+  "43448054c1d0afb0": ["Återställd till ", ["deployment"], "."],
+  "d3b2c882aa57fe9f": "Återställningen startades inte.",
+  "85a9033ad53f0109": "Väntar på loggrader…",
+  "5fd3e9d8430ef53c": "I kö",
+  "dbd1df6ba1f7b7fa": "Bygger",
+  "97ad719a804368ad": "Klar",
+  "2e0222c50414bab0": "Misslyckades",
+  "29dee37f2f93f5d4": "Avbruten",
+  "8279db589cda9dcf": "Driftsätt",
+  "322fad8f665fdb0f": "Det här projektet har inget distributionsmål ännu.",
+  "c5db19d4155b1ee9": "Distribuera igen",
+  "e54836c4be5ecbf3": "Distribuera med Docker",
+  "7f41545dc72a20ff": "Loggar",
+  "7193ce455921f6a8": "Återställ version",
+  "33e3a94bf32a3b45": "Bygger projektets Dockerfile, eller skriver en för Next.js, Node eller en statisk mapp.",
   "6cfcdea92cfd773f": "Versionshantering",
   "913eaa8bec3d6292": "Tryck på blanksteg eller Retur för att plocka upp ett block. Flytta det med piltangenterna, släpp det med blanksteg eller Retur och avbryt med Escape.",
   "aef65e1ba59f67a4": [["item"], " har plockats upp."],
@@ -16343,7 +16363,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Inga konton länkade ännu.",
   "46d65943e4f39c17": ["Aktivera ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "Docker på den här datorn",
   "ca7881751a9ba6b3": "Fjärrserver (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16351,6 +16370,7 @@
   "caba0d2991f8a230": "Avancerat",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "Länka",
   "68ef4fc97532f710": "Åtkomsttoken",
   "cfefe70d8d1f646e": ["Åtkomsttoken för ", ["provider"]],
   "97aeb8aa6a6a52f3": "Team-ID (valfritt)",
@@ -16399,19 +16419,15 @@
   "3523f13cff5c5356": "Driftsättningar",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "Väntar på godkännande i Deploy-inställningarna.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Välj mål",
   "e533edb6950f4f78": "Inget mål",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Produktion",
   "a375dcd0b23c850d": "Förhandsvisning",
-  "43448054c1d0afb0": ["Återställd till ", ["deployment"], "."],
-  "5fd3e9d8430ef53c": "I kö",
-  "dbd1df6ba1f7b7fa": "Bygger",
-  "97ad719a804368ad": "Klar",
-  "2e0222c50414bab0": "Misslyckades",
-  "29dee37f2f93f5d4": "Avbruten",
-  "85a9033ad53f0109": "Väntar på loggrader…",
+  "901d79aec86d5e64": "Distributionskonfigurationen har ändrats",
+  "c36af0053139e883": "Granska den uppdaterade begäran innan du godkänner.",
   "3b7111d8626874c1": "Git-gren",
   "38e6059528fb9a46": "Lokalt bygge",
   "35aeafc51ae40ad1": "Standardgren",
@@ -16457,7 +16473,25 @@
     "."
   ],
   "88de3ba4187a7749": "Miljövariabler",
-  "8279db589cda9dcf": "Driftsätt",
+  "d19489304afd8497": [
+    "En tråd utan full åtkomst bad att få återställa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " på",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16477,8 +16511,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Godkänn och återställ",
   "4064fb5fc6c6be17": "Godkänn och driftsätt",
-  "7f41545dc72a20ff": "Loggar",
   "a0305b61cfcc9aaa": "Återställ till denna",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16828,7 +16862,6 @@
   "4a87ded5d07b7370": "Driftsätter…",
   "0b368305b31a99a7": "Driftsätt app",
   "c1b27cad36ba9390": "Driftsätt igen",
-  "7193ce455921f6a8": "Återställ version",
   "58c9024be4791706": "Avbild",
   "b7081d2139dc9690": ["Inloggad som ", ["account"], " med åtkomsttoken som sparats här."],
   "093313bf5d058a1a": ["Inloggad som ", ["account"], " med EXPO_TOKEN på servern."],

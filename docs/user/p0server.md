@@ -89,6 +89,35 @@ Set `"requireSignIn": true` in the deploy body to enable sign-in. Omitting the f
 
 Use `GET /api/deploy/docker/apps` to list apps, `GET /api/deploy/docker/apps/hello` to inspect, or append `/logs?lines=200` for logs. Send `{"action":"restart"}` to `POST /api/deploy/docker/apps/hello/actions` for a lifecycle action. A script can also exchange a fresh pairing code at `POST /api/auth/pair` with `{"code":"..."}` and read the `token` field. Use HTTPS or the local loopback listener for credentials.
 
+## Publish from an AI agent over MCP
+
+The same server speaks MCP over streamable HTTP at `/mcp`, so any MCP client can deploy without p0code. It uses the deploy API tokens, not the panel sign-in cookie: send one as an `Authorization: Bearer` header and keep the panel login to yourself.
+
+The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs` and `app_action` (redeploy, rollback, start, stop, remove). They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
+
+Register it with Claude Code:
+
+```sh
+claude mcp add --transport http p0s https://deploy.apps.example.com/mcp \
+  --header "Authorization: Bearer $P0S_TOKEN"
+```
+
+Or add it to another client's JSON configuration:
+
+```json
+{
+  "mcpServers": {
+    "p0s": {
+      "type": "http",
+      "url": "https://deploy.apps.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${P0S_TOKEN}" }
+    }
+  }
+}
+```
+
+Settings in the panel shows this URL with a copy button once an admin hostname is set. A local listener works too, at `http://127.0.0.1:3780/mcp`.
+
 ## Local state
 
 The default data directory is `/var/lib/p0server`. Run CLI commands as the service user. State is readable only by that user and root. It stores hashes for credentials, the OAuth client secret, and app environment values for rollback and redeploy. Use `--data-dir` or `P0S_DATA_DIR` consistently for the CLI and daemon if you choose a different directory. Custom Caddy paths can be set with `p0s serve --caddy-snippet PATH --caddy-config PATH`. Create the writable snippet and add its import before first starting the daemon with those paths.

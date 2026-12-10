@@ -9947,6 +9947,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "部署未啟動。",
+  "654f9c25c83b1673": "此討論串需要完整存取權，因此部署會在「設定 → Deploy」中等待核准。",
+  "379501cbc4ba10cb": "部署已啟動。",
+  "9a93abbf6a61f8e1": "部署此專案",
+  "6e5ae1e810e37dec": ["部署：", ["state"]],
+  "43448054c1d0afb0": ["已回復至 ", ["deployment"], "。"],
+  "d3b2c882aa57fe9f": "復原未啟動。",
+  "85a9033ad53f0109": "正在等待日誌行…",
+  "5fd3e9d8430ef53c": "排隊中",
+  "dbd1df6ba1f7b7fa": "建置中",
+  "97ad719a804368ad": "就緒",
+  "2e0222c50414bab0": "失敗",
+  "29dee37f2f93f5d4": "已取消",
+  "8279db589cda9dcf": "部署",
+  "322fad8f665fdb0f": "此專案還沒有部署目標。",
+  "c5db19d4155b1ee9": "重新部署",
+  "e54836c4be5ecbf3": "使用 Docker 部署",
+  "7f41545dc72a20ff": "日誌",
+  "7193ce455921f6a8": "回復版本",
+  "33e3a94bf32a3b45": "建置專案的 Dockerfile，若沒有則為 Next.js、Node 或靜態資料夾產生一個。",
   "6cfcdea92cfd773f": "版本控制",
   "913eaa8bec3d6292": "To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.",
   "aef65e1ba59f67a4": ["Picked up ", ["item"], "."],
@@ -16008,7 +16028,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "尚未連結任何帳號。",
   "46d65943e4f39c17": ["啟用 ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "這台電腦上的 Docker",
   "ca7881751a9ba6b3": "遠端伺服器（SSH）",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16016,6 +16035,7 @@
   "caba0d2991f8a230": "高階",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "連結",
   "68ef4fc97532f710": "訪問 token",
   "cfefe70d8d1f646e": [["provider"], " 存取權杖"],
   "97aeb8aa6a6a52f3": "團隊 ID（選填）",
@@ -16064,19 +16084,15 @@
   "3523f13cff5c5356": "部署紀錄",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "正在 Deploy 設定中等待核准。",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "選擇目標",
   "e533edb6950f4f78": "無目標",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "正式環境",
   "a375dcd0b23c850d": "預覽",
-  "43448054c1d0afb0": ["已回復至 ", ["deployment"], "。"],
-  "5fd3e9d8430ef53c": "排隊中",
-  "dbd1df6ba1f7b7fa": "建置中",
-  "97ad719a804368ad": "就緒",
-  "2e0222c50414bab0": "失敗",
-  "29dee37f2f93f5d4": "已取消",
-  "85a9033ad53f0109": "正在等待日誌行…",
+  "901d79aec86d5e64": "部署設定已變更",
+  "c36af0053139e883": "核准前請檢視更新後的要求。",
   "3b7111d8626874c1": "Git 分支",
   "38e6059528fb9a46": "本機建置",
   "35aeafc51ae40ad1": "預設分支",
@@ -16122,7 +16138,25 @@
     "."
   ],
   "88de3ba4187a7749": "環境變數",
-  "8279db589cda9dcf": "部署",
+  "d19489304afd8497": [
+    "無完整存取權的討論串要求復原 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 的",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "，透過 ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "。"
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16142,8 +16176,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "核准並復原",
   "4064fb5fc6c6be17": "核准並部署",
-  "7f41545dc72a20ff": "日誌",
   "a0305b61cfcc9aaa": "回復至此版本",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16481,7 +16515,6 @@
   "4a87ded5d07b7370": "部署中…",
   "0b368305b31a99a7": "部署應用程式",
   "c1b27cad36ba9390": "重新部署",
-  "7193ce455921f6a8": "回復版本",
   "58c9024be4791706": "映像檔",
   "b7081d2139dc9690": ["已使用此處儲存的訪問 token 以 ", ["account"], " 身份登入。"],
   "093313bf5d058a1a": ["已使用伺服器上的 EXPO_TOKEN 以 ", ["account"], " 身份登入。"],

@@ -12,11 +12,13 @@ import {
 } from "@t3tools/contracts";
 import { checkDeployProvider, type DeployProvider, PluginError } from "@t3tools/plugin-api";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
+import { detectProject, GENERATED_DOCKERFILE_DIR, GENERATED_DOCKERIGNORE_NAME } from "../detect.ts";
 import { DockerDeploy } from "./DockerDeploy.ts";
 
 export const DOCKER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
@@ -57,6 +59,58 @@ const stateOf = (app: DockerApp): DeploymentState => {
 export const makeDockerDeployProvider = Effect.gen(function* () {
   const docker = yield* DockerDeploy;
   const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+
+  /**
+   * The Dockerfile to build: the folder's own, or one written from the detected framework. It
+   * lives in `.p0code/` so it never shadows a Dockerfile the person wrote.
+   */
+  const dockerfileFor = Effect.fn("DockerDeployProvider.dockerfileFor")(function* (
+    context: string,
+  ) {
+    const detection = yield* detectProject(context).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.catchCause(() => Effect.succeed(null)),
+    );
+    if (detection === null) {
+      return yield* new PluginError({
+        message: `No Dockerfile in ${context}. Add one, or use a Next.js, Node (with a start script) or static folder that p0code can build.`,
+      });
+    }
+    const dockerfile = path.join(context, detection.dockerfile);
+    if (detection.generated === null) return dockerfile;
+    const write = (target: string, contents: string) =>
+      fs.exists(target).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.orElseSucceed(() => false),
+        Effect.flatMap((present) =>
+          present
+            ? Effect.void
+            : fs
+                .makeDirectory(path.dirname(target), { recursive: true })
+                .pipe(
+                  Effect.andThen(fs.writeFileString(target, contents)),
+                  Effect.provideService(FileSystem.FileSystem, fs),
+                ),
+        ),
+        Effect.mapError(
+          (cause) =>
+            new PluginError({
+              message: `Could not write ${target}. Add a Dockerfile yourself or make the folder writable.`,
+              cause,
+            }),
+        ),
+      );
+    yield* write(dockerfile, detection.generated);
+    if (detection.generatedDockerignore !== null) {
+      yield* write(
+        path.join(context, GENERATED_DOCKERFILE_DIR, GENERATED_DOCKERIGNORE_NAME),
+        detection.generatedDockerignore,
+      );
+    }
+    return dockerfile;
+  });
 
   const appByContainer = (containerId: string) =>
     docker.list.pipe(
@@ -127,15 +181,24 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
           message: "Docker deploys build the project's Dockerfile.",
         });
       }
+      // Only write a Dockerfile into the person's checkout once Docker can actually take the deploy.
+      const engine = yield* docker.engineStatus.pipe(Effect.mapError(pluginError));
+      if (!engine.enabled) {
+        return yield* new PluginError({ message: "Docker deploys are off on this environment." });
+      }
+      if (!engine.available) {
+        return yield* new PluginError({ message: engine.message ?? "Docker is not available." });
+      }
       // DeployService resolved the folder and kept it inside the project unless the person
       // allowed one outside, as it does for every provider.
+      const dockerfile = yield* dockerfileFor(context);
       const app = yield* docker
         .deploySource(
           name,
           {
             kind: "project",
             context,
-            dockerfile: path.join(context, "Dockerfile"),
+            dockerfile,
             projectId: null,
           },
           input.envVars === undefined ? {} : { env: input.envVars },

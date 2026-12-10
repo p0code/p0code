@@ -196,6 +196,7 @@ func (s service) handler() http.Handler {
 	mux := http.NewServeMux()
 	limit := new(rateLimit)
 	s.registerSignIn(mux)
+	s.registerMcp(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { respond(w, 200, map[string]string{"status": "ok"}) })
 	for _, path := range []string{"/api/auth/pair", "/api/auth/login"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -273,6 +274,32 @@ type appView struct {
 	URL           string    `json:"url"`
 }
 
+type engineView struct {
+	Enabled   bool    `json:"enabled"`
+	Available bool    `json:"available"`
+	Version   *string `json:"version"`
+	Message   *string `json:"message"`
+}
+
+type appListView struct {
+	Engine engineView `json:"engine"`
+	Apps   []appView  `json:"apps"`
+}
+
+type healthCheckView struct {
+	ExitCode int    `json:"exitCode"`
+	Output   string `json:"output"`
+	At       string `json:"at"`
+}
+
+type appDetailView struct {
+	App          appView           `json:"app"`
+	HealthChecks []healthCheckView `json:"healthChecks"`
+	Usage        any               `json:"usage"`
+	ExitCode     any               `json:"exitCode"`
+	Error        any               `json:"error"`
+}
+
 func view(st *state, name string, a app, c container) appView {
 	v := appView{RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
 	if v.State == "" {
@@ -306,20 +333,7 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			c, _ := s.docker.inspect(ctx, input.Name, a.ID)
 			return view(st, input.Name, a, c), nil
 		}
-		version, err := s.docker.call(ctx, "version", "--format", "{{.Server.Version}}")
-		engine := map[string]any{"enabled": true, "available": err == nil, "version": nil, "message": nil}
-		if err == nil {
-			engine["version"] = strings.TrimSpace(string(version))
-		} else {
-			engine["message"] = err.Error()
-		}
-		apps := make([]appView, 0, len(st.Apps))
-		for _, name := range sortedNames(st.Apps) {
-			a := st.Apps[name]
-			c, _ := s.docker.inspect(ctx, name, a.ID)
-			apps = append(apps, view(st, name, a, c))
-		}
-		return map[string]any{"engine": engine, "apps": apps}, nil
+		return s.appList(ctx, st)
 	}
 	a, ok := st.Apps[name]
 	if !ok {
@@ -352,10 +366,6 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		c, _ := s.docker.inspect(ctx, name, a.ID)
 		return view(st, name, a, c), nil
 	}
-	c, err := s.docker.inspect(ctx, name, a.ID)
-	if err != nil {
-		return nil, err
-	}
 	if strings.HasSuffix(r.URL.Path, "/logs") {
 		lines := 200
 		if raw := r.URL.Query().Get("lines"); raw != "" {
@@ -365,13 +375,46 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			}
 			lines = n
 		}
-		return s.docker.logs(ctx, a.ID, lines)
+		return s.appLogs(ctx, st, name, lines)
 	}
-	checks := []map[string]any{}
+	return s.appDetail(ctx, st, name)
+}
+
+// appList, appDetail and appLogs are what both the HTTP API and the MCP server answer with, so
+// the two surfaces cannot drift.
+func (s service) appList(ctx context.Context, st *state) (appListView, error) {
+	version, err := s.docker.call(ctx, "version", "--format", "{{.Server.Version}}")
+	engine := engineView{Enabled: true, Available: err == nil}
+	if err == nil {
+		v := strings.TrimSpace(string(version))
+		engine.Version = &v
+	} else {
+		m := err.Error()
+		engine.Message = &m
+	}
+	apps := make([]appView, 0, len(st.Apps))
+	for _, name := range sortedNames(st.Apps) {
+		a := st.Apps[name]
+		c, _ := s.docker.inspect(ctx, name, a.ID)
+		apps = append(apps, view(st, name, a, c))
+	}
+	return appListView{Engine: engine, Apps: apps}, nil
+}
+
+func (s service) appDetail(ctx context.Context, st *state, name string) (appDetailView, error) {
+	a, ok := st.Apps[name]
+	if !ok {
+		return appDetailView{}, errMissing
+	}
+	c, err := s.docker.inspect(ctx, name, a.ID)
+	if err != nil {
+		return appDetailView{}, err
+	}
+	checks := []healthCheckView{}
 	if c.State.Health != nil {
 		for i := len(c.State.Health.Log) - 1; i >= 0; i-- {
 			check := c.State.Health.Log[i]
-			checks = append(checks, map[string]any{"exitCode": check.ExitCode, "output": check.Output, "at": check.End})
+			checks = append(checks, healthCheckView{ExitCode: check.ExitCode, Output: check.Output, At: check.End})
 		}
 	}
 	var message, exitCode any
@@ -381,5 +424,13 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	if c.State.Status == "exited" || c.State.Status == "dead" {
 		exitCode = c.State.ExitCode
 	}
-	return map[string]any{"app": view(st, name, a, c), "healthChecks": checks, "usage": s.docker.usage(ctx, c), "exitCode": exitCode, "error": message}, nil
+	return appDetailView{App: view(st, name, a, c), HealthChecks: checks, Usage: s.docker.usage(ctx, c), ExitCode: exitCode, Error: message}, nil
+}
+
+func (s service) appLogs(ctx context.Context, st *state, name string, lines int) (logView, error) {
+	a, ok := st.Apps[name]
+	if !ok {
+		return logView{}, errMissing
+	}
+	return s.docker.logs(ctx, a.ID, lines)
 }
