@@ -10,6 +10,7 @@ import {
   resolveFleetTargetVersion,
   resolveRestoredRetry,
   runUpdateEverything,
+  canFollowNewestRelease,
   shouldLookUpNewestRelease,
   type UpdateEverythingMachine,
   type UpdateRunMachine,
@@ -84,12 +85,21 @@ describe("resolveFleetTargetVersion", () => {
 describe("shouldLookUpNewestRelease", () => {
   const nightly = "0.2.7-nightly.20261210.16";
 
-  it("asks the registry for this app's track unless the fleet is managed", () => {
+  it("asks the registry for this app's track unless this app's policy uses its own feed", () => {
     expect(shouldLookUpNewestRelease(nightly, false)).toBe(true);
     expect(shouldLookUpNewestRelease("0.2.7", false)).toBe(true);
     expect(shouldLookUpNewestRelease(nightly, true)).toBe(false);
     // Preview builds have no track for the registry to follow.
     expect(shouldLookUpNewestRelease("0.2.7-preview.20261210.16", false)).toBe(false);
+  });
+});
+
+describe("canFollowNewestRelease", () => {
+  it("lets a web client follow the server, and a desktop app only what it installs", () => {
+    expect(canFollowNewestRelease(false, null)).toBe(true);
+    expect(canFollowNewestRelease(true, "0.2.7-nightly.20261210.34")).toBe(true);
+    // No offer means this app's updater has nothing to install in this run.
+    expect(canFollowNewestRelease(true, null)).toBe(false);
   });
 });
 
@@ -159,7 +169,26 @@ describe("a fleet behind the newest nightly", () => {
       providerMachines: [],
       skipped,
     });
-    expect(view.version).toBe(newest);
+    expect(view.version).toBeNull();
+  });
+
+  it("does not name a desktop host's own track as the release it installs", () => {
+    // A Nightly desktop host is admitted under another track, because its app installs its own
+    // track's newest build rather than the target version.
+    const { targets } = collectServerUpdateTargets(
+      [machine("nightly-mac", "0.2.7-nightly.20261210.34", "desktop-managed")],
+      "0.2.8",
+    );
+    expect(targets.map((target) => target.targetVersion)).toEqual(["0.2.8"]);
+    const view = describeUpdateEverything({
+      localVersion: null,
+      localMachines: [],
+      servers: targets,
+      providerMachines: [],
+      skipped: [],
+    });
+    expect(view.version).toBeNull();
+    expect(view.rows.map((row) => [row.label, row.app])).toEqual([["nightly-mac", "desktop-app"]]);
   });
 });
 

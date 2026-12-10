@@ -23471,5 +23471,11 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "10b57017041dd107": ["Impossible de vérifier la dernière version de p0code. ", ["reason"]],
+  "2be7e85775ed8fc3": [
+    "Les serveurs restent en ",
+    ["version"],
+    " jusqu'à la mise à jour de cette application."
+  ]
 }

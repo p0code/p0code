@@ -157,7 +157,8 @@ function UpdateEverythingDialogContent({
         {!hasNothingToUpdate ? (
           <AlertDialogDescription>
             {version === null ? null : serversOnly ? (
-              // Servers move to this app's version, which is not always the newest release.
+              // The release servers move to; this app is not updating in this run, and a desktop
+              // host installs its own track's newest, so it is left out of this version.
               <T>
                 Servers to{" "}
                 <span className="font-mono text-xs">

@@ -93,12 +93,22 @@ export function resolveFleetTargetVersion(
     : appTarget;
 }
 
-/** Whether the confirm dialog asks the registry for the newest release on this app's track. A
+/** Whether the confirm dialog may ask the registry for the newest release on this app's track. A
  * Nightly ships several times a day, so this app's last check is often a day old; without the
  * lookup its fleet reads as current while newer builds are published. Preview builds have no
- * track, and a managed fleet can install from a mirror that trails the registry. */
-export function shouldLookUpNewestRelease(appVersion: string, managedFleet: boolean): boolean {
-  return !managedFleet && cliReleaseChannelOf(appVersion) !== "preview";
+ * track, and a managed policy can point this app's updates at a mirror that trails the registry. */
+export function shouldLookUpNewestRelease(appVersion: string, managedUpdates: boolean): boolean {
+  return !managedUpdates && cliReleaseChannelOf(appVersion) !== "preview";
+}
+
+/** A desktop app only moves the fleet to a release it also installs in the same run, since a
+ * server ahead of the client can speak an orchestration protocol this build cannot. A web client
+ * is served by a server and reloads onto whatever that server becomes. */
+export function canFollowNewestRelease(
+  desktopApp: boolean,
+  localUpdateVersion: string | null,
+): boolean {
+  return !desktopApp || localUpdateVersion !== null;
 }
 
 /** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
@@ -1045,9 +1055,12 @@ export function describeUpdateEverything(
 
   return {
     summary,
-    // Every target names the release the fleet moves to, including a desktop host's app, which
-    // reinstalls its own track's newest build at least that new.
-    version: plan.localVersion ?? plan.servers[0]?.targetVersion ?? null,
+    // Only a server moves to this release; a desktop host reinstalls its own track's newest build,
+    // so naming the target here would claim a version it will not install.
+    version:
+      plan.localVersion ??
+      plan.servers.find((server) => server.selfUpdate !== "desktop-managed")?.targetVersion ??
+      null,
     providerCount,
     rows: Array.from(rows.values()),
   };

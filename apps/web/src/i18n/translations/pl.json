@@ -24992,5 +24992,11 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "10b57017041dd107": ["Nie udało się sprawdzić najnowszego wydania p0code. ", ["reason"]],
+  "2be7e85775ed8fc3": [
+    "Serwery pozostaną na ",
+    ["version"],
+    ", dopóki ta aplikacja się nie zaktualizuje."
+  ]
 }

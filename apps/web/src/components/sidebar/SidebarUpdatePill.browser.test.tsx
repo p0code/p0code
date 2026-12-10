@@ -42,14 +42,27 @@ vi.mock("../../env", async (importOriginal) => ({
 vi.mock("./useUpdateEverything", async () => {
   const { useSyncExternalStore } = await import("react");
   return {
-    useUpdateEverything: () => {
+    useUpdateEverything: (localUpdateVersion: string | null) => {
       useSyncExternalStore(mocks.subscribe, () => mocks.version);
       return {
         hasUpdates: mocks.hasUpdates,
         summary: "Update everything",
-        version: null,
+        version: localUpdateVersion,
         providerCount: 0,
-        rows: mocks.rows,
+        rows:
+          localUpdateVersion === null
+            ? mocks.rows
+            : [
+                {
+                  environmentId: null,
+                  label: "This app",
+                  app: "this-app" as const,
+                  skipped: null,
+                  providers: [],
+                },
+                ...mocks.rows,
+              ],
+        notices: [],
         machines: [],
         restarts: [],
       };
@@ -113,13 +126,58 @@ describe("SidebarUpdatePill update everything", () => {
     expect(checkForUpdate).toHaveBeenCalledOnce();
   });
 
-  it("checks this app even before its update state loads", async () => {
+  it("checks this app from its own button before the update state loads", async () => {
     const checkForUpdate = vi.fn(async () => ({ checked: true, state: nightlyUpdate([]) }));
     using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
     setup(null);
     await using screen = await render(<SidebarUpdatePill />);
     await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
 
+    expect(checkForUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("does not check this app from the dialog when updates are unavailable", async () => {
+    const disabled: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      enabled: false,
+      status: "disabled",
+      availableVersion: null,
+      message: "Automatic updates are not available in this build.",
+    };
+    const checkForUpdate = vi.fn();
+    using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
+    setup(disabled, { hasUpdates: true });
+    await using screen = await render(<SidebarUpdatePill />);
+    await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
+
+    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+    expect(checkForUpdate).not.toHaveBeenCalled();
+  });
+
+  it("adds this app's row when the dialog's check finds a newer build", async () => {
+    const upToDate: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      status: "up-to-date",
+      availableVersion: null,
+    };
+    const available: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      status: "available",
+      availableVersion: "0.0.50-nightly.2",
+    };
+    const checkForUpdate = vi.fn(async () => {
+      // The main process pushes the state it found to every window.
+      mocks.update = available;
+      mocks.notify();
+      return { checked: true, state: available };
+    });
+    using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
+    setup(upToDate, { hasUpdates: true });
+    await using screen = await render(<SidebarUpdatePill />);
+    await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
+
+    await expect.element(page.getByText("This app").first()).toBeInTheDocument();
+    await expect.element(page.getByText("0.0.50-nightly.2")).toBeInTheDocument();
     expect(checkForUpdate).toHaveBeenCalledOnce();
   });
 

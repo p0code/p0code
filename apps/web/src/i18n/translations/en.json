@@ -23102,5 +23102,7 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "10b57017041dd107": ["Couldn't check for the newest p0code release. ", ["reason"]],
+  "2be7e85775ed8fc3": ["Servers stay on ", ["version"], " until this app updates."]
 }

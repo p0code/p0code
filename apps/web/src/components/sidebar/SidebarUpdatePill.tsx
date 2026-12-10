@@ -336,9 +336,10 @@ function SidebarUpdateControl() {
       setIsConfirmingEverything(true);
       // Machines that still cache an older latest version add their rows while the dialog is open.
       setProviderCheck("dialog");
-      // With no app update on offer, a newer build found now adds this app's row too.
+      // With no app update on offer, a newer build found now adds this app's row too. A build that
+      // cannot check (updates off, or a check already running) would only toast on every open.
       const appCheck =
-        bridge && action === "none" && (state === null || canCheckForUpdate(state))
+        bridge && action === "none" && canCheckForUpdate(state)
           ? checkedForUpdate(bridge.checkForUpdate())
           : undefined;
       void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
@@ -443,6 +444,7 @@ function SidebarUpdateControl() {
       serversOnly={localUpdateVersion === null}
       providerCount={everything.providerCount}
       rows={everything.rows}
+      notes={everything.notices}
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}
       onConfirm={() => void runEverything()}
