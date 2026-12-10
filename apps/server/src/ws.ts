@@ -1094,6 +1094,7 @@ function projectEntriesFailureContext(error: WorkspaceEntries.WorkspaceEntriesEr
   readonly normalizedCwd?: string;
   readonly timeout?: string;
   readonly detail?: string;
+  readonly message?: string;
 } {
   switch (error._tag) {
     case "WorkspaceRootNotExistsError":
@@ -1128,6 +1129,7 @@ function projectEntriesFailureContext(error: WorkspaceEntries.WorkspaceEntriesEr
         failure: "search_index_create_failed",
         normalizedCwd: error.cwd,
         detail: error.reason,
+        message: error.reason,
       };
     case "WorkspaceSearchIndexScanTimedOut":
       return {

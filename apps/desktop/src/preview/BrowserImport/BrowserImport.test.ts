@@ -23,6 +23,38 @@ import { BROWSER_IMPORT_SOURCES, sourcePathContext } from "./Sources.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 const helium = BROWSER_IMPORT_SOURCES.find((source) => source.id === "helium")!;
+
+// One secure, HTTP-only Safari cookie at .safari.example, in Safari's binary format.
+function encodeSafariCookieJar(): Buffer {
+  const strings = [".safari.example", "session", "/", "abc"];
+  const cookieHeaderSize = 56;
+  const offsets: number[] = [];
+  let cursor = cookieHeaderSize;
+  for (const value of strings) {
+    offsets.push(cursor);
+    cursor += Buffer.byteLength(value) + 1;
+  }
+  const cookie = Buffer.alloc(cursor);
+  cookie.writeUInt32LE(cursor, 0);
+  cookie.writeUInt32LE(0x1 | 0x4, 8);
+  offsets.forEach((offset, index) => cookie.writeUInt32LE(offset, 16 + index * 4));
+  cookie.writeDoubleLE(0, 40);
+  cookie.writeDoubleLE(0, 48);
+  strings.forEach((value, index) => cookie.write(value, offsets[index]!, "utf8"));
+
+  const page = Buffer.alloc(12 + 4 + cookie.length);
+  page.writeUInt32BE(0x0000_0100, 0);
+  page.writeUInt32LE(1, 4);
+  page.writeUInt32LE(12 + 4, 8);
+  cookie.copy(page, 12 + 4);
+
+  const header = Buffer.alloc(12);
+  header.write("cook", 0, "latin1");
+  header.writeUInt32BE(1, 4);
+  header.writeUInt32BE(page.length, 8);
+  return Buffer.concat([header, page]);
+}
+
 const encodeImportSource = Schema.encodeSync(BrowserImportSource);
 const decodeDesktopImportInput = Schema.decodeUnknownSync(DesktopPreviewImportCookiesInputSchema);
 const chromiumKeychainSecret = "fixture-chromium-keychain-secret";
@@ -253,6 +285,111 @@ describe("BrowserImport.importCookies", () => {
         assert.instanceOf(error, BrowserImport.BrowserImportFailedError);
         assert.equal(error.reason, "browserRunning");
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("BrowserImport.listSources", () => {
+  it.effect("lists Safari without reading its app data container", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { importer, home } = yield* withImporter();
+      // A readable jar and a named profile a container listing would report.
+      const library = `${home}/Library/Containers/com.apple.Safari/Data/Library`;
+      yield* fileSystem.makeDirectory(`${library}/Cookies`, { recursive: true });
+      yield* fileSystem.writeFileString(`${library}/Cookies/Cookies.binarycookies`, "");
+      const profile = `${library}/WebKit/WebsiteDataStore/01234567-89ab-cdef-0123-456789abcdef/Cookies`;
+      yield* fileSystem.makeDirectory(profile, { recursive: true });
+      yield* fileSystem.writeFileString(`${profile}/Cookies.binarycookies`, "");
+
+      const safari = (yield* importer.listSources).find((source) => source.id === "safari");
+
+      assert.deepEqual(safari, {
+        id: "safari",
+        name: "Safari",
+        profiles: [{ directory: ".", name: "Safari" }],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("imports Safari cookies after the source is chosen", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-safari-import-" });
+      const library = `${home}/Library/Containers/com.apple.Safari/Data/Library`;
+      yield* fileSystem.makeDirectory(`${library}/Cookies`, { recursive: true });
+      yield* fileSystem.writeFile(
+        `${library}/Cookies/Cookies.binarycookies`,
+        encodeSafariCookieJar(),
+      );
+
+      const written: Electron.CookiesSetDetails[] = [];
+      let flushed = false;
+      const session = {
+        cookies: {
+          set: (cookie: Electron.CookiesSetDetails) => {
+            written.push(cookie);
+            return Promise.resolve();
+          },
+          flushStore: () => {
+            flushed = true;
+            return Promise.resolve();
+          },
+        },
+      } as unknown as Session;
+      const importer = yield* BrowserImport.BrowserImport.pipe(
+        Effect.provide(
+          BrowserImport.layer.pipe(
+            Layer.provide(
+              Layer.succeed(BrowserSession.BrowserSession, {
+                getPartition: () => Effect.die("getPartition must not be reached"),
+                isPartition: () => false,
+                getSession: () => Effect.succeed(session),
+                clearCookies: () => Effect.die("clearCookies must not be reached"),
+                cookiesCleared: () => Effect.die("cookiesCleared must not be reached"),
+                clearCache: () => Effect.die("clearCache must not be reached"),
+              }),
+            ),
+            Layer.provide(DesktopManagedPolicy.layerTest()),
+            Layer.provide(Layer.succeed(HostProcess.Environment, { HOME: home })),
+            Layer.provide(Layer.succeed(HostProcess.Platform, "darwin")),
+            Layer.provide(Layer.succeed(HostProcess.ExecutablePath, "/fixture/t3code")),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+
+      const safari = (yield* importer.listSources).find((source) => source.id === "safari");
+      assert.deepEqual(safari?.profiles, [{ directory: ".", name: "Safari" }]);
+      assert.deepEqual(
+        yield* importer.importCookies({
+          input: {
+            sourceId: "safari",
+            sourceProfileDirectory: ".",
+            targetProfileId: "default",
+          },
+          scope: "persist:t3code-preview-test",
+          persistent: true,
+        }),
+        { imported: 1, skipped: 0, skippedDomains: [] },
+      );
+      assert.deepEqual(written, [
+        {
+          url: "https://safari.example/",
+          name: "session",
+          value: "abc",
+          domain: ".safari.example",
+          path: "/",
+          secure: true,
+          httpOnly: true,
+          sameSite: "lax",
+        },
+      ]);
+      assert.isTrue(flushed);
+    }).pipe(
+      Effect.provideService(LinuxBrowserSecretPath, undefined),
+      Effect.provide(NodeServices.layer),
+      Effect.scoped,
+    ),
   );
 });
 
