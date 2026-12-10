@@ -3,7 +3,33 @@ const rowTravel = (height: number) => Math.min(height, 40);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
 const MAX_FADED_ROWS_PER_UPDATE = 40;
 
-type RowPosition = { top: number; left: number; width: number; height: number };
+type RowPosition = {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  /** The row this box belongs to; a remount (a card turning slim) keeps the same identity. */
+  identity: string | null;
+};
+
+/**
+ * The list row a direct child draws. Rows key on their thread, headings and markers on their
+ * sidebar row id, so a child that is unmounted and mounted again in one update is the same row.
+ */
+function rowIdentity(node: HTMLElement): string | null {
+  const own = node.dataset.threadItem ?? node.dataset.sidebarRow;
+  if (own !== undefined) return own;
+  const child = node.querySelector<HTMLElement>("[data-thread-item], [data-sidebar-row]");
+  return child?.dataset.threadItem ?? child?.dataset.sidebarRow ?? null;
+}
+
+/** Whether a fading copy at this box would paint over a row the list still shows. */
+function overlapsLiveRow(top: number, height: number, live: ReadonlyArray<RowPosition>): boolean {
+  const bottom = top + height;
+  return live.some(
+    (row) => row.height > 0 && row.top < bottom - 0.5 && row.top + row.height > top + 0.5,
+  );
+}
 
 function progress(animation: Animation) {
   return animation.playState === "finished"
@@ -162,6 +188,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
               left: node.offsetLeft,
               width: node.offsetWidth,
               height: node.offsetHeight,
+              identity: rowIdentity(node),
             },
           ]),
       );
@@ -205,6 +232,13 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       };
       if (!shouldAnimate) clearFades();
       else {
+        const livePositions = [...next.values()];
+        const liveIdentities = new Set(
+          [...next.keys()].flatMap((node) => {
+            const identity = rowIdentity(node);
+            return identity === null ? [] : [identity];
+          }),
+        );
         for (const [node, position] of next) {
           const previousTop = positions!.get(node)?.top;
           if (previousTop === undefined || previousTop + shift === position.top) continue;
@@ -212,6 +246,12 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         }
         for (const [node, position] of positions!) {
           if (next.has(node)) continue;
+          // A row that only remounted keeps showing its new box, so fading the old one would
+          // draw the same title twice. And once the rows below fill the vacated slot, a fading
+          // copy would paint text over live rows.
+          if (position.identity !== null && liveIdentities.has(position.identity)) continue;
+          const top = position.top + remainingOffset(node) + shift;
+          if (overlapsLiveRow(top, position.height, livePositions)) continue;
           const delta = ridingDelta(oldOrder, oldOrder.indexOf(node), (n) => next.has(n));
           fadeOut(node, position, delta === undefined ? rowTravel(position.height) : -delta, shift);
         }

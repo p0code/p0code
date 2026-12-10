@@ -1115,3 +1115,149 @@ it("closes the sidebar thread preview when navigating to Pull requests", async (
   await vi.waitFor(() => expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull());
   await expect.element(screen.getByText("Thread 0", { exact: true }).first()).toBeVisible();
 });
+
+describe("sidebar list motion", () => {
+  function installAppCss() {
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    return { [Symbol.dispose]: () => style.remove() };
+  }
+
+  function rows(container: HTMLElement) {
+    return [...container.querySelectorAll<HTMLElement>("li[data-thread-item]")];
+  }
+
+  function overlappingGhosts(container: HTMLElement) {
+    const live = rows(container).map((row) => row.getBoundingClientRect());
+    return [...container.querySelectorAll<HTMLElement>("ul > li[inert]")].filter((ghost) => {
+      const box = ghost.getBoundingClientRect();
+      return live.some((row) => row.top < box.bottom - 0.5 && row.top + row.height > box.top + 0.5);
+    });
+  }
+
+  it("does not leave the Show more row fading over the threads it reveals", async () => {
+    using _css = installAppCss();
+    const activeProject = project("active");
+    const threads = Array.from({ length: 34 }, (_, index) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make(`settled-${String(index).padStart(2, "0")}`),
+        title: `Settled thread ${index}`,
+        settledOverride: "settled",
+        settledAt: `2025-12-01T00:${String(34 - index).padStart(2, "0")}:00.000Z`,
+      }),
+    );
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const shelf = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:settled"]',
+    )!;
+    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    const moreButton = screen.getByRole("button", { name: /^Show \d+ more$/ });
+
+    await act(() => (moreButton.element() as HTMLButtonElement).click());
+
+    expect(rows(screen.container)).toHaveLength(34);
+    expect(overlappingGhosts(screen.container)).toHaveLength(0);
+  });
+
+  it("does not draw a thread twice when settling remounts its row", async () => {
+    using _css = installAppCss();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarWorkingShelfEnabled: true,
+    });
+    const activeProject = project("active");
+    const settled = Array.from({ length: 6 }, (_, index) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make(`settled-${String(index).padStart(2, "0")}`),
+        title: `Settled thread ${index}`,
+        settledOverride: "settled",
+        settledAt: `2025-12-01T00:${String(34 - index).padStart(2, "0")}:00.000Z`,
+      }),
+    );
+    const settle = (working: boolean) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make("finishing"),
+        title: "Initial Greeting",
+        ...(working
+          ? {
+              runtime: {
+                status: "running",
+                activeRunId: RunId.make("run-1"),
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                providerName: null,
+                lastError: null,
+                updatedAt: "2025-12-01T00:00:00.000Z",
+              },
+            }
+          : { settledOverride: "settled", settledAt: "2025-12-01T00:40:00.000Z" }),
+      });
+    let threads: EnvironmentThreadShell[] = [...settled, settle(true)];
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockImplementation(() => threads);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    for (const shelfName of ["settled", "working"]) {
+      const shelf = screen.container.querySelector<HTMLElement>(
+        `[data-sidebar-row="shelf:${shelfName}"]`,
+      )!;
+      if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    }
+
+    threads = [...settled, settle(false)];
+    await act(() =>
+      screen.rerender(
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>,
+      ),
+    );
+
+    expect(
+      [...screen.container.querySelectorAll("ul > li[inert]")].filter((ghost) =>
+        (ghost.textContent ?? "").includes("Initial Greeting"),
+      ),
+    ).toHaveLength(0);
+    expect(overlappingGhosts(screen.container)).toHaveLength(0);
+  });
+});
