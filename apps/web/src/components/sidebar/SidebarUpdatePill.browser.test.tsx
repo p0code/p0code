@@ -113,6 +113,16 @@ describe("SidebarUpdatePill update everything", () => {
     expect(checkForUpdate).toHaveBeenCalledOnce();
   });
 
+  it("checks this app even before its update state loads", async () => {
+    const checkForUpdate = vi.fn(async () => ({ checked: true, state: nightlyUpdate([]) }));
+    using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
+    setup(null);
+    await using screen = await render(<SidebarUpdatePill />);
+    await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+
+    expect(checkForUpdate).toHaveBeenCalledOnce();
+  });
+
   it("avoids an empty 0-machine table and disables Update when only skipped machines remain", async () => {
     setup(null, {
       hasUpdates: true,

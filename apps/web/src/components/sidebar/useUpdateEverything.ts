@@ -2,7 +2,7 @@ import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
-import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Atom } from "effect/reactivity";
 
@@ -28,6 +28,7 @@ import {
   describeUpdateEverything,
   resolveFleetTargetVersion,
   runUpdateEverything,
+  shouldLookUpNewestRelease,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
 import {
@@ -83,14 +84,15 @@ export function useUpdateEverything(
     canMaintain: canUpdateServer(sessionStates[index]!),
     updateState: updateStates[index]!,
   }));
-  // Servers follow the registry only when this app updates in the same run, so they never move
-  // ahead of it. Preview builds have no registry track. A managed fleet can install from an update
-  // mirror that trails the registry, so it keeps the version this app found.
+  // The dialog asks the registry even when this app has nothing to install: this app's own check
+  // can be a day old, and every machine at its running version would otherwise read as current.
+  // Servers still never move past a newer release than this app's own track resolves to.
   const registry = useAtomValue(
     lookUpNewest &&
-      localUpdateVersion !== null &&
-      cliReleaseChannelOf(APP_VERSION) !== "preview" &&
-      machines.every((machine) => machine.serverConfig?.managedPolicy === undefined)
+      shouldLookUpNewestRelease(
+        APP_VERSION,
+        !machines.every((machine) => machine.serverConfig?.managedPolicy === undefined),
+      )
       ? npmReleaseAtom(desktopUpdateChannelOf(APP_VERSION))
       : noRegistryLookupAtom,
   );

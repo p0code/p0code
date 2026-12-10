@@ -93,6 +93,14 @@ export function resolveFleetTargetVersion(
     : appTarget;
 }
 
+/** Whether the confirm dialog asks the registry for the newest release on this app's track. A
+ * Nightly ships several times a day, so this app's last check is often a day old; without the
+ * lookup its fleet reads as current while newer builds are published. Preview builds have no
+ * track, and a managed fleet can install from a mirror that trails the registry. */
+export function shouldLookUpNewestRelease(appVersion: string, managedFleet: boolean): boolean {
+  return !managedFleet && cliReleaseChannelOf(appVersion) !== "preview";
+}
+
 /** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
  * Desktop-managed servers use their own feed. Each server's updater checks that it can install the
  * release before it restarts, so no registry precheck runs here. */
@@ -1037,10 +1045,9 @@ export function describeUpdateEverything(
 
   return {
     summary,
-    version:
-      plan.localVersion ??
-      plan.servers.find((server) => server.selfUpdate !== "desktop-managed")?.targetVersion ??
-      null,
+    // Every target names the release the fleet moves to, including a desktop host's app, which
+    // reinstalls its own track's newest build at least that new.
+    version: plan.localVersion ?? plan.servers[0]?.targetVersion ?? null,
     providerCount,
     rows: Array.from(rows.values()),
   };
