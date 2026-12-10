@@ -16515,6 +16515,25 @@
     "."
   ],
   "88de3ba4187a7749": "Variables de entorno",
+  "d19489304afd8497": [
+    "Un hilo sin acceso total pidió revertir ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " mediante ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16534,6 +16553,7 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Aprobar y revertir",
   "4064fb5fc6c6be17": "Aprobar y desplegar",
   "a0305b61cfcc9aaa": "Revertir a esta",
   "5d7c3237ce20c97a": [

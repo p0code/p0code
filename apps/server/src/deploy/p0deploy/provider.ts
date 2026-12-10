@@ -15,8 +15,10 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
 
+export const P0DEPLOY_PROVIDER_ID = "p0deploy" as const;
+
 export const P0DEPLOY_PROVIDER_INFO: BuiltinDeployProviderInfo = {
-  id: "p0deploy",
+  id: P0DEPLOY_PROVIDER_ID,
   label: "Remote server (SSH)",
   icon: "server",
   version: "1.0.0",
@@ -87,6 +89,22 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
+  /** A generated or hand-written config may not point the build outside the folder being deployed. */
+  const contained = (root: string, candidate: string): boolean => {
+    const relative = path.relative(root, candidate);
+    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  };
+
+  const realPath = (target: string) =>
+    fs
+      .realPath(target)
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new PluginError({ message: `${target} does not exist or cannot be read.`, cause }),
+        ),
+      );
+
   /** p0deploy's shell, wired to this server's process spawner so ssh and docker run here. */
   const runP0 = <A, E>(
     effect: Effect.Effect<A, E, P0Deploy.Shell | FileSystem.FileSystem | Path.Path>,
@@ -99,7 +117,22 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
       Effect.mapError(pluginError),
     );
 
-  const load = (directory: string) => runP0(P0Deploy.loadConfig(path.join(directory, CONFIG_FILE)));
+  const load = (directory: string) =>
+    runP0(P0Deploy.loadConfig(path.join(directory, CONFIG_FILE))).pipe(
+      Effect.flatMap((loaded) =>
+        Effect.gen(function* () {
+          const realDirectory = yield* realPath(directory);
+          const context = yield* realPath(loaded.contextDir);
+          const dockerfile = yield* realPath(loaded.dockerfilePath);
+          if (!contained(realDirectory, context) || !contained(context, dockerfile)) {
+            return yield* new PluginError({
+              message: `${CONFIG_FILE} points its build outside ${directory}. Keep build.context and build.dockerfile inside the project.`,
+            });
+          }
+          return loaded;
+        }),
+      ),
+    );
 
   const provider: DeployProvider = {
     link: () =>
@@ -139,6 +172,12 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
       if (input.source.kind !== "local-build" || directory === undefined) {
         return yield* new PluginError({
           message: "p0deploy builds the project on this machine; choose Local build.",
+        });
+      }
+      if (input.envVars !== undefined && Object.keys(input.envVars).length > 0) {
+        return yield* new PluginError({
+          message:
+            "p0deploy takes variables from target.envFile or target.forwardEnv in p0deploy.json.",
         });
       }
       const loaded = yield* load(directory);

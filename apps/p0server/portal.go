@@ -101,7 +101,7 @@ func (s service) registerPortal(mux *http.ServeMux) {
 		if st.Config.Admin != "" {
 			mcpURL = st.Config.url(st.Config.Admin) + mcpPath
 		} else if s.listen != "" {
-			mcpURL = "http://" + s.listen + mcpPath
+			mcpURL = loopbackMcpURL(s.listen)
 		}
 		return map[string]any{"who": who, "baseDomain": st.Config.BaseDomain, "signInReady": st.signInReady(), "mcpUrl": mcpURL}, nil
 	})

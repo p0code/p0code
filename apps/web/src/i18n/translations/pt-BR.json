@@ -16555,6 +16555,25 @@
     "."
   ],
   "88de3ba4187a7749": "Variáveis",
+  "d19489304afd8497": [
+    "Uma thread sem acesso total pediu para reverter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " em",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16574,6 +16593,7 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Aprovar e reverter",
   "4064fb5fc6c6be17": "Aprovar e implantar",
   "a0305b61cfcc9aaa": "Reverter para esta",
   "5d7c3237ce20c97a": [

@@ -16343,6 +16343,25 @@
     "."
   ],
   "88de3ba4187a7749": "Env vars",
+  "d19489304afd8497": [
+    "A thread without Full access asked to roll back ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16362,6 +16381,7 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Approve and roll back",
   "4064fb5fc6c6be17": "Approve and deploy",
   "a0305b61cfcc9aaa": "Roll back to this",
   "5d7c3237ce20c97a": [

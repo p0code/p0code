@@ -1,9 +1,11 @@
-import { DeployError, type DeploymentStatus } from "@t3tools/contracts";
+import { DeployError, type DeploymentStatus, type ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { isAgentPublishThread } from "../../../deploy/agentPublish/provider.ts";
 import { DeployService } from "../../../deploy/DeployService.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { DeployToolkit } from "./tools.ts";
@@ -11,11 +13,45 @@ import { DeployToolkit } from "./tools.ts";
 const notMapped = (message: string): Effect.Effect<never, DeployError> =>
   Effect.fail(new DeployError({ reason: "not-mapped", message }));
 
+/** These tools act on the calling thread's own project, never another one's. */
+const callerProject = Effect.fn("DeployToolkit.callerProject")(function* (projectId: ProjectId) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const threadId = scope.thread?.threadId;
+  if (threadId === undefined) {
+    return yield* new DeployError({
+      reason: "unknown-project",
+      message: "This tool only works from a thread.",
+    });
+  }
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const shell = yield* threads.getThreadShell(threadId).pipe(
+    Effect.mapError(
+      () =>
+        new DeployError({
+          reason: "provider-failed",
+          message: "Could not read the calling thread's project.",
+        }),
+    ),
+  );
+  if (shell === null || shell.projectId !== projectId) {
+    return yield* new DeployError({
+      reason: "unknown-project",
+      message: "This tool only works on the calling thread's project.",
+    });
+  }
+  if (isAgentPublishThread(threadId, shell.title)) {
+    return yield* new DeployError({
+      reason: "unknown-project",
+      message: "This thread was started to publish a site; it cannot deploy.",
+    });
+  }
+  return threadId;
+});
+
 export const layer = McpToolAccess.toLayer(DeployToolkit, {
   deploy_project: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const threadId = scope.thread?.threadId;
+      const threadId = yield* callerProject(input.projectId);
       const deploy = yield* DeployService;
       const overview = yield* deploy.overview;
       const mapping = overview.mappings[input.projectId];
@@ -41,7 +77,7 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
         ...(input.directory === undefined ? {} : { directory: input.directory }),
         ...(sourceKind === "git" && input.branch !== undefined ? { branch: input.branch } : {}),
         ...(input.envVars === undefined ? {} : { envVars: input.envVars }),
-        ...(threadId === undefined ? {} : { threadId }),
+        threadId,
       });
     }),
   ),
@@ -77,8 +113,9 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       };
     }),
   ),
-  deploy_logs: McpToolAccess.reads((input) =>
+  deploy_logs: McpToolAccess.reachesHost("read deployment logs", (input) =>
     Effect.gen(function* () {
+      yield* callerProject(input.projectId);
       const deploy = yield* DeployService;
       const overview = yield* deploy.overview;
       const record =
@@ -104,10 +141,12 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
   ),
   deploy_rollback: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const threadId = yield* callerProject(input.projectId);
       const deploy = yield* DeployService;
       return yield* deploy.rollback({
         projectId: input.projectId,
         ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId }),
+        threadId,
       });
     }),
   ),

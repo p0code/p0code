@@ -42,9 +42,14 @@ project to an app named after it, and deploys the working tree. The same button 
 page under **Settings → Projects**.
 
 When a project has no Dockerfile, p0code writes `.p0code/Dockerfile` from what it finds and builds
-that. It understands Next.js, Node apps with a `start` script, and plain static folders; it follows
-`bun.lock`, `pnpm-lock.yaml` or `package-lock.json` for the install command. Edit or delete the
-generated file whenever you like — a Dockerfile you wrote is always used instead.
+that, after checking that Docker is on and reachable. It also writes
+`.p0code/Dockerfile.dockerignore` so host `node_modules`, `.git`, `.next` and `.env*` never leak into
+the image. It understands Next.js, Node apps with a `start` script, plain static folders, and
+`yarn.lock` besides `bun.lock`, `pnpm-lock.yaml` and `package-lock.json`. Edit or delete the
+generated files whenever you like — a Dockerfile you wrote is always used instead.
+
+Roll back on the header button restores Docker's previous image. Providers that cannot target a
+specific deployment hide the button; providers that can, roll back to the shown deployment.
 
 ## Remote servers over SSH
 
@@ -118,6 +123,7 @@ access. Reaching a Docker app through Settings → Deploy needs `deploy:operate`
 
 Any mapped provider can also be deployed from a thread: `deploy_project` deploys the project to the
 target in Settings → Deploy (with an approval request when the thread is below Full access),
-`deploy_status` reports the newest deployment and its live URL, `deploy_logs` returns its log lines,
-and `deploy_rollback` restores an earlier deployment. Tell the agent "deploy this" and it can use
+`deploy_status` reports the newest deployment and its live URL, `deploy_logs` returns its log lines
+(Full access only, for the calling thread's own project), and `deploy_rollback` restores an earlier
+deployment (also held for approval below Full access). Tell the agent "deploy this" and it can use
 the same target as the Deploy button.

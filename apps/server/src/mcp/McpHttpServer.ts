@@ -1376,7 +1376,7 @@ export const layerPullRequestsToolkit = toolkitRegistration(
 
 const layerIssuesToolkit = toolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
 const layerDockerToolkit = toolkitRegistration(DockerToolkit, DockerHandlers.layer);
-const layerDeployToolkit = toolkitRegistration(DeployToolkit, DeployHandlers.layer);
+export const layerDeployToolkit = toolkitRegistration(DeployToolkit, DeployHandlers.layer);
 
 const layerDeviceStandardToolkitRegistration = toolkitRegistration(
   DeviceStandardToolkit,

@@ -16589,6 +16589,25 @@
     "."
   ],
   "88de3ba4187a7749": "Variables d'env.",
+  "d19489304afd8497": [
+    "Un fil sans accès complet a demandé de restaurer ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16608,6 +16627,7 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Approuver et restaurer",
   "4064fb5fc6c6be17": "Approuver et déployer",
   "a0305b61cfcc9aaa": "Restaurer celui-ci",
   "5d7c3237ce20c97a": [

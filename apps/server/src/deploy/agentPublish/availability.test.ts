@@ -101,6 +101,43 @@ describe("pickPublishAgent", () => {
     }
   });
 
+  it("uses a second instance when the first is exhausted", () => {
+    const choice = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [
+        provider({
+          usageLimits: limits([
+            {
+              id: "session",
+              kind: "session",
+              label: "Session",
+              usedPercent: 100,
+              resetsAt: "2026-12-11T10:00:00.000Z",
+            },
+          ]),
+        }),
+        provider({
+          instanceId: ProviderInstanceId.make("claudeAgent_2"),
+          models: [
+            {
+              slug: "claude-sonnet-5-5",
+              name: "Sonnet",
+              isCustom: false,
+              isDefault: true,
+              capabilities: null,
+            },
+          ],
+        }),
+      ],
+      now,
+    });
+    expect(choice.ok).toBe(true);
+    if (choice.ok) {
+      expect(choice.agent.provider.instanceId).toBe("claudeAgent_2");
+      expect(choice.agent.model).toBe("claude-sonnet-5-5");
+    }
+  });
+
   it("uses a window that already reset", () => {
     const choice = pickPublishAgent({
       spec: claudeArtifacts,

@@ -85,6 +85,7 @@ export const pickPublishAgent = (input: {
       reason: `Install ${spec.providerName} in Settings → Providers.`,
     };
   }
+  let exhausted: string | null = null;
   for (const provider of installed) {
     if (!isProviderAvailable(provider)) {
       continue;
@@ -94,13 +95,12 @@ export const pickPublishAgent = (input: {
     }
     const window = exhaustedUsageWindow(provider, now);
     if (window !== undefined) {
+      // Another instance may still have room; remember why this one cannot take the publish.
       const reset = window.resetsAt;
-      return {
-        ok: false,
-        reason: reset
-          ? `${spec.providerName} has reached its usage limit. It refills at ${reset}.`
-          : `${spec.providerName} has reached its usage limit.`,
-      };
+      exhausted ??= reset
+        ? `${spec.providerName} has reached its usage limit. It refills at ${reset}.`
+        : `${spec.providerName} has reached its usage limit.`;
+      continue;
     }
     const model = provider.models.find((candidate) => candidate.isDefault) ?? provider.models[0];
     if (model === undefined) {
@@ -110,7 +110,9 @@ export const pickPublishAgent = (input: {
   }
   return {
     ok: false,
-    reason: `${spec.providerName} is set up but not signed in. Sign in under Settings → Providers.`,
+    reason:
+      exhausted ??
+      `${spec.providerName} is set up but not signed in. Sign in under Settings → Providers.`,
   };
 };
 

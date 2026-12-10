@@ -533,7 +533,7 @@ describe("DeploySettingsPanel", () => {
         environment: "production",
         sourceKind: "git",
         branch: "feat/v2",
-        threadId: THREAD,
+        sourceThreadId: THREAD,
       },
     });
     await expect.element(dialog.getByRole("button", { name: "Approve and deploy" })).toBeVisible();

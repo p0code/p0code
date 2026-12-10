@@ -135,3 +135,17 @@ func TestMcpListApps(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestLoopbackMcpURL(t *testing.T) {
+	for _, test := range []struct{ listen, want string }{
+		{"127.0.0.1:3780", "http://127.0.0.1:3780/mcp"},
+		{"0.0.0.0:8080", "http://127.0.0.1:8080/mcp"},
+		{":8080", "http://127.0.0.1:8080/mcp"},
+		{"[::]:8080", "http://127.0.0.1:8080/mcp"},
+		{"[::1]:3780", "http://[::1]:3780/mcp"},
+	} {
+		if got := loopbackMcpURL(test.listen); got != test.want {
+			t.Errorf("loopbackMcpURL(%q) = %q, want %q", test.listen, got, test.want)
+		}
+	}
+}

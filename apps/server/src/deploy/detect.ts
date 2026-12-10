@@ -10,8 +10,9 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 /** The generated file lives in its own folder so it never shadows a Dockerfile the person wrote. */
-const GENERATED_DOCKERFILE_DIR = ".p0code";
+export const GENERATED_DOCKERFILE_DIR = ".p0code";
 const GENERATED_DOCKERFILE_NAME = "Dockerfile";
+export const GENERATED_DOCKERIGNORE_NAME = "Dockerfile.dockerignore";
 
 export type ProjectFramework = "dockerfile" | "next" | "node" | "static";
 
@@ -21,6 +22,8 @@ export interface ProjectBuild {
   readonly dockerfile: string;
   /** The file to write first, with its contents; null when the folder already has one. */
   readonly generated: string | null;
+  /** An ignore file beside the generated Dockerfile, with its contents; null with no Dockerfile. */
+  readonly generatedDockerignore: string | null;
 }
 
 const PackageJson = Schema.Struct({
@@ -60,6 +63,14 @@ const toolchain = (lockfiles: ReadonlySet<string>): Toolchain => {
       exec: "pnpm exec",
     };
   }
+  if (lockfiles.has("yarn.lock")) {
+    return {
+      image: "node:22-alpine",
+      install: "corepack enable && yarn install --frozen-lockfile",
+      run: "yarn",
+      exec: "yarn",
+    };
+  }
   return {
     image: "node:22-alpine",
     install: lockfiles.has("package-lock.json") ? "npm ci" : "npm install",
@@ -79,11 +90,12 @@ const nodeDockerfile = (input: {
     "# Written by p0code for this deploy; edit or delete it as you like.",
     `FROM ${input.toolchain.image}`,
     "WORKDIR /app",
-    "ENV NODE_ENV=production",
     `COPY ${input.copies.join(" ")} ./`,
     `RUN ${input.toolchain.install}`,
     "COPY . .",
     ...(input.hasBuild ? [`RUN ${input.toolchain.run} build`] : []),
+    // After the build, so devDependencies the build needs are still installed.
+    "ENV NODE_ENV=production",
     `EXPOSE ${input.port}`,
     `CMD [${input.start
       .split(" ")
@@ -91,6 +103,10 @@ const nodeDockerfile = (input: {
       .join(", ")}]`,
     "",
   ].join("\n");
+
+/** BuildKit reads this beside the Dockerfile, so host files never shadow the image's. */
+const generatedDockerignore = (): string =>
+  [".git", ".env", ".env.*", "node_modules", ".next", ".p0code", ""].join("\n");
 
 const staticDockerfile = (): string =>
   [
@@ -119,6 +135,7 @@ export const detectProject = Effect.fn("detectProject")(function* (directory: st
       framework: "dockerfile",
       dockerfile: DOCKERFILE,
       generated: null,
+      generatedDockerignore: null,
     } satisfies ProjectBuild;
   }
 
@@ -139,24 +156,28 @@ export const detectProject = Effect.fn("detectProject")(function* (directory: st
       )).filter((name): name is string => name !== null),
     );
     const framework = dependencies.next === undefined ? "node" : "next";
-    // Without a start script a Node image would build and then exit; ask for a Dockerfile.
-    if (framework === "node" && packageJson.scripts?.start === undefined) return null;
-    const tools = toolchain(lockfiles);
-    const start =
-      packageJson.scripts?.start === undefined ? `${tools.exec} next start` : `${tools.run} start`;
-    return {
-      framework,
-      dockerfile: generated,
-      generated: nodeDockerfile({
-        toolchain: tools,
-        copies: ["package.json", ...lockfiles].filter(
-          (name, index, all) => all.indexOf(name) === index,
-        ),
-        hasBuild,
-        start,
-        port: 3000,
-      }),
-    } satisfies ProjectBuild;
+    // Without a start script a Node image would build and then exit; a static folder may still work.
+    if (framework !== "node" || packageJson.scripts?.start !== undefined) {
+      const tools = toolchain(lockfiles);
+      const start =
+        packageJson.scripts?.start === undefined
+          ? `${tools.exec} next start`
+          : `${tools.run} start`;
+      return {
+        framework,
+        dockerfile: generated,
+        generated: nodeDockerfile({
+          toolchain: tools,
+          copies: ["package.json", ...lockfiles].filter(
+            (name, index, all) => all.indexOf(name) === index,
+          ),
+          hasBuild,
+          start,
+          port: 3000,
+        }),
+        generatedDockerignore: generatedDockerignore(),
+      } satisfies ProjectBuild;
+    }
   }
 
   if (yield* exists(fs, at("index.html"))) {
@@ -164,6 +185,7 @@ export const detectProject = Effect.fn("detectProject")(function* (directory: st
       framework: "static",
       dockerfile: generated,
       generated: staticDockerfile(),
+      generatedDockerignore: generatedDockerignore(),
     } satisfies ProjectBuild;
   }
 

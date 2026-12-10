@@ -26,7 +26,13 @@ import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
 import { type AgentPublishSpec, pickPublishAgent, publishAvailability } from "./availability.ts";
 
 const PROJECT_ID = "default";
-const THREAD_PREFIX = "thread:";
+const THREAD_PREFIX = "thread|";
+
+/** Publish threads must not be able to start another deploy from inside their own run. */
+const agentPublishThreads = new Set<string>();
+export const isAgentPublishThread = (threadId: string, title: string): boolean =>
+  agentPublishThreads.has(threadId) ||
+  (title.startsWith("Publish ") && title.includes(" to ") && /Artifacts|sites/.test(title));
 
 const PublishedUrl = Schema.Struct({ url: Schema.String });
 const decodePublishedUrl = Schema.decodeUnknownOption(PublishedUrl);
@@ -35,10 +41,16 @@ const isPluginError = Schema.is(PluginError);
 
 const THREAD_SETTLED = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 
-const deploymentThreadId = (deploymentId: string): ThreadId | null =>
-  deploymentId.startsWith(THREAD_PREFIX)
-    ? (deploymentId.slice(THREAD_PREFIX.length) as ThreadId)
-    : null;
+/** `thread|<threadId>` (older) or `thread|<threadId>|<runId>`, which pins the run that published. */
+const parsePublishDeployment = (
+  deploymentId: string,
+): { readonly threadId: ThreadId; readonly runId: string | null } | null => {
+  if (!deploymentId.startsWith(THREAD_PREFIX)) return null;
+  const [thread, run] = deploymentId.slice(THREAD_PREFIX.length).split("|");
+  return thread === undefined || thread.length === 0
+    ? null
+    : { threadId: thread as ThreadId, runId: run === undefined || run.length === 0 ? null : run };
+};
 
 const pluginError = (cause: unknown): PluginError =>
   isPluginError(cause)
@@ -89,24 +101,29 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
   });
 
   const threadOf = Effect.fn("AgentPublishProvider.threadOf")(function* (deploymentId: string) {
-    const threadId = deploymentThreadId(deploymentId);
-    if (threadId === null) {
+    const parsed = parsePublishDeployment(deploymentId);
+    if (parsed === null) {
       return yield* new PluginError({ message: "Unknown publish deployment." });
     }
-    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(pluginError));
+    const shell = yield* threads.getThreadShell(parsed.threadId).pipe(Effect.mapError(pluginError));
     if (shell === null) {
       return yield* new PluginError({
         message: "The thread that published this site was deleted.",
       });
     }
-    return { threadId, projectId: shell.projectId };
+    return { threadId: parsed.threadId, runId: parsed.runId, projectId: shell.projectId };
   });
 
-  const runOf = Effect.fn("AgentPublishProvider.runOf")(function* (threadId: ThreadId) {
+  const runOf = Effect.fn("AgentPublishProvider.runOf")(function* (
+    threadId: ThreadId,
+    runId: string | null,
+  ) {
     const { runs } = yield* threads
       .getThreadRecords(threadId, ["runs"])
       .pipe(Effect.mapError(pluginError));
-    return runs[runs.length - 1] ?? null;
+    return runId === null
+      ? (runs[runs.length - 1] ?? null)
+      : (runs.find((run) => run.id === runId) ?? null);
   });
 
   const provider: DeployProvider = {
@@ -139,6 +156,11 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
       if (input.source.kind !== "local-build") {
         return yield* new PluginError({
           message: `${spec.label} publishes a static build from this machine; choose Local build.`,
+        });
+      }
+      if (input.envVars !== undefined && Object.keys(input.envVars).length > 0) {
+        return yield* new PluginError({
+          message: "Static sites published through an agent take no runtime variables.",
         });
       }
       const projectId = input.source.projectId;
@@ -178,13 +200,29 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
           creationSource: "server",
         })
         .pipe(Effect.mapError(pluginError));
-      return { deploymentId: `${THREAD_PREFIX}${launched.threadId}` };
+      const launchedRuns =
+        launched.projection.runs.length > 0
+          ? launched.projection.runs
+          : (yield* threads
+              .getThreadRecords(launched.threadId, ["runs"])
+              .pipe(Effect.mapError(pluginError))).runs;
+      agentPublishThreads.add(launched.threadId);
+      const runId = launchedRuns.at(-1)?.id;
+      return {
+        deploymentId: `${THREAD_PREFIX}${launched.threadId}${runId === undefined ? "" : `|${runId}`}`,
+      };
     }),
     deploymentStatus: Effect.fn("AgentPublishProvider.deploymentStatus")(function* (input) {
-      const { threadId } = yield* threadOf(input.deploymentId);
-      const run = yield* runOf(threadId);
+      const { threadId, runId } = yield* threadOf(input.deploymentId);
+      const run = yield* runOf(threadId, runId);
       if (run === null) {
-        return { deploymentId: input.deploymentId, state: "queued" as const };
+        return runId === null
+          ? { deploymentId: input.deploymentId, state: "queued" as const }
+          : {
+              deploymentId: input.deploymentId,
+              state: "error" as const,
+              message: "The publish run is no longer in this thread.",
+            };
       }
       const url = decodePublishedUrl(run.output?.value).pipe(Option.getOrNull);
       if (run.status === "completed") {
@@ -208,8 +246,8 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
     logs: (input) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          const { threadId, projectId } = yield* threadOf(input.deploymentId);
-          const run = yield* runOf(threadId);
+          const { threadId, runId, projectId } = yield* threadOf(input.deploymentId);
+          const run = yield* runOf(threadId, runId);
           if (run === null) return Stream.empty;
           const { turnItems } = yield* threads.getProjectThreadRecords(
             { projectId, threadId },

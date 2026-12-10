@@ -36,6 +36,7 @@ describe("detectProject", () => {
           framework: "dockerfile",
           dockerfile: "Dockerfile",
           generated: null,
+          generatedDockerignore: null,
         });
       }),
     ).pipe(Effect.runPromise);
@@ -59,16 +60,59 @@ describe("detectProject", () => {
           expect(detection?.generated).toContain("RUN bun run build");
           expect(detection?.generated).toContain("EXPOSE 3000");
           expect(detection?.generated).toContain('CMD ["bun", "run", "start"]');
+          // devDependencies are needed by the build, so production mode only after it.
+          const build = detection?.generated?.indexOf("RUN bun run build") ?? -1;
+          const production = detection?.generated?.indexOf("ENV NODE_ENV=production") ?? -1;
+          expect(build).toBeGreaterThan(-1);
+          expect(production).toBeGreaterThan(build);
+          expect(detection?.generatedDockerignore).toContain("node_modules");
+          expect(detection?.generatedDockerignore).toContain(".env.*");
+          expect(detection?.generatedDockerignore).toContain(".p0code");
         }),
     ).pipe(Effect.runPromise);
   });
 
-  it("asks for a Dockerfile when a Node app has no start script", async () => {
+  it("uses the static folder when a package.json has no start script", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({ scripts: { dev: "vite" } }),
+        "index.html": "<h1>Hi</h1>",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.framework).toBe("static");
+          expect(detection?.generated).toContain("FROM nginx:alpine");
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("asks for a Dockerfile when a Node app has neither a start script nor static files", async () => {
     await withProject(
       { "package.json": JSON.stringify({ scripts: { build: "tsc" } }) },
       (directory) =>
         Effect.gen(function* () {
           expect(yield* detectProject(directory)).toBeNull();
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("installs with yarn when yarn.lock is present", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          dependencies: { next: "16.0.0" },
+          scripts: { build: "next build", start: "next start" },
+        }),
+        "yarn.lock": "",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.generated).toContain(
+            "corepack enable && yarn install --frozen-lockfile",
+          );
+          expect(detection?.generated).toContain('CMD ["yarn", "start"]');
         }),
     ).pipe(Effect.runPromise);
   });

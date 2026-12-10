@@ -777,14 +777,70 @@ describe("DeployService", () => {
         assert.isNull(yield* deploy.decideApproval({ approvalId: held[0]!, approve: false }));
         assert.strictEqual(deploys(), before + 1);
         const record = yield* deploy.decideApproval({ approvalId: held[1]!, approve: true });
-        assert.strictEqual(record?.branch, "feature");
-        assert.strictEqual(record?.environment, "production");
+        assert.ok(record !== null && "branch" in record);
+        assert.strictEqual(record.branch, "feature");
+        assert.strictEqual(record.environment, "production");
         assert.strictEqual(deploys(), before + 2);
         assert.deepStrictEqual((yield* deploy.overview).approvals, []);
         assert.include(
           yield* failureOf(deploy.decideApproval({ approvalId: held[1]!, approve: true })),
           "already answered",
         );
+      }),
+    );
+
+    it.effect("holds a rollback from a thread below Full access until someone approves it", () =>
+      Effect.gen(function* () {
+        const { accountId } = yield* linkAccount();
+        const deploy = yield* DeployService;
+        yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
+        const started = yield* deploy.start({
+          projectId: PROJECT,
+          accountId,
+          sourceKind: "git",
+        });
+        assert.strictEqual(started._tag, "started");
+        if (started._tag !== "started") return;
+        const deploymentId = started.deployment.deploymentId;
+        const rollbacks = () => calls.filter((entry) => entry.call === "rollback").length;
+        const before = rollbacks();
+
+        assert.include(
+          yield* failureOf(deploy.rollback({ projectId: PROJECT, deploymentId, threadId: ASKING })),
+          "waits for approval",
+        );
+        assert.strictEqual(rollbacks(), before);
+        const approval = (yield* deploy.overview).approvals[0];
+        assert.ok(approval);
+        assert.strictEqual(approval.operation, "rollback");
+        assert.strictEqual(approval.threadId, ASKING);
+
+        const result = yield* deploy.decideApproval({ approvalId: approval.id, approve: true });
+        assert.strictEqual(
+          (result as { deploymentId?: string } | null)?.deploymentId,
+          deploymentId,
+        );
+        assert.strictEqual(rollbacks(), before + 1);
+        assert.include(
+          yield* failureOf(deploy.decideApproval({ approvalId: approval.id, approve: true })),
+          "already answered",
+        );
+      }),
+    );
+
+    it.effect("refuses deployment ids that are not in the deploy history", () =>
+      Effect.gen(function* () {
+        const { accountId } = yield* linkAccount();
+        const deploy = yield* DeployService;
+        yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
+
+        for (const failure of [
+          failureOf(deploy.status({ accountId, deploymentId: "missing" })),
+          failureOf(Stream.runCollect(deploy.logs({ accountId, deploymentId: "missing" }))),
+          failureOf(deploy.rollback({ projectId: PROJECT, deploymentId: "missing" })),
+        ]) {
+          assert.include(yield* failure, "Unknown deployment");
+        }
       }),
     );
 
@@ -973,7 +1029,8 @@ describe("DeployService", () => {
           approvalId: held.approval.id,
           approve: true,
         });
-        assert.strictEqual(approved?.threadId, "thread-persist");
+        assert.ok(approved !== null && "threadId" in approved);
+        assert.strictEqual(approved.threadId, "thread-persist");
       }).pipe(Effect.scoped),
     );
   });

@@ -75,6 +75,7 @@ export function ThreadDeployButton({
   const start = useAtomCommand(deployEnvironment.start, { reportFailure: false });
   const rollback = useAtomCommand(deployEnvironment.rollback, { reportFailure: false });
   const canDeploy = useAtomValue(deployEnvironment.start.permissionAtom(environmentId));
+  const canMap = useAtomValue(deployEnvironment.mapProject.permissionAtom(environmentId));
   const canRollback = useAtomValue(deployEnvironment.rollback.permissionAtom(environmentId));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -110,6 +111,9 @@ export function ThreadDeployButton({
   const state = status.data?.state ?? latest?.state ?? null;
   const url = status.data?.url ?? latest?.url ?? null;
   const host = deployUrlHost(url);
+  const supportsRollback = summary?.provider?.supportedOperations?.includes("rollback") ?? true;
+  // Docker keeps only the previous image, so it cannot restore a chosen deployment.
+  const targetsDeployment = summary?.account?.pluginId !== "docker";
 
   const runStart = async (accountId: string) => {
     setBusy(true);
@@ -121,7 +125,7 @@ export function ThreadDeployButton({
         accountId,
         environment: summary?.mapping.defaultEnvironment ?? "production",
         sourceKind: "local-build",
-        threadId,
+        sourceThreadId: threadId,
       },
     });
     setBusy(false);
@@ -230,7 +234,11 @@ export function ThreadDeployButton({
                 {latest === null ? <T>Deploy</T> : <T>Deploy again</T>}
               </Button>
             ) : (
-              <Button size="xs" disabled={busy || !canDeploy} onClick={() => void runDockerSetup()}>
+              <Button
+                size="xs"
+                disabled={busy || !canDeploy || !canMap}
+                onClick={() => void runDockerSetup()}
+              >
                 <RocketIcon />
                 <T>Deploy with Docker</T>
               </Button>
@@ -240,7 +248,7 @@ export function ThreadDeployButton({
                 <T>Logs</T>
               </Button>
             ) : null}
-            {latest && state === "ready" ? (
+            {latest && state === "ready" && supportsRollback ? (
               <Button
                 size="xs"
                 variant="outline"
@@ -250,7 +258,10 @@ export function ThreadDeployButton({
                   setNote(null);
                   const result = await rollback({
                     environmentId,
-                    input: { projectId, deploymentId: latest.deploymentId },
+                    input: {
+                      projectId,
+                      ...(targetsDeployment ? { deploymentId: latest.deploymentId } : {}),
+                    },
                   });
                   setBusy(false);
                   setNote(

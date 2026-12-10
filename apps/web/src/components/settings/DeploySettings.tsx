@@ -569,13 +569,25 @@ function ApprovalRow({
       title={projectTitle}
       description={
         <>
-          <T>
-            A thread without Full access asked to deploy to <Var>{approval.targetName}</Var> via{" "}
-            <Var>{accountName}</Var> (<Var>{approval.environment}</Var>).
-          </T>
+          {approval.operation === "rollback" ? (
+            <T>
+              A thread without Full access asked to roll back <Var>{projectTitle}</Var> on{" "}
+              <Var>{approval.targetName}</Var> via <Var>{accountName}</Var>.
+            </T>
+          ) : (
+            <T>
+              A thread without Full access asked to deploy to <Var>{approval.targetName}</Var> via{" "}
+              <Var>{accountName}</Var> (<Var>{approval.environment}</Var>).
+            </T>
+          )}
           {approval.directory ? (
             <span className="block font-mono text-xs">{approval.directory}</span>
           ) : null}
+          {approval.details?.map((line) => (
+            <span key={line} className="block font-mono text-xs text-warning-foreground">
+              {line}
+            </span>
+          ))}
         </>
       }
       control={
@@ -589,7 +601,11 @@ function ApprovalRow({
             <T>Decline</T>
           </Button>
           <Button size="xs" disabled={!canDecide || busy} onClick={() => void answer(true)}>
-            <T>Approve and deploy</T>
+            {approval.operation === "rollback" ? (
+              <T>Approve and roll back</T>
+            ) : (
+              <T>Approve and deploy</T>
+            )}
           </Button>
         </div>
       }
@@ -621,6 +637,10 @@ function DeploymentRow({
   const [note, setNote] = useState<string | null>(null);
   const state = status.data?.state ?? deployment.state;
   const url = status.data?.url ?? deployment.url;
+  const supportsRollback =
+    deployment.pluginId !== "claude-artifacts" && deployment.pluginId !== "chatgpt-sites";
+  // Docker keeps only the previous image, so it cannot restore a chosen deployment.
+  const targetsDeployment = deployment.pluginId !== "docker";
 
   return (
     <SettingsRow
@@ -661,24 +681,29 @@ function DeploymentRow({
           <Button size="xs" variant="outline" onClick={() => setLogsOpen(true)}>
             <T>Logs</T>
           </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!canRollback || state !== "ready"}
-            onClick={async () => {
-              const result = await rollback({
-                environmentId,
-                input: { projectId: deployment.projectId, deploymentId: deployment.deploymentId },
-              });
-              setNote(
-                result._tag === "Success"
-                  ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
-                  : failureText(result, gt`The request failed.`),
-              );
-            }}
-          >
-            <T>Roll back to this</T>
-          </Button>
+          {supportsRollback ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!canRollback || state !== "ready"}
+              onClick={async () => {
+                const result = await rollback({
+                  environmentId,
+                  input: {
+                    projectId: deployment.projectId,
+                    ...(targetsDeployment ? { deploymentId: deployment.deploymentId } : {}),
+                  },
+                });
+                setNote(
+                  result._tag === "Success"
+                    ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
+                    : failureText(result, gt`The request failed.`),
+                );
+              }}
+            >
+              <T>Roll back to this</T>
+            </Button>
+          ) : null}
         </div>
       }
     />
@@ -807,7 +832,7 @@ function DeployRunDialog({
         ...(trimmedBranch.length > 0 ? { branch: trimmedBranch } : {}),
         ...(trimmedDirectory.length > 0 ? { directory: trimmedDirectory } : {}),
         ...(allowOutsideProject ? { allowOutsideProject: true } : {}),
-        ...(threadId === undefined ? {} : { threadId }),
+        ...(threadId === undefined ? {} : { sourceThreadId: threadId }),
       },
     });
     setBusy(false);

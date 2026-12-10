@@ -88,7 +88,7 @@ export function useDockerDeploySetup() {
         accountId,
         environment: "production",
         sourceKind: "local-build",
-        ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+        ...(input.threadId === undefined ? {} : { sourceThreadId: input.threadId }),
       },
     });
     if (started._tag === "Failure") {

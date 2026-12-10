@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
-import { detectProject } from "../detect.ts";
+import { detectProject, GENERATED_DOCKERFILE_DIR, GENERATED_DOCKERIGNORE_NAME } from "../detect.ts";
 import { DockerDeploy } from "./DockerDeploy.ts";
 
 export const DOCKER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
@@ -80,21 +80,33 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
     }
     const dockerfile = path.join(context, detection.dockerfile);
     if (detection.generated === null) return dockerfile;
-    const present = yield* fs.exists(dockerfile).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.orElseSucceed(() => false),
-    );
-    if (!present) {
-      yield* fs.makeDirectory(path.dirname(dockerfile), { recursive: true }).pipe(
-        Effect.andThen(fs.writeFileString(dockerfile, detection.generated)),
+    const write = (target: string, contents: string) =>
+      fs.exists(target).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.orElseSucceed(() => false),
+        Effect.flatMap((present) =>
+          present
+            ? Effect.void
+            : fs
+                .makeDirectory(path.dirname(target), { recursive: true })
+                .pipe(
+                  Effect.andThen(fs.writeFileString(target, contents)),
+                  Effect.provideService(FileSystem.FileSystem, fs),
+                ),
+        ),
         Effect.mapError(
           (cause) =>
             new PluginError({
-              message: `Could not write ${dockerfile}. Add a Dockerfile yourself or make the folder writable.`,
+              message: `Could not write ${target}. Add a Dockerfile yourself or make the folder writable.`,
               cause,
             }),
         ),
+      );
+    yield* write(dockerfile, detection.generated);
+    if (detection.generatedDockerignore !== null) {
+      yield* write(
+        path.join(context, GENERATED_DOCKERFILE_DIR, GENERATED_DOCKERIGNORE_NAME),
+        detection.generatedDockerignore,
       );
     }
     return dockerfile;
@@ -168,6 +180,14 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
         return yield* new PluginError({
           message: "Docker deploys build the project's Dockerfile.",
         });
+      }
+      // Only write a Dockerfile into the person's checkout once Docker can actually take the deploy.
+      const engine = yield* docker.engineStatus.pipe(Effect.mapError(pluginError));
+      if (!engine.enabled) {
+        return yield* new PluginError({ message: "Docker deploys are off on this environment." });
+      }
+      if (!engine.available) {
+        return yield* new PluginError({ message: engine.message ?? "Docker is not available." });
       }
       // DeployService resolved the folder and kept it inside the project unless the person
       // allowed one outside, as it does for every provider.

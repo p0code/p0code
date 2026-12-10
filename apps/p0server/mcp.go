@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -15,6 +16,18 @@ import (
 // configuration cannot inherit someone's panel login.
 const mcpPath = "/mcp"
 
+// loopbackMcpURL points a client at this machine, never at 0.0.0.0 or an empty host.
+func loopbackMcpURL(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "http://" + listen + mcpPath
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + mcpPath
+}
+
 func (s service) registerMcp(mux *http.ServeMux) {
 	server := s.mcpServer()
 	handler := mcp.NewStreamableHTTPHandler(
@@ -22,16 +35,14 @@ func (s service) registerMcp(mux *http.ServeMux) {
 		&mcp.StreamableHTTPOptions{Stateless: true},
 	)
 	mux.HandleFunc(mcpPath, func(w http.ResponseWriter, r *http.Request) {
-		authorized := false
-		err := s.store.access(func(st *state) error {
-			authorized = mcpTokenAllowed(r, st)
-			return nil
-		})
+		// A tool call can pull an image for minutes; cap the body, not the work.
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		st, err := s.store.read()
 		if err != nil {
-			apiError(w, 500, "failed", err)
+			apiError(w, 500, "failed", errors.New("could not read state"))
 			return
 		}
-		if !authorized {
+		if !mcpTokenAllowed(r, &st) {
 			apiError(w, 401, "failed", errors.New("authentication required"))
 			return
 		}
@@ -105,6 +116,8 @@ func (s service) mcpServer() *mcp.Server {
 		Description: "List the apps p0server manages with their state, address and whether the Docker engine answers.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, appListView, error) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 		var value appListView
 		err := s.store.access(func(st *state) error {
 			list, err := s.appList(ctx, st)
@@ -121,6 +134,8 @@ func (s service) mcpServer() *mcp.Server {
 		Name:        "deploy_app",
 		Description: "Create or replace an app from an image and start it, then return the app. The app keeps its address across deploys.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpDeployInput) (*mcp.CallToolResult, appView, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
 		var value appView
 		err := s.store.access(func(st *state) error {
 			if err := s.deploy(ctx, st, deployInput{
@@ -147,6 +162,8 @@ func (s service) mcpServer() *mcp.Server {
 		Description: "Inspect one app: state, health, health-check results, resource use, exit code and error.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpAppInput) (*mcp.CallToolResult, appDetailView, error) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 		var value appDetailView
 		err := s.store.access(func(st *state) error {
 			detail, err := s.appDetail(ctx, st, input.Name)
@@ -164,6 +181,8 @@ func (s service) mcpServer() *mcp.Server {
 		Description: "Read an app's newest container log lines.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpLogsInput) (*mcp.CallToolResult, logView, error) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 		lines := 200
 		if input.Lines != nil {
 			if *input.Lines < 1 || *input.Lines > 2000 {
@@ -187,6 +206,8 @@ func (s service) mcpServer() *mcp.Server {
 		Name:        "app_action",
 		Description: "Redeploy (pull the same image again), roll back to the previous image, start, stop or remove an app. Remove answers {removed:true}.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpActionInput) (*mcp.CallToolResult, any, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
 		switch input.Action {
 		case "redeploy", "rollback", "start", "stop", "remove":
 		default:

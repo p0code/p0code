@@ -16569,6 +16569,25 @@
     "."
   ],
   "88de3ba4187a7749": "Umgebungsvariablen",
+  "d19489304afd8497": [
+    "Ein Thread ohne Vollzugriff bat darum, ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " auf",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " über ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " zurückzurollen."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16588,6 +16607,7 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Freigeben und zurückrollen",
   "4064fb5fc6c6be17": "Genehmigen und bereitstellen",
   "a0305b61cfcc9aaa": "Hierauf zurücksetzen",
   "5d7c3237ce20c97a": [

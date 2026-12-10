@@ -317,7 +317,13 @@ export type DeployRecord = typeof DeployRecord.Type;
 
 export const DeployApprovalId = TrimmedNonEmptyString;
 
+/** A held deploy or rollback; absent means a legacy deploy request. */
+export const DeployApprovalOperation = Schema.Literals(["deploy", "rollback"]);
+export type DeployApprovalOperation = typeof DeployApprovalOperation.Type;
+
 export const DeployPendingApproval = Schema.Struct({
+  /** What the thread asked to do; absent in records from before rollbacks were held. */
+  operation: Schema.optionalKey(DeployApprovalOperation),
   id: DeployApprovalId,
   projectId: ProjectId,
   pluginId: PluginId,
@@ -327,6 +333,8 @@ export const DeployPendingApproval = Schema.Struct({
   branch: Schema.NullOr(Schema.String),
   /** The folder it would deploy from, so the person sees what an agent asked for. */
   directory: Schema.NullOr(Schema.String),
+  /** Hosts, forwarded variables or other facts the person should see before approving. */
+  details: Schema.optionalKey(Schema.Array(Schema.String)),
   threadId: ThreadId,
   requestedAt: IsoDateTime,
 });
@@ -427,6 +435,8 @@ export const DeployStartInput = Schema.Struct({
   envVars: Schema.optionalKey(DeployEnvVars),
   /** The thread asking. A thread below Full access gets an approval request instead. */
   threadId: Schema.optionalKey(ThreadId),
+  /** A thread whose checkout to deploy from; a person's own click, which needs no approval. */
+  sourceThreadId: Schema.optionalKey(ThreadId),
 });
 export type DeployStartInput = typeof DeployStartInput.Type;
 
@@ -461,6 +471,8 @@ export type DeployProjectInput = typeof DeployProjectInput.Type;
 export const DeployProjectRollbackInput = Schema.Struct({
   projectId: ProjectId,
   deploymentId: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The thread asking. A thread below Full access holds the rollback for approval. */
+  threadId: Schema.optionalKey(ThreadId),
 });
 export type DeployProjectRollbackInput = typeof DeployProjectRollbackInput.Type;
 
@@ -484,6 +496,7 @@ export const DeployErrorReason = Schema.Literals([
   "unknown-project",
   "outside-project",
   "unknown-approval",
+  "approval-required",
   "provider-failed",
   "storage-failed",
 ]);

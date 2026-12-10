@@ -16445,6 +16445,25 @@
     "."
   ],
   "88de3ba4187a7749": "Miljövariabler",
+  "d19489304afd8497": [
+    "En tråd utan full åtkomst bad att få återställa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " på",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16464,6 +16483,7 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Godkänn och återställ",
   "4064fb5fc6c6be17": "Godkänn och driftsätt",
   "a0305b61cfcc9aaa": "Återställ till denna",
   "5d7c3237ce20c97a": [

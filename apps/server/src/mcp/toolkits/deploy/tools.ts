@@ -35,7 +35,7 @@ const projectId = ProjectId.annotate({
 const DeployProjectTool = Tool.make("deploy_project", {
   ...shared,
   description:
-    "Deploy the project to the target mapped in Settings → Deploy (Vercel, Cloudflare, Docker, an SSH server or an AI-hosted site), on behalf of the calling thread. A thread below Full access gets an approval request instead of a deploy.",
+    "Deploy the project to the target mapped in Settings → Deploy (Vercel, Cloudflare, Docker, an SSH server or an AI-hosted site), on behalf of the calling thread. A thread below Full access gets an approval request instead of a deploy. A Docker deploy may write .p0code/Dockerfile when the project has none.",
   parameters: Schema.Struct({
     projectId,
     environment: Schema.optional(
@@ -86,7 +86,8 @@ const DeployStatusTool = Tool.make("deploy_status", {
 
 const DeployLogsTool = Tool.make("deploy_logs", {
   ...shared,
-  description: "Read the log lines of a project's newest deployment, or of one deployment id.",
+  description:
+    "Read the log lines of the calling thread's own newest deployment, or one of its deployment ids. Needs Full access because logs can carry secrets.",
   parameters: Schema.Struct({
     projectId,
     deploymentId: Schema.optional(TrimmedNonEmptyString),
@@ -103,11 +104,13 @@ const DeployLogsTool = Tool.make("deploy_logs", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const DeployRollbackTool = Tool.make("deploy_rollback", {
   ...shared,
-  description: "Roll the project back to a deployment, or to the one before the current.",
+  description:
+    "Roll the calling thread's own project back to a deployment, or to the one before the current. A thread below Full access gets an approval request instead.",
   parameters: Schema.Struct({
     projectId,
     deploymentId: Schema.optional(TrimmedNonEmptyString),
