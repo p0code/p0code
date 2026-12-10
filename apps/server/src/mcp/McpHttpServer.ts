@@ -106,6 +106,8 @@ import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
 import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
 import * as DockerHandlers from "./toolkits/docker/handlers.ts";
 import { DockerToolkit } from "./toolkits/docker/tools.ts";
+import * as DeployHandlers from "./toolkits/deploy/handlers.ts";
+import { DeployToolkit } from "./toolkits/deploy/tools.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
 import {
@@ -1374,6 +1376,7 @@ export const layerPullRequestsToolkit = toolkitRegistration(
 
 const layerIssuesToolkit = toolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
 const layerDockerToolkit = toolkitRegistration(DockerToolkit, DockerHandlers.layer);
+const layerDeployToolkit = toolkitRegistration(DeployToolkit, DeployHandlers.layer);
 
 const layerDeviceStandardToolkitRegistration = toolkitRegistration(
   DeviceStandardToolkit,
@@ -1436,6 +1439,7 @@ export const layerTools = Layer.mergeAll(
   layerPullRequestsToolkit,
   layerIssuesToolkit,
   layerDockerToolkit,
+  layerDeployToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,

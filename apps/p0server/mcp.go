@@ -1,0 +1,213 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// mcpPath is the streamable HTTP endpoint. It is authenticated with the same deploy API tokens
+// as /api/deploy/docker/apps: browser session cookies are not accepted here, so a copied tool
+// configuration cannot inherit someone's panel login.
+const mcpPath = "/mcp"
+
+func (s service) registerMcp(mux *http.ServeMux) {
+	server := s.mcpServer()
+	handler := mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{Stateless: true},
+	)
+	mux.HandleFunc(mcpPath, func(w http.ResponseWriter, r *http.Request) {
+		authorized := false
+		err := s.store.access(func(st *state) error {
+			authorized = mcpTokenAllowed(r, st)
+			return nil
+		})
+		if err != nil {
+			apiError(w, 500, "failed", err)
+			return
+		}
+		if !authorized {
+			apiError(w, 401, "failed", errors.New("authentication required"))
+			return
+		}
+		if r.Method == http.MethodGet {
+			// Stateless mode streams no server notifications.
+			apiError(w, http.StatusMethodNotAllowed, "failed", errors.New("use POST"))
+			return
+		}
+		handler.ServeHTTP(w, r)
+	})
+}
+
+// mcpTokenAllowed is the bearer-token half of authorized(): same hashes and expiry, no cookie.
+func mcpTokenAllowed(r *http.Request, st *state) bool {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || token == "" {
+		return false
+	}
+	hash := digest(token)
+	valid := false
+	for _, c := range st.Tokens {
+		if !c.Session && matches(c.Hash, hash) && (c.Expires.IsZero() || time.Now().Before(c.Expires)) {
+			valid = true
+		}
+	}
+	return valid
+}
+
+type mcpAppAction string
+
+type mcpDeployInput struct {
+	Name          string            `json:"name" jsonschema:"App name: lowercase letters, digits and dashes."`
+	Image         string            `json:"image" jsonschema:"Image reference such as nginx:1.27 or ghcr.io/org/app:tag."`
+	Port          *int              `json:"port,omitempty" jsonschema:"Port the app listens on inside the container; omit to use the image's first EXPOSE."`
+	HostPort      *int              `json:"hostPort,omitempty" jsonschema:"Loopback port to publish; omit to let Docker choose."`
+	Env           map[string]string `json:"env,omitempty" jsonschema:"Runtime environment variables."`
+	Subdomain     *string           `json:"subdomain,omitempty" jsonschema:"Subdomain such as web or api.shop; defaults to the app name."`
+	RequireSignIn *bool             `json:"requireSignIn,omitempty" jsonschema:"Require the server's sign-in for visitors."`
+}
+
+type mcpAppInput struct {
+	Name string `json:"name" jsonschema:"The app name."`
+}
+
+type mcpLogsInput struct {
+	Name  string `json:"name" jsonschema:"The app name."`
+	Lines *int   `json:"lines,omitempty" jsonschema:"Newest lines to return, 1-2000. Default 200."`
+}
+
+type mcpActionInput struct {
+	Name   string       `json:"name" jsonschema:"The app name."`
+	Action mcpAppAction `json:"action" jsonschema:"redeploy, rollback, start, stop or remove."`
+}
+
+type mcpRemoved struct {
+	Removed bool `json:"removed"`
+}
+
+// mcpServer advertises the same operations as the HTTP API. Every tool reads or changes state
+// through the service's existing handlers, never a second copy of the deploy logic.
+func (s service) mcpServer() *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{
+		Name:        "p0server",
+		Title:       "p0server deploys",
+		Description: "Deploy and operate Docker apps on this p0server instance.",
+		Version:     "1.0.0",
+	}, nil)
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "list_apps",
+		Description: "List the apps p0server manages with their state, address and whether the Docker engine answers.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, appListView, error) {
+		var value appListView
+		err := s.store.access(func(st *state) error {
+			list, err := s.appList(ctx, st)
+			if err != nil {
+				return err
+			}
+			value = list
+			return nil
+		})
+		return nil, value, err
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "deploy_app",
+		Description: "Create or replace an app from an image and start it, then return the app. The app keeps its address across deploys.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpDeployInput) (*mcp.CallToolResult, appView, error) {
+		var value appView
+		err := s.store.access(func(st *state) error {
+			if err := s.deploy(ctx, st, deployInput{
+				Name:          input.Name,
+				Source:        source{Kind: "image", Image: input.Image},
+				Port:          input.Port,
+				HostPort:      input.HostPort,
+				Env:           input.Env,
+				Subdomain:     input.Subdomain,
+				RequireSignIn: input.RequireSignIn,
+			}); err != nil {
+				return err
+			}
+			a := st.Apps[input.Name]
+			c, _ := s.docker.inspect(ctx, input.Name, a.ID)
+			value = view(st, input.Name, a, c)
+			return nil
+		})
+		return nil, value, err
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "app_status",
+		Description: "Inspect one app: state, health, health-check results, resource use, exit code and error.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpAppInput) (*mcp.CallToolResult, appDetailView, error) {
+		var value appDetailView
+		err := s.store.access(func(st *state) error {
+			detail, err := s.appDetail(ctx, st, input.Name)
+			if err != nil {
+				return err
+			}
+			value = detail
+			return nil
+		})
+		return nil, value, err
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "app_logs",
+		Description: "Read an app's newest container log lines.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpLogsInput) (*mcp.CallToolResult, logView, error) {
+		lines := 200
+		if input.Lines != nil {
+			if *input.Lines < 1 || *input.Lines > 2000 {
+				return nil, logView{}, errors.New("lines must be between 1 and 2000")
+			}
+			lines = *input.Lines
+		}
+		var value logView
+		err := s.store.access(func(st *state) error {
+			logs, err := s.appLogs(ctx, st, input.Name, lines)
+			if err != nil {
+				return err
+			}
+			value = logs
+			return nil
+		})
+		return nil, value, err
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "app_action",
+		Description: "Redeploy (pull the same image again), roll back to the previous image, start, stop or remove an app. Remove answers {removed:true}.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpActionInput) (*mcp.CallToolResult, any, error) {
+		switch input.Action {
+		case "redeploy", "rollback", "start", "stop", "remove":
+		default:
+			return nil, nil, errors.New("action must be redeploy, rollback, start, stop or remove")
+		}
+		var value any
+		err := s.store.access(func(st *state) error {
+			if err := s.action(ctx, st, input.Name, string(input.Action)); err != nil {
+				return err
+			}
+			if input.Action == "remove" {
+				value = mcpRemoved{Removed: true}
+				return nil
+			}
+			a := st.Apps[input.Name]
+			c, _ := s.docker.inspect(ctx, input.Name, a.ID)
+			value = view(st, input.Name, a, c)
+			return nil
+		})
+		return nil, value, err
+	})
+
+	return server
+}

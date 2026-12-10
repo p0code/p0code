@@ -97,7 +97,13 @@ func (s service) registerPortal(mux *http.ServeMux) {
 				}
 			}
 		}
-		return map[string]any{"who": who, "baseDomain": st.Config.BaseDomain, "signInReady": st.signInReady()}, nil
+		mcpURL := ""
+		if st.Config.Admin != "" {
+			mcpURL = st.Config.url(st.Config.Admin) + mcpPath
+		} else if s.listen != "" {
+			mcpURL = "http://" + s.listen + mcpPath
+		}
+		return map[string]any{"who": who, "baseDomain": st.Config.BaseDomain, "signInReady": st.signInReady(), "mcpUrl": mcpURL}, nil
 	})
 	s.portalRoute(mux, "POST /api/portal/logout", func(_ context.Context, w http.ResponseWriter, r *http.Request, _ state) (any, error) {
 		cookie, err := r.Cookie(cookieName)

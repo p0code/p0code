@@ -1,0 +1,129 @@
+import {
+  DeployEnvVars,
+  DeployEnvironment,
+  DeployError,
+  DeployRecord,
+  DeployResult,
+  DeployStartResult,
+  DeploymentStatus,
+  OrchestratorMcpFailure,
+  ProjectId,
+  TrimmedNonEmptyString,
+  clampedPositiveInt,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
+
+import { DeployService } from "../../../deploy/DeployService.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+const shared = {
+  failure: Schema.Union([DeployError, OrchestratorMcpFailure]),
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    DeployService,
+  ],
+};
+
+const projectId = ProjectId.annotate({
+  description: "The project to act on. Its deploy target is set in Settings → Deploy.",
+});
+
+const DeployProjectTool = Tool.make("deploy_project", {
+  ...shared,
+  description:
+    "Deploy the project to the target mapped in Settings → Deploy (Vercel, Cloudflare, Docker, an SSH server or an AI-hosted site), on behalf of the calling thread. A thread below Full access gets an approval request instead of a deploy.",
+  parameters: Schema.Struct({
+    projectId,
+    environment: Schema.optional(
+      DeployEnvironment.annotate({
+        description: "Preview or production; the project's default when omitted.",
+      }),
+    ),
+    branch: Schema.optional(TrimmedNonEmptyString),
+    directory: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description: "Folder inside the project to deploy; the project root when omitted.",
+      }),
+    ),
+    envVars: Schema.optional(DeployEnvVars),
+  }),
+  success: DeployStartResult,
+})
+  .annotate(Tool.Title, "Deploy project")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const DeployStatusTool = Tool.make("deploy_status", {
+  ...shared,
+  description:
+    "Show a project's deploy target, its recent deployments and the live state and URL of the newest one.",
+  parameters: Schema.Struct({ projectId }),
+  success: Schema.Struct({
+    target: Schema.NullOr(
+      Schema.Struct({
+        accountId: TrimmedNonEmptyString,
+        provider: TrimmedNonEmptyString,
+        targetName: TrimmedNonEmptyString,
+        environment: TrimmedNonEmptyString,
+      }),
+    ),
+    deployments: Schema.Array(DeployRecord),
+    live: Schema.NullOr(DeploymentStatus),
+  }),
+})
+  .annotate(Tool.Title, "Show deploy status")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false);
+
+const DeployLogsTool = Tool.make("deploy_logs", {
+  ...shared,
+  description: "Read the log lines of a project's newest deployment, or of one deployment id.",
+  parameters: Schema.Struct({
+    projectId,
+    deploymentId: Schema.optional(TrimmedNonEmptyString),
+    lines: Schema.optional(
+      clampedPositiveInt(500).annotate({ description: "Newest lines to return. Default 200." }),
+    ),
+  }),
+  success: Schema.Struct({
+    deploymentId: TrimmedNonEmptyString,
+    lines: Schema.Array(Schema.String),
+  }),
+})
+  .annotate(Tool.Title, "Read deploy logs")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false);
+
+const DeployRollbackTool = Tool.make("deploy_rollback", {
+  ...shared,
+  description: "Roll the project back to a deployment, or to the one before the current.",
+  parameters: Schema.Struct({
+    projectId,
+    deploymentId: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: DeployResult,
+})
+  .annotate(Tool.Title, "Roll back a deploy")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const DeployToolkit = Toolkit.make(
+  DeployProjectTool,
+  DeployStatusTool,
+  DeployLogsTool,
+  DeployRollbackTool,
+);

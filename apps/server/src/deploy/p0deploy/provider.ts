@@ -1,0 +1,236 @@
+/**
+ * The built-in `p0deploy` deploy provider: a project's `p0deploy.json` builds a Docker image on
+ * this machine, copies it over ssh and swaps it in behind Traefik on the servers it names. Linking
+ * stores no credential; p0deploy uses this machine's ssh setup and its own deploy key.
+ */
+import type { DeployProviderDeployInput, DeployProviderProject } from "@t3tools/contracts";
+import * as P0Deploy from "@t3tools/p0deploy";
+import { checkDeployProvider, type DeployProvider, PluginError } from "@t3tools/plugin-api";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
+
+export const P0DEPLOY_PROVIDER_INFO: BuiltinDeployProviderInfo = {
+  id: "p0deploy",
+  label: "Remote server (SSH)",
+  icon: "server",
+  version: "1.0.0",
+  description:
+    "Build a project's Dockerfile and ship it over SSH to the servers in its p0deploy.json, behind Traefik.",
+  supportedOperations: [
+    "link",
+    "unlink",
+    "status",
+    "list-projects",
+    "deploy",
+    "deployment-status",
+    "logs",
+    "rollback",
+    "list-domains",
+  ],
+  supportedTargetKinds: [],
+  supportedSourceKinds: ["local-build"],
+};
+
+/** The one pseudo-project a p0deploy account maps to; the config file names the real servers. */
+const P0DEPLOY_PROJECT_ID = "config";
+
+const CONFIG_FILE = "p0deploy.json";
+const LOG_LINES = 200;
+const ACCOUNT_LABEL = "SSH servers (p0deploy.json)";
+
+/**
+ * A deployment id carries the folder whose `p0deploy.json` describes it and the image tag, because
+ * status, logs and rollback get no project id and cannot find the config otherwise.
+ */
+const deploymentIdOf = (directory: string, image: string) => `${directory}|${image}`;
+const splitDeploymentId = (
+  deploymentId: string,
+): { readonly directory: string; readonly image: string } | null => {
+  const at = deploymentId.lastIndexOf("|");
+  return at <= 0
+    ? null
+    : { directory: deploymentId.slice(0, at), image: deploymentId.slice(at + 1) };
+};
+
+const pluginError = (cause: unknown): PluginError =>
+  isPluginError(cause)
+    ? cause
+    : new PluginError({
+        message: cause instanceof Error ? cause.message : String(cause),
+        cause,
+      });
+
+const isPluginError = Schema.is(PluginError);
+
+/** A cheap check that this machine can reach anything at all over ssh. */
+const sshVersion: Effect.Effect<void, P0Deploy.DeployError, P0Deploy.Shell> = Effect.gen(
+  function* () {
+    const shell = yield* P0Deploy.Shell;
+    const result = yield* shell.exec(["ssh", "-V"]);
+    if (result.exitCode !== 0) {
+      return yield* new P0Deploy.DeployError({
+        code: "COMMAND_FAILED",
+        message: "The ssh command is not available on this machine.",
+      });
+    }
+  },
+);
+
+export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* () {
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  /** p0deploy's shell, wired to this server's process spawner so ssh and docker run here. */
+  const runP0 = <A, E>(
+    effect: Effect.Effect<A, E, P0Deploy.Shell | FileSystem.FileSystem | Path.Path>,
+  ) =>
+    effect.pipe(
+      Effect.provide(P0Deploy.layerShell({ verbose: false })),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(pluginError),
+    );
+
+  const load = (directory: string) => runP0(P0Deploy.loadConfig(path.join(directory, CONFIG_FILE)));
+
+  const provider: DeployProvider = {
+    link: () =>
+      runP0(sshVersion).pipe(
+        Effect.as({ _tag: "linked" as const, accountLabel: ACCOUNT_LABEL }),
+        Effect.orElseSucceed(() => ({
+          _tag: "linked" as const,
+          accountLabel: ACCOUNT_LABEL,
+          warnings: [
+            {
+              code: "ssh-missing",
+              message: "The ssh command is not available here, so deploys cannot reach a server.",
+            },
+          ],
+        })),
+      ),
+    unlink: () => Effect.void,
+    status: () =>
+      runP0(sshVersion).pipe(
+        Effect.as({ state: "linked" as const, accountLabel: ACCOUNT_LABEL, message: null }),
+        Effect.orElseSucceed(() => ({
+          state: "error" as const,
+          accountLabel: null,
+          message: "The ssh command is not available on this machine.",
+        })),
+      ),
+    listProjects: (): Effect.Effect<ReadonlyArray<DeployProviderProject>, PluginError> =>
+      Effect.succeed([
+        {
+          id: P0DEPLOY_PROJECT_ID,
+          name: "Servers in p0deploy.json",
+          kind: "docker-app",
+        },
+      ]),
+    deploy: Effect.fn("P0DeployProvider.deploy")(function* (input: DeployProviderDeployInput) {
+      const directory = input.source.directory ?? input.source.projectRoot;
+      if (input.source.kind !== "local-build" || directory === undefined) {
+        return yield* new PluginError({
+          message: "p0deploy builds the project on this machine; choose Local build.",
+        });
+      }
+      const loaded = yield* load(directory);
+      const result = yield* runP0(P0Deploy.up(loaded));
+      const url = result.targets.flatMap((target) => target.urls)[0];
+      return {
+        deploymentId: deploymentIdOf(directory, result.build.image),
+        ...(url === undefined ? {} : { url }),
+      };
+    }),
+    deploymentStatus: Effect.fn("P0DeployProvider.deploymentStatus")(function* (input) {
+      const parts = splitDeploymentId(input.deploymentId);
+      if (parts === null) {
+        return yield* new PluginError({ message: "Unknown p0deploy deployment." });
+      }
+      const loaded = yield* load(parts.directory);
+      const statuses = yield* Effect.forEach(loaded.config.targets, (target) =>
+        runP0(P0Deploy.status(loaded, target)),
+      );
+      const matching =
+        statuses.find((status) => status.current?.image === parts.image) ?? statuses[0];
+      if (matching === undefined) {
+        return {
+          deploymentId: input.deploymentId,
+          state: "error" as const,
+          message: "p0deploy.json has no targets.",
+        };
+      }
+      const running = matching.current?.status === "running";
+      return {
+        deploymentId: input.deploymentId,
+        state: running ? ("ready" as const) : ("error" as const),
+        ...(running
+          ? {}
+          : {
+              message: `${matching.target} on ${matching.host} is not running.${
+                matching.previous ? " The previous image is kept." : ""
+              }`,
+            }),
+        ...(matching.urls[0] === undefined ? {} : { url: matching.urls[0] }),
+      };
+    }),
+    logs: (input) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const parts = splitDeploymentId(input.deploymentId);
+          if (parts === null) {
+            return yield* new PluginError({ message: "Unknown p0deploy deployment." });
+          }
+          const loaded = yield* load(parts.directory);
+          const target = loaded.config.targets[0];
+          if (target === undefined) {
+            return yield* new PluginError({ message: "p0deploy.json has no targets." });
+          }
+          const result = yield* runP0(P0Deploy.logs(loaded, target, { tail: LOG_LINES }));
+          return Stream.fromIterable(result.logs.split("\n").slice(-LOG_LINES));
+        }).pipe(Effect.mapError(pluginError)),
+      ),
+    rollback: Effect.fn("P0DeployProvider.rollback")(function* (input) {
+      const parts = input.deploymentId === undefined ? null : splitDeploymentId(input.deploymentId);
+      if (parts === null) {
+        return yield* new PluginError({
+          message: "Roll back from a deployment's page so p0deploy knows which image to restore.",
+        });
+      }
+      const loaded = yield* load(parts.directory);
+      const tag = parts.image.slice(parts.image.lastIndexOf(":") + 1);
+      const results = yield* Effect.forEach(loaded.config.targets, (target) =>
+        runP0(P0Deploy.rollback(loaded, target, { to: tag })),
+      );
+      const url = results.flatMap((result) => result.urls)[0];
+      return {
+        deploymentId: deploymentIdOf(parts.directory, parts.image),
+        ...(url === undefined ? {} : { url }),
+      };
+    }),
+    listDomains: () => Effect.succeed([]),
+    setEnv: () =>
+      Effect.fail(
+        new PluginError({
+          message:
+            "p0deploy takes variables from target.envFile or target.forwardEnv in p0deploy.json.",
+        }),
+      ),
+  };
+
+  return checkDeployProvider(
+    {
+      id: P0DEPLOY_PROVIDER_INFO.id,
+      label: P0DEPLOY_PROVIDER_INFO.label,
+      icon: P0DEPLOY_PROVIDER_INFO.icon,
+    },
+    provider,
+  );
+});

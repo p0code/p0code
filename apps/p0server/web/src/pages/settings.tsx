@@ -1,7 +1,7 @@
 import { Copy } from "lucide-react";
 import { useState } from "react";
 
-import { api, type Provider, usePoll } from "../api";
+import { api, type Provider, type Session, usePoll } from "../api";
 import {
   Button,
   Card,
@@ -23,7 +23,7 @@ const toList = (text: string) =>
     .map((entry) => entry.trim())
     .filter(Boolean);
 
-export function SettingsPage({ onSaved }: { onSaved: () => void }) {
+export function SettingsPage({ session, onSaved }: { session: Session; onSaved: () => void }) {
   const { data, error, reload } = usePoll<Provider>(PATH, 0);
   return (
     <>
@@ -32,6 +32,7 @@ export function SettingsPage({ onSaved }: { onSaved: () => void }) {
         subtitle="One OAuth provider signs in both administrators and app visitors."
       />
       <ErrorNote message={error} />
+      <McpCard url={session.mcpUrl} />
       {data ? (
         <ProviderForm
           key={JSON.stringify(data)}
@@ -47,6 +48,37 @@ export function SettingsPage({ onSaved }: { onSaved: () => void }) {
         </Card>
       )}
     </>
+  );
+}
+
+function McpCard({ url }: { url: string }) {
+  const { notify } = useFeedback();
+  if (!url) return null;
+  return (
+    <Card title="MCP">
+      <div className="space-y-3 p-4">
+        <p className="text-muted">
+          Point any MCP client at this URL with a deploy token as its bearer token. The tools list,
+          deploy, inspect, read logs and control the same apps as this panel.
+        </p>
+        <Field label="Streamable HTTP URL" hint="Authenticate with a token from p0s token create.">
+          <div className="flex gap-2">
+            <input readOnly className={`${inputClass} font-mono text-xs`} value={url} />
+            <Button
+              aria-label="Copy MCP URL"
+              onClick={() =>
+                navigator.clipboard.writeText(url).then(
+                  () => notify("Copied."),
+                  () => notify("Could not copy.", "bad"),
+                )
+              }
+            >
+              <Copy className="size-3.5" />
+            </Button>
+          </div>
+        </Field>
+      </div>
+    </Card>
   );
 }
 

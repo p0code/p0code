@@ -137,6 +137,8 @@ export type DeployTarget = typeof DeployTarget.Type;
 export const DeploySource = Schema.Struct({
   kind: DeploySourceKind,
   branch: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The project being deployed; absent only for callers from before it was sent. */
+  projectId: Schema.optionalKey(ProjectId),
   /** Absolute: the project's (or the thread's worktree's) root on this machine. */
   projectRoot: Schema.optionalKey(TrimmedNonEmptyString),
   /** Absolute: where to build or upload from; the root, or a folder inside it. */
@@ -282,6 +284,10 @@ export const DeployProviderSummary = Schema.Struct({
   version: Schema.optionalKey(TrimmedNonEmptyString),
   /** Short description shown in Settings → Deploy. */
   description: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Why the provider cannot be linked or used right now, e.g. no Claude account is set up. */
+  unavailableReason: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  /** One line shown where a person links an account, instead of the generic sign-in copy. */
+  linkHint: Schema.optionalKey(TrimmedNonEmptyString),
   /** Operations the provider supports. */
   supportedOperations: Schema.optionalKey(Schema.Array(DeployProviderOperation)),
   cliAuth: Schema.optionalKey(Schema.Boolean),

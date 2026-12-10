@@ -1,7 +1,7 @@
 /**
- * Settings → Deploy host service. Provider ids resolve to a built-in (Vercel, Cloudflare) first,
- * then a `deploy:provider` plugin. Accounts are profile-scoped; non-full-access threads need
- * approval. Own-server (`./ownServer.ts`) is a non-functional stub and is not wired.
+ * Settings → Deploy host service. Provider ids resolve to a built-in (Vercel, Cloudflare, Docker,
+ * a p0deploy SSH server or an AI-hosted page) first, then a `deploy:provider` plugin. Accounts are
+ * profile-scoped; non-full-access threads need approval.
  */
 import {
   type AccountProfileId,
@@ -286,19 +286,28 @@ const make = Effect.gen(function* () {
     return { projectRoot: realRoot, directory: realDirectory, thread };
   });
 
-  const builtinSummaries: ReadonlyArray<DeployProviderSummary> = builtins.map(({ info, cli }) => ({
-    pluginId: info.id,
-    label: info.label,
-    icon: info.icon,
-    running: true,
-    origin: "builtin",
-    ...(cli === undefined ? {} : { cliAuth: true }),
-    version: info.version,
-    description: info.description,
-    supportedOperations: info.supportedOperations,
-    supportedTargetKinds: info.supportedTargetKinds,
-    supportedSourceKinds: info.supportedSourceKinds,
-  }));
+  const builtinSummaries: Effect.Effect<ReadonlyArray<DeployProviderSummary>> = Effect.forEach(
+    builtins,
+    ({ info, cli, availability, linkHint }) =>
+      Effect.gen(function* () {
+        const unavailableReason = availability === undefined ? null : yield* availability;
+        return {
+          pluginId: info.id,
+          label: info.label,
+          icon: info.icon,
+          running: unavailableReason === null,
+          origin: "builtin" as const,
+          ...(cli === undefined ? {} : { cliAuth: true }),
+          ...(linkHint === undefined ? {} : { linkHint }),
+          ...(unavailableReason === null ? {} : { unavailableReason }),
+          version: info.version,
+          description: info.description,
+          supportedOperations: info.supportedOperations,
+          supportedTargetKinds: info.supportedTargetKinds,
+          supportedSourceKinds: info.supportedSourceKinds,
+        } satisfies DeployProviderSummary;
+      }),
+  );
 
   const summarizePlugin = (
     entry: Effect.Success<typeof host.deployProviders>[number],
@@ -358,6 +367,7 @@ const make = Effect.gen(function* () {
         environment,
         source: {
           kind: input.sourceKind,
+          projectId: input.projectId,
           projectRoot,
           directory,
           ...(input.branch === undefined ? {} : { branch: input.branch }),
@@ -512,7 +522,7 @@ const make = Effect.gen(function* () {
       }
       return {
         activeProfileId,
-        providers: [...builtinSummaries, ...entries.map(summarizePlugin)],
+        providers: [...(yield* builtinSummaries), ...entries.map(summarizePlugin)],
         accounts,
         mappings,
         deployments: (yield* store.listRecords).filter((record) => shown.has(record.accountId)),

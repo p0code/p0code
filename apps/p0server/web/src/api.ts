@@ -88,6 +88,7 @@ export interface Session {
   who: string;
   baseDomain: string;
   signInReady: boolean;
+  mcpUrl: string;
 }
 export interface Provider {
   type: "" | "github" | "oidc";

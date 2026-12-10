@@ -39,6 +39,9 @@ import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 
 import { requiredScopesForRpcCall } from "../auth/RpcAuthorization.ts";
+import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { layer as providerRegistryLayer } from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
@@ -58,7 +61,6 @@ import {
 import { DeployService, DeployWorkspace, layer as deployLayer, redact } from "./DeployService.ts";
 import * as DeployStore from "./DeployStore.ts";
 import { DockerDeploy } from "./docker/DockerDeploy.ts";
-import { ownServerDeployProvider } from "./ownServer.ts";
 
 const TOKEN = "tok-SECRET-4242";
 const manifest = (id: string, capabilities: PluginManifest["capabilities"]): PluginManifest => ({
@@ -524,7 +526,13 @@ describe("DeployService", () => {
           account: { accountId, teamId: "team_m" },
           target: { kind: "worker", id: "api" },
           environment: "production",
-          source: { kind: "git", projectRoot: ROOT, directory: ROOT, branch: "main" },
+          source: {
+            kind: "git",
+            projectId: PROJECT,
+            projectRoot: ROOT,
+            directory: ROOT,
+            branch: "main",
+          },
         });
         assert.strictEqual(started.deployment.targetKind, "worker");
         assert.strictEqual(started.deployment.environment, "production");
@@ -608,6 +616,7 @@ describe("DeployService", () => {
         yield* deploy.start({ projectId: PROJECT, accountId, sourceKind: "local-build" });
         assert.deepStrictEqual(sourceOf(), {
           kind: "local-build",
+          projectId: PROJECT,
           projectRoot: ROOT,
           directory: `${ROOT}/apps/web`,
         });
@@ -645,6 +654,7 @@ describe("DeployService", () => {
         });
         assert.deepStrictEqual(sourceOf(), {
           kind: "local-build",
+          projectId: PROJECT,
           projectRoot: "/work/acme-wt/feature",
           directory: "/work/acme-wt/feature/apps/web",
         });
@@ -1143,6 +1153,9 @@ describe("DeployService", () => {
   );
   const layerRealBuiltins = builtinsLayer.pipe(
     Layer.provide(Layer.mock(DockerDeploy)({})),
+    Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+    Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
+    Layer.provide(providerRegistryLayer([])),
     Layer.provide(ProcessRunner.layer),
     Layer.provide(
       Layer.mergeAll(
@@ -1155,7 +1168,7 @@ describe("DeployService", () => {
   );
 
   it.layer(layerFor([], layerRealBuiltins))((it) => {
-    it.effect("lists Vercel, Cloudflare and Docker as built-ins with their metadata", () =>
+    it.effect("lists the built-in providers with their metadata", () =>
       Effect.gen(function* () {
         const providers = (yield* (yield* DeployService).overview).providers;
         assert.deepStrictEqual(
@@ -1164,6 +1177,10 @@ describe("DeployService", () => {
             ["vercel", "builtin", true],
             ["cloudflare", "builtin", true],
             ["docker", "builtin", true],
+            ["p0deploy", "builtin", true],
+            // No provider instance is configured in this layer, so the AI hosts are unavailable.
+            ["claude-artifacts", "builtin", false],
+            ["chatgpt-sites", "builtin", false],
           ],
         );
         assert.deepStrictEqual(providers[0]?.supportedTargetKinds, ["vercel-project"]);
@@ -1172,6 +1189,7 @@ describe("DeployService", () => {
         assert.deepStrictEqual(providers[2]?.supportedTargetKinds, []);
         assert.strictEqual(providers[0]?.version, "0.2.0");
         assert.strictEqual(providers[1]?.version, "0.3.0");
+        assert.include(providers[4]?.unavailableReason ?? "", "No Claude provider");
       }),
     );
 
@@ -1294,23 +1312,6 @@ describe("DeployService", () => {
       }),
     );
   });
-
-  it.effect("keeps the own-server stub unwired: it refuses to deploy", () =>
-    Effect.gen(function* () {
-      assert.strictEqual(ownServerDeployProvider.descriptor.id, "p0deploy");
-      assert.include(
-        yield* failureOf(
-          ownServerDeployProvider.deploy({
-            account: { accountId: "a" },
-            target: { kind: "worker", id: "p" },
-            source: { kind: "git" },
-            environment: "preview",
-          }),
-        ),
-        "not available yet",
-      );
-    }),
-  );
 
   it("redacts only a secret long enough to mean something", () => {
     assert.strictEqual(redact("a abcd b", "abcd"), "a [redacted] b");
