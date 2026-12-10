@@ -1578,9 +1578,7 @@ const make = Effect.gen(function* () {
         const candidateThreadId =
           input.threadId ??
           reusableLaunchReceipt?.threadId ??
-          (yield* ids.allocate
-            .thread({ projectId: input.projectId })
-            .pipe(Effect.mapError(mapError(input, "create-thread"))));
+          (yield* ids.allocate.thread({}).pipe(Effect.mapError(mapError(input, "create-thread"))));
 
         if (reusableLaunchReceipt !== undefined) {
           const shell = yield* threads
