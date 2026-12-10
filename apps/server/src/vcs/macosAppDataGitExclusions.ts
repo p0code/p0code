@@ -34,3 +34,23 @@ export const macosAppDataGitExclusions = Effect.fn("macosAppDataGitExclusions")(
     )
     .map((relative) => relative.split(path.sep).join("/"));
 });
+
+/**
+ * For commands that walk the whole repository (status, `add -A`) rather than `cwd`: the same
+ * paths judged from the repository root, so a project in `~/proj` of a home repo is covered too.
+ * `exclusions` are relative to `root`; `readRoot` only runs on macOS.
+ */
+export const macosAppDataRepoExclusions = Effect.fn("macosAppDataRepoExclusions")(function* <E, R>(
+  cwd: string,
+  readRoot: Effect.Effect<string | null, E, R>,
+) {
+  if ((yield* HostProcess.Platform) !== "darwin") {
+    return { root: cwd, exclusions: [] as ReadonlyArray<string> };
+  }
+  const root = (yield* readRoot) ?? cwd;
+  return { root, exclusions: yield* macosAppDataGitExclusions(root) };
+});
+
+/** Root-relative exclusions as pathspecs that work from any folder in the repository. */
+export const repoExcludePathspecs = (exclusions: ReadonlyArray<string>) =>
+  exclusions.map((relativePath) => `:(top,exclude,literal)${relativePath}`);

@@ -56,7 +56,7 @@ import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
-import { macosAppDataGitExclusions } from "./macosAppDataGitExclusions.ts";
+import { macosAppDataRepoExclusions, repoExcludePathspecs } from "./macosAppDataGitExclusions.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { CHECKPOINT_REFS_PREFIX } from "./VcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
@@ -1274,11 +1274,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const hostPlatform = yield* HostProcess.Platform;
-  const appDataGitExclusions = (cwd: string) =>
-    macosAppDataGitExclusions(cwd).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-    );
   const serviceScope = yield* Effect.scope;
   // Keyed by worktree path: a refresh writes beside the index, so removal stops it first.
   const indexRefreshes = yield* FiberMap.make<string>();
@@ -1995,19 +1990,31 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     executeGit(operation, cwd, args, options).pipe(Effect.asVoid);
 
   // `git add` fails on an exclude naming an ignored path, and Git skips ignored paths anyway.
+  // Status and `add -A` walk the whole repository, so exclusions come from its root.
+  const repoAppDataExclusions = (cwd: string, root?: string | null) =>
+    macosAppDataRepoExclusions(
+      cwd,
+      root === undefined
+        ? readWorktreeRoot(cwd).pipe(Effect.orElseSucceed(() => null))
+        : Effect.succeed(root),
+    ).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+
   const appDataAddPathspecs = Effect.fn("appDataAddPathspecs")(function* (cwd: string) {
-    const exclusions = yield* appDataGitExclusions(cwd);
+    const { root, exclusions } = yield* repoAppDataExclusions(cwd);
     if (exclusions.length === 0) return [];
     // ./ avoids leading : pathspec magic; check-ignore echoes each ignored path as given.
     const ignored = yield* executeGit(
       "GitVcsDriver.commit.appDataIgnored",
-      cwd,
+      root,
       [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "check-ignore", "--no-index", "-z", "--stdin"],
       { stdin: `${exclusions.map((p) => `./${p}`).join("\0")}\0`, allowNonZeroExit: true },
     );
     const ignoredPaths = new Set(ignored.stdout.split("\0"));
     const kept = exclusions.filter((p) => !ignoredPaths.has(`./${p}`));
-    return kept.length === 0 ? [] : ["--", ":/", ...kept.map((p) => `:(exclude,literal)${p}`)];
+    return kept.length === 0 ? [] : ["--", ":/", ...repoExcludePathspecs(kept)];
   });
 
   const runGitStdout = (
@@ -4221,19 +4228,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         Effect.orElseSucceed(() => null),
       ),
     );
-    const appDataExclusions = yield* appDataGitExclusions(cwd);
-    const statusArgs = [
-      ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
-      "status",
-      "--porcelain=2",
-      "--branch",
-      "-z",
-      ...(untrackedFilesHidden ? ["--untracked-files=normal"] : []),
-      ...(includeDivergence ? [] : ["--no-ahead-behind"]),
-      ...(appDataExclusions.length === 0
-        ? []
-        : ["--", ...appDataExclusions.map((relativePath) => `:(exclude,literal)${relativePath}`)]),
-    ];
     const readPaths = (...args: string[]) =>
       executeGitWithStableDiagnostics(
         "GitVcsDriver.statusDetails.indexPath",
@@ -4299,6 +4293,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         : yield* resolveRepositoryPaths(cwd).pipe(
             Effect.catchTags({ GitCommandError: () => Effect.succeed(null) }),
           );
+    const appDataExclusions = (yield* repoAppDataExclusions(
+      cwd,
+      repositoryPaths?.worktreeRoot ?? null,
+    )).exclusions;
+    const statusArgs = [
+      ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
+      "status",
+      "--porcelain=2",
+      "--branch",
+      "-z",
+      ...(untrackedFilesHidden ? ["--untracked-files=normal"] : []),
+      ...(includeDivergence ? [] : ["--no-ahead-behind"]),
+      ...(appDataExclusions.length === 0 ? [] : ["--", ...repoExcludePathspecs(appDataExclusions)]),
+    ];
     const statusCacheKey = repositoryPaths?.gitCommonDir;
     const refsGeneration =
       statusCacheKey === undefined ? undefined : currentListRefsGeneration(statusCacheKey);
@@ -9312,7 +9320,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const worktreeChanges = yield* runGitStdout(
         "GitVcsDriver.refreshCheckedOutBranch.status",
         input.cwd,
-        ["status", "--porcelain"],
+        [
+          "status",
+          "--porcelain",
+          "--",
+          ":/",
+          ...repoExcludePathspecs((yield* repoAppDataExclusions(input.cwd)).exclusions),
+        ],
       );
       if (worktreeChanges.trim().length > 0) {
         return { headCommit, moved: false, onTarget: false };

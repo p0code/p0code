@@ -248,6 +248,44 @@ it.effect("ignores macOS app data in a home-rooted repository", () =>
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
+it.effect("ignores macOS app data for a project inside a home-rooted repository", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-home-project-" });
+    const project = path.join(home, "proj");
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const checkpoints = (yield* VcsDriver.VcsDriver).checkpoints;
+    const git = (args: ReadonlyArray<string>) =>
+      driver.execute({ operation: "home-project-test", cwd: home, args, timeoutMs: 10_000 });
+    yield* git(["init"]);
+    yield* git(["config", "user.name", "Test"]);
+    yield* git(["config", "user.email", "test@test.com"]);
+    yield* fileSystem.makeDirectory(project);
+    yield* fileSystem.writeFileString(path.join(project, "app.ts"), "export {};\n");
+    yield* git(["add", "proj/app.ts"]);
+    yield* git(["commit", "-m", "project"]);
+    const head = (yield* git(["rev-parse", "HEAD"])).stdout.trim();
+    yield* fileSystem.makeDirectory(path.join(home, "Library", "Caches"), { recursive: true });
+    yield* fileSystem.writeFileString(path.join(home, "Library", "Caches", "data"), "library");
+    const withMacosHome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.HomeDirectory, home),
+      );
+
+    assert.isFalse(
+      (yield* withMacosHome(driver.statusDetailsLocal(project))).hasWorkingTreeChanges,
+    );
+    assert.equal(yield* withMacosHome(checkpoints.resolveCleanHead(project)), head);
+
+    yield* fileSystem.writeFileString(path.join(project, "app.ts"), "export const a = 1;\n");
+    yield* withMacosHome(driver.commit(project, "Commit all", "", { stage: {} }));
+    const committed = yield* git(["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert.deepEqual(committed.stdout.split("\n").filter(Boolean), ["proj/app.ts"]);
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
 it.effect.each(["interrupt", "timeout", "success"] as const)(
   "checkpoint bulk staging cleans operation-owned packs after $0 and can retry",
   (stop) =>

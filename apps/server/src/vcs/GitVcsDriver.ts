@@ -52,7 +52,11 @@ import {
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
-import { macosAppDataGitExclusions } from "./macosAppDataGitExclusions.ts";
+import {
+  macosAppDataGitExclusions,
+  macosAppDataRepoExclusions,
+  repoExcludePathspecs,
+} from "./macosAppDataGitExclusions.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -2254,7 +2258,25 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       ),
 
     resolveCleanHead: Effect.fn("GitVcsDriver.checkpoints.resolveCleanHead")(function* (cwd) {
-      const appDataPathspecs = excludedPathspecs(yield* appDataGitExclusions(cwd));
+      // Status walks the whole repository, so exclusions come from its root.
+      const readRoot = gitCommand(
+        vcsProcess,
+        "GitVcsDriver.checkpoints.resolveCleanHead.root",
+        cwd,
+        ["rev-parse", "--show-toplevel"],
+        { allowNonZeroExit: true, timeoutMs: 5_000 },
+      ).pipe(
+        Effect.map((result) =>
+          result.exitCode === 0 && result.stdout.endsWith("\n") ? result.stdout.slice(0, -1) : null,
+        ),
+        Effect.orElseSucceed(() => null),
+      );
+      const appDataPathspecs = repoExcludePathspecs(
+        (yield* macosAppDataRepoExclusions(cwd, readRoot).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        )).exclusions,
+      );
       // One status reads both, so a moving HEAD cannot pair one commit with another's cleanliness.
       const status = yield* execute({
         operation: "GitVcsDriver.checkpoints.resolveCleanHead",
