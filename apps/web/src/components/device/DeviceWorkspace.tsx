@@ -34,6 +34,7 @@ export function DeviceWorkspace(props: {
   const [axOverlay, setAxOverlay] = useState(false);
   const [screenshotPending, setScreenshotPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   // A capture always finishes, even if the panel hides or closes meanwhile; the user asked for it.
   const capturing = useRef(false);
   const access = useDeviceHubAccess(props.environmentId, props.device.hostId);
@@ -49,6 +50,7 @@ export function DeviceWorkspace(props: {
     capturing.current = true;
     setScreenshotPending(true);
     setActionError(null);
+    setNotice(null);
     return captureDeviceScreenshot(
       { access, platform: props.device.platform, deviceId: props.device.id },
       // Never aborted: see `capturing` above.
@@ -75,19 +77,22 @@ export function DeviceWorkspace(props: {
         setScreenshotPending(false);
       });
   };
-  // For touch screens and anyone who didn't know ⌘V works once the screen has focus.
-  const pasteClipboard = (handle: DeviceStreamHandle | null) => {
+  // Android types the text in; the iOS stream can't type, so it goes on the Simulator's clipboard.
+  const pasteClipboard = async (handle: DeviceStreamHandle | null) => {
     setActionError(null);
-    navigator.clipboard
-      .readText()
-      .then((text) => {
-        if (text) handle?.sendText(text);
-      })
-      .catch(() =>
-        setActionError(
-          gt`Couldn't read the clipboard. Click the device screen and press ⌘V instead.`,
-        ),
-      );
+    setNotice(null);
+    const text = await navigator.clipboard.readText().catch(() => null);
+    if (text === null) {
+      setActionError(gt`Couldn't read the clipboard. Allow clipboard access and try again.`);
+      return;
+    }
+    if (!text) return;
+    if (props.device.platform === "android") {
+      handle?.sendText(text);
+      return;
+    }
+    if (await controls.act({ type: "setPasteboard", text }))
+      setNotice(gt`Copied to the Simulator's clipboard. Long-press a text field and tap Paste.`);
   };
   return (
     <>
@@ -95,6 +100,10 @@ export function DeviceWorkspace(props: {
         {actionError || (controls.error && !toolsOpen) ? (
           <p role="alert" className="px-3 py-2 text-xs text-destructive">
             {actionError ?? controls.error}
+          </p>
+        ) : notice ? (
+          <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+            {notice}
           </p>
         ) : null}
         <div className="min-h-0 flex-1">
@@ -118,7 +127,7 @@ export function DeviceWorkspace(props: {
                 controls={controls}
                 screenshotPending={screenshotPending}
                 onScreenshot={() => void saveScreenshot()}
-                onPaste={() => pasteClipboard(view.handle)}
+                onPaste={() => void pasteClipboard(view.handle)}
                 toolsOpen={toolsOpen}
                 onTools={() => setToolsOpen(!toolsOpen)}
                 onFloat={props.onFloat}

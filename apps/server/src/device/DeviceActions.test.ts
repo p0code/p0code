@@ -47,6 +47,17 @@ const makeReady = (
 const udid = "SIM-1";
 
 describe("runDeviceAction", () => {
+  it.effect("puts pasted text on the iOS Simulator's clipboard through stdin", () =>
+    Effect.gen(function* () {
+      const { ready, calls } = makeReady(() => ({}));
+      const text = "héllo 'world' $(not run)";
+      yield* runDeviceAction(ready, "ios", { type: "setPasteboard", deviceId: "SIM-1", text });
+      expect(calls).toEqual([
+        { command: "xcrun", args: ["simctl", "pbcopy", "SIM-1"], stdin: text },
+      ]);
+    }),
+  );
+
   it.live.each(["https://example.com/callback?code=1&state=2", "https://example.com/it's?a=1&b=2"])(
     "opens the complete Android URL %s",
     (url) =>

@@ -57,6 +57,8 @@ export function DeviceControlsRail(props: {
   const settings = controls.detail?.settings;
   const inputDisabled = !handle?.inputConnected;
   const runsHostCommands = props.hostKind === "local" || props.hostKind === "ssh";
+  // Android types text through the stream; iOS needs a host command to set its clipboard.
+  const canPaste = props.platform === "android" ? props.hostKind !== "simlock" : runsHostCommands;
   const nextAppearance = settings?.appearance === "dark" ? "light" : "dark";
   const gt = useGT();
   const m = useMessages();
@@ -214,14 +216,16 @@ export function DeviceControlsRail(props: {
             <Camera />
           </RailButton>
         )}
-        <RailButton
-          tooltipSide={popupSide}
-          label={gt`Paste into device`}
-          disabled={inputDisabled}
-          onClick={props.onPaste}
-        >
-          <ClipboardPaste />
-        </RailButton>
+        {canPaste ? (
+          <RailButton
+            tooltipSide={popupSide}
+            label={gt`Paste into device`}
+            disabled={props.platform === "android" ? inputDisabled : controls.disabled}
+            onClick={props.onPaste}
+          >
+            <ClipboardPaste />
+          </RailButton>
+        ) : null}
         <Menu>
           <MenuTrigger
             render={
