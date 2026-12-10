@@ -109,7 +109,6 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
   const readProjectGroups = () =>
     buildSidebarProjectSnapshots({
       projects: readProjects(),
-      groupScratchProjects: true,
       settings: selectProjectGroupingSettings(getClientSettings()),
       primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
       resolveEnvironmentLabel: () => null,

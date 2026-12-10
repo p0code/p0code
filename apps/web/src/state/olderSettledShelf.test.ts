@@ -36,6 +36,7 @@ const profiles = [
 function makeVisibility(input: {
   readonly active: AccountProfileId;
   readonly macThreads?: Record<ThreadId, AccountProfileId>;
+  readonly macProjects?: Record<ProjectId, AccountProfileId>;
   readonly remoteThreads?: Record<ThreadId, AccountProfileId>;
   readonly remoteSynced?: boolean;
 }): ActiveProfileThreadVisibility {
@@ -45,7 +46,7 @@ function makeVisibility(input: {
   };
   const macSettings: ProfileFilteringSettings = {
     ...primary,
-    projectAccountProfileIds: { [schoolProject]: school },
+    projectAccountProfileIds: { [schoolProject]: school, ...input.macProjects },
     threadAccountProfileIds: input.macThreads ?? {},
   };
   // Simulates a remote machine whose profiles have not synced (accountProfiles: []) or are stale.
@@ -191,6 +192,65 @@ describe("profile isolation for threads and older settled counts", () => {
       visibility,
     });
     expect(scratchOnlyScopes).toEqual([]);
+  });
+
+  it("ignores a stray project-level filing on a scratch project", () => {
+    const before = "2026-06-01T00:00:00.000Z";
+    const beforeMs = Date.parse(before);
+    const projects = [
+      { environmentId: mac, id: macScratch, isScratch: true },
+      { environmentId: mac, id: schoolProject, isScratch: false },
+    ];
+    const scopedProjectKeys = new Set([`${mac}:${macScratch}`, `${mac}:${schoolProject}`]);
+    const counts = new Map([
+      [macScratch, 200],
+      [schoolProject, 3],
+    ]);
+
+    // A project-level entry on a scratch project is inert: without thread filing its threads are
+    // home-profile only, so School pages only its real project.
+    const schoolVisibility = makeVisibility({
+      active: school,
+      macProjects: { [macScratch]: school },
+    });
+    const schoolScopes = olderSettledScopesForProfile({
+      environmentIds: [mac],
+      scopedProjectKeys,
+      projects,
+      loadedThreads: [],
+      visibility: schoolVisibility,
+    });
+    expect(schoolScopes).toEqual([{ environmentId: mac, projectIds: [schoolProject] }]);
+    expect(
+      unloadedOlderSettledCountForProfile({
+        olderSettled: () => ({ before, beforeMs, counts }),
+        scopes: schoolScopes,
+        allLoadedThreads: [],
+        visibility: schoolVisibility,
+      }),
+    ).toBe(3);
+
+    // The scratch project stays visible under the home profile, so none of its threads vanish.
+    const personalVisibility = makeVisibility({
+      active: personal,
+      macProjects: { [macScratch]: school },
+    });
+    const personalScopes = olderSettledScopesForProfile({
+      environmentIds: [mac],
+      scopedProjectKeys,
+      projects,
+      loadedThreads: [],
+      visibility: personalVisibility,
+    });
+    expect(personalScopes).toEqual([{ environmentId: mac, projectIds: [macScratch] }]);
+    expect(
+      unloadedOlderSettledCountForProfile({
+        olderSettled: () => ({ before, beforeMs, counts }),
+        scopes: personalScopes,
+        allLoadedThreads: [],
+        visibility: personalVisibility,
+      }),
+    ).toBe(200);
   });
 
   it("caps non-home unloaded scratch count to unloaded explicit threads and subtracts cross-profile loaded rows for home", () => {

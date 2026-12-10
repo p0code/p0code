@@ -55,6 +55,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { createSidebarListMotion } from "./Sidebar.motion";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider } from "./ui/sidebar";
@@ -1114,4 +1115,214 @@ it("closes the sidebar thread preview when navigating to Pull requests", async (
   await screen.router!.navigate({ href: "/pull-requests" });
   await vi.waitFor(() => expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull());
   await expect.element(screen.getByText("Thread 0", { exact: true }).first()).toBeVisible();
+});
+
+describe("sidebar list motion", () => {
+  function installAppCss() {
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    return { [Symbol.dispose]: () => style.remove() };
+  }
+
+  function rows(container: HTMLElement) {
+    return [...container.querySelectorAll<HTMLElement>("li[data-thread-item]")];
+  }
+
+  function overlappingGhosts(container: HTMLElement) {
+    const live = rows(container).map((row) => row.getBoundingClientRect());
+    return [...container.querySelectorAll<HTMLElement>("ul > li[inert]")].filter((ghost) => {
+      const box = ghost.getBoundingClientRect();
+      return live.some((row) => row.top < box.bottom - 0.5 && row.top + row.height > box.top + 0.5);
+    });
+  }
+
+  it("does not leave the Show more row fading over the threads it reveals", async () => {
+    using _css = installAppCss();
+    const activeProject = project("active");
+    const threads = Array.from({ length: 34 }, (_, index) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make(`settled-${String(index).padStart(2, "0")}`),
+        title: `Settled thread ${index}`,
+        settledOverride: "settled",
+        settledAt: `2025-12-01T00:${String(34 - index).padStart(2, "0")}:00.000Z`,
+      }),
+    );
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const shelf = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:settled"]',
+    )!;
+    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    const moreButton = screen.getByRole("button", { name: /^Show \d+ more$/ });
+
+    await act(() => (moreButton.element() as HTMLButtonElement).click());
+
+    expect(rows(screen.container)).toHaveLength(34);
+    expect(overlappingGhosts(screen.container)).toHaveLength(0);
+  });
+
+  it("does not draw a thread twice when settling remounts its row", async () => {
+    using _css = installAppCss();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarWorkingShelfEnabled: true,
+    });
+    const activeProject = project("active");
+    const settled = Array.from({ length: 6 }, (_, index) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make(`settled-${String(index).padStart(2, "0")}`),
+        title: `Settled thread ${index}`,
+        settledOverride: "settled",
+        settledAt: `2025-12-01T00:${String(34 - index).padStart(2, "0")}:00.000Z`,
+      }),
+    );
+    const settle = (working: boolean) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make("finishing"),
+        title: "Initial Greeting",
+        ...(working
+          ? {
+              runtime: {
+                status: "running",
+                activeRunId: RunId.make("run-1"),
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                providerName: null,
+                lastError: null,
+                updatedAt: "2025-12-01T00:00:00.000Z",
+              },
+            }
+          : { settledOverride: "settled", settledAt: "2025-12-01T00:40:00.000Z" }),
+      });
+    let threads: EnvironmentThreadShell[] = [...settled, settle(true)];
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockImplementation(() => threads);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    for (const shelfName of ["settled", "working"]) {
+      const shelf = screen.container.querySelector<HTMLElement>(
+        `[data-sidebar-row="shelf:${shelfName}"]`,
+      )!;
+      if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    }
+
+    threads = [...settled, settle(false)];
+    await act(() =>
+      screen.rerender(
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>,
+      ),
+    );
+
+    expect(
+      [...screen.container.querySelectorAll("ul > li[inert]")].filter((ghost) =>
+        (ghost.textContent ?? "").includes("Initial Greeting"),
+      ),
+    ).toHaveLength(0);
+    expect(overlappingGhosts(screen.container)).toHaveLength(0);
+  });
+});
+
+describe("sidebar list motion transitions", () => {
+  function mountMotionList() {
+    const viewport = document.createElement("div");
+    viewport.dataset.slot = "scroll-area-viewport";
+    viewport.style.cssText = "display:flex;flex-direction:column;height:400px;overflow:auto";
+    const list = document.createElement("ul");
+    list.style.cssText =
+      "position:relative;display:flex;flex-direction:column;gap:1px;flex:1;margin:0;padding:0;list-style:none";
+    viewport.append(list);
+    document.body.append(viewport);
+    const motion = createSidebarListMotion(list);
+    const add = (id: string) => {
+      const row = document.createElement("li");
+      row.dataset.sidebarRow = id;
+      row.textContent = id;
+      row.style.cssText = "height:36px;flex:none";
+      list.append(row);
+      return row;
+    };
+    return {
+      list,
+      add,
+      motion,
+      [Symbol.dispose]: () => {
+        motion.dispose();
+        viewport.remove();
+      },
+    };
+  }
+
+  function ghosts(list: HTMLElement) {
+    return [...list.querySelectorAll(":scope > li[inert]")];
+  }
+
+  it("still fades a row removed from the middle of the list", () => {
+    using mounted = mountMotionList();
+    for (const id of ["a", "b", "c", "d"]) mounted.add(id);
+    mounted.motion.update(false);
+
+    mounted.list.children[1]!.remove();
+    mounted.motion.update(true);
+
+    expect(ghosts(mounted.list)).toHaveLength(1);
+  });
+
+  it("drops a fading copy when rows arrive in a later commit", () => {
+    using mounted = mountMotionList();
+    for (const id of ["a", "b", "c", "more"]) mounted.add(id);
+    mounted.motion.update(false);
+
+    // The "Show more" row unmounts on its own; nothing takes its slot yet.
+    mounted.list.children[3]!.remove();
+    mounted.motion.update(true);
+    expect(ghosts(mounted.list)).toHaveLength(1);
+
+    // The next commit lands the revealed rows in that slot.
+    mounted.add("d");
+    mounted.add("e");
+    mounted.motion.update(true);
+
+    expect(ghosts(mounted.list)).toHaveLength(0);
+  });
 });
