@@ -38,17 +38,33 @@ export const macosAppDataGitExclusions = Effect.fn("macosAppDataGitExclusions")(
 /**
  * For commands that walk the whole repository (status, `add -A`) rather than `cwd`: the same
  * paths judged from the repository root, so a project in `~/proj` of a home repo is covered too.
- * `exclusions` are relative to `root`; `readRoot` only runs on macOS.
+ * A folder holding `cwd` is kept, so a project inside `~/Library` still sees its own files.
+ * `exclusions` are relative to `root`; `readRoot` only runs on macOS, and none apply without it.
  */
 export const macosAppDataRepoExclusions = Effect.fn("macosAppDataRepoExclusions")(function* <E, R>(
   cwd: string,
   readRoot: Effect.Effect<string | null, E, R>,
 ) {
-  if ((yield* HostProcess.Platform) !== "darwin") {
-    return { root: cwd, exclusions: [] as ReadonlyArray<string> };
-  }
-  const root = (yield* readRoot) ?? cwd;
-  return { root, exclusions: yield* macosAppDataGitExclusions(root) };
+  const none = { root: cwd, exclusions: [] as ReadonlyArray<string> };
+  if ((yield* HostProcess.Platform) !== "darwin") return none;
+  const root = yield* readRoot;
+  if (root === null) return none;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const realFolder = (folder: string) =>
+    fileSystem.realPath(folder).pipe(Effect.orElseSucceed(() => path.resolve(folder)));
+  const [realCwd, realRoot] = yield* Effect.all([realFolder(cwd), realFolder(root)]);
+  const holdsCwd = (relativePath: string) => {
+    const fromExclusion = path.relative(path.join(realRoot, relativePath), realCwd);
+    return (
+      fromExclusion === "" ||
+      (fromExclusion !== ".." &&
+        !fromExclusion.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(fromExclusion))
+    );
+  };
+  const exclusions = yield* macosAppDataGitExclusions(root);
+  return { root, exclusions: exclusions.filter((relativePath) => !holdsCwd(relativePath)) };
 });
 
 /** Root-relative exclusions as pathspecs that work from any folder in the repository. */

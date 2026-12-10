@@ -283,6 +283,15 @@ it.effect("ignores macOS app data for a project inside a home-rooted repository"
     yield* withMacosHome(driver.commit(project, "Commit all", "", { stage: {} }));
     const committed = yield* git(["ls-tree", "-r", "--name-only", "HEAD"]);
     assert.deepEqual(committed.stdout.split("\n").filter(Boolean), ["proj/app.ts"]);
+
+    // A project inside Library (like iCloud Drive) still sees and commits its own files.
+    const cloudProject = path.join(home, "Library", "Mobile Documents", "proj");
+    yield* fileSystem.makeDirectory(cloudProject, { recursive: true });
+    yield* fileSystem.writeFileString(path.join(cloudProject, "notes.md"), "draft\n");
+    assert.isTrue(
+      (yield* withMacosHome(driver.statusDetailsLocal(cloudProject))).hasWorkingTreeChanges,
+    );
+    assert.isNull(yield* withMacosHome(checkpoints.resolveCleanHead(cloudProject)));
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
