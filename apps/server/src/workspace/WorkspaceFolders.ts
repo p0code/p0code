@@ -13,7 +13,7 @@ import {
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { shouldSkipMacosAppDataDirectory } from "@t3tools/shared/macosAppData";
+import { isMacosAppDataPath, walkerCrossesMacosAppData } from "@t3tools/shared/macosAppData";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
@@ -263,8 +263,15 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
   );
   const platform = yield* HostProcess.Platform;
   const homeDirectory = yield* HostProcess.HomeDirectory;
-  const skipsMacosAppData = (directory: string) =>
-    shouldSkipMacosAppDataDirectory({ directory, root, homeDirectory, platform });
+  // A root pasted as a symlink to the home folder must be guarded as the home folder.
+  const realWalkRoot = yield* realPath(root);
+  const guardsMacosAppData = walkerCrossesMacosAppData(realWalkRoot, homeDirectory, platform);
+  const skipsMacosAppDataTarget = (candidate: string) =>
+    guardsMacosAppData
+      ? realPath(candidate).pipe(
+          Effect.map((real) => isMacosAppDataPath(real, homeDirectory, platform)),
+        )
+      : Effect.succeed(false);
   const names = (yield* fileSystem
     .readDirectory(root)
     .pipe(
@@ -286,20 +293,19 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
   // history are offered. A plain child is looked into once: wrappers keep repositories under
   // folders such as `src` or `packages`.
   const children = yield* Effect.forEach(
-    names.filter(
-      (name) =>
-        !name.startsWith(".") &&
-        name !== "node_modules" &&
-        !skipsMacosAppData(path.join(root, name)),
-    ),
+    names.filter((name) => !name.startsWith(".") && name !== "node_modules"),
     (name) => {
       const folderPath = path.join(root, name);
       return Effect.gen(function* () {
+        if (yield* skipsMacosAppDataTarget(folderPath)) return [];
         if (yield* ownsHistory(folderPath)) return [{ path: folderPath, name: boundedName(name) }];
         if (yield* exists(path.join(folderPath, ".git"))) return [];
         const nested = yield* Effect.filter(
-          (yield* childFolders(folderPath)).filter((nestedPath) => !skipsMacosAppData(nestedPath)),
-          ownsHistory,
+          yield* childFolders(folderPath),
+          (nestedPath) =>
+            Effect.flatMap(skipsMacosAppDataTarget(nestedPath), (skip) =>
+              skip ? Effect.succeed(false) : ownsHistory(nestedPath),
+            ),
           { concurrency: DETECTION_CONCURRENCY },
         );
         return nested.map((nestedPath) => ({

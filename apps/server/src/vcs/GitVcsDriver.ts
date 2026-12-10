@@ -52,6 +52,7 @@ import {
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
+import { macosAppDataGitExclusions } from "./macosAppDataGitExclusions.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -764,6 +765,11 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
   const vcsProcess = yield* VcsProcess.VcsProcess;
   const random = yield* SecureRandom.SecureRandom;
   const hostPlatform = yield* HostProcess.Platform;
+  const appDataGitExclusions = (cwd: string) =>
+    macosAppDataGitExclusions(cwd).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
   // Returns stdout, or null when there is no work tree. A non-repository exits 128 like a broken
   // one, so only Git's message (pinned to the C locale) or a missing cwd tells them apart.
   const probeWorkTree = Effect.fn("GitVcsDriver.probeWorkTree")(function* (
@@ -1368,11 +1374,19 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
   } = {
     once: Effect.fn("GitVcsDriver.checkpoints.captureCheckpoint")(function* (input: CaptureInput) {
       const operation = VcsProcess.CHECKPOINT_CAPTURE_OPERATION;
-      // git add rejects a pathspec naming an ignored folder, and skips that folder anyway.
+      // macOS app data is not project content, and walking it asks for access to other apps'
+      // data. Git rejects a pathspec naming an ignored folder, so only non-ignored ones need one.
+      const appDataExclusions = yield* appDataGitExclusions(input.cwd);
+      const requestedExclusions = [
+        ...new Set([...appDataExclusions, ...(input.excludePaths ?? [])]),
+      ];
+      const nonIgnoredExclusions = new Set(
+        requestedExclusions.length === 0
+          ? []
+          : yield* filterIgnoredPaths(input.cwd, requestedExclusions),
+      );
       const exclusionPathspecs = excludedPathspecs(
-        input.excludePaths === undefined || input.excludePaths.length === 0
-          ? undefined
-          : yield* filterIgnoredPaths(input.cwd, input.excludePaths),
+        requestedExclusions.filter((relativePath) => nonIgnoredExclusions.has(relativePath)),
       );
       const { gitCommonDir, indexPath, topLevel, prefix, headExists, head } =
         yield* resolveCaptureRepository(input.cwd);
@@ -2240,6 +2254,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       ),
 
     resolveCleanHead: Effect.fn("GitVcsDriver.checkpoints.resolveCleanHead")(function* (cwd) {
+      const appDataPathspecs = excludedPathspecs(yield* appDataGitExclusions(cwd));
       // One status reads both, so a moving HEAD cannot pair one commit with another's cleanliness.
       const status = yield* execute({
         operation: "GitVcsDriver.checkpoints.resolveCleanHead",
@@ -2252,6 +2267,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           "--branch",
           "--untracked-files=normal",
           "--ignore-submodules=none",
+          ...(appDataPathspecs.length === 0 ? [] : ["--", ...appDataPathspecs]),
         ],
         // A status that refreshes the index would take the lock a user's Git command needs.
         env: { GIT_OPTIONAL_LOCKS: "0" },

@@ -25,7 +25,30 @@ it.live("refuses to index the home folder on macOS, even with a trailing slash",
     const error = yield* WorkspaceSearchIndex.make(`${NodeOS.homedir()}/`).pipe(Effect.flip);
     expect(create).not.toHaveBeenCalled();
     expect(error).toBeInstanceOf(WorkspaceSearchIndex.WorkspaceSearchIndexCreateFailed);
+    expect(error.reason).toContain("add a subfolder");
   }).pipe(Effect.provide(testLayer), Effect.provideService(HostProcess.Platform, "darwin")),
+);
+
+it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "refuses a home folder reached through a symlink",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-home-link-" });
+      const parent = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-home-link-parent-",
+      });
+      const link = path.join(parent, "home");
+      yield* fileSystem.symlink(home, link);
+      const create = vi.spyOn(FileFinder, "create");
+      const error = yield* WorkspaceSearchIndex.make(link).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.flip,
+      );
+      expect(create).not.toHaveBeenCalled();
+      expect(error).toBeInstanceOf(WorkspaceSearchIndex.WorkspaceSearchIndexCreateFailed);
+    }).pipe(Effect.provide(testLayer), Effect.provideService(HostProcess.Platform, "darwin")),
 );
 
 it.live("answers content searches with git grep while a slow content index builds", () =>

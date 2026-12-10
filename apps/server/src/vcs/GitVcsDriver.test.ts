@@ -24,6 +24,8 @@ import { gitCommandDuration, gitCommandsTotal } from "../observability/Metrics.t
 import * as ProcessLauncher from "../process/ProcessLauncher.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { macosAppDataGitExclusions } from "./macosAppDataGitExclusions.ts";
+import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import { runVcsDriverContractSuite } from "./testing/VcsDriverContractHarness.ts";
 
@@ -186,6 +188,43 @@ const makeCheckpointFixture = Effect.fn("makeCheckpointFixture")(function* (
   yield* fileSystem.writeFileString(path.join(cwd, "file.txt"), "unstaged\n");
   return { git, checkpointRef };
 });
+
+it.effect("ignores macOS app data in a home-rooted repository", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-home-app-data-" });
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const checkpoints = (yield* VcsDriver.VcsDriver).checkpoints;
+    const git = (args: ReadonlyArray<string>) =>
+      driver.execute({ operation: "home-app-data-test", cwd: home, args, timeoutMs: 10_000 });
+    yield* git(["init"]);
+    yield* git(["config", "user.name", "Test"]);
+    yield* git(["config", "user.email", "test@test.com"]);
+    yield* fileSystem.writeFileString(path.join(home, ".zshrc"), "export A=1\n");
+    yield* git(["add", ".zshrc"]);
+    yield* git(["commit", "-m", "dotfiles"]);
+    const head = (yield* git(["rev-parse", "HEAD"])).stdout.trim();
+    const secret = path.join(home, "Library", "Containers", "com.example.app", "secret");
+    yield* fileSystem.makeDirectory(path.dirname(secret), { recursive: true });
+    yield* fileSystem.writeFileString(secret, "library data");
+    const withMacosHome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.HomeDirectory, home),
+      );
+    assert.deepEqual(yield* withMacosHome(macosAppDataGitExclusions(home)), ["Library", ".Trash"]);
+
+    const details = yield* withMacosHome(driver.statusDetailsLocal(home));
+    assert.isFalse(details.hasWorkingTreeChanges);
+    assert.equal(yield* withMacosHome(checkpoints.resolveCleanHead(home)), head);
+
+    const checkpointRef = CheckpointRef.make("refs/t3/checkpoints/home-app-data");
+    yield* withMacosHome(checkpoints.captureCheckpoint({ cwd: home, checkpointRef }));
+    const tree = yield* git(["ls-tree", "-r", "--name-only", checkpointRef]);
+    assert.notInclude(tree.stdout, "Library");
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
 
 it.effect.each(["interrupt", "timeout", "success"] as const)(
   "checkpoint bulk staging cleans operation-owned packs after $0 and can retry",

@@ -975,12 +975,17 @@ const createFinder = Effect.fn("WorkspaceSearchIndex.createFinder")(function* (
   // fff has no per-directory exclusion, and its scan would walk into ~/Library from a root above it.
   const platform = yield* HostProcess.Platform;
   const homeDirectory = yield* HostProcess.HomeDirectory;
+  const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if (walkerCrossesMacosAppData(path.resolve(cwd), homeDirectory, platform)) {
+  const [realCwd, realHomeDirectory] = yield* Effect.all([
+    fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => path.resolve(cwd))),
+    fileSystem.realPath(homeDirectory).pipe(Effect.orElseSucceed(() => homeDirectory)),
+  ]);
+  if (walkerCrossesMacosAppData(realCwd, realHomeDirectory, platform)) {
     return yield* new WorkspaceSearchIndexCreateFailed({
       cwd,
       reason:
-        "The file index does not scan the home folder or above on macOS, where it would read other apps' data.",
+        "Search isn't available for a project rooted at your home folder; add a subfolder as its own project.",
     });
   }
   const result = yield* Effect.try({

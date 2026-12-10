@@ -718,9 +718,13 @@ export const make = Effect.gen(function* () {
     const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
     const platform = yield* HostProcess.Platform;
     const homeDirectory = yield* HostProcess.HomeDirectory;
+    const [realCwd, realHomeDirectory] = yield* Effect.all([
+      Effect.promise(() => NodeFSP.realpath(normalizedCwd).catch(() => normalizedCwd)),
+      Effect.promise(() => NodeFSP.realpath(homeDirectory).catch(() => homeDirectory)),
+    ]);
     // git walks every untracked folder in the repository, which a home-rooted project would
-    // take into ~/Library.
-    if (walkerCrossesMacosAppData(normalizedCwd, homeDirectory, platform)) {
+    // take into ~/Library. A root pasted as a symlink to the home folder counts too.
+    if (walkerCrossesMacosAppData(realCwd, realHomeDirectory, platform)) {
       return { files: [], truncated: false };
     }
     // Filter while streaming so files past any output size stay reachable by search,

@@ -279,29 +279,59 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
         "projects/api/.git",
         "Library/Containers/com.example.app/.git",
         "Library/repo/.git",
-        ".Trash/old-repo/.git",
+        "Library/Group Containers/group.example/repo/.git",
       ]) {
         yield* fileSystem.makeDirectory(path.join(home, folder), { recursive: true });
       }
+      // A symlinked child that points into the Library must not be followed.
+      const canSymlink = !(yield* HostProcess.isWindows);
+      if (canSymlink) {
+        yield* fileSystem.symlink(
+          path.join(home, "Library", "Group Containers", "group.example"),
+          path.join(home, "AppData"),
+        );
+      }
       const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
-      const scan = (workspaceRoot: string) =>
+      const scanAs = (platform: NodeJS.Platform, workspaceRoot: string) =>
         workspaceFolders
           .scan({ workspaceRoot })
           .pipe(
             Effect.provideService(HostProcess.HomeDirectory, home),
-            Effect.provideService(HostProcess.Platform, "darwin"),
+            Effect.provideService(HostProcess.Platform, platform),
           );
-      const scanned = yield* scan(home);
+      const scanned = yield* scanAs("darwin", home);
       assert.deepEqual(
         scanned.folders.map((folder) => path.relative(home, folder.path)),
         [path.join("projects", "api")],
       );
+      // A home folder reached through a symlink is the same walk.
+      if (canSymlink) {
+        const linkParent = yield* makeTempDir;
+        const linkedHome = path.join(linkParent, "home");
+        yield* fileSystem.symlink(home, linkedHome);
+        const linked = yield* scanAs("darwin", linkedHome);
+        assert.deepEqual(
+          linked.folders.map((folder) => path.relative(linkedHome, folder.path)),
+          [path.join("projects", "api")],
+        );
+      }
       // A project rooted inside the Library still walks its own folders.
-      const inside = yield* scan(path.join(home, "Library"));
+      const inside = yield* scanAs("darwin", path.join(home, "Library"));
       assert.deepEqual(inside.folders.map((folder) => path.relative(home, folder.path)).sort(), [
         path.join("Library", "Containers", "com.example.app"),
         path.join("Library", "repo"),
       ]);
+      // Off macOS the same walk keeps every repository.
+      const linux = yield* scanAs("linux", home);
+      assert.deepEqual(
+        linux.folders.map((folder) => path.relative(home, folder.path)).sort(),
+        (canSymlink
+          ? [path.join("AppData", "repo"), path.join("Library", "repo")]
+          : [path.join("Library", "repo")]
+        )
+          .concat([path.join("projects", "api")])
+          .sort(),
+      );
     }).pipe(Effect.provide(layerFor())),
   );
 

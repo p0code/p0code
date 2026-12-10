@@ -15,6 +15,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
+import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -30,6 +31,21 @@ const layerTest = Layer.empty.pipe(
       prefix: "t3-workspace-entries-test-",
     }),
   ),
+  Layer.provideMerge(NodeServices.layer),
+);
+
+// Proves a guard short-circuits before any Git command runs.
+const layerWithoutGit = Layer.effect(WorkspaceEntries.WorkspaceEntries, WorkspaceEntries.make).pipe(
+  Layer.provide(
+    Layer.succeed(
+      VcsProcess.VcsProcess,
+      VcsProcess.VcsProcess.of({
+        run: () => Effect.die("git must not run for a home-rooted ignored-file listing"),
+      }),
+    ),
+  ),
+  Layer.provide(WorkspaceSearchIndex.WorkspaceSearchIndexMap.layer),
+  Layer.provide(WorkspacePaths.layer),
   Layer.provideMerge(NodeServices.layer),
 );
 
@@ -158,10 +174,14 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
 
     it.effect("does not descend into macOS app data under a home-rooted project", () =>
       Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const home = yield* makeTempDir();
         yield* writeTextFile(home, "Documents/notes.txt");
         yield* writeTextFile(home, "Library/Containers/com.example.app/secret.txt");
+        if (!(yield* HostProcess.isWindows)) {
+          yield* fileSystem.symlink(path.join(home, "Library"), path.join(home, "LinkedLibrary"));
+        }
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
         const list = (directoryPath: string) =>
           workspaceEntries
@@ -306,6 +326,27 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           truncated: false,
         });
       }),
+    );
+
+    it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+      "does not ask git for ignored files when the root reaches the home folder",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const home = yield* makeTempDir();
+          const parent = yield* makeTempDir();
+          const linkedHome = path.join(parent, "home");
+          yield* fileSystem.symlink(home, linkedHome);
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const result = yield* workspaceEntries
+            .listIgnoredFiles({ cwd: linkedHome })
+            .pipe(
+              Effect.provideService(HostProcess.HomeDirectory, home),
+              Effect.provideService(HostProcess.Platform, "darwin"),
+            );
+          expect(result).toEqual({ files: [], truncated: false });
+        }).pipe(Effect.provide(layerWithoutGit)),
     );
   });
 
