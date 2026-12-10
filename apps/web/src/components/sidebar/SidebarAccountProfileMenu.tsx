@@ -17,7 +17,7 @@ export function SidebarAccountProfileToggle() {
   return (
     <div className="pb-1">
       <ToggleGroup
-        aria-label={gt("Account profile")}
+        aria-label={gt`Account profile`}
         variant="segmented"
         fill
         size="sm"

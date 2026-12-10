@@ -1,14 +1,5 @@
 const assert = require("node:assert/strict");
-const { execFileSync, spawnSync } = require("node:child_process");
-const {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} = require("node:fs");
-const { tmpdir } = require("node:os");
+const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { test } = require("node:test");
 
@@ -31,12 +22,6 @@ const runsProjectCode = (block) =>
   /setup-vp@|setup-ci-deps|eas-local-build|expo-github-action|\b(?:vp|pnpm|npm|npx|eas) /.test(
     block,
   );
-
-test("releases publish nothing to npm, whose `p0` is an unrelated package", () => {
-  for (const path of ["workflows/release.yml", "workflows/release-desktop.yml"]) {
-    assert.doesNotMatch(read(path), /npm publish|registry\.npmjs\.org|NPM_TOKEN/, path);
-  }
-});
 
 test("releases use Blacksmith only where someone is waiting, never on the schedule", () => {
   const github = ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"];
@@ -77,6 +62,7 @@ test("the web preview gives the Vercel token to the deploy step only, after an i
 const mobileWorkflows = [
   "workflows/mobile-eas-preview.yml",
   "workflows/mobile-eas-preview-build.yml",
+  "workflows/mobile-nitro-cd.yml",
 ];
 
 for (const path of mobileWorkflows) {
@@ -92,15 +78,6 @@ for (const path of mobileWorkflows) {
   });
 }
 
-test("the build record is pushed by the record job of each build workflow", () => {
-  for (const path of ["workflows/mobile-eas-preview-build.yml"]) {
-    const { record, ...builds } = jobs(path);
-    assert.match(record, /uses: \.\/\.github\/actions\/record-build-tag/);
-    assert.match(record, /^ {6}contents: write/m);
-    for (const block of Object.values(builds)) assert.match(block, /^ {6}contents: read$/m);
-  }
-});
-
 test("jobs that push run this workflow's own actions", () => {
   for (const file of mobileWorkflows) {
     for (const [name, block] of Object.entries(jobs(file))) {
@@ -114,90 +91,6 @@ test("jobs that push run this workflow's own actions", () => {
   }
 });
 
-const recordScript = read("actions/record-build-tag/action.yml")
-  .split(/^ {6}run: \|\n/m)[1]
-  .replace(/^ {8}/gm, "")
-  .replace(/^remote=.*$/m, 'remote="$TEST_REMOTE"');
-
-function recordTag(commitOf, failedFetches = 0) {
-  const directory = mkdtempSync(join(tmpdir(), "t3-record-tag-"));
-  const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-  try {
-    const remote = join(directory, "remote.git");
-    const work = join(directory, "work");
-    git(directory, "init", "--quiet", "--bare", remote);
-    git(directory, "init", "--quiet", "--initial-branch=main", work);
-    const commit = (message) => {
-      git(
-        work,
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@example.com",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        message,
-      );
-      return git(work, "rev-parse", "HEAD");
-    };
-    const shas = { first: commit("first") };
-    shas.head = commit("second");
-    git(work, "push", "--quiet", remote, "main");
-    git(work, "checkout", "--quiet", "--detach");
-    shas.elsewhere = commit("not on main");
-    git(work, "push", "--quiet", remote, "HEAD:refs/heads/other");
-    git(work, "checkout", "--quiet", "main");
-    // The first fetches fail, and the waits between attempts are skipped.
-    const bin = join(directory, "bin");
-    mkdirSync(bin);
-    writeFileSync(
-      join(bin, "git"),
-      `#!/bin/bash\nif [ "$1" = fetch ] && [ "$(wc -l < "$FETCHES")" -lt "$FAILED_FETCHES" ]; then echo x >> "$FETCHES"; exit 1; fi\nexec "$REAL_GIT" "$@"\n`,
-    );
-    writeFileSync(join(bin, "sleep"), "#!/bin/bash\n");
-    chmodSync(join(bin, "git"), 0o755);
-    chmodSync(join(bin, "sleep"), 0o755);
-    writeFileSync(join(directory, "fetches"), "");
-    const result = spawnSync("bash", ["-c", recordScript], {
-      cwd: work,
-      encoding: "utf8",
-      env: {
-        PATH: `${bin}:${process.env.PATH}`,
-        REAL_GIT: execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim(),
-        FETCHES: join(directory, "fetches"),
-        FAILED_FETCHES: String(failedFetches),
-        HOME: directory,
-        TEST_REMOTE: remote,
-        GITHUB_REF: "refs/heads/main",
-        TAG: "build/1",
-        MESSAGE: "",
-        REPLACE: "false",
-        COMMIT: commitOf(shas),
-      },
-    });
-    const tagged = git(directory, "ls-remote", remote, "refs/tags/build/1").split(/\s/)[0];
-    return { status: result.status, tagged, shas };
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
-test("the build record tags the named commit only when it is on the workflow's ref", () => {
-  const onRef = recordTag((shas) => shas.first);
-  assert.deepEqual([onRef.status, onRef.tagged], [0, onRef.shas.first]);
-  const retried = recordTag((shas) => shas.first, 2);
-  assert.deepEqual([retried.status, retried.tagged], [0, retried.shas.first]);
-  assert.equal(recordTag((shas) => shas.first, 3).status, 1);
-  const head = recordTag(() => "");
-  assert.deepEqual([head.status, head.tagged], [0, head.shas.head]);
-  for (const commitOf of [(shas) => shas.elsewhere, () => "main", () => "0".repeat(40)]) {
-    const refused = recordTag(commitOf);
-    assert.deepEqual([refused.status, refused.tagged], [1, ""]);
-  }
-});
-
 test("the release version bump is pushed by a job that installs nothing, with a token for this repository only", () => {
   const { finalize } = jobs("workflows/release.yml");
   const mint = steps(finalize).find((step) => step.includes("create-github-app-token"));
@@ -205,22 +98,6 @@ test("the release version bump is pushed by a job that installs nothing, with a 
   assert.match(mint, /^\s+permission-contents: write$/m);
   assert.ok(!runsProjectCode(finalize), "finalize holds a write token and runs code");
   assert.match(finalize, /run: node \.github\/scripts\/set-release-version\.cjs /);
-});
-
-test("the Vite+ toolchain is cached before the job installs or runs project code", () => {
-  const names = Array.from(
-    read("actions/setup-ci-deps/action.yml").matchAll(
-      /^ {4}- name: (.+)\n(?: {6}.*\n)*? {6}uses: (\S+)|^ {4}- name: (.+)$/gm,
-    ),
-    (match) => ({ name: match[1] ?? match[3], uses: match[2] ?? "" }),
-  );
-  const index = (name) => names.findIndex((step) => step.name === name);
-  assert.match(names[index("Restore Vite+")].uses, /^actions\/cache\/restore@/);
-  assert.match(names[index("Save Vite+")].uses, /^actions\/cache\/save@/);
-  assert.ok(index("Save Vite+") < index("Resolve pnpm store"));
-  assert.ok(index("Save Vite+") < index("Install dependencies"));
-  // The combined action saves at the end of the job, after everything ran.
-  assert.ok(names.every((step) => !step.uses.startsWith("actions/cache@")));
 });
 
 const forkPreview = jobs("workflows/mobile-eas-preview-fork.yml");

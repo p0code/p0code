@@ -1,6 +1,6 @@
 import type { ProjectId, ScopedThreadRef, ThreadMoveWorkspace } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { msg, T, useGT, Var } from "gt-react";
+import { msg, part, plural, T, useGT, Var } from "gt-react";
 import {
   CheckIcon,
   FolderGit2Icon,
@@ -49,22 +49,42 @@ export interface MoveThreadSummary {
 }
 
 interface MoveRequest {
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRefs: ReadonlyArray<ScopedThreadRef>;
 }
 
 const useRequest = create<{ request: MoveRequest | null }>(() => ({ request: null }));
 
 /** Opens the picker from the thread menu or the No project empty state. */
 export function openMoveThreadToProjectDialog(threadRef: ScopedThreadRef): void {
-  useRequest.setState({ request: { threadRef } });
+  useRequest.setState({ request: { threadRefs: [threadRef] } });
+}
+
+/** Opens the picker for a sidebar selection; the threads share one machine's projects. */
+export function openMoveThreadsToProjectDialog(threadRefs: ReadonlyArray<ScopedThreadRef>): void {
+  useRequest.setState({ request: { threadRefs } });
+}
+
+/** Whether every selected thread can move, which needs one machine and a No project thread each. */
+export function canMoveThreadsToProject(threadRefs: ReadonlyArray<ScopedThreadRef>): boolean {
+  const environmentId = threadRefs[0]?.environmentId;
+  return (
+    environmentId !== undefined &&
+    threadRefs.every(
+      (threadRef) =>
+        threadRef.environmentId === environmentId && canMoveThreadIntoProject(threadRef),
+    )
+  );
 }
 
 export function moveThreadToProjectDialogIsOpenFor(threadRef: ScopedThreadRef): boolean {
   const request = useRequest.getState().request;
   return (
     request !== null &&
-    request.threadRef.environmentId === threadRef.environmentId &&
-    request.threadRef.threadId === threadRef.threadId
+    request.threadRefs.some(
+      (candidate) =>
+        candidate.environmentId === threadRef.environmentId &&
+        candidate.threadId === threadRef.threadId,
+    )
   );
 }
 
@@ -86,15 +106,18 @@ export function MoveThreadToProjectDialogHost() {
   const projects = useProfileProjects(useProjects());
   const router = useRouter();
   const { moveThreadToProject } = useThreadActions();
-  const threadRef = request?.threadRef ?? null;
-  const thread = threadRef === null ? null : readThreadShell(threadRef);
-  if (threadRef === null || thread === null || !canMoveThreadIntoProject(threadRef)) return null;
+  const targets = (request?.threadRefs ?? []).flatMap((threadRef) => {
+    const thread = canMoveThreadIntoProject(threadRef) ? readThreadShell(threadRef) : null;
+    return thread === null ? [] : [{ threadRef, thread }];
+  });
+  const environmentId = targets[0]?.threadRef.environmentId;
+  if (environmentId === undefined) return null;
 
   const choices: ReadonlyArray<MoveProjectChoice> = projects
     .filter(
       (project) =>
-        project.environmentId === threadRef.environmentId &&
-        project.id !== thread.projectId &&
+        project.environmentId === environmentId &&
+        targets.some(({ thread }) => project.id !== thread.projectId) &&
         project.isScratch !== true &&
         project.archivedAt == null,
     )
@@ -109,29 +132,75 @@ export function MoveThreadToProjectDialogHost() {
   return (
     <MoveThreadToProjectDialog
       projects={choices}
-      thread={{ projectId: thread.projectId, worktreePath: thread.worktreePath }}
+      threads={targets.map(({ thread }) => ({
+        projectId: thread.projectId,
+        worktreePath: thread.worktreePath,
+      }))}
       onClose={close}
       onConfirm={async (selection) => {
-        const result = await moveThreadToProject(threadRef, selection);
-        if (result._tag === "Failure") {
-          if (!isAtomCommandInterrupted(result)) {
-            const error = squashAtomCommandFailure(result);
-            toastManager.add(
-              stackedThreadToast({
-                type: "error",
-                title: m(msg("Could not move the thread")),
-                description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
-              }),
-            );
+        let moved = 0;
+        let firstError: unknown = null;
+        let failed = 0;
+        // One at a time, so a selection does not start many worktrees at once.
+        for (const { threadRef, thread } of targets) {
+          const result = await moveThreadToProject(threadRef, {
+            ...selection,
+            // A thread without its own folder has nothing to keep; it takes the project's.
+            workspace:
+              selection.workspace === "keep" && thread.worktreePath === null
+                ? "project-root"
+                : selection.workspace,
+          });
+          if (result._tag === "Success") {
+            moved += 1;
+          } else if (!isAtomCommandInterrupted(result)) {
+            failed += 1;
+            if (firstError === null) firstError = squashAtomCommandFailure(result);
           }
-          return false;
         }
+        if (failed > 0) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title:
+                targets.length === 1
+                  ? m(msg("Could not move the thread"))
+                  : m(
+                      msg`${plural(
+                        { count: failed },
+                        {
+                          one: part`Could not move ${{ count: failed }} thread`,
+                          other: part`Could not move ${{ count: failed }} threads`,
+                        },
+                      )}`,
+                    ),
+              description: thrownErrorMessage(firstError, m) ?? m(msg("An error occurred.")),
+            }),
+          );
+        }
+        if (moved === 0) return false;
         close();
-        toastManager.add({ type: "success", title: m(msg("Thread moved")) });
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(threadRef),
+        toastManager.add({
+          type: "success",
+          title:
+            targets.length === 1
+              ? m(msg("Thread moved"))
+              : m(
+                  msg`${plural(
+                    { count: moved },
+                    {
+                      one: part`${{ count: moved }} thread moved`,
+                      other: part`${{ count: moved }} threads moved`,
+                    },
+                  )}`,
+                ),
         });
+        if (targets.length === 1) {
+          void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(targets[0]!.threadRef),
+          });
+        }
         return true;
       }}
     />
@@ -140,12 +209,12 @@ export function MoveThreadToProjectDialogHost() {
 
 export function MoveThreadToProjectDialog({
   projects,
-  thread,
+  threads,
   onClose,
   onConfirm,
 }: {
   readonly projects: ReadonlyArray<MoveProjectChoice>;
-  readonly thread: MoveThreadSummary;
+  readonly threads: ReadonlyArray<MoveThreadSummary>;
   readonly onClose: () => void;
   readonly onConfirm: (selection: {
     readonly projectId: ProjectId;
@@ -158,14 +227,19 @@ export function MoveThreadToProjectDialog({
   const [workspace, setWorkspace] = useState<ThreadMoveWorkspace | null>(null);
   const [busy, setBusy] = useState(false);
   const selected = projects.find((project) => project.id === projectId) ?? null;
-  const currentProject = projects.find((project) => project.id === thread.projectId) ?? null;
-  const threadCwd = thread.worktreePath ?? currentProject?.workspaceRoot ?? null;
-  const insideProject =
-    selected !== null && threadCwd !== null && isWithin(threadCwd, selected.workspaceRoot);
+  const count = threads.length;
+  const isInside = (thread: MoveThreadSummary) => {
+    const currentProject = projects.find((project) => project.id === thread.projectId) ?? null;
+    const threadCwd = thread.worktreePath ?? currentProject?.workspaceRoot ?? null;
+    return selected !== null && threadCwd !== null && isWithin(threadCwd, selected.workspaceRoot);
+  };
+  const withFolders = threads.filter((thread) => thread.worktreePath !== null);
+  const insideProject = selected !== null && threads.every(isInside);
   const defaultWorkspace: ThreadMoveWorkspace =
-    insideProject && thread.worktreePath !== null ? "keep" : "project-root";
+    withFolders.length > 0 && withFolders.every(isInside) ? "keep" : "project-root";
   const resolvedWorkspace = workspace ?? defaultWorkspace;
-  const outOfTree = resolvedWorkspace === "keep" && thread.worktreePath !== null && !insideProject;
+  const outOfTree = resolvedWorkspace === "keep" && withFolders.some((thread) => !isInside(thread));
+  const singleFolder = count === 1 ? (threads[0]?.worktreePath ?? null) : null;
 
   const chooseProject = (project: MoveProjectChoice) => {
     setProjectId(project.id);
@@ -195,7 +269,11 @@ export function MoveThreadToProjectDialog({
             <T>Move to project</T>
           </DialogTitle>
           <DialogDescription>
-            <T>Pick the project this chat should belong to.</T>
+            {count === 1 ? (
+              <T>Pick the project this chat should belong to.</T>
+            ) : (
+              gt`Pick the project these ${{ count }} chats should belong to.`
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex min-h-0 flex-col">
@@ -235,9 +313,7 @@ export function MoveThreadToProjectDialog({
                         </span>
                       </span>
                       <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-2xs text-muted-foreground">
-                        {project.isGitRepository
-                          ? gt("Git repository")
-                          : gt("Not a git repository")}
+                        {project.isGitRepository ? gt`Git repository` : gt`Not a git repository`}
                       </span>
                       {project.id === projectId ? (
                         <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -262,19 +338,21 @@ export function MoveThreadToProjectDialog({
                       }
                     }}
                   >
-                    {thread.worktreePath === null ? null : (
+                    {withFolders.length === 0 ? null : (
                       <WorkspaceOption
                         value="keep"
                         checked={resolvedWorkspace === "keep"}
                         icon={<FolderIcon className="size-4" />}
-                        title={gt("Keep its current folder")}
-                        detail={thread.worktreePath}
+                        title={
+                          count === 1 ? gt`Keep its current folder` : gt`Keep their current folders`
+                        }
+                        detail={singleFolder ?? gt`Each chat keeps the folder it works in.`}
                         warning={
                           insideProject
                             ? null
-                            : gt(
-                                "This folder is outside the project. The chat keeps working there.",
-                              )
+                            : count === 1
+                              ? gt`This folder is outside the project. The chat keeps working there.`
+                              : gt`Some folders are outside the project. Those chats keep working there.`
                         }
                       />
                     )}
@@ -282,18 +360,18 @@ export function MoveThreadToProjectDialog({
                       value="project-root"
                       checked={resolvedWorkspace === "project-root"}
                       icon={<FolderIcon className="size-4" />}
-                      title={gt("Use the project folder")}
+                      title={gt`Use the project folder`}
                       detail={selected.workspaceRoot}
                     />
                     <WorkspaceOption
                       value="new-worktree"
                       checked={resolvedWorkspace === "new-worktree"}
                       icon={<GitBranchIcon className="size-4" />}
-                      title={gt("Create a new worktree")}
+                      title={gt`Create a new worktree`}
                       detail={
                         selected.isGitRepository
-                          ? gt("A fresh checkout on a new branch, from this project.")
-                          : gt("Needs a project with a Git repository.")
+                          ? gt`A fresh checkout on a new branch, from this project.`
+                          : gt`Needs a project with a Git repository.`
                       }
                       disabled={!selected.isGitRepository}
                     />
@@ -342,7 +420,13 @@ export function MoveThreadToProjectDialog({
           </Button>
           <Button onClick={() => void confirm()} disabled={selected === null || busy}>
             <FolderInputIcon className="size-4" />
-            {busy ? <T>Moving…</T> : <T>Move thread</T>}
+            {busy ? (
+              <T>Moving…</T>
+            ) : count === 1 ? (
+              <T>Move thread</T>
+            ) : (
+              gt`Move ${{ count }} threads`
+            )}
           </Button>
         </DialogFooter>
       </DialogPopup>

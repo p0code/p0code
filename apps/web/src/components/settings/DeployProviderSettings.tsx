@@ -126,10 +126,10 @@ export function DeployProviderSettings({
   return (
     <>
       <ProviderInstancesLayout
-        title={gt("Deploy providers")}
+        title={gt`Deploy providers`}
         titleAction={
           canLink ? (
-            <AddProviderButton label={gt("Add deploy provider")} onClick={() => setAdding(true)} />
+            <AddProviderButton label={gt`Add deploy provider`} onClick={() => setAdding(true)} />
           ) : null
         }
         listFooter={
@@ -147,17 +147,15 @@ export function DeployProviderSettings({
         toolbar={
           profile ? (
             <p className="px-3 text-xs text-muted-foreground sm:px-4">
-              {gt("Showing accounts in profile {profile} and untagged accounts.", {
-                profile: profile.name,
-              })}
+              {gt`Showing accounts in profile ${{ profile: profile.name }} and untagged accounts.`}
             </p>
           ) : null
         }
         groups={[{ id: "accounts", rows }]}
         selectedId={selected?.id ?? null}
         onSelect={setSelectedId}
-        listLabel={gt("Deploy accounts")}
-        detailLabel={gt("Deploy account settings")}
+        listLabel={gt`Deploy accounts`}
+        detailLabel={gt`Deploy account settings`}
         detail={
           selected ? (
             <>
@@ -176,7 +174,7 @@ export function DeployProviderSettings({
               ) : null}
             </>
           ) : (
-            <SettingsRow title={gt("Not set up")} description={gt("No accounts linked yet.")} />
+            <SettingsRow title={gt`Not set up`} description={gt`No accounts linked yet.`} />
           )
         }
       />
@@ -203,19 +201,19 @@ function deployAccountStatusText(
   account: DeployAccountSummary,
   provider: DeployProviderSummary | undefined,
 ): string {
-  if (account.enabled === false) return gt("Disabled", { $context: "provider status" });
-  if (provider?.running !== true) return gt("Not available yet");
+  if (account.enabled === false) return gt({ context: "provider status" })`Disabled`;
+  if (provider?.running !== true) return gt`Not available yet`;
   switch (account.status.state) {
     case "linked":
       return account.status.accountLabel
-        ? gt("Linked · {account}", { account: account.status.accountLabel })
-        : gt("Linked");
+        ? gt`Linked · ${{ account: account.status.accountLabel }}`
+        : gt`Linked`;
     case "expired":
-      return gt("Sign-in expired");
+      return gt`Sign-in expired`;
     case "error":
-      return gt("Error", { $context: "deploy provider status" });
+      return gt({ context: "deploy provider status" })`Error`;
     default:
-      return gt("Not linked");
+      return gt`Not linked`;
   }
 }
 
@@ -241,7 +239,7 @@ function DeployAccountToggle({
         await updateAccount({ environmentId, input: { accountId: account.id, enabled: next } });
         setBusy(false);
       }}
-      aria-label={gt("Enable {provider}", { provider: deployAccountDisplayName(account) })}
+      aria-label={gt`Enable ${{ provider: deployAccountDisplayName(account) }}`}
     />
   );
 }
@@ -272,13 +270,13 @@ function AddDeployProviderDialog({
     icon: <DeployProviderIcon id={id} icon={icon ?? null} />,
     disabled:
       comingSoon || !providers.some((provider) => provider.pluginId === id && provider.running),
-    badgeLabel: comingSoon ? gt("Coming soon") : undefined,
+    badgeLabel: comingSoon ? gt`Coming soon` : undefined,
   });
   const options = [
     option("vercel", "Vercel"),
     option("cloudflare", "Cloudflare"),
-    option("docker", gt("Docker on this machine")),
-    option("p0deploy", gt("Remote server (SSH)"), null, true),
+    option("docker", gt`Docker on this machine`),
+    option("p0deploy", gt`Remote server (SSH)`, null, true),
     ...providers
       .filter(
         (provider) => !["vercel", "cloudflare", "docker", "p0deploy"].includes(provider.pluginId),
@@ -300,11 +298,11 @@ function AddDeployProviderDialog({
     >
       <WizardPopup size="wide">
         <WizardHeader
-          title={gt("Add deploy provider")}
-          description={gt("Add an account on {environment}.", { environment: environmentLabel })}
+          title={gt`Add deploy provider`}
+          description={gt`Add an account on ${{ environment: environmentLabel }}.`}
         >
           <WizardSteps
-            steps={[gt("Provider", { $context: "wizard step" }), gt("Sign in"), gt("Done")]}
+            steps={[gt({ context: "wizard step" })`Provider`, gt`Sign in`, gt`Done`]}
             currentStep={step === 0 ? 0 : linked ? 2 : 1}
             summaries={[provider?.label ?? null]}
           />
@@ -317,7 +315,7 @@ function AddDeployProviderDialog({
                 value={id}
                 onValueChange={setId}
                 disabled={false}
-                aria-label={gt("Deploy providers")}
+                aria-label={gt`Deploy providers`}
               />
               <p className="mt-3 text-xs text-muted-foreground">
                 <T>
@@ -331,9 +329,7 @@ function AddDeployProviderDialog({
             </>
           ) : linked ? (
             <SettingsGroup>
-              <ProviderAccountRow
-                description={gt("Signed in as {account}", { account: linked.label })}
-              />
+              <ProviderAccountRow description={gt`Signed in as ${{ account: linked.label }}`} />
             </SettingsGroup>
           ) : provider ? (
             <div className="space-y-3">
@@ -362,7 +358,7 @@ function AddDeployProviderDialog({
                 aria-expanded={advanced}
                 onClick={() => setAdvanced(!advanced)}
               >
-                {advanced ? gt("Hide advanced options") : gt("Advanced")}
+                {advanced ? gt`Hide advanced options` : gt`Advanced`}
               </Button>
             </div>
           ) : null}
@@ -386,7 +382,7 @@ function AddDeployProviderDialog({
                   }
                 }}
               >
-                {step === 0 ? gt("Cancel") : gt("Back")}
+                {step === 0 ? gt`Cancel` : gt`Back`}
               </Button>
               {step === 0 ? (
                 <Button size="sm" disabled={!provider} onClick={() => setStep(1)}>
@@ -442,7 +438,7 @@ function DeployCredentialSignIn({
     setBusy(false);
     onBusyChange?.(false);
     if (result._tag === "Failure") {
-      setFailure(failureText(result, gt("The request failed.")));
+      setFailure(failureText(result, gt`The request failed.`));
     } else if (result.value.result._tag === "pending") {
       setAuthorizeUrl(
         isWebUrl(result.value.result.authorizeUrl) ? result.value.result.authorizeUrl : null,
@@ -458,9 +454,7 @@ function DeployCredentialSignIn({
 
   return (
     <ProviderAccountRow
-      description={
-        advanced ? gt("Sign in with an access token.") : gt("Sign in on the deploy host.")
-      }
+      description={advanced ? gt`Sign in with an access token.` : gt`Sign in on the deploy host.`}
       control={
         <Button
           size="sm"
@@ -468,7 +462,7 @@ function DeployCredentialSignIn({
           disabled={!canLink || busy || (advanced && provider.cliAuth && !token.trim())}
           onClick={() => void submit()}
         >
-          {advanced && token.trim() ? gt("Link with access token") : gt("Sign in")}
+          {advanced && token.trim() ? gt`Link with access token` : gt`Sign in`}
         </Button>
       }
     >
@@ -481,8 +475,8 @@ function DeployCredentialSignIn({
             size="sm"
             value={token}
             disabled={!canLink || busy}
-            placeholder={gt("Access token")}
-            aria-label={gt("{provider} access token", { provider: provider.label })}
+            placeholder={gt`Access token`}
+            aria-label={gt`${{ provider: provider.label }} access token`}
             onChange={(event) => setToken(event.target.value)}
           />
           {account === undefined ? (
@@ -490,8 +484,8 @@ function DeployCredentialSignIn({
               size="sm"
               value={teamId}
               disabled={!canLink || busy}
-              placeholder={gt("Team ID (optional)")}
-              aria-label={gt("{provider} team ID", { provider: provider.label })}
+              placeholder={gt`Team ID (optional)`}
+              aria-label={gt`${{ provider: provider.label }} team ID`}
               onChange={(event) => setTeamId(event.target.value)}
             />
           ) : null}
@@ -542,16 +536,16 @@ function DeployAccountCard({
   const linked = account.status.state === "linked";
   const running = provider?.running === true;
   const status = !enabled
-    ? gt("Disabled", { $context: "provider status" })
+    ? gt({ context: "provider status" })`Disabled`
     : !running
-      ? gt("Not available yet")
+      ? gt`Not available yet`
       : linked
-        ? gt("Linked")
+        ? gt`Linked`
         : account.status.state === "expired"
-          ? gt("Sign-in expired")
+          ? gt`Sign-in expired`
           : account.status.state === "error"
-            ? gt("Error", { $context: "deploy provider status" })
-            : gt("Not linked");
+            ? gt({ context: "deploy provider status" })`Error`
+            : gt`Not linked`;
   const warnings = [
     ...new Map(
       [...(account.status.warnings ?? []), ...extraWarnings].map((warning) => [
@@ -573,16 +567,13 @@ function DeployAccountCard({
     try {
       if (
         await ensureLocalApi().dialogs.confirm(
-          gt(
-            "Sign out of {account}? This removes its deploy target mappings and deployment history from this environment.",
-            { account: name },
-          ),
+          gt`Sign out of ${{ account: name }}? This removes its deploy target mappings and deployment history from this environment.`,
         )
       ) {
         await unlink({ environmentId, input: { accountId: account.id } });
       }
     } catch {
-      setError(gt("Could not sign out. Try again."));
+      setError(gt`Could not sign out. Try again.`);
     }
     setBusy(false);
   };
@@ -602,7 +593,7 @@ function DeployAccountCard({
                     variant="ghost-muted"
                     size="icon-xs"
                     disabled={busy}
-                    aria-label={gt("Manage {provider}", { provider: name })}
+                    aria-label={gt`Manage ${{ provider: name }}`}
                   >
                     <EllipsisIcon />
                   </Button>
@@ -625,8 +616,8 @@ function DeployAccountCard({
         <ProviderAccountRow
           description={
             linked
-              ? gt("Signed in as {account}", { account: account.status.accountLabel ?? name })
-              : (account.status.message ?? gt("Not linked"))
+              ? gt`Signed in as ${{ account: account.status.accountLabel ?? name }}`
+              : (account.status.message ?? gt`Not linked`)
           }
           control={
             !running ? (
@@ -647,7 +638,7 @@ function DeployAccountCard({
         >
           {account.teamId ? (
             <p className="py-1 font-mono text-xs text-muted-foreground">
-              {gt("Team: {team}", { team: account.teamId })}
+              {gt`Team: ${{ team: account.teamId }}`}
             </p>
           ) : null}
           {warnings.length > 0 ? (
@@ -675,7 +666,7 @@ function DeployAccountCard({
         />
       ) : null}
       <SettingsRow
-        title={gt("Display name")}
+        title={gt`Display name`}
         description={
           <T>
             Provider <Var>{providerName}</Var>
@@ -688,7 +679,7 @@ function DeployAccountCard({
             value={account.label ?? ""}
             disabled={!canUpdate || busy}
             placeholder={account.status.accountLabel ?? providerName}
-            aria-label={gt("Display name for {account}", { account: name })}
+            aria-label={gt`Display name for ${{ account: name }}`}
             spellCheck={false}
             onCommit={(value) => {
               const label = value.trim() || null;
@@ -699,7 +690,7 @@ function DeployAccountCard({
       />
       {profiles.length > 0 ? (
         <SettingsRow
-          title={gt("Account profiles")}
+          title={gt`Account profiles`}
           control={
             <div className="flex flex-wrap gap-1">
               <Button

@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { formatUsagePercent } from "@t3tools/shared/usageLimitsCopy";
 import { useGT, useMessages } from "gt-react";
 
@@ -17,9 +18,11 @@ import {
 
 /** A ring that fills as the thread's context is used; it opens the context and limit details. */
 export function ComposerUsageRing({
+  environmentId,
   usage,
   size,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly usage: ThreadDetailsUsageInput;
   readonly size: ComposerControlSize;
 }) {
@@ -49,10 +52,8 @@ export function ComposerUsageRing({
   const displayPercent = used === null ? null : usageDisplayMode === "used" ? used : 100 - used;
   const label =
     displayPercent === null
-      ? gt("Context and usage")
-      : gt("Context {usage}, show usage", {
-          usage: formatUsagePercent(displayPercent, usageDisplayMode, m),
-        });
+      ? gt`Context and usage`
+      : gt`Context ${{ usage: formatUsagePercent(displayPercent, usageDisplayMode, m) }}, show usage`;
   return (
     <Popover>
       <PopoverTrigger
@@ -77,6 +78,7 @@ export function ComposerUsageRing({
           />
         ) : null}
         <ThreadDetailsUsage
+          environmentId={environmentId}
           providerInstanceId={usage.providerInstanceId}
           model={usage.model}
           providers={usage.providers}

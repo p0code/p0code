@@ -75,7 +75,9 @@ function field(block: string, name: string): string | undefined {
 
 export function extract(source: string): Item[] {
   const items: Item[] = [];
-  for (const block of objects(arrayBody(source, "export const SETTINGS_SEARCH_ITEMS"))) {
+  // The scanners track quotes, so an apostrophe in a comment ("can't") would derail them.
+  const code = source.replace(/^\s*\/\/.*$/gm, "");
+  for (const block of objects(arrayBody(code, "const SETTINGS_SEARCH_ITEMS = "))) {
     const id = strings(field(block, "id") ?? "")[0];
     const title = strings(field(block, "title") ?? "")[0];
     const to = strings(field(block, "to") ?? "")[0];

@@ -249,6 +249,6 @@ mod tests {
         // Past the last traffic light (16 + 3 × 14 + 2 × 9 = 76).
         assert!(controls_left(true, false) > 76.0);
         // A header clears the toggle, both arrows and the gaps around them.
-        assert_eq!(content_left(12.0), 120.0);
+        assert_eq!(content_left(12.0), 132.0);
     }
 }

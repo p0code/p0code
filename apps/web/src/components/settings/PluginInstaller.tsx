@@ -15,7 +15,7 @@ import { readLocalApi } from "../../localApi";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { readPreparedConnection } from "../../state/session";
-import { folderDropTarget, resolveDroppedFolderPath } from "../chat/folderDrop";
+import { folderDropTarget, resolveLocalFilePath } from "../chat/folderDrop";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Badge } from "../ui/badge";
@@ -97,8 +97,8 @@ export function PluginInstaller({
   const sourceText = (record: PluginInstallRecord, version: string) => {
     const origin = record.versions.find((item) => item.version === version)?.source;
     if (origin?.kind === "github") return origin.url;
-    if (origin?.kind === "catalog") return gt("Plugin shop");
-    return origin?.path || gt("Uploaded file");
+    if (origin?.kind === "catalog") return gt`Plugin shop`;
+    return origin?.path || gt`Uploaded file`;
   };
   const fail = (cause: Cause.Cause<unknown>) => {
     const failure = Cause.squash(cause);
@@ -188,7 +188,7 @@ export function PluginInstaller({
     );
     // A folder or one archive: hand over its path, so the server can also build source folders.
     if (files.length === 1 && serverSeesLocalPaths()) {
-      const path = resolveDroppedFolderPath(files[0]!, window.desktopBridge?.getPathForFile);
+      const path = resolveLocalFilePath(files[0]!, window.desktopBridge?.getPathForFile);
       if (path && (isFolder || /\.(zip|tgz|tar\.gz)$/i.test(path))) {
         await addPath(path, null);
         return;
@@ -196,9 +196,7 @@ export function PluginInstaller({
     }
     if (isFolder) {
       setError(
-        gt(
-          "Folders can only be dropped into the desktop app on the server's computer. Drop a .zip or .tgz instead.",
-        ),
+        gt`Folders can only be dropped into the desktop app on the server's computer. Drop a .zip or .tgz instead.`,
       );
       return;
     }
@@ -231,7 +229,7 @@ export function PluginInstaller({
         }}
       >
         <SettingsSection
-          title={gt("Installed plugins")}
+          title={gt`Installed plugins`}
           headerAction={
             <Button
               size="sm"
@@ -295,13 +293,13 @@ export function PluginInstaller({
                   <div key={record.id} className="space-y-3 rounded-lg border p-3">
                     <div className="flex flex-wrap items-center gap-2 font-mono">
                       <span>{record.id}</span>
-                      <Badge variant="outline">{record.activeVersion ?? gt("Inactive")}</Badge>
+                      <Badge variant="outline">{record.activeVersion ?? gt`Inactive`}</Badge>
                       <Badge variant="secondary">
                         {origin?.kind === "github"
-                          ? gt("GitHub")
+                          ? gt`GitHub`
                           : origin?.kind === "catalog"
-                            ? gt("Catalog")
-                            : gt("Local")}
+                            ? gt`Catalog`
+                            : gt`Local`}
                       </Badge>
                     </div>
                     {manifest ? (
@@ -467,7 +465,7 @@ export function PluginInstaller({
                 }}
               >
                 <Input
-                  aria-label={gt("GitHub URL")}
+                  aria-label={gt`GitHub URL`}
                   placeholder="owner/repo@tag"
                   value={source}
                   onChange={(event) => setSource(event.target.value)}
@@ -505,7 +503,7 @@ export function PluginInstaller({
                   type="file"
                   multiple
                   accept=".zip,.tgz,.gz,.json,.mjs"
-                  aria-label={gt("Plugin files")}
+                  aria-label={gt`Plugin files`}
                   onChange={(event) => {
                     void upload(event.target.files, updateId);
                     event.target.value = "";
@@ -517,7 +515,7 @@ export function PluginInstaller({
                   type="file"
                   multiple
                   {...{ webkitdirectory: "" }}
-                  aria-label={gt("Plugin folder")}
+                  aria-label={gt`Plugin folder`}
                   onChange={(event) => {
                     void upload(event.target.files, updateId);
                     event.target.value = "";

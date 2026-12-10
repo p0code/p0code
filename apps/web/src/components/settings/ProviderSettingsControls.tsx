@@ -27,7 +27,7 @@ export function AddProviderButton({
 
 export function ProviderAccountRow(props: Omit<ComponentProps<typeof SettingsRow>, "title">) {
   const gt = useGT();
-  return <SettingsRow {...props} title={gt("Account")} />;
+  return <SettingsRow {...props} title={gt`Account`} />;
 }
 
 export function ProviderInstanceSettingsCard({
@@ -40,7 +40,7 @@ export function ProviderInstanceSettingsCard({
   const gt = useGT();
   return (
     <SettingsSection {...props}>
-      <SettingsRow title={gt("Status")} status={status} />
+      <SettingsRow title={gt`Status`} status={status} />
       {children}
     </SettingsSection>
   );

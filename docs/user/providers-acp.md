@@ -25,7 +25,7 @@ provider instance's environment overrides to use ACP v1.
 
 ## Installation and updates
 
-Registry agents run on your T3 Code server (including when accessed remotely) and install under `<t3-home>/tools/<agent-id>/<version>/` with SHA-256 verification when provided. T3 Code checks for Registry updates in the background and installs them on the next provider refresh. Set **Executable override** to use your own local binary instead.
+Registry agents run on your p0code server (including when accessed remotely) and install under `<t3-home>/tools/<agent-id>/<version>/` with SHA-256 verification when provided. p0code checks for Registry updates in the background and installs them on the next provider refresh. Set **Executable override** to use your own local binary instead.
 
 ## Sign in
 
@@ -108,7 +108,7 @@ instead of disappearing.
 
 ## Permissions and terminals
 
-Registry agents enforce their own sandbox and approval rules (switchable via their mode picker in model options). When an agent asks for approval, T3 Code answers according to the thread's [permission mode](./permission-modes.md):
+Registry agents enforce their own sandbox and approval rules (switchable via their mode picker in model options). When an agent asks for approval, p0code answers according to the thread's [permission mode](./permission-modes.md):
 
 When a registry agent asks for approval, p0code answers by the thread's
 [permission mode](./permission-modes.md): **Supervised** shows the request in the conversation,

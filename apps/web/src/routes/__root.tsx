@@ -13,20 +13,29 @@ import {
 } from "@tanstack/react-router";
 import { msg, T, useGT, Var } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type ErrorInfo,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
-import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { CommandPalette } from "../components/CommandPalette";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
-import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
+import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
+import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
+import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
+import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
+import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
 import { MoveThreadToProjectDialogHost } from "../components/MoveThreadToProjectDialog";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
 import { DevReplayHost } from "../components/DevReplayHost";
-import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -117,6 +126,10 @@ export const Route = createRootRoute({
   },
   component: RootRouteView,
   errorComponent: RootRouteErrorView,
+  // The router types this with the error only; React passes its ErrorInfo too.
+  onCatch: (error: Error, info?: ErrorInfo) => {
+    if (info?.componentStack) recordComponentStack(error, info.componentStack);
+  },
   notFoundComponent: RootRouteNotFoundView,
   head: () => ({
     meta: [{ name: "title", content: APP_DISPLAY_NAME }],
@@ -198,11 +211,9 @@ function RootRouteBranch() {
   // first-run gate and the event router, whose first navigation would leave the page.
   const appHosts = (
     <>
+      {/* Pairing links confirm through ConfirmDialogHost, so this mounts alongside it. */}
       {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
-        <>
-          <DesktopAppActivationCoordinator />
-          <DesktopWebLinkCoordinator />
-        </>
+        <DesktopWebLinkCoordinator />
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
 
@@ -213,8 +224,10 @@ function RootRouteBranch() {
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
       <MoveThreadToProjectDialogHost />
+      <ThreadGroupDialogHost />
       <GuestShareDialogHost />
       <ThreadHandoffDialogHost />
+      <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
       <AccountProfileSyncCoordinator />
       <NewMachineProfilesPrompt />
@@ -229,6 +242,7 @@ function RootRouteBranch() {
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
       <AppSidebarLayout showSidebar={!isWelcome}>
         <Outlet />
+        <ThreadPopoutHost />
       </AppSidebarLayout>
     </CommandPalette>
   );
@@ -236,6 +250,11 @@ function RootRouteBranch() {
   return (
     <>
       <ChatGptWelcomeCoordinator />
+      {/* Outside the Welcome/app branch: leaving Welcome remounts that subtree, which would drop
+          an activation in flight, such as the one that opens a project from Welcome. */}
+      {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
+        <DesktopAppActivationCoordinator />
+      ) : null}
       {isWelcome ? (
         <>
           {appHosts}
@@ -259,17 +278,35 @@ function RootRouteBranch() {
   );
 }
 
+// The boundary reports a caught error's component stack after the error view first renders.
+const componentStacks = new WeakMap<Error, string>();
+const componentStackListeners = new Set<() => void>();
+function recordComponentStack(error: Error, componentStack: string) {
+  componentStacks.set(error, componentStack);
+  for (const listener of componentStackListeners) listener();
+}
+function subscribeComponentStacks(listener: () => void) {
+  componentStackListeners.add(listener);
+  return () => componentStackListeners.delete(listener);
+}
+
 function RootRouteErrorView({ error }: ErrorComponentProps) {
   const router = useRouter();
   const gt = useGT();
-  const message = errorMessage(error) ?? gt("An unexpected router error occurred.");
+  const message = errorMessage(error) ?? gt`An unexpected router error occurred.`;
   // Router pathname rather than window.location: desktop uses hash history, where the window path is always "/".
   const pathname = useLocation({ select: (location) => location.pathname });
-  const report = errorReport(error, pathname);
+  const componentStack = useSyncExternalStore(subscribeComponentStacks, () =>
+    error instanceof Error ? componentStacks.get(error) : undefined,
+  );
+  const report = errorReport(error, pathname, componentStack);
+  const restoreBundledFrontend = window.desktopBridge?.isCustomFrontend?.()
+    ? window.desktopBridge.restoreBundledFrontend
+    : undefined;
 
   return (
     <StandalonePage>
-      <StandalonePageHeader title={gt("Something went wrong.")} description={message} />
+      <StandalonePageHeader title={gt`Something went wrong.`} description={message} />
 
       <div className="mt-5 flex flex-wrap gap-2">
         <Button
@@ -283,6 +320,11 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
         <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
           <T>Reload app</T>
         </Button>
+        {restoreBundledFrontend ? (
+          <Button size="sm" variant="outline" onClick={() => void restoreBundledFrontend()}>
+            <T>Use bundled frontend</T>
+          </Button>
+        ) : null}
         <CopyErrorButton report={report} />
       </div>
 
@@ -311,7 +353,7 @@ function CopyErrorButton({ report }: { report: string }) {
   return (
     <Button size="sm" variant="outline" onClick={() => copyToClipboard(report)}>
       {isCopied ? <CheckIcon className="text-success" /> : <CopyIcon />}
-      {isCopied ? gt("Copied") : gt("Copy error")}
+      {isCopied ? gt`Copied` : gt`Copy error`}
     </Button>
   );
 }
@@ -348,7 +390,7 @@ function errorDetails(error: unknown): string {
 const MAX_ERROR_CAUSE_DEPTH = 5;
 
 // Use only pathname to keep query tokens off the clipboard.
-function errorReport(error: unknown, pathname: string): string {
+function errorReport(error: unknown, pathname: string, componentStack?: string): string {
   const lines = [
     `${APP_DISPLAY_NAME} ${APP_VERSION}`,
     `Path: ${pathname}`,
@@ -361,6 +403,9 @@ function errorReport(error: unknown, pathname: string): string {
     lines.push("", "Caused by:", errorDetails(cause));
     cause = cause instanceof Error ? cause.cause : undefined;
   }
+  // Names the component that threw, which a minified stack alone cannot (e.g. update-depth loops).
+  const components = componentStack?.trim();
+  if (components) lines.push("", "Components:", components);
   return lines.join("\n");
 }
 

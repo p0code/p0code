@@ -97,6 +97,8 @@ describe("usage details", () => {
                 isPending: false,
                 canReadDiagnostics: true,
                 isConnected: true,
+                accessRequests: [],
+                pinned: false,
                 error: null,
                 summary: null,
               },

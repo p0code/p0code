@@ -415,22 +415,32 @@ export function formatQuotaBalance(balance: NonNullable<HttpQuotaAccount["balanc
 }
 
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
-  return [...presentations].flatMap(([environmentId, presentation]) =>
-    (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) =>
-      source.kind === "http" && source.quotaAccounts?.length
-        ? [
-            {
-              ...source,
-              key: `${environmentId}:${source.id}`,
-              label:
-                presentations.size > 1
-                  ? `${presentation.entry.target.label} · ${source.label}`
-                  : source.label,
-            },
-          ]
-        : [],
-    ),
-  );
+  const sources = new Map<
+    string,
+    { source: UsageLimitSourceSnapshot; environmentLabels: Set<string> }
+  >();
+  for (const [environmentId, presentation] of presentations) {
+    for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
+      if (source.kind !== "http" || !source.quotaAccounts?.length) continue;
+      const key = hubIdentity(environmentId, source);
+      const seen = sources.get(key);
+      const environmentLabels = seen?.environmentLabels ?? new Set<string>();
+      environmentLabels.add(presentation.entry.target.label);
+      const freshest =
+        seen && Date.parse(seen.source.checkedAt) >= Date.parse(source.checkedAt)
+          ? seen.source
+          : source;
+      sources.set(key, { source: freshest, environmentLabels });
+    }
+  }
+  return [...sources].map(([key, { source, environmentLabels }]) => ({
+    ...source,
+    key,
+    label:
+      presentations.size > 1 && environmentLabels.size === 1
+        ? `${[...environmentLabels][0]} · ${source.label}`
+        : source.label,
+  }));
 }
 
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
@@ -590,7 +600,9 @@ export function unshownFailedHubAccounts(
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       for (const account of source.accounts) {
         if (account.usageLimits.unavailable?.reason !== "probeFailed") continue;
-        if (shownRows.has(hubRowKey(resolveKey, environmentId, source, account))) continue;
+        const row = hubRowKey(resolveKey, environmentId, source, account);
+        if (shownRows.has(row)) continue;
+        shownRows.add(row);
         failed.set(account, account.email ?? hubAccountName(account));
       }
     }
@@ -1041,7 +1053,23 @@ export function paceDisplayPercent(
   return mode === "used" ? Math.round(elapsed * 100) : Math.round((1 - elapsed) * 100);
 }
 
-export function formatContextWindowTokens(value: number | null): string {
+const contextWindowFractionFormats = new Map<string, Intl.NumberFormat>();
+
+function formatContextWindowFraction(value: number, locale: string | undefined): string {
+  const key = locale ?? "";
+  let format = contextWindowFractionFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false });
+    contextWindowFractionFormats.set(key, format);
+  }
+  return format.format(value);
+}
+
+// React callers pass `useFormattingLocale()` so the React Compiler re-formats on a language switch.
+export function formatContextWindowTokens(
+  value: number | null,
+  locale?: string | undefined,
+): string {
   if (value === null || !Number.isFinite(value)) {
     return "0";
   }
@@ -1049,12 +1077,12 @@ export function formatContextWindowTokens(value: number | null): string {
     return `${Math.round(value)}`;
   }
   if (value < 10_000) {
-    return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+    return `${formatContextWindowFraction(Math.round(value / 100) / 10, locale)}k`;
   }
   if (value < 999_500) {
     return `${Math.round(value / 1_000)}k`;
   }
-  return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}m`;
+  return `${formatContextWindowFraction(Math.round(value / 100_000) / 10, locale)}m`;
 }
 
 export interface ContextWindowDisplayMetrics {

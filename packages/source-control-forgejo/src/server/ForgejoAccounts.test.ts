@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
+import { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 
@@ -13,52 +14,53 @@ import * as ForgejoCli from "./ForgejoCli.ts";
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const { processOutput } = TestSourceControlHost;
 
-const TEA_CONFIG = `logins:
-  - name: personal
-    url: https://code.test
-    token: personal-token
-    user: maria
-  - name: work
-    url: https://code.test/
-    token: work-token
-    user: maria-at-acme
-  - name: elsewhere
-    url: https://other.test
-    token: other-token
-    user: maria
-`;
+const TOKENS: Record<string, string> = {
+  "https://code.test maria": "personal-token",
+  "https://code.test maria-at-acme": "work-token",
+  "https://other.test maria": "other-token",
+};
 
-/** Two tea logins on one server; `work` can write to `acme`, `personal` cannot see it. */
+const argAfter = (args: ReadonlyArray<string>, flag: string) =>
+  args.includes(flag) ? (args[args.indexOf(flag) + 1] ?? "") : "";
+
+/** Two gt accounts on one server; `maria-at-acme` can write to `acme`, `maria` cannot see it. */
 const withServer = (logins = "", calls: string[] = []) =>
   Effect.provide(
     TestSourceControlHost.layer({
       settings: { ...DEFAULT_SERVER_SETTINGS, sourceControlHosts: { forgejo: { logins } } },
       process: {
         run: (input) => {
-          assert.strictEqual(input.command, "tea");
-          if (input.args[0] === "login")
+          assert.strictEqual(input.command, "gt");
+          if (input.args[0] === "auth" && input.args[1] === "status")
             return Effect.succeed(
               processOutput(
                 encodeJson([
-                  { name: "personal", url: "https://code.test", user: "maria", default: "true" },
-                  {
-                    name: "work",
-                    url: "https://code.test/",
-                    user: "maria-at-acme",
-                    default: "false",
-                  },
-                  { name: "elsewhere", url: "https://other.test", user: "maria", default: "false" },
+                  { host: "https://code.test", user: "maria", active: true },
+                  { host: "https://code.test/", user: "maria-at-acme", active: false },
+                  { host: "https://other.test", user: "maria", active: true },
                 ]),
               ),
             );
-          const login = input.args[input.args.indexOf("--login") + 1] ?? "";
+          const user = argAfter(input.args, "--user");
+          const host = argAfter(input.args, "--host").replace(/\/+$/, "");
+          if (input.args[0] === "auth" && input.args[1] === "token") {
+            const token = TOKENS[`${host} ${user}`];
+            return Effect.succeed(
+              token
+                ? processOutput(`${token}\n`)
+                : processOutput("", { exitCode: ChildProcessSpawner.ExitCode(1) }),
+            );
+          }
           const url = input.args.at(-1) ?? "";
-          calls.push(`${login} ${url}`);
+          calls.push(`${user} ${url}`);
           if (url === "https://code.test/api/v1/repos/acme/app")
             return Effect.succeed(
-              login === "work"
+              user === "maria-at-acme"
                 ? processOutput('{"permissions":{"push":true}}', { stderr: "HTTP/1.1 200 OK\n" })
-                : processOutput("{}", { stderr: "HTTP/1.1 404 Not Found\n" }),
+                : processOutput("{}", {
+                    stderr: "HTTP/1.1 404 Not Found\n",
+                    exitCode: ChildProcessSpawner.ExitCode(1),
+                  }),
             );
           if (url === "https://code.test/api/v1/repos/shared/app")
             return Effect.succeed(
@@ -74,15 +76,12 @@ const provideFiles = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.provideService(
       FileSystem.FileSystem,
-      FileSystem.makeNoop({
-        exists: (path) => Effect.succeed(path.endsWith("config.yml")),
-        readFileString: () => Effect.succeed(TEA_CONFIG),
-      }),
+      FileSystem.makeNoop({ exists: () => Effect.succeed(false) }),
     ),
     Effect.provideService(
       HttpClient.HttpClient,
       HttpClient.make(() => {
-        throw new Error("tea must handle its own HTTP request");
+        throw new Error("gt must handle its own HTTP request");
       }),
     ),
     Effect.provideService(HostProcess.HomeDirectory, "/home/maria"),
@@ -97,23 +96,23 @@ it.effect("chooses the owner's login, then one that can write, and remembers it"
   return Effect.gen(function* () {
     const cli = yield* ForgejoCli.make;
     const own = yield* resolve(cli, "https://code.test/maria-at-acme/app.git");
-    assert.deepStrictEqual([own.login, own.picked, calls], ["work", true, []]);
+    assert.deepStrictEqual([own.login, own.picked, calls], ["maria-at-acme", true, []]);
     const org = yield* resolve(cli, "https://code.test/acme/app.git");
-    assert.strictEqual(org.login, "work");
+    assert.strictEqual(org.login, "maria-at-acme");
     assert.deepStrictEqual(calls, [
-      "personal https://code.test/api/v1/repos/acme/app",
-      "work https://code.test/api/v1/repos/acme/app",
+      "maria https://code.test/api/v1/repos/acme/app",
+      "maria-at-acme https://code.test/api/v1/repos/acme/app",
     ]);
     yield* resolve(cli, "https://code.test/acme/app.git");
     assert.strictEqual(calls.length, 2);
     const readable = yield* resolve(cli, "https://code.test/shared/app.git");
-    assert.strictEqual(readable.login, "personal");
-    // Requests carry the chosen login; tea's default login is never changed.
+    assert.strictEqual(readable.login, "maria");
+    // Requests carry the chosen account; gt's active account is never changed.
     calls.length = 0;
     yield* cli.api({ cwd: "/repo", reference: "https://code.test/acme/app.git", path: "user" });
-    assert.deepStrictEqual(calls, ["work https://code.test/api/v1/user"]);
+    assert.deepStrictEqual(calls, ["maria-at-acme https://code.test/api/v1/user"]);
     const single = yield* resolve(cli, "https://other.test/maria/app.git");
-    assert.deepStrictEqual([single.login, single.picked], ["elsewhere", undefined]);
+    assert.deepStrictEqual([single.login, single.picked], ["maria", undefined]);
   }).pipe(withServer("", calls), provideFiles);
 });
 
@@ -121,16 +120,16 @@ it.effect("uses the login Settings names and fails when it is signed out", () =>
   Effect.gen(function* () {
     const cli = yield* ForgejoCli.make;
     const pinned = yield* resolve(cli, "https://code.test/acme/app.git");
-    assert.strictEqual(pinned.login, "personal");
+    assert.strictEqual(pinned.login, "maria");
     const byAccount = yield* resolve(cli, "https://code.test/maria/app.git");
-    assert.strictEqual(byAccount.login, "work");
+    assert.strictEqual(byAccount.login, "maria-at-acme");
     const missing = yield* resolve(cli, "https://code.test/gone/app.git").pipe(Effect.flip);
     assert.include(missing.detail, '"retired"');
     assert.strictEqual(missing.reason, "authentication");
   }).pipe(
     withServer(
       [
-        "https://code.test/acme personal",
+        "https://code.test/acme maria",
         "code.test maria-at-acme",
         "https://code.test/gone retired",
       ].join("\n"),

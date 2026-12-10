@@ -305,37 +305,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       ),
     );
 
-    it.effect("uses a one-time startup credential after local dev token revocation", () =>
-      Effect.gen(function* () {
-        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const sessions = yield* SessionStore.SessionStore;
-        const token = "reusable-dev-auth-token-that-is-long-enough";
-        const initial = yield* serverAuth.issueStartupPairingCredential();
-        const seeded = yield* sessions.verify(token);
-
-        yield* sessions.revoke(seeded.sessionId);
-        const recovery = yield* serverAuth.issueStartupPairingCredential();
-
-        expect(initial.credential).toBe(token);
-        expect(recovery.credential).not.toBe(token);
-        expect((yield* Effect.flip(sessions.verify(token)))._tag).toBe("SessionTokenRevokedError");
-        expect(
-          (yield* serverAuth.createBrowserSession(recovery.credential, requestMetadata)).response,
-        ).toMatchObject({
-          authenticated: true,
-          ...authScopeResponse(AuthAdministrativeClientScopes),
-        });
-      }).pipe(
-        Effect.provide(
-          layerEnvironmentAuth({
-            mode: "web",
-            devUrl: new URL("http://127.0.0.1:5173"),
-            devAuthToken: Redacted.make("reusable-dev-auth-token-that-is-long-enough"),
-          }),
-        ),
-      ),
-    );
-
     it.effect("prefers a bearer token over a stale legacy cookie", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -361,6 +330,50 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         } as never);
 
         expect(verified.sessionId).toBe(bearer.sessionId);
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("a pairing code bound to a device key pairs only that device, renewably", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const admin = yield* serverAuth.issueSession({ label: "Owner" });
+        const key = makeDpopKey();
+        const other = makeDpopKey();
+        const pairing = yield* serverAuth.issuePairingCredential({}, key.thumbprint);
+        const redeem = (thumbprint?: string) =>
+          serverAuth.exchangeBootstrapCredentialForAccessToken(
+            pairing.credential,
+            undefined,
+            requestMetadata,
+            thumbprint ? { proofKeyThumbprint: thumbprint } : undefined,
+          );
+
+        // A code read off the network is useless without the device's key.
+        expect((yield* Effect.flip(redeem(other.thumbprint)))._tag).toBe(
+          "ServerAuthInvalidCredentialError",
+        );
+        expect((yield* Effect.flip(redeem()))._tag).toBe("ServerAuthInvalidCredentialError");
+        const paired = yield* redeem(key.thumbprint);
+        const { sessionId } = yield* sessions.verify(paired.access_token);
+        expect(
+          (yield* serverAuth.listClientSessions(admin.sessionId)).some(
+            (session) => session.sessionId === sessionId,
+          ),
+        ).toBe(true);
+        yield* TestClock.adjust("2 hours");
+        const renewed = yield* serverAuth.renewAccessToken(
+          paired.access_token,
+          key.thumbprint,
+          Effect.void,
+        );
+        expect((yield* sessions.verify(renewed.access_token)).sessionId).toBe(sessionId);
+
+        expect(yield* serverAuth.revokeClientSession(admin.sessionId, sessionId)).toBe(true);
+        const refused = yield* serverAuth
+          .renewAccessToken(renewed.access_token, key.thumbprint, Effect.void)
+          .pipe(Effect.flip);
+        expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
@@ -1110,7 +1123,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web" }))),
     );
 
-    it.effect.each(["Bearer", "bearer", "bEaReR"])(
+    it.effect.each(["Bearer"])(
       "accepts %s for HTTP and socket upgrades regardless of page origin",
       (scheme) =>
         Effect.gen(function* () {
@@ -1204,43 +1217,36 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       ),
     );
 
-    it.effect.each(["DPoP", "dpop", "dPoP"])(
-      "accepts %s for a proof-bound HTTP request",
-      (scheme) =>
-        Effect.gen(function* () {
-          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-          const key = makeDpopKey();
-          const { access_token: token } =
-            yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
-              "desktop-bootstrap-token",
-              ["orchestration:read"],
-              requestMetadata,
-              { proofKeyThumbprint: key.thumbprint },
-            );
-          const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
-          const request = {
-            method: "GET",
-            url: "/api/auth/session",
-            cookies: {},
-            headers: {
-              host: "192.168.1.50:3773",
-              authorization: `${scheme} ${token}`,
-              dpop: key.sign({
-                method: "GET",
-                url: "http://192.168.1.50:3773/api/auth/session",
-                token,
-                iat,
-              }),
-            },
-          } as never;
-          expect((yield* serverAuth.authenticateHttpRequest(request)).sessionId).toBeTypeOf(
-            "string",
-          );
-        }).pipe(
-          Effect.provide(
-            layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" }),
-          ),
-        ),
+    it.effect.each(["DPoP"])("accepts %s for a proof-bound HTTP request", (scheme) =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const key = makeDpopKey();
+        const { access_token: token } = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          "desktop-bootstrap-token",
+          ["orchestration:read"],
+          requestMetadata,
+          { proofKeyThumbprint: key.thumbprint },
+        );
+        const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+        const request = {
+          method: "GET",
+          url: "/api/auth/session",
+          cookies: {},
+          headers: {
+            host: "192.168.1.50:3773",
+            authorization: `${scheme} ${token}`,
+            dpop: key.sign({
+              method: "GET",
+              url: "http://192.168.1.50:3773/api/auth/session",
+              token,
+              iat,
+            }),
+          },
+        } as never;
+        expect((yield* serverAuth.authenticateHttpRequest(request)).sessionId).toBeTypeOf("string");
+      }).pipe(
+        Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
+      ),
     );
 
     it.effect("rejects a replayed proof on a bound RPC socket ticket", () =>

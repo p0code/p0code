@@ -7,7 +7,7 @@ Links **never** auto-send or change your permission mode, branch, or worktree. T
 
 ## Create a link
 
-- **From the composer**: Open the command palette and choose **Copy prompt link** (or **Copy prompt link with repo and model** on GitHub projects).
+- **From the composer**: Open the command palette and choose **Copy prompt link** (or **Copy prompt link with repo and model** in a project with a recognized source control host).
 - **From a sent message**: Click **Copy prompt link**.
 - **By hand** (URL-encode the prompt, e.g. with `encodeURIComponent`):
 
@@ -20,10 +20,10 @@ https://app.t3.codes/new?pr=owner/name/123&prompt=Fix%20the%20failing%20check
 | Parameter  | Description                                                       |
 | ---------- | ----------------------------------------------------------------- |
 | `prompt`   | Draft text (up to 8,000 characters). Required unless `pr` is set. |
-| `repo`     | GitHub repository (`owner/name` or URL).                          |
+| `repo`     | Repository: `owner/name` on GitHub, or a repository URL.          |
 | `provider` | Provider ID (e.g. `codex`, `claude`).                             |
 | `model`    | Model ID or name for that provider.                               |
-| `pr`       | GitHub pull request (`owner/name/123` or URL).                    |
+| `pr`       | Pull request: `owner/name/123` on GitHub, or a pull request URL.  |
 
 ## How links open
 

@@ -54,7 +54,7 @@ export function PluginsSettingsPanel() {
           nativeTarget={desktopLocalBackendId(environment.entry.target)}
         />
       ) : (
-        <SettingsSection title={gt("Plugins")}>
+        <SettingsSection title={gt`Plugins`}>
           <p className="px-4 py-3 text-sm text-muted-foreground">
             <T>Connect an environment running this version to manage its plugins.</T>
           </p>
@@ -75,7 +75,7 @@ function AuthorizedEnvironmentPlugins({
   const canManage = useAtomValue(serverEnvironment.pluginsSetEnabled.permissionAtom(environmentId));
   if (!canManage) {
     return (
-      <SettingsSection title={gt("Plugins")}>
+      <SettingsSection title={gt`Plugins`}>
         <p className="px-4 py-3 text-sm text-muted-foreground">
           <T>Managing plugins requires owner access on this environment.</T>
         </p>
@@ -100,7 +100,7 @@ function EnvironmentPlugins({
     <>
       <div className="px-4">
         <ToggleGroup
-          aria-label={gt("Plugins view")}
+          aria-label={gt`Plugins view`}
           variant="segmented"
           value={[tab]}
           onValueChange={(next) => {
@@ -154,7 +154,7 @@ function PluginSection({
     plugin.state === "failed"
       ? m(pluginInstallError(plugin.message))
       : plugin.state === "starting"
-        ? gt("Starting…")
+        ? gt`Starting…`
         : plugin.state === "running"
           ? plugin.message
           : null;

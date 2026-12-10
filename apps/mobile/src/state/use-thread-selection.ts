@@ -1,6 +1,6 @@
-import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useRoute, type RouteProp } from "@react-navigation/native";
+import { useMessages } from "gt-react-native";
 import {
   presentThreadShell,
   type EnvironmentThreadShell,
@@ -204,6 +204,8 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
   return {
     selectedThreadRef,
     selectedThread,
+    /** Whether the shell rows hold the thread; `selectedThread` can also come from its detail. */
+    selectedThreadListed: selectedThreadShell !== null,
     selectedThreadCreation,
     selectedThreadDetailRef,
     selectedThreadProject,

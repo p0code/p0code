@@ -28,11 +28,11 @@ function ExpiredCredentialRow({ account }: { readonly account: ExpiredCredential
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const subject = account.email
-    ? gt("{provider} · {account}", { provider: account.name, account: account.email })
+    ? gt`${{ provider: account.name }} · ${{ account: account.email }}`
     : account.name;
   const renewal = account.canRenew
-    ? gt("Start an Antigravity turn to renew it.")
-    : gt("Sign in again in provider settings.");
+    ? gt`Start an Antigravity turn to renew it.`
+    : gt`Sign in again in provider settings.`;
 
   async function renew() {
     if (!account.canRenew || busy) return;
@@ -45,14 +45,14 @@ function ExpiredCredentialRow({ account }: { readonly account: ExpiredCredential
     });
     setBusy(false);
     if (result._tag === "Failure") {
-      setError(gt("Could not renew the sign-in. Sign in again in provider settings."));
+      setError(gt`Could not renew the sign-in. Sign in again in provider settings.`);
     }
   }
 
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <AlertTitle className="break-words">
-        {gt("{account}: sign-in expired. {renewal}", { account: subject, renewal })}
+        {gt`${{ account: subject }}: sign-in expired. ${{ renewal }}`}
       </AlertTitle>
       <Link
         to="/settings/providers"

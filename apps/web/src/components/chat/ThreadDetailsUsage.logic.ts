@@ -38,12 +38,14 @@ export function resolveThreadDetailsLimits(
   // Only this instance's data: the report keeps one instance per login, and any other entry may be
   // a different login or workspace, so fall back to the instance's own snapshot.
   const modelLimits = provider.usageLimits && usageLimitsForModel(provider.usageLimits, model);
-  const fallback = modelLimits && {
-    ...modelLimits,
-    windows: sortUsageWindows(provider.driver, modelLimits.windows),
-  };
+  const fallbackWindows = modelLimits
+    ? sortUsageWindows(provider.driver, modelLimits.windows)
+    : undefined;
   const own =
-    report?.accounts.find((entry) => entry.instanceId === provider.instanceId)?.limits ?? fallback;
+    report?.accounts.find((entry) => entry.instanceId === provider.instanceId)?.limits ??
+    (modelLimits && fallbackWindows !== modelLimits.windows
+      ? { ...modelLimits, windows: fallbackWindows! }
+      : modelLimits);
   if (!own) return null;
   // With no known model, its route is unknown too, so only account-wide windows apply.
   const limits = model === null ? accountWideLimits(own) : own;

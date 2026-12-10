@@ -17,7 +17,7 @@ export function DesktopUpdateBanner() {
     return null;
   return (
     <div className="space-y-1 rounded-md border border-border p-2 text-xs text-muted-foreground">
-      <p>{gt("p0code {version} is available.", { version: state.availableVersion })}</p>
+      <p>{gt`p0code ${{ version: state.availableVersion }} is available.`}</p>
       <div className="flex gap-2">
         <Button
           size="xs"

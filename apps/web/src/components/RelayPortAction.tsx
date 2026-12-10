@@ -47,7 +47,7 @@ export function RelayPortAction({
       <Button
         size="sm"
         variant="ghost"
-        aria-label={gt("Expose port through relay")}
+        aria-label={gt`Expose port through relay`}
         onClick={() => setOpen(true)}
       >
         <T>Relay</T>
@@ -77,7 +77,7 @@ export function RelayPortAction({
               </div>
               {url ? (
                 <>
-                  <Input readOnly value={url} aria-label={gt("Port link")} />
+                  <Input readOnly value={url} aria-label={gt`Port link`} />
                   <QRCodeSvg value={url} size={180} />
                   <Button onClick={() => void navigator.clipboard.writeText(url)}>
                     <T>Copy link</T>

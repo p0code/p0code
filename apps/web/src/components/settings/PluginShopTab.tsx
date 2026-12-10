@@ -164,15 +164,15 @@ export function PluginShopTab({
   return (
     <>
       <ProviderInstancesLayout
-        title={gt("Plugin shop")}
+        title={gt`Plugin shop`}
         titleAction={
           <SharedTooltipTrigger
-            label={gt("Refresh the shop")}
+            label={gt`Refresh the shop`}
             render={
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={gt("Refresh the shop")}
+                aria-label={gt`Refresh the shop`}
                 disabled={busy || !allowed}
                 onClick={() => void refreshShop()}
               >
@@ -187,15 +187,15 @@ export function PluginShopTab({
               <div className="min-w-48 flex-1">
                 <Input
                   size="sm"
-                  aria-label={gt("Search the shop")}
-                  placeholder={gt("Search plugins")}
+                  aria-label={gt`Search the shop`}
+                  placeholder={gt`Search plugins`}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </div>
               <Select
                 items={[
-                  { value: "all", label: gt("All categories") },
+                  { value: "all", label: gt`All categories` },
                   ...(shop.data?.categories ?? []).map((item) => ({ value: item, label: item })),
                 ]}
                 value={category ?? "all"}
@@ -203,11 +203,11 @@ export function PluginShopTab({
                   setCategory(value === null || value === "all" ? null : value)
                 }
               >
-                <SelectTrigger size="sm" className="w-44" aria-label={gt("Category")}>
-                  <SelectValue placeholder={gt("All categories")} />
+                <SelectTrigger size="sm" className="w-44" aria-label={gt`Category`}>
+                  <SelectValue placeholder={gt`All categories`} />
                 </SelectTrigger>
                 <SelectPopup align="start" alignItemWithTrigger={false}>
-                  <SelectItem value="all">{gt("All categories")}</SelectItem>
+                  <SelectItem value="all">{gt`All categories`}</SelectItem>
                   {(shop.data?.categories ?? []).map((item) => (
                     <SelectItem key={item} value={item}>
                       {item}
@@ -242,21 +242,21 @@ export function PluginShopTab({
               name: state.entry.name,
               version: state.selectedVersion ? `v${state.selectedVersion.version}` : null,
               status: state.updateAvailable
-                ? gt("Update available")
+                ? gt`Update available`
                 : !state.compatible
-                  ? gt("Not compatible with this p0code version")
+                  ? gt`Not compatible with this p0code version`
                   : state.entry.description,
               ...(state.updateAvailable ? { statusTone: "warning" as const } : {}),
               dimmed: !state.compatible,
               ariaLabel: state.installed
-                ? gt("{name}, installed", { name: state.entry.name })
+                ? gt`${{ name: state.entry.name }}, installed`
                 : state.entry.name,
               ...(state.installed
                 ? {
                     trailing: (
                       <span className="pointer-events-none text-success">
                         <CheckIcon className="size-4" aria-hidden />
-                        <span className="sr-only">{gt("Installed")}</span>
+                        <span className="sr-only">{gt`Installed`}</span>
                       </span>
                     ),
                   }
@@ -266,8 +266,8 @@ export function PluginShopTab({
         ]}
         selectedId={selected?.entry.id ?? null}
         onSelect={setSelectedId}
-        listLabel={gt("Shop plugins")}
-        detailLabel={gt("Plugin details")}
+        listLabel={gt`Shop plugins`}
+        detailLabel={gt`Plugin details`}
         detail={
           selected ? (
             <ShopEntryDetail
@@ -372,11 +372,11 @@ function ShopEntryDetail({
               <h3 className="text-base font-semibold [overflow-wrap:anywhere]">{entry.name}</h3>
               {entry.verified ? (
                 <SharedTooltipTrigger
-                  label={gt("Verified: the repository is owned by p0code")}
+                  label={gt`Verified: the repository is owned by p0code`}
                   render={
                     <span
                       role="img"
-                      aria-label={gt("Verified: the repository is owned by p0code")}
+                      aria-label={gt`Verified: the repository is owned by p0code`}
                       className="inline-flex shrink-0 text-muted-foreground"
                     >
                       <ShieldCheckIcon className="size-4" aria-hidden />
@@ -393,7 +393,7 @@ function ShopEntryDetail({
 
         <div className="flex flex-wrap items-center gap-2">
           {state.installed && !state.updateAvailable ? (
-            <Button size="sm" disabled aria-label={gt("{name} is installed", { name: entry.name })}>
+            <Button size="sm" disabled aria-label={gt`${{ name: entry.name }} is installed`}>
               <CheckIcon />
               <T>Installed</T>
             </Button>
@@ -401,7 +401,7 @@ function ShopEntryDetail({
             <Button
               size="sm"
               disabled={disabled || selectedVersion === null}
-              aria-label={gt("Update {name}", { name: entry.name })}
+              aria-label={gt`Update ${{ name: entry.name }}`}
               onClick={onUpdate}
             >
               {working ? <Spinner /> : null}
@@ -411,7 +411,7 @@ function ShopEntryDetail({
             <Button
               size="sm"
               disabled={disabled || selectedVersion === null}
-              aria-label={gt("Install {name}", { name: entry.name })}
+              aria-label={gt`Install ${{ name: entry.name }}`}
               onClick={onInstall}
             >
               {working ? <Spinner /> : null}
@@ -441,11 +441,8 @@ function ShopEntryDetail({
         {state.installedVersion ? (
           <p className="text-xs text-muted-foreground">
             {state.updateAvailable && selectedVersion
-              ? gt("Version {installed} is installed. Version {latest} is available.", {
-                  installed: state.installedVersion,
-                  latest: selectedVersion.version,
-                })
-              : gt("Version {installed} is installed.", { installed: state.installedVersion })}
+              ? gt`Version ${{ installed: state.installedVersion }} is installed. Version ${{ latest: selectedVersion.version }} is available.`
+              : gt`Version ${{ installed: state.installedVersion }} is installed.`}
           </p>
         ) : null}
         {!state.compatible ? (
@@ -502,7 +499,7 @@ function ShopEntryDetail({
             <img
               key={url}
               src={url}
-              alt={gt("Screenshot of {name}", { name: entry.name })}
+              alt={gt`Screenshot of ${{ name: entry.name }}`}
               className="aspect-video w-full rounded-lg border object-cover"
             />
           ))}
@@ -541,7 +538,7 @@ function ShopEntryDetail({
                 <li key={version.version}>
                   v{version.version} · {formatBytes(version.sizeBytes)} ·{" "}
                   {new Date(version.publishedAt).toLocaleDateString()}
-                  {version.version === entry.latestVersion ? ` · ${gt("latest")}` : ""}
+                  {version.version === entry.latestVersion ? ` · ${gt`latest`}` : ""}
                 </li>
               ))}
             </ul>

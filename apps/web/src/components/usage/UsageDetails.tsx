@@ -169,7 +169,7 @@ export function UsageDetails({
           </div>
         ))}
       {environments.every((environment) => !environment.canReadDiagnostics) ? (
-        <p>{gt("Usage details are unavailable for these environments.")}</p>
+        <p>{gt`Usage details are unavailable for these environments.`}</p>
       ) : null}
     </section>
   );
@@ -327,14 +327,14 @@ function UsageDetailsTable({
       <td className="px-3 py-2 text-right tabular-nums">{formatCount(row.records, locale)}</td>
       <td className="sticky end-0 bg-background px-3 py-2 text-right tabular-nums">
         {row.unpricedRecords === row.records && row.records > 0
-          ? gt("Unpriced")
+          ? gt`Unpriced`
           : formatUsd(row.costUsd, locale)}
         {row.unpricedRecords > 0 && row.unpricedRecords < row.records ? " +" : ""}
       </td>
     </>
   );
   return (
-    <div className="overflow-x-auto" role="region" aria-label={gt("Usage details")} tabIndex={0}>
+    <div className="overflow-x-auto" role="region" aria-label={gt`Usage details`} tabIndex={0}>
       <table className="w-full text-sm whitespace-nowrap">
         <thead>
           <tr className="border-b text-left text-xs text-muted-foreground">
@@ -381,7 +381,7 @@ function UsageDetailsTable({
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label={gt("Inspect thread usage")}
+                    aria-label={gt`Inspect thread usage`}
                     onClick={(event) => {
                       event.stopPropagation();
                       onSelect(row);
@@ -447,7 +447,7 @@ function ThreadUsageSummary({
             <dd className="tabular-nums">
               {key === "cost"
                 ? row.unpricedRecords === row.records && row.records > 0
-                  ? gt("Unpriced")
+                  ? gt`Unpriced`
                   : formatUsd(value, locale)
                 : key === "records"
                   ? formatCount(value, locale)

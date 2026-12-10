@@ -17,14 +17,14 @@ export const layer = McpToolAccess.toLayer(ToolSearchToolkit, {
         ),
       );
       const exposure = yield* McpToolExposure.McpToolExposure;
-      const options = { mode: scope.toolExposure };
-      const tools = yield* exposure.search(scope.thread.providerSessionId, query, options);
+      const searchOptions = { mode: scope.toolExposure };
+      const tools = yield* exposure.search(scope.thread.providerSessionId, query, searchOptions);
       const api = declarationsFor(P0_NAMESPACES, query);
       if (api === undefined) return { tools };
       // The declarations are for p0_code, so a deferring client must be able to list it too.
       const code = tools.some((tool) => tool.name === P0_CODE_TOOL)
         ? []
-        : yield* exposure.search(scope.thread.providerSessionId, P0_CODE_TOOL, options);
+        : yield* exposure.search(scope.thread.providerSessionId, P0_CODE_TOOL, searchOptions);
       return { tools: [...tools, ...code], api };
     }),
   ),

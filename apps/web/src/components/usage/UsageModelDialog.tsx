@@ -1,4 +1,4 @@
-import { T, useGT, useLocale, Var } from "gt-react";
+import { T, useGT, useLocale, Var, plural, part } from "gt-react";
 import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { isModelCostUnknown, type ModelTotals } from "@t3tools/shared/usageMerge";
 
@@ -63,12 +63,12 @@ export function UsageModelDialog({
   const hitRate = cacheHitRate(model);
   const perMillion = costPerMillionTokens(model);
   const stats = [
-    { label: gt("Cost"), value: costUnknown ? gt("Unpriced") : formatUsd(model.costUsd, locale) },
-    { label: gt("Tokens"), value: formatTokens(model.totalTokens) },
-    perMillion === null
+    { label: gt`Cost`, value: costUnknown ? gt`Unpriced` : formatUsd(model.costUsd, locale) },
+    { label: gt`Tokens`, value: formatTokens(model.totalTokens, locale) },
+    perMillion === null ? null : { label: gt`Per 1M tokens`, value: formatUsd(perMillion, locale) },
+    hitRate === null
       ? null
-      : { label: gt("Per 1M tokens"), value: formatUsd(perMillion, locale) },
-    hitRate === null ? null : { label: gt("Cache hit"), value: formatPercent(hitRate) },
+      : { label: gt`Cache hit`, value: formatPercent(hitRate, undefined, locale) },
   ].filter((stat) => stat !== null);
 
   return (
@@ -91,11 +91,11 @@ export function UsageModelDialog({
           <DialogDescription>
             {presentation.label}
             {singleUpstream === undefined ? null : (
-              <> · {singleUpstream.providerId ?? gt("Unknown")}</>
+              <> · {singleUpstream.providerId ?? gt`Unknown`}</>
             )}
             {costUnknown
               ? ""
-              : ` · ${gt("{share} of cost", { share: formatPercent(model.costShare) })}`}
+              : ` · ${gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`}`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -117,10 +117,10 @@ export function UsageModelDialog({
                       <T>Providers</T>
                     </th>
                     <th scope="col" className="pb-2 ps-4 text-end font-medium">
-                      {gt("Cost")}
+                      {gt`Cost`}
                     </th>
                     <th scope="col" className="pb-2 ps-4 text-end font-medium">
-                      {gt("Tokens")}
+                      {gt`Tokens`}
                     </th>
                   </tr>
                 </thead>
@@ -128,11 +128,11 @@ export function UsageModelDialog({
                   {upstreamProviders.map((upstream) => (
                     <tr key={upstream.providerId ?? ""} className="border-b border-border/50">
                       <th scope="row" className="py-2 text-start font-medium wrap-anywhere">
-                        {upstream.providerId ?? gt("Unknown")}
+                        {upstream.providerId ?? gt`Unknown`}
                       </th>
                       <td className="py-2 ps-4 text-end whitespace-nowrap tabular-nums">
                         {upstream.unpricedRecords === upstream.records
-                          ? gt("Unpriced")
+                          ? gt`Unpriced`
                           : formatUsd(upstream.costUsd, locale)}
                         {upstream.unpricedRecords > 0 && upstream.unpricedRecords < upstream.records
                           ? " +"
@@ -164,19 +164,19 @@ export function UsageModelDialog({
             <div className="grid gap-x-10 gap-y-8 sm:grid-cols-2">
               {costUnknown ? null : (
                 <UsageShareBar
-                  label={gt("Cost by type")}
+                  label={gt`Cost by type`}
                   segments={costTypeSegments(usage.categoryCost)}
                   format={(value: number) => formatUsd(value, locale)}
                 />
               )}
               <UsageShareBar
-                label={gt("Tokens by type")}
+                label={gt`Tokens by type`}
                 segments={tokenTypeSegments(model.tokens)}
-                format={formatTokens}
+                format={(value) => formatTokens(value, locale)}
               />
               {usage.speedCost.fast + usage.speedCost.ultrafast > 0 ? (
                 <UsageShareBar
-                  label={gt("Cost by speed")}
+                  label={gt`Cost by speed`}
                   segments={speedCostSegments(usage.speedCost)}
                   format={(value: number) => formatUsd(value, locale)}
                   aside={<SpeedPremium premiumUsd={usage.speedCost.premium} />}
@@ -187,10 +187,14 @@ export function UsageModelDialog({
         </DialogPanel>
         {model.unpricedTokens > 0 ? (
           <DialogFooter variant="bare" className="items-center sm:justify-between">
-            <span className="text-xs text-muted-foreground">
-              {gt("{tokens} tokens have no known price", {
-                tokens: formatTokens(model.unpricedTokens),
-              })}
+            <span className="text-xs text-muted-foreground sm:flex-1">
+              {gt`${plural(
+                { n: Math.round(model.unpricedTokens) },
+                {
+                  one: part`${{ tokens: formatTokens(model.unpricedTokens, locale) }} token has no known price`,
+                  other: part`${{ tokens: formatTokens(model.unpricedTokens, locale) }} tokens have no known price`,
+                },
+              )}`}
             </span>
             <Button onClick={onSetPrice}>
               <T>Set price</T>

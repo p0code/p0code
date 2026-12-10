@@ -59,14 +59,14 @@ export function T3ConnectDeviceRows({
         : code;
     setConnecting(null);
     if (result._tag === "Success") {
-      toastManager.add({ type: "success", title: gt("Environment connected") });
+      toastManager.add({ type: "success", title: gt`Environment connected` });
       return;
     }
     if (isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
     toastManager.add({
       type: "warning",
-      title: gt("Pair with a code instead"),
+      title: gt`Pair with a code instead`,
       description:
         failure instanceof Error ? (thrownErrorMessage(failure, m) ?? failure.message) : undefined,
     });
@@ -78,7 +78,7 @@ export function T3ConnectDeviceRows({
     return (
       <EnvironmentRow
         kind={resolveEnvironmentMachineKind(null)}
-        label={gt("Could not list T3 Connect devices")}
+        label={gt`Could not list T3 Connect devices`}
         dimmed
         subtitle={<span className="min-w-0 truncate">{error}</span>}
       />
@@ -96,8 +96,8 @@ export function T3ConnectDeviceRows({
           <span className="min-w-0 truncate">
             {[
               hostOf(device.httpBaseUrl),
-              device.online ? gt("Online") : gt("Offline"),
-              gt("T3 Connect"),
+              device.online ? gt`Online` : gt`Offline`,
+              gt`T3 Connect`,
             ].join(" · ")}
           </span>
         }
@@ -108,7 +108,7 @@ export function T3ConnectDeviceRows({
           disabled={connecting !== null}
           onClick={() => void connect(device)}
         >
-          {connecting === device.environmentId ? <Spinner size="sm" /> : gt("Connect")}
+          {connecting === device.environmentId ? <Spinner size="sm" /> : gt`Connect`}
         </Button>
       </EnvironmentRow>
     ));
@@ -122,8 +122,8 @@ export function T3ConnectRefreshButton() {
     <Button
       size="icon-xs"
       variant="ghost-muted"
-      aria-label={gt("Refresh T3 Connect")}
-      title={gt("Refresh T3 Connect")}
+      aria-label={gt`Refresh T3 Connect`}
+      title={gt`Refresh T3 Connect`}
       disabled={isPending}
       onClick={refresh}
     >

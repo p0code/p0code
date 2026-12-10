@@ -30,8 +30,8 @@ export function SettingsNotificationsRouteScreen() {
     const result = await runtime.runPromise(Effect.result(requestAgentNotificationPermission));
     if (result._tag === "Failure") {
       Dialog.alert(
-        gt("Couldn't enable notifications"),
-        gt("Open system Settings to enable notifications."),
+        gt`Couldn't enable notifications`,
+        gt`Open system Settings to enable notifications.`,
       );
       return;
     }
@@ -40,16 +40,16 @@ export function SettingsNotificationsRouteScreen() {
       await Linking.openSettings();
   };
   return (
-    <SettingsScreen title={gt("Notifications")}>
+    <SettingsScreen title={gt`Notifications`}>
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         className="flex-1"
         contentContainerClassName="px-5 pt-4"
       >
-        <SettingsSection title={gt("Agent activity")}>
+        <SettingsSection title={gt`Agent activity`}>
           <SettingsSwitchRow
             icon="bell.badge"
-            label={gt("Device Notifications")}
+            label={gt`Device Notifications`}
             value={enabled}
             onValueChange={(value) => void changePermission(value)}
           />

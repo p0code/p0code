@@ -38,34 +38,23 @@ export function LegacyKeychainImportRow({
     if (total(result) === 0) {
       toastManager.add({
         type: "success",
-        title: gt("Nothing to import"),
-        description: gt("No old keychain items were found."),
+        title: gt`Nothing to import`,
+        description: gt`No old keychain items were found.`,
       });
       return;
     }
-    const counts = {
-      moved: result.moved,
-      alreadyPresent: result.alreadyPresent,
-      leftBehind: result.leftBehind,
-    };
     if (result.failed > 0) {
       toastManager.add({
         type: "error",
-        title: gt("Some old keychain items could not be imported"),
-        description: gt(
-          "{moved} moved, {alreadyPresent} already present, {leftBehind} left behind, {failed} failed. Unlock the keychain and try again.",
-          { ...counts, failed: result.failed },
-        ),
+        title: gt`Some old keychain items could not be imported`,
+        description: gt`${{ moved: result.moved }} moved, ${{ alreadyPresent: result.alreadyPresent }} already present, ${{ leftBehind: result.leftBehind }} left behind, ${{ failed: result.failed }} failed. Unlock the keychain and try again.`,
       });
       return;
     }
     toastManager.add({
       type: "success",
-      title: gt("Old keychain items imported"),
-      description: gt(
-        "{moved} moved, {alreadyPresent} already present, {leftBehind} left behind.",
-        counts,
-      ),
+      title: gt`Old keychain items imported`,
+      description: gt`${{ moved: result.moved }} moved, ${{ alreadyPresent: result.alreadyPresent }} already present, ${{ leftBehind: result.leftBehind }} left behind.`,
     });
   };
 
@@ -79,19 +68,17 @@ export function LegacyKeychainImportRow({
     } else if (!isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
-        title: gt("Could not import old keychain items"),
+        title: gt`Could not import old keychain items`,
         description: String(squashAtomCommandFailure(result)),
       });
     }
   };
 
   return (
-    <SettingsSection id="keychain" title={gt("Keychain")}>
+    <SettingsSection id="keychain" title={gt`Keychain`}>
       <SettingsRow
-        title={gt("Import old keychain items")}
-        description={gt(
-          "Move credentials saved under the old keychain service into p0code. Nothing happens until you choose to import.",
-        )}
+        title={gt`Import old keychain items`}
+        description={gt`Move credentials saved under the old keychain service into p0code. Nothing happens until you choose to import.`}
         control={
           <Button size="sm" variant="outline" disabled={importing} onClick={() => setOpen(true)}>
             {importing ? <T>Importing…</T> : <T>Import…</T>}

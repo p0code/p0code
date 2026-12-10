@@ -267,12 +267,14 @@ const historyRoute = HttpRouter.add(
   GUEST_HISTORY_ROUTE,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const cursor = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("cursor");
+    const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
+    const cursor = params.get("cursor");
     if (!cursor) return yield* badRequest;
+    const compactIds = params.get("compactIds") === "1";
     const guestShares = yield* GuestShareService;
     return yield* guestShares.history(yield* sessionToken, cursor).pipe(
       Effect.flatMap((page) =>
-        encodeHistoryPage(page).pipe(
+        encodeHistoryPage(compactIds ? { ...page, idTable: true as const } : page).pipe(
           Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
         ),
       ),

@@ -91,7 +91,7 @@ const fn section(path: &'static str, label: &'static str, group: Option<&'static
     Section { path, label, group }
 }
 
-pub const SECTIONS: [Section; 25] = [
+pub const SECTIONS: [Section; 26] = [
     section("/settings/general", "General", None),
     section("/settings/appearance", "Appearance", None),
     section("/settings/chat", "Chat", None),
@@ -100,6 +100,7 @@ pub const SECTIONS: [Section; 25] = [
     section("/settings/voice", "Voice", None),
     section("/settings/snap-shot", "SnapShots", None),
     section("/settings/providers", "Providers", Some("Agents")),
+    section("/settings/tools", "Tools", Some("Agents")),
     section("/settings/threads", "Threads", Some("Agents")),
     section("/settings/browser", "Browser", Some("Agents")),
     section("/settings/devices", "Devices", Some("Agents")),

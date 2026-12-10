@@ -7,7 +7,7 @@ import type {
 import { AsyncResult } from "effect/reactivity";
 import { MoreVertical, PlusIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, Var, plural, part } from "gt-react";
 
 import { listCustomProviderModels, useUserModelProviders } from "../../customModelProviders";
 import {
@@ -75,7 +75,7 @@ export function CustomModelProvidersSection({
   return (
     <>
       <SettingsSection
-        title={gt("Custom providers")}
+        title={gt`Custom providers`}
         headerAction={
           readOnly ? null : (
             <Button size="xs" variant="outline" onClick={() => setEditing("new")}>
@@ -87,20 +87,15 @@ export function CustomModelProvidersSection({
       >
         {providers.length === 0 && userProviders.length === 0 ? (
           <SettingsRow
-            title={gt("No custom providers yet")}
-            description={gt(
-              "Connect an OpenAI- or Anthropic-compatible API and its models join the model picker.",
-            )}
+            title={gt`No custom providers yet`}
+            description={gt`Connect an OpenAI- or Anthropic-compatible API and its models join the model picker.`}
           />
         ) : null}
         {providers.map((provider) => (
           <SettingsRow
             key={provider.id}
             title={provider.name}
-            description={gt(
-              "{count, plural, one {{host} · {count} model} other {{host} · {count} models}}",
-              { host: hostOf(provider.baseUrl), count: provider.models.length },
-            )}
+            description={gt`${plural({ count: provider.models.length }, { one: part`${{ host: hostOf(provider.baseUrl) }} · ${{ count: provider.models.length }} model`, other: part`${{ host: hostOf(provider.baseUrl) }} · ${{ count: provider.models.length }} models` })}`}
             control={
               readOnly ? null : (
                 <Menu>
@@ -109,7 +104,7 @@ export function CustomModelProvidersSection({
                       <Button
                         size="icon-sm"
                         variant="ghost-muted"
-                        aria-label={gt("More actions for {name}", { name: provider.name })}
+                        aria-label={gt`More actions for ${{ name: provider.name }}`}
                       />
                     }
                   >
@@ -132,10 +127,7 @@ export function CustomModelProvidersSection({
           <SettingsRow
             key={`${provider.source}:${provider.id}`}
             title={provider.name ?? provider.id}
-            description={gt(
-              "{count, plural, one {In {file} · {count} model} other {In {file} · {count} models}}",
-              { file: fileNameOf(provider.source), count: provider.models.length },
-            )}
+            description={gt`${plural({ count: provider.models.length }, { one: part`In ${{ file: fileNameOf(provider.source) }} · ${{ count: provider.models.length }} model`, other: part`In ${{ file: fileNameOf(provider.source) }} · ${{ count: provider.models.length }} models` })}`}
           />
         ))}
       </SettingsSection>
@@ -311,7 +303,7 @@ function CustomProviderDialog({
       <DialogPopup className="max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {existing ? gt("Edit {name}", { name: existing.name }) : gt("Add a custom provider")}
+            {existing ? gt`Edit ${{ name: existing.name }}` : gt`Add a custom provider`}
           </DialogTitle>
         </DialogHeader>
         <DialogPanel>
@@ -361,7 +353,7 @@ function CustomProviderDialog({
                   <SelectTrigger id={`${formId}-kind`}>
                     <SelectValue>
                       {(value: string) =>
-                        value === "anthropic" ? gt("Anthropic-compatible") : gt("OpenAI-compatible")
+                        value === "anthropic" ? gt`Anthropic-compatible` : gt`OpenAI-compatible`
                       }
                     </SelectValue>
                   </SelectTrigger>
@@ -397,7 +389,7 @@ function CustomProviderDialog({
                 type="password"
                 autoComplete="off"
                 value={apiKey}
-                placeholder={hasSavedKey ? gt("Saved. Type to replace it.") : gt("Optional")}
+                placeholder={hasSavedKey ? gt`Saved. Type to replace it.` : gt`Optional`}
                 onChange={(event) => setApiKey(event.target.value)}
               />
             </div>
@@ -483,8 +475,8 @@ function CustomProviderDialog({
                 <Input
                   size="sm"
                   value={manualModel}
-                  placeholder={gt("Model ID")}
-                  aria-label={gt("Model ID")}
+                  placeholder={gt`Model ID`}
+                  aria-label={gt`Model ID`}
                   spellCheck={false}
                   onChange={(event) => setManualModel(event.target.value)}
                   onKeyDown={(event) => {
@@ -541,7 +533,7 @@ function ModelRow({
         inputMode="numeric"
         value={model.contextWindow}
         placeholder="128000"
-        aria-label={gt("Context window for {model}", { model: model.id })}
+        aria-label={gt`Context window for ${{ model: model.id }}`}
         onChange={(event) => onChange({ contextWindow: event.target.value })}
       />
       <Input
@@ -549,7 +541,7 @@ function ModelRow({
         inputMode="decimal"
         value={model.inputCost}
         placeholder="0"
-        aria-label={gt("Input price for {model}", { model: model.id })}
+        aria-label={gt`Input price for ${{ model: model.id }}`}
         onChange={(event) => onChange({ inputCost: event.target.value })}
       />
       <Input
@@ -557,13 +549,13 @@ function ModelRow({
         inputMode="decimal"
         value={model.outputCost}
         placeholder="0"
-        aria-label={gt("Output price for {model}", { model: model.id })}
+        aria-label={gt`Output price for ${{ model: model.id }}`}
         onChange={(event) => onChange({ outputCost: event.target.value })}
       />
       <Button
         size="icon-xs"
         variant="ghost-muted"
-        aria-label={gt("Remove {model}", { model: model.id })}
+        aria-label={gt`Remove ${{ model: model.id }}`}
         onClick={onRemove}
       >
         <XIcon />

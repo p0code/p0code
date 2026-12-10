@@ -16,7 +16,11 @@ import { Atom } from "effect/reactivity";
 
 import { environmentProjects } from "./projects";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
-import { environmentThreadShells, steadyNavigationThreadShellsAtom } from "./threads";
+import {
+  environmentThreadShells,
+  searchThreadShellsAtom,
+  steadyNavigationThreadShellsAtom,
+} from "./threads";
 
 /** Machines the active account profile leaves out of lists and pickers. */
 export const profileHiddenEnvironmentIdsAtom = Atom.make((get) => {
@@ -96,6 +100,12 @@ function isThreadShownInProfile(
 export const profileNavigationThreadShellsAtom = inActiveProfileAtom(
   "mobile-profile-navigation-thread-shells",
   steadyNavigationThreadShellsAtom,
+  isThreadShownInProfile,
+);
+
+export const profileSearchThreadShellsAtom = inActiveProfileAtom(
+  "mobile-profile-search-thread-shells",
+  searchThreadShellsAtom,
   isThreadShownInProfile,
 );
 

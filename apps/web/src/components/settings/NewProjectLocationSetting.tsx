@@ -54,7 +54,7 @@ export function NewProjectLocationSetting() {
       return;
     }
     if (!isAbsoluteFolder(value)) {
-      setError(gt("Enter an absolute folder path, like ~/projects."));
+      setError(gt`Enter an absolute folder path, like ~/projects.`);
       return;
     }
     save(value);
@@ -73,22 +73,15 @@ export function NewProjectLocationSetting() {
       {...setting("new-project-location")}
       description={
         mixed || machine === null
-          ? gt(
-              "New projects go in each selected environment's own folder. Existing projects stay where they are.",
-            )
+          ? gt`New projects go in each selected environment's own folder. Existing projects stay where they are.`
           : resolvedRoot === null
-            ? gt("New projects go on {machine}. Existing projects stay where they are.", {
-                machine,
-              })
-            : gt("New projects go in {path} on {machine}. Existing projects stay where they are.", {
-                path: resolvedRoot,
-                machine,
-              })
+            ? gt`New projects go on ${{ machine }}. Existing projects stay where they are.`
+            : gt`New projects go in ${{ path: resolvedRoot }} on ${{ machine }}. Existing projects stay where they are.`
       }
       resetAction={
         mixed || settings.projectsRoot !== null ? (
           <SettingResetButton
-            ariaLabel={gt("Reset new project location to default")}
+            ariaLabel={gt`Reset new project location to default`}
             onClick={() => save(null)}
           />
         ) : null
@@ -101,14 +94,14 @@ export function NewProjectLocationSetting() {
               className="w-full sm:w-72"
               value={mixed ? "" : (settings.projectsRoot ?? "")}
               onCommit={commit}
-              placeholder={mixed ? gt("Mixed") : (resolvedRoot ?? "~/projects")}
+              placeholder={mixed ? gt`Mixed` : (resolvedRoot ?? "~/projects")}
               spellCheck={false}
-              aria-label={gt("New project location")}
+              aria-label={gt`New project location`}
               aria-invalid={error !== null}
             />
             {desktopLocal ? (
               <Button size="sm" variant="outline" onClick={() => void pickFolder()}>
-                {gt("Choose folder…")}
+                {gt`Choose folder…`}
               </Button>
             ) : null}
           </div>

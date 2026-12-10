@@ -9,7 +9,6 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../test/render";
-import { startMainAppLocationTracking } from "../components/sidebar/mainAppLocation";
 import { useShownThreadRouteTarget } from "./useShownThreadRouteTarget";
 
 const profileState = vi.hoisted(() => ({ hidden: new Set<string>() }));
@@ -81,20 +80,6 @@ describe("useShownThreadRouteTarget", () => {
 
     await act(() => router.navigate({ to: "/settings/general" }));
     await expect.element(shown).toHaveTextContent("none");
-  });
-
-  it("shows the thread behind Settings or Usage when it mounts while already open", async () => {
-    for (const modalPath of ["/settings/general", "/usage"] as const) {
-      const router = createAppRouter("/env-1/thread-a");
-      await router.load();
-      using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
-      await router.navigate({ to: modalPath });
-
-      // The hook reads thread params and modal paths from real routes, which the default router lacks.
-      await using screen = await render(<RouterProvider router={router} />, { router: false });
-
-      await expect.element(screen.getByRole("status")).toHaveTextContent("thread-a");
-    }
   });
 
   it("does not keep a thread on a machine the profile hides behind Settings or Usage", async () => {

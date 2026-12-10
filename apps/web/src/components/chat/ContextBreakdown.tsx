@@ -70,7 +70,7 @@ export function ThreadDetailsContextBreakdown({
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-breakdown-heading"
-      title={gt("What fills the context")}
+      title={gt`What fills the context`}
       showHeading={false}
       compact={compact}
     >
@@ -81,7 +81,7 @@ export function ThreadDetailsContextBreakdown({
           onClick={() => setOpen((value) => !value)}
           className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          {gt("What fills the context")}
+          {gt`What fills the context`}
           <ChevronDownIcon className={cn("size-3.5 transition-transform", open && "rotate-180")} />
         </button>
         {open ? <BreakdownBody environmentId={environmentId} threadId={threadId} /> : null}
@@ -110,7 +110,7 @@ function BreakdownBody({
         {query.error === null ? (
           <>
             <Spinner size="sm" />
-            {gt("Counting…")}
+            {gt`Counting…`}
           </>
         ) : (
           query.error
@@ -128,7 +128,7 @@ function BreakdownBody({
     <div className="flex flex-col gap-2 px-2.5 pt-1 pb-1.5">
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-medium text-foreground">
-          {gt("{percent} used", { percent: percentOf(data.totalTokens) })}
+          {gt`${{ percent: percentOf(data.totalTokens) }} used`}
         </span>
         <span className="tabular-nums text-muted-foreground">
           {formatContextWindowTokens(data.totalTokens)} /{" "}
@@ -175,7 +175,7 @@ function BreakdownBody({
             onClick={() => setToolsOpen((value) => !value)}
             className="flex w-full items-center justify-between gap-2 py-0.5 text-muted-foreground hover:text-foreground"
           >
-            {gt("MCP tools ({count})", { count: tools.length })}
+            {gt`MCP tools (${{ count: tools.length }})`}
             <ChevronDownIcon
               className={cn("size-3.5 transition-transform", toolsOpen && "rotate-180")}
             />
@@ -185,9 +185,7 @@ function BreakdownBody({
               <ToolRows tools={tools.filter((tool) => !tool.deferred)} />
               {tools.some((tool) => tool.deferred) ? (
                 <>
-                  <span className="text-2xs text-muted-foreground/70">
-                    {gt("Loaded on demand")}
-                  </span>
+                  <span className="text-2xs text-muted-foreground/70">{gt`Loaded on demand`}</span>
                   <ToolRows tools={tools.filter((tool) => tool.deferred)} />
                 </>
               ) : null}

@@ -98,7 +98,7 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
   return (
     <FoldedSettingsSection
       id="self-relay"
-      title={gt("Self-hosted relay")}
+      title={gt`Self-hosted relay`}
       summary={status.data?.linked ? status.data.slug : null}
     >
       <div className="space-y-4 px-3 py-3 sm:px-4">
@@ -122,7 +122,7 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
             </p>
             <p>{origin}</p>
             <p>
-              {status.data.connected ? gt("Connected") : gt("Reconnecting")} · {gt("Certificate")}:{" "}
+              {status.data.connected ? gt`Connected` : gt`Reconnecting`} · {gt`Certificate`}:{" "}
               {status.data.certificate}
             </p>
             <Button
@@ -251,14 +251,14 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
               <T>Share agent access</T>
             </h3>
             <Input
-              aria-label={gt("Link label")}
-              placeholder={gt("Link label")}
+              aria-label={gt`Link label`}
+              placeholder={gt`Link label`}
               value={label}
               onChange={(event) => setLabel(event.target.value)}
             />
             <div className="flex flex-wrap gap-2">
               <Select value={access} onValueChange={(value) => value && setAccess(value)}>
-                <SelectTrigger aria-label={gt("Access level")}>
+                <SelectTrigger aria-label={gt`Access level`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
@@ -274,7 +274,7 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
                 </SelectPopup>
               </Select>
               <Select value={expiry} onValueChange={(value) => value && setExpiry(value)}>
-                <SelectTrigger aria-label={gt("Link expiry")}>
+                <SelectTrigger aria-label={gt`Link expiry`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
@@ -304,7 +304,7 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
                 type="number"
                 min={1}
                 max={65535}
-                aria-label={gt("Local port")}
+                aria-label={gt`Local port`}
                 placeholder="3000"
                 value={port}
                 onChange={(event) => setPort(event.target.value)}
@@ -315,7 +315,7 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
                   if (value === "private" || value === "link") setPortAccess(value);
                 }}
               >
-                <SelectTrigger aria-label={gt("Port access")}>
+                <SelectTrigger aria-label={gt`Port access`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
@@ -380,8 +380,8 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
         ) : null}
         {sharedUrl ? (
           <div className="space-y-3">
-            <Input readOnly value={sharedUrl} aria-label={gt("Share link")} />
-            <QRCodeSvg value={sharedUrl} size={180} title={gt("Share link QR code")} />
+            <Input readOnly value={sharedUrl} aria-label={gt`Share link`} />
+            <QRCodeSvg value={sharedUrl} size={180} title={gt`Share link QR code`} />
             <Button onClick={() => void navigator.clipboard.writeText(sharedUrl)}>
               <T>Copy link</T>
             </Button>

@@ -110,8 +110,8 @@ export function DeployCliSignIn({
       <ProviderAccountRow
         description={
           linked.accountLabel
-            ? gt("Signed in as {account}", { account: linked.accountLabel })
-            : gt("Signed in.")
+            ? gt`Signed in as ${{ account: linked.accountLabel }}`
+            : gt`Signed in.`
         }
       />
     );
@@ -120,7 +120,7 @@ export function DeployCliSignIn({
   if (active) {
     return (
       <ProviderAccountRow
-        description={url ? gt("Finish signing in in your browser.") : gt("Starting sign-in…")}
+        description={url ? gt`Finish signing in in your browser.` : gt`Starting sign-in…`}
         control={
           <div className="flex flex-wrap gap-1.5">
             {url ? (
@@ -135,7 +135,7 @@ export function DeployCliSignIn({
             <Button
               size="sm"
               variant="ghost-muted"
-              aria-label={gt("Cancel sign-in")}
+              aria-label={gt`Cancel sign-in`}
               onClick={cancel}
             >
               <T>Cancel</T>
@@ -162,7 +162,7 @@ export function DeployCliSignIn({
 
   const error =
     login.error ??
-    (linkFailed ? gt("Could not link the CLI session. Check which account is signed in.") : null);
+    (linkFailed ? gt`Could not link the CLI session. Check which account is signed in.` : null);
   if (error && attemptId !== null) {
     return (
       <ProviderAccountRow
@@ -184,16 +184,16 @@ export function DeployCliSignIn({
   const unavailable = status.error || detected?.state === "error" || detected?.state === "missing";
   const signedIn = detected?.state === "signed-in";
   const description = !canLink
-    ? gt("This connection can view deploy accounts but cannot change them.")
+    ? gt`This connection can view deploy accounts but cannot change them.`
     : detected?.state === "missing"
-      ? gt("Install {cli} on the deploy host, then check again.", { cli })
+      ? gt`Install ${{ cli }} on the deploy host, then check again.`
       : unavailable
-        ? gt("Could not check the {cli} CLI on the deploy host.", { cli })
+        ? gt`Could not check the ${{ cli }} CLI on the deploy host.`
         : signedIn
-          ? gt("Signed in as {account}", { account: detected.label })
+          ? gt`Signed in as ${{ account: detected.label }}`
           : detected?.state === "signed-out"
-            ? gt("Sign in on the deploy host.")
-            : gt("Checking the {cli} CLI…", { cli });
+            ? gt`Sign in on the deploy host.`
+            : gt`Checking the ${{ cli }} CLI…`;
 
   return (
     <ProviderAccountRow
@@ -228,7 +228,7 @@ export function DeployCliSignIn({
                   disabled={!canLogin || detected === null || linking}
                   onClick={signIn}
                 >
-                  {signedIn ? gt("Change account") : gt("Sign in")}
+                  {signedIn ? gt`Change account` : gt`Sign in`}
                 </Button>
               </>
             )}
@@ -238,7 +238,7 @@ export function DeployCliSignIn({
     >
       {signedIn && detected.teamId ? (
         <p className="py-1 text-xs text-muted-foreground">
-          {gt("Team: {team}", { team: detected.teamId })}
+          {gt`Team: ${{ team: detected.teamId }}`}
         </p>
       ) : null}
       {error ? (

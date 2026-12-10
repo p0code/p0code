@@ -36,7 +36,7 @@ export function useProviderInstanceBadgeAction(
       ? providerInstances[provider.instanceId]?.instanceBadge
       : undefined) ?? "";
   const name = resolveProviderInstanceDisplayName(provider);
-  const failureTitle = gt("Could not save the badge");
+  const failureTitle = gt`Could not save the badge`;
   async function save(value: string) {
     const plan = planProviderInstanceBadgeSave({
       providerInstances,
@@ -62,19 +62,16 @@ export function useProviderInstanceBadgeAction(
   }
   const action: MenuAction = {
     id: PROVIDER_INSTANCE_BADGE_ACTION_ID,
-    title: gt("Badge", { $context: "short label drawn on a provider icon" }),
+    title: gt({ context: "short label drawn on a provider icon" })`Badge`,
     ...(current ? { subtitle: current } : {}),
     image: "tag",
   };
   function edit() {
     Dialog.prompt({
-      title: gt("Badge for {account}", { account: name }),
-      message: gt(
-        "Up to {count} characters or emoji on the provider icon. Leave empty to use one made from the name.",
-        { count: PROVIDER_INSTANCE_BADGE_MAX_LENGTH },
-      ),
+      title: gt`Badge for ${{ account: name }}`,
+      message: gt`Up to ${{ count: PROVIDER_INSTANCE_BADGE_MAX_LENGTH }} characters or emoji on the provider icon. Leave empty to use one made from the name.`,
       initialValue: current,
-      confirmText: gt("Save"),
+      confirmText: gt`Save`,
       onConfirm: (value) => {
         void save(value);
       },

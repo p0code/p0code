@@ -156,20 +156,11 @@ function WindowBar({
   const summary =
     paceText === null
       ? resetsIn
-        ? gt("{label}: {usage}, {resetsIn}", { label, usage: usageText, resetsIn })
-        : gt("{label}: {usage}", { label, usage: usageText })
+        ? gt`${{ label }}: ${{ usage: usageText }}, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ usage: usageText }}`
       : resetsIn
-        ? gt("{label}: {usage}, {pace}, {resetsIn}", {
-            label,
-            usage: usageText,
-            pace: paceText,
-            resetsIn,
-          })
-        : gt("{label}: {usage}, {pace}", {
-            label,
-            usage: usageText,
-            pace: paceText,
-          });
+        ? gt`${{ label }}: ${{ usage: usageText }}, ${{ pace: paceText }}, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ usage: usageText }}, ${{ pace: paceText }}`;
 
   return (
     <Tooltip>
@@ -214,9 +205,7 @@ function WindowBar({
           ) : null}
           {resetsAt ? (
             <span className="text-muted-foreground">
-              {resetsIn
-                ? gt("Resets {resetsAt} · {resetsIn}", { resetsAt, resetsIn })
-                : gt("Resets {resetsAt}", { resetsAt })}
+              {resetsIn ? gt`Resets ${{ resetsAt }} · ${{ resetsIn }}` : gt`Resets ${{ resetsAt }}`}
             </span>
           ) : null}
         </div>
@@ -377,7 +366,7 @@ export function ResetCredits({
               disabled={busy || !canManageProviders}
               onClick={() => confirm(choice)}
             >
-              {busy ? gt("Using…") : choice.actionLabel}
+              {busy ? gt`Using…` : choice.actionLabel}
             </Button>
           ) : null}
         </div>

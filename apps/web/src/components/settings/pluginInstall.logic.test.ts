@@ -46,6 +46,21 @@ describe("plugin install input", () => {
     }
   });
 
+  it("tells a missing package apart from an API version mismatch", () => {
+    const missing = pluginInstallError(
+      new Error(
+        "Cannot find package '@t3tools/plugin-api' imported from /state/installed-plugins/x/1.0.0/plugin.mjs",
+      ),
+    );
+    expect(JSON.stringify(missing)).toContain("self-contained bundle");
+    expect(JSON.stringify(missing)).not.toContain("API version");
+    for (const value of [
+      "Incompatible plugin API. Update p0code or the plugin.",
+      "Installed manifest identity or API version mismatch.",
+    ])
+      expect(JSON.stringify(pluginInstallError(new Error(value)))).toContain("API version");
+  });
+
   it("explains when plugin management requires owner access", () => {
     const authError = new EnvironmentAuthorizationError({
       message: "The authenticated token is missing required scope: plugins:manage.",

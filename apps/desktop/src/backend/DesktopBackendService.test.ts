@@ -50,6 +50,12 @@ function makeProcessHandle(options: {
     exitCode: options.running
       ? Effect.never
       : Effect.succeed(ChildProcessSpawner.ExitCode(options.exitCode ?? 0)),
+    exitStatus: options.running
+      ? Effect.never
+      : Effect.succeed({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(options.exitCode ?? 0),
+        }),
     isRunning: Effect.succeed(options.running ?? false),
     kill: () => Effect.void,
     stdin: Sink.drain,
