@@ -1,6 +1,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
+import * as NodeTls from "node:tls";
 
 export function generateEnvironmentKeyPair(): { publicKey: string; privateKey: string } {
   const pair = NodeCrypto.generateKeyPairSync("ed25519");
@@ -75,10 +76,12 @@ export interface Enrollment {
 export type RelayEnrollmentFailure =
   | "url"
   | "host"
+  | "unconfigured"
   | "credentials"
   | "conflict"
   | "network"
   | "tls"
+  | "not-tls"
   | "token"
   | "version"
   | "rate-limited"
@@ -99,12 +102,13 @@ export const isRelayEnrollmentError = (value: unknown): value is RelayEnrollment
   value instanceof RelayEnrollmentError;
 
 export interface RelayRequestOptions {
-  /** A private CA for the relay's control-channel certificate, from T3CODE_RELAY_CA_CERT. */
+  /** Extra CA for the relay's control-channel certificate, from T3CODE_RELAY_CA_CERT. */
   ca?: string | Buffer;
+  /** Total request deadline. Socket idleness alone lets a trickling relay hold the link lock. */
+  timeoutMs?: number;
 }
 
 const TLS_ERROR_CODES = new Set([
-  "ERR_TLS_CERT_ALTNAME_INVALID",
   "ERR_TLS_CERT_SIGNATURE_ALGORITHM_UNSUPPORTED",
   "DEPTH_ZERO_SELF_SIGNED_CERT",
   "SELF_SIGNED_CERT_IN_CHAIN",
@@ -112,10 +116,10 @@ const TLS_ERROR_CODES = new Set([
   "UNABLE_TO_GET_ISSUER_CERT",
   "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
   "CERT_HAS_EXPIRED",
-  "ERR_SSL_WRONG_VERSION_NUMBER",
   "ERR_SSL_TLSV1_ALERT_UNKNOWN_CA",
-  "EPROTO",
 ]);
+const HOSTNAME_ERROR_CODES = new Set(["ERR_TLS_CERT_ALTNAME_INVALID"]);
+const PROTOCOL_ERROR_CODES = new Set(["ERR_SSL_WRONG_VERSION_NUMBER", "EPROTO"]);
 
 function requestFailure(error: unknown): RelayEnrollmentError {
   if (isRelayEnrollmentError(error)) return error;
@@ -124,6 +128,8 @@ function requestFailure(error: unknown): RelayEnrollmentError {
       ? error.code
       : "";
   const message = error instanceof Error ? error.message : String(error);
+  if (HOSTNAME_ERROR_CODES.has(code)) return new RelayEnrollmentError("host", message);
+  if (PROTOCOL_ERROR_CODES.has(code)) return new RelayEnrollmentError("not-tls", message);
   if (TLS_ERROR_CODES.has(code) || /certificate|\bTLS\b|\bSSL\b/i.test(message))
     return new RelayEnrollmentError("tls", message);
   return new RelayEnrollmentError("network", message);
@@ -133,7 +139,7 @@ export function enrollmentFailureReason(
   status: number,
   kind: "token" | "account",
 ): RelayEnrollmentFailure {
-  if (status === 404) return "version";
+  if (status === 404) return kind === "account" ? "unconfigured" : "version";
   if (status === 429) return "rate-limited";
   if (status === 401) return kind === "account" ? "credentials" : "token";
   if (status === 403) return "token";
@@ -160,6 +166,8 @@ function postJson(
 ): Promise<{ status: number; headers: NodeHttp.IncomingHttpHeaders; body: string }> {
   return new Promise((resolve, reject) => {
     const payload = Buffer.from(JSON.stringify(body));
+    const timeoutMs = options.timeoutMs ?? 15_000;
+    const ca = options.ca === undefined ? undefined : [...NodeTls.rootCertificates, options.ca];
     const requestOptions: NodeHttps.RequestOptions = {
       method: "POST",
       headers: {
@@ -167,9 +175,14 @@ function postJson(
         "content-length": String(payload.length),
         accept: "application/json",
       },
-      timeout: 15_000,
+      timeout: timeoutMs,
       agent: false,
-      ...(options.ca === undefined ? {} : { ca: options.ca }),
+      ...(ca === undefined ? {} : { ca }),
+    };
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const fail = (error: unknown): void => {
+      clearTimeout(deadline);
+      reject(requestFailure(error));
     };
     const handleResponse = (response: NodeHttp.IncomingMessage): void => {
       const chunks: Buffer[] = [];
@@ -182,25 +195,36 @@ function postJson(
         }
         chunks.push(chunk);
       });
-      response.once("end", () =>
+      response.once("end", () => {
+        clearTimeout(deadline);
         resolve({
           status: response.statusCode ?? 0,
           headers: response.headers,
           body: Buffer.concat(chunks).toString(),
-        }),
-      );
-      response.on("error", (error) => reject(requestFailure(error)));
+        });
+      });
+      response.on("error", fail);
     };
     const request =
       url.protocol === "https:"
         ? NodeHttps.request(url, requestOptions, handleResponse)
         : NodeHttp.request(url, requestOptions, handleResponse);
+    deadline = setTimeout(
+      () => request.destroy(new RelayEnrollmentError("network", "Timed out reaching the relay")),
+      timeoutMs,
+    );
+    deadline.unref();
     request.once("timeout", () =>
       request.destroy(new RelayEnrollmentError("network", "Timed out reaching the relay")),
     );
-    request.on("error", (error) => reject(requestFailure(error)));
+    request.on("error", fail);
     request.end(payload);
   });
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const value = hostname.replace(/^\[|\]$/g, "");
+  return value === "localhost" || value === "::1" || /^127\./.test(value);
 }
 
 async function enrollment(
@@ -209,8 +233,11 @@ async function enrollment(
   kind: "token" | "account",
   options: RelayRequestOptions,
 ): Promise<Enrollment> {
-  if (url.protocol !== "https:" && url.protocol !== "http:")
-    throw new RelayEnrollmentError("url", "Enrollment requires an HTTP(S) relay URL");
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackHost(url.hostname)))
+    throw new RelayEnrollmentError(
+      "url",
+      "Enrollment requires HTTPS (HTTP is allowed only on loopback)",
+    );
   const response = await postJson(url, body, options);
   if (response.status < 200 || response.status >= 300)
     throw new RelayEnrollmentError(

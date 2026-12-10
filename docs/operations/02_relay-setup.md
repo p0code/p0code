@@ -255,8 +255,9 @@ with certificates they own.
   the relay's own hostname, for example from a private CA. Both are required together.
 
 On the environment, `T3CODE_RELAY_CERT` / `T3CODE_RELAY_KEY` supply an environment-owned
-certificate instead of ACME, and `T3CODE_RELAY_CA_CERT` names a CA the environment uses to verify
-the relay's control-channel certificate.
+certificate instead of ACME, and `T3CODE_RELAY_CA_CERT` names an extra CA the environment adds to
+its system trust store to verify the relay's control-channel certificate. It does not replace the
+public roots.
 
 ## Environment side
 
@@ -286,7 +287,7 @@ Environment variables on the environment side:
 | `T3CODE_ACME_EMAIL`                      | ACME contact for the environment's own certificates                                          |
 | `T3CODE_ACME_DIRECTORY`                  | ACME directory URL override, e.g. Let's Encrypt staging                                      |
 | `T3CODE_RELAY_CERT` / `T3CODE_RELAY_KEY` | Environment-owned certificate and key instead of ACME                                        |
-| `T3CODE_RELAY_CA_CERT`                   | CA for the relay's control-channel certificate                                               |
+| `T3CODE_RELAY_CA_CERT`                   | Extra CA added to the system roots for the relay's control-channel certificate               |
 
 `T3CODE_PASSKEY_RP_DOMAINS` is build-only; see [Desktop passkeys](#desktop-passkeys).
 
@@ -308,11 +309,14 @@ Environment variables on the environment side:
   and the environment's tunnel must be connected, because the challenge is forwarded through it.
   For a first try, point both sides at the Let's Encrypt staging directory and enroll a test
   environment.
+- **Sign in says the relay has no account yet** — create the first account on the relay
+  (`hhh-relay user add alice`, or the Docker CLI form above). Until one exists, the account
+  endpoint answers `404`, and the app reports it as an unconfigured relay rather than an old one.
 - **Environment cannot link** — the enrollment token expires after one hour; mint a fresh one, or
   create an account with `hhh-relay user add` and sign in with its password. Account and signup
   attempts are limited to 5 per minute per IP, so a locked-out burst waits a few seconds. The
-  environment can also verify the relay control channel with `T3CODE_RELAY_CA_CERT` when the
-  relay uses a private CA.
+  environment can add the relay's private CA to its system roots with `T3CODE_RELAY_CA_CERT`; public
+  roots remain trusted.
 - **Tunnel keeps dropping** — check `--max-streams`, `--idle-timeout-ms`, and the environment's
   log. A relay behind a NAT that lacks 80/443 passthrough, or in front of a TLS-terminating proxy,
   shows up here.

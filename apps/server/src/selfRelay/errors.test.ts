@@ -13,6 +13,29 @@ it("explains a tunnel failure in terms its owner can act on", () => {
     "T3CODE_RELAY_CA_CERT",
   );
   expect(
+    describeRelayConnectionError(new Error("Opening handshake has timed out"), relayUrl),
+  ).toContain("Could not reach relay.test");
+  expect(
+    describeRelayConnectionError(
+      new Error("Client network socket disconnected before secure TLS connection was established"),
+      relayUrl,
+    ),
+  ).toContain("no certificate yet");
+  expect(
+    describeRelayConnectionError(
+      Object.assign(new Error("Hostname/IP does not match certificate's altnames"), {
+        code: "ERR_TLS_CERT_ALTNAME_INVALID",
+      }),
+      relayUrl,
+    ),
+  ).toContain("does not cover relay.test");
+  expect(
+    describeRelayConnectionError(
+      Object.assign(new Error("wrong version number"), { code: "ERR_SSL_WRONG_VERSION_NUMBER" }),
+      relayUrl,
+    ),
+  ).toContain("not speaking TLS");
+  expect(
     describeRelayConnectionError(new Error("Unexpected server response: 401"), relayUrl),
   ).toContain("new enrollment token");
   expect(

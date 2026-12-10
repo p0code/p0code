@@ -6,11 +6,18 @@ import {
 } from "./startup.ts";
 
 it("refuses the documentation placeholder but accepts real relay hostnames", () => {
-  for (const host of ["relay.example.com", "EXAMPLE.com.", "example.com"])
+  for (const host of [
+    "relay.example.com",
+    "EXAMPLE.com.",
+    "example.com",
+    "relay.example.net",
+    "relay.example.org",
+  ])
     expect(isDocumentationRelayHost(host)).toBe(true);
-  for (const host of ["relay.mycompany.com", "myrelay.example.com.evil", "relay.example.org"])
+  for (const host of ["relay.mycompany.com", "myrelay.example.com.evil"])
     expect(isDocumentationRelayHost(host)).toBe(false);
   expect(relayHostProblem("relay.example.com")).toContain("placeholder");
+  expect(relayHostProblem("a..b")).toContain("not a valid hostname");
   expect(relayHostProblem("relay.mycompany.com")).toBeUndefined();
 });
 

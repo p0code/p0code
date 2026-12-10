@@ -37,6 +37,8 @@ export interface CertificateManagerOptions {
   byo?: CertificateFiles;
   /** `retryAt` is when the manager tries again; ACME failures retry with exponential backoff. */
   onError?: (error: Error, retryAt: number) => void;
+  /** Called on first issuance and renewal success, including a background retry. */
+  onSuccess?: (hostname: string) => void;
 }
 interface CertificateEntry {
   context: NodeTls.SecureContext;
@@ -89,6 +91,7 @@ export class AcmeCertificateManager {
     const result = this.load(hostname)
       .then((context) => {
         this.failures.delete(hostname);
+        this.options.onSuccess?.(hostname);
         return context;
       })
       .catch((cause: unknown) => {

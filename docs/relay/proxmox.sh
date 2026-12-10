@@ -34,8 +34,9 @@ first_storage() { pvesm status -content "$1" 2>/dev/null | awk 'NR > 1 && $3 == 
 
 [ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname"
 [ -n "$RELAY_HOST" ] || die "A relay hostname is required."
-case "$RELAY_HOST" in
-  example.com | *.example.com)
+relay_host_lower="$(printf '%s' "$RELAY_HOST" | tr '[:upper:]' '[:lower:]')"
+case "$relay_host_lower" in
+  example.com | *.example.com | example.net | *.example.net | example.org | *.example.org)
     die "RELAY_HOST is still the documentation placeholder ($RELAY_HOST). Use a domain you own."
     ;;
 esac

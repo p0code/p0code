@@ -214,10 +214,9 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
     });
     const timer = setTimeout(() => tls.destroy(new Error("TLS handshake timeout")), 30_000);
     tls.once("close", () => clearTimeout(timer));
-    tls.on("error", (error) => {
-      this.report(error);
-      stream.destroy();
-    });
+    // A visitor aborting one forwarded connection is not a tunnel failure; reporting it here
+    // would pin the shared relay status until the tunnel reconnects.
+    tls.on("error", () => stream.destroy());
     tls.once("secure", () => {
       clearTimeout(timer);
       if (!tls.servername || tls.servername !== hostname) {
@@ -226,8 +225,7 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
       }
       try {
         this.options.onSecureConnection(tls, metadata);
-      } catch (error) {
-        this.report(error);
+      } catch {
         tls.destroy();
       }
     });

@@ -2,15 +2,25 @@ import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
 import { classifyCertificateFailure } from "@t3tools/relay-tunnel/errors";
 
-/** `<docs placeholder>` is the value copied from the runbook; example.com can never be ours. */
+/** DNS names are case-insensitive and the certificate manager requires no trailing dot. */
+export function normalizeRelayHost(host: string): string {
+  return host.trim().toLowerCase().replace(/\.$/, "");
+}
+
+/**
+ * `<docs placeholder>` is the value copied from the runbook. RFC 2606 reserves example.com,
+ * example.net and example.org, so none of them can belong to a relay operator.
+ */
 export function isDocumentationRelayHost(host: string): boolean {
-  const value = host.trim().toLowerCase().replace(/\.$/, "");
-  return value === "example.com" || value.endsWith(".example.com");
+  return /(^|\.)example\.(com|net|org)$/.test(normalizeRelayHost(host));
 }
 
 export function relayHostProblem(host: string): string | undefined {
-  if (isDocumentationRelayHost(host))
+  const value = normalizeRelayHost(host);
+  if (isDocumentationRelayHost(value))
     return `RELAY_HOST is still the documentation placeholder (${host}). Set it to the relay's real hostname, such as relay.mycompany.com.`;
+  if (!/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(value) || value.includes(".."))
+    return `RELAY_HOST ${host} is not a valid hostname. Use the relay's public DNS name.`;
   return undefined;
 }
 

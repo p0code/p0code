@@ -40,8 +40,16 @@ describe("relay account form", () => {
       "The URL does not point at this relay. Use the relay's public HTTPS origin.",
     ],
     [
-      "The relay's TLS certificate could not be verified. If it uses a private CA, set T3CODE_RELAY_CA_CERT.",
-      "The relay's TLS certificate could not be verified. If it uses a private CA, set T3CODE_RELAY_CA_CERT.",
+      "The relay has no account yet, or does not support account sign-in. Run `hhh-relay user add` on the relay (and update it if needed).",
+      "The relay has no account yet, or does not support account sign-in. Run `hhh-relay user add` on the relay (and update it if needed).",
+    ],
+    [
+      "TLS verification failed for the relay. If it uses a private CA, add that CA with T3CODE_RELAY_CA_CERT; otherwise check the relay certificate.",
+      "TLS verification failed for the relay. If it uses a private CA, add that CA with T3CODE_RELAY_CA_CERT; otherwise check the relay certificate.",
+    ],
+    [
+      "Port 443 is not speaking TLS. Check the relay URL and that no proxy is intercepting HTTPS.",
+      "Port 443 is not speaking TLS. Check the relay URL and that no proxy is intercepting HTTPS.",
     ],
     [
       "The enrollment token is invalid or expired. Create a new one on the relay.",

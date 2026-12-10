@@ -81,8 +81,9 @@ install_node
 if [ ! -f "$ENV_FILE" ]; then
   [ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname"
   [ -n "${RELAY_HOST:-}" ] || die "Set RELAY_HOST to the relay's hostname."
-  case "$RELAY_HOST" in
-    example.com | *.example.com)
+  relay_host_lower="$(printf '%s' "$RELAY_HOST" | tr '[:upper:]' '[:lower:]')"
+  case "$relay_host_lower" in
+    example.com | *.example.com | example.net | *.example.net | example.org | *.example.org)
       die "RELAY_HOST is still the documentation placeholder ($RELAY_HOST). Use a domain you own."
       ;;
   esac

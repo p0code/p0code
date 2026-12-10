@@ -7,7 +7,7 @@ import * as Deferred from "effect/Deferred";
 import * as Clock from "effect/Clock";
 import * as NodeCrypto from "node:crypto";
 import type * as NodeHttp from "node:http";
-import type * as NodeTls from "node:tls";
+import * as NodeTls from "node:tls";
 import {
   enrollEnvironment,
   enrollEnvironmentAccount,
@@ -71,10 +71,12 @@ export class SelfRelayError extends Schema.TaggedError<SelfRelayError>()("SelfRe
     Schema.Literals([
       "url",
       "host",
+      "unconfigured",
       "credentials",
       "conflict",
       "network",
       "tls",
+      "not-tls",
       "token",
       "version",
       "rate-limited",
@@ -88,6 +90,8 @@ export class SelfRelayError extends Schema.TaggedError<SelfRelayError>()("SelfRe
         return "Enter an HTTPS relay URL (HTTP is allowed only on loopback).";
       case "host":
         return "The URL does not point at this relay. Use the relay's public HTTPS origin.";
+      case "unconfigured":
+        return "The relay has no account yet, or does not support account sign-in. Run `hhh-relay user add` on the relay (and update it if needed).";
       case "credentials":
         return "Wrong username or password";
       case "conflict":
@@ -95,7 +99,9 @@ export class SelfRelayError extends Schema.TaggedError<SelfRelayError>()("SelfRe
       case "network":
         return "Could not reach the relay. Check the URL and your network connection.";
       case "tls":
-        return "The relay's TLS certificate could not be verified. If it uses a private CA, set T3CODE_RELAY_CA_CERT.";
+        return "TLS verification failed for the relay. If it uses a private CA, add that CA with T3CODE_RELAY_CA_CERT; otherwise check the relay certificate.";
+      case "not-tls":
+        return "Port 443 is not speaking TLS. Check the relay URL and that no proxy is intercepting HTTPS.";
       case "token":
         return "The enrollment token is invalid or expired. Create a new one on the relay.";
       case "version":
@@ -304,6 +310,16 @@ const make = Effect.gen(function* () {
           retryAt,
         );
       },
+      onSuccess: (hostname) => {
+        if (
+          certificates !== manager ||
+          hostname !== `${current.slug}.${new URL(current.relayUrl).hostname}`
+        )
+          return;
+        certificate = "ready";
+        certificateProblem = null;
+        Deferred.doneUnsafe(ready, Effect.void);
+      },
     });
     certificates = manager;
     const tunnel = new RelayTunnelClient({
@@ -311,7 +327,13 @@ const make = Effect.gen(function* () {
       slug: current.slug,
       privateKey: current.privateKey,
       challenges,
-      ...(relayCa ? { webSocketOptions: { ca: Buffer.from(relayCa) } } : {}),
+      ...(relayCa
+        ? {
+            webSocketOptions: {
+              ca: [...NodeTls.rootCertificates, Buffer.from(relayCa)],
+            },
+          }
+        : {}),
       allowLabel: (label) =>
         "port" in label
           ? (state?.ports.some(
