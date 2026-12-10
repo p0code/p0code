@@ -176,12 +176,11 @@ const make = Effect.gen(function* () {
     { readonly atMs: number; readonly breakdown: CostBreakdown }
   >();
 
-  // Uncached input is the remainder after cache reads and writes; local commands are skipped.
-  // Thread columns cover the thread plus every subagent thread under it; an empty id matches none.
-  // Project columns cover the project's threads plus their subagents, wherever those ran, so a
-  // thread never costs more than its project.
-  const readModelTokens = (input: ProjectCostInput) =>
-    sql<ModelTokenRow>`
+  // `family` is the thread plus every subagent thread under it; an empty id matches none.
+  // `project_family` is the project's threads plus their subagents, wherever those ran, so a
+  // thread never costs more than its project. A subagent filed under another project counts
+  // toward both, so project totals overlap and must not be summed.
+  const lineage = (projectId: string, threadId: string) => sql`
       WITH RECURSIVE parents(thread_id, parent_id) AS MATERIALIZED (
         -- Read each parent link once; walking the JSON on every step took a second on a big history.
         SELECT thread_id, json_extract(payload_json, '$.lineage.parentThreadId')
@@ -189,15 +188,21 @@ const make = Effect.gen(function* () {
         WHERE json_extract(payload_json, '$.lineage.parentThreadId') IS NOT NULL
       ),
       family(thread_id) AS (
-        SELECT ${input.threadId ?? ""}
+        SELECT ${threadId}
         UNION
         SELECT parents.thread_id FROM parents JOIN family ON parents.parent_id = family.thread_id
       ),
       project_family(thread_id) AS (
-        SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${input.projectId}
+        SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${projectId}
         UNION
         SELECT parents.thread_id FROM parents JOIN project_family ON parents.parent_id = project_family.thread_id
       )
+  `;
+
+  // Uncached input is the remainder after cache reads and writes; local commands are skipped.
+  const readModelTokens = (input: ProjectCostInput) =>
+    sql<ModelTokenRow>`
+      ${lineage(input.projectId, input.threadId ?? "")}
       SELECT
         model,
         SUM(CASE WHEN in_project THEN MAX(0, input - cached - created) ELSE 0 END) AS uncachedInputTokens,
@@ -272,10 +277,11 @@ const make = Effect.gen(function* () {
     return cost;
   });
 
-  // The same turn rules as above, grouped per thread and model so one pass serves any filter.
-  // Null filters match everything; turns with no timestamp fall out of a ranged read.
+  // The same turn and lineage rules as above, grouped per thread and model so one pass serves
+  // any filter. Null filters match everything; turns with no timestamp fall out of a ranged read.
   const readThreadModelTokens = (input: CostBreakdownInput) =>
     sql<ThreadModelRow>`
+      ${lineage(input.projectId ?? "", input.threadId ?? "")}
       SELECT
         thread_id AS threadId,
         project_id AS projectId,
@@ -303,8 +309,8 @@ const make = Effect.gen(function* () {
         JOIN orchestration_v2_projection_provider_turns pt ON pt.thread_id = th.thread_id
         WHERE json_extract(pt.payload_json, '$.turnTokenUsage.usageStatus') IN ('complete', 'partial')
           AND COALESCE(json_extract(pt.payload_json, '$.turnTokenUsage.localCommand'), 0) = 0
-          AND (${input.projectId ?? null} IS NULL OR th.project_id = ${input.projectId ?? null})
-          AND (${input.threadId ?? null} IS NULL OR th.thread_id = ${input.threadId ?? null})
+          AND (${input.projectId ?? null} IS NULL OR th.thread_id IN (SELECT thread_id FROM project_family))
+          AND (${input.threadId ?? null} IS NULL OR th.thread_id IN (SELECT thread_id FROM family))
           AND (${input.since ?? null} IS NULL OR COALESCE(pt.completed_at, pt.started_at) >= ${input.since ?? null})
           AND (${input.until ?? null} IS NULL OR COALESCE(pt.completed_at, pt.started_at) < ${input.until ?? null})
       )
