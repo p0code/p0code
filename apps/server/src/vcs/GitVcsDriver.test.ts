@@ -223,6 +223,15 @@ it.effect("ignores macOS app data in a home-rooted repository", () =>
     yield* withMacosHome(checkpoints.captureCheckpoint({ cwd: home, checkpointRef }));
     const tree = yield* git(["ls-tree", "-r", "--name-only", checkpointRef]);
     assert.notInclude(tree.stdout, "Library");
+
+    // Restoring must leave app data alone even though the checkpoint lacks it.
+    const scratch = path.join(home, "notes.txt");
+    yield* fileSystem.writeFileString(scratch, "after the checkpoint\n");
+    assert.isTrue(
+      yield* withMacosHome(checkpoints.restoreCheckpoint({ cwd: home, checkpointRef })),
+    );
+    assert.isFalse(yield* fileSystem.exists(scratch));
+    assert.equal(yield* fileSystem.readFileString(secret), "library data");
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 

@@ -2433,8 +2433,13 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       if (!commitOid) {
         return false;
       }
-      // Folders with checkpoints of their own are another restore's to change.
-      const scope = [".", ...excludedPathspecs(input.excludePaths)];
+      // Folders with checkpoints of their own are another restore's to change. macOS app data is
+      // left out of captures, so a restore must leave it alone too or clean would delete it.
+      const appDataExclusions = yield* appDataGitExclusions(input.cwd);
+      const scope = [
+        ".",
+        ...excludedPathspecs([...new Set([...appDataExclusions, ...(input.excludePaths ?? [])])]),
+      ];
 
       const tracked = yield* execute({
         operation,
@@ -2688,7 +2693,10 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         "checkpoint.fallback_from_to_head": input.fallbackFromToHead,
       });
 
-      const diffExclusions = excludedPathspecs(input.excludePaths);
+      const appDataExclusions = yield* appDataGitExclusions(input.cwd);
+      const diffExclusions = excludedPathspecs([
+        ...new Set([...appDataExclusions, ...(input.excludePaths ?? [])]),
+      ]);
       let fromRevision = input.range?.from ?? (yield* resolveTurnStart(input));
       if (input.fallbackFromToHead === true && input.range === undefined) {
         const resolvedFromCommit = yield* resolveCheckpointCommit(
