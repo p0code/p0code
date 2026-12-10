@@ -9,6 +9,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthPluginsManageScope,
   AuthStandardClientScopes,
+  ENVIRONMENT_DESCRIPTOR_ALIAS_PATH,
+  ENVIRONMENT_DESCRIPTOR_PATH,
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@t3tools/contracts";
 import * as NetService from "@t3tools/shared/Net";
@@ -88,17 +90,19 @@ const withDescriptorServer = <A, E, R>(
   run: (origin: string) => Effect.Effect<A, E, R>,
   host = "127.0.0.1",
   descriptor: object = testDescriptor,
+  descriptorPath: string = ENVIRONMENT_DESCRIPTOR_PATH,
 ) =>
   Effect.acquireUseRelease(
     Effect.callback<NodeHttp.Server>((resume) => {
       const server = NodeHttp.createServer((request, response) => {
-        if (request.url === "/.well-known/p0/environment") {
+        if (request.url === descriptorPath) {
           response.writeHead(200, { "content-type": "application/json" });
           response.end(JSON.stringify(descriptor));
           return;
         }
-        response.writeHead(404);
-        response.end();
+        // Mirror the real server, whose web app answers unknown paths with its HTML fallback.
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end("<!doctype html><html><body>p0code</body></html>");
       });
       server.listen(0, host, () => resume(Effect.succeed(server)));
     }),
@@ -126,7 +130,7 @@ describe("p0 pair", () => {
               if (command.args[0] === "serve" && command.args[1] === "--bg") {
                 const target = String(command.args.at(-1));
                 const descriptor = yield* Effect.promise(async () =>
-                  (await fetch(new URL("/.well-known/p0/environment", target))).json(),
+                  (await fetch(new URL(ENVIRONMENT_DESCRIPTOR_PATH, target))).json(),
                 );
                 expect(descriptor).toEqual(testDescriptor);
                 serving = true;
@@ -169,7 +173,7 @@ describe("p0 pair", () => {
                 if (String(input).startsWith(origin)) return fetch(input, init);
                 assert.equal(
                   String(input),
-                  "https://pair-test.tail.ts.net/.well-known/p0/environment",
+                  `https://pair-test.tail.ts.net${ENVIRONMENT_DESCRIPTOR_PATH}`,
                 );
                 return serving
                   ? Response.json(testDescriptor)
@@ -297,6 +301,7 @@ describe("p0 pair", () => {
 
         const token = /#token=([A-Z2-9]+)/.exec(output)?.[1];
         assert.isString(token);
+        assert.include(output, `Token: ${token}`);
         assert.include(output, `App link: ${buildPairingAppLink(`${origin}/pair#token=${token}`)}`);
 
         const listed = yield* captureStdout(
@@ -310,14 +315,62 @@ describe("p0 pair", () => {
         assert.equal(credentials[0]?.label, "p0 pair");
         assert.deepEqual(credentials[0]?.scopes, AuthStandardClientScopes);
 
-        // Plaintext output is opt-in: the default hides the token and still prints the QR.
+        // The default off a terminal (and --no-show-token) omit the token, QR code, and app link.
         const safe = yield* captureStdout(runCli(["pair", "--base-dir", baseDir]));
-        assert.include(safe, `Pairing URL: ${origin}/pair`);
-        assert.notInclude(safe, "#token=");
-        assert.notInclude(safe, "Token:");
-        assert.include(safe, "Pass --show-token to print it.");
-        assert.isTrue(safe.includes("█") || safe.includes("▀") || safe.includes("▄"));
+        const forcedHidden = yield* captureStdout(
+          runCli(["pair", "--base-dir", baseDir, "--no-show-token"]),
+        );
+        for (const hidden of [safe, forcedHidden]) {
+          assert.include(hidden, `Pairing URL: ${origin}/pair`);
+          assert.notInclude(hidden, "#token=");
+          assert.notInclude(hidden, "Token:");
+          assert.notInclude(hidden, "App link:");
+          assert.isFalse(hidden.includes("█") || hidden.includes("▀") || hidden.includes("▄"));
+          assert.include(hidden, "Re-run with --show-token");
+        }
       }),
+    ).pipe(
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Effect.provideService(HostProcess.Environment, {
+        ...process.env,
+        [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          childVersion: packageJson.version,
+        }),
+      }),
+      Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, {
+        connected: false,
+        send: () => false,
+        on: () => undefined,
+        off: () => undefined,
+      }),
+    ),
+  );
+
+  it.effect("discovers a server that only answers the legacy p0 descriptor path", () =>
+    withDescriptorServer(
+      (origin) =>
+        Effect.gen(function* () {
+          const baseDir = NodeFS.mkdtempSync(
+            NodePath.join(NodeOS.tmpdir(), "p0-pair-legacy-path-test-"),
+          );
+          yield* persistServerRuntimeState({
+            path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+            state: yield* makePersistedServerRuntimeState({
+              config: { host: "127.0.0.1", devUrl: undefined },
+              port: Number(new URL(origin).port),
+            }),
+          });
+
+          const output = yield* captureStdout(
+            runCli(["pair", "--base-dir", baseDir, "--show-token"]),
+          );
+
+          assert.include(output, `Pairing URL: ${origin}/pair#token=`);
+        }),
+      "127.0.0.1",
+      testDescriptor,
+      ENVIRONMENT_DESCRIPTOR_ALIAS_PATH,
     ).pipe(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.provideService(HostProcess.Environment, {

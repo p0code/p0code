@@ -17,6 +17,7 @@ import {
   PUBLIC_TUNNEL_SLUG_MAX_LENGTH,
   PUBLIC_TUNNEL_TITLE_MAX_LENGTH,
   PublicTunnel,
+  ENVIRONMENT_DESCRIPTOR_PATHS,
   PublicTunnelAccess,
   PublicTunnelCreatedBy,
   PublicTunnelId,
@@ -67,7 +68,6 @@ import { makeVisitLog } from "./visitLog.ts";
 
 const CROCKFORD_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 const LINK_HMAC_KEY_NAME = "public-tunnel-link-key";
-const ENV_DESCRIPTOR_PATHS = ["/.well-known/p0/environment", "/.well-known/t3/environment"];
 const PORT_PROBE_TIMEOUT_MS = 500;
 
 interface PublicTunnelRow {
@@ -210,7 +210,7 @@ function probeDescriptorOnHost(host: string, port: number, path: string): Promis
 
 async function probeOwnEnvironmentDescriptor(port: number): Promise<boolean> {
   for (const host of ["127.0.0.1", "::1"]) {
-    for (const descriptorPath of ENV_DESCRIPTOR_PATHS) {
+    for (const descriptorPath of ENVIRONMENT_DESCRIPTOR_PATHS) {
       if (await probeDescriptorOnHost(host, port, descriptorPath)) {
         return true;
       }
