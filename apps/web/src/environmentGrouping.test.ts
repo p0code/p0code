@@ -1,9 +1,13 @@
 import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { SCRATCH_PROJECT_SCOPE_KEY } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  derivePhysicalProjectKey,
+  SCRATCH_PROJECT_SCOPE_KEY,
+} from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
   buildSidebarProjectSnapshots,
+  labelScratchProjectGroups,
   resolveSidebarProjectScopeKeys,
 } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
@@ -100,6 +104,15 @@ describe("environment grouping", () => {
       workspaceRoot: "/local/scratch",
       isScratch: true,
     });
+    // A legacy scratch home from the same machine joins the local row.
+    const legacyScratch = makeProject({
+      id: ProjectId.make("scratch-legacy"),
+      title: "No project",
+      workspaceRoot: "/local/.t3/scratch",
+      isScratch: true,
+      // Even a scratch folder inside a checkout never joins the checkout's group.
+      repositoryIdentity,
+    });
     const remoteScratch = makeProject({
       id: ProjectId.make("scratch-remote"),
       environmentId: remoteEnvironmentId,
@@ -107,9 +120,9 @@ describe("environment grouping", () => {
       workspaceRoot: "/remote/scratch",
       isScratch: true,
     });
-    const ordinary = makeProject({ id: ProjectId.make("ordinary") });
+    const ordinary = makeProject({ id: ProjectId.make("ordinary"), repositoryIdentity });
     const groups = buildSidebarProjectSnapshots({
-      projects: [localScratch, remoteScratch, ordinary],
+      projects: [localScratch, legacyScratch, remoteScratch, ordinary],
       settings: defaultGroupingSettings,
       primaryEnvironmentId,
       resolveEnvironmentLabel: () => null,
@@ -117,10 +130,21 @@ describe("environment grouping", () => {
 
     const scratchGroups = groups.filter((group) => group.isScratch);
     expect(scratchGroups.map((group) => group.memberProjectRefs)).toEqual([
-      [{ environmentId: primaryEnvironmentId, projectId: localScratch.id }],
+      [
+        { environmentId: primaryEnvironmentId, projectId: localScratch.id },
+        { environmentId: primaryEnvironmentId, projectId: legacyScratch.id },
+      ],
       [{ environmentId: remoteEnvironmentId, projectId: remoteScratch.id }],
     ]);
     expect(new Set(scratchGroups.map((group) => group.projectKey)).size).toBe(2);
+
+    // The scratch checkout is not in the repository group, only the real project is.
+    const repositoryGroup = groups.find(
+      (group) => group.projectKey === repositoryIdentity.canonicalKey,
+    )!;
+    expect(repositoryGroup.memberProjectRefs).toEqual([
+      { environmentId: primaryEnvironmentId, projectId: ordinary.id },
+    ]);
 
     // A merged "No project" scope saved before the split still selects both machines.
     expect(
@@ -130,6 +154,14 @@ describe("environment grouping", () => {
         settings: defaultGroupingSettings,
       }).sort(),
     ).toEqual(scratchGroups.map((group) => group.projectKey).sort());
+    // A scope saved under the old per-project scratch key still finds its machine's row.
+    expect(
+      resolveSidebarProjectScopeKeys({
+        groups,
+        keys: [derivePhysicalProjectKey(legacyScratch)],
+        settings: defaultGroupingSettings,
+      }),
+    ).toEqual([scratchGroups[0]!.projectKey]);
     expect(
       resolveSidebarProjectScopeKeys({
         groups,
@@ -137,6 +169,41 @@ describe("environment grouping", () => {
         settings: defaultGroupingSettings,
       }),
     ).toEqual([scratchGroups[1]!.projectKey]);
+  });
+
+  it("names the machine on each No project row when several show", () => {
+    const local = makeProject({
+      id: ProjectId.make("scratch-local"),
+      title: "No project",
+      workspaceRoot: "/local/scratch",
+      isScratch: true,
+    });
+    const remote = makeProject({
+      id: ProjectId.make("scratch-remote"),
+      environmentId: remoteEnvironmentId,
+      title: "No project",
+      workspaceRoot: "/remote/scratch",
+      isScratch: true,
+    });
+    const groups = buildSidebarProjectSnapshots({
+      projects: [local, remote],
+      settings: defaultGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: (environmentId) =>
+        environmentId === primaryEnvironmentId ? "Studio" : "Laptop",
+    });
+    const labeled = labelScratchProjectGroups(groups, (environmentId) =>
+      environmentId === primaryEnvironmentId ? "Studio" : "Laptop",
+    );
+    expect(labeled.map((group) => group.displayName)).toEqual([
+      "No project · Studio",
+      "No project · Laptop",
+    ]);
+    expect(
+      labelScratchProjectGroups(groups.slice(0, 1), () => "Studio").map(
+        (group) => group.displayName,
+      ),
+    ).toEqual(["No project"]);
   });
 
   it("keeps the current environment when available and falls back otherwise", () => {

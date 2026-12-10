@@ -483,7 +483,9 @@ export const layerProduction = Layer.mergeAll(
       ),
     ),
   ),
-  AccountProfileThreadFiling.layer.pipe(Layer.provide(layerOrchestratorProvided)),
+  AccountProfileThreadFiling.layer.pipe(
+    Layer.provide(Layer.merge(layerOrchestratorProvided, layerManagedProjectFoldersProvided)),
+  ),
   HiddenAutoArchiveWorker.layer.pipe(
     Layer.provide(Layer.mergeAll(ProjectionStore.layer, layerOrchestratorProvided)),
   ),

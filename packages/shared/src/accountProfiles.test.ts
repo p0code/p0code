@@ -351,27 +351,18 @@ describe("project separation", () => {
     ).toBe(true);
   });
 
-  it("keeps an unfiled scratch project in every profile and files it once assigned", () => {
-    // An unfiled "No project" stays reachable from every profile.
-    expect(
-      isProjectInActiveAccountProfile(projectSettings("personal"), scratchProject, {
-        isScratch: true,
-      }),
-    ).toBe(true);
-    expect(
-      isProjectInActiveAccountProfile(projectSettings("work"), scratchProject, {
-        isScratch: true,
-      }),
-    ).toBe(true);
-
-    // Filed, it follows its profile like any project, and its threads follow it.
+  it("never files a scratch project as a whole", () => {
+    const thread = ThreadId.make("thread-personal");
     const filedScratch = {
       ...projectSettings("personal"),
+      // A stray project-level entry (no current UI writes one) must not take over the project.
       projectAccountProfileIds: { [scratchProject]: work },
-      threadAccountProfileIds: { [ThreadId.make("thread-personal")]: personalProfile },
+      threadAccountProfileIds: { [thread]: personalProfile },
     };
+
+    // The project stays reachable from every profile; only its threads are filed.
     expect(isProjectInActiveAccountProfile(filedScratch, scratchProject, { isScratch: true })).toBe(
-      false,
+      true,
     );
     expect(
       isProjectInActiveAccountProfile(
@@ -380,23 +371,41 @@ describe("project separation", () => {
         { isScratch: true },
       ),
     ).toBe(true);
+
+    // The thread's own profile wins, so it stays in Personal instead of following the project.
     expect(
-      isThreadInActiveAccountProfile(filedScratch, {
-        id: ThreadId.make("thread-personal"),
+      threadAccountProfile(filedScratch, {
+        id: thread,
         projectId: scratchProject,
         isScratchProject: true,
-      }),
-    ).toBe(false);
+      })?.id,
+    ).toBe(personalProfile);
     expect(
       isThreadInActiveAccountProfile(
         { ...filedScratch, activeAccountProfileId: work },
-        {
-          id: ThreadId.make("thread-personal"),
-          projectId: scratchProject,
-          isScratchProject: true,
-        },
+        { id: thread, projectId: scratchProject, isScratchProject: true },
       ),
-    ).toBe(true);
+    ).toBe(false);
+
+    // A new No project thread is still filed under the active profile, not the stray project one.
+    expect(
+      newThreadAccountProfilePatch(filedScratch, {
+        id: ThreadId.make("thread-new"),
+        projectId: scratchProject,
+        isScratchProject: true,
+      }),
+    ).toEqual({ threadAccountProfileIds: { [ThreadId.make("thread-new")]: personalProfile } });
+    expect(
+      threadAccountProfileMove(filedScratch, {
+        id: thread,
+        projectId: scratchProject,
+        isScratchProject: true,
+      }),
+    ).toEqual({
+      scope: "thread",
+      profiles: filedScratch.accountProfiles,
+      assignedId: personalProfile,
+    });
   });
 
   it("hides nothing with a single profile", () => {

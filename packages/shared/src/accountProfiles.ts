@@ -317,9 +317,9 @@ export function projectAccountProfile(
 }
 
 /**
- * A thread in a regular project follows its project's profile (explicit or home). Otherwise
- * (scratch/"No project" or unknown project), it follows its project's explicit profile, else its
- * own profile, else the first (home) profile.
+ * A thread in a regular project follows its project's profile (explicit or home). A scratch
+ * ("No project") thread is never filed as part of its project: it follows its own profile, else
+ * the first (home) profile. An unknown project follows its explicit profile, else its own.
  */
 export function threadAccountProfile(
   settings: ThreadProfileSettings,
@@ -327,6 +327,12 @@ export function threadAccountProfile(
 ): AccountProfile | undefined {
   if (thread.projectId !== null && thread.isScratchProject === false) {
     return projectAccountProfile(settings, thread.projectId);
+  }
+  if (thread.isScratchProject === true) {
+    return (
+      existingProfile(settings, settings.threadAccountProfileIds[thread.id]) ??
+      homeAccountProfile(settings)
+    );
   }
   return (
     (thread.projectId === null
@@ -360,7 +366,11 @@ export function threadAccountProfileMove(
     return { scope: "project", profiles, assignedId };
   }
   if (thread.projectId !== null && thread.isScratchProject !== true) return undefined;
-  if (thread.projectId !== null && explicitProjectAccountProfile(settings, thread.projectId)) {
+  if (
+    thread.projectId !== null &&
+    thread.isScratchProject === undefined &&
+    explicitProjectAccountProfile(settings, thread.projectId)
+  ) {
     return undefined;
   }
   const assignedId = threadAccountProfile(settings, thread)?.id ?? null;
@@ -377,22 +387,19 @@ function shownUnderActiveProfile(
 }
 
 /**
- * Whether a project shows under the active profile. An unfiled scratch ("No project") stays in
- * every profile; once a project is filed, scratch included, it shows only there.
+ * Whether a project shows under the active profile. Scratch ("No project") stays in every profile:
+ * its threads are filed one by one, never as a project.
  */
 export function isProjectInActiveAccountProfile(
   settings: ProjectProfileSettings | null | undefined,
   projectId: ProjectId,
   options?: { readonly isScratch?: boolean | undefined },
 ): boolean {
-  if (settings == null) return true;
-  if (
-    options?.isScratch === true &&
-    explicitProjectAccountProfile(settings, projectId) === undefined
-  ) {
-    return true;
-  }
-  return shownUnderActiveProfile(settings, projectAccountProfile(settings, projectId));
+  return (
+    settings == null ||
+    options?.isScratch === true ||
+    shownUnderActiveProfile(settings, projectAccountProfile(settings, projectId))
+  );
 }
 
 /** Whether a thread shows under the active profile. Never hides with fewer than two profiles. */
@@ -442,15 +449,20 @@ export function newProjectAccountProfilePatch(
     : { projectAccountProfileIds: { [projectId]: active.id } };
 }
 
-/** Files a new thread under the active profile unless its project already places it. */
+/** Files a new thread under the active profile unless its regular project already places it. */
 export function newThreadAccountProfilePatch(
   settings: ThreadProfileSettings,
   thread: ProfiledThread,
 ): Pick<ServerSettingsPatch, "threadAccountProfileIds"> | undefined {
   const active = activeProfileWhenSeparating(settings);
   if (active === undefined) return undefined;
-  if (thread.projectId !== null && explicitProjectAccountProfile(settings, thread.projectId))
+  if (
+    thread.projectId !== null &&
+    thread.isScratchProject !== true &&
+    explicitProjectAccountProfile(settings, thread.projectId)
+  ) {
     return undefined;
+  }
   return { threadAccountProfileIds: { [thread.id]: active.id } };
 }
 

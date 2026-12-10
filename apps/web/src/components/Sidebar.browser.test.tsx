@@ -55,6 +55,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { createSidebarListMotion } from "./Sidebar.motion";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider } from "./ui/sidebar";
@@ -1259,5 +1260,69 @@ describe("sidebar list motion", () => {
       ),
     ).toHaveLength(0);
     expect(overlappingGhosts(screen.container)).toHaveLength(0);
+  });
+});
+
+describe("sidebar list motion transitions", () => {
+  function mountMotionList() {
+    const viewport = document.createElement("div");
+    viewport.dataset.slot = "scroll-area-viewport";
+    viewport.style.cssText = "display:flex;flex-direction:column;height:400px;overflow:auto";
+    const list = document.createElement("ul");
+    list.style.cssText =
+      "position:relative;display:flex;flex-direction:column;gap:1px;flex:1;margin:0;padding:0;list-style:none";
+    viewport.append(list);
+    document.body.append(viewport);
+    const motion = createSidebarListMotion(list);
+    const add = (id: string) => {
+      const row = document.createElement("li");
+      row.dataset.sidebarRow = id;
+      row.textContent = id;
+      row.style.cssText = "height:36px;flex:none";
+      list.append(row);
+      return row;
+    };
+    return {
+      list,
+      add,
+      motion,
+      [Symbol.dispose]: () => {
+        motion.dispose();
+        viewport.remove();
+      },
+    };
+  }
+
+  function ghosts(list: HTMLElement) {
+    return [...list.querySelectorAll(":scope > li[inert]")];
+  }
+
+  it("still fades a row removed from the middle of the list", () => {
+    using mounted = mountMotionList();
+    for (const id of ["a", "b", "c", "d"]) mounted.add(id);
+    mounted.motion.update(false);
+
+    mounted.list.children[1]!.remove();
+    mounted.motion.update(true);
+
+    expect(ghosts(mounted.list)).toHaveLength(1);
+  });
+
+  it("drops a fading copy when rows arrive in a later commit", () => {
+    using mounted = mountMotionList();
+    for (const id of ["a", "b", "c", "more"]) mounted.add(id);
+    mounted.motion.update(false);
+
+    // The "Show more" row unmounts on its own; nothing takes its slot yet.
+    mounted.list.children[3]!.remove();
+    mounted.motion.update(true);
+    expect(ghosts(mounted.list)).toHaveLength(1);
+
+    // The next commit lands the revealed rows in that slot.
+    mounted.add("d");
+    mounted.add("e");
+    mounted.motion.update(true);
+
+    expect(ghosts(mounted.list)).toHaveLength(0);
   });
 });
