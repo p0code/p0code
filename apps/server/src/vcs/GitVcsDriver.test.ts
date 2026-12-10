@@ -232,6 +232,19 @@ it.effect("ignores macOS app data in a home-rooted repository", () =>
     );
     assert.isFalse(yield* fileSystem.exists(scratch));
     assert.equal(yield* fileSystem.readFileString(secret), "library data");
+
+    // Committing everything leaves app data out, including when some of it is gitignored.
+    const committedPaths = Effect.map(git(["ls-tree", "-r", "--name-only", "HEAD"]), (result) =>
+      result.stdout.split("\n").filter(Boolean),
+    );
+    yield* fileSystem.writeFileString(path.join(home, ".zshrc"), "export A=2\n");
+    yield* withMacosHome(driver.commit(home, "Commit all", "", { stage: {} }));
+    assert.deepEqual(yield* committedPaths, [".zshrc"]);
+    yield* fileSystem.makeDirectory(path.join(home, ".Trash"));
+    yield* fileSystem.writeFileString(path.join(home, ".Trash", "old.txt"), "trash");
+    yield* fileSystem.writeFileString(path.join(home, ".gitignore"), "Library/\n");
+    yield* withMacosHome(driver.commit(home, "Ignore library", "", { stage: {} }));
+    assert.deepEqual(yield* committedPaths, [".gitignore", ".zshrc"]);
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 

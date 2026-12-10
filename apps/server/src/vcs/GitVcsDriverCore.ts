@@ -1994,6 +1994,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   ): Effect.Effect<void, GitCommandError> =>
     executeGit(operation, cwd, args, options).pipe(Effect.asVoid);
 
+  // `git add` fails on an exclude naming an ignored path, and Git skips ignored paths anyway.
+  const appDataAddPathspecs = Effect.fn("appDataAddPathspecs")(function* (cwd: string) {
+    const exclusions = yield* appDataGitExclusions(cwd);
+    if (exclusions.length === 0) return [];
+    // ./ avoids leading : pathspec magic; check-ignore echoes each ignored path as given.
+    const ignored = yield* executeGit(
+      "GitVcsDriver.commit.appDataIgnored",
+      cwd,
+      [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "check-ignore", "--no-index", "-z", "--stdin"],
+      { stdin: `${exclusions.map((p) => `./${p}`).join("\0")}\0`, allowNonZeroExit: true },
+    );
+    const ignoredPaths = new Set(ignored.stdout.split("\0"));
+    const kept = exclusions.filter((p) => !ignoredPaths.has(`./${p}`));
+    return kept.length === 0 ? [] : ["--", ":/", ...kept.map((p) => `:(exclude,literal)${p}`)];
+  });
+
   const runGitStdout = (
     operation: string,
     cwd: string,
@@ -4797,7 +4813,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       yield* runGit(
         "GitVcsDriver.commit.addAll",
         cwd,
-        [...config, "add", "-A"],
+        [...config, "add", "-A", ...(yield* appDataAddPathspecs(cwd))],
         env ? { env } : {},
       );
     }
