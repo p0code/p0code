@@ -114,8 +114,9 @@ describe("ProjectCostService", () => {
       const cost = yield* service.readProjectCost({ projectId: PROJECT, threadId: THREAD_1 });
 
       assert.closeTo(cost.thread?.costUsd ?? Number.NaN, 700 * 0.001, 1e-9);
-      // The project total stays the project's own threads.
-      assert.closeTo(cost.project.costUsd, 1100 * 0.001, 1e-9);
+      // The project counts its threads' subagents too, even one that ran in another project,
+      // so a thread never costs more than its project.
+      assert.closeTo(cost.project.costUsd, 1500 * 0.001, 1e-9);
     }).pipe(Effect.provide(layer)),
   );
 

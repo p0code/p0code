@@ -178,14 +178,25 @@ const make = Effect.gen(function* () {
 
   // Uncached input is the remainder after cache reads and writes; local commands are skipped.
   // Thread columns cover the thread plus every subagent thread under it; an empty id matches none.
+  // Project columns cover the project's threads plus their subagents, wherever those ran, so a
+  // thread never costs more than its project.
   const readModelTokens = (input: ProjectCostInput) =>
     sql<ModelTokenRow>`
-      WITH RECURSIVE family(thread_id) AS (
+      WITH RECURSIVE parents(thread_id, parent_id) AS MATERIALIZED (
+        -- Read each parent link once; walking the JSON on every step took a second on a big history.
+        SELECT thread_id, json_extract(payload_json, '$.lineage.parentThreadId')
+        FROM orchestration_v2_projection_threads
+        WHERE json_extract(payload_json, '$.lineage.parentThreadId') IS NOT NULL
+      ),
+      family(thread_id) AS (
         SELECT ${input.threadId ?? ""}
         UNION
-        SELECT child.thread_id
-        FROM orchestration_v2_projection_threads child
-        JOIN family ON json_extract(child.payload_json, '$.lineage.parentThreadId') = family.thread_id
+        SELECT parents.thread_id FROM parents JOIN family ON parents.parent_id = family.thread_id
+      ),
+      project_family(thread_id) AS (
+        SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${input.projectId}
+        UNION
+        SELECT parents.thread_id FROM parents JOIN project_family ON parents.parent_id = project_family.thread_id
       )
       SELECT
         model,
@@ -199,7 +210,7 @@ const make = Effect.gen(function* () {
         SUM(CASE WHEN is_family THEN output ELSE 0 END) AS threadOutputTokens
       FROM (
         SELECT
-          th.project_id = ${input.projectId} AS in_project,
+          pt.thread_id IN (SELECT thread_id FROM project_family) AS in_project,
           pt.thread_id IN (SELECT thread_id FROM family) AS is_family,
           COALESCE(
             json_extract(pt.payload_json, '$.model'),
@@ -212,7 +223,7 @@ const make = Effect.gen(function* () {
           COALESCE(json_extract(pt.payload_json, '$.turnTokenUsage.outputTokens'), 0) AS output
         FROM orchestration_v2_projection_threads th
         JOIN orchestration_v2_projection_provider_turns pt ON pt.thread_id = th.thread_id
-        WHERE (th.project_id = ${input.projectId} OR pt.thread_id IN (SELECT thread_id FROM family))
+        WHERE (pt.thread_id IN (SELECT thread_id FROM project_family) OR pt.thread_id IN (SELECT thread_id FROM family))
           AND json_extract(pt.payload_json, '$.turnTokenUsage.usageStatus') IN ('complete', 'partial')
           AND COALESCE(json_extract(pt.payload_json, '$.turnTokenUsage.localCommand'), 0) = 0
       )
