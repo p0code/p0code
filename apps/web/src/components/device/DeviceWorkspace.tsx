@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/device/screenshot";
 import { refreshDeviceHubAccess, useDeviceHubAccess } from "~/state/device";
 import { DeviceControlsRail } from "./DeviceControlsRail";
-import { DeviceStreamView } from "./DeviceStreamView";
+import { DeviceStreamView, type DeviceStreamHandle } from "./DeviceStreamView";
 import { DeviceToolsPanel } from "./DeviceToolsPanel";
 import { useDeviceControls } from "./useDeviceControls";
 
@@ -33,7 +33,7 @@ export function DeviceWorkspace(props: {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [axOverlay, setAxOverlay] = useState(false);
   const [screenshotPending, setScreenshotPending] = useState(false);
-  const [screenshotError, setScreenshotError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   // A capture always finishes, even if the panel hides or closes meanwhile; the user asked for it.
   const capturing = useRef(false);
   const access = useDeviceHubAccess(props.environmentId, props.device.hostId);
@@ -48,7 +48,7 @@ export function DeviceWorkspace(props: {
     if (!access || capturing.current || !props.visible) return;
     capturing.current = true;
     setScreenshotPending(true);
-    setScreenshotError(null);
+    setActionError(null);
     return captureDeviceScreenshot(
       { access, platform: props.device.platform, deviceId: props.device.id },
       // Never aborted: see `capturing` above.
@@ -68,21 +68,33 @@ export function DeviceWorkspace(props: {
       .catch((cause: unknown) => {
         if (isDeviceScreenshotError(cause) && cause.status === 401)
           refreshDeviceHubAccess(props.environmentId);
-        setScreenshotError(
-          thrownErrorMessage(cause, m) ?? gt`Screenshot capture failed. Try again.`,
-        );
+        setActionError(thrownErrorMessage(cause, m) ?? gt`Screenshot capture failed. Try again.`);
       })
       .finally(() => {
         capturing.current = false;
         setScreenshotPending(false);
       });
   };
+  // For touch screens and anyone who didn't know ⌘V works once the screen has focus.
+  const pasteClipboard = (handle: DeviceStreamHandle | null) => {
+    setActionError(null);
+    navigator.clipboard
+      .readText()
+      .then((text) => {
+        if (text) handle?.sendText(text);
+      })
+      .catch(() =>
+        setActionError(
+          gt`Couldn't read the clipboard. Click the device screen and press ⌘V instead.`,
+        ),
+      );
+  };
   return (
     <>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {screenshotError || (controls.error && !toolsOpen) ? (
+        {actionError || (controls.error && !toolsOpen) ? (
           <p role="alert" className="px-3 py-2 text-xs text-destructive">
-            {screenshotError ?? controls.error}
+            {actionError ?? controls.error}
           </p>
         ) : null}
         <div className="min-h-0 flex-1">
@@ -106,6 +118,7 @@ export function DeviceWorkspace(props: {
                 controls={controls}
                 screenshotPending={screenshotPending}
                 onScreenshot={() => void saveScreenshot()}
+                onPaste={() => pasteClipboard(view.handle)}
                 toolsOpen={toolsOpen}
                 onTools={() => setToolsOpen(!toolsOpen)}
                 onFloat={props.onFloat}

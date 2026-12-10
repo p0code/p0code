@@ -2,6 +2,7 @@ import type { DeviceHostSummary, DevicePlatform } from "@t3tools/contracts";
 import {
   Camera,
   ChevronLeft,
+  ClipboardPaste,
   Home,
   Keyboard,
   Box,
@@ -44,6 +45,7 @@ export function DeviceControlsRail(props: {
   controls: DeviceControls;
   screenshotPending: boolean;
   onScreenshot: () => void;
+  onPaste: () => void;
   toolsOpen: boolean;
   onTools: () => void;
   onFloat: () => void;
@@ -212,6 +214,14 @@ export function DeviceControlsRail(props: {
             <Camera />
           </RailButton>
         )}
+        <RailButton
+          tooltipSide={popupSide}
+          label={gt`Paste into device`}
+          disabled={inputDisabled}
+          onClick={props.onPaste}
+        >
+          <ClipboardPaste />
+        </RailButton>
         <Menu>
           <MenuTrigger
             render={
