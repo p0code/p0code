@@ -17739,6 +17739,31 @@
     " min. Działające agenty zatrzymują się przy restarcie."
   ],
   "c56b618d212bf018": "Uruchom ponownie i odzyskaj",
+  "3e821a32cf30fe18": [
+    "Usunąć wszystkie foldery node_modules, .next, .turbo i .venv w projektach i worktree na ",
+    ["machine"],
+    "? Serwery deweloperskie, które z nich korzystają, przestaną działać do ponownej instalacji."
+  ],
+  "11c0a38c39c7fc16": "Nie udało się usunąć folderów zależności.",
+  "0d87c59754f10c7f": "Nie ma nic do usunięcia.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunięto ", ["count"], " folder i zwolniono ", ["size"], "."],
+        "few": ["Usunięto ", ["count"], " foldery i zwolniono ", ["size"], "."],
+        "many": ["Usunięto ", ["count"], " folderów i zwolniono ", ["size"], "."],
+        "other": ["Usunięto ", ["count"], " folderu i zwolniono ", ["size"], "."]
+      }
+    ]
+  ],
+  "3138a45e975cecd6": ["Pominięto ", ["count"], " używanych przez działające wątki."],
+  "4f6e865a999d0dd1": ["Nie udało się usunąć: ", ["count"], "."],
+  "a0f461534d81f555": "Usuń foldery zależności",
+  "e7aeab0c158709a9": "Usuwa node_modules, .next, .turbo i .venv w każdym projekcie i worktree. Foldery używane przez działające wątki zostają.",
+  "78b926809086135f": "Usuwanie…",
+  "dda0b75fc5854fda": "Usuń",
   "69a884e0636c4ba8": ["Signed in as ", ["account"]],
   "0739a81c1e02a6b3": "Zalogowano.",
   "8b7fa7359bc5eed1": "Rozpoczynanie logowania…",
@@ -22050,7 +22075,6 @@
   "f6c8a58623c3a00c": ["Nie udało się uruchomić czyszczenia na ", ["label"]],
   "9672487a555c8e95": "Czyszczenie",
   "412ef0a0a8c7d228": "Włącz regułę czyszczenia, aby tego użyć.",
-  "78b926809086135f": "Usuwanie…",
   "13d078f8b571281a": "Usuń teraz",
   "658e08b27c9e0eeb": "Ostatnie uruchomienie",
   "4b2f52e1b5de48cb": "Zaktualizuj wybrane środowiska, aby używały czyszczenia pamięci, albo wybierz komputer, który je obsługuje.",

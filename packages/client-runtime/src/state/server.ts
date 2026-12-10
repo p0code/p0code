@@ -2099,6 +2099,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverRunStorageCleanup,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    purgeDependencyFolders: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:purge-dependency-folders",
+      tag: WS_METHODS.serverPurgeDependencyFolders,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     importLegacyKeychain: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:import-legacy-keychain",
       tag: WS_METHODS.serverImportLegacyKeychain,

@@ -3539,6 +3539,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverInspectStorage]: () => storageCleanup.inspectStorage,
         [WS_METHODS.serverPurgeAgentStorage]: ({ plan }) => storageCleanup.purgeAgentStorage(plan),
         [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
+        [WS_METHODS.serverPurgeDependencyFolders]: () => storageCleanup.purgeDependencyFolders,
         [WS_METHODS.serverImportLegacyKeychain]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* () {

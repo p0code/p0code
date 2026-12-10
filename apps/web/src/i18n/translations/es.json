@@ -16359,6 +16359,30 @@
     " min. Los agentes en ejecución se detienen al reiniciarse."
   ],
   "c56b618d212bf018": "Reiniciar y recuperar",
+  "3e821a32cf30fe18": [
+    "¿Eliminar todas las carpetas node_modules, .next, .turbo y .venv de tus proyectos y worktrees en ",
+    ["machine"],
+    "? Los servidores de desarrollo que las usan dejarán de funcionar hasta que reinstales."
+  ],
+  "11c0a38c39c7fc16": "No se pudieron eliminar las carpetas de dependencias.",
+  "0d87c59754f10c7f": "No hay nada que eliminar.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se eliminó ", ["count"], " carpeta y se liberaron ", ["size"], "."],
+        "many": ["Se eliminaron ", ["count"], " carpetas y se liberaron ", ["size"], "."],
+        "other": ["Se eliminaron ", ["count"], " carpetas y se liberaron ", ["size"], "."]
+      }
+    ]
+  ],
+  "3138a45e975cecd6": ["Se omitieron ", ["count"], " en uso por hilos en ejecución."],
+  "4f6e865a999d0dd1": [["count"], " no se pudieron eliminar."],
+  "a0f461534d81f555": "Eliminar carpetas de dependencias",
+  "e7aeab0c158709a9": "Elimina node_modules, .next, .turbo y .venv en cada proyecto y worktree. Se conservan las carpetas que usan hilos en ejecución.",
+  "78b926809086135f": "Eliminando…",
+  "dda0b75fc5854fda": "Eliminar",
   "69a884e0636c4ba8": ["Sesión iniciada como ", ["account"]],
   "0739a81c1e02a6b3": "Sesión iniciada.",
   "8b7fa7359bc5eed1": "Iniciando sesión…",
@@ -20598,7 +20622,6 @@
   "f6c8a58623c3a00c": ["No se pudo ejecutar la limpieza en ", ["label"]],
   "9672487a555c8e95": "Limpieza",
   "412ef0a0a8c7d228": "Activa una regla de limpieza para usar esto.",
-  "78b926809086135f": "Eliminando…",
   "13d078f8b571281a": "Eliminar ahora",
   "658e08b27c9e0eeb": "Última ejecución",
   "4b2f52e1b5de48cb": "Actualiza los entornos seleccionados para usar la limpieza de almacenamiento, o elige una máquina que la admita.",

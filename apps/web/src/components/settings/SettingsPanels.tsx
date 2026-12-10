@@ -38,7 +38,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { m as resolveMessage } from "~/i18n/messages";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom, useEnvironmentsWithScope } from "~/state/session";
@@ -115,6 +115,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { AgentStorageUsage } from "./AgentStorageUsage";
+import { DependencyFoldersPurge } from "./DependencyFoldersPurge";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
@@ -2716,11 +2717,19 @@ export function AboutSettingsPanel() {
       {storageEnvironments.length === 0 ? null : (
         <SettingsSection id="storage" title={gt`Storage`}>
           {storageEnvironments.map((environment) => (
-            <AgentStorageUsage
-              key={environment.environmentId}
-              environmentId={environment.environmentId}
-              label={environment.label}
-            />
+            <Fragment key={environment.environmentId}>
+              <AgentStorageUsage
+                environmentId={environment.environmentId}
+                label={environment.label}
+              />
+              {environment.serverConfig?.environment.capabilities.dependencyFolderPurge ===
+                true && (
+                <DependencyFoldersPurge
+                  environmentId={environment.environmentId}
+                  label={environment.label}
+                />
+              )}
+            </Fragment>
           ))}
         </SettingsSection>
       )}
