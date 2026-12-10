@@ -8,12 +8,14 @@ import * as P0Deploy from "@t3tools/p0deploy";
 import { checkDeployProvider, type DeployProvider, PluginError } from "@t3tools/plugin-api";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Digest from "effect/crypto/Digest";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
+import { p0deployConfigHash } from "./snapshot.ts";
 
 export const P0DEPLOY_PROVIDER_ID = "p0deploy" as const;
 
@@ -87,6 +89,7 @@ const sshVersion: Effect.Effect<void, P0Deploy.DeployError, P0Deploy.Shell> = Ef
 export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* () {
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
+  const digester = yield* Digest.Digest;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   /** A generated or hand-written config may not point the build outside the folder being deployed. */
@@ -181,6 +184,19 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
         });
       }
       const loaded = yield* load(directory);
+      if (input.source.providerConfigHash !== undefined) {
+        const hash = yield* p0deployConfigHash(loaded.config).pipe(
+          Effect.provideService(Digest.Digest, digester),
+          Effect.mapError(pluginError),
+        );
+        if (hash !== input.source.providerConfigHash) {
+          return yield* new PluginError({
+            message:
+              "The p0deploy config changed while this deploy was approved. Approve the new request first.",
+          });
+        }
+      }
+      // P0Deploy.up uses the config this call loaded and verified, so it never re-reads it.
       const result = yield* runP0(P0Deploy.up(loaded));
       const url = result.targets.flatMap((target) => target.urls)[0];
       return {

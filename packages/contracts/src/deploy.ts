@@ -145,6 +145,8 @@ export const DeploySource = Schema.Struct({
   directory: Schema.optionalKey(TrimmedNonEmptyString),
   /** Build-time variables. */
   env: Schema.optionalKey(DeployEnvVars),
+  /** A config snapshot's digest an approval checked, so the provider can verify what it reads. */
+  providerConfigHash: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type DeploySource = typeof DeploySource.Type;
 

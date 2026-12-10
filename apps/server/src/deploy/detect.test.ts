@@ -83,6 +83,22 @@ describe("detectProject", () => {
           const detection = yield* detectProject(directory);
           expect(detection?.framework).toBe("static");
           expect(detection?.generated).toContain("FROM nginx:alpine");
+          expect(detection?.generatedDockerignore).toContain(".npmrc");
+          expect(detection?.generatedDockerignore).toContain("package*.json");
+          expect(detection?.generatedDockerignore).toContain("src");
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("does not static-serve a project that has a build script", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({ scripts: { build: "vite build" } }),
+        "index.html": "<h1>Hi</h1>",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          expect(yield* detectProject(directory)).toBeNull();
         }),
     ).pipe(Effect.runPromise);
   });
