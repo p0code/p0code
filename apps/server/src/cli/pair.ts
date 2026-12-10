@@ -261,7 +261,8 @@ const probeEnvironmentDescriptor: (
   function* (baseUrl: string) {
     const client = yield* HttpClient.HttpClient;
     // Servers of different ages answer different paths; anything else (the web app's HTML
-    // fallback, a 404) means "try the next one".
+    // fallback, a 404, a proxy failing one path) means "try the next one".
+    let unreachable = false;
     for (const path of ENVIRONMENT_DESCRIPTOR_PATHS) {
       const request = HttpClientRequest.get(new URL(path, baseUrl).toString());
       const outcome = yield* client.execute(request).pipe(
@@ -282,11 +283,12 @@ const probeEnvironmentDescriptor: (
           orElse: () => Effect.succeed<EnvironmentProbeResult>({ _tag: "unreachable" }),
         }),
       );
-      if (outcome._tag !== "not-a-p0-server") {
-        return outcome;
-      }
+      if (outcome._tag === "descriptor") return outcome;
+      if (outcome._tag === "unreachable") unreachable = true;
     }
-    return { _tag: "not-a-p0-server" } as const;
+    return unreachable
+      ? ({ _tag: "unreachable" } as const)
+      : ({ _tag: "not-a-p0-server" } as const);
   },
   Effect.catch((outcome) => Effect.succeed(outcome)),
 );

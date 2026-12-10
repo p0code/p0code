@@ -77,6 +77,21 @@ const captureStdout = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     }),
   );
 
+// `p0 pair` shows the token by default only when stdout is a terminal.
+const withStdoutTty = <A, E, R>(isTTY: boolean, effect: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const previous = process.stdout.isTTY;
+      process.stdout.isTTY = isTTY;
+      return previous;
+    }),
+    () => effect,
+    (previous) =>
+      Effect.sync(() => {
+        process.stdout.isTTY = previous;
+      }),
+  );
+
 const testDescriptor = {
   environmentId: "pair-test-environment",
   label: "pair-test",
@@ -316,9 +331,13 @@ describe("p0 pair", () => {
         assert.deepEqual(credentials[0]?.scopes, AuthStandardClientScopes);
 
         // The default off a terminal (and --no-show-token) omit the token, QR code, and app link.
-        const safe = yield* captureStdout(runCli(["pair", "--base-dir", baseDir]));
-        const forcedHidden = yield* captureStdout(
-          runCli(["pair", "--base-dir", baseDir, "--no-show-token"]),
+        const safe = yield* withStdoutTty(
+          false,
+          captureStdout(runCli(["pair", "--base-dir", baseDir])),
+        );
+        const forcedHidden = yield* withStdoutTty(
+          true,
+          captureStdout(runCli(["pair", "--base-dir", baseDir, "--no-show-token"])),
         );
         for (const hidden of [safe, forcedHidden]) {
           assert.include(hidden, `Pairing URL: ${origin}/pair`);
@@ -328,6 +347,14 @@ describe("p0 pair", () => {
           assert.isFalse(hidden.includes("█") || hidden.includes("▀") || hidden.includes("▄"));
           assert.include(hidden, "Re-run with --show-token");
         }
+
+        // In a terminal the token shows without asking.
+        const interactive = yield* withStdoutTty(
+          true,
+          captureStdout(runCli(["pair", "--base-dir", baseDir])),
+        );
+        assert.match(interactive, /Token: [A-Z2-9]+/);
+        assert.include(interactive, "/pair#token=");
       }),
     ).pipe(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
