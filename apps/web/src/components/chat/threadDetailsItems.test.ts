@@ -24,19 +24,22 @@ describe("thread details items", () => {
       context: true,
       gitActions: false,
     },
-  ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
-    const visibility = resolveThreadDetailsVisibility({
-      threadDetailsItems: row.items,
-      threadDetailsUsageEnabled: row.legacy,
-    });
-    expect(visibility.usage).toBe(row.usage);
-    expect(visibility.context).toBe(row.context);
-    // Context window and Machine load show by default; Usage limits still opt in.
-    expect(visibility.machineLoad).toBe(true);
-    expect(visibility.servers).toBe(true);
-    expect(visibility.gitActions).toBe(row.gitActions);
-    expect(visibility.repositories).toBe(false);
-  });
+  ])(
+    "resolves Usage from overrides and the retired Labs flag, and Context from overrides: %o",
+    (row) => {
+      const visibility = resolveThreadDetailsVisibility({
+        threadDetailsItems: row.items,
+        threadDetailsUsageEnabled: row.legacy,
+      });
+      expect(visibility.usage).toBe(row.usage);
+      expect(visibility.context).toBe(row.context);
+      // Context window and Machine load show by default; Usage limits still opt in.
+      expect(visibility.machineLoad).toBe(true);
+      expect(visibility.servers).toBe(true);
+      expect(visibility.gitActions).toBe(row.gitActions);
+      expect(visibility.repositories).toBe(false);
+    },
+  );
 
   it("honors an explicit opt-out of Context window and Machine load", () => {
     const visibility = resolveThreadDetailsVisibility({
