@@ -138,9 +138,25 @@ describe("Antigravity usage limits", () => {
             `[ "$HOME" = ${USER_HOME} ] || { echo 'Error: Please sign in to view account usage.' >&2; exit 1; }`,
             `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
           ].join("\n"),
-        });
+        }).pipe(Effect.provideService(HostProcess.Platform, "darwin"));
         expect(limits.unavailable).toBeUndefined();
         expect(limits.windows).toHaveLength(3);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("asks for sign-in off macOS without a profile token", () =>
+      Effect.gen(function* () {
+        if (yield* HostProcess.isWindows) return;
+        // The real home's CLI sign-in may be another account, so it is never read.
+        const limits = yield* probeWith({
+          signedIn: false,
+          script: `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
+        }).pipe(Effect.provideService(HostProcess.Platform, "linux"));
+        expect(limits.windows).toEqual([]);
+        expect(limits.unavailable).toEqual({
+          reason: "unsupported",
+          message: "Sign in with Google to see Antigravity limits.",
+        });
       }).pipe(Effect.scoped),
     );
 
