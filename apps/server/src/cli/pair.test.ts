@@ -310,13 +310,9 @@ describe("p0 pair", () => {
         assert.equal(credentials[0]?.label, "p0 pair");
         assert.deepEqual(credentials[0]?.scopes, AuthStandardClientScopes);
 
-        // Plaintext output is opt-in: the default hides the token and still prints the QR.
-        const safe = yield* captureStdout(runCli(["pair", "--base-dir", baseDir]));
-        assert.include(safe, `Pairing URL: ${origin}/pair`);
-        assert.notInclude(safe, "#token=");
-        assert.notInclude(safe, "Token:");
-        assert.include(safe, "Pass --show-token to print it.");
-        assert.isTrue(safe.includes("█") || safe.includes("▀") || safe.includes("▄"));
+        const withoutFlag = yield* captureStdout(runCli(["pair", "--base-dir", baseDir]));
+        assert.match(withoutFlag, /Pairing URL: .*\/pair#token=[A-Z2-9]+/);
+        assert.include(withoutFlag, "Token: ");
       }),
     ).pipe(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

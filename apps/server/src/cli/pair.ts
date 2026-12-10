@@ -11,7 +11,7 @@ import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
-import { buildPairingAppLink, stripPairingTokenFromUrl } from "@t3tools/shared/remote";
+import { buildPairingAppLink } from "@t3tools/shared/remote";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import {
   buildTailscaleHttpsBaseUrl,
@@ -219,28 +219,19 @@ const formatPairOutput = (input: {
   readonly token: string;
   readonly expiresAt: DateTime.Utc;
   readonly notes: ReadonlyArray<string>;
-  /** Plaintext credentials are opt-in, so captured output is safe to paste into a report. */
-  readonly showToken: boolean;
-}): string => {
-  const displayPairingUrl = input.showToken
-    ? input.pairingUrl
-    : stripPairingTokenFromUrl(new URL(input.pairingUrl)).toString();
-  return [
+}): string =>
+  [
     `Pairing with ${input.serverLabel} (${input.origin}).`,
     "",
     renderTerminalQrCode(input.pairingUrl),
     "",
-    `Pairing URL: ${displayPairingUrl}`,
-    `App link: ${buildPairingAppLink(displayPairingUrl)}`,
-    ...(input.showToken ? [`Token: ${input.token}`] : []),
+    `Pairing URL: ${input.pairingUrl}`,
+    `App link: ${buildPairingAppLink(input.pairingUrl)}`,
+    `Token: ${input.token}`,
     `Expires: ${DateTime.formatIso(input.expiresAt)}`,
-    ...(input.showToken
-      ? []
-      : ["", "Note: The token is hidden from this output. Pass --show-token to print it."]),
     ...input.notes.flatMap((note) => ["", `Note: ${note}`]),
     "",
   ].join("\n");
-};
 
 type EnvironmentProbeResult =
   | { readonly _tag: "descriptor"; readonly descriptor: ExecutionEnvironmentDescriptor }
@@ -540,7 +531,7 @@ const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
 
 const showTokenFlag = Flag.Boolean("show-token").pipe(
   Flag.withDescription(
-    "Print the pairing token and a pairing URL that contains it. Off by default so captured output stays safe.",
+    "Deprecated and ignored: the pairing token is always printed. Accepted so existing scripts keep working.",
   ),
   Flag.withDefault(false),
 );
@@ -635,7 +626,6 @@ export const pairCommand = Command.make("pair", {
           token: issued.credential,
           expiresAt: issued.expiresAt,
           notes,
-          showToken: flags.showToken,
         }),
       );
     }).pipe(Effect.provide(FetchHttpClient.layer)),
