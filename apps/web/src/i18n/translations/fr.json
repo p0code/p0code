@@ -16429,6 +16429,30 @@
     " min. Les agents en cours s’arrêtent au redémarrage."
   ],
   "c56b618d212bf018": "Redémarrer et récupérer",
+  "3e821a32cf30fe18": [
+    "Supprimer tous les dossiers node_modules, .next, .turbo et .venv de vos projets et worktrees sur ",
+    ["machine"],
+    " ? Les serveurs de développement qui les utilisent ne fonctionneront plus jusqu’à la réinstallation."
+  ],
+  "11c0a38c39c7fc16": "Impossible de supprimer les dossiers de dépendances.",
+  "0d87c59754f10c7f": "Rien à supprimer.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " dossier supprimé, ", ["size"], " libérés."],
+        "many": ["", ["count"], " dossiers supprimés, ", ["size"], " libérés."],
+        "other": ["", ["count"], " dossiers supprimés, ", ["size"], " libérés."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": [["count"], " ignoré(s) car encore utilisé(s)."],
+  "4f6e865a999d0dd1": [["count"], " n’ont pas pu être supprimés."],
+  "a0f461534d81f555": "Supprimer les dossiers de dépendances",
+  "012c69037549f0d4": "Supprime node_modules, .next, .turbo et .venv dans chaque projet et worktree. Les dossiers utilisés par un fil en cours ou un terminal ouvert sont conservés.",
+  "78b926809086135f": "Suppression…",
+  "dda0b75fc5854fda": "Supprimer",
   "69a884e0636c4ba8": ["Connecté en tant que ", ["account"]],
   "0739a81c1e02a6b3": "Connecté.",
   "8b7fa7359bc5eed1": "Démarrage de la connexion…",
@@ -20687,7 +20711,6 @@
   "f6c8a58623c3a00c": ["Impossible d’exécuter le nettoyage sur ", ["label"]],
   "9672487a555c8e95": "Nettoyage",
   "412ef0a0a8c7d228": "Activez une règle de nettoyage pour utiliser cette option.",
-  "78b926809086135f": "Suppression…",
   "13d078f8b571281a": "Supprimer maintenant",
   "658e08b27c9e0eeb": "Dernière exécution",
   "4b2f52e1b5de48cb": "Mettez à jour les environnements sélectionnés pour utiliser le nettoyage du stockage, ou choisissez une machine qui le prend en charge.",

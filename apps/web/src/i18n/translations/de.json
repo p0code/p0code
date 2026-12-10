@@ -16413,6 +16413,29 @@
     " Min. offline. Laufende Agenten werden beim Neustart beendet."
   ],
   "c56b618d212bf018": "Neu starten und zurückgewinnen",
+  "3e821a32cf30fe18": [
+    "Alle Ordner node_modules, .next, .turbo und .venv in deinen Projekten und Worktrees auf ",
+    ["machine"],
+    "? Dev-Server, die sie nutzen, funktionieren erst nach einer Neuinstallation wieder."
+  ],
+  "11c0a38c39c7fc16": "Abhängigkeitsordner konnten nicht gelöscht werden.",
+  "0d87c59754f10c7f": "Nichts zu löschen.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " Ordner gelöscht und ", ["size"], " freigegeben."],
+        "other": ["", ["count"], " Ordner gelöscht und ", ["size"], " freigegeben."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": [["count"], " übersprungen, da noch in Benutzung."],
+  "4f6e865a999d0dd1": [["count"], " konnten nicht gelöscht werden."],
+  "a0f461534d81f555": "Abhängigkeitsordner löschen",
+  "012c69037549f0d4": "Löscht node_modules, .next, .turbo und .venv in jedem Projekt und Worktree. Ordner, die ein laufender Thread oder ein offenes Terminal nutzt, bleiben erhalten.",
+  "78b926809086135f": "Wird gelöscht…",
+  "dda0b75fc5854fda": "Löschen",
   "69a884e0636c4ba8": ["Angemeldet als ", ["account"]],
   "0739a81c1e02a6b3": "Angemeldet.",
   "8b7fa7359bc5eed1": "Anmeldung wird gestartet…",
@@ -20645,7 +20668,6 @@
   "f6c8a58623c3a00c": ["Bereinigung auf ", ["label"], " konnte nicht ausgeführt werden"],
   "9672487a555c8e95": "Bereinigung",
   "412ef0a0a8c7d228": "Schalte eine Bereinigungsregel ein, um das zu nutzen.",
-  "78b926809086135f": "Wird gelöscht…",
   "13d078f8b571281a": "Jetzt löschen",
   "658e08b27c9e0eeb": "Letzte Ausführung",
   "4b2f52e1b5de48cb": "Aktualisiere die ausgewählten Umgebungen, um die Speicherbereinigung zu nutzen, oder wähle einen Rechner, der sie unterstützt.",

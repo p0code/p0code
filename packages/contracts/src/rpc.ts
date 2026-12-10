@@ -560,6 +560,7 @@ import {
   StorageUsage,
   StorageInspectionError,
   AgentStoragePurgeResult,
+  DependencyFoldersPurgeResult,
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -758,6 +759,7 @@ export const WS_METHODS = {
   serverInspectStorage: "server.inspectStorage",
   serverPurgeAgentStorage: "server.purgeAgentStorage",
   serverRunStorageCleanup: "server.runStorageCleanup",
+  serverPurgeDependencyFolders: "server.purgeDependencyFolders",
   serverImportLegacyKeychain: "server.importLegacyKeychain",
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
@@ -1192,6 +1194,11 @@ const WsServerInspectStorageRpc = Rpc.make(WS_METHODS.serverInspectStorage, {
 const WsServerPurgeAgentStorageRpc = Rpc.make(WS_METHODS.serverPurgeAgentStorage, {
   payload: Schema.Struct({ plan: Schema.String }),
   success: AgentStoragePurgeResult,
+  error: Schema.Union([StorageInspectionError, EnvironmentAuthorizationError]),
+});
+const WsServerPurgeDependencyFoldersRpc = Rpc.make(WS_METHODS.serverPurgeDependencyFolders, {
+  payload: Schema.Struct({}),
+  success: DependencyFoldersPurgeResult,
   error: Schema.Union([StorageInspectionError, EnvironmentAuthorizationError]),
 });
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -3290,6 +3297,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerInspectStorageRpc,
   WsServerPurgeAgentStorageRpc,
   WsServerRunStorageCleanupRpc,
+  WsServerPurgeDependencyFoldersRpc,
   WsServerImportLegacyKeychainRpc,
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,

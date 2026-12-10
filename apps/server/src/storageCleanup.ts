@@ -2,11 +2,13 @@
 import * as NodeCrypto from "node:crypto";
 import * as Semaphore from "effect/Semaphore";
 import { measureStorage, planAgentPurge, purgeAgentStorage } from "./agentStorage.ts";
+import { deleteDependencyFolders, findDependencyFolders, tooBroad } from "./dependencyFolders.ts";
 import * as NodeFSP from "node:fs/promises";
 import {
   StorageInspectionError,
   type StorageUsage,
   type AgentStoragePurgeResult,
+  type DependencyFoldersPurgeResult,
   CheckpointScopeId,
   GitCommandError,
   OrchestrationV2AppThreadJson,
@@ -335,6 +337,11 @@ export class StorageCleanup extends Context.Service<
       plan: string,
     ) => Effect.Effect<AgentStoragePurgeResult, StorageInspectionError>;
     readonly runNow: Effect.Effect<StorageCleanupReport, ServerSettingsError>;
+    /** Deletes node_modules and build caches in every project and thread worktree. */
+    readonly purgeDependencyFolders: Effect.Effect<
+      DependencyFoldersPurgeResult,
+      StorageInspectionError
+    >;
     readonly latestReport: Effect.Effect<StorageCleanupReport | null>;
     readonly reports: Stream.Stream<StorageCleanupReport | null>;
     readonly drain: Effect.Effect<void>;
@@ -2670,11 +2677,65 @@ const make = Effect.gen(function* () {
         });
       }),
     );
+  const purgeDependencyFolders = storageLock.withPermit(
+    Effect.gen(function* () {
+      const real = (target: string) =>
+        fs.realPath(target).pipe(Effect.orElseSucceed(() => path.resolve(target)));
+      const snapshot = yield* readThreads();
+      const projectRoot = new Map(
+        snapshot.projects.map((project) => [project.id, project.workspaceRoot]),
+      );
+      const cwd = (thread: OrchestrationV2ThreadShell) =>
+        thread.worktreePath ?? projectRoot.get(thread.projectId) ?? null;
+      // Tracked folders count too: a project rooted at the home folder is refused, its folders are not.
+      const roots = [
+        ...snapshot.projects.flatMap((project) => [
+          project.workspaceRoot,
+          ...(project.trackedFolders ?? []).map((folder) => folder.path),
+        ]),
+        ...snapshot.threads.map(cwd),
+      ].filter((root): root is string => root !== null && !isWslSharePath(root));
+      const folders = yield* Effect.tryPromise({
+        try: () => findDependencyFolders(roots),
+        catch: inspectionFailure,
+      });
+      // Read what is in use after the scan, which can take a while, so a thread started
+      // meanwhile still keeps its folders.
+      const { threads } = yield* readThreads();
+      const settings = yield* settingsService.getSettings;
+      const now = yield* Clock.currentTimeMillis;
+      const openTerminals = (yield* terminals.listMetadata)
+        .filter((terminal) => terminal.status === "starting" || terminal.status === "running")
+        .flatMap((terminal) => [terminal.cwd, terminal.worktreePath]);
+      const busyPaths = [
+        ...threads
+          .filter(
+            (thread) => !threadIdle(thread, now, settings) || pendingSettleScripts.has(thread.id),
+          )
+          .map(cwd),
+        ...openTerminals,
+      ].filter((root): root is string => root !== null && !isWslSharePath(root));
+      // The checkout this server runs from in development.
+      const serverDir = yield* real(import.meta.dirname);
+      const busyRoots = [
+        ...(yield* Effect.forEach(busyPaths, real)),
+        ...(yield* Effect.forEach(roots, real)).filter((root) => inside(root, serverDir)),
+        // A thread working from the home folder would otherwise keep every project.
+      ].filter((root) => !tooBroad(root));
+      const ready = folders.filter((folder) => !busyRoots.some((root) => inside(root, folder)));
+      const result = yield* Effect.tryPromise({
+        try: () => deleteDependencyFolders(ready),
+        catch: inspectionFailure,
+      });
+      return { ...result, skipped: folders.length - ready.length };
+    }).pipe(Effect.mapError(() => inspectionFailure())),
+  );
   yield* start();
   return StorageCleanup.of({
     runNow,
     inspectStorage,
     purgeAgentStorage: purge,
+    purgeDependencyFolders,
     latestReport: SubscriptionRef.get(reportRef),
     reports: SubscriptionRef.changes(reportRef),
     drain: worker.drain,

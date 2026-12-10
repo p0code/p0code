@@ -16191,6 +16191,29 @@
     " min. Running agents stop when it restarts."
   ],
   "c56b618d212bf018": "Restart and reclaim",
+  "3e821a32cf30fe18": [
+    "Delete every node_modules, .next, .turbo and .venv folder in your projects and worktrees on ",
+    ["machine"],
+    "? Dev servers using them stop working until you reinstall."
+  ],
+  "11c0a38c39c7fc16": "Could not delete dependency folders.",
+  "0d87c59754f10c7f": "Nothing to delete.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Deleted ", ["count"], " folder and freed ", ["size"], "."],
+        "other": ["Deleted ", ["count"], " folders and freed ", ["size"], "."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": ["Skipped ", ["count"], " still in use."],
+  "4f6e865a999d0dd1": [["count"], " could not be deleted."],
+  "a0f461534d81f555": "Delete dependency folders",
+  "012c69037549f0d4": "Deletes node_modules, .next, .turbo and .venv in every project and worktree. Folders a running thread or open terminal is using are kept.",
+  "78b926809086135f": "Deleting…",
+  "dda0b75fc5854fda": "Delete",
   "69a884e0636c4ba8": ["Signed in as ", ["account"]],
   "0739a81c1e02a6b3": "Signed in.",
   "8b7fa7359bc5eed1": "Starting sign-in…",
@@ -20390,7 +20413,6 @@
   "f6c8a58623c3a00c": ["Could not run cleanup on ", ["label"]],
   "9672487a555c8e95": "Cleanup",
   "412ef0a0a8c7d228": "Turn on a cleanup rule to use this.",
-  "78b926809086135f": "Deleting…",
   "13d078f8b571281a": "Delete now",
   "658e08b27c9e0eeb": "Last run",
   "4b2f52e1b5de48cb": "Update the selected environments to use storage cleanup, or choose a machine that supports it.",

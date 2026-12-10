@@ -93,6 +93,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverInspectStorage]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverPurgeAgentStorage]: AuthSettingsWriteScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
+  [WS_METHODS.serverPurgeDependencyFolders]: AuthSettingsWriteScope,
   // Moving old credentials into p0code changes what this home stores.
   [WS_METHODS.serverImportLegacyKeychain]: AuthSettingsWriteScope,
   // Consent decides which home the next start uses, as saving settings does.

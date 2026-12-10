@@ -16293,6 +16293,29 @@
     " min. Agenter som körs stoppas vid omstarten."
   ],
   "c56b618d212bf018": "Starta om och återta",
+  "3e821a32cf30fe18": [
+    "Ta bort alla mappar node_modules, .next, .turbo och .venv i dina projekt och worktrees på ",
+    ["machine"],
+    "? Utvecklingsservrar som använder dem slutar fungera tills du installerar om."
+  ],
+  "11c0a38c39c7fc16": "Det gick inte att ta bort beroendemapparna.",
+  "0d87c59754f10c7f": "Inget att ta bort.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tog bort ", ["count"], " mapp och frigjorde ", ["size"], "."],
+        "other": ["Tog bort ", ["count"], " mappar och frigjorde ", ["size"], "."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": ["Hoppade över ", ["count"], " som fortfarande används."],
+  "4f6e865a999d0dd1": [["count"], " kunde inte tas bort."],
+  "a0f461534d81f555": "Ta bort beroendemappar",
+  "012c69037549f0d4": "Tar bort node_modules, .next, .turbo och .venv i alla projekt och worktrees. Mappar som en körande tråd eller en öppen terminal använder behålls.",
+  "78b926809086135f": "Tar bort…",
+  "dda0b75fc5854fda": "Ta bort",
   "69a884e0636c4ba8": ["Inloggad som ", ["account"]],
   "0739a81c1e02a6b3": "Inloggad.",
   "8b7fa7359bc5eed1": "Startar inloggning…",
@@ -20507,7 +20530,6 @@
   "f6c8a58623c3a00c": ["Kunde inte köra rensning på ", ["label"]],
   "9672487a555c8e95": "Rensning",
   "412ef0a0a8c7d228": "Slå på en rensningsregel för att använda detta.",
-  "78b926809086135f": "Tar bort…",
   "13d078f8b571281a": "Ta bort nu",
   "658e08b27c9e0eeb": "Senaste körning",
   "4b2f52e1b5de48cb": "Uppdatera de valda miljöerna för att använda lagringsrensning, eller välj en dator som stöder det.",
