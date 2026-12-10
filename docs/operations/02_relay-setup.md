@@ -105,14 +105,15 @@ Both take their answers from the environment too (`RELAY_HOST`, `RELAY_ACME_EMAI
   `packages/relay-tunnel` from the repository in `/opt/p0code-relay`, built like the Docker image.
 - Settings in `/etc/p0code-relay.env`; state and certificates in `/var/lib/p0code-relay`, owned by
   the `p0relay` user. Back that directory up before upgrades.
-- The `p0code-relay` service, which binds 80 and 443 with only `CAP_NET_BIND_SERVICE`. The relay exits
-  when it cannot get its own certificate, so the service retries at most 4 times an hour to stay
-  under Let's Encrypt's failed-validation limit. Until `RELAY_HOST` resolves, the installer enables
-  it without starting it; start it with `systemctl restart p0code-relay` once DNS and port
-  forwarding are in place.
-- `hhh-relay` runs the admin commands against the service's state (`hhh-relay user add alice`,
-  `hhh-relay enroll`), and `p0code-relay-update` reinstalls the latest relay, keeping settings
-  and accounts. On Proxmox: `pct exec <ctid> -- p0code-relay-update`.
+- The `p0code-relay` service, which binds 80 and 443 with only `CAP_NET_BIND_SERVICE`. A failed
+  certificate order no longer exits: the relay stays up, logs the reason, and retries with
+  exponential backoff (5 minutes, doubling, at most hourly) so it stays inside Let's Encrypt's
+  failed-validation limit. Until `RELAY_HOST` resolves, the installer enables it without starting
+  it; start it with `systemctl restart p0code-relay` once DNS and port forwarding are in place.
+- `hhh-relay` is the installer's wrapper for admin commands against the service's state
+  (`hhh-relay user add alice`, `hhh-relay enroll`, `hhh-relay doctor`), and
+  `p0code-relay-update` reinstalls the latest relay, keeping settings and accounts. On Proxmox:
+  `pct exec <ctid> -- p0code-relay-update`.
 
 ## Run with Node
 
@@ -126,19 +127,26 @@ RELAY_HOST=relay.example.com RELAY_ACME_EMAIL=you@example.com \
 
 ## Admin commands
 
-`hhh-relay [serve|enroll|ls|revoke|block|unblock|blocked|user] [options]`. Every command opens the same SQLite state file as
-`serve` (default `./relay-data/state.sqlite`; pass `--state` or set `RELAY_STATE` consistently).
-Run only one `serve` per state file. A running server observes revocations from another process
-within about one second and closes the live tunnel; a newer authenticated tunnel for a slug
-replaces the old one.
+`hhh-relay [serve|doctor|enroll|ls|revoke|block|unblock|blocked|user] [options]` exists on the
+Debian/Proxmox install, where it runs against the service's settings and state. On Docker use
+`docker compose exec relay node apps/relay/src/cli.ts <command>`; from a checkout use
+`node apps/relay/src/cli.ts <command>`. Every command opens the same SQLite state file as `serve`
+(default `./relay-data/state.sqlite`; pass `--state` or set `RELAY_STATE` consistently). Run only
+one `serve` per state file. A running server observes revocations from another process within about
+one second and closes the live tunnel; a newer authenticated tunnel for a slug replaces the old one.
 
-- `serve` — run the relay. Requires `--host` / `RELAY_HOST`.
+- `serve` — run the relay. Requires `--host` / `RELAY_HOST`. It refuses the documentation
+  placeholder `relay.example.com`, checks that the host resolves before ordering a certificate, and
+  keeps retrying a failed order with backoff instead of exiting.
+- `doctor` — check DNS, ports 80/443 and the stored certificate, and print what to fix. It never
+  changes state.
 - `user add <username>` — create a password account (hidden prompt twice, 12 characters minimum).
 - `user passwd <username>` — change the account's password. `user list` lists accounts as JSON;
   `user rm <username>` deletes the account and revokes every environment it owns.
 - `enroll` — print a one-time enrollment token valid for one hour. Pass it privately to the
-  environment owner, who links with `t3 relay link https://relay.example.com --token <token>`.
-  Tokens are SHA-256 hashed at rest.
+  environment owner, who links with
+  `p0 relay link https://relay.example.com --token-stdin` and pipes the token in. Tokens are SHA-256
+  hashed at rest.
 - `ls` — list enrolled environments (slug, public key, creation time) as JSON.
 - `revoke <slug>` — remove an environment: its live tunnel closes and it can no longer
   authenticate.
@@ -252,11 +260,16 @@ the relay's control-channel certificate.
 
 ## Environment side
 
-Link an environment with `t3 relay link https://relay.example.com --token <token>` (the relay
-subcommand accepts `--base-dir` / `--dev-url`). `t3 relay status` shows the link, public origin,
-certificate state, and exposed ports as JSON; `t3 relay unlink` disconnects. A running server
-applies the change immediately; a stopped server keeps the link in its state and serves the relay
-on next start.
+Link an environment with
+`p0 relay link https://relay.example.com --token-stdin` and pipe the token in (the relay subcommand
+accepts `--base-dir` / `--dev-url`). `p0 relay status` shows the link, public origin, certificate
+state, any current problem, and exposed ports as JSON; `p0 relay unlink` disconnects. A running
+server applies the change immediately; a stopped server keeps the link in its state and serves the
+relay on next start.
+
+Link errors name the cause: an unreachable host, a TLS failure (set `T3CODE_RELAY_CA_CERT` for a
+private CA), an expired token, a URL that points somewhere else, an outdated relay, or a rate
+limit.
 
 The public origin `https://<slug>.<relay-host>` mints everything clients use: pairing URLs
 (`<public origin>/pair#token=…`), guest links (`<public origin>/guest#…`), webhooks
@@ -280,10 +293,17 @@ Environment variables on the environment side:
 ## Troubleshooting
 
 - **`RELAY_HOST or --host is required`** — `serve` needs the relay's own hostname.
+- **`RELAY_HOST is still the documentation placeholder`** — set your real hostname instead of
+  `relay.example.com`; the relay refuses to order a certificate for a domain it cannot own.
 - **`Both cert and key are required`** — `--cert` and `--key` must be passed together.
+- **The relay kept running but has no certificate yet** — run the doctor
+  (`hhh-relay doctor`, or `docker compose exec relay node apps/relay/src/cli.ts doctor`) and read
+  the logged reason. The relay checks DNS before ordering and backs off after a failed order, so it
+  stays up instead of crash-looping into a Let's Encrypt rate limit. The app's relay status shows
+  the same reason once the environment is linked.
 - **A `*.relay` hostname refuses connections or shows a wrong certificate** — check the DNS
   records, the enrollment (`hhh-relay ls`), and that the environment tunnel is up
-  (`t3 relay status` on the environment). Unknown SNI closes the connection.
+  (`p0 relay status` on the environment). Unknown SNI closes the connection.
 - **Environment certificates fail / HTTP-01 is not answered** — port 80 must be open to the relay
   and the environment's tunnel must be connected, because the challenge is forwarded through it.
   For a first try, point both sides at the Let's Encrypt staging directory and enroll a test
@@ -331,6 +351,6 @@ control from obtaining another trusted certificate through HTTP-01. A DNS operat
 pin and mis-issue; monitor Certificate Transparency for unexpected issuance. Running your own relay
 avoids a third party. Without the pin, a hostile relay can impersonate your environment.
 
-For CLI enrollment, pipe the token to `t3 relay link https://relay.example.com --token-stdin`, set
+For CLI enrollment, pipe the token to `p0 relay link https://relay.example.com --token-stdin`, set
 `T3CODE_RELAY_ENROLLMENT_TOKEN`, or omit both in a terminal for a masked prompt. Avoid `--token`,
 which exposes the credential in shell history and process arguments.

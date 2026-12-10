@@ -79,8 +79,13 @@ install_node() {
 install_node
 
 if [ ! -f "$ENV_FILE" ]; then
-  [ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname (relay.example.com)"
+  [ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname"
   [ -n "${RELAY_HOST:-}" ] || die "Set RELAY_HOST to the relay's hostname."
+  case "$RELAY_HOST" in
+    example.com | *.example.com)
+      die "RELAY_HOST is still the documentation placeholder ($RELAY_HOST). Use a domain you own."
+      ;;
+  esac
   [ -n "${RELAY_ACME_EMAIL+set}" ] || ask RELAY_ACME_EMAIL "ACME email for its certificate (optional)"
   say "Writing $ENV_FILE"
   umask 077
@@ -150,8 +155,8 @@ cat >"/etc/systemd/system/$SERVICE.service" <<EOF
 Description=p0code relay
 Wants=network-online.target
 After=network-online.target
-# The relay exits when it cannot get its own certificate. At most 4 tries an hour stays under
-# Let's Encrypt's 5 failed validations per hostname per hour.
+# A failed certificate order keeps the relay up and backs off inside the process, so restarts are
+# only for crashes. The limit still stops a crash loop from hammering the host.
 StartLimitIntervalSec=1h
 StartLimitBurst=4
 
