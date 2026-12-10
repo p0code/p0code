@@ -20887,6 +20887,7 @@
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "校驗碼不符。請重新下載或聯絡外掛作者。未啟用任何內容。",
   "d87bd5fcd7b3c72b": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c51ede64e09bbd47": "此外掛匯入了 p0code 未提供的套件。請作者提供自包含的外掛套件。",
   "260c9f93421f24b8": "此外掛需要不同的 API 版本。請更新 p0code 或選擇相容的外掛版本。",
   "f6d409273851fab0": "此外掛隨 p0code 內建。請更新應用程式以更新它。",
   "8c720eb6342dee58": "下載失敗。請檢查伺服器的網際網路連線和發行網址後重試。",

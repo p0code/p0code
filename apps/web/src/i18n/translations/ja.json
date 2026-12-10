@@ -20533,6 +20533,7 @@
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "チェックサムが一致しません。再ダウンロードするか、作者に連絡してください。何も有効化されていません。",
   "d87bd5fcd7b3c72b": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c51ede64e09bbd47": "このプラグインは p0code に含まれないパッケージを読み込んでいます。作者に単体で動くバンドルを依頼してください。",
   "260c9f93421f24b8": "このプラグインには別の API バージョンが必要です。p0code を更新するか、互換性のあるリリースを選んでください。",
   "f6d409273851fab0": "このプラグインは p0code に同梱されています。アプリを更新してください。",
   "8c720eb6342dee58": "ダウンロードに失敗しました。サーバーのインターネット接続とリリース URL を確認して再試行してください。",

@@ -20069,6 +20069,7 @@
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "校验和不匹配。请重新下载或联系插件作者。未启用任何内容。",
   "d87bd5fcd7b3c72b": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c51ede64e09bbd47": "此插件导入了 p0code 未提供的包。请让作者提供自包含的插件包。",
   "260c9f93421f24b8": "此插件需要不同的 API 版本。请更新 p0code 或选择兼容的插件版本。",
   "f6d409273851fab0": "此插件内置于 p0code。请更新应用以更新它。",
   "8c720eb6342dee58": "下载失败。请检查服务器的互联网连接和发布网址，然后重试。",

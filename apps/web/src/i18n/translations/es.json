@@ -21407,6 +21407,7 @@
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "La suma de verificación no coincide. Vuelve a descargar o contacta con el autor. No se ha activado nada.",
   "d87bd5fcd7b3c72b": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c51ede64e09bbd47": "Este plugin importa un paquete que p0code no incluye. Pide al autor un paquete autónomo.",
   "260c9f93421f24b8": "Este plugin necesita otra versión de la API. Actualiza p0code o elige una versión compatible del plugin.",
   "f6d409273851fab0": "Este plugin viene incluido con p0code. Actualiza la aplicación para actualizarlo.",
   "8c720eb6342dee58": "La descarga falló. Comprueba la conexión a internet del servidor y la URL de la versión y vuelve a intentarlo.",

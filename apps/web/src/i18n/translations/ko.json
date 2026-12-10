@@ -20405,6 +20405,7 @@
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "체크섬이 일치하지 않습니다. 다시 다운로드하거나 작성자에게 문의하세요. 활성화된 항목은 없습니다.",
   "d87bd5fcd7b3c72b": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
+  "c51ede64e09bbd47": "이 플러그인은 p0code에 없는 패키지를 가져옵니다. 작성자에게 독립 실행형 번들을 요청하세요.",
   "260c9f93421f24b8": "이 플러그인은 다른 API 버전이 필요합니다. p0code를 업데이트하거나 호환되는 릴리스를 선택하세요.",
   "f6d409273851fab0": "이 플러그인은 p0code에 포함되어 있습니다. 앱을 업데이트하세요.",
   "8c720eb6342dee58": "다운로드하지 못했습니다. 서버의 인터넷 연결과 릴리스 URL을 확인한 후 다시 시도하세요.",
