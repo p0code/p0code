@@ -5,10 +5,13 @@ import {
   collectChannelSwitchTargets,
   localSwitchBlockReason,
   collectServerUpdateTargets,
+  describeUpdateEverything,
   describeUpdateCapsule,
   resolveFleetTargetVersion,
   resolveRestoredRetry,
   runUpdateEverything,
+  canFollowNewestRelease,
+  shouldLookUpNewestRelease,
   type UpdateEverythingMachine,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
@@ -76,6 +79,116 @@ describe("resolveFleetTargetVersion", () => {
     expect(resolveFleetTargetVersion(offered, "0.1.14-nightly.20261201.5530")).toBe(offered);
     expect(resolveFleetTargetVersion(offered, "0.1.15")).toBe(offered);
     expect(resolveFleetTargetVersion(offered, null)).toBe(offered);
+  });
+});
+
+describe("shouldLookUpNewestRelease", () => {
+  const nightly = "0.2.7-nightly.20261210.16";
+
+  it("asks the registry for this app's track unless this app's policy uses its own feed", () => {
+    expect(shouldLookUpNewestRelease(nightly, false)).toBe(true);
+    expect(shouldLookUpNewestRelease("0.2.7", false)).toBe(true);
+    expect(shouldLookUpNewestRelease(nightly, true)).toBe(false);
+    // Preview builds have no track for the registry to follow.
+    expect(shouldLookUpNewestRelease("0.2.7-preview.20261210.16", false)).toBe(false);
+  });
+});
+
+describe("canFollowNewestRelease", () => {
+  it("lets a web client follow the server, and a desktop app only what it installs", () => {
+    expect(canFollowNewestRelease(false, null)).toBe(true);
+    expect(canFollowNewestRelease(true, "0.2.7-nightly.20261210.34")).toBe(true);
+    // No offer means this app's updater has nothing to install in this run.
+    expect(canFollowNewestRelease(true, null)).toBe(false);
+  });
+});
+
+describe("a fleet behind the newest nightly", () => {
+  // The app installs this build while 0.2.7-nightly.20261210.34 is published.
+  const running = "0.2.7-nightly.20261210.16";
+  const newest = "0.2.7-nightly.20261210.34";
+
+  it("moves remote machines to the newest release while this app has none of its own", () => {
+    // This app's own check found nothing, so the dialog asks the registry instead of treating
+    // every machine at this app's version as current.
+    const target = resolveFleetTargetVersion(running, newest);
+    expect(target).toBe(newest);
+
+    const { targets, skipped } = collectServerUpdateTargets(
+      [
+        machine("this-app", running, "desktop-managed", { hostedByThisApp: true }),
+        machine("remoteTasker4", running, "desktop-managed"),
+        machine("howard-acer", running, "boot-service"),
+        machine("mac", "0.2.7-nightly.20261209.29", "desktop-managed"),
+        // A host already ahead of the release is never offered a downgrade.
+        machine("ahead", "0.2.7-nightly.20261211.40", "boot-service"),
+      ],
+      target,
+    );
+
+    expect(targets.map((entry) => [entry.serverLabel, entry.targetVersion])).toEqual([
+      ["remoteTasker4", newest],
+      ["howard-acer", newest],
+      ["mac", newest],
+    ]);
+    expect(skipped).toEqual([]);
+
+    const view = describeUpdateEverything({
+      localVersion: null,
+      localMachines: [],
+      servers: targets,
+      providerMachines: [],
+      skipped,
+    });
+    expect(view.version).toBe(newest);
+    expect(view.rows.map((row) => [row.label, row.app])).toEqual([
+      ["remoteTasker4", "desktop-app"],
+      ["howard-acer", "server"],
+      ["mac", "desktop-app"],
+    ]);
+  });
+
+  it("keeps a server on the newest build of the app's own track out of the plan", () => {
+    const { targets, skipped } = collectServerUpdateTargets(
+      [machine("current", newest, "boot-service")],
+      newest,
+    );
+    expect(targets).toEqual([]);
+    expect(skipped).toEqual([]);
+  });
+
+  it("names the release when every machine is a desktop app", () => {
+    const { targets, skipped } = collectServerUpdateTargets(
+      [machine("mac", running, "desktop-managed"), machine("other", running, "desktop-managed")],
+      newest,
+    );
+    const view = describeUpdateEverything({
+      localVersion: null,
+      localMachines: [],
+      servers: targets,
+      providerMachines: [],
+      skipped,
+    });
+    expect(view.version).toBeNull();
+  });
+
+  it("does not name a desktop host's own track as the release it installs", () => {
+    // A Nightly desktop host is admitted under another track, because its app installs its own
+    // track's newest build rather than the target version.
+    const { targets } = collectServerUpdateTargets(
+      [machine("nightly-mac", "0.2.7-nightly.20261210.34", "desktop-managed")],
+      "0.2.8",
+    );
+    expect(targets.map((target) => target.targetVersion)).toEqual(["0.2.8"]);
+    const view = describeUpdateEverything({
+      localVersion: null,
+      localMachines: [],
+      servers: targets,
+      providerMachines: [],
+      skipped: [],
+    });
+    expect(view.version).toBeNull();
+    expect(view.rows.map((row) => [row.label, row.app])).toEqual([["nightly-mac", "desktop-app"]]);
   });
 });
 
