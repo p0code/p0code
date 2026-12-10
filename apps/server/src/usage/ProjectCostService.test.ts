@@ -114,8 +114,24 @@ describe("ProjectCostService", () => {
       const cost = yield* service.readProjectCost({ projectId: PROJECT, threadId: THREAD_1 });
 
       assert.closeTo(cost.thread?.costUsd ?? Number.NaN, 700 * 0.001, 1e-9);
-      // The project total stays the project's own threads.
-      assert.closeTo(cost.project.costUsd, 1100 * 0.001, 1e-9);
+      // The project counts its threads' subagents too, even one that ran in another project,
+      // so a thread never costs more than its project.
+      assert.closeTo(cost.project.costUsd, 1500 * 0.001, 1e-9);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("stops walking when parent links loop", () =>
+    Effect.gen(function* () {
+      yield* seedThread("thread-1", PROJECT, "model-a", "t", "loop");
+      yield* seedThread("loop", OTHER_PROJECT, "model-a", "t", "thread-1");
+      yield* seedTurn("thread-1", usage({ inputTokens: 100, outputTokens: 0 }));
+      yield* seedTurn("loop", usage({ inputTokens: 200, outputTokens: 0 }));
+
+      const service = yield* ProjectCostService.ProjectCostService;
+      const cost = yield* service.readProjectCost({ projectId: PROJECT, threadId: THREAD_1 });
+
+      assert.closeTo(cost.thread?.costUsd ?? Number.NaN, 300 * 0.001, 1e-9);
+      assert.closeTo(cost.project.costUsd, 300 * 0.001, 1e-9);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -287,6 +303,24 @@ describe("ProjectCostService", () => {
         });
         assert.closeTo(ranged.total.costUsd, 1050 * 0.001 + 140 * 0.01, 1e-9);
         assert.strictEqual(ranged.threadCount, 3);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("counts subagents toward the thread and project that started them", () =>
+      Effect.gen(function* () {
+        yield* seedThread("thread-1", PROJECT, "model-a");
+        yield* seedThread("child", OTHER_PROJECT, "model-a", "t", "thread-1");
+        yield* seedTurn("thread-1", usage({ inputTokens: 100, outputTokens: 0 }));
+        yield* seedTurn("child", usage({ inputTokens: 200, outputTokens: 0 }));
+
+        const service = yield* ProjectCostService.ProjectCostService;
+        const thread = yield* service.readCostBreakdown({ threadId: THREAD_1, top: 5 });
+        const project = yield* service.readCostBreakdown({ projectId: PROJECT, top: 5 });
+
+        // Same figures as the thread details panel, so an agent never contradicts it.
+        assert.closeTo(thread.total.costUsd, 300 * 0.001, 1e-9);
+        assert.closeTo(project.total.costUsd, 300 * 0.001, 1e-9);
+        assert.strictEqual(project.threadCount, 2);
       }).pipe(Effect.provide(layer)),
     );
 
