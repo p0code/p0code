@@ -13,6 +13,7 @@ import (
 
 	"p0d/internal/p0api"
 	"p0d/internal/rpc"
+	"p0d/internal/rpcclient"
 )
 
 func dialogText(d *dialog) string {
@@ -134,5 +135,30 @@ func TestSnoozeLooksTheThreadUpAgain(t *testing.T) {
 	m.dialog.onSelect(m.dialog.items[0])
 	if !strings.Contains(m.toast, "gone") {
 		t.Fatalf("snoozing a removed thread: toast %q", m.toast)
+	}
+}
+
+func TestForgettingTheOpenMachineGoesHome(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	env := rpcclient.Environment{ID: "studio", Label: "Studio", URL: "http://studio", Token: "s"}
+	if err := rpcclient.SaveEnvironment(env); err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(Options{URL: "http://home"})
+	var dialed []string
+	m.connect = func(env int, url, token string, refresh refreshFunc, expect string) { dialed = append(dialed, url) }
+	m.home.url, m.home.token, m.onHome = "http://home", "h", true
+	m.switchEnvironment(env.URL, env.Token, nil, env.ID)
+
+	m.forgetEnvironment(envChoice{env: env})
+	if len(rpcclient.LoadEnvironments()) != 0 {
+		t.Fatal("the saved sign-in is still there")
+	}
+	if !m.onHome || strings.Join(dialed, ",") != "http://studio,http://home" {
+		t.Fatalf("forgetting the open machine should go home: dialed %v", dialed)
+	}
+	if m.dialog == nil || strings.Contains(dialogText(m.dialog), "Studio") {
+		t.Fatal("the environments list should reopen without it")
 	}
 }
