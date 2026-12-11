@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { FileChip } from "./contextChipParts";
+import { FileChip, ImageChipButton } from "./contextChipParts";
 
 vi.mock(import("~/assets/assetUrls"), async (original) => ({
   ...(await original()),
@@ -60,5 +60,20 @@ describe("FileChip", () => {
     );
     await expect.element(screen.getByRole("button", { name: "diagram.svg" })).toBeInTheDocument();
     expect(screen.container.querySelector('[data-icon-token="svg"]')).not.toBeNull();
+  });
+});
+
+describe("ImageChipButton", () => {
+  it("keeps the upload status in its accessible label", async () => {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ImageChipButton name="photo.png" size="1 KB" suffix="upload failed" onClick={() => {}} />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(
+        screen.getByRole("button", { name: "Image attachment, photo.png, 1 KB, upload failed" }),
+      )
+      .toBeInTheDocument();
   });
 });
