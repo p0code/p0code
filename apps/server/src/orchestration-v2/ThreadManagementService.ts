@@ -521,6 +521,8 @@ export interface ThreadManagementServiceShape {
     readonly projectId: ProjectId;
     readonly commandId: CommandId;
     readonly instanceId: ProviderInstanceId;
+    /** A thread carrying on with the account it already runs on; the active profile only picks accounts for new work. */
+    readonly continuesThread?: boolean;
   }) => Effect.Effect<void, ThreadManagementProviderInstanceDisabledError>;
   readonly isProviderInstanceEnabledForProject: (input: {
     readonly projectId: ProjectId;
@@ -671,7 +673,13 @@ const make = Effect.gen(function* () {
             : serverSettings.getSettings.pipe(
                 Effect.orDie,
                 Effect.flatMap((current) =>
-                  resolveProjectProviderInstanceEnabled(current, input.projectId, input.instanceId)
+                  resolveProjectProviderInstanceEnabled(
+                    input.continuesThread === true
+                      ? { ...current, activeAccountProfileId: null }
+                      : current,
+                    input.projectId,
+                    input.instanceId,
+                  )
                     ? Effect.void
                     : new ThreadManagementProviderInstanceDisabledError({
                         projectId: input.projectId,
@@ -811,18 +819,22 @@ const make = Effect.gen(function* () {
                   projectId: projection.thread.projectId,
                   commandId: command.commandId,
                   instanceId: projection.thread.modelSelection.instanceId,
+                  continuesThread: true,
                 }),
               ),
             );
       case "message.dispatch":
         return orchestrator.getThreadRecords(command.threadId, []).pipe(
-          Effect.flatMap((projection) =>
-            assertProviderInstanceEnabled({
+          Effect.flatMap((projection) => {
+            const instanceId = (command.modelSelection ?? projection.thread.modelSelection)
+              .instanceId;
+            return assertProviderInstanceEnabled({
               projectId: projection.thread.projectId,
               commandId: command.commandId,
-              instanceId: (command.modelSelection ?? projection.thread.modelSelection).instanceId,
-            }),
-          ),
+              instanceId,
+              continuesThread: instanceId === projection.thread.modelSelection.instanceId,
+            });
+          }),
         );
       case "delegated_task.request":
         return orchestrator.getThreadRecords(command.parentThreadId, []).pipe(
@@ -847,6 +859,7 @@ const make = Effect.gen(function* () {
                     projectId: projection.thread.projectId,
                     commandId: command.commandId,
                     instanceId: run.providerInstanceId,
+                    continuesThread: true,
                   });
             }),
           );
