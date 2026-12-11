@@ -65,6 +65,7 @@ import {
   DeployLogsInput,
   DeployMapProjectInput,
   DeployOverview,
+  DeployPendingApproval,
   DeployProjectInput,
   DeployProjectRollbackInput,
   DeployProviderProject,
@@ -560,6 +561,7 @@ import {
   StorageUsage,
   StorageInspectionError,
   AgentStoragePurgeResult,
+  DependencyFoldersPurgeResult,
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -758,6 +760,7 @@ export const WS_METHODS = {
   serverInspectStorage: "server.inspectStorage",
   serverPurgeAgentStorage: "server.purgeAgentStorage",
   serverRunStorageCleanup: "server.runStorageCleanup",
+  serverPurgeDependencyFolders: "server.purgeDependencyFolders",
   serverImportLegacyKeychain: "server.importLegacyKeychain",
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
@@ -1192,6 +1195,11 @@ const WsServerInspectStorageRpc = Rpc.make(WS_METHODS.serverInspectStorage, {
 const WsServerPurgeAgentStorageRpc = Rpc.make(WS_METHODS.serverPurgeAgentStorage, {
   payload: Schema.Struct({ plan: Schema.String }),
   success: AgentStoragePurgeResult,
+  error: Schema.Union([StorageInspectionError, EnvironmentAuthorizationError]),
+});
+const WsServerPurgeDependencyFoldersRpc = Rpc.make(WS_METHODS.serverPurgeDependencyFolders, {
+  payload: Schema.Struct({}),
+  success: DependencyFoldersPurgeResult,
   error: Schema.Union([StorageInspectionError, EnvironmentAuthorizationError]),
 });
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -1835,10 +1843,10 @@ const WsDeployStartRpc = Rpc.make(WS_METHODS.deployStart, {
   success: DeployStartResult,
   error: DeployRpcError,
 });
-/** Approving runs the held deploy; declining drops it. */
+/** Approving runs the held deploy or rollback; declining drops it. */
 const WsDeployDecideApprovalRpc = Rpc.make(WS_METHODS.deployDecideApproval, {
   payload: DeployDecideApprovalInput,
-  success: Schema.NullOr(DeployRecord),
+  success: Schema.Union([DeployRecord, DeployResult, DeployPendingApproval, Schema.Null]),
   error: DeployRpcError,
 });
 const WsDeployStatusRpc = Rpc.make(WS_METHODS.deployStatus, {
@@ -3290,6 +3298,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerInspectStorageRpc,
   WsServerPurgeAgentStorageRpc,
   WsServerRunStorageCleanupRpc,
+  WsServerPurgeDependencyFoldersRpc,
   WsServerImportLegacyKeychainRpc,
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,

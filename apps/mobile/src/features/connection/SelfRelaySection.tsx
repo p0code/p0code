@@ -104,6 +104,7 @@ export function SelfRelaySection({ environmentId }: { environmentId: Environment
             <Text>
               {state.data.connected ? gt`Connected` : gt`Reconnecting`} · {state.data.certificate}
             </Text>
+            {state.data.problem ? <Text selectable>{state.data.problem}</Text> : null}
             <Button
               label={gt`Unlink relay`}
               disabled={!canUnlink}

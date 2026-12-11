@@ -1,6 +1,10 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
-import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
+import {
+  type DesktopBridge,
+  type DesktopUpdateCheckResult,
+  type DesktopUpdateState,
+} from "@t3tools/contracts";
 import { TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
@@ -281,7 +285,8 @@ function SidebarUpdateControl() {
       ? false
       : showUpdateDetails
         ? isDesktopUpdateButtonDisabled(state)
-        : !canCheckForUpdate(state);
+        : // The window can check before the updater's first state read finishes or after it fails.
+          !(state === null ? isElectron : canCheckForUpdate(state));
   const isInteractionDisabled = disabled || isActionPending || isRunningEverything;
   const showReleaseNotesPopover =
     !isRunningEverything && shouldUseSidebarUpdateReleaseNotesPopover(showUpdateDetails, state);
@@ -300,14 +305,42 @@ function SidebarUpdateControl() {
     const bridge = window.desktopBridge;
     if (isInteractionDisabled) return;
 
+    // A check the dialog starts reports its failure too; otherwise a check that could not run
+    // looks like this app being up to date.
+    const checkedForUpdate = (check: Promise<DesktopUpdateCheckResult>) =>
+      check
+        .then((result) => {
+          if (result.checked) return;
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt`Could not check for updates`,
+              description:
+                updatesDenial ??
+                result.state.message ??
+                gt`Automatic updates are not available in this build.`,
+            }),
+          );
+        })
+        .catch((error) => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt`Could not check for updates`,
+              description: thrownErrorMessage(error, m) ?? gt`Update check failed.`,
+            }),
+          );
+        });
+
     if (confirmsEverything) {
       setIsConfirmingEverything(true);
       // Machines that still cache an older latest version add their rows while the dialog is open.
       setProviderCheck("dialog");
-      // With no app update on offer, a newer build found now adds this app's row too.
+      // With no app update on offer, a newer build found now adds this app's row too. A build that
+      // cannot check (updates off, or a check already running) would only toast on every open.
       const appCheck =
         bridge && action === "none" && canCheckForUpdate(state)
-          ? bridge.checkForUpdate()
+          ? checkedForUpdate(bridge.checkForUpdate())
           : undefined;
       void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
         setProviderCheck(null),
@@ -315,17 +348,19 @@ function SidebarUpdateControl() {
       return;
     }
 
-    if (!bridge || !state) return;
+    // The updater state can be missing while its first read is still retrying; the bridge can
+    // still run a check, and its result brings the state with it.
+    if (!bridge) return;
     setIsActionPending(true);
 
-    if (action === "download") {
+    if (state && action === "download") {
       void downloadLocalUpdate(bridge, { notifyDownloaded: true }).finally(() =>
         setIsActionPending(false),
       );
       return;
     }
 
-    if (action === "install") {
+    if (state && action === "install") {
       let confirmed = false;
       try {
         confirmed = await ensureLocalApi().dialogs.confirm(
@@ -355,30 +390,7 @@ function SidebarUpdateControl() {
       setIsCheckAnimationLatched(true);
       setCheckAnimationKey((key) => key + 1);
     }
-    const appCheck = bridge
-      .checkForUpdate()
-      .then((result) => {
-        if (result.checked) return;
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Could not check for updates`,
-            description:
-              updatesDenial ??
-              result.state.message ??
-              gt`Automatic updates are not available in this build.`,
-          }),
-        );
-      })
-      .catch((error) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Could not check for updates`,
-            description: thrownErrorMessage(error, m) ?? gt`Update check failed.`,
-          }),
-        );
-      });
+    const appCheck = checkedForUpdate(bridge.checkForUpdate());
     setProviderCheck("button");
     const providersChecked = checkProviderUpdates().finally(() => setProviderCheck(null));
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
@@ -432,6 +444,7 @@ function SidebarUpdateControl() {
       serversOnly={localUpdateVersion === null}
       providerCount={everything.providerCount}
       rows={everything.rows}
+      notes={everything.notices}
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}
       onConfirm={() => void runEverything()}

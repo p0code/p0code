@@ -575,15 +575,15 @@ export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
   "metadata",
   Effect.fnUntraced(function* (handlers) {
     const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-    return handlers.handle(
-      "descriptor",
-      Effect.fn("environment.metadata.descriptor")(function* (args) {
-        yield* annotateEnvironmentRequest(args.endpoint.name);
-        const descriptor = yield* serverEnvironment.getDescriptor;
-        const origin = yield* yield* PublicOrigin;
-        return { ...descriptor, ...(origin === null ? {} : { publicOrigin: origin }) };
-      }),
-    );
+    const describe = Effect.fn("environment.metadata.descriptor")(function* (args: {
+      readonly endpoint: { readonly name: string };
+    }) {
+      yield* annotateEnvironmentRequest(args.endpoint.name);
+      const descriptor = yield* serverEnvironment.getDescriptor;
+      const origin = yield* yield* PublicOrigin;
+      return { ...descriptor, ...(origin === null ? {} : { publicOrigin: origin }) };
+    });
+    return handlers.handle("descriptor", describe).handle("descriptorAlias", describe);
   }),
 );
 

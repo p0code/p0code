@@ -73,6 +73,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverInspectStorage]: "server",
   [WS_METHODS.serverPurgeAgentStorage]: "server",
   [WS_METHODS.serverRunStorageCleanup]: "server",
+  [WS_METHODS.serverPurgeDependencyFolders]: "server",
   [WS_METHODS.serverImportLegacyKeychain]: "server",
   [WS_METHODS.serverGetStorageCleanupReport]: "server",
   [WS_METHODS.serverGetDatabaseStorage]: "server",

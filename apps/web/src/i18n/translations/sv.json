@@ -10224,6 +10224,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "Distributionen startades inte.",
+  "654f9c25c83b1673": "Den här tråden kräver full åtkomst, så distributionen väntar på godkännande i Inställningar → Deploy.",
+  "379501cbc4ba10cb": "Distributionen startade.",
+  "9a93abbf6a61f8e1": "Distribuera det här projektet",
+  "6e5ae1e810e37dec": ["Distribution: ", ["state"]],
+  "43448054c1d0afb0": ["Återställd till ", ["deployment"], "."],
+  "d3b2c882aa57fe9f": "Återställningen startades inte.",
+  "85a9033ad53f0109": "Väntar på loggrader…",
+  "5fd3e9d8430ef53c": "I kö",
+  "dbd1df6ba1f7b7fa": "Bygger",
+  "97ad719a804368ad": "Klar",
+  "2e0222c50414bab0": "Misslyckades",
+  "29dee37f2f93f5d4": "Avbruten",
+  "8279db589cda9dcf": "Driftsätt",
+  "322fad8f665fdb0f": "Det här projektet har inget distributionsmål ännu.",
+  "c5db19d4155b1ee9": "Distribuera igen",
+  "e54836c4be5ecbf3": "Distribuera med Docker",
+  "7f41545dc72a20ff": "Loggar",
+  "7193ce455921f6a8": "Återställ version",
+  "33e3a94bf32a3b45": "Bygger projektets Dockerfile, eller skriver en för Next.js, Node eller en statisk mapp.",
   "6cfcdea92cfd773f": "Versionshantering",
   "913eaa8bec3d6292": "Tryck på blanksteg eller Retur för att plocka upp ett block. Flytta det med piltangenterna, släpp det med blanksteg eller Retur och avbryt med Escape.",
   "aef65e1ba59f67a4": [["item"], " har plockats upp."],
@@ -11481,6 +11501,7 @@
   "886e9c70f2762a21": "Enhetens textstorlek",
   "ec276002288a2245": "Tar skärmbild",
   "c19d0973a245b148": "Spara skärmbild",
+  "40f1d5b388d30255": "Klistra in i enheten",
   "2f0da542d4c7e9dc": "Fler enhetsåtgärder",
   "b84fcf0d52765fd5": "Lämna tillbaka enheten till poolen",
   "0dcdd0840deb51ab": "Stäng av enheten",
@@ -11716,6 +11737,8 @@
   "9ee41ab9bd4f0d86": "Händelselogg",
   "ea2c2eef08b6ce84": "Inga händelser än.",
   "3c36a7c887389a2b": "Det gick inte att ta en skärmbild. Försök igen.",
+  "8b226764f49c38c8": "Det gick inte att läsa urklipp. Tillåt åtkomst till urklipp och försök igen.",
+  "96c1dfd955e8df37": "Kopierat till simulatorns urklipp. Håll in ett textfält och tryck på Klistra in.",
   "d42b8c628ac8a27d": "Oväntat vikningssvar från Android.",
   "c586847a4804bd0e": ["Vikkommandot misslyckades (", ["status"], ")."],
   "f3722f25e8b86480": "Ta bort kommentar",
@@ -16295,6 +16318,29 @@
     " min. Agenter som körs stoppas vid omstarten."
   ],
   "c56b618d212bf018": "Starta om och återta",
+  "3e821a32cf30fe18": [
+    "Ta bort alla mappar node_modules, .next, .turbo och .venv i dina projekt och worktrees på ",
+    ["machine"],
+    "? Utvecklingsservrar som använder dem slutar fungera tills du installerar om."
+  ],
+  "11c0a38c39c7fc16": "Det gick inte att ta bort beroendemapparna.",
+  "0d87c59754f10c7f": "Inget att ta bort.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tog bort ", ["count"], " mapp och frigjorde ", ["size"], "."],
+        "other": ["Tog bort ", ["count"], " mappar och frigjorde ", ["size"], "."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": ["Hoppade över ", ["count"], " som fortfarande används."],
+  "4f6e865a999d0dd1": [["count"], " kunde inte tas bort."],
+  "a0f461534d81f555": "Ta bort beroendemappar",
+  "012c69037549f0d4": "Tar bort node_modules, .next, .turbo och .venv i alla projekt och worktrees. Mappar som en körande tråd eller en öppen terminal använder behålls.",
+  "78b926809086135f": "Tar bort…",
+  "dda0b75fc5854fda": "Ta bort",
   "69a884e0636c4ba8": ["Inloggad som ", ["account"]],
   "0739a81c1e02a6b3": "Inloggad.",
   "8b7fa7359bc5eed1": "Startar inloggning…",
@@ -16319,7 +16365,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Inga konton länkade ännu.",
   "46d65943e4f39c17": ["Aktivera ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "Docker på den här datorn",
   "ca7881751a9ba6b3": "Fjärrserver (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16327,6 +16372,7 @@
   "caba0d2991f8a230": "Avancerat",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "Länka",
   "68ef4fc97532f710": "Åtkomsttoken",
   "cfefe70d8d1f646e": ["Åtkomsttoken för ", ["provider"]],
   "97aeb8aa6a6a52f3": "Team-ID (valfritt)",
@@ -16375,19 +16421,15 @@
   "3523f13cff5c5356": "Driftsättningar",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "Väntar på godkännande i Deploy-inställningarna.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Välj mål",
   "e533edb6950f4f78": "Inget mål",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Produktion",
   "a375dcd0b23c850d": "Förhandsvisning",
-  "43448054c1d0afb0": ["Återställd till ", ["deployment"], "."],
-  "5fd3e9d8430ef53c": "I kö",
-  "dbd1df6ba1f7b7fa": "Bygger",
-  "97ad719a804368ad": "Klar",
-  "2e0222c50414bab0": "Misslyckades",
-  "29dee37f2f93f5d4": "Avbruten",
-  "85a9033ad53f0109": "Väntar på loggrader…",
+  "901d79aec86d5e64": "Distributionskonfigurationen har ändrats",
+  "c36af0053139e883": "Granska den uppdaterade begäran innan du godkänner.",
   "3b7111d8626874c1": "Git-gren",
   "38e6059528fb9a46": "Lokalt bygge",
   "35aeafc51ae40ad1": "Standardgren",
@@ -16433,7 +16475,25 @@
     "."
   ],
   "88de3ba4187a7749": "Miljövariabler",
-  "8279db589cda9dcf": "Driftsätt",
+  "d19489304afd8497": [
+    "En tråd utan full åtkomst bad att få återställa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " på",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16453,8 +16513,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Godkänn och återställ",
   "4064fb5fc6c6be17": "Godkänn och driftsätt",
-  "7f41545dc72a20ff": "Loggar",
   "a0305b61cfcc9aaa": "Återställ till denna",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16805,7 +16865,6 @@
   "4a87ded5d07b7370": "Driftsätter…",
   "0b368305b31a99a7": "Driftsätt app",
   "c1b27cad36ba9390": "Driftsätt igen",
-  "7193ce455921f6a8": "Återställ version",
   "58c9024be4791706": "Avbild",
   "b7081d2139dc9690": ["Inloggad som ", ["account"], " med åtkomsttoken som sparats här."],
   "093313bf5d058a1a": ["Inloggad som ", ["account"], " med EXPO_TOKEN på servern."],
@@ -19233,7 +19292,14 @@
   "9dff814460a9d10d": "Fel användarnamn eller lösenord",
   "3b812effcd4c2380": "Reläets namn eller publika nyckel är redan kopplad till en annan miljö.",
   "0d72eea1c8516e08": "Ange en HTTPS-URL för reläet (HTTP tillåts bara på loopback).",
+  "c4d2e098073c51e1": "URL:en pekar inte på den här reläservern. Använd dess offentliga HTTPS-origin.",
   "993aaa9bded59db3": "Kunde inte nå reläet. Kontrollera URL:en och din nätverksanslutning.",
+  "53b5375f444ab8e7": "Reläservern har inget konto än eller stöder inte kontoinloggning. Kör `hhh-relay user add` på reläservern (och uppdatera den vid behov).",
+  "67c0c849685b1c22": "TLS-verifieringen av reläservern misslyckades. Om den använder en privat CA, lägg till den med T3CODE_RELAY_CA_CERT; annars kontrollera reläserverns certifikat.",
+  "096196aff306330b": "Port 443 talar inte TLS. Kontrollera reläserverns URL och att ingen proxy fångar upp HTTPS.",
+  "3baad40ba1eb3f33": "Registreringstoken är ogiltig eller har gått ut. Skapa en ny på reläservern.",
+  "8836483e5b3fee07": "Reläservern kör en äldre eller inkompatibel version. Uppdatera den och försök igen.",
+  "405336254fe2a506": "För många försök. Vänta en minut och försök igen.",
   "4aa5596283bdbc42": "Kunde inte koppla reläet. Kontrollera reläinställningarna och försök igen.",
   "9fc778a80f86bacb": "Självhostad relay",
   "688bb6c85761867f": "Certifikat",
@@ -19250,7 +19316,6 @@
   "16478211fb0b9deb": "Registreringstoken",
   "8b0316bf30df60a3": "Koppla relä",
   "f5185f3896be813f": "Logga in och koppla",
-  "da21fd1f858b4a10": "Skapa konto",
   "ce6c43fc58d4ca75": "Lås ACME-kontot med CAA för att skydda trafiken från en reläserver utan DNS-kontroll. En DNS-operatör kan ta bort låsningen; Certificate Transparency visar utfärdandet. Kör en egen reläserver för att undvika en tredje part.",
   "8dd8583cb63446de": "Avlänka relay",
   "b316e643b21058a0": "Hantera",
@@ -20522,7 +20587,6 @@
   "f6c8a58623c3a00c": ["Kunde inte köra rensning på ", ["label"]],
   "9672487a555c8e95": "Rensning",
   "412ef0a0a8c7d228": "Slå på en rensningsregel för att använda detta.",
-  "78b926809086135f": "Tar bort…",
   "13d078f8b571281a": "Ta bort nu",
   "658e08b27c9e0eeb": "Senaste körning",
   "4b2f52e1b5de48cb": "Uppdatera de valda miljöerna för att använda lagringsrensning, eller välj en dator som stöder det.",
@@ -23253,5 +23317,7 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "10b57017041dd107": ["Det gick inte att kontrollera den senaste p0code-versionen. ", ["reason"]],
+  "2be7e85775ed8fc3": ["Servrarna stannar på ", ["version"], " tills den här appen uppdateras."]
 }

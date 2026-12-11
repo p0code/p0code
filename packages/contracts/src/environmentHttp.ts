@@ -505,11 +505,26 @@ export const AuthOtherClientSessionsRevokeResult = Schema.Struct({
 });
 export type AuthOtherClientSessionsRevokeResult = typeof AuthOtherClientSessionsRevokeResult.Type;
 
-class EnvironmentMetadataHttpApi extends HttpApiGroup.make("metadata").add(
-  HttpApiEndpoint.get("descriptor", "/.well-known/t3/environment", {
-    success: ExecutionEnvironmentDescriptor,
-  }),
-) {}
+export const ENVIRONMENT_DESCRIPTOR_PATH = "/.well-known/t3/environment";
+/** The p0 rename briefly moved the descriptor here; servers answer both so CLIs of either age find them. */
+export const ENVIRONMENT_DESCRIPTOR_ALIAS_PATH = "/.well-known/p0/environment";
+/** Probe order for clients that must recognize servers of any version. */
+export const ENVIRONMENT_DESCRIPTOR_PATHS = [
+  ENVIRONMENT_DESCRIPTOR_PATH,
+  ENVIRONMENT_DESCRIPTOR_ALIAS_PATH,
+] as const;
+
+class EnvironmentMetadataHttpApi extends HttpApiGroup.make("metadata")
+  .add(
+    HttpApiEndpoint.get("descriptor", ENVIRONMENT_DESCRIPTOR_PATH, {
+      success: ExecutionEnvironmentDescriptor,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("descriptorAlias", ENVIRONMENT_DESCRIPTOR_ALIAS_PATH, {
+      success: ExecutionEnvironmentDescriptor,
+    }),
+  ) {}
 
 class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
   .add(

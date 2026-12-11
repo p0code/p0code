@@ -35,6 +35,7 @@ import type {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { walkerCrossesMacosAppData } from "@t3tools/shared/macosAppData";
 import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from "@t3tools/shared/projectFavicon";
 import { scoreSubsequenceMatch } from "@t3tools/shared/searchRanking";
 
@@ -971,6 +972,22 @@ const createFinder = Effect.fn("WorkspaceSearchIndex.createFinder")(function* (
   cwd: string,
   variant: WorkspaceSearchIndexVariant,
 ) {
+  // fff has no per-directory exclusion, and its scan would walk into ~/Library from a root above it.
+  const platform = yield* HostProcess.Platform;
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const [realCwd, realHomeDirectory] = yield* Effect.all([
+    fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => path.resolve(cwd))),
+    fileSystem.realPath(homeDirectory).pipe(Effect.orElseSucceed(() => homeDirectory)),
+  ]);
+  if (walkerCrossesMacosAppData(realCwd, realHomeDirectory, platform)) {
+    return yield* new WorkspaceSearchIndexCreateFailed({
+      cwd,
+      reason:
+        "Search isn't available for a project rooted at your home folder; add a subfolder as its own project.",
+    });
+  }
   const result = yield* Effect.try({
     try: () =>
       FileFinder.create({

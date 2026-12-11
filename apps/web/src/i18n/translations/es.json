@@ -10248,6 +10248,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "El despliegue no se inició.",
+  "654f9c25c83b1673": "Este hilo necesita acceso total, así que el despliegue espera aprobación en Ajustes → Deploy.",
+  "379501cbc4ba10cb": "Despliegue iniciado.",
+  "9a93abbf6a61f8e1": "Desplegar este proyecto",
+  "6e5ae1e810e37dec": ["Despliegue: ", ["state"]],
+  "43448054c1d0afb0": ["Revertido a ", ["deployment"], "."],
+  "d3b2c882aa57fe9f": "La reversión no se inició.",
+  "85a9033ad53f0109": "Esperando líneas de registro…",
+  "5fd3e9d8430ef53c": "En cola",
+  "dbd1df6ba1f7b7fa": "Compilando",
+  "97ad719a804368ad": "Listo",
+  "2e0222c50414bab0": "Falló",
+  "29dee37f2f93f5d4": "Cancelado",
+  "8279db589cda9dcf": "Desplegar",
+  "322fad8f665fdb0f": "Este proyecto aún no tiene un destino de despliegue.",
+  "c5db19d4155b1ee9": "Volver a desplegar",
+  "e54836c4be5ecbf3": "Desplegar con Docker",
+  "7f41545dc72a20ff": "Registros",
+  "7193ce455921f6a8": "Restaurar versión anterior",
+  "33e3a94bf32a3b45": "Compila el Dockerfile del proyecto o escribe uno para Next.js, Node o una carpeta estática.",
   "6cfcdea92cfd773f": "Control de versiones",
   "913eaa8bec3d6292": "Para tomar un bloque, pulsa Espacio o Intro. Muévelo con las flechas, suéltalo con Espacio o Intro y cancela con Escape.",
   "aef65e1ba59f67a4": [["item"], " seleccionado."],
@@ -11514,6 +11534,7 @@
   "886e9c70f2762a21": "Tamaño del texto del dispositivo",
   "ec276002288a2245": "Capturando pantalla",
   "c19d0973a245b148": "Guardar captura de pantalla",
+  "40f1d5b388d30255": "Pegar en el dispositivo",
   "2f0da542d4c7e9dc": "Más acciones del dispositivo",
   "b84fcf0d52765fd5": "Devolver el dispositivo al grupo",
   "0dcdd0840deb51ab": "Apagar dispositivo",
@@ -11759,6 +11780,8 @@
   "9ee41ab9bd4f0d86": "Registro de eventos",
   "ea2c2eef08b6ce84": "Aún no hay eventos.",
   "3c36a7c887389a2b": "Falló la captura de pantalla. Vuelve a intentarlo.",
+  "8b226764f49c38c8": "No se pudo leer el portapapeles. Permite el acceso al portapapeles e inténtalo de nuevo.",
+  "96c1dfd955e8df37": "Copiado al portapapeles del simulador. Mantén pulsado un campo de texto y toca Pegar.",
   "d42b8c628ac8a27d": "Respuesta de plegado de Android inesperada.",
   "c586847a4804bd0e": ["Falló el comando de plegado (", ["status"], ")."],
   "f3722f25e8b86480": "Eliminar comentario",
@@ -16361,6 +16384,30 @@
     " min. Los agentes en ejecución se detienen al reiniciarse."
   ],
   "c56b618d212bf018": "Reiniciar y recuperar",
+  "3e821a32cf30fe18": [
+    "¿Eliminar todas las carpetas node_modules, .next, .turbo y .venv de tus proyectos y worktrees en ",
+    ["machine"],
+    "? Los servidores de desarrollo que las usan dejarán de funcionar hasta que reinstales."
+  ],
+  "11c0a38c39c7fc16": "No se pudieron eliminar las carpetas de dependencias.",
+  "0d87c59754f10c7f": "No hay nada que eliminar.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se eliminó ", ["count"], " carpeta y se liberaron ", ["size"], "."],
+        "many": ["Se eliminaron ", ["count"], " carpetas y se liberaron ", ["size"], "."],
+        "other": ["Se eliminaron ", ["count"], " carpetas y se liberaron ", ["size"], "."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": ["Se omitieron ", ["count"], " que siguen en uso."],
+  "4f6e865a999d0dd1": [["count"], " no se pudieron eliminar."],
+  "a0f461534d81f555": "Eliminar carpetas de dependencias",
+  "012c69037549f0d4": "Elimina node_modules, .next, .turbo y .venv en cada proyecto y worktree. Se conservan las carpetas que usa un hilo en ejecución o una terminal abierta.",
+  "78b926809086135f": "Eliminando…",
+  "dda0b75fc5854fda": "Eliminar",
   "69a884e0636c4ba8": ["Sesión iniciada como ", ["account"]],
   "0739a81c1e02a6b3": "Sesión iniciada.",
   "8b7fa7359bc5eed1": "Iniciando sesión…",
@@ -16389,7 +16436,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Todavía no hay cuentas vinculadas.",
   "46d65943e4f39c17": ["Activar ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "Docker en esta máquina",
   "ca7881751a9ba6b3": "Servidor remoto (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16397,6 +16443,7 @@
   "caba0d2991f8a230": "Avanzado",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "Vincular",
   "68ef4fc97532f710": "Token de acceso",
   "cfefe70d8d1f646e": ["Token de acceso de ", ["provider"]],
   "97aeb8aa6a6a52f3": "ID de equipo (opcional)",
@@ -16445,19 +16492,15 @@
   "3523f13cff5c5356": "Despliegues",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "Esperando aprobación en Ajustes de Deploy.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Elegir destino",
   "e533edb6950f4f78": "Sin destino",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Producción",
   "a375dcd0b23c850d": "Vista previa",
-  "43448054c1d0afb0": ["Revertido a ", ["deployment"], "."],
-  "5fd3e9d8430ef53c": "En cola",
-  "dbd1df6ba1f7b7fa": "Compilando",
-  "97ad719a804368ad": "Listo",
-  "2e0222c50414bab0": "Falló",
-  "29dee37f2f93f5d4": "Cancelado",
-  "85a9033ad53f0109": "Esperando líneas de registro…",
+  "901d79aec86d5e64": "La configuración de despliegue cambió",
+  "c36af0053139e883": "Revisa la solicitud actualizada antes de aprobar.",
   "3b7111d8626874c1": "Rama de Git",
   "38e6059528fb9a46": "Compilación local",
   "35aeafc51ae40ad1": "Rama predeterminada",
@@ -16503,7 +16546,25 @@
     "."
   ],
   "88de3ba4187a7749": "Variables de entorno",
-  "8279db589cda9dcf": "Desplegar",
+  "d19489304afd8497": [
+    "Un hilo sin acceso total pidió revertir ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " mediante ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16523,8 +16584,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Aprobar y revertir",
   "4064fb5fc6c6be17": "Aprobar y desplegar",
-  "7f41545dc72a20ff": "Registros",
   "a0305b61cfcc9aaa": "Revertir a esta",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16873,7 +16934,6 @@
   "4a87ded5d07b7370": "Desplegando…",
   "0b368305b31a99a7": "Desplegar app",
   "c1b27cad36ba9390": "Volver a desplegar",
-  "7193ce455921f6a8": "Restaurar versión anterior",
   "58c9024be4791706": "Imagen",
   "b7081d2139dc9690": [
     "Sesión iniciada como ",
@@ -19327,7 +19387,14 @@
   "9dff814460a9d10d": "Nombre de usuario o contraseña incorrectos",
   "3b812effcd4c2380": "El identificador del relay o la clave pública ya están vinculados a otro entorno.",
   "0d72eea1c8516e08": "Introduce una URL HTTPS del relay (HTTP solo se permite en loopback).",
+  "c4d2e098073c51e1": "La URL no apunta a este relay. Usa su origen HTTPS público.",
   "993aaa9bded59db3": "No se pudo acceder al relay. Comprueba la URL y tu conexión de red.",
+  "53b5375f444ab8e7": "El relay aún no tiene ninguna cuenta o no admite el inicio de sesión con cuenta. Ejecuta `hhh-relay user add` en el relay (y actualízalo si es necesario).",
+  "67c0c849685b1c22": "No se pudo verificar TLS del relay. Si usa una CA privada, añádela con T3CODE_RELAY_CA_CERT; si no, revisa el certificado del relay.",
+  "096196aff306330b": "El puerto 443 no habla TLS. Comprueba la URL del relay y que ningún proxy intercepte HTTPS.",
+  "3baad40ba1eb3f33": "El token de inscripción no es válido o ha caducado. Crea uno nuevo en el relay.",
+  "8836483e5b3fee07": "El relay ejecuta una versión anterior o incompatible. Actualízalo e inténtalo de nuevo.",
+  "405336254fe2a506": "Demasiados intentos. Espera un minuto e inténtalo de nuevo.",
   "4aa5596283bdbc42": "No se pudo vincular el relay. Comprueba su configuración e inténtalo de nuevo.",
   "9fc778a80f86bacb": "Relay autohospedado",
   "688bb6c85761867f": "Certificado",
@@ -19344,7 +19411,6 @@
   "16478211fb0b9deb": "Token de inscripción",
   "8b0316bf30df60a3": "Vincular relay",
   "f5185f3896be813f": "Iniciar sesión y vincular",
-  "da21fd1f858b4a10": "Crear cuenta",
   "ce6c43fc58d4ca75": "Fija la cuenta ACME mediante CAA para proteger el tráfico frente a un relay sin control del DNS. El operador del DNS puede eliminar la restricción; Certificate Transparency revela la emisión. Usa tu propio relay para evitar a terceros.",
   "8dd8583cb63446de": "Desvincular relay",
   "b316e643b21058a0": "Operar",
@@ -20613,7 +20679,6 @@
   "f6c8a58623c3a00c": ["No se pudo ejecutar la limpieza en ", ["label"]],
   "9672487a555c8e95": "Limpieza",
   "412ef0a0a8c7d228": "Activa una regla de limpieza para usar esto.",
-  "78b926809086135f": "Eliminando…",
   "13d078f8b571281a": "Eliminar ahora",
   "658e08b27c9e0eeb": "Última ejecución",
   "4b2f52e1b5de48cb": "Actualiza los entornos seleccionados para usar la limpieza de almacenamiento, o elige una máquina que la admita.",
@@ -23383,5 +23448,11 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "10b57017041dd107": ["No se pudo comprobar la última versión de p0code. ", ["reason"]],
+  "2be7e85775ed8fc3": [
+    "Los servidores siguen en ",
+    ["version"],
+    " hasta que esta app se actualice."
+  ]
 }

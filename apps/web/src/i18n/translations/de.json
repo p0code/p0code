@@ -10337,6 +10337,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "Das Deployment wurde nicht gestartet.",
+  "654f9c25c83b1673": "Dieser Thread braucht Vollzugriff; das Deployment wartet deshalb in Einstellungen → Deploy auf die Freigabe.",
+  "379501cbc4ba10cb": "Deployment gestartet.",
+  "9a93abbf6a61f8e1": "Dieses Projekt deployen",
+  "6e5ae1e810e37dec": ["Deployment: ", ["state"]],
+  "43448054c1d0afb0": ["Auf ", ["deployment"], " zurückgesetzt."],
+  "d3b2c882aa57fe9f": "Das Rollback wurde nicht gestartet.",
+  "85a9033ad53f0109": "Warte auf Logzeilen…",
+  "5fd3e9d8430ef53c": "Eingereiht",
+  "dbd1df6ba1f7b7fa": "Wird gebaut",
+  "97ad719a804368ad": "Bereit",
+  "2e0222c50414bab0": "Fehlgeschlagen",
+  "29dee37f2f93f5d4": "Abgebrochen",
+  "8279db589cda9dcf": "Bereitstellen",
+  "322fad8f665fdb0f": "Dieses Projekt hat noch kein Deploy-Ziel.",
+  "c5db19d4155b1ee9": "Erneut deployen",
+  "e54836c4be5ecbf3": "Mit Docker deployen",
+  "7f41545dc72a20ff": "Logs",
+  "7193ce455921f6a8": "Zurücksetzen",
+  "33e3a94bf32a3b45": "Baut das Dockerfile des Projekts oder schreibt eines für Next.js, Node oder einen statischen Ordner.",
   "6cfcdea92cfd773f": "Versionskontrolle",
   "913eaa8bec3d6292": "Drücke Leertaste oder Eingabe, um einen Block aufzunehmen. Verschiebe ihn mit den Pfeiltasten, lege ihn mit Leertaste oder Eingabe ab und brich mit Escape ab.",
   "aef65e1ba59f67a4": [["item"], " aufgenommen."],
@@ -11624,6 +11644,7 @@
   "886e9c70f2762a21": "Textgröße des Geräts",
   "ec276002288a2245": "Screenshot wird erstellt",
   "c19d0973a245b148": "Screenshot speichern",
+  "40f1d5b388d30255": "In Gerät einfügen",
   "2f0da542d4c7e9dc": "Weitere Geräteaktionen",
   "b84fcf0d52765fd5": "Gerät an den Pool zurückgeben",
   "0dcdd0840deb51ab": "Gerät ausschalten",
@@ -11864,6 +11885,8 @@
   "9ee41ab9bd4f0d86": "Ereignisprotokoll",
   "ea2c2eef08b6ce84": "Noch keine Ereignisse.",
   "3c36a7c887389a2b": "Screenshot fehlgeschlagen. Versuche es erneut.",
+  "8b226764f49c38c8": "Die Zwischenablage konnte nicht gelesen werden. Erlaube den Zugriff auf die Zwischenablage und versuche es erneut.",
+  "96c1dfd955e8df37": "In die Zwischenablage des Simulators kopiert. Halte ein Textfeld gedrückt und tippe auf „Einsetzen“.",
   "d42b8c628ac8a27d": "Unerwartete Antwort auf den Android-Faltbefehl.",
   "c586847a4804bd0e": ["Faltbefehl fehlgeschlagen (", ["status"], ")."],
   "f3722f25e8b86480": "Kommentar löschen",
@@ -16415,6 +16438,29 @@
     " Min. offline. Laufende Agenten werden beim Neustart beendet."
   ],
   "c56b618d212bf018": "Neu starten und zurückgewinnen",
+  "3e821a32cf30fe18": [
+    "Alle Ordner node_modules, .next, .turbo und .venv in deinen Projekten und Worktrees auf ",
+    ["machine"],
+    "? Dev-Server, die sie nutzen, funktionieren erst nach einer Neuinstallation wieder."
+  ],
+  "11c0a38c39c7fc16": "Abhängigkeitsordner konnten nicht gelöscht werden.",
+  "0d87c59754f10c7f": "Nichts zu löschen.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " Ordner gelöscht und ", ["size"], " freigegeben."],
+        "other": ["", ["count"], " Ordner gelöscht und ", ["size"], " freigegeben."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": [["count"], " übersprungen, da noch in Benutzung."],
+  "4f6e865a999d0dd1": [["count"], " konnten nicht gelöscht werden."],
+  "a0f461534d81f555": "Abhängigkeitsordner löschen",
+  "012c69037549f0d4": "Löscht node_modules, .next, .turbo und .venv in jedem Projekt und Worktree. Ordner, die ein laufender Thread oder ein offenes Terminal nutzt, bleiben erhalten.",
+  "78b926809086135f": "Wird gelöscht…",
+  "dda0b75fc5854fda": "Löschen",
   "69a884e0636c4ba8": ["Angemeldet als ", ["account"]],
   "0739a81c1e02a6b3": "Angemeldet.",
   "8b7fa7359bc5eed1": "Anmeldung wird gestartet…",
@@ -16443,7 +16489,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Noch keine Konten verknüpft.",
   "46d65943e4f39c17": [["provider"], " aktivieren"],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "Docker auf diesem Rechner",
   "ca7881751a9ba6b3": "Entfernter Server (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16451,6 +16496,7 @@
   "caba0d2991f8a230": "Erweitert",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "Verbinden",
   "68ef4fc97532f710": "Zugriffstoken",
   "cfefe70d8d1f646e": ["Zugriffstoken für ", ["provider"]],
   "97aeb8aa6a6a52f3": "Team-ID (optional)",
@@ -16499,19 +16545,15 @@
   "3523f13cff5c5356": "Bereitstellungen",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "Wartet in den Deploy-Einstellungen auf Freigabe.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Ziel wählen",
   "e533edb6950f4f78": "Kein Ziel",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Produktion",
   "a375dcd0b23c850d": "Vorschau",
-  "43448054c1d0afb0": ["Auf ", ["deployment"], " zurückgesetzt."],
-  "5fd3e9d8430ef53c": "Eingereiht",
-  "dbd1df6ba1f7b7fa": "Wird gebaut",
-  "97ad719a804368ad": "Bereit",
-  "2e0222c50414bab0": "Fehlgeschlagen",
-  "29dee37f2f93f5d4": "Abgebrochen",
-  "85a9033ad53f0109": "Warte auf Logzeilen…",
+  "901d79aec86d5e64": "Die Deploy-Konfiguration hat sich geändert",
+  "c36af0053139e883": "Prüfe die aktualisierte Anfrage, bevor du sie freigibst.",
   "3b7111d8626874c1": "Git-Branch",
   "38e6059528fb9a46": "Lokaler Build",
   "35aeafc51ae40ad1": "Standard-Branch",
@@ -16557,7 +16599,25 @@
     "."
   ],
   "88de3ba4187a7749": "Umgebungsvariablen",
-  "8279db589cda9dcf": "Bereitstellen",
+  "d19489304afd8497": [
+    "Ein Thread ohne Vollzugriff bat darum, ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " auf",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " über ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " zurückzurollen."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16577,8 +16637,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Freigeben und zurückrollen",
   "4064fb5fc6c6be17": "Genehmigen und bereitstellen",
-  "7f41545dc72a20ff": "Logs",
   "a0305b61cfcc9aaa": "Hierauf zurücksetzen",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16929,7 +16989,6 @@
   "4a87ded5d07b7370": "Wird bereitgestellt…",
   "0b368305b31a99a7": "App bereitstellen",
   "c1b27cad36ba9390": "Erneut bereitstellen",
-  "7193ce455921f6a8": "Zurücksetzen",
   "58c9024be4791706": "Image",
   "b7081d2139dc9690": [
     "Angemeldet als ",
@@ -19367,7 +19426,14 @@
   "9dff814460a9d10d": "Falscher Benutzername oder falsches Passwort",
   "3b812effcd4c2380": "Der Relay-Name oder öffentliche Schlüssel ist bereits mit einer anderen Umgebung verknüpft.",
   "0d72eea1c8516e08": "Gib eine HTTPS-Relay-URL ein (HTTP ist nur auf Loopback erlaubt).",
+  "c4d2e098073c51e1": "Die URL verweist nicht auf dieses Relay. Verwende dessen öffentliche HTTPS-Adresse.",
   "993aaa9bded59db3": "Das Relay ist nicht erreichbar. Prüfe die URL und deine Netzwerkverbindung.",
+  "53b5375f444ab8e7": "Das Relay hat noch kein Konto oder unterstützt keine Kontoanmeldung. Führe `hhh-relay user add` auf dem Relay aus (und aktualisiere es bei Bedarf).",
+  "67c0c849685b1c22": "TLS-Verifikation für das Relay fehlgeschlagen. Wenn es eine private CA nutzt, füge sie mit T3CODE_RELAY_CA_CERT hinzu; sonst prüfe das Relay-Zertifikat.",
+  "096196aff306330b": "Port 443 spricht kein TLS. Prüfe die Relay-URL und ob ein Proxy HTTPS abfängt.",
+  "3baad40ba1eb3f33": "Das Registrierungstoken ist ungültig oder abgelaufen. Erstelle auf dem Relay ein neues.",
+  "8836483e5b3fee07": "Das Relay läuft mit einer älteren oder inkompatiblen Version. Aktualisiere es und versuche es erneut.",
+  "405336254fe2a506": "Zu viele Versuche. Warte eine Minute und versuche es erneut.",
   "4aa5596283bdbc42": "Das Relay konnte nicht verknüpft werden. Prüfe die Relay-Einstellungen und versuche es erneut.",
   "9fc778a80f86bacb": "Selbst gehostetes Relay",
   "688bb6c85761867f": "Zertifikat",
@@ -19384,7 +19450,6 @@
   "16478211fb0b9deb": "Registrierungstoken",
   "8b0316bf30df60a3": "Relay verknüpfen",
   "f5185f3896be813f": "Anmelden und verknüpfen",
-  "da21fd1f858b4a10": "Konto erstellen",
   "ce6c43fc58d4ca75": "Binden Sie das ACME-Konto mit CAA, um den Datenverkehr vor einem Relay ohne DNS-Kontrolle zu schützen. Ein DNS-Betreiber kann die Bindung entfernen; Certificate Transparency macht die Ausstellung sichtbar. Betreiben Sie Ihr eigenes Relay, um Dritte zu vermeiden.",
   "8dd8583cb63446de": "Relay-Verknüpfung aufheben",
   "b316e643b21058a0": "Bedienen",
@@ -20660,7 +20725,6 @@
   "f6c8a58623c3a00c": ["Bereinigung auf ", ["label"], " konnte nicht ausgeführt werden"],
   "9672487a555c8e95": "Bereinigung",
   "412ef0a0a8c7d228": "Schalte eine Bereinigungsregel ein, um das zu nutzen.",
-  "78b926809086135f": "Wird gelöscht…",
   "13d078f8b571281a": "Jetzt löschen",
   "658e08b27c9e0eeb": "Letzte Ausführung",
   "4b2f52e1b5de48cb": "Aktualisiere die ausgewählten Umgebungen, um die Speicherbereinigung zu nutzen, oder wähle einen Rechner, der sie unterstützt.",
@@ -23437,5 +23501,7 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "10b57017041dd107": ["Konnte die neueste p0code-Version nicht prüfen. ", ["reason"]],
+  "2be7e85775ed8fc3": ["Server bleiben auf ", ["version"], ", bis diese App aktualisiert wird."]
 }

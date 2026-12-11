@@ -19,6 +19,7 @@ import {
   PlusIcon,
   RocketIcon,
   ServerIcon,
+  BotIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { ProviderInstancesLayout, type ProviderInstanceListRow } from "./ProviderInstancesLayout";
@@ -57,6 +58,9 @@ function DeployProviderIcon({ id, icon }: { readonly id: string; readonly icon?:
       return <ContainerIcon className="size-4" aria-hidden />;
     case "p0deploy":
       return <ServerIcon className="size-4" aria-hidden />;
+    case "claude-artifacts":
+    case "chatgpt-sites":
+      return <BotIcon className="size-4" aria-hidden />;
     default:
       return icon && /^(https:|data:image\/)/.test(icon) ? (
         <img src={icon} alt="" className="size-4 object-contain" />
@@ -264,19 +268,21 @@ function AddDeployProviderDialog({
   const [busy, setBusy] = useState(false);
   const [linked, setLinked] = useState<{ readonly label: string } | null>(null);
   const provider = providers.find((candidate) => candidate.pluginId === id && candidate.running);
-  const option = (id: string, label: string, icon?: string | null, comingSoon = false) => ({
-    id,
-    label,
-    icon: <DeployProviderIcon id={id} icon={icon ?? null} />,
-    disabled:
-      comingSoon || !providers.some((provider) => provider.pluginId === id && provider.running),
-    badgeLabel: comingSoon ? gt`Coming soon` : undefined,
-  });
+  const option = (id: string, label: string, icon?: string | null) => {
+    const candidate = providers.find((entry) => entry.pluginId === id);
+    return {
+      id,
+      label,
+      icon: <DeployProviderIcon id={id} icon={icon ?? null} />,
+      disabled: candidate?.running !== true,
+      ...(candidate?.unavailableReason ? { hint: candidate.unavailableReason } : {}),
+    };
+  };
   const options = [
     option("vercel", "Vercel"),
     option("cloudflare", "Cloudflare"),
     option("docker", gt`Docker on this machine`),
-    option("p0deploy", gt`Remote server (SSH)`, null, true),
+    option("p0deploy", gt`Remote server (SSH)`),
     ...providers
       .filter(
         (provider) => !["vercel", "cloudflare", "docker", "p0deploy"].includes(provider.pluginId),
@@ -454,7 +460,10 @@ function DeployCredentialSignIn({
 
   return (
     <ProviderAccountRow
-      description={advanced ? gt`Sign in with an access token.` : gt`Sign in on the deploy host.`}
+      description={
+        provider.linkHint ??
+        (advanced ? gt`Sign in with an access token.` : gt`Sign in on the deploy host.`)
+      }
       control={
         <Button
           size="sm"
@@ -462,7 +471,11 @@ function DeployCredentialSignIn({
           disabled={!canLink || busy || (advanced && provider.cliAuth && !token.trim())}
           onClick={() => void submit()}
         >
-          {advanced && token.trim() ? gt`Link with access token` : gt`Sign in`}
+          {advanced && token.trim()
+            ? gt`Link with access token`
+            : provider.linkHint
+              ? gt`Link`
+              : gt`Sign in`}
         </Button>
       }
     >

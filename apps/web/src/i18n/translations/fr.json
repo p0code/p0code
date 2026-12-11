@@ -10311,6 +10311,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "Le déploiement n'a pas démarré.",
+  "654f9c25c83b1673": "Ce fil nécessite un accès complet ; le déploiement attend donc une approbation dans Réglages → Deploy.",
+  "379501cbc4ba10cb": "Déploiement démarré.",
+  "9a93abbf6a61f8e1": "Déployer ce projet",
+  "6e5ae1e810e37dec": ["Déploiement : ", ["state"]],
+  "43448054c1d0afb0": ["Restauré vers ", ["deployment"], "."],
+  "d3b2c882aa57fe9f": "Le retour arrière n'a pas démarré.",
+  "85a9033ad53f0109": "En attente des lignes de journal…",
+  "5fd3e9d8430ef53c": "En file d’attente",
+  "dbd1df6ba1f7b7fa": "Compilation",
+  "97ad719a804368ad": "Prêt",
+  "2e0222c50414bab0": "Échec",
+  "29dee37f2f93f5d4": "Annulé",
+  "8279db589cda9dcf": "Déployer",
+  "322fad8f665fdb0f": "Ce projet n'a pas encore de cible de déploiement.",
+  "c5db19d4155b1ee9": "Redéployer",
+  "e54836c4be5ecbf3": "Déployer avec Docker",
+  "7f41545dc72a20ff": "Journaux",
+  "7193ce455921f6a8": "Revenir à la version précédente",
+  "33e3a94bf32a3b45": "Compile le Dockerfile du projet ou en écrit un pour Next.js, Node ou un dossier statique.",
   "6cfcdea92cfd773f": "Gestion de versions",
   "913eaa8bec3d6292": "Pour saisir un bloc, appuie sur Espace ou Entrée. Déplace-le avec les flèches, dépose-le avec Espace ou Entrée, et annule avec Échap.",
   "aef65e1ba59f67a4": [["item"], " saisi."],
@@ -11584,6 +11604,7 @@
   "886e9c70f2762a21": "Taille du texte de l’appareil",
   "ec276002288a2245": "Capture d’écran en cours",
   "c19d0973a245b148": "Enregistrer la capture d’écran",
+  "40f1d5b388d30255": "Coller dans l’appareil",
   "2f0da542d4c7e9dc": "Plus d’actions sur l’appareil",
   "b84fcf0d52765fd5": "Rendre l’appareil au pool",
   "0dcdd0840deb51ab": "Éteindre l’appareil",
@@ -11825,6 +11846,8 @@
   "9ee41ab9bd4f0d86": "Journal des événements",
   "ea2c2eef08b6ce84": "Aucun événement pour l’instant.",
   "3c36a7c887389a2b": "Échec de la capture d’écran. Réessayez.",
+  "8b226764f49c38c8": "Impossible de lire le presse-papiers. Autorisez l’accès au presse-papiers et réessayez.",
+  "96c1dfd955e8df37": "Copié dans le presse-papiers du simulateur. Appuyez longuement sur un champ de texte, puis touchez Coller.",
   "d42b8c628ac8a27d": "Réponse de pliage Android inattendue.",
   "c586847a4804bd0e": ["Échec de la commande de pliage (", ["status"], ")."],
   "f3722f25e8b86480": "Supprimer le commentaire",
@@ -16431,6 +16454,30 @@
     " min. Les agents en cours s’arrêtent au redémarrage."
   ],
   "c56b618d212bf018": "Redémarrer et récupérer",
+  "3e821a32cf30fe18": [
+    "Supprimer tous les dossiers node_modules, .next, .turbo et .venv de vos projets et worktrees sur ",
+    ["machine"],
+    " ? Les serveurs de développement qui les utilisent ne fonctionneront plus jusqu’à la réinstallation."
+  ],
+  "11c0a38c39c7fc16": "Impossible de supprimer les dossiers de dépendances.",
+  "0d87c59754f10c7f": "Rien à supprimer.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " dossier supprimé, ", ["size"], " libérés."],
+        "many": ["", ["count"], " dossiers supprimés, ", ["size"], " libérés."],
+        "other": ["", ["count"], " dossiers supprimés, ", ["size"], " libérés."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": [["count"], " ignoré(s) car encore utilisé(s)."],
+  "4f6e865a999d0dd1": [["count"], " n’ont pas pu être supprimés."],
+  "a0f461534d81f555": "Supprimer les dossiers de dépendances",
+  "012c69037549f0d4": "Supprime node_modules, .next, .turbo et .venv dans chaque projet et worktree. Les dossiers utilisés par un fil en cours ou un terminal ouvert sont conservés.",
+  "78b926809086135f": "Suppression…",
+  "dda0b75fc5854fda": "Supprimer",
   "69a884e0636c4ba8": ["Connecté en tant que ", ["account"]],
   "0739a81c1e02a6b3": "Connecté.",
   "8b7fa7359bc5eed1": "Démarrage de la connexion…",
@@ -16463,7 +16510,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Aucun compte associé pour le moment.",
   "46d65943e4f39c17": ["Activer ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "Docker sur cette machine",
   "ca7881751a9ba6b3": "Serveur distant (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16471,6 +16517,7 @@
   "caba0d2991f8a230": "Avancé",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "Lier",
   "68ef4fc97532f710": "Jeton d’accès",
   "cfefe70d8d1f646e": ["Jeton d’accès ", ["provider"]],
   "97aeb8aa6a6a52f3": "ID d'équipe (facultatif)",
@@ -16519,19 +16566,15 @@
   "3523f13cff5c5356": "Déploiements",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "En attente d'approbation dans les réglages Deploy.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Choisir une cible",
   "e533edb6950f4f78": "Aucune cible",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Production",
   "a375dcd0b23c850d": "Aperçu",
-  "43448054c1d0afb0": ["Restauré vers ", ["deployment"], "."],
-  "5fd3e9d8430ef53c": "En file d’attente",
-  "dbd1df6ba1f7b7fa": "Compilation",
-  "97ad719a804368ad": "Prêt",
-  "2e0222c50414bab0": "Échec",
-  "29dee37f2f93f5d4": "Annulé",
-  "85a9033ad53f0109": "En attente des lignes de journal…",
+  "901d79aec86d5e64": "La configuration de déploiement a changé",
+  "c36af0053139e883": "Vérifiez la demande mise à jour avant d'approuver.",
   "3b7111d8626874c1": "Branche Git",
   "38e6059528fb9a46": "Build local",
   "35aeafc51ae40ad1": "Branche par défaut",
@@ -16577,7 +16620,25 @@
     "."
   ],
   "88de3ba4187a7749": "Variables d'env.",
-  "8279db589cda9dcf": "Déployer",
+  "d19489304afd8497": [
+    "Un fil sans accès complet a demandé de restaurer ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16597,8 +16658,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Approuver et restaurer",
   "4064fb5fc6c6be17": "Approuver et déployer",
-  "7f41545dc72a20ff": "Journaux",
   "a0305b61cfcc9aaa": "Restaurer celui-ci",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16951,7 +17012,6 @@
   "4a87ded5d07b7370": "Déploiement…",
   "0b368305b31a99a7": "Déployer une app",
   "c1b27cad36ba9390": "Redéployer",
-  "7193ce455921f6a8": "Revenir à la version précédente",
   "58c9024be4791706": "Image",
   "b7081d2139dc9690": [
     "Connecté en tant que ",
@@ -19413,7 +19473,14 @@
   "9dff814460a9d10d": "Nom d’utilisateur ou mot de passe incorrect",
   "3b812effcd4c2380": "L’identifiant du relais ou la clé publique est déjà lié à un autre environnement.",
   "0d72eea1c8516e08": "Saisissez une URL HTTPS de relais (HTTP est autorisé uniquement en boucle locale).",
+  "c4d2e098073c51e1": "L'URL ne pointe pas vers ce relais. Utilisez son origine HTTPS publique.",
   "993aaa9bded59db3": "Impossible de joindre le relais. Vérifiez l’URL et votre connexion réseau.",
+  "53b5375f444ab8e7": "Le relais n'a pas encore de compte ou ne prend pas en charge la connexion par compte. Exécutez `hhh-relay user add` sur le relais (et mettez-le à jour si nécessaire).",
+  "67c0c849685b1c22": "La vérification TLS du relais a échoué. S'il utilise une AC privée, ajoutez-la avec T3CODE_RELAY_CA_CERT ; sinon vérifiez le certificat du relais.",
+  "096196aff306330b": "Le port 443 ne parle pas TLS. Vérifiez l'URL du relais et qu'aucun proxy n'intercepte HTTPS.",
+  "3baad40ba1eb3f33": "Le jeton d'inscription est invalide ou expiré. Créez-en un nouveau sur le relais.",
+  "8836483e5b3fee07": "Le relais exécute une version ancienne ou incompatible. Mettez-le à jour et réessayez.",
+  "405336254fe2a506": "Trop de tentatives. Attendez une minute et réessayez.",
   "4aa5596283bdbc42": "Impossible de lier le relais. Vérifiez sa configuration et réessayez.",
   "9fc778a80f86bacb": "Relais auto-hébergé",
   "688bb6c85761867f": "Certificat",
@@ -19430,7 +19497,6 @@
   "16478211fb0b9deb": "Jeton d'inscription",
   "8b0316bf30df60a3": "Lier le relais",
   "f5185f3896be813f": "Se connecter et lier",
-  "da21fd1f858b4a10": "Créer un compte",
   "ce6c43fc58d4ca75": "Épinglez le compte ACME avec CAA pour protéger le trafic contre un relais sans contrôle du DNS. Un opérateur DNS peut retirer cet épinglage ; Certificate Transparency révèle les certificats émis. Hébergez votre propre relais pour éviter un tiers.",
   "8dd8583cb63446de": "Dissocier le relais",
   "b316e643b21058a0": "Opérer",
@@ -20702,7 +20768,6 @@
   "f6c8a58623c3a00c": ["Impossible d’exécuter le nettoyage sur ", ["label"]],
   "9672487a555c8e95": "Nettoyage",
   "412ef0a0a8c7d228": "Activez une règle de nettoyage pour utiliser cette option.",
-  "78b926809086135f": "Suppression…",
   "13d078f8b571281a": "Supprimer maintenant",
   "658e08b27c9e0eeb": "Dernière exécution",
   "4b2f52e1b5de48cb": "Mettez à jour les environnements sélectionnés pour utiliser le nettoyage du stockage, ou choisissez une machine qui le prend en charge.",
@@ -23486,5 +23551,11 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "10b57017041dd107": ["Impossible de vérifier la dernière version de p0code. ", ["reason"]],
+  "2be7e85775ed8fc3": [
+    "Les serveurs restent en ",
+    ["version"],
+    " jusqu'à la mise à jour de cette application."
+  ]
 }

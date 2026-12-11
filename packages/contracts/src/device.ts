@@ -513,6 +513,8 @@ export const DeviceActionInput = Schema.Union([
     appId: TrimmedNonEmptyString,
     payload: Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Unknown)]),
   }),
+  /** Puts text on the Simulator's own clipboard, ready for Paste inside it. */
+  Schema.Struct({ ...DeviceTarget, type: Schema.Literal("setPasteboard"), text: Schema.String }),
 ]);
 export type DeviceActionInput = typeof DeviceActionInput.Type;
 export type DeviceActionType = DeviceActionInput["type"];

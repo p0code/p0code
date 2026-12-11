@@ -1,3 +1,4 @@
+import { useServerConfigs } from "../../state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentId,
@@ -157,7 +158,10 @@ export function ThreadDetailsMachineLoad({
     readDocumentVisible,
     readServerDocumentVisible,
   );
-  const pollingActive = !hiddenThread && documentVisible;
+  // A server without the RPC would reject every poll, quietly and forever.
+  const supported =
+    useServerConfigs().get(environmentId)?.environment.capabilities.hostResources === true;
+  const pollingActive = supported && !hiddenThread && documentVisible;
   const result = useAtomValue(
     pollingActive
       ? serverEnvironment.liveHostResources({ environmentId, input: {} })

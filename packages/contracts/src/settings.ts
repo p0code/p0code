@@ -1452,6 +1452,16 @@ export const AgentStoragePurgeResult = Schema.Struct({
 });
 export type AgentStoragePurgeResult = typeof AgentStoragePurgeResult.Type;
 
+/** What deleting node_modules and build caches across every project did. */
+export const DependencyFoldersPurgeResult = Schema.Struct({
+  removed: Schema.Number,
+  failed: Schema.Number,
+  /** Folders left alone because a running thread works in that project or worktree. */
+  skipped: Schema.Number,
+  bytesFreed: Schema.Number,
+});
+export type DependencyFoldersPurgeResult = typeof DependencyFoldersPurgeResult.Type;
+
 export class StorageInspectionError extends Schema.TaggedError<StorageInspectionError>()(
   "StorageInspectionError",
   { message: Schema.String },

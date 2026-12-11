@@ -1,7 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import type { ManagedPolicyDocument } from "@t3tools/contracts";
+import { testCertificate } from "../../../../packages/relay-tunnel/src/testing/certificate.ts";
 import * as Schema from "effect/Schema";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -9,6 +15,8 @@ import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { generateEnvironmentKeyPair } from "@t3tools/relay-tunnel/auth";
 import { memoryKeychainStore } from "@t3tools/shared/credentialKeychain";
 import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -17,6 +25,47 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SelfRelay from "./SelfRelay.ts";
+
+const certificateMocks = vi.hoisted(() => ({
+  options: [] as Array<{
+    onError?: (error: Error, retryAt: number) => void;
+    onSuccess?: (hostname: string) => void;
+  }>,
+}));
+vi.mock("@t3tools/relay-tunnel/client", async () => {
+  const { EventEmitter } = await import("node:events");
+  return {
+    RelayTunnelClient: class extends EventEmitter {
+      relayInfo = undefined;
+      start(): void {
+        this.emit("connected", { features: [] });
+      }
+      stop(): void {}
+    },
+  };
+});
+vi.mock("@t3tools/relay-tunnel/certificates", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@t3tools/relay-tunnel/certificates")>();
+  return {
+    ...actual,
+    AcmeCertificateManager: class {
+      accountUri = null;
+      private readonly options: (typeof certificateMocks.options)[number];
+      constructor(options: (typeof certificateMocks.options)[number]) {
+        this.options = options;
+        certificateMocks.options.push(options);
+      }
+      getSecureContext(): Promise<never> {
+        const error = new Error(
+          "Fetching http://abcdef.relay.example.com/.well-known/acme-challenge/token: Timeout during connect (likely firewall problem)",
+        );
+        this.options.onError?.(error, 1_800_000_000_000);
+        return Promise.reject(error);
+      }
+      close(): void {}
+    },
+  };
+});
 
 // A port left in link.json from before the policy applied, as the server would load it.
 type StoredPort = {
@@ -54,7 +103,32 @@ const makeLayer = (document?: ManagedPolicyDocument, ports: ReadonlyArray<Stored
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
   );
 };
+const makeLayerWithEnv = (env: Record<string, string>) =>
+  makeLayer().pipe(
+    Layer.provide(Layer.succeed(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(env))),
+  );
 const token = (url: string) => new URL(url).searchParams.get("t") ?? "";
+
+function startTlsRelay(cert: Buffer, key: Buffer) {
+  return new Promise<{ server: NodeHttps.Server; url: string }>((resolve, reject) => {
+    const server = NodeHttps.createServer({ cert, key }, async (request, response) => {
+      for await (const _chunk of request) {
+        // Drain the body so the response can be written.
+      }
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ slug: "linked123", relayHost: "localhost" }));
+    });
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        reject(new Error("Missing HTTPS address"));
+        return;
+      }
+      resolve({ server, url: `https://localhost:${address.port}` });
+    });
+  });
+}
 
 it.effect(
   "persists exposure, validates signed link grants, rotates old links, and revokes them",
@@ -189,11 +263,6 @@ const httpRelay = (statusCode: number, onEnroll: (body: unknown) => void = () =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const server = NodeHttp.createServer(async (request, response) => {
-        if (request.url === "/_hhh/auth/config") {
-          response.setHeader("content-type", "application/json");
-          response.end(JSON.stringify({ signup: true, password: true }));
-          return;
-        }
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(Buffer.from(chunk));
         onEnroll(JSON.parse(Buffer.concat(chunks).toString()));
@@ -220,7 +289,7 @@ const httpRelay = (statusCode: number, onEnroll: (body: unknown) => void = () =>
       ),
   );
 
-it.live("links an account using the existing key, discovers signup, and persists no password", () =>
+it.live("links an account using the existing key and persists no password", () =>
   Effect.gen(function* () {
     const relay = yield* SelfRelay.SelfRelay;
     const config = yield* ServerConfig.ServerConfig;
@@ -257,13 +326,19 @@ it.live("links an account using the existing key, discovers signup, and persists
     expect(JSON.stringify(status)).not.toContain("secret-password");
     expect(yield* fs.exists(`${config.stateDir}/settings.json`)).toBe(false);
     yield* relay.unlink();
-    expect((yield* relay.statusFor(http.url)).signupUrl).toBe(`${http.url}/_hhh/auth/register`);
+    expect((yield* relay.statusFor(http.url)).linked).toBe(false);
+    expect((yield* relay.statusFor(http.url)).problem).toBeNull();
   }).pipe(Effect.provide(makeLayer())),
 );
 
 it.live.each([
   [401, "Wrong username or password"],
+  [
+    404,
+    "The relay has no account yet, or does not support account sign-in. Run `hhh-relay user add` on the relay (and update it if needed).",
+  ],
   [409, "The relay slug or public key is already linked to another environment."],
+  [429, "Too many attempts. Wait a minute and try again."],
   [500, "The relay could not enroll this environment."],
 ] as const)(
   "maps account enrollment %s without exposing relay text or passwords",
@@ -316,5 +391,71 @@ it.live("reports relay network failures separately", () =>
       .pipe(Effect.result);
     expect(result._tag).toBe("Failure");
     if (result._tag === "Failure") expect(result.failure.reason).toBe("network");
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+const closeServer = (server: NodeHttps.Server) =>
+  Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
+  );
+
+it.live("uses T3CODE_RELAY_CA_CERT when linking to a private-CA relay", () => {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "self-relay-ca-"));
+  const fixture = testCertificate(directory, "localhost", "relay");
+  return Effect.gen(function* () {
+    const relay = yield* SelfRelay.SelfRelay;
+    const started = yield* Effect.promise(() => startTlsRelay(fixture.cert, fixture.key));
+    try {
+      const status = yield* relay.link({
+        relayUrl: started.url,
+        username: "howard",
+        password: "correct horse battery",
+      });
+      expect(status.linked).toBe(true);
+      expect(status.slug).toBe("linked123");
+    } finally {
+      yield* closeServer(started.server);
+      yield* Effect.promise(() => NodeFSP.rm(directory, { recursive: true, force: true }));
+    }
+  }).pipe(Effect.provide(makeLayerWithEnv({ T3CODE_RELAY_CA_CERT: fixture.certFile })));
+});
+
+it.live("names a TLS failure when the private CA is not configured", () => {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "self-relay-ca-"));
+  const fixture = testCertificate(directory, "localhost", "relay");
+  return Effect.gen(function* () {
+    const relay = yield* SelfRelay.SelfRelay;
+    const started = yield* Effect.promise(() => startTlsRelay(fixture.cert, fixture.key));
+    try {
+      const result = yield* relay
+        .link({ relayUrl: started.url, username: "howard", password: "correct horse battery" })
+        .pipe(Effect.result);
+      expect(result._tag).toBe("Failure");
+      if (result._tag === "Failure") expect(result.failure.reason).toBe("tls");
+    } finally {
+      yield* closeServer(started.server);
+      yield* Effect.promise(() => NodeFSP.rm(directory, { recursive: true, force: true }));
+    }
+  }).pipe(Effect.provide(makeLayer()));
+});
+
+it.effect("clears the certificate error when a background retry succeeds", () =>
+  Effect.gen(function* () {
+    const relay = yield* SelfRelay.SelfRelay;
+    const server = NodeHttp.createServer();
+    yield* relay.attach(server, () => {});
+    const failed = yield* relay.status;
+    expect(failed.certificate).toBe("error");
+    expect(failed.problem).toContain("Port 80");
+    const manager = certificateMocks.options.at(-1);
+    expect(manager?.onSuccess).toBeTypeOf("function");
+    manager!.onSuccess!("abcdef.relay.example.com");
+    const recovered = yield* relay.status;
+    expect(recovered.certificate).toBe("ready");
+    expect(recovered.problem).toBeNull();
+    server.close();
   }).pipe(Effect.provide(makeLayer())),
 );

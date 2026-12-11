@@ -24,6 +24,8 @@ import { gitCommandDuration, gitCommandsTotal } from "../observability/Metrics.t
 import * as ProcessLauncher from "../process/ProcessLauncher.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { macosAppDataGitExclusions } from "./macosAppDataGitExclusions.ts";
+import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import { runVcsDriverContractSuite } from "./testing/VcsDriverContractHarness.ts";
 
@@ -186,6 +188,136 @@ const makeCheckpointFixture = Effect.fn("makeCheckpointFixture")(function* (
   yield* fileSystem.writeFileString(path.join(cwd, "file.txt"), "unstaged\n");
   return { git, checkpointRef };
 });
+
+it.effect("ignores macOS app data in a home-rooted repository", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-home-app-data-" });
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const checkpoints = (yield* VcsDriver.VcsDriver).checkpoints;
+    const git = (args: ReadonlyArray<string>) =>
+      driver.execute({ operation: "home-app-data-test", cwd: home, args, timeoutMs: 10_000 });
+    yield* git(["init"]);
+    yield* git(["config", "user.name", "Test"]);
+    yield* git(["config", "user.email", "test@test.com"]);
+    yield* fileSystem.writeFileString(path.join(home, ".zshrc"), "export A=1\n");
+    yield* git(["add", ".zshrc"]);
+    yield* git(["commit", "-m", "dotfiles"]);
+    const head = (yield* git(["rev-parse", "HEAD"])).stdout.trim();
+    const secret = path.join(home, "Library", "Containers", "com.example.app", "secret");
+    yield* fileSystem.makeDirectory(path.dirname(secret), { recursive: true });
+    yield* fileSystem.writeFileString(secret, "library data");
+    const withMacosHome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.HomeDirectory, home),
+      );
+    assert.deepEqual(yield* withMacosHome(macosAppDataGitExclusions(home)), ["Library", ".Trash"]);
+
+    const details = yield* withMacosHome(driver.statusDetailsLocal(home));
+    assert.isFalse(details.hasWorkingTreeChanges);
+    assert.equal(yield* withMacosHome(checkpoints.resolveCleanHead(home)), head);
+
+    const checkpointRef = CheckpointRef.make("refs/t3/checkpoints/home-app-data");
+    yield* withMacosHome(checkpoints.captureCheckpoint({ cwd: home, checkpointRef }));
+    const tree = yield* git(["ls-tree", "-r", "--name-only", checkpointRef]);
+    assert.notInclude(tree.stdout, "Library");
+
+    // Restoring must leave app data alone even though the checkpoint lacks it.
+    const scratch = path.join(home, "notes.txt");
+    yield* fileSystem.writeFileString(scratch, "after the checkpoint\n");
+    assert.isTrue(
+      yield* withMacosHome(checkpoints.restoreCheckpoint({ cwd: home, checkpointRef })),
+    );
+    assert.isFalse(yield* fileSystem.exists(scratch));
+    assert.equal(yield* fileSystem.readFileString(secret), "library data");
+
+    // Committing everything leaves app data out, including when some of it is gitignored.
+    const committedPaths = Effect.map(git(["ls-tree", "-r", "--name-only", "HEAD"]), (result) =>
+      result.stdout.split("\n").filter(Boolean),
+    );
+    yield* fileSystem.writeFileString(path.join(home, ".zshrc"), "export A=2\n");
+    yield* withMacosHome(driver.commit(home, "Commit all", "", { stage: {} }));
+    assert.deepEqual(yield* committedPaths, [".zshrc"]);
+    yield* fileSystem.makeDirectory(path.join(home, ".Trash"));
+    yield* fileSystem.writeFileString(path.join(home, ".Trash", "old.txt"), "trash");
+    yield* fileSystem.writeFileString(path.join(home, ".gitignore"), "Library/\n");
+    yield* withMacosHome(driver.commit(home, "Ignore library", "", { stage: {} }));
+    assert.deepEqual(yield* committedPaths, [".gitignore", ".zshrc"]);
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect("ignores macOS app data for a project inside a home-rooted repository", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-home-project-" });
+    const project = path.join(home, "proj");
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const checkpoints = (yield* VcsDriver.VcsDriver).checkpoints;
+    const git = (args: ReadonlyArray<string>) =>
+      driver.execute({ operation: "home-project-test", cwd: home, args, timeoutMs: 10_000 });
+    yield* git(["init"]);
+    yield* git(["config", "user.name", "Test"]);
+    yield* git(["config", "user.email", "test@test.com"]);
+    yield* fileSystem.makeDirectory(project);
+    yield* fileSystem.writeFileString(path.join(project, "app.ts"), "export {};\n");
+    yield* git(["add", "proj/app.ts"]);
+    yield* git(["commit", "-m", "project"]);
+    const head = (yield* git(["rev-parse", "HEAD"])).stdout.trim();
+    yield* fileSystem.makeDirectory(path.join(home, "Library", "Caches"), { recursive: true });
+    yield* fileSystem.writeFileString(path.join(home, "Library", "Caches", "data"), "library");
+    const withMacosHome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.HomeDirectory, home),
+      );
+
+    assert.isFalse(
+      (yield* withMacosHome(driver.statusDetailsLocal(project))).hasWorkingTreeChanges,
+    );
+    assert.equal(yield* withMacosHome(checkpoints.resolveCleanHead(project)), head);
+
+    yield* fileSystem.writeFileString(path.join(project, "app.ts"), "export const a = 1;\n");
+    yield* withMacosHome(driver.commit(project, "Commit all", "", { stage: {} }));
+    const committed = yield* git(["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert.deepEqual(committed.stdout.split("\n").filter(Boolean), ["proj/app.ts"]);
+
+    // A project inside Library (like iCloud Drive) still sees and commits its own files.
+    const cloudProject = path.join(home, "Library", "Mobile Documents", "proj");
+    yield* fileSystem.makeDirectory(cloudProject, { recursive: true });
+    yield* fileSystem.writeFileString(path.join(cloudProject, "notes.md"), "draft\n");
+    assert.isTrue(
+      (yield* withMacosHome(driver.statusDetailsLocal(cloudProject))).hasWorkingTreeChanges,
+    );
+    assert.isNull(yield* withMacosHome(checkpoints.resolveCleanHead(cloudProject)));
+    // Committing everything from there takes only its own folder, not the rest of Library.
+    yield* withMacosHome(driver.commit(cloudProject, "Cloud notes", "", { stage: {} }));
+    const afterCloud = yield* git(["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert.deepEqual(afterCloud.stdout.split("\n").filter(Boolean), [
+      "Library/Mobile Documents/proj/notes.md",
+      "proj/app.ts",
+    ]);
+    // Opened with other casing, it still sees its own files.
+    const lowerCaseProject = path.join(home, "library", "Mobile Documents", "proj");
+    yield* fileSystem.writeFileString(path.join(cloudProject, "notes.md"), "edited\n");
+    if (yield* fileSystem.exists(lowerCaseProject)) {
+      assert.isTrue(
+        (yield* withMacosHome(driver.statusDetailsLocal(lowerCaseProject))).hasWorkingTreeChanges,
+      );
+    }
+    // With Library gitignored, only the project's tracked changes are committed.
+    yield* fileSystem.writeFileString(path.join(home, ".gitignore"), "Library/\n");
+    yield* git(["add", ".gitignore"]);
+    yield* git(["commit", "-m", "ignore library"]);
+    yield* withMacosHome(driver.commit(cloudProject, "Edit notes", "", { stage: {} }));
+    assert.equal(
+      (yield* git(["show", "HEAD:Library/Mobile Documents/proj/notes.md"])).stdout,
+      "edited\n",
+    );
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
 
 it.effect.each(["interrupt", "timeout", "success"] as const)(
   "checkpoint bulk staging cleans operation-owned packs after $0 and can retry",

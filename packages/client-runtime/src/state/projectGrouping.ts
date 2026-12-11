@@ -13,7 +13,9 @@ import { normalizeProjectPathForComparison, preferredPathSeparator } from "./pro
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
+// A NUL reserves the scratch key namespace outside valid repository identities. A merged scratch
+// scope saved before each machine's "No project" got its own row still resolves to every scratch row.
+export const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
 
 export interface ProjectGroupingSettings {
   readonly sidebarProjectGroupingMode: SidebarProjectGroupingMode;
@@ -179,6 +181,11 @@ function deriveRepositoryScopedKey(
     : `${canonicalKey}::${relativeProjectPath}`;
 }
 
+/** The scratch ("No project") group key for one machine; its projects never join a repository group. */
+export function scratchProjectScopeKey(environmentId: EnvironmentId): string {
+  return `${SCRATCH_PROJECT_SCOPE_KEY}:${environmentId}`;
+}
+
 function deriveLogicalProjectKey(
   project: Pick<
     EnvironmentProject,
@@ -189,7 +196,13 @@ function deriveLogicalProjectKey(
     readonly groupScratchProjects?: boolean;
   },
 ): string {
-  if (options?.groupScratchProjects && project.isScratch) return SCRATCH_PROJECT_SCOPE_KEY;
+  if (project.isScratch) {
+    // All of one machine's scratch homes (current and legacy) are one row; another machine's is
+    // its own. Scratch is never grouped by repository, even inside a checkout.
+    return options?.groupScratchProjects
+      ? SCRATCH_PROJECT_SCOPE_KEY
+      : scratchProjectScopeKey(project.environmentId);
+  }
   const groupingMode = options?.groupingMode ?? "repository";
   if (groupingMode === "separate") {
     return derivePhysicalProjectKey(project);
@@ -245,27 +258,24 @@ export function resolveScratchProjectScopeKey(
     sidebarProjectGroupingMode: "repository",
     sidebarProjectGroupingOverrides: {},
   },
+  /** Match the merged key (mobile) or each machine's own scratch key (the web sidebar). */
+  groupScratchProjects = true,
 ): string | null {
   if (key === null || key === SCRATCH_PROJECT_SCOPE_KEY) return key;
-  if (
-    projects.some(
-      (project) =>
-        deriveLogicalProjectKeyFromSettings(project, settings, { groupScratchProjects: true }) ===
-        key,
-    )
-  ) {
-    return key;
-  }
-  return projects.some((project) => {
+  const keyFor = (project: { readonly environmentId: EnvironmentId }) =>
+    groupScratchProjects
+      ? SCRATCH_PROJECT_SCOPE_KEY
+      : scratchProjectScopeKey(project.environmentId);
+  const owner = projects.find((project) => {
     if (!project.isScratch) return false;
     const mode = resolveProjectGroupingMode(project, settings);
     return (
+      key === keyFor(project) ||
       derivePhysicalProjectKey(project) === key ||
       (mode !== "separate" && deriveRepositoryScopedKey(project, mode) === key)
     );
-  })
-    ? SCRATCH_PROJECT_SCOPE_KEY
-    : key;
+  });
+  return owner === undefined ? key : keyFor(owner);
 }
 
 function isSubfolderOfRepositoryGroup(

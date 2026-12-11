@@ -10290,6 +10290,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "A implantação não foi iniciada.",
+  "654f9c25c83b1673": "Esta thread precisa de acesso total, então a implantação aguarda aprovação em Configurações → Deploy.",
+  "379501cbc4ba10cb": "Implantação iniciada.",
+  "9a93abbf6a61f8e1": "Implantar este projeto",
+  "6e5ae1e810e37dec": ["Implantação: ", ["state"]],
+  "43448054c1d0afb0": ["Revertido para ", ["deployment"], "."],
+  "d3b2c882aa57fe9f": "A reversão não foi iniciada.",
+  "85a9033ad53f0109": "Aguardando linhas de log…",
+  "5fd3e9d8430ef53c": "Na fila",
+  "dbd1df6ba1f7b7fa": "Compilando",
+  "97ad719a804368ad": "Pronto",
+  "2e0222c50414bab0": "Falhou",
+  "29dee37f2f93f5d4": "Cancelado",
+  "8279db589cda9dcf": "Implantar",
+  "322fad8f665fdb0f": "Este projeto ainda não tem um destino de implantação.",
+  "c5db19d4155b1ee9": "Implantar novamente",
+  "e54836c4be5ecbf3": "Implantar com Docker",
+  "7f41545dc72a20ff": "Logs",
+  "7193ce455921f6a8": "Restaurar versão anterior",
+  "33e3a94bf32a3b45": "Compila o Dockerfile do projeto ou cria um para Next.js, Node ou uma pasta estática.",
   "6cfcdea92cfd773f": "Controle de versão",
   "913eaa8bec3d6292": "Para pegar um bloco, pressione Espaço ou Enter. Mova-o com as setas, solte-o com Espaço ou Enter e cancele com Esc.",
   "aef65e1ba59f67a4": [["item"], " selecionado."],
@@ -11555,6 +11575,7 @@
   "886e9c70f2762a21": "Tamanho do texto do dispositivo",
   "ec276002288a2245": "Fazendo captura de tela",
   "c19d0973a245b148": "Salvar captura de tela",
+  "40f1d5b388d30255": "Colar no dispositivo",
   "2f0da542d4c7e9dc": "Mais ações do dispositivo",
   "b84fcf0d52765fd5": "Devolver o dispositivo ao pool",
   "0dcdd0840deb51ab": "Desligar o dispositivo",
@@ -11790,6 +11811,8 @@
   "9ee41ab9bd4f0d86": "Log de eventos",
   "ea2c2eef08b6ce84": "Nenhum evento ainda.",
   "3c36a7c887389a2b": "Falha na captura de tela. Tente novamente.",
+  "8b226764f49c38c8": "Não foi possível ler a área de transferência. Permita o acesso à área de transferência e tente de novo.",
+  "96c1dfd955e8df37": "Copiado para a área de transferência do Simulador. Toque e segure um campo de texto e toque em Colar.",
   "d42b8c628ac8a27d": "Resposta inesperada da dobra do Android.",
   "c586847a4804bd0e": ["Falha no comando de dobrar (", ["status"], ")."],
   "f3722f25e8b86480": "Excluir comentário",
@@ -16405,6 +16428,30 @@
     " min. Os agentes em execução param quando ele reiniciar."
   ],
   "c56b618d212bf018": "Reiniciar e recuperar",
+  "3e821a32cf30fe18": [
+    "Excluir todas as pastas node_modules, .next, .turbo e .venv dos seus projetos e worktrees em ",
+    ["machine"],
+    "? Servidores de desenvolvimento que as usam param de funcionar até você reinstalar."
+  ],
+  "11c0a38c39c7fc16": "Não foi possível excluir as pastas de dependências.",
+  "0d87c59754f10c7f": "Nada para excluir.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " pasta excluída e ", ["size"], " liberados."],
+        "many": ["", ["count"], " pastas excluídas e ", ["size"], " liberados."],
+        "other": ["", ["count"], " pastas excluídas e ", ["size"], " liberados."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": [["count"], " ignorada(s) por ainda estar(em) em uso."],
+  "4f6e865a999d0dd1": [["count"], " não puderam ser excluídas."],
+  "a0f461534d81f555": "Excluir pastas de dependências",
+  "012c69037549f0d4": "Exclui node_modules, .next, .turbo e .venv em cada projeto e worktree. Pastas usadas por uma conversa em execução ou um terminal aberto são mantidas.",
+  "78b926809086135f": "Excluindo…",
+  "dda0b75fc5854fda": "Excluir",
   "69a884e0636c4ba8": ["Conectado como ", ["account"]],
   "0739a81c1e02a6b3": "Conectado.",
   "8b7fa7359bc5eed1": "Iniciando login…",
@@ -16429,7 +16476,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Nenhuma conta vinculada ainda.",
   "46d65943e4f39c17": ["Ativar ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "Docker nesta máquina",
   "ca7881751a9ba6b3": "Servidor remoto (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16437,6 +16483,7 @@
   "caba0d2991f8a230": "Avançado",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "Vincular",
   "68ef4fc97532f710": "Token de acesso",
   "cfefe70d8d1f646e": ["Token de acesso do ", ["provider"]],
   "97aeb8aa6a6a52f3": "ID da equipe (opcional)",
@@ -16485,19 +16532,15 @@
   "3523f13cff5c5356": "Implantações",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "Aguardando aprovação nas configurações de Deploy.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Escolher destino",
   "e533edb6950f4f78": "Sem destino",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Produção",
   "a375dcd0b23c850d": "Prévia",
-  "43448054c1d0afb0": ["Revertido para ", ["deployment"], "."],
-  "5fd3e9d8430ef53c": "Na fila",
-  "dbd1df6ba1f7b7fa": "Compilando",
-  "97ad719a804368ad": "Pronto",
-  "2e0222c50414bab0": "Falhou",
-  "29dee37f2f93f5d4": "Cancelado",
-  "85a9033ad53f0109": "Aguardando linhas de log…",
+  "901d79aec86d5e64": "A configuração de implantação mudou",
+  "c36af0053139e883": "Revise a solicitação atualizada antes de aprovar.",
   "3b7111d8626874c1": "Branch do Git",
   "38e6059528fb9a46": "Build local",
   "35aeafc51ae40ad1": "Branch padrão",
@@ -16543,7 +16586,25 @@
     "."
   ],
   "88de3ba4187a7749": "Variáveis",
-  "8279db589cda9dcf": "Implantar",
+  "d19489304afd8497": [
+    "Uma thread sem acesso total pediu para reverter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " em",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16563,8 +16624,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Aprovar e reverter",
   "4064fb5fc6c6be17": "Aprovar e implantar",
-  "7f41545dc72a20ff": "Logs",
   "a0305b61cfcc9aaa": "Reverter para esta",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16909,7 +16970,6 @@
   "4a87ded5d07b7370": "Implantando…",
   "0b368305b31a99a7": "Implantar app",
   "c1b27cad36ba9390": "Reimplantar",
-  "7193ce455921f6a8": "Restaurar versão anterior",
   "58c9024be4791706": "Imagem",
   "b7081d2139dc9690": ["Conectado como ", ["account"], " com o token de acesso salvo aqui."],
   "093313bf5d058a1a": ["Conectado como ", ["account"], " com o EXPO_TOKEN do servidor."],
@@ -19342,7 +19402,14 @@
   "9dff814460a9d10d": "Nome de usuário ou senha incorretos",
   "3b812effcd4c2380": "O identificador do relay ou a chave pública já está vinculado a outro ambiente.",
   "0d72eea1c8516e08": "Insira uma URL HTTPS do relay (HTTP só é permitido em loopback).",
+  "c4d2e098073c51e1": "A URL não aponta para este relay. Use a origem HTTPS pública dele.",
   "993aaa9bded59db3": "Não foi possível acessar o relay. Verifique a URL e sua conexão de rede.",
+  "53b5375f444ab8e7": "O relay ainda não tem uma conta ou não oferece login por conta. Execute `hhh-relay user add` no relay (e atualize-o se necessário).",
+  "67c0c849685b1c22": "A verificação TLS do relay falhou. Se ele usa uma CA privada, adicione-a com T3CODE_RELAY_CA_CERT; caso contrário, verifique o certificado do relay.",
+  "096196aff306330b": "A porta 443 não está falando TLS. Verifique a URL do relay e se nenhum proxy intercepta HTTPS.",
+  "3baad40ba1eb3f33": "O token de inscrição é inválido ou expirou. Crie um novo no relay.",
+  "8836483e5b3fee07": "O relay está executando uma versão antiga ou incompatível. Atualize-o e tente novamente.",
+  "405336254fe2a506": "Muitas tentativas. Aguarde um minuto e tente novamente.",
   "4aa5596283bdbc42": "Não foi possível vincular o relay. Verifique as configurações do relay e tente novamente.",
   "9fc778a80f86bacb": "Relay auto-hospedado",
   "688bb6c85761867f": "Certificado",
@@ -19359,7 +19426,6 @@
   "16478211fb0b9deb": "Token de registro",
   "8b0316bf30df60a3": "Vincular relay",
   "f5185f3896be813f": "Entrar e vincular",
-  "da21fd1f858b4a10": "Criar conta",
   "ce6c43fc58d4ca75": "Fixe a conta ACME com CAA para proteger o tráfego de um relay sem controle do DNS. O operador do DNS pode remover a restrição; o Certificate Transparency revela a emissão. Execute seu próprio relay para evitar terceiros.",
   "8dd8583cb63446de": "Desvincular relay",
   "b316e643b21058a0": "Operar",
@@ -20631,7 +20697,6 @@
   "f6c8a58623c3a00c": ["Não foi possível executar a limpeza em ", ["label"]],
   "9672487a555c8e95": "Limpeza",
   "412ef0a0a8c7d228": "Ative uma regra de limpeza para usar isto.",
-  "78b926809086135f": "Excluindo…",
   "13d078f8b571281a": "Excluir agora",
   "658e08b27c9e0eeb": "Última execução",
   "4b2f52e1b5de48cb": "Atualize os ambientes selecionados para usar a limpeza de armazenamento ou escolha uma máquina que a suporte.",
@@ -23398,5 +23463,7 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "10b57017041dd107": ["Não foi possível verificar a versão mais recente do p0code. ", ["reason"]],
+  "2be7e85775ed8fc3": ["Os servidores ficam na ", ["version"], " até este app ser atualizado."]
 }

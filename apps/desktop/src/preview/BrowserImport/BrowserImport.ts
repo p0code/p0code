@@ -219,6 +219,16 @@ export const make = Effect.gen(function* BrowserImportMake() {
   const listSources: Effect.Effect<ReadonlyArray<BrowserImportSource>> = Effect.forEach(
     BROWSER_IMPORT_SOURCES,
     Effect.fnUntraced(function* (definition) {
+      // Safari's cookies and profiles live in ~/Library/Containers/com.apple.Safari, and reading
+      // them makes macOS ask for access to other apps' data. Listing a source must stay cheap:
+      // the jar is opened only once the import runs, after Safari was chosen.
+      if (definition.engine === "safari" && platform === "darwin") {
+        return {
+          id: definition.id,
+          name: definition.name,
+          profiles: [{ directory: ".", name: "Safari" }],
+        } satisfies BrowserImportSource;
+      }
       const unavailable = yield* unavailableReason(definition, pathContext);
       return {
         id: definition.id,

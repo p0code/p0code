@@ -919,6 +919,9 @@ importers:
       '@t3tools/issue-tracker-linear':
         specifier: workspace:*
         version: link:../../packages/issue-tracker-linear
+      '@t3tools/p0deploy':
+        specifier: workspace:*
+        version: link:../../packages/p0deploy
       '@t3tools/plugin-api':
         specifier: workspace:*
         version: link:../../packages/plugin-api

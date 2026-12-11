@@ -11227,6 +11227,26 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "Wdrożenie nie zostało uruchomione.",
+  "654f9c25c83b1673": "Ten wątek wymaga pełnego dostępu, więc wdrożenie czeka na zatwierdzenie w Ustawienia → Deploy.",
+  "379501cbc4ba10cb": "Wdrożenie uruchomione.",
+  "9a93abbf6a61f8e1": "Wdróż ten projekt",
+  "6e5ae1e810e37dec": ["Wdrożenie: ", ["state"]],
+  "43448054c1d0afb0": ["Rolled back to ", ["deployment"], "."],
+  "d3b2c882aa57fe9f": "Wycofanie nie zostało uruchomione.",
+  "85a9033ad53f0109": "Waiting for log lines…",
+  "5fd3e9d8430ef53c": "W kolejce",
+  "dbd1df6ba1f7b7fa": "Building",
+  "97ad719a804368ad": "Gotowe",
+  "2e0222c50414bab0": "Niepowodzenie",
+  "29dee37f2f93f5d4": "Canceled",
+  "8279db589cda9dcf": "Deploy",
+  "322fad8f665fdb0f": "Ten projekt nie ma jeszcze celu wdrożenia.",
+  "c5db19d4155b1ee9": "Wdróż ponownie",
+  "e54836c4be5ecbf3": "Wdróż z Dockerem",
+  "7f41545dc72a20ff": "Logs",
+  "7193ce455921f6a8": "Roll back",
+  "33e3a94bf32a3b45": "Buduje Dockerfile projektu lub tworzy go dla Next.js, Node albo folderu statycznego.",
   "6cfcdea92cfd773f": "Kontrola wersji",
   "913eaa8bec3d6292": "Aby podnieść blok, naciśnij Spację lub Enter. Przesuwaj go strzałkami, upuść Spacją lub Enterem, a anuluj Escape.",
   "aef65e1ba59f67a4": ["Podniesiono: ", ["item"], "."],
@@ -12557,6 +12577,7 @@
   "886e9c70f2762a21": "Rozmiar tekstu na urządzeniu",
   "ec276002288a2245": "Przechwytywanie zrzutu ekranu",
   "c19d0973a245b148": "Zapisz zrzut ekranu",
+  "40f1d5b388d30255": "Wklej do urządzenia",
   "2f0da542d4c7e9dc": "Więcej akcji urządzenia",
   "b84fcf0d52765fd5": "Oddaj urządzenie do puli",
   "0dcdd0840deb51ab": "Wyłącz urządzenie",
@@ -12795,6 +12816,8 @@
   "9ee41ab9bd4f0d86": "Dziennik zdarzeń",
   "ea2c2eef08b6ce84": "Brak zdarzeń.",
   "3c36a7c887389a2b": "Nie udało się przechwycić zrzutu ekranu. Spróbuj ponownie.",
+  "8b226764f49c38c8": "Nie udało się odczytać schowka. Zezwól na dostęp do schowka i spróbuj ponownie.",
+  "96c1dfd955e8df37": "Skopiowano do schowka symulatora. Przytrzymaj pole tekstowe i stuknij Wklej.",
   "d42b8c628ac8a27d": "Nieoczekiwana odpowiedź Androida na polecenie złożenia.",
   "c586847a4804bd0e": ["Polecenie złożenia nie powiodło się (", ["status"], ")."],
   "f3722f25e8b86480": "Usuń komentarz",
@@ -17741,6 +17764,31 @@
     " min. Działające agenty zatrzymują się przy restarcie."
   ],
   "c56b618d212bf018": "Uruchom ponownie i odzyskaj",
+  "3e821a32cf30fe18": [
+    "Usunąć wszystkie foldery node_modules, .next, .turbo i .venv w projektach i worktree na ",
+    ["machine"],
+    "? Serwery deweloperskie, które z nich korzystają, przestaną działać do ponownej instalacji."
+  ],
+  "11c0a38c39c7fc16": "Nie udało się usunąć folderów zależności.",
+  "0d87c59754f10c7f": "Nie ma nic do usunięcia.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunięto ", ["count"], " folder i zwolniono ", ["size"], "."],
+        "few": ["Usunięto ", ["count"], " foldery i zwolniono ", ["size"], "."],
+        "many": ["Usunięto ", ["count"], " folderów i zwolniono ", ["size"], "."],
+        "other": ["Usunięto ", ["count"], " folderu i zwolniono ", ["size"], "."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": ["Pominięto ", ["count"], ", bo są nadal używane."],
+  "4f6e865a999d0dd1": ["Nie udało się usunąć: ", ["count"], "."],
+  "a0f461534d81f555": "Usuń foldery zależności",
+  "012c69037549f0d4": "Usuwa node_modules, .next, .turbo i .venv w każdym projekcie i worktree. Foldery używane przez działający wątek lub otwarty terminal zostają.",
+  "78b926809086135f": "Usuwanie…",
+  "dda0b75fc5854fda": "Usuń",
   "69a884e0636c4ba8": ["Signed in as ", ["account"]],
   "0739a81c1e02a6b3": "Zalogowano.",
   "8b7fa7359bc5eed1": "Rozpoczynanie logowania…",
@@ -17765,7 +17813,6 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "No accounts linked yet.",
   "46d65943e4f39c17": ["Włącz ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
   "09a922dccc933864": "Docker on this machine",
   "ca7881751a9ba6b3": "Remote server (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -17773,6 +17820,7 @@
   "caba0d2991f8a230": "Zaawansowane",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "83e7fe6401f0176f": "Połącz",
   "68ef4fc97532f710": "Token dostępu",
   "cfefe70d8d1f646e": [["provider"], " access token"],
   "97aeb8aa6a6a52f3": "Team ID (optional)",
@@ -17821,19 +17869,15 @@
   "3523f13cff5c5356": "Deployments",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "Oczekuje na zatwierdzenie w ustawieniach Deploy.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Choose target",
   "e533edb6950f4f78": "No target",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Production",
   "a375dcd0b23c850d": "Podgląd",
-  "43448054c1d0afb0": ["Rolled back to ", ["deployment"], "."],
-  "5fd3e9d8430ef53c": "W kolejce",
-  "dbd1df6ba1f7b7fa": "Building",
-  "97ad719a804368ad": "Gotowe",
-  "2e0222c50414bab0": "Niepowodzenie",
-  "29dee37f2f93f5d4": "Canceled",
-  "85a9033ad53f0109": "Waiting for log lines…",
+  "901d79aec86d5e64": "Konfiguracja wdrożenia uległa zmianie",
+  "c36af0053139e883": "Sprawdź zaktualizowane żądanie przed zatwierdzeniem.",
   "3b7111d8626874c1": "Git branch",
   "38e6059528fb9a46": "Local build",
   "35aeafc51ae40ad1": "Domyślna gałąź",
@@ -17879,7 +17923,25 @@
     "."
   ],
   "88de3ba4187a7749": "Env vars",
-  "8279db589cda9dcf": "Deploy",
+  "d19489304afd8497": [
+    "Wątek bez pełnego dostępu poprosił o wycofanie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " na",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " przez ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -17899,8 +17961,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Zatwierdź i wycofaj",
   "4064fb5fc6c6be17": "Approve and deploy",
-  "7f41545dc72a20ff": "Logs",
   "a0305b61cfcc9aaa": "Roll back to this",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -18248,7 +18310,6 @@
   "4a87ded5d07b7370": "Deploying…",
   "0b368305b31a99a7": "Deploy app",
   "c1b27cad36ba9390": "Redeploy",
-  "7193ce455921f6a8": "Roll back",
   "58c9024be4791706": "Image",
   "b7081d2139dc9690": ["Zalogowano jako ", ["account"], " z tokenem dostępu zapisanym tutaj."],
   "093313bf5d058a1a": ["Zalogowano jako ", ["account"], " z EXPO_TOKEN na serwerze."],
@@ -20743,7 +20804,14 @@
   "9dff814460a9d10d": "Wrong username or password",
   "3b812effcd4c2380": "The relay slug or public key is already linked to another environment.",
   "0d72eea1c8516e08": "Enter an HTTPS relay URL (HTTP is allowed only on loopback).",
+  "c4d2e098073c51e1": "URL nie wskazuje na ten relay. Użyj publicznego źródła HTTPS relaya.",
   "993aaa9bded59db3": "Could not reach the relay. Check the URL and your network connection.",
+  "53b5375f444ab8e7": "Relay nie ma jeszcze konta lub nie obsługuje logowania kontem. Uruchom `hhh-relay user add` na relayu (i zaktualizuj go w razie potrzeby).",
+  "67c0c849685b1c22": "Weryfikacja TLS relaya nie powiodła się. Jeśli używa prywatnego CA, dodaj je przez T3CODE_RELAY_CA_CERT; w przeciwnym razie sprawdź certyfikat relaya.",
+  "096196aff306330b": "Port 443 nie obsługuje TLS. Sprawdź URL relaya i czy żaden proxy nie przechwytuje HTTPS.",
+  "3baad40ba1eb3f33": "Token rejestracji jest nieprawidłowy lub wygasł. Utwórz nowy na relayu.",
+  "8836483e5b3fee07": "Relay działa w starszej lub niekompatybilnej wersji. Zaktualizuj go i spróbuj ponownie.",
+  "405336254fe2a506": "Zbyt wiele prób. Poczekaj minutę i spróbuj ponownie.",
   "4aa5596283bdbc42": "Could not link the relay. Check your relay settings and try again.",
   "9fc778a80f86bacb": "Self-hosted relay",
   "688bb6c85761867f": "Certificate",
@@ -20760,7 +20828,6 @@
   "16478211fb0b9deb": "Enrollment token",
   "8b0316bf30df60a3": "Link relay",
   "f5185f3896be813f": "Sign in and link",
-  "da21fd1f858b4a10": "Create account",
   "ce6c43fc58d4ca75": "Pin the ACME account with CAA to protect traffic from a relay without DNS control. A DNS operator can remove the pin; Certificate Transparency reveals issuance. Run your own relay to avoid a third party.",
   "8dd8583cb63446de": "Unlink relay",
   "b316e643b21058a0": "Operate",
@@ -22067,7 +22134,6 @@
   "f6c8a58623c3a00c": ["Nie udało się uruchomić czyszczenia na ", ["label"]],
   "9672487a555c8e95": "Czyszczenie",
   "412ef0a0a8c7d228": "Włącz regułę czyszczenia, aby tego użyć.",
-  "78b926809086135f": "Usuwanie…",
   "13d078f8b571281a": "Usuń teraz",
   "658e08b27c9e0eeb": "Ostatnie uruchomienie",
   "4b2f52e1b5de48cb": "Zaktualizuj wybrane środowiska, aby używały czyszczenia pamięci, albo wybierz komputer, który je obsługuje.",
@@ -25009,5 +25075,11 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "10b57017041dd107": ["Nie udało się sprawdzić najnowszego wydania p0code. ", ["reason"]],
+  "2be7e85775ed8fc3": [
+    "Serwery pozostaną na ",
+    ["version"],
+    ", dopóki ta aplikacja się nie zaktualizuje."
+  ]
 }
