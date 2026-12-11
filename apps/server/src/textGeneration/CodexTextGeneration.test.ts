@@ -50,6 +50,7 @@ interface FakeCodexInput {
   stderr?: string;
   requireImage?: boolean;
   requireServiceTier?: string;
+  requireApprovalPolicy?: string;
   requireReasoningEffort?: string;
   forbidReasoningEffort?: boolean;
   requireArg?: string;
@@ -67,6 +68,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
   const check = JSON.stringify({
     requireImage: input.requireImage ?? false,
     requireServiceTier: input.requireServiceTier ?? null,
+    requireApprovalPolicy: input.requireApprovalPolicy ?? null,
     requireReasoningEffort: input.requireReasoningEffort ?? null,
     forbidReasoningEffort: input.forbidReasoningEffort ?? false,
     requireArg: input.requireArg ?? null,
@@ -110,18 +112,24 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "let outputPath = null;",
         "let seenImage = false;",
         'let seenServiceTier = "";',
+        'let seenApprovalPolicy = "";',
+        "let seenApprovalPolicyCount = 0;",
         'let seenReasoningEffort = "";',
         'let instructions = "";',
         "for (let index = 0; index < args.length; index += 1) {",
         '  if (args[index] === "--image") {',
         "    index += 1;",
         "    if (args[index]) seenImage = true;",
-        '  } else if (args[index] === "--config") {',
+        '  } else if (args[index] === "--config" || args[index] === "-c") {',
         "    index += 1;",
         '    const value = args[index] ?? "";',
         '    if (value.startsWith("developer_instructions=")) instructions = JSON.parse(value.slice("developer_instructions=".length));',
         '    if (value.startsWith("service_tier=")) seenServiceTier = value;',
+        '    if (value.startsWith("approval_policy=")) { seenApprovalPolicy = value; if (value === `approval_policy="${check.requireApprovalPolicy}"`) seenApprovalPolicyCount += 1; }',
         '    if (value.startsWith("model_reasoning_effort=")) seenReasoningEffort = value;',
+        '  } else if (args[index]?.startsWith("--config=") || args[index]?.startsWith("-c=")) {',
+        '    const value = args[index].slice(args[index].indexOf("=") + 1);',
+        '    if (value.startsWith("approval_policy=")) { seenApprovalPolicy = value; if (value === `approval_policy="${check.requireApprovalPolicy}"`) seenApprovalPolicyCount += 1; }',
         '  } else if (args[index] === "--output-last-message") {',
         "    index += 1;",
         "    outputPath = args[index] ?? null;",
@@ -178,6 +186,18 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '  seenServiceTier !== `service_tier="${check.requireServiceTier}"`',
         ") {",
         '  fail("unexpected service tier config: " + seenServiceTier, 5);',
+        "}",
+        "if (",
+        "  check.requireApprovalPolicy !== null &&",
+        '  seenApprovalPolicy !== `approval_policy="${check.requireApprovalPolicy}"`',
+        ") {",
+        '  fail("unexpected approval policy config: " + seenApprovalPolicy, 15);',
+        "}",
+        "if (",
+        "  check.requireApprovalPolicy !== null &&",
+        "  seenApprovalPolicyCount !== 1",
+        ") {",
+        '  fail("approval policy config should appear exactly once: " + seenApprovalPolicyCount, 16);',
         "}",
         "if (",
         "  check.requireReasoningEffort !== null &&",
@@ -403,6 +423,30 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });
           expect(result.title).toBe("Hookless title");
+        }),
+    ),
+  );
+
+  it.effect("keeps approval policy never over launch args that allow escalation", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Remove default shapes" }),
+        // The environment override wins over launchArgs, so an ambient value cannot bypass this.
+        // Includes -c/inline forms and a dangling --config the exec filter drops.
+        environment: {
+          T3CODE_CODEX_LAUNCH_ARGS:
+            "--config 'approval_policy=\"on-request\"' -c approval_policy=on-request --config=approval_policy=on-request --config",
+        },
+        requireApprovalPolicy: "never",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Remove default shapes from characters",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Remove default shapes");
         }),
     ),
   );
