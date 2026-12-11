@@ -10729,10 +10729,13 @@
   "dfcaa7a8efd41b6e": "Tú",
   "62ded9fcbceb5b7b": [["name"], " (invitado)"],
   "2f61fd8d7d7dc60d": "Esperando a que el agente lea esto. Lee las redirecciones entre pasos, cuando termina un comando en ejecución.",
+  "e7e216d2d2486876": "El agente nunca leyó esta redirección.",
   "90005ecaf617a07c": "Se puso en cola y luego se promovió para redirigir el turno activo",
   "ad7ed8b0d622f0f2": "Redirigió el turno activo",
   "5661986afecc9e5e": "Redirección · esperando a que se lea",
+  "b580951304b9f103": "Redirección · no leída",
   "7aed2deab99c1f43": "Redirección",
+  "2ae96252907eb500": "Retirar",
   "6e597eeb80483dda": "Editar desde aquí",
   "5b30ae788fdc4fd0": "Enviando…",
   "835b802a3c6cb7ef": [
@@ -11434,6 +11437,9 @@
   "486d0cee0fb48dda": "El mensaje sigue en la cola.",
   "4b8bc85206949238": ["Un mensaje puede tener como máximo ", ["max"], " adjuntos."],
   "e52142cc42fac170": "Se guardó la edición anterior. Revisa tus cambios más recientes y vuelve a guardar.",
+  "f8e3cfd5955baf31": "No se pudo retirar la redirección",
+  "79b15ed4c9d7201d": "Demasiado tarde para retirarla",
+  "0b1f6cb133020874": "El agente ya leyó esta redirección.",
   "52174c81d384c1b8": "No se puede abrir el navegador",
   "8431b608a2a2db79": "El chat lateral se creó, pero no llegó a este cliente.",
   "e83195b8efce45d6": "El chat lateral ya no está disponible.",
@@ -22478,6 +22484,12 @@
     ["version"],
     " desde el botón de actualizar."
   ],
+  "10b57017041dd107": ["No se pudo comprobar la última versión de p0code. ", ["reason"]],
+  "2be7e85775ed8fc3": [
+    "Los servidores siguen en ",
+    ["version"],
+    " hasta que esta app se actualice."
+  ],
   "9e415f0ae5ad30e1": "Actualización del proveedor interrumpida",
   "aed147971ae54e39": "No se pudo copiar",
   "6f1987ad33d55517": ["Saturación y brillo de ", ["label"]],
@@ -23433,11 +23445,5 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "10b57017041dd107": ["No se pudo comprobar la última versión de p0code. ", ["reason"]],
-  "2be7e85775ed8fc3": [
-    "Los servidores siguen en ",
-    ["version"],
-    " hasta que esta app se actualice."
-  ]
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
 }

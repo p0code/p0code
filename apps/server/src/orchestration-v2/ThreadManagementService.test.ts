@@ -1488,3 +1488,70 @@ it.effect("Force stop refuses once a newer run has started, before killing anyth
     expect(killed).toBe(false);
   }),
 );
+
+it.effect.each(["withdrawn", "already-read", "unsupported"] as const)(
+  "takes back a steer through the running turn's live session: %s",
+  (state) =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:retract-steer");
+      const runId = RunId.make("run:retract-steer");
+      const attemptId = "attempt:retract-steer";
+      const messageId = MessageId.make("message:retract-steer");
+      const providerThreadId = ProviderThreadId.make("provider-thread:retract-steer");
+      const providerSessionId = ProviderSessionId.make("provider-session:retract-steer");
+      const providerTurnId = "provider-turn:retract-steer";
+      const asked: Array<unknown> = [];
+      const runtime = {
+        providerSessionId,
+        ...(state === "unsupported"
+          ? {}
+          : {
+              retractSteer: (input: unknown) =>
+                Effect.sync(() => {
+                  asked.push(input);
+                  return state === "withdrawn";
+                }),
+            }),
+      } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+      const layerTest = ThreadManagementService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              getThreadRecords: (_threadId, fields) =>
+                Effect.succeed(
+                  ((fields as ReadonlyArray<string>).includes("providerTurns")
+                    ? {
+                        providerTurns: [
+                          { id: providerTurnId, providerThreadId, status: "running" },
+                        ],
+                      }
+                    : {
+                        messages: [{ id: messageId, runId }],
+                        runs: [{ id: runId, status: "running", activeAttemptId: attemptId }],
+                        providerThreads: [{ id: providerThreadId, providerSessionId }],
+                      }) as unknown as OrchestrationV2ThreadProjection,
+                ),
+            }),
+            Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+              get: () => Effect.succeedSome(runtime),
+            }),
+          ),
+        ),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(layerReceiptsTest),
+      );
+      const result = yield* Effect.gen(function* () {
+        const service = yield* ThreadManagementService.ThreadManagementService;
+        return yield* service.retractSteer({ threadId, messageId }).pipe(Effect.result);
+      }).pipe(Effect.provide(Layer.merge(layerTest, ThreadCommandExecutor.layer)));
+
+      if (state === "unsupported") {
+        expect(result).toMatchObject({
+          failure: { _tag: "OrchestrationV2RetractSteerError", reason: "unsupported" },
+        });
+      } else {
+        expect(result).toMatchObject({ success: { retracted: state === "withdrawn" } });
+        expect(asked).toEqual([{ providerTurnId, messageId }]);
+      }
+    }),
+);
