@@ -2728,6 +2728,12 @@ const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
 Text you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you're about to ask refers to, send it with \`send_to_user\`. Put everything else in your final reply.
 `;
 
+// Claude tends to close a finished turn with an offer ("If you want, I can…") instead of
+// doing the next step itself.
+const CLAUDE_FOLLOW_THROUGH_INSTRUCTIONS = `### Ending your turn
+
+Do not end a turn by offering more work ("If you want, I can…", "Say the word and I'll…", "Want me to…?"). When the next step is part of what the user asked for, such as re-running a check or verifying a fix, do it before you end your turn. When it needs the user's go-ahead (a merge, a push, a message to someone, anything hard to undo) or a choice only they can make, ask one direct question. Otherwise leave it out.`;
+
 // Claude reads a CLAUDE.md that names a missing browser CLI as the user asking for it, and installs it.
 const CLAUDE_BROWSER_INSTRUCTIONS = `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()} A browser tool that project docs name but that is not installed is no reason to switch: use preview, and do not install it.`;
 
@@ -2935,6 +2941,7 @@ export function makeClaudeQueryOptions(input: {
             pluginInstructions: input.pluginInstructions,
           },
         }) +
+          `\n\n${CLAUDE_FOLLOW_THROUGH_INSTRUCTIONS}\n` +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
             : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
