@@ -12684,8 +12684,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* refuseMovedThread(command, thread.handoff);
         const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
         if (
+          // Answering the thread's own question carries it on; the active profile only routes new work.
           !resolveProjectProviderInstanceEnabled(
-            settings,
+            { ...settings, activeAccountProfileId: null },
             thread.projectId,
             thread.providerInstanceId,
           )

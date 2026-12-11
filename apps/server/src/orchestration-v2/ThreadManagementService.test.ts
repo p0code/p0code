@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  AccountProfileId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -172,6 +173,64 @@ it.effect(
       );
       expect(error).toMatchObject({ projectId, instanceId });
       expect(dispatched).toEqual([]);
+    }).pipe(Effect.provide(layerTest));
+  },
+);
+
+it.effect(
+  "the active profile leaves a thread's own account alone but still refuses switching to an excluded one",
+  () => {
+    const threadId = ThreadId.make("thread:thread-management:chokepoint");
+    const ownInstance = ProviderInstanceId.make("codex_work");
+    const otherInstance = ProviderInstanceId.make("codex_other");
+    const school = AccountProfileId.make("profile-school");
+    const dispatched: Array<string> = [];
+    const layerTest = layerDispatchChokepointTest(
+      ServerSettings.layerTest({
+        providerInstances: {
+          [ownInstance]: { driver: "codex", enabled: true },
+          [otherInstance]: { driver: "codex", enabled: true },
+        },
+        accountProfiles: [
+          {
+            id: school,
+            name: "School",
+            instanceOrder: [],
+            excludedInstanceIds: [ownInstance, otherInstance],
+            linkedEnvironmentIds: [],
+            autoSwitchOnLimit: false,
+          },
+        ],
+        activeAccountProfileId: school,
+      }),
+    )(dispatched);
+    const message = (id: string) => ({
+      type: "message.dispatch" as const,
+      commandId: CommandId.make(`command:thread-management:${id}`),
+      threadId,
+      messageId: MessageId.make(`message:thread-management:${id}`),
+      text: "Keep going.",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" as const },
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+    });
+
+    return Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      yield* threads.dispatch(message("profile-own"));
+      expect(dispatched).toEqual(["message.dispatch"]);
+
+      const error = yield* Effect.flip(
+        threads.dispatch({
+          ...message("profile-switch"),
+          modelSelection: { instanceId: otherInstance, model: "test" },
+        }),
+      );
+      expect(error).toBeInstanceOf(
+        ThreadManagementService.ThreadManagementProviderInstanceDisabledError,
+      );
+      expect(dispatched).toEqual(["message.dispatch"]);
     }).pipe(Effect.provide(layerTest));
   },
 );
