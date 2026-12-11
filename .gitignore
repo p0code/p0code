@@ -5,6 +5,10 @@ node_modules
 *.log
 *.tsbuildinfo
 apps/*/dist
+apps/desktop-native/dist/
+apps/desktop-native/generated/
+apps/desktop-native/core/.scriptc/
+apps/desktop-native/.measure-home-*/
 apps/*/dist-exe
 infra/*/dist
 .astro

@@ -11,6 +11,8 @@
     "dev:server": "node scripts/dev-runner.ts dev:server",
     "dev:web": "node scripts/dev-runner.ts dev:web",
     "dev:desktop": "node scripts/dev-runner.ts dev:desktop",
+    "dev:desktop-native": "vp run --filter @t3tools/desktop-native dev",
+    "build:desktop-native": "vp run --filter @t3tools/desktop-native build",
     "migrate-dev-db": "node apps/server/scripts/migrate-dev-db.ts",
     "start": "vp run --filter p0 start",
     "start:desktop": "vp run --filter @t3tools/desktop start",

@@ -97,6 +97,11 @@
       // electron-builder from this workspace, outside its package scripts.
       "ignoreDependencies": ["playwright-core", "electron-builder"],
     },
+    "apps/desktop-native": {
+      // scriptc compiles core/src/index.ts by profile.json path; the ObjC shell
+      // links the result. Scripts run directly via node / package scripts.
+      "entry": ["core/src/index.ts!", "scripts/*.mjs!"],
+    },
     "apps/web": {
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
       // fixtures run under node.
