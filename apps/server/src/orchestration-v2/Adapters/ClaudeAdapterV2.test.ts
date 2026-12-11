@@ -1037,6 +1037,7 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
                 listPermissionRules: Effect.die("unexpected permission rules read"),
                 contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
+                cancelQueuedMessage: () => Effect.succeed(false),
                 interrupt: Effect.void,
                 close: Effect.void,
               };
@@ -1167,6 +1168,7 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
                 listPermissionRules: Effect.die("unexpected permission rules read"),
                 contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
+                cancelQueuedMessage: () => Effect.succeed(false),
                 interrupt: Effect.void,
                 close: Effect.void,
               };
@@ -1350,6 +1352,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
               listPermissionRules: Effect.die("unexpected permission rules read"),
               contextUsage: Effect.die("unexpected context usage read"),
               stopTask: () => Effect.void,
+              cancelQueuedMessage: () => Effect.succeed(false),
               interrupt: Effect.void,
               close: Effect.void,
             };
@@ -1592,6 +1595,7 @@ describe("ClaudeAdapterV2 provider installation gate", () => {
                 listPermissionRules: Effect.die("unexpected permission rules read"),
                 contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
+                cancelQueuedMessage: () => Effect.succeed(false),
                 interrupt: Effect.void,
                 close: Effect.void,
               } satisfies ClaudeAdapterV2.ClaudeAgentSdkQuerySession;
@@ -1710,6 +1714,7 @@ describe("ClaudeAdapterV2 user tools", () => {
                   listPermissionRules: Effect.die("unexpected permission rules read"),
                   contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: () => Effect.void,
+                  cancelQueuedMessage: () => Effect.succeed(false),
                   interrupt: Effect.void,
                   close: Effect.void,
                 };
@@ -1873,6 +1878,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
             listPermissionRules: Effect.die("unexpected permission rules read"),
             contextUsage: Effect.die("unexpected context usage read"),
             stopTask: () => Effect.void,
+            cancelQueuedMessage: () => Effect.succeed(false),
             interrupt: Effect.void,
             close: Effect.void,
           };
@@ -2080,6 +2086,7 @@ describe("ClaudeAdapterV2 resume compaction", () => {
                 listPermissionRules: Effect.die("unexpected permission rules read"),
                 contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
+                cancelQueuedMessage: () => Effect.succeed(false),
                 interrupt: Effect.void,
                 close: Effect.void,
               };
@@ -2447,6 +2454,7 @@ describe("ClaudeAdapterV2 attachments", () => {
                   listPermissionRules: Effect.die("unexpected permission rules read"),
                   contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: () => Effect.void,
+                  cancelQueuedMessage: () => Effect.succeed(false),
                   interrupt: Effect.void,
                   close: Queue.shutdown(messages),
                 };
@@ -3000,6 +3008,7 @@ describe("ClaudeAdapterV2 native fork", () => {
                 listPermissionRules: Effect.die("unexpected permission rules read"),
                 contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
+                cancelQueuedMessage: () => Effect.succeed(false),
                 interrupt: Effect.void,
                 close: Effect.void,
               };
@@ -3327,6 +3336,7 @@ describe("ClaudeAdapterV2 native session identity", () => {
                   listPermissionRules: Effect.die("unexpected permission rules read"),
                   contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: () => Effect.void,
+                  cancelQueuedMessage: () => Effect.succeed(false),
                   interrupt: Effect.void,
                   close: Effect.void,
                 };
@@ -3663,6 +3673,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly stopTask?: (
       taskId: string,
     ) => Effect.Effect<void, ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError>;
+    readonly cancelQueuedMessage?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["cancelQueuedMessage"];
     readonly backgroundTasks?: (
       toolUseId: string,
     ) => Effect.Effect<boolean, ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError>;
@@ -3816,6 +3827,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   listPermissionRules: Effect.die("unexpected permission rules read"),
                   contextUsage: Effect.die("unexpected context usage read"),
                   stopTask: options?.stopTask ?? (() => Effect.void),
+                  cancelQueuedMessage:
+                    options?.cancelQueuedMessage ?? (() => Effect.succeed(false)),
                   interrupt: Effect.void,
                   close: Queue.shutdown(processMessages),
                 };
@@ -3863,6 +3876,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 listPermissionRules: options?.mcp?.listPermissionRules ?? Effect.succeed([]),
                 contextUsage: options?.contextUsage ?? Effect.die("unexpected context usage read"),
                 stopTask: options?.stopTask ?? (() => Effect.void),
+                cancelQueuedMessage: options?.cancelQueuedMessage ?? (() => Effect.succeed(false)),
                 interrupt: options?.interrupt ?? Effect.void,
                 close: options?.close?.(sdkMessages) ?? Effect.void,
               };
@@ -5556,6 +5570,103 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       );
       assert.match(undelivered ?? "", /resend|send it again|re-send/i);
       assert.include(undelivered, "PELICAN");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("takes back a steer Claude has not started, and only that one", () =>
+    Effect.gen(function* () {
+      const cancelAsked: Array<string> = [];
+      let cancellable = new Set<string>();
+      const harness = yield* makeWakeHarnessWithOptions({
+        cancelQueuedMessage: (uuid) =>
+          Effect.sync(() => {
+            cancelAsked.push(uuid);
+            return cancellable.has(uuid);
+          }),
+      });
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const attemptId = RunAttemptId.make("attempt-steer-retract");
+      const input = makeClaudeTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId,
+        text: "Run the slow build.",
+        attachments: [],
+      });
+      yield* harness.runtime.startTurn(input);
+      const providerTurnId = idAllocator.derive.providerTurn({
+        driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+        nativeTurnId: `turn:${attemptId}`,
+      });
+      const steer = (id: string) =>
+        harness.runtime.steerTurn({
+          threadId: harness.threadId,
+          runId: input.runId,
+          providerThread: harness.providerThread,
+          providerTurnId,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make(id),
+            text: `Steer ${id}`,
+            attachments: [],
+          },
+        });
+      const retract = (id: string) =>
+        harness.runtime.retractSteer!({ providerTurnId, messageId: MessageId.make(id) });
+      const steerStatuses = () => {
+        const latest = new Map<string, string>();
+        for (const event of harness.events) {
+          if (event.type === "steer.updated") latest.set(event.messageId, event.status);
+        }
+        return Object.fromEntries(latest);
+      };
+      yield* steer("message-steer-take-back");
+      yield* steer("message-steer-keep");
+      cancellable = new Set([harness.promptUuid(1)]);
+
+      assert.equal(yield* retract("message-steer-take-back"), true);
+      // Claude already dequeued this one, so it stays and runs.
+      assert.equal(yield* retract("message-steer-keep"), false);
+      assert.deepEqual(cancelAsked, [harness.promptUuid(1), harness.promptUuid(2)]);
+      const expected = {
+        "message-steer-take-back": "cancelled",
+        "message-steer-keep": "pending",
+      };
+      yield* harness.until(() => JSON.stringify(steerStatuses()) === JSON.stringify(expected));
+      assert.deepEqual(steerStatuses(), expected);
+
+      // Claude's own report of the drop changes nothing more.
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "command_lifecycle",
+          command_uuid: harness.promptUuid(1),
+          state: "cancelled",
+          uuid: "00000000-0000-4000-8000-000000002491",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      assert.equal(
+        harness.events.filter(
+          (event) =>
+            event.type === "steer.updated" && event.messageId === "message-steer-take-back",
+        ).length,
+        2,
+      );
+      // A steer that is no longer waiting cannot be taken back.
+      assert.equal(yield* retract("message-steer-take-back"), false);
+      assert.equal(cancelAsked.length, 2);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -13769,6 +13880,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               listPermissionRules: Effect.die("unexpected permission rules read"),
               contextUsage: Effect.die("unexpected context usage read"),
               stopTask: () => Effect.void,
+              cancelQueuedMessage: () => Effect.succeed(false),
               interrupt: Effect.void,
               close: Queue.shutdown(sdkMessages),
             };
@@ -13996,6 +14108,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               listPermissionRules: Effect.die("unexpected permission rules read"),
               contextUsage: Effect.die("unexpected context usage read"),
               stopTask: () => Effect.void,
+              cancelQueuedMessage: () => Effect.succeed(false),
               interrupt: Effect.void,
               close: options?.holdStreamOnClose === true ? Effect.void : Queue.shutdown(queue),
             };
@@ -15978,6 +16091,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 renameSession: () => Effect.void,
                 backgroundTasks: () => Effect.succeed(false),
                 stopTask: () => Effect.void,
+                cancelQueuedMessage: () => Effect.succeed(false),
                 mcpServerStatus: Effect.die("unexpected MCP server status"),
                 readMcpResource: () => Effect.die("unexpected MCP resource read"),
                 callMcpTool: () => Effect.die("unexpected MCP tool call"),
@@ -18179,6 +18293,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 listPermissionRules: Effect.die("unexpected permission rules read"),
                 contextUsage: Effect.die("unexpected context usage read"),
                 stopTask: () => Effect.void,
+                cancelQueuedMessage: () => Effect.succeed(false),
                 interrupt: Effect.void,
                 close: Queue.shutdown(sdkMessages),
               };
