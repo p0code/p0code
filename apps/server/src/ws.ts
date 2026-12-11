@@ -4806,6 +4806,12 @@ export const layerWsRpc = (
     }),
   );
 
+// Inbound frame cap for the shared WebSocketServer (server.ts): oversize
+// frames close 1009 at the ws layer before JSON parsing. Largest legit
+// frame is assets.persistChatAttachments (80 MiB images = 111,848,108
+// base64 chars); 120 MiB leaves headroom for metadata and the envelope.
+export const WS_MAX_PAYLOAD_BYTES = 120 * 1024 * 1024;
+
 // Default socket-level Defect frames end every pending client request.
 export const WS_RPC_SERVER_OPTIONS = {
   disableTracing: true,
