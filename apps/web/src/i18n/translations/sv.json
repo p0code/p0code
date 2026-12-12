@@ -1,6 +1,5 @@
 {
   "58340a699c9ec941": "Sidochatt",
-  "80b5e637e4e2b99b": "Kommentarer måste förankras på en rad i diffen.",
   "ee478f4526b4ca8f": "Tråd",
   "e059497cb4d3306a": ["Tråd på ", ["machine"]],
   "921d084f1108785b": "Dator",
@@ -8243,6 +8242,7 @@
   "6fe02f72ebeedc56": "Konfigurera",
   "1a1f6c37865a03ce": "Bygg",
   "b4126ac8b7bff51c": "Felsök",
+  "a58c31c2faf929f3": "Skriptet hittades inte.",
   "d24bd290598ff8dc": "Den här anslutningen kan inte ändra projektåtgärder.",
   "63e94a56d1d6fda2": "Den här anslutningen kan inte ändra kortkommandon.",
   "23aec268bfdb8bfa": "Namn krävs.",
@@ -9489,10 +9489,11 @@
   "3cbd419a20b64b9d": "Kontext och användning",
   "c21bd3b623ec4410": ["Kontext ", ["usage"], ", visa användning"],
   "138d54dd776dd658": "Vad som fyller kontexten",
-  "d5b3e21c25254c39": "Räknar…",
   "bc3fe77f9122bf9f": [["percent"], " använt"],
   "7acd6c997188ddea": ["MCP-verktyg (", ["count"], ")"],
   "ed1c2f8005bf4b7c": "Laddas vid behov",
+  "d5b3e21c25254c39": "Räknar…",
+  "0a260bad94686c59": "Inte i fönstret",
   "4c363d865e9f082e": "Välj ett projekt",
   "348af08b0abfeedd": "Lägg till ett projekt",
   "3054a3b9fe618eeb": ["I gruppen ", ["name"]],
@@ -9711,7 +9712,6 @@
   "1b701d046029f013": "Det gick inte att öppna filen i webbläsaren",
   "e302f2ff8b95e12b": "Det gick inte att kopiera den relativa sökvägen",
   "62464c2e857ca14f": "Det gick inte att kopiera den fullständiga sökvägen",
-  "b0f0eb1ac68d5dc8": "Urklipps-API:t är inte tillgängligt.",
   "c0da2587fc795ced": "Förhandsvisa media",
   "ca22903258f8a238": "Öppna i den integrerade webbläsaren",
   "46377bad527326ed": "Ladda ned",
@@ -10254,6 +10254,11 @@
   "0e88ab9f5175886c": [["item"], " släpptes vid ", ["target"], "."],
   "01c4c228140e4c4d": ["Flytta ", ["name"]],
   "3ed9c97f8d57c3ee": "Tråddetaljer",
+  "f70dcd91536eb023": "Kontextfönster",
+  "d52e5e8f5892edad": "Kontext",
+  "dd447f5d45485234": [["usedTokens"], " token använda"],
+  "efe68a5abe55a3c9": "MCP-verktyg",
+  "4f8fb2b6c9670148": "MCP-verktyg (uppskjutna)",
   "43c5fbd02c6f330a": "Visa mindre",
   "28d123ab4d64cf98": [
     "Visa ",
@@ -10477,9 +10482,7 @@
   "e9a32d3bc6c4b17d": "Under takten",
   "0424f7ef1bbd30f8": "Gränser",
   "4dd4656ecbf1e048": "Konfigurera",
-  "f70dcd91536eb023": "Kontextfönster",
   "000eb0d8ff801e9b": "Kontext",
-  "dd447f5d45485234": [["usedTokens"], " token använda"],
   "a1629abf1d5337bc": ["Kontext: ", ["usage"]],
   "c881c77ced4aa81e": ["Kontext: ", ["usedTokens"], " token använda"],
   "e0898f67957a2357": [["used"], " av ", ["max"], " tokens använda"],
@@ -11395,7 +11398,6 @@
   "403ea72058c9e917": "Försök igen",
   "0b4734029bbd1829": "Skriptet togs bort, men dess kortkommando kunde inte tas bort eftersom behörigheten ändrades.",
   "547d15c444d601ac": "Skriptet sparades, men den här anslutningen kan inte längre ändra kortkommandon.",
-  "a58c31c2faf929f3": "Skriptet hittades inte.",
   "ba23dd67ab86b83e": ["Tog bort åtgärden ”", ["name"], "”"],
   "a2a2f8a1295648e2": "Okänd",
   "5fb57d41f6b19fc6": "Kunde inte ta bort åtgärden",
@@ -12963,6 +12965,7 @@
   "fd70fd2901ce4695": "Bifoga i chatten",
   "f5c8b08a9b00899b": "Det gick inte att kopiera skärmbildens sökväg",
   "a46a40ee11ab130e": "Det gick inte att kopiera inspelningens sökväg",
+  "b0f0eb1ac68d5dc8": "Urklipps-API:t är inte tillgängligt.",
   "409b7b3fddc75973": "Det gick inte att stoppa inspelningen",
   "cb25da6e6a0ee47f": "Det gick inte att starta inspelningen",
   "51c6114e19228270": "Det gick inte att ta en skärmbild",
@@ -14082,6 +14085,7 @@
   "4a0fe16bbac8d9cf": "Lägg till en reaktion",
   "0a1e46afca4b6be6": "Markera som olöst",
   "fa70d2a49fb3a393": "Markera som löst",
+  "80b5e637e4e2b99b": "Kommentarer måste förankras på en rad i diffen.",
   "704006c1c712ddb9": "Kasta den här kommentaren",
   "7df673527a70fc21": [
     [
@@ -18494,7 +18498,7 @@
   "1133859d617c8eea": "Sökväg för CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Komprimera automatiskt efter",
   "7fd508716da071e1": "Komprimera inaktiva trådar",
-  "575c38fee639b727": "Remote Control",
+  "575c38fee639b727": "Fjärrstyrning",
   "5c23fb5b38762b09": "GCP-projekt",
   "fddda8ab066bb6b8": "GCP-plats",
   "ec1c7c1a84bb3b28": "ACP-källa",
@@ -18510,7 +18514,6 @@
   "54d4c057eb766ef7": "Anpassad hem- och konfigurationskatalog för Codex.",
   "2e4a6392eaf22792": "Kontospecifik Codex-hemkatalog. Håller auth.json separat men delar tillstånd från CODEX_HOME.",
   "3942eafaea191250": "Extra CLI-argument som skickas till codex app-server när sessionen startar.",
-  "575c38fee639b727": "Fjärrstyrning",
   "50dba000d960bff6": "Nå det här kontots trådar från Codex-appen.",
   "ceb988ed045d885d": "Sökväg till Claude-binären som den här instansen använder.",
   "64c54bc5fecc68d1": "Anpassad hem- och konfigurationskatalog för Claude. Håller .claude.json och .claude separata.",
@@ -20127,16 +20130,6 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "dag",
-        "other": "dagar"
-      }
-    ]
-  ],
   "4982cc81f15d2b83": [
     [
       "count",
@@ -20544,6 +20537,16 @@
   "06488e13efb35ebc": "Plats för worktrees",
   "95e2dbc011342486": ["Minska ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " i dagar"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "dag",
+        "other": "dagar"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Öka ", ["label"]],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Roterade loggar",
