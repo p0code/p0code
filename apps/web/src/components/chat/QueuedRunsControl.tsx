@@ -93,7 +93,7 @@ const QUEUE_VISIBLE_ROWS = 3;
 // Mac glyphs from formatShortcutKeyParts, spelled out in tooltip prose.
 const MAC_MODIFIER_WORDS: Readonly<Record<string, string>> = {
   "\u2303": "Ctrl",
-  "\u2325": "Alt",
+  "\u2325": "Option",
   "\u21e7": "Shift",
   "\u2318": "Command",
 };

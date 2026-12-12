@@ -229,7 +229,7 @@ it("shows the send shortcut as one joined hint on the first queued message", asy
   await expect.element(sendNow).toBeVisible();
   const hints = sendNow.element().querySelectorAll('[data-slot="kbd"]');
   expect(hints.length).toBe(1);
-  expect(hints[0]?.textContent).toMatch(/↵$/u);
+  expect(hints[0]?.textContent).toMatch(/^(⌃|Ctrl\+)↵$/u);
 });
 
 it("shows a queued code fragment with its first line's indentation", async () => {
