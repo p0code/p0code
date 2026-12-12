@@ -1089,6 +1089,7 @@ describe("CodexAdapterV2 session initialize", () => {
     transcript: CodexReplay.CodexAppServerReplayTranscript,
     beforeEmitInbound?: CodexReplay.CodexAppServerReplayDriver["beforeEmitInbound"],
     compatibility?: CodexAdapterV2.CodexAdapterV2Options["compatibility"],
+    settings: CodexAdapterV2.CodexAdapterV2Options["settings"] = DEFAULT_CODEX_SETTINGS,
   ) =>
     Effect.gen(function* () {
       const driver = yield* CodexReplay.makeReplayDriver(
@@ -1096,9 +1097,10 @@ describe("CodexAdapterV2 session initialize", () => {
         beforeEmitInbound === undefined ? {} : { beforeEmitInbound },
       );
       let initializeRequests = 0;
+      const rawRequests: Array<{ readonly method: string; readonly params: unknown }> = [];
       const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
         instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
-        settings: DEFAULT_CODEX_SETTINGS,
+        settings,
         environment: {},
         ...(compatibility === undefined ? {} : { compatibility }),
         clientFactory: {
@@ -1115,6 +1117,13 @@ describe("CodexAdapterV2 session initialize", () => {
                       Effect.sync(() => {
                         if (method === "initialize") initializeRequests++;
                       }).pipe(Effect.andThen(client.request(method, params))),
+                    raw: {
+                      ...client.raw,
+                      request: (method, params) =>
+                        Effect.sync(() => {
+                          rawRequests.push({ method, params });
+                        }).pipe(Effect.andThen(client.raw.request(method, params))),
+                    },
                   }) satisfies CodexClient.CodexAppServerClient["Service"],
               ),
               Effect.mapError(
@@ -1148,6 +1157,7 @@ describe("CodexAdapterV2 session initialize", () => {
             runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
           }),
         initializeRequests: () => initializeRequests,
+        rawRequests: () => [...rawRequests],
         runtime,
         events: runtime.events,
       };
@@ -1220,6 +1230,80 @@ describe("CodexAdapterV2 session initialize", () => {
         ),
       ),
     ),
+  );
+
+  it.effect.each([
+    { remoteControl: true, enableReply: "result" },
+    { remoteControl: true, enableReply: "error" },
+    { remoteControl: false, enableReply: "result" },
+  ] as const)(
+    "sends remoteControl/enable only when Remote Control is on ($enableReply reply)",
+    ({ remoteControl, enableReply }) =>
+      Effect.gen(function* () {
+        const scenario = `remote-control-${remoteControl}-${enableReply}`;
+        const preamble = replayPreamble(scenario);
+        const transcript = makeCodexReplayTranscript({
+          scenario,
+          entries: remoteControl
+            ? [
+                ...preamble.slice(0, 3),
+                {
+                  type: "expect_outbound",
+                  label: "remoteControl/enable",
+                  frame: {
+                    id: 2,
+                    method: "remoteControl/enable",
+                    params: { ephemeral: true },
+                  },
+                },
+                enableReply === "result"
+                  ? {
+                      type: "emit_inbound",
+                      label: "remoteControl/enable",
+                      frame: {
+                        id: 2,
+                        result: {
+                          status: "connecting",
+                          serverName: "replay-host",
+                          installationId: "00000000-0000-4000-8000-000000000000",
+                          environmentId: null,
+                        },
+                      },
+                    }
+                  : {
+                      type: "emit_inbound",
+                      label: "remoteControl/enable",
+                      frame: {
+                        id: 2,
+                        error: { code: -32601, message: "Method not found" },
+                      },
+                    },
+                ...preamble.slice(3).map((entry) => withReplayRequestId(entry, 3)),
+              ]
+            : preamble,
+        });
+        const session = yield* openReplaySession(transcript, undefined, undefined, {
+          ...DEFAULT_CODEX_SETTINGS,
+          remoteControl,
+        });
+
+        yield* session.ensureThread(`thread-${scenario}`);
+
+        assert.deepEqual(
+          session.rawRequests().filter(({ method }) => method === "remoteControl/enable"),
+          remoteControl ? [{ method: "remoteControl/enable", params: { ephemeral: true } }] : [],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect("refuses to open a session on a Codex version marked broken", () =>

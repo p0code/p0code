@@ -18593,6 +18593,8 @@
   "54d4c057eb766ef7": "Directorio personalizado de inicio y configuración de Codex.",
   "2e4a6392eaf22792": "Directorio de inicio de Codex específico de la cuenta. Mantiene auth.json separado y comparte el estado de CODEX_HOME.",
   "3942eafaea191250": "Argumentos de CLI adicionales que se pasan a codex app-server al iniciar la sesión.",
+  "575c38fee639b727": "Control remoto",
+  "50dba000d960bff6": "Accede a los hilos de esta cuenta desde la app de Codex.",
   "ceb988ed045d885d": "Ruta al binario de Claude que usa esta instancia.",
   "64c54bc5fecc68d1": "Directorio personalizado de inicio y configuración de Claude. Mantiene .claude.json y .claude separados.",
   "a3b693fb7ca3174e": "Argumentos de CLI adicionales que se pasan al iniciar la sesión.",

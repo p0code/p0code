@@ -140,6 +140,11 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     "Additional CLI arguments passed to codex app-server on session start.",
     msg("Additional CLI arguments passed to codex app-server on session start."),
   ],
+  ["Remote Control", msg("Remote Control")],
+  [
+    "Reach this account's threads from the Codex app.",
+    msg("Reach this account's threads from the Codex app."),
+  ],
   [
     "Path to the Claude binary used by this instance.",
     msg("Path to the Claude binary used by this instance."),

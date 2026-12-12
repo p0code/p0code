@@ -17662,6 +17662,8 @@
   "54d4c057eb766ef7": "사용자 지정 Codex 홈 및 구성 디렉터리입니다.",
   "2e4a6392eaf22792": "계정별 Codex 홈입니다. CODEX_HOME의 상태는 공유하면서 auth.json은 따로 유지합니다.",
   "3942eafaea191250": "세션 시작 시 codex app-server에 전달할 추가 CLI 인수입니다.",
+  "575c38fee639b727": "원격 제어",
+  "50dba000d960bff6": "Codex 앱에서 이 계정의 스레드에 접근하세요.",
   "ceb988ed045d885d": "이 인스턴스에서 사용하는 Claude 바이너리 경로입니다.",
   "64c54bc5fecc68d1": "사용자 지정 Claude 홈 및 구성 디렉터리입니다. .claude.json과 .claude를 따로 유지합니다.",
   "a3b693fb7ca3174e": "세션 시작 시 전달할 추가 CLI 인수입니다.",

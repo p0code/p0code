@@ -2315,12 +2315,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
+        const effectiveSettings = resolvedRuntime?.config ?? adapterOptions.settings;
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
-          settings: resolvedRuntime?.config ?? adapterOptions.settings,
+          settings: effectiveSettings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
@@ -2437,6 +2438,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             if (refused) return yield* refused;
             yield* client.notify("initialized", undefined);
             yield* Ref.set(initialized, true);
+            if (effectiveSettings.remoteControl) {
+              // Experimental and absent from the typed client, like thread/sample.
+              // Ephemeral keeps this setting the source of truth: Codex does not persist
+              // an enable preference that would outlive turning the toggle off.
+              yield* client.raw.request("remoteControl/enable", { ephemeral: true }).pipe(
+                Effect.timeout("10 seconds"),
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Codex Remote Control could not be enabled.", { cause }),
+                ),
+              );
+            }
           }),
         );
         // A failed open is discarded, so the next turn spawns the updated binary.
