@@ -27,7 +27,7 @@ import { useServerConfigs, useThreadShell } from "../../state/entities";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useForceStopThread } from "../chat/useForceStopThread";
-import { agentStorageTargetId } from "../settings/AgentStorageUsage";
+import { agentStorageTargetId, useCanOpenAgentStorage } from "../settings/AgentStorageUsage";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -239,9 +239,8 @@ function MachinesDetails(props: { readonly strained: ReadonlyArray<Strained> }) 
 /** Opens the machine's storage breakdown in settings, already measuring. */
 function StorageButton(props: { readonly environmentId: EnvironmentId }) {
   const navigate = useNavigate();
-  const supported =
-    useServerConfigs().get(props.environmentId)?.environment.capabilities.agentStorage === true;
-  if (!supported) return null;
+  const canOpen = useCanOpenAgentStorage(props.environmentId);
+  if (!canOpen) return null;
   return (
     <div className="mt-2 text-xs">
       <PopoverClose

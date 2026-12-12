@@ -1,16 +1,29 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, StorageUsage } from "@t3tools/contracts";
+import {
+  AuthDiagnosticsReadScope,
+  type EnvironmentId,
+  type StorageUsage,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { formatBytes } from "../../lib/formatBytes";
 import { ensureLocalApi } from "../../localApi";
+import { useServerConfigs } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { useSettingsSearchTarget, useSettingsSearchTargetId } from "./settingsLayout";
 
 /** Linking to `/settings/about` with this hash scrolls to the machine's storage and measures it. */
 export const agentStorageTargetId = (environmentId: EnvironmentId) => `storage-${environmentId}`;
+
+/** Settings lists a machine's storage only when it has the RPC and the session may read diagnostics. */
+export function useCanOpenAgentStorage(environmentId: EnvironmentId): boolean {
+  const supported =
+    useServerConfigs().get(environmentId)?.environment.capabilities.agentStorage === true;
+  return useEnvironmentScope(environmentId, AuthDiagnosticsReadScope) && supported;
+}
 
 export function AgentStorageUsage({
   environmentId,

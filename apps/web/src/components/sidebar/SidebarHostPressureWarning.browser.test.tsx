@@ -15,6 +15,7 @@ type Machine = {
 const state = vi.hoisted(() => ({
   configs: new Map<string, Machine>(),
   disconnected: new Set<string>(),
+  noDiagnostics: new Set<string>(),
   presentationsAtom: Symbol("presentationsAtom"),
   hostPressureAtom: Symbol("hostPressureAtom"),
 }));
@@ -46,6 +47,10 @@ vi.mock("../../state/entities", () => ({
   useServerConfigs: () => state.configs,
   useThreadShell: () => null,
 }));
+vi.mock("../../state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/session")>()),
+  useEnvironmentScope: (environmentId: string) => !state.noDiagnostics.has(environmentId),
+}));
 vi.mock("../chat/useForceStopThread", () => ({
   useForceStopThread: () => ({
     canForceStop: false,
@@ -54,8 +59,13 @@ vi.mock("../chat/useForceStopThread", () => ({
   }),
 }));
 
-function setup(machines: Record<string, Partial<HostPressure>>, disconnected: string[] = []) {
+function setup(
+  machines: Record<string, Partial<HostPressure>>,
+  disconnected: string[] = [],
+  noDiagnostics: string[] = [],
+) {
   state.disconnected = new Set(disconnected);
+  state.noDiagnostics = new Set(noDiagnostics);
   state.configs = new Map(
     Object.entries(machines).map(([label, pressure]) => [
       EnvironmentId.make(label),
@@ -113,6 +123,20 @@ describe("SidebarHostPressureWarning", () => {
     await vi.waitFor(() =>
       expect(screen.router!.state.location.href).toBe("/settings/about#storage-cups"),
     );
+  });
+
+  it("leaves out the storage link when the session can't read diagnostics", async () => {
+    setup({ cups: { disk: "severe" } }, [], ["cups"]);
+    await using screen = await render(<SidebarHostPressureWarning />);
+    await act(() =>
+      screen.container.querySelector<HTMLButtonElement>("[data-host-pressure]")!.click(),
+    );
+    await vi.waitFor(() => expect(document.querySelector("[role='dialog']")).not.toBeNull());
+    expect(
+      [...document.querySelectorAll("button")].some(
+        (button) => button.textContent === "See what's using space",
+      ),
+    ).toBe(false);
   });
 
   it("stays hidden until the problem clears, then shows its return", async () => {
