@@ -10377,6 +10377,7 @@
   "120eb06b162f0b8e": "This thread",
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "27e5b6c3dce25523": "Estimate: token counts at API list prices, whatever you pay your provider",
+  "2d59608851d11244": ["Includes ~", ["inherited"], " from before the fork"],
   "862aab981d0f5dfa": ["Left out, no known price: ", ["models"]],
   "faee49a94a7f52f7": ["Resets in ", ["duration"], " · ", ["time"]],
   "15416e1eb3bb4c5f": [["label"], ": ", ["usage"]],

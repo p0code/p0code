@@ -10489,6 +10489,7 @@
   "120eb06b162f0b8e": "Den här tråden",
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "27e5b6c3dce25523": "Uppskattning: antal token till API:ets listpriser, oavsett vad du betalar din leverantör",
+  "2d59608851d11244": ["Inkluderar ~", ["inherited"], " från före förgreningen"],
   "862aab981d0f5dfa": ["Utelämnade, inget känt pris: ", ["models"]],
   "faee49a94a7f52f7": ["Återställs om ", ["duration"], " · ", ["time"]],
   "15416e1eb3bb4c5f": [["label"], ": ", ["usage"]],

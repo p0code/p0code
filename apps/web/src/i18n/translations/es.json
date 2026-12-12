@@ -10513,6 +10513,7 @@
   "120eb06b162f0b8e": "Este hilo",
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "27e5b6c3dce25523": "Estimación: recuento de tokens a precios de lista de la API, independientemente de lo que pagues a tu proveedor",
+  "2d59608851d11244": ["Incluye ~", ["inherited"], " de antes de la bifurcación"],
   "862aab981d0f5dfa": ["Omitidos, sin precio conocido: ", ["models"]],
   "faee49a94a7f52f7": ["Se restablece en ", ["duration"], " · ", ["time"]],
   "15416e1eb3bb4c5f": [["label"], ": ", ["usage"]],
