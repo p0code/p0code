@@ -197,7 +197,12 @@ function UsageAccessTitle() {
 }
 
 function UsageAccessIntro() {
-  return <T>p0code reads these from each agent, system-wide. Pick which agents to allow.</T>;
+  return (
+    <T>
+      p0code reads these from each agent, system-wide. Turn off any you don't want read, then choose
+      Allow.
+    </T>
+  );
 }
 
 function UsageAccessActions({ choices }: { readonly choices: UsageAccessChoices }) {
@@ -246,7 +251,8 @@ export function UsageAccessQuestion({
         disabled={choices.saving}
         onToggle={choices.toggle}
       />
-      <div className="flex justify-end gap-2">
+      {/* Sticks to the bottom of the Usage page's ScrollArea so Allow stays reachable when the rows overflow. */}
+      <div className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-border bg-background pt-4 pb-4">
         <UsageAccessActions choices={choices} />
       </div>
     </section>

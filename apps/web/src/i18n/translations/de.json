@@ -22609,7 +22609,7 @@
   "382d7cf7796c0019": "Open account",
   "b1fae88e7e0836c0": "Renewing…",
   "8d802467f2a7f93b": "Agenten-Nutzung anzeigen?",
-  "ffa1c1b986b75ada": "p0code liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
+  "20e531e4f5324fb6": "p0code reads these from each agent, system-wide. Turn off any you don't want read, then choose Allow.",
   "d0eb90f0a42166b7": "Nicht erlauben",
   "c23c1f8ee3808edb": "Erlauben",
   "bdce0ad68690fdc1": "Liest den Sitzungsverlauf und die Anmeldung, um Limits deinem Konto zuzuordnen und bei Anthropic deine Reset-Guthaben abzufragen.",
