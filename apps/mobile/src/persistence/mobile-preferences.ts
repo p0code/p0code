@@ -14,6 +14,7 @@ import {
   IssueInvolvement,
   IssueListSort,
   IssueListState,
+  ProjectId,
   PullRequestMergeMethod,
   type ProviderInstanceId,
   type SidebarProjectGroupingMode,
@@ -44,6 +45,8 @@ export { PullRequestListControls, PullRequestSavedView };
 const isPullRequestSavedView = Schema.is(PullRequestSavedView);
 
 export const IssueSavedView = Schema.Struct({
+  projectId: Schema.optional(ProjectId),
+  projectEnvironmentId: Schema.optional(EnvironmentId),
   ...SavedViewIdentity.fields,
   query: Schema.String,
   state: IssueListState,
