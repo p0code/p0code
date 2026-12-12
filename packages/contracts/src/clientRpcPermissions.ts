@@ -68,6 +68,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // sign-in does; mapping a project is a setting; deploying, rolling back and setting a
   // project's variables change what runs in production, as operating a thread does.
   [WS_METHODS.deployCliLogin]: AuthProvidersManageScope,
+  [WS_METHODS.deployCliInstall]: AuthProvidersManageScope,
   [WS_METHODS.deployLink]: AuthProvidersManageScope,
   [WS_METHODS.deployUnlink]: AuthProvidersManageScope,
   [WS_METHODS.deployUpdateAccount]: AuthProvidersManageScope,

@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   AccountProfileId,
@@ -1189,6 +1190,7 @@ describe("DeployService", () => {
           ...shadowingBuiltin,
           cli: {
             status: () => Effect.succeed({ state: "signed-out" }),
+            install: () => Effect.void,
             login: (onAuthorize) =>
               Effect.sync(() => onAuthorize("https://vercel.com/oauth/device?user_code=TEST-CODE")),
             session: () =>
@@ -1241,6 +1243,9 @@ describe("DeployService", () => {
     Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
     Layer.provide(providerRegistryLayer([])),
     Layer.provide(ProcessRunner.layer),
+    Layer.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "p0-deploy-builtins-" }).pipe(Layer.orDie),
+    ),
     Layer.provide(
       Layer.mergeAll(
         layerMemorySecrets,
@@ -1538,6 +1543,8 @@ describe("DeployService", () => {
       WS_METHODS.deployLink,
       WS_METHODS.deployUnlink,
       WS_METHODS.deployUpdateAccount,
+      WS_METHODS.deployCliLogin,
+      WS_METHODS.deployCliInstall,
     ]) {
       assert.deepStrictEqual(scopes(method), [AuthProvidersManageScope]);
     }

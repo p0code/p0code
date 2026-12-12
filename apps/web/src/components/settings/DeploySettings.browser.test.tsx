@@ -140,6 +140,7 @@ vi.mock("../../state/deploy", async () => {
       cliStatus: () => ({ __query: "cli-status" }),
       cliLogin: () => ({ __query: "cli-login" }),
       cliLoginPermissions: makeCommand("cli-login"),
+      cliInstall: makeCommand("cli-install"),
       link: makeCommand("link"),
       unlink: makeCommand("unlink"),
       updateAccount: makeCommand("updateAccount"),
@@ -313,8 +314,14 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(dialog.getByRole("radio", { name: "Cloudflare" }));
     await userEvent.click(dialog.getByRole("button", { name: "Next" }));
     await expect
-      .element(dialog.getByText("Install wrangler on the deploy host, then check again."))
+      .element(dialog.getByText("wrangler isn't installed on the deploy host."))
       .toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Check again" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Install wrangler" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "cli-install",
+      input: { pluginId: PluginId.make("cloudflare") },
+    });
     expect(dialog.getByLabelText("Cloudflare access token").elements()).toHaveLength(0);
     await userEvent.click(dialog.getByRole("button", { name: "Advanced", exact: true }));
     await userEvent.fill(dialog.getByLabelText("Cloudflare access token"), "test-token");

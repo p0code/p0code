@@ -3820,6 +3820,7 @@ export const layerWsRpc = (
         [WS_METHODS.deployLink]: (input) => deploy.link(input),
         [WS_METHODS.deployCliStatus]: ({ pluginId }) => deploy.cliStatus(pluginId),
         [WS_METHODS.deployCliLogin]: (input) => deploy.cliLogin(input),
+        [WS_METHODS.deployCliInstall]: ({ pluginId }) => deploy.cliInstall(pluginId),
         [WS_METHODS.deployUnlink]: ({ accountId }) => deploy.unlink(accountId),
         [WS_METHODS.deployUpdateAccount]: (input) => deploy.updateAccount(input),
         [WS_METHODS.deployListProjects]: ({ accountId }) =>

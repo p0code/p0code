@@ -22,8 +22,10 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { AGENT_PUBLISH_PROVIDERS } from "./agentPublish/availability.ts";
 import {
@@ -140,8 +142,11 @@ export const layer = Layer.effect(
   BuiltinDeployProviders,
   Effect.gen(function* () {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const vercelCli = yield* DeployCli.make("vercel");
-    const cloudflareCli = yield* DeployCli.make("cloudflare");
+    const config = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
+    const toolsDir = path.join(config.baseDir, "tools");
+    const vercelCli = yield* DeployCli.make("vercel", toolsDir);
+    const cloudflareCli = yield* DeployCli.make("cloudflare", toolsDir);
     const vercel = yield* createVercelDeployProvider({
       storage: secretStorage(secrets, VERCEL_PROVIDER_INFO.id),
       cliSession: vercelCli.session,
