@@ -51,6 +51,7 @@ const seedThread = (
   model: string,
   title = "t",
   parentThreadId?: string,
+  lineageExtras: Record<string, unknown> = {},
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -61,7 +62,7 @@ const seedThread = (
       ) VALUES (
         ${threadId}, ${projectId}, ${title}, 'codex', 'full-access', 'default',
         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z',
-        ${JSON.stringify({ modelSelection: { model }, ...(parentThreadId === undefined ? {} : { lineage: { parentThreadId } }) })}
+        ${JSON.stringify({ modelSelection: { model }, ...(parentThreadId === undefined ? {} : { lineage: { parentThreadId, ...lineageExtras } }) })}
       )
     `;
   });
@@ -117,6 +118,38 @@ describe("ProjectCostService", () => {
       // The project counts its threads' subagents too, even one that ran in another project,
       // so a thread never costs more than its project.
       assert.closeTo(cost.project.costUsd, 1500 * 0.001, 1e-9);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps a fork's spend off the thread it came from, but counts side chats", () =>
+    Effect.gen(function* () {
+      yield* seedThread("thread-1", PROJECT, "model-a");
+      yield* seedThread("subagent", PROJECT, "model-a", "t", "thread-1");
+      yield* seedThread("fork", PROJECT, "model-a", "t", "thread-1", {
+        relationshipToParent: "fork",
+      });
+      yield* seedThread("side-chat", PROJECT, "model-a", "t", "thread-1", {
+        relationshipToParent: "fork",
+        sideChat: true,
+      });
+      yield* seedTurn("thread-1", usage({ inputTokens: 100, outputTokens: 0 }));
+      yield* seedTurn("subagent", usage({ inputTokens: 200, outputTokens: 0 }));
+      yield* seedTurn("fork", usage({ inputTokens: 400, outputTokens: 0 }));
+      yield* seedTurn("side-chat", usage({ inputTokens: 800, outputTokens: 0 }));
+
+      const service = yield* ProjectCostService.ProjectCostService;
+      const source = yield* service.readProjectCost({ projectId: PROJECT, threadId: THREAD_1 });
+      assert.closeTo(source.thread?.costUsd ?? Number.NaN, 1100 * 0.001, 1e-9);
+      assert.closeTo(source.project.costUsd, 1500 * 0.001, 1e-9);
+
+      const fork = yield* service.readProjectCost({
+        projectId: PROJECT,
+        threadId: ThreadId.make("fork"),
+      });
+      assert.closeTo(fork.thread?.costUsd ?? Number.NaN, 400 * 0.001, 1e-9);
+
+      const breakdown = yield* service.readCostBreakdown({ threadId: THREAD_1, top: 5 });
+      assert.closeTo(breakdown.total.costUsd, 1100 * 0.001, 1e-9);
     }).pipe(Effect.provide(layer)),
   );
 
