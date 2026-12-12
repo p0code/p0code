@@ -69,6 +69,26 @@ describe("ProviderSettingsForm helpers", () => {
       nextProviderConfigWithFieldValue({ launchArgs: "--x" }, autoCompactWindow!, "300000"),
     ).toEqual({ launchArgs: "--x", autoCompactWindow: "300000" });
   });
+
+  it("shows Remote Control as a switch stored only while on", () => {
+    const claude = providerClients.get(ProviderDriverKind.make("claudeAgent"));
+    expect(claude).toBeDefined();
+    const remoteControl = deriveProviderSettingsFields(claude!).find(
+      (field) => field.key === "remoteControl",
+    );
+    expect(remoteControl).toMatchObject({
+      control: "switch",
+      label: "Remote Control",
+      description: "Reach this account's threads from claude.ai/code and the Claude app.",
+      defaultBooleanValue: false,
+    });
+    expect(nextProviderConfigWithFieldValue({}, remoteControl!, true)).toEqual({
+      remoteControl: true,
+    });
+    expect(nextProviderConfigWithFieldValue({ remoteControl: true }, remoteControl!, false)).toBe(
+      undefined,
+    );
+  });
 });
 
 describe("reconcileRowsDraft", () => {

@@ -291,6 +291,12 @@ describe("custom model settings", () => {
       { slug: "named", name: "Named", capabilities },
     ]);
   });
+
+  it("defaults Remote Control off for settings saved before it existed", () => {
+    expect(decodeClaudeSettings({}).remoteControl).toBe(false);
+    expect(decodeClaudeSettings({ remoteControl: true }).remoteControl).toBe(true);
+    expect(decodeClaudeSettings({ remoteControl: false }).remoteControl).toBe(false);
+  });
 });
 
 describe("resolveIdleCompaction", () => {
