@@ -18504,6 +18504,8 @@
   "54d4c057eb766ef7": "Anpassad hem- och konfigurationskatalog för Codex.",
   "2e4a6392eaf22792": "Kontospecifik Codex-hemkatalog. Håller auth.json separat men delar tillstånd från CODEX_HOME.",
   "3942eafaea191250": "Extra CLI-argument som skickas till codex app-server när sessionen startar.",
+  "575c38fee639b727": "Fjärrstyrning",
+  "50dba000d960bff6": "Nå det här kontots trådar från Codex-appen.",
   "ceb988ed045d885d": "Sökväg till Claude-binären som den här instansen använder.",
   "64c54bc5fecc68d1": "Anpassad hem- och konfigurationskatalog för Claude. Håller .claude.json och .claude separata.",
   "a3b693fb7ca3174e": "Extra CLI-argument som skickas när sessionen startar.",

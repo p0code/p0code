@@ -34,6 +34,27 @@ describe("ProviderSettingsForm helpers", () => {
     ]);
   });
 
+  it("offers Codex Remote Control as an off-by-default switch", () => {
+    const codex = providerClients.get(ProviderDriverKind.make("codex"));
+    expect(codex).toBeDefined();
+
+    const remoteControl = deriveProviderSettingsFields(codex!).find(
+      (field) => field.key === "remoteControl",
+    );
+    expect(remoteControl).toMatchObject({
+      control: "switch",
+      label: "Remote Control",
+      description: "Reach this account's threads from the Codex app.",
+      defaultBooleanValue: false,
+    });
+    expect(nextProviderConfigWithFieldValue({}, remoteControl!, true)).toEqual({
+      remoteControl: true,
+    });
+    expect(
+      nextProviderConfigWithFieldValue({ remoteControl: true }, remoteControl!, false),
+    ).toBeUndefined();
+  });
+
   it("preserves unknown config keys while omitting empty configurable fields", () => {
     const opencode = providerClients.get(ProviderDriverKind.make("opencode"));
     expect(opencode).toBeDefined();

@@ -18120,6 +18120,8 @@
   "54d4c057eb766ef7": "自定義 Codex 主目錄和配置目錄。",
   "2e4a6392eaf22792": "賬戶專用的 Codex 主目錄。共享 CODEX_HOME 中的狀態，同時單獨儲存 auth.json。",
   "3942eafaea191250": "啟動智慧體會話時傳給 codex app-server 的額外 CLI 引數。",
+  "575c38fee639b727": "遠端控制",
+  "50dba000d960bff6": "從 Codex 應用程式存取此帳戶的會話。",
   "ceb988ed045d885d": "此例項使用的 Claude 可執行檔案路徑。",
   "64c54bc5fecc68d1": "自定義 Claude 主目錄和配置目錄，單獨儲存 .claude.json 和 .claude。",
   "a3b693fb7ca3174e": "啟動智慧體會話時傳入的額外 CLI 引數。",

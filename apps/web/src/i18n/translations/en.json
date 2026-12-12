@@ -18393,6 +18393,8 @@
   "54d4c057eb766ef7": "Custom Codex home and config directory.",
   "2e4a6392eaf22792": "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.",
   "3942eafaea191250": "Additional CLI arguments passed to codex app-server on session start.",
+  "575c38fee639b727": "Remote Control",
+  "50dba000d960bff6": "Reach this account's threads from the Codex app.",
   "ceb988ed045d885d": "Path to the Claude binary used by this instance.",
   "64c54bc5fecc68d1": "Custom Claude home and config directory. Keeps .claude.json and .claude separate.",
   "a3b693fb7ca3174e": "Additional CLI arguments passed on session start.",

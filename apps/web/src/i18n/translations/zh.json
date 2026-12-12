@@ -17368,6 +17368,8 @@
   "54d4c057eb766ef7": "自定义 Codex 主目录和配置目录。",
   "2e4a6392eaf22792": "账户专用的 Codex 主目录。共享 CODEX_HOME 中的状态，同时单独保存 auth.json。",
   "3942eafaea191250": "启动智能体会话时传给 codex app-server 的额外 CLI 参数。",
+  "575c38fee639b727": "远程控制",
+  "50dba000d960bff6": "从 Codex 应用访问此账户的会话。",
   "ceb988ed045d885d": "此实例使用的 Claude 可执行文件路径。",
   "64c54bc5fecc68d1": "自定义 Claude 主目录和配置目录，单独保存 .claude.json 和 .claude。",
   "a3b693fb7ca3174e": "启动智能体会话时传入的额外 CLI 参数。",

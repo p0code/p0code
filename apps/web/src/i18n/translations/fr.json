@@ -18668,6 +18668,8 @@
   "54d4c057eb766ef7": "Répertoire personnalisé de home et de configuration Codex.",
   "2e4a6392eaf22792": "Home Codex propre au compte. Garde auth.json séparé tout en partageant l’état de CODEX_HOME.",
   "3942eafaea191250": "Arguments CLI supplémentaires passés à codex app-server au démarrage de la session.",
+  "575c38fee639b727": "Contrôle à distance",
+  "50dba000d960bff6": "Accédez aux fils de ce compte depuis l’application Codex.",
   "ceb988ed045d885d": "Chemin du binaire Claude utilisé par cette instance.",
   "64c54bc5fecc68d1": "Répertoire personnalisé de home et de configuration Claude. Garde .claude.json et .claude séparés.",
   "a3b693fb7ca3174e": "Arguments CLI supplémentaires passés au démarrage de la session.",
