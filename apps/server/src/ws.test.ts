@@ -1842,6 +1842,141 @@ it.live.each([
     }).pipe(Effect.scoped),
 );
 
+it.live("closes oversize frames with 1009 and accepts a large attachment frame", () =>
+  Effect.gen(function* () {
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ServerBrowser.ServerBrowser)({
+        profileReporter: Effect.succeed(() => Effect.void),
+      }),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+        authenticateWebSocketUpgrade: () =>
+          Effect.succeed({
+            sessionId: AuthSessionId.make("payload-test"),
+            subject: "desktop-bootstrap",
+            method: "bearer-access-token",
+            scopes: [AuthOrchestrationOperateScope],
+          }),
+      }),
+      Layer.mock(SessionStore.SessionStore)({
+        cookieName: "payload-test",
+        legacyCookieName: undefined,
+        markConnected: () => Effect.void,
+        markDisconnected: () => Effect.void,
+        awaitInvalidation: () => Effect.never,
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: Effect.succeed(process.cwd()),
+      }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ThreadProjectMove.ThreadProjectMove)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(VcsProcess.VcsProcess)({
+        run: (input) =>
+          Effect.fail(
+            new VcsProcessSpawnError({
+              operation: input.operation,
+              command: input.command,
+              cwd: input.cwd,
+              cause: "No VCS commands in the payload fixture",
+            }),
+          ),
+      }),
+      ProviderInstallationGate.layer,
+      FetchHttpClient.layer,
+    );
+    const context = yield* Layer.build(
+      HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+        Layer.provideMerge(
+          NodeHttpServer.layer(NodeHttp.createServer, {
+            host: "127.0.0.1",
+            port: 0,
+            websocket: { perMessageDeflate: true, maxPayload: Ws.WS_MAX_PAYLOAD_BYTES },
+          }),
+        ),
+        Layer.provide(services),
+        Layer.provide(layerConfigSources),
+      ),
+    );
+    const server = Context.get(context, HttpServer.HttpServer);
+    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+    const connect = Effect.fnUntraced(function* () {
+      const socket = yield* Effect.acquireRelease(
+        Effect.sync(
+          () =>
+            new WebSocket(
+              `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+              { origin: "t3code://app" },
+            ),
+        ),
+        (socket) => Effect.sync(() => socket.terminate()),
+      );
+      yield* Effect.promise(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            socket.once("open", resolve);
+            socket.once("error", reject);
+          }),
+      );
+      return socket;
+    });
+
+    // A contract-maximum image: 10 MiB of bytes as a 13,981,016-char
+    // base64 payload (under the 14,000,000-char dataUrl cap).
+    const legit = yield* connect();
+    const persisted = yield* Effect.promise(
+      () =>
+        new Promise<string>((resolve, reject) => {
+          legit.on("message", (data) => {
+            const text = data.toString();
+            if (text.includes("x.png")) resolve(text);
+          });
+          legit.once("close", (code) => reject(new Error(`closed with ${code}`)));
+          legit.send(
+            JSON.stringify({
+              _tag: "Request",
+              id: 1,
+              tag: WS_METHODS.assetsPersistChatAttachments,
+              headers: [],
+              payload: {
+                threadId: "thread-1",
+                messageId: "message-1",
+                attachments: [
+                  {
+                    type: "image",
+                    name: "x.png",
+                    mimeType: "image/png",
+                    sizeBytes: 10 * 1024 * 1024,
+                    dataUrl: `data:image/png;base64,${Buffer.alloc(10 * 1024 * 1024).toString(
+                      "base64",
+                    )}`,
+                  },
+                ],
+              },
+            }),
+          );
+        }),
+    );
+    assert.include(persisted, "x.png");
+
+    const oversize = yield* connect();
+    const closeCode = yield* Effect.promise(
+      () =>
+        new Promise<number>((resolve) => {
+          oversize.once("close", resolve);
+          oversize.on("error", () => {});
+          oversize.send(Buffer.alloc(Ws.WS_MAX_PAYLOAD_BYTES + 1, 0x78));
+        }),
+    );
+    assert.equal(closeCode, 1009);
+  }).pipe(Effect.scoped),
+);
+
 it.effect.each([
   "pending",
   "cached",
