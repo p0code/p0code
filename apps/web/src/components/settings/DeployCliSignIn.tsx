@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { DeployProviderSummary, EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
@@ -33,6 +34,10 @@ export function DeployCliSignIn({
   );
   const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
   const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
+  const canInstall = useAtomValue(deployEnvironment.cliInstall.permissionAtom(environmentId));
+  const install = useAtomCommand(deployEnvironment.cliInstall, { reportFailure: false });
+  const [installing, setInstalling] = useState(false);
+  const [installError, setInstallError] = useState<string | null>(null);
   const id = useId();
   const attempt = useRef(0);
   const [attemptId, setAttemptId] = useState<string | null>(null);
@@ -101,6 +106,20 @@ export function DeployCliSignIn({
   };
 
   const cli = pluginId === "vercel" ? "vercel" : "wrangler";
+
+  const installCli = async () => {
+    setInstalling(true);
+    setInstallError(null);
+    const result = await install({ environmentId, input: { pluginId } });
+    setInstalling(false);
+    if (result._tag === "Failure") {
+      const failure = squashAtomCommandFailure(result);
+      setInstallError(
+        failure instanceof Error ? failure.message : gt`Could not install ${{ cli }}.`,
+      );
+    }
+    status.refresh();
+  };
   const detected = status.data;
   const authorizationUrl = login.data?.state === "waiting" ? login.data.authorizationUrl : null;
   const url = authorizationUrl && isWebUrl(authorizationUrl) ? authorizationUrl : null;
@@ -162,7 +181,8 @@ export function DeployCliSignIn({
 
   const error =
     login.error ??
-    (linkFailed ? gt`Could not link the CLI session. Check which account is signed in.` : null);
+    (linkFailed ? gt`Could not link the CLI session. Check which account is signed in.` : null) ??
+    installError;
   if (error && attemptId !== null) {
     return (
       <ProviderAccountRow
@@ -185,15 +205,17 @@ export function DeployCliSignIn({
   const signedIn = detected?.state === "signed-in";
   const description = !canLink
     ? gt`This connection can view deploy accounts but cannot change them.`
-    : detected?.state === "missing"
-      ? gt`Install ${{ cli }} on the deploy host, then check again.`
-      : unavailable
-        ? gt`Could not check the ${{ cli }} CLI on the deploy host.`
-        : signedIn
-          ? gt`Signed in as ${{ account: detected.label }}`
-          : detected?.state === "signed-out"
-            ? gt`Sign in on the deploy host.`
-            : gt`Checking the ${{ cli }} CLI…`;
+    : installing
+      ? gt`Installing ${{ cli }}…`
+      : detected?.state === "missing"
+        ? gt`${{ cli }} isn't installed on the deploy host.`
+        : unavailable
+          ? gt`Could not check the ${{ cli }} CLI on the deploy host.`
+          : signedIn
+            ? gt`Signed in as ${{ account: detected.label }}`
+            : detected?.state === "signed-out"
+              ? gt`Sign in on the deploy host.`
+              : gt`Checking the ${{ cli }} CLI…`;
 
   return (
     <ProviderAccountRow
@@ -202,14 +224,25 @@ export function DeployCliSignIn({
         canLink ? (
           <div className="flex flex-wrap gap-1.5">
             {unavailable ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={status.isPending}
-                onClick={status.refresh}
-              >
-                <T>Check again</T>
-              </Button>
+              <>
+                {detected?.state === "missing" ? (
+                  <Button
+                    size="sm"
+                    disabled={!canInstall || installing}
+                    onClick={() => void installCli()}
+                  >
+                    {installing ? gt`Installing ${{ cli }}…` : gt`Install ${{ cli }}`}
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={status.isPending || installing}
+                  onClick={status.refresh}
+                >
+                  <T>Check again</T>
+                </Button>
+              </>
             ) : (
               <>
                 {signedIn ? (

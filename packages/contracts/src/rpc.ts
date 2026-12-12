@@ -886,6 +886,7 @@ export const WS_METHODS = {
   deployLink: "deploy.link",
   deployCliStatus: "deploy.cliStatus",
   deployCliLogin: "deploy.cliLogin",
+  deployCliInstall: "deploy.cliInstall",
   deployUnlink: "deploy.unlink",
   deployUpdateAccount: "deploy.updateAccount",
   deployListProjects: "deploy.listProjects",
@@ -1801,6 +1802,12 @@ const WsDeployCliLoginRpc = Rpc.make(WS_METHODS.deployCliLogin, {
   success: DeployCliLoginEvent,
   error: DeployRpcError,
   stream: true,
+});
+/** Installs the provider's CLI into p0code's own tools folder on the deploy host. */
+const WsDeployCliInstallRpc = Rpc.make(WS_METHODS.deployCliInstall, {
+  payload: DeployCliInput,
+  success: DeployCliStatus,
+  error: DeployRpcError,
 });
 const WsDeployOverviewRpc = Rpc.make(WS_METHODS.deployOverview, {
   payload: Schema.Struct({}),
@@ -3423,6 +3430,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeployLinkRpc,
   WsDeployCliStatusRpc,
   WsDeployCliLoginRpc,
+  WsDeployCliInstallRpc,
   WsDeployUnlinkRpc,
   WsDeployUpdateAccountRpc,
   WsDeployListProjectsRpc,

@@ -192,6 +192,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.deployLink]: "deploy",
   [WS_METHODS.deployCliStatus]: "deploy",
   [WS_METHODS.deployCliLogin]: "deploy",
+  [WS_METHODS.deployCliInstall]: "deploy",
   [WS_METHODS.deployUnlink]: "deploy",
   [WS_METHODS.deployUpdateAccount]: "deploy",
   [WS_METHODS.deployListProjects]: "deploy",
