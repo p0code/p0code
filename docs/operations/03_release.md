@@ -37,10 +37,8 @@ After a Prod release, `finalize` commits the version bump to `main` as `github-a
 
 ## Runners
 
-Releases someone starts (a dispatch or a tag) build the desktop apps, the JS bundle and the main
-test job on [Blacksmith](https://www.blacksmith.sh); the scheduled nightly and every other job use
-GitHub's runners. This keeps within Blacksmith's free 3,000 2-vCPU minutes a month, where one macOS
-minute costs 20. If they run out, put the GitHub labels back in `release.yml`.
+Every release job runs on GitHub-hosted runners, which are free for this public repo. Blacksmith
+was dropped once its free minutes ran out.
 
 ## Signing
 
