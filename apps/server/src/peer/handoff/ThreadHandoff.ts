@@ -997,7 +997,7 @@ const make = Effect.gen(function* () {
         return yield* new ThreadHandoffError({
           reason: "refused",
           message:
-            "This thread's folder is not a Git repository with a commit, so it cannot move. To work on another machine, use tools that take `environmentId` or `delegate_task` with `target.environmentId`.",
+            "This thread's folder is not a Git repository with a commit, so it cannot move. To work on another machine, use `delegate_task` with `target.environmentId` and `target.projectId`.",
         });
       }
       // The card belongs to the turn that asks, as a link or secret request does.

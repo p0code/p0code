@@ -836,6 +836,7 @@ it.live("a thread outside git does not arrive without its files", () =>
       );
       expect(asked.reason).toBe("refused");
       expect(asked.message).toContain("delegate_task");
+      expect(asked.message).toContain("target.environmentId");
       expect(
         (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.some(
           (item) => item.type === "handoff_request",
@@ -1726,6 +1727,7 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
       // The agent that asked reads the card, not the thread's move: it must carry the failure.
       const lastError =
         failed.thread.handoff?.state === "failed" ? failed.thread.handoff.lastError : "";
+      expect(lastError).toContain("not a git checkout");
       expect(yield* card).toMatchObject({ handoffStatus: "accepted", failure: lastError });
       // Clients built before `failure` existed still decode the card: they knew only these statuses.
       const encoded = yield* encodeTurnItem(yield* card);
