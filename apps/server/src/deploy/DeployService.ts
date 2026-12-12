@@ -51,7 +51,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Digest from "effect/crypto/Digest";
 
@@ -63,6 +62,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { BuiltinDeployProviders } from "./BuiltinDeployProviders.ts";
 import { DeployStore } from "./DeployStore.ts";
 import { P0DEPLOY_PROVIDER_ID } from "./p0deploy/provider.ts";
+import { p0deployConfigHash } from "./p0deploy/snapshot.ts";
 
 /** What the deploy gate and the folder check need to know about threads and projects. */
 export class DeployWorkspace extends Context.Service<
@@ -121,8 +121,6 @@ export class DeployService extends Context.Service<
 >()("p0/deploy/DeployService") {}
 
 const UNLINKED: DeployProviderStatus = { state: "unlinked", accountLabel: null, message: null };
-const encodeP0DeployConfig = Schema.encodeEffect(P0Deploy.DeployConfig);
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /** Removes a secret the caller just handed over from any text going back out. */
 export const redact = (text: string, secret: string | undefined): string =>
@@ -359,7 +357,11 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const runDeploy = Effect.fn("DeployService.runDeploy")(function* (input: DeployStartInput) {
+  const runDeploy = Effect.fn("DeployService.runDeploy")(function* (
+    input: DeployStartInput,
+    providerConfigHash?: string,
+    resolvedSource?: { readonly projectRoot: string; readonly directory: string },
+  ) {
     const { mapping, account, ref, provider } = yield* requireMapping(input.projectId);
     if (input.accountId !== account.id) {
       return yield* fail(
@@ -367,7 +369,7 @@ const make = Effect.gen(function* () {
         "This project now deploys to a different account. Start the deploy again.",
       );
     }
-    const { projectRoot, directory } = yield* resolveSource(input, mapping);
+    const { projectRoot, directory } = resolvedSource ?? (yield* resolveSource(input, mapping));
     const environment = input.environment ?? mapping.defaultEnvironment;
     const result = yield* provider
       .deploy({
@@ -380,6 +382,7 @@ const make = Effect.gen(function* () {
           projectRoot,
           directory,
           ...(input.branch === undefined ? {} : { branch: input.branch }),
+          ...(providerConfigHash === undefined ? {} : { providerConfigHash }),
         },
         ...(input.envVars === undefined ? {} : { envVars: input.envVars }),
       })
@@ -440,7 +443,8 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
-    const encoded = yield* encodeP0DeployConfig(loaded.config).pipe(
+    const configHash = yield* p0deployConfigHash(loaded.config).pipe(
+      Effect.provideService(Digest.Digest, digester),
       Effect.mapError(
         (cause) =>
           new DeployError({
@@ -448,19 +452,6 @@ const make = Effect.gen(function* () {
             message: `Could not read ${configPath}, so there is nothing to approve. Fix it and deploy again: ${String(cause)}`,
           }),
       ),
-    );
-    const canonical = yield* encodeJson(encoded).pipe(
-      Effect.mapError(
-        (cause) =>
-          new DeployError({
-            reason: "provider-failed",
-            message: `Could not read ${configPath}, so there is nothing to approve. Fix it and deploy again: ${String(cause)}`,
-          }),
-      ),
-    );
-    const configHash = yield* digester.digestHex(
-      Digest.sha256,
-      new TextEncoder().encode(canonical),
     );
     const targets = loaded.config.targets;
     const list = <A>(values: ReadonlyArray<A>, format: (value: A) => string = String) =>
@@ -804,7 +795,7 @@ const make = Effect.gen(function* () {
       if (!input.approve) return null;
       if ("rollback" in held) return yield* runRollback(held.rollback);
       if (held.approval.configHash !== undefined) {
-        const directory = held.approval.directory;
+        const savedDirectory = held.approval.directory;
         const { mapping, account } = yield* requireMapping(held.request.projectId);
         if (account.id !== held.approval.accountId) {
           return yield* fail(
@@ -812,10 +803,23 @@ const make = Effect.gen(function* () {
             "This project now deploys to a different account. Start the deploy again.",
           );
         }
-        if (directory === null) {
+        if (savedDirectory === null) {
           return yield* fail("provider-failed", "This deploy has no folder to re-check.");
         }
-        const snapshot = yield* approvalSnapshot(account.pluginId, directory).pipe(Effect.option);
+        const source = yield* resolveSource(held.request, mapping);
+        if (source.directory !== savedDirectory) {
+          // A symlink, worktree or mapping now points somewhere else; review the new folder.
+          return yield* hold(
+            held.request,
+            held.approval.threadId,
+            mapping,
+            account,
+            source.directory,
+          );
+        }
+        const snapshot = yield* approvalSnapshot(account.pluginId, source.directory).pipe(
+          Effect.option,
+        );
         if (Option.isNone(snapshot)) {
           return yield* fail(
             "provider-failed",
@@ -824,8 +828,19 @@ const make = Effect.gen(function* () {
         }
         if (snapshot.value.configHash !== held.approval.configHash) {
           // The card described an older config; replace it with a fresh request to review.
-          return yield* hold(held.request, held.approval.threadId, mapping, account, directory);
+          return yield* hold(
+            held.request,
+            held.approval.threadId,
+            mapping,
+            account,
+            source.directory,
+          );
         }
+        // Use the folder this approval checked, never a path a symlink may have moved since.
+        return yield* runDeploy(held.request, held.approval.configHash, {
+          projectRoot: source.projectRoot,
+          directory: source.directory,
+        });
       }
       return yield* runDeploy(held.request);
     }),
