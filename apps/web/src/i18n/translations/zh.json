@@ -21100,7 +21100,7 @@
   "382d7cf7796c0019": "Open account",
   "b1fae88e7e0836c0": "Renewing…",
   "8d802467f2a7f93b": "显示智能体用量吗？",
-  "20e531e4f5324fb6": "p0code reads these from each agent, system-wide. Turn off any you don't want read, then choose Allow.",
+  "20e531e4f5324fb6": "p0code 会在整个系统范围内读取每个智能体的这些信息。关闭你不希望被读取的项，然后选择“允许”。",
   "d0eb90f0a42166b7": "不允许",
   "c23c1f8ee3808edb": "允许",
   "bdce0ad68690fdc1": "读取其会话历史，以及其登录信息，用于将限额关联到你的账户并向 Anthropic 查询你的重置额度。",

@@ -22649,7 +22649,7 @@
   "382d7cf7796c0019": "Open account",
   "b1fae88e7e0836c0": "Renewing…",
   "8d802467f2a7f93b": "Afficher l’utilisation des agents ?",
-  "20e531e4f5324fb6": "p0code reads these from each agent, system-wide. Turn off any you don't want read, then choose Allow.",
+  "20e531e4f5324fb6": "p0code lit ces données depuis chaque agent, à l’échelle du système. Désactivez ceux que vous ne voulez pas voir lus, puis choisissez Autoriser.",
   "d0eb90f0a42166b7": "Ne pas autoriser",
   "c23c1f8ee3808edb": "Autoriser",
   "bdce0ad68690fdc1": "Lit son historique de sessions, ainsi que sa connexion pour rattacher les limites à votre compte et demander à Anthropic vos crédits de réinitialisation.",
