@@ -22568,7 +22568,7 @@
   "382d7cf7796c0019": "Open account",
   "b1fae88e7e0836c0": "Renewing…",
   "8d802467f2a7f93b": "Mostrar o uso dos agentes?",
-  "ffa1c1b986b75ada": "O p0code lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
+  "20e531e4f5324fb6": "O p0code lê isso de cada agente, em todo o sistema. Desative os que você não quer que sejam lidos e depois escolha Permitir.",
   "d0eb90f0a42166b7": "Não permitir",
   "c23c1f8ee3808edb": "Permitir",
   "bdce0ad68690fdc1": "Lê o histórico de sessões e o login para associar os limites à sua conta e consultar na Anthropic seus créditos de redefinição.",
