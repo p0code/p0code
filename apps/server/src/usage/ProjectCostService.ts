@@ -176,16 +176,20 @@ const make = Effect.gen(function* () {
     { readonly atMs: number; readonly breakdown: CostBreakdown }
   >();
 
-  // `family` is the thread plus every subagent thread under it; an empty id matches none.
-  // `project_family` is the project's threads plus their subagents, wherever those ran, so a
-  // thread never costs more than its project. A subagent filed under another project counts
-  // toward both, so project totals overlap and must not be summed.
+  // `family` is the thread plus its subagents and side chats; forks are their own threads and
+  // don't count toward the source. An empty id matches none. `project_family` adds the project's
+  // threads' subagents wherever they ran, so a thread never costs more than its project; one
+  // filed under another project counts toward both, so project totals must not be summed.
   const lineage = (projectId: string, threadId: string) => sql`
       WITH RECURSIVE parents(thread_id, parent_id) AS MATERIALIZED (
         -- Read each parent link once; walking the JSON on every step took a second on a big history.
         SELECT thread_id, json_extract(payload_json, '$.lineage.parentThreadId')
         FROM orchestration_v2_projection_threads
         WHERE json_extract(payload_json, '$.lineage.parentThreadId') IS NOT NULL
+          AND (
+            COALESCE(json_extract(payload_json, '$.lineage.relationshipToParent'), '') <> 'fork'
+            OR json_extract(payload_json, '$.lineage.sideChat') = 1
+          )
       ),
       family(thread_id) AS (
         SELECT ${threadId}
