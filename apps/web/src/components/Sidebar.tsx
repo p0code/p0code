@@ -4203,6 +4203,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
+                      folderDisplayName?: string,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -4243,6 +4244,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           activeGroup={outline?.active}
                           layout={outline?.differences.layout ?? rowLayout}
                           section={section}
+                          environmentNamedInHeader={
+                            folderDisplayName !== undefined &&
+                            !!environmentLabelById.get(thread.environmentId) &&
+                            folderDisplayName.endsWith(
+                              ` · ${environmentLabelById.get(thread.environmentId)}`,
+                            )
+                          }
                           navigationParent={
                             outline?.id ??
                             folderRow ??
@@ -4454,7 +4462,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           for (const thread of folder.threads) {
-                            items.push(renderThreadRow(thread, "active", folderRow));
+                            items.push(
+                              renderThreadRow(
+                                thread,
+                                "active",
+                                folderRow,
+                                folder.group.displayName,
+                              ),
+                            );
                           }
                           if (showMore || folder.canShowLess) {
                             items.push(

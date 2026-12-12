@@ -703,6 +703,7 @@ type SidebarThreadRowProps = {
   activeGroup?: boolean | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
+  environmentNamedInHeader?: boolean;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
   section?: SidebarSection | undefined;
   variantAction: SidebarSweepAction;
@@ -1490,8 +1491,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     />
   ) : null;
+  // Folder headers and card project labels can already identify this machine.
+  const environmentNamedInHeader =
+    props.environmentNamedInHeader ||
+    (variant === "card" &&
+      [props.layout.top, props.layout.middle, props.layout.bottom].some((tokens) =>
+        tokens.some((token) => token.id === "projectName"),
+      ) &&
+      !!props.environmentLabel &&
+      props.projectDisplayName?.endsWith(` · ${props.environmentLabel}`));
   const compactEnvironment =
-    props.environmentLabel === null ? null : (
+    props.environmentLabel === null || environmentNamedInHeader ? null : (
       <SharedTooltipTrigger
         render={
           <span
@@ -1628,7 +1638,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         ) : null;
       case "environment":
-        if (props.environmentLabel === null) return null;
+        if (props.environmentLabel === null || environmentNamedInHeader) return null;
         return token.form === "compact" ? (
           compactEnvironment
         ) : (
