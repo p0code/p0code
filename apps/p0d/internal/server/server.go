@@ -45,6 +45,10 @@ type Config struct {
 	LegacyIdle time.Duration
 	Version    string
 	Logger     *log.Logger
+	// DesktopSecretFile enables native desktop sign-in on /oauth/token.
+	DesktopSecretFile string
+	// Socket, when set, is a filesystem socket to serve on instead of Host and Port.
+	Socket string
 }
 
 // Server is a running p0d.
@@ -55,6 +59,10 @@ type Server struct {
 	registry *rpc.Registry
 	listener net.Listener
 	http     *http.Server
+
+	desktopSecret   *auth.DesktopSecret
+	desktopFailures failureLimiter
+	owner           ownerState
 }
 
 // Start listens and serves in the background.
@@ -67,11 +75,29 @@ func Start(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	cfg.Home = home
-	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
+	var desktopSecret *auth.DesktopSecret
+	if cfg.DesktopSecretFile != "" {
+		if desktopSecret, err = auth.LoadDesktopSecret(cfg.DesktopSecretFile); err != nil {
+			return nil, err
+		}
+	}
+	var listener net.Listener
+	if cfg.Socket != "" {
+		if cfg.Socket, err = filepath.Abs(cfg.Socket); err == nil {
+			listener, err = listenSocket(cfg.Socket)
+		}
+		// There is no network address to build cookie names from; loopback names them.
+		cfg.Host = "127.0.0.1"
+	} else {
+		listener, err = net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
+	}
 	if err != nil {
 		return nil, err
 	}
-	port := listener.Addr().(*net.TCPAddr).Port
+	port := 0
+	if address, ok := listener.Addr().(*net.TCPAddr); ok {
+		port = address.Port
+	}
 	authenticator, err := auth.New(home)
 	if err != nil {
 		listener.Close()
@@ -80,7 +106,7 @@ func Start(cfg Config) (*Server, error) {
 	environmentID, _ := os.ReadFile(filepath.Join(home, "environment-id"))
 	authenticator.CookieName, authenticator.LegacyCookieName = auth.CookieName(port, cfg.Host, home, strings.TrimSpace(string(environmentID)))
 
-	s := &Server{cfg: cfg, auth: authenticator, registry: rpc.NewRegistry(), listener: listener}
+	s := &Server{cfg: cfg, auth: authenticator, registry: rpc.NewRegistry(), listener: listener, desktopSecret: desktopSecret}
 	if len(cfg.Legacy) > 0 {
 		// The legacy server keeps its state in <base-dir>/userdata.
 		if filepath.Base(home) != "userdata" {
@@ -91,6 +117,7 @@ func Start(cfg Config) (*Server, error) {
 		s.legacy.Logger = cfg.Logger
 	}
 	registerHandlers(s.registry, s)
+	registerSocketHandlers(s.registry, s)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -98,12 +125,19 @@ func Start(cfg Config) (*Server, error) {
 		w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("GET /ws", s.serveWS)
+	if desktopSecret != nil {
+		mux.HandleFunc("POST /oauth/token", s.serveToken)
+	}
 	mux.HandleFunc("/", s.serveProxy)
-	s.http = &http.Server{Handler: mux, ReadHeaderTimeout: 30 * time.Second}
+	var handler http.Handler = mux
+	if cfg.Socket != "" {
+		handler = asOwner(mux)
+	}
+	s.http = &http.Server{Handler: handler, ReadHeaderTimeout: 30 * time.Second}
 	go s.http.Serve(listener)
 
 	if cfg.ReadyFile != "" {
-		if err := writeReadyFile(cfg.ReadyFile, port, s.URL()); err != nil {
+		if err := writeReadyFile(cfg.ReadyFile, port, s.URL(), cfg.Socket, cfg.Version); err != nil {
 			s.Close()
 			return nil, err
 		}
@@ -111,11 +145,19 @@ func Start(cfg Config) (*Server, error) {
 	return s, nil
 }
 
-// Port is the bound port.
-func (s *Server) Port() int { return s.listener.Addr().(*net.TCPAddr).Port }
+// Port is the bound port, or 0 in socket mode.
+func (s *Server) Port() int {
+	if address, ok := s.listener.Addr().(*net.TCPAddr); ok {
+		return address.Port
+	}
+	return 0
+}
 
-// URL is a URL a local client can reach.
+// URL is a URL a local client can reach, or "" in socket mode.
 func (s *Server) URL() string {
+	if s.cfg.Socket != "" {
+		return ""
+	}
 	host := s.cfg.Host
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"
@@ -137,18 +179,39 @@ func (s *Server) Close() error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		err = s.http.Close()
 	}
+	s.closeAssets()
 	if s.legacy != nil {
 		s.legacy.Stop()
 	}
 	s.auth.Close()
 	if s.cfg.ReadyFile != "" {
-		os.Remove(s.cfg.ReadyFile)
+		data, err := os.ReadFile(s.cfg.ReadyFile)
+		var ready struct {
+			Pid int    `json:"pid"`
+			URL string `json:"url"`
+		}
+		if err == nil && json.Unmarshal(data, &ready) == nil && ready.Pid == os.Getpid() && ready.URL == s.URL() {
+			os.Remove(s.cfg.ReadyFile)
+		}
 	}
 	return err
 }
 
-func writeReadyFile(path string, port int, url string) error {
-	data, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "port": port, "url": url})
+// Address is where p0d listens, for the log.
+func (s *Server) Address() string {
+	if s.cfg.Socket != "" {
+		return s.cfg.Socket
+	}
+	return s.URL()
+}
+
+// writeReadyFile records the version so an updated app can tell this p0d is older than itself.
+func writeReadyFile(path string, port int, url, socket, version string) error {
+	ready := map[string]any{"pid": os.Getpid(), "port": port, "url": url, "version": version}
+	if socket != "" {
+		ready["socket"] = socket
+	}
+	data, _ := json.Marshal(ready)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
@@ -177,6 +240,34 @@ func writeAuthError(w http.ResponseWriter, err *auth.Error) {
 	writeJSON(w, http.StatusUnauthorized, body)
 }
 
+// whileMigrated wakes the legacy server, whose startup migrations create or upgrade
+// statev2.sqlite, and runs again while holding it up. It answers before it listens, so the
+// schema is current by the time Acquire returns. Without a legacy server, or when it fails
+// to start, again does not run and the caller keeps its first error.
+func (s *Server) whileMigrated(ctx context.Context, again func()) {
+	if s.legacy == nil {
+		return
+	}
+	_, release, err := s.legacy.Acquire(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("legacy server did not start to migrate the state database: %v", err)
+		return
+	}
+	defer release()
+	again()
+}
+
+// authenticate runs check and, when the state database is not migrated yet (a home that
+// predates a column p0d reads, or a brand-new one), checks again after the legacy server has
+// migrated it. A check that fails before it reads a session repeats nothing visible.
+func (s *Server) authenticate(r *http.Request, check func() (*auth.Session, *auth.Error)) (*auth.Session, *auth.Error) {
+	session, err := check()
+	if err != nil && err.Uninitialized {
+		s.whileMigrated(r.Context(), func() { session, err = check() })
+	}
+	return session, err
+}
+
 func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if query.Get("orchestrationProtocol") != orchestrationProtocolVersion {
@@ -187,7 +278,13 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	session, authErr := s.auth.AuthenticateWebSocket(r, "rpc")
+	var session *auth.Session
+	var authErr *auth.Error
+	if fromSocket(r) && !s.auth.HasCredential(r) {
+		session, authErr = s.ownerSession(r.Context())
+	} else {
+		session, authErr = s.authenticate(r, func() (*auth.Session, *auth.Error) { return s.auth.AuthenticateWebSocket(r, "rpc") })
+	}
 	if authErr != nil {
 		writeAuthError(w, authErr)
 		return
@@ -286,11 +383,7 @@ func clientIP(r *http.Request) string {
 // token added). Anything else goes through untouched and the legacy server applies its
 // own checks, which keeps pairing, OAuth, MCP and token renewal working.
 func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request) {
-	for key := range r.Header {
-		if strings.HasPrefix(strings.ToLower(key), "x-p0d-") {
-			r.Header.Del(key)
-		}
-	}
+	deleteInternalHeaders(r.Header)
 	if s.legacy == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"code": "not_found", "message": "p0d has no legacy server for this route."})
 		return
@@ -298,17 +391,36 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request) {
 	var session *auth.Session
 	if s.auth.HasCredential(r) {
 		var err *auth.Error
-		if r.URL.Query().Has("wsTicket") {
-			session, err = s.auth.AuthenticateWebSocket(r, "media")
-		} else {
-			session, err = s.auth.AuthenticateRequest(r)
-		}
+		session, err = s.authenticate(r, func() (*auth.Session, *auth.Error) {
+			if r.URL.Query().Has("wsTicket") {
+				return s.auth.AuthenticateWebSocket(r, "media")
+			}
+			return s.auth.AuthenticateRequest(r)
+		})
 		if err != nil && err.Internal {
 			writeAuthError(w, err)
 			return
 		}
+	} else if fromSocket(r) {
+		var err *auth.Error
+		if session, err = s.ownerSession(r.Context()); err != nil {
+			writeAuthError(w, err)
+			return
+		}
 	}
+	s.forward(w, r, session)
+}
 
+func deleteInternalHeaders(h http.Header) {
+	for key := range h {
+		if strings.HasPrefix(strings.ToLower(key), "x-p0d-") {
+			h.Del(key)
+		}
+	}
+}
+
+// forward proxies r to the legacy server, as session when there is one.
+func (s *Server) forward(w http.ResponseWriter, r *http.Request, session *auth.Session) {
 	addr, release, err := s.legacy.Acquire(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"code": "legacy_unavailable", "message": err.Error()})

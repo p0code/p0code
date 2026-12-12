@@ -11,14 +11,15 @@
   "790d1cc07215b79f": "Saved connections couldn't be read",
   "50d91e514ed7202f": "p0code couldn't read your saved connection list, so it started with a fresh one. Your projects and threads are untouched.",
   "e65bbe9fcd576a10": "OK",
-  "1c14d9ee676b1d82": "The selected backend couldn't start",
+  "20ba9c7f9ae31597": "p0code's backend couldn't start",
+  "7c016ee2516095ee": "p0d, the p0code backend, couldn't start.",
   "784bd2e3adf230ff": "p0code couldn't start the backend you selected.",
-  "f66a9a7f8cd02c93": [
+  "6abfae081aeb11d6": [
     ["reason"],
-    "\n\np0code is using the in-app backend for now. Your saved choice is unchanged, so you can retry it now or switch to the in-app backend."
+    "\n\nRetry, or run the deprecated Node backend until you quit. Your saved choice stays the same."
   ],
   "6958c12e7c5bf16f": "Retry",
-  "409574a03a97ad01": "Use the in-app backend",
+  "3a3b69282b7778d8": "Use legacy Node backend this once",
   "f0a4283faf8a9b3e": "Quit",
   "eb7a98801da6a8d7": "This T3 home is unavailable",
   "6295c2bf68980dee": "Enter the root URL of a running p0code development server on this device, your LAN or your tailnet.",

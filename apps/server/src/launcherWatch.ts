@@ -1,3 +1,4 @@
+import { systemKeychainGate } from "@t3tools/shared/credentialKeychain";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -40,6 +41,10 @@ const awaitLauncherLoss = Effect.fn("launcherWatch.awaitLauncherLoss")(function*
   return yield* poll;
 });
 
+// process.exit() waits for a keychain call stuck on a prompt, so only a signal gets past it.
+const forceExit = () =>
+  systemKeychainGate.isBusy() ? process.kill(process.pid, "SIGKILL") : process.exit(1);
+
 /**
  * Interrupts `run` when the launcher is lost, and exits the process if shutdown outlasts the
  * grace period: a stuck cleanup step would otherwise keep holding the T3 home's ownership lock.
@@ -58,7 +63,7 @@ export const stopOnLauncherLoss = <A, E, R>(
         Effect.forkDetach(
           Effect.sleep(options?.shutdownGrace ?? DEFAULT_SHUTDOWN_GRACE).pipe(
             Effect.andThen(Effect.logWarning("backend shutdown timed out after launcher loss")),
-            Effect.andThen(Effect.sync(options?.exit ?? (() => process.exit(1)))),
+            Effect.andThen(Effect.sync(options?.exit ?? forceExit)),
           ),
         ),
       ),
