@@ -175,6 +175,7 @@ p0 thread list
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
+- `p0 thread configure "$id"` shows the current provider and model. Pass `--provider` and `--model` together to change them. Use `--option id=value` for model options. Wait for the current turn to finish before changing providers.
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
 
 ## Computer use on the desktop
