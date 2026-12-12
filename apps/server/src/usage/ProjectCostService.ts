@@ -207,11 +207,15 @@ const make = Effect.gen(function* () {
         SELECT
           th.thread_id,
           json_extract(th.payload_json, '$.lineage.parentThreadId'),
-          COALESCE(
-            (
-              SELECT run.completed_at FROM orchestration_v2_projection_runs run
-              WHERE json_extract(th.payload_json, '$.forkedFrom.type') = 'run'
-                AND run.run_id = json_extract(th.payload_json, '$.forkedFrom.runId')
+          -- Capped at the fork's creation, so a run finishing later can't move the cut.
+          MIN(
+            COALESCE(
+              (
+                SELECT run.completed_at FROM orchestration_v2_projection_runs run
+                WHERE json_extract(th.payload_json, '$.forkedFrom.type') = 'run'
+                  AND run.run_id = json_extract(th.payload_json, '$.forkedFrom.runId')
+              ),
+              th.created_at
             ),
             th.created_at
           )
@@ -231,6 +235,10 @@ const make = Effect.gen(function* () {
         UNION
         SELECT parents.thread_id, family.cutoff FROM parents JOIN family ON parents.parent_id = family.thread_id
       ),
+      own(thread_id) AS MATERIALIZED (SELECT thread_id FROM family WHERE cutoff IS NULL),
+      inherited(thread_id, cutoff) AS MATERIALIZED (
+        SELECT thread_id, MAX(cutoff) FROM family WHERE cutoff IS NOT NULL GROUP BY thread_id
+      ),
       project_family(thread_id) AS (
         SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${projectId}
         UNION
@@ -239,11 +247,9 @@ const make = Effect.gen(function* () {
   `;
 
   // Turn `pt` of the thread's own family, or of a source's family finished by the fork.
-  const ownTurn = sql`pt.thread_id IN (SELECT thread_id FROM family WHERE cutoff IS NULL)`;
-  const inheritedTurn = sql`EXISTS (
-    SELECT 1 FROM family
-    WHERE family.thread_id = pt.thread_id
-      AND COALESCE(pt.completed_at, pt.started_at) <= family.cutoff
+  const ownTurn = sql`pt.thread_id IN (SELECT thread_id FROM own)`;
+  const inheritedTurn = sql`pt.thread_id IN (SELECT thread_id FROM inherited) AND COALESCE(pt.completed_at, pt.started_at) <= (
+    SELECT cutoff FROM inherited WHERE inherited.thread_id = pt.thread_id
   )`;
 
   // Uncached input is the remainder after cache reads and writes; local commands are skipped.

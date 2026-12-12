@@ -230,6 +230,25 @@ describe("ProjectCostService", () => {
       }).pipe(Effect.provide(layer)),
     );
 
+    it.effect("never cuts later than the fork's creation", () =>
+      Effect.gen(function* () {
+        yield* seedForkedThread;
+        // Forked at 10:30 from run-2, which only finished at 12:00.
+        yield* seedThread("early-fork", PROJECT, "model-a", "t", "thread-1", fork);
+        yield* setThread("early-fork", {
+          forkedFrom: { type: "run", threadId: "thread-1", runId: "run-2" },
+          createdAt: "2026-03-01T10:30:00.000Z",
+        });
+        const service = yield* ProjectCostService.ProjectCostService;
+
+        const forked = yield* service.readProjectCost({
+          projectId: PROJECT,
+          threadId: ThreadId.make("early-fork"),
+        });
+        assert.closeTo(forked.thread?.inheritedCostUsd ?? Number.NaN, 300 * 0.001, 1e-9);
+      }).pipe(Effect.provide(layer)),
+    );
+
     it.effect("walks a fork of a fork back to the first fork point", () =>
       Effect.gen(function* () {
         yield* seedForkedThread;
