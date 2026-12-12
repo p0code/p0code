@@ -118,6 +118,7 @@ import {
   setFileDragActive,
 } from "../Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
+import { withoutTrailingEnvironmentLabel } from "../../sidebarProjectGrouping";
 import {
   LINKED_ITEMS_PREVIEW_LIMIT,
   LinkedItemsOverflow,
@@ -1043,12 +1044,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     : formatModelSlugName(thread.modelSelection.model);
 
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
+  const isScratchProject = props.project?.isScratch === true;
+  // A projectless thread has no project to name: its machine line already says where it runs,
+  // so the project name and icon would only repeat "No project" beside that machine. A real
+  // project's name likewise drops a trailing machine label the environment line shows itself.
+  const visibleProjectDisplayName = isScratchProject
+    ? null
+    : props.projectDisplayName === null
+      ? null
+      : withoutTrailingEnvironmentLabel(props.projectDisplayName, [props.environmentLabel]);
   const detailsTooltip = (
     <SidebarThreadTooltip
       thread={checkoutThread}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
-      projectDisplayName={props.projectDisplayName}
+      projectDisplayName={visibleProjectDisplayName}
       environmentLabel={props.environmentLabel}
       environmentMachine={props.environmentMachine}
       providerEntry={providerEntry}
@@ -1247,7 +1257,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName: visibleProjectDisplayName,
     isActive: props.isActive,
   });
 
@@ -1478,18 +1488,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon = props.project ? (
-    <ProjectFavicon
-      project={props.project}
-      fallbackProjects={projectIconFallbacks}
-      className={cn(
-        "size-4 shrink-0",
-        variant === "outline" &&
-          variantAction === "unsettle" &&
-          `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
-      )}
-    />
-  ) : null;
+  const projectFavicon =
+    props.project && !isScratchProject ? (
+      <ProjectFavicon
+        project={props.project}
+        fallbackProjects={projectIconFallbacks}
+        className={cn(
+          "size-4 shrink-0",
+          variant === "outline" &&
+            variantAction === "unsettle" &&
+            `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
+        )}
+      />
+    ) : null;
   const compactEnvironment =
     props.environmentLabel === null ? null : (
       <SharedTooltipTrigger
@@ -1617,14 +1628,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "projectIcon":
         return projectFavicon;
       case "projectName":
-        return props.projectDisplayName ? (
+        return visibleProjectDisplayName ? (
           <span
             className={cn(
               "truncate font-normal text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
-            {props.projectDisplayName}
+            {visibleProjectDisplayName}
           </span>
         ) : null;
       case "environment":

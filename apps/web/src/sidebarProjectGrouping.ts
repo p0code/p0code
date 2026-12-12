@@ -84,6 +84,27 @@ export function labelScratchProjectGroups(
   });
 }
 
+/**
+ * A thread row already names its machine on its environment line, so a project name carrying
+ * the same machine as a trailing " · <machine>" would say it twice. Drop that trailing label;
+ * names that merely contain it elsewhere are left alone.
+ */
+export function withoutTrailingEnvironmentLabel(
+  displayName: string,
+  environmentLabels: Iterable<string | null | undefined>,
+): string {
+  let longest: string | null = null;
+  for (const label of environmentLabels) {
+    const trimmed = label?.trim();
+    if (!trimmed) continue;
+    const suffix = ` · ${trimmed}`;
+    if (displayName.endsWith(suffix) && (longest === null || suffix.length > longest.length)) {
+      longest = suffix;
+    }
+  }
+  return longest ? displayName.slice(0, -longest.length) : displayName;
+}
+
 export interface SidebarProjectPickerEntry {
   group: SidebarProjectSnapshot;
   targetProject: SidebarProjectGroupMember;

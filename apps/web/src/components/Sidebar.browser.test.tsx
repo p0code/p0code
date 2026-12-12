@@ -460,6 +460,118 @@ describe("sidebar thread click", () => {
   });
 });
 
+describe("sidebar machine label on thread rows", () => {
+  const occurrences = (text: string | null, label: string) =>
+    text === null ? -1 : text.split(label).length - 1;
+
+  // A remote projectless thread used to read "No project · howard-acer" over its title and
+  // "howard-acer" again under it. The machine belongs on the machine line only, once.
+  it.each([
+    { mode: "card", boringSidebarEnabled: false },
+    { mode: "boring", boringSidebarEnabled: true },
+  ] as const)(
+    "$mode rows name the machine once, under the title",
+    async ({ boringSidebarEnabled }) => {
+      using stack = new DisposableStack();
+      const previousSettings = getClientSettings();
+      stack.defer(() => __setClientSettingsForTests(previousSettings));
+      __setClientSettingsForTests({
+        ...DEFAULT_CLIENT_SETTINGS,
+        boringSidebarEnabled,
+        // Multiline folder rows carry their meta (machine) line under the title.
+        boringSidebarMultilineRows: true,
+      });
+      const localId = EnvironmentId.make("local");
+      const remoteId = EnvironmentId.make("remote");
+      vi.mocked(useEnvironmentIdentities).mockReturnValue([
+        { environmentId: localId, label: "Studio" },
+        { environmentId: remoteId, label: "howard-acer" },
+      ]);
+      stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+      const localScratch: Project = {
+        ...project("scratch-local"),
+        title: "No project",
+        isScratch: true,
+      };
+      const remoteScratch: Project = {
+        ...project("scratch-remote"),
+        environmentId: remoteId,
+        title: "No project",
+        isScratch: true,
+      };
+      const remoteProject: Project = { ...project("acme-web"), environmentId: remoteId };
+      const scratchThread = makeThreadFixture({
+        environmentId: remoteId,
+        id: ThreadId.make("thread-scratch-remote"),
+        projectId: remoteScratch.id,
+        title: "Debug External HTTPS Connect",
+      });
+      const localScratchThread = makeThreadFixture({
+        environmentId: localId,
+        id: ThreadId.make("thread-scratch-local"),
+        projectId: localScratch.id,
+        title: "Local scratch thread",
+      });
+      const projectThread = makeThreadFixture({
+        environmentId: remoteId,
+        id: ThreadId.make("thread-project-remote"),
+        projectId: remoteProject.id,
+        title: "Remote project thread",
+      });
+      vi.mocked(useProjects).mockReturnValue([localScratch, remoteScratch, remoteProject]);
+      vi.mocked(useQuietThreadShells).mockReturnValue([
+        scratchThread,
+        localScratchThread,
+        projectThread,
+      ]);
+      vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+      vi.mocked(useHandleNewThread).mockReturnValue({
+        activeDraftThread: null,
+        activeThread: null,
+        defaultProjectRef: { environmentId: remoteId, projectId: remoteProject.id },
+        defaultProjectFallbackReady: true,
+        handleNewThread: vi.fn().mockResolvedValue(null),
+        routeDraftId: null,
+        routeThreadRef: null,
+      });
+      await using screen = await render(
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>,
+      );
+      await expect.element(screen.getByText(scratchThread.title).first()).toBeInTheDocument();
+      const rowText = (threadId: string) =>
+        screen.container.querySelector<HTMLElement>(`[data-thread-item$="${threadId}"]`)
+          ?.textContent ?? null;
+
+      const scratchText = rowText("thread-scratch-remote");
+      expect(occurrences(scratchText, "howard-acer"), "remote scratch machine label").toBe(1);
+      expect(occurrences(scratchText, "No project"), "remote scratch project header").toBe(0);
+
+      const localScratchText = rowText("thread-scratch-local");
+      expect(occurrences(localScratchText, "Studio"), "local scratch machine label").toBe(1);
+      expect(occurrences(localScratchText, "No project"), "local scratch project header").toBe(0);
+
+      const projectText = rowText("thread-project-remote");
+      expect(occurrences(projectText, "howard-acer"), "remote project machine label").toBe(1);
+      // Card rows name the project on their top line; folder rows leave that to the header.
+      if (!boringSidebarEnabled) expect(projectText).toContain("acme-web");
+
+      if (boringSidebarEnabled) {
+        const headers = [
+          ...screen.container.querySelectorAll<HTMLElement>(
+            '[data-testid="sidebar-project-folder"]',
+          ),
+        ].map((header) => header.textContent ?? "");
+        // The real project keeps its header, with no machine in it; projectless folders have none.
+        expect(headers.some((header) => header.includes("acme-web"))).toBe(true);
+        expect(headers.some((header) => header.includes("No project"))).toBe(false);
+        expect(headers.some((header) => header.includes("howard-acer"))).toBe(false);
+      }
+    },
+  );
+});
+
 describe("sidebar settled pagination", () => {
   it("retries a failed page without revealing another one", async () => {
     // Threads below `loaded` are listed; a page past them fails while `failing` is set.
