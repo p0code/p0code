@@ -175,20 +175,37 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             '{"shadow":true}\n',
           );
 
-          // Older versions linked auth-like backups into shadow homes; those links fail closed.
+          // Older versions linked auth-like backups into shadow homes; those links get removed.
           const backupLink = path.join(shadowHome, "auth.json.bak");
+          const altAuthLink = path.join(shadowHome, "auth-work.json");
+          yield* writeTextFile(path.join(sharedHome, "auth-work.json"), '{"shared":"work"}\n');
           yield* fileSystem.symlink(path.join(sharedHome, "auth.json.bak"), backupLink);
-          const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
-          expect(error).toMatchObject({
-            _tag: "CodexShadowHomePrivateEntrySymlinkError",
-            entryName: "auth.json.bak",
-          });
-          expect(yield* fileSystem.readLink(backupLink)).toBe(
-            path.join(sharedHome, "auth.json.bak"),
-          );
+          yield* fileSystem.symlink(path.join(sharedHome, "auth-work.json"), altAuthLink);
+          yield* materializeCodexShadowHome(layout);
+          expect(yield* fileSystem.exists(backupLink)).toBe(false);
+          expect(yield* fileSystem.exists(altAuthLink)).toBe(false);
           expect(yield* fileSystem.readFileString(path.join(sharedHome, "auth.json.bak"))).toBe(
             '{"shared":"auth.json.bak"}\n',
           );
+          expect(yield* fileSystem.readFileString(path.join(sharedHome, "auth-work.json"))).toBe(
+            '{"shared":"work"}\n',
+          );
+          expect(yield* fileSystem.readFileString(path.join(shadowHome, "auth.json"))).toBe(
+            '{"shadow":true}\n',
+          );
+
+          // A linked auth.json would share the login, and removing it would sign the home out.
+          yield* fileSystem.remove(path.join(shadowHome, "auth.json"));
+          yield* writeTextFile(path.join(sharedHome, "auth.json"), '{"shared":true}\n');
+          yield* fileSystem.symlink(
+            path.join(sharedHome, "auth.json"),
+            path.join(shadowHome, "auth.json"),
+          );
+          const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
+          expect(error).toMatchObject({
+            _tag: "CodexShadowHomePrivateEntrySymlinkError",
+            entryName: "auth.json",
+          });
         }),
     );
 

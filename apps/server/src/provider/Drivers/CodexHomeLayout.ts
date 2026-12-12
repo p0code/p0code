@@ -511,7 +511,12 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
         effectiveHomePath,
         entryName,
       };
-      if (entryName !== "auth.json" && isPrivateEntryName(entryName)) {
+      // Older versions linked auth backups (auth.json.bak, auth-work.json) here too; drop those links.
+      // A linked auth.json still fails closed below, since removing it would sign the home out.
+      if (
+        entryName !== "auth.json" &&
+        (isPrivateEntryName(entryName) || AUTH_LIKE_ENTRY_NAME.test(entryName))
+      ) {
         return removePrivateSymlink(input);
       }
       return SHADOW_LOCAL_ENTRY_NAMES.has(entryName)
