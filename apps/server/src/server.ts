@@ -22,6 +22,7 @@ import * as PluginRegistry from "./plugins/registry.ts";
 import { PublicOrigin } from "./selfRelay/PublicOrigin.ts";
 import { createPortProxy } from "./selfRelay/portProxy.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import { InjectedSecrets } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
@@ -325,7 +326,17 @@ const layerProviderEventLoggers = Layer.effect(
     );
     if (!store) return ProviderEventLoggers.NoOpProviderEventLoggers;
     yield* Effect.addFinalizer(() => store.close());
-    return { native: store.logger("native"), canonical: store.logger("canonical") };
+    const injectedSecrets = yield* InjectedSecrets;
+    const redacting = (
+      logger: ProviderEventLoggers.EventNdjsonLogger,
+    ): ProviderEventLoggers.EventNdjsonLogger => ({
+      ...logger,
+      write: (event, threadId) => logger.write(injectedSecrets.redact(event), threadId),
+    });
+    return {
+      native: redacting(store.logger("native")),
+      canonical: redacting(store.logger("canonical")),
+    };
   }),
 );
 
@@ -449,7 +460,7 @@ const layerHttpServer = Layer.unwrap(
         // window is shared across frames — that also makes small frames cheap
         // to compress, so no size threshold is set (ws only honors
         // `threshold` when context takeover is disabled).
-        websocket: { perMessageDeflate: true },
+        websocket: { perMessageDeflate: true, maxPayload: Ws.WS_MAX_PAYLOAD_BYTES },
       },
     ).pipe(Layer.merge(layerSpawner), Layer.merge(layerFileSystem));
   }),
@@ -908,6 +919,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(RemoteOpenTargets.layer),
   Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
   Layer.provideMerge(ServerLifecycleEvents.layer),
+  Layer.provideMerge(InjectedSecrets.layer),
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),

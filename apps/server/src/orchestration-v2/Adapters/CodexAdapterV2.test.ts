@@ -53,6 +53,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Sink from "effect/Sink";
 import * as Stdio from "effect/Stdio";
 import * as Exit from "effect/Exit";
@@ -65,6 +66,7 @@ import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
@@ -1089,6 +1091,7 @@ describe("CodexAdapterV2 session initialize", () => {
     transcript: CodexReplay.CodexAppServerReplayTranscript,
     beforeEmitInbound?: CodexReplay.CodexAppServerReplayDriver["beforeEmitInbound"],
     compatibility?: CodexAdapterV2.CodexAdapterV2Options["compatibility"],
+    settings: CodexAdapterV2.CodexAdapterV2Options["settings"] = DEFAULT_CODEX_SETTINGS,
   ) =>
     Effect.gen(function* () {
       const driver = yield* CodexReplay.makeReplayDriver(
@@ -1096,9 +1099,10 @@ describe("CodexAdapterV2 session initialize", () => {
         beforeEmitInbound === undefined ? {} : { beforeEmitInbound },
       );
       let initializeRequests = 0;
+      const rawRequests: Array<{ readonly method: string; readonly params: unknown }> = [];
       const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
         instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
-        settings: DEFAULT_CODEX_SETTINGS,
+        settings,
         environment: {},
         ...(compatibility === undefined ? {} : { compatibility }),
         clientFactory: {
@@ -1115,6 +1119,13 @@ describe("CodexAdapterV2 session initialize", () => {
                       Effect.sync(() => {
                         if (method === "initialize") initializeRequests++;
                       }).pipe(Effect.andThen(client.request(method, params))),
+                    raw: {
+                      ...client.raw,
+                      request: (method, params) =>
+                        Effect.sync(() => {
+                          rawRequests.push({ method, params });
+                        }).pipe(Effect.andThen(client.raw.request(method, params))),
+                    },
                   }) satisfies CodexClient.CodexAppServerClient["Service"],
               ),
               Effect.mapError(
@@ -1148,6 +1159,7 @@ describe("CodexAdapterV2 session initialize", () => {
             runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
           }),
         initializeRequests: () => initializeRequests,
+        rawRequests: () => [...rawRequests],
         runtime,
         events: runtime.events,
       };
@@ -1220,6 +1232,80 @@ describe("CodexAdapterV2 session initialize", () => {
         ),
       ),
     ),
+  );
+
+  it.effect.each([
+    { remoteControl: true, enableReply: "result" },
+    { remoteControl: true, enableReply: "error" },
+    { remoteControl: false, enableReply: "result" },
+  ] as const)(
+    "sends remoteControl/enable only when Remote Control is on ($enableReply reply)",
+    ({ remoteControl, enableReply }) =>
+      Effect.gen(function* () {
+        const scenario = `remote-control-${remoteControl}-${enableReply}`;
+        const preamble = replayPreamble(scenario);
+        const transcript = makeCodexReplayTranscript({
+          scenario,
+          entries: remoteControl
+            ? [
+                ...preamble.slice(0, 3),
+                {
+                  type: "expect_outbound",
+                  label: "remoteControl/enable",
+                  frame: {
+                    id: 2,
+                    method: "remoteControl/enable",
+                    params: { ephemeral: true },
+                  },
+                },
+                enableReply === "result"
+                  ? {
+                      type: "emit_inbound",
+                      label: "remoteControl/enable",
+                      frame: {
+                        id: 2,
+                        result: {
+                          status: "connecting",
+                          serverName: "replay-host",
+                          installationId: "00000000-0000-4000-8000-000000000000",
+                          environmentId: null,
+                        },
+                      },
+                    }
+                  : {
+                      type: "emit_inbound",
+                      label: "remoteControl/enable",
+                      frame: {
+                        id: 2,
+                        error: { code: -32601, message: "Method not found" },
+                      },
+                    },
+                ...preamble.slice(3).map((entry) => withReplayRequestId(entry, 3)),
+              ]
+            : preamble,
+        });
+        const session = yield* openReplaySession(transcript, undefined, undefined, {
+          ...DEFAULT_CODEX_SETTINGS,
+          remoteControl,
+        });
+
+        yield* session.ensureThread(`thread-${scenario}`);
+
+        assert.deepEqual(
+          session.rawRequests().filter(({ method }) => method === "remoteControl/enable"),
+          remoteControl ? [{ method: "remoteControl/enable", params: { ephemeral: true } }] : [],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect("refuses to open a session on a Codex version marked broken", () =>
@@ -8018,6 +8104,213 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ),
       );
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("persists tool results without sensitive values from the instance environment", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-injected-env-workspace-" });
+        const secret = "synthetic-proxy-key-6f1d0c8e2b7a4935";
+        const baseUrl = "http://127.0.0.1:8318";
+        const output = [
+          `T3_TEST_PROXY_API_KEY=${secret}`,
+          `T3_TEST_PROXY_BASE_URL=${baseUrl}`,
+          "USER_NOTE=keep this line",
+          "",
+        ].join("\n");
+        const nativeThreadId = "native-codex-injected-env-thread";
+        const nativeTurnId = "native-codex-injected-env-turn";
+        const prompt = "Print the environment.";
+        const commandItem = (status: "inProgress" | "completed") => ({
+          type: "commandExecution",
+          id: "call-codex-injected-env",
+          command: "env",
+          cwd: "/workspace",
+          processId: "4243",
+          source: "unifiedExecStartup",
+          status,
+          commandActions: [{ type: "unknown", command: "env" }],
+          aggregatedOutput: status === "completed" ? output : null,
+          exitCode: status === "completed" ? 0 : null,
+          durationMs: status === "completed" ? 10 : null,
+        });
+        const transcript = yield* decodeReplayTranscriptJson(
+          (yield* encodeReplayTranscriptJson(
+            makeCodexReplayTranscript({
+              scenario: "codex-injected-env-output",
+              entries: [
+                ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt }),
+                {
+                  type: "emit_inbound",
+                  label: "item/completed/fileChange",
+                  frame: {
+                    method: "item/completed",
+                    params: {
+                      threadId: nativeThreadId,
+                      turnId: nativeTurnId,
+                      completedAtMs: 3,
+                      item: {
+                        type: "fileChange",
+                        id: "call-codex-injected-env-file",
+                        status: "completed",
+                        changes: [
+                          {
+                            path: "/workspace/.env",
+                            kind: { type: "add" },
+                            diff: `+T3_TEST_PROXY_API_KEY=${secret}`,
+                          },
+                        ],
+                      },
+                    },
+                  },
+                },
+                ...(["inProgress", "completed"] as const).map((status) => ({
+                  type: "emit_inbound" as const,
+                  label: `item/${status}/command`,
+                  frame: {
+                    method: status === "inProgress" ? "item/started" : "item/completed",
+                    params: {
+                      item: commandItem(status),
+                      threadId: nativeThreadId,
+                      turnId: nativeTurnId,
+                    },
+                  },
+                })),
+                {
+                  type: "emit_inbound",
+                  label: "turn/completed",
+                  frame: {
+                    method: "turn/completed",
+                    params: {
+                      threadId: nativeThreadId,
+                      turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                    },
+                  },
+                },
+              ],
+            }),
+          )).replaceAll(yield* encodeStringJson("/workspace"), yield* encodeStringJson(cwd)),
+        );
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        assert.equal(
+          Number(yield* spawner.exitCode(ChildProcess.make("git", ["init", "--quiet"], { cwd }))),
+          0,
+        );
+        assert.equal(
+          Number(
+            yield* spawner.exitCode(
+              ChildProcess.make(
+                "git",
+                [
+                  "-c",
+                  "user.name=Test",
+                  "-c",
+                  "user.email=test@example.com",
+                  "commit",
+                  "--allow-empty",
+                  "--quiet",
+                  "-m",
+                  "Initial commit",
+                ],
+                { cwd },
+              ),
+            ),
+          ),
+          0,
+        );
+        const layerDatabase = SqlitePersistence.layerMemory;
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const threadId = ThreadId.make("thread:injected-env-output");
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create-injected-env-output"),
+            threadId,
+            projectId: ProjectId.make("project:injected-env-output"),
+            title: "Injected environment output",
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const settled = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                (event.type === "turn-item.updated" &&
+                  event.payload.type === "command_execution" &&
+                  event.payload.status === "completed") ||
+                (event.type === "run.updated" &&
+                  ["failed", "interrupted", "cancelled"].includes(event.payload.status)),
+            ),
+            Stream.runHead,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("start-injected-env-output"),
+            threadId,
+            messageId: MessageId.make("message:injected-env-output"),
+            text: prompt,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* worker.drain();
+          const settledEvent = yield* Fiber.join(settled);
+          assert.equal(
+            settledEvent._tag === "Some" ? settledEvent.value.type : "",
+            "turn-item.updated",
+          );
+
+          const outputs = (yield* orchestrator.getThreadProjection(threadId)).turnItems.flatMap(
+            (item) => (item.type === "command_execution" ? [item.output ?? ""] : []),
+          );
+          assert.lengthOf(outputs, 1);
+          assert.include(outputs[0], "T3_TEST_PROXY_API_KEY=");
+          assert.include(outputs[0], `T3_TEST_PROXY_BASE_URL=${baseUrl}`);
+          assert.include(outputs[0], "USER_NOTE=keep this line");
+          assert.notInclude(outputs[0], secret);
+          const diffs = (yield* orchestrator.getThreadProjection(threadId)).turnItems.flatMap(
+            (item) => (item.type === "file_change" ? [item.diffStr ?? ""] : []),
+          );
+          assert.lengthOf(diffs, 1);
+          assert.include(diffs[0], "++T3_TEST_PROXY_API_KEY=[redacted T3_TEST_PROXY_API_KEY]");
+          assert.notInclude(diffs[0], secret);
+
+          const sql = yield* SqlClient.SqlClient;
+          const tables = yield* sql<{ readonly name: string }>`
+            SELECT name FROM sqlite_master WHERE type = 'table'
+          `;
+          for (const { name } of tables) {
+            const rows = yield* sql.unsafe(`SELECT * FROM "${name}"`);
+            assert.notInclude(JSON.stringify(rows), secret, `table ${name}`);
+          }
+        }).pipe(
+          Effect.provide(
+            Layer.merge(
+              ProviderReplayHarness.layerWithRegistry(
+                { name: "codex-injected-env-output", runtimePolicyOverride: { cwd } },
+                CodexAdapterV2Testkit.layer({
+                  transcript: withConfigReads(transcript, "Injected environment output"),
+                  environment: [
+                    { name: "T3_TEST_PROXY_API_KEY", value: secret, sensitive: true },
+                    { name: "T3_TEST_PROXY_BASE_URL", value: baseUrl, sensitive: false },
+                  ],
+                }),
+                { runEffectWorker: false, databaseLayer: layerDatabase },
+              ),
+              layerDatabase,
+            ),
+          ),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+    ),
   );
 
   const INTERRUPT_SCENARIO = "codex-interrupt-mid-command";

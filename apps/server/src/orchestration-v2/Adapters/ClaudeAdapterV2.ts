@@ -2875,6 +2875,15 @@ export function makeClaudeQueryOptions(input: {
           ...(typeof querySettings === "object" && querySettings !== null ? querySettings : {}),
           autoCompactWindow: Number(autoCompactWindow),
         } as ClaudeSdkSettings);
+  const remoteControlQuerySettings =
+    input.settings?.remoteControl === true
+      ? ({
+          ...(typeof compactQuerySettings === "object" && compactQuerySettings !== null
+            ? compactQuerySettings
+            : {}),
+          remoteControlAtStartup: true,
+        } as ClaudeSdkSettings)
+      : compactQuerySettings;
   // Claude Code expands a bare alias to its own model, so a custom model with an alias's name
   // pins the alias to itself.
   const aliasOverrideEnv =
@@ -2889,12 +2898,12 @@ export function makeClaudeQueryOptions(input: {
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
       autoCompactWindow === undefined) ||
-    typeof compactQuerySettings === "string"
-      ? compactQuerySettings
+    typeof remoteControlQuerySettings === "string"
+      ? remoteControlQuerySettings
       : ({
-          ...compactQuerySettings,
+          ...remoteControlQuerySettings,
           env: {
-            ...compactQuerySettings?.env,
+            ...remoteControlQuerySettings?.env,
             ...aliasOverrideEnv,
             // Claude Code ranks this env var above the autoCompactWindow setting.
             ...(autoCompactWindow === undefined

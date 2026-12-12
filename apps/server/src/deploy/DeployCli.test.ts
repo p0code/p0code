@@ -13,6 +13,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
 import * as DeployCli from "./DeployCli.ts";
@@ -82,7 +83,7 @@ if (args[0] === 'login') {
 }
 `;
   const install = fs.writeFileString(binary, source).pipe(Effect.andThen(fs.chmod(binary, 0o700)));
-  const cli = yield* DeployCli.make(provider).pipe(
+  const cli = yield* DeployCli.make(provider, path.join(root, "tools")).pipe(
     Effect.provideService(HostProcess.Environment, env),
   );
   return { cli, install, state };
@@ -198,5 +199,126 @@ describe("deploy CLI authentication", () => {
         yield* cli.login(() => {});
         expect((yield* cli.status()).state).toBe("signed-in");
       }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+});
+
+describe("deploy CLI install", () => {
+  const setupHost = Effect.fn("DeployCli.test.setupHost")(function* (
+    tools: ReadonlyArray<string>,
+    exitCode = 0,
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "p0-deploy-cli-install-" });
+    const bin = path.join(root, "bin");
+    yield* fs.makeDirectory(bin);
+    for (const tool of tools) {
+      yield* fs.writeFileString(path.join(bin, tool), "#!/bin/sh\n");
+      yield* fs.chmod(path.join(bin, tool), 0o700);
+    }
+    const calls: Array<{ command: string; args: ReadonlyArray<string>; cwd: string | undefined }> =
+      [];
+    const runner = ProcessRunner.ProcessRunner.of({
+      run: (input) =>
+        Effect.gen(function* () {
+          calls.push({ command: input.command, args: input.args, cwd: input.cwd });
+          // Only the package manager succeeds; the shim's `whoami` exits 1 (signed out).
+          const installing = path.dirname(input.command) === bin;
+          if (installing && exitCode === 0 && input.cwd !== undefined) {
+            // What a real install leaves behind: the CLI's bin shim.
+            const shim = path.join(input.cwd, "node_modules", ".bin", "wrangler");
+            yield* fs.makeDirectory(path.dirname(shim), { recursive: true });
+            yield* fs.writeFileString(shim, "#!/bin/sh\nexit 1\n");
+            yield* fs.chmod(shim, 0o700);
+          }
+          return {
+            stdout: "",
+            stderr: "",
+            code: ChildProcessSpawner.ExitCode(installing ? exitCode : 1),
+            timedOut: false,
+            stdoutTruncated: false,
+            stderrTruncated: false,
+            stdoutInvalidUtf8: false,
+            stderrInvalidUtf8: false,
+          };
+        }).pipe(Effect.orDie),
+    });
+    const toolsDir = path.join(root, "tools");
+    const cli = yield* DeployCli.make("cloudflare", toolsDir).pipe(
+      Effect.provideService(HostProcess.Environment, {
+        HOME: root,
+        PATH: bin,
+        XDG_DATA_HOME: root,
+      }),
+      Effect.provideService(ProcessRunner.ProcessRunner, runner),
+    );
+    return { cli, calls, bin, prefix: path.join(toolsDir, "wrangler") };
+  });
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "installs into p0code's tools folder with pnpm first, then finds it there",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { cli, calls, bin, prefix } = yield* setupHost(["node", "npm", "bun", "pnpm"]);
+        expect(yield* cli.status()).toEqual({ state: "missing" });
+        yield* cli.install();
+        expect(calls).toEqual([
+          {
+            command: path.join(bin, "pnpm"),
+            args: ["add", "wrangler", "--dir", prefix],
+            cwd: prefix,
+          },
+        ]);
+        expect(yield* fs.exists(path.join(prefix, "package.json"))).toBe(true);
+        // The shim is found in the prefix (it fails `whoami`, so the CLI reads as signed out).
+        calls.length = 0;
+        expect((yield* cli.status()).state).toBe("signed-out");
+        expect(calls[0]?.command).toBe(path.join(prefix, "node_modules", ".bin", "wrangler"));
+        // Installed already: nothing runs.
+        calls.length = 0;
+        yield* cli.install();
+        expect(calls).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "falls back to npm with a local prefix",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const { cli, calls, bin, prefix } = yield* setupHost(["node", "npm"]);
+        yield* cli.install();
+        expect(calls).toEqual([
+          {
+            command: path.join(bin, "npm"),
+            args: ["install", "wrangler", "--prefix", prefix, "--no-fund", "--no-audit"],
+            cwd: prefix,
+          },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "asks for Node.js when there is no node or package manager",
+    () =>
+      Effect.gen(function* () {
+        for (const tools of [[], ["pnpm"], ["node"]]) {
+          const { cli, calls } = yield* setupHost(tools);
+          const error = yield* Effect.flip(cli.install());
+          expect(error.message).toContain("needs Node.js");
+          expect(calls).toEqual([]);
+        }
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")("reports a failed install", () =>
+    Effect.gen(function* () {
+      const { cli } = yield* setupHost(["node", "pnpm"], 1);
+      const error = yield* Effect.flip(cli.install());
+      expect(error.message).toBe("Could not install Wrangler with pnpm (exit code 1).");
+      expect(yield* cli.status()).toEqual({ state: "missing" });
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 });

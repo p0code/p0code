@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   AccountProfileId,
@@ -1189,6 +1190,7 @@ describe("DeployService", () => {
           ...shadowingBuiltin,
           cli: {
             status: () => Effect.succeed({ state: "signed-out" }),
+            install: () => Effect.void,
             login: (onAuthorize) =>
               Effect.sync(() => onAuthorize("https://vercel.com/oauth/device?user_code=TEST-CODE")),
             session: () =>
@@ -1241,6 +1243,9 @@ describe("DeployService", () => {
     Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
     Layer.provide(providerRegistryLayer([])),
     Layer.provide(ProcessRunner.layer),
+    Layer.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "p0-deploy-builtins-" }).pipe(Layer.orDie),
+    ),
     Layer.provide(
       Layer.mergeAll(
         layerMemorySecrets,
@@ -1479,6 +1484,77 @@ describe("DeployService", () => {
       }),
     );
 
+    it.effect("re-holds when a deploy symlink points somewhere else before approval", () =>
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0-approval-symlink-")),
+        );
+        const link = NodePath.join(root, "deploy");
+        const config = (host: string) =>
+          JSON.stringify({ app: "web", targets: [{ name: "site", host, port: 3000 }] });
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(NodePath.join(root, "a"));
+          await NodeFSP.mkdir(NodePath.join(root, "b"));
+          await NodeFSP.writeFile(
+            NodePath.join(root, "a", "p0deploy.json"),
+            config("deploy@a.example"),
+          );
+          await NodeFSP.writeFile(
+            NodePath.join(root, "b", "p0deploy.json"),
+            config("deploy@b.example"),
+          );
+          await NodeFSP.symlink("a", link);
+        });
+        const cleanup = Effect.promise(() =>
+          NodeFSP.rm(root, { recursive: true, force: true }),
+        ).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              delete projectRoots[PROJECT];
+            }),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          projectRoots[PROJECT] = root;
+          p0deployCalls.length = 0;
+          const deploy = yield* DeployService;
+          const { accountId } = yield* deploy.link({ pluginId: "p0deploy", token: "token" });
+          yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
+          const held = yield* deploy.start({
+            projectId: PROJECT,
+            accountId,
+            sourceKind: "local-build",
+            directory: "deploy",
+            threadId: ASKING,
+          });
+          assert.strictEqual(held._tag, "approval-required");
+          if (held._tag !== "approval-required") return;
+          assert.strictEqual(NodePath.basename(held.approval.directory ?? ""), "a");
+
+          yield* Effect.promise(async () => {
+            await NodeFSP.unlink(link);
+            await NodeFSP.symlink("b", link);
+          });
+          const reheld = yield* deploy.decideApproval({
+            approvalId: held.approval.id,
+            approve: true,
+          });
+          assert.ok(reheld !== null && "requestedAt" in reheld);
+          if (reheld === null || !("requestedAt" in reheld)) return;
+          assert.strictEqual(NodePath.basename(reheld.directory ?? ""), "b");
+          assert.include(reheld.details?.join("\n") ?? "", "Hosts: deploy@b.example");
+          assert.strictEqual(p0deployCalls.length, 0);
+
+          yield* deploy.decideApproval({ approvalId: reheld.id, approve: true });
+          assert.strictEqual(p0deployCalls.length, 1);
+          const call = p0deployCalls.at(-1) as {
+            source?: { providerConfigHash?: string };
+          };
+          assert.strictEqual(call.source?.providerConfigHash, reheld.configHash);
+        }).pipe(Effect.ensuring(cleanup));
+      }),
+    );
+
     it.effect("refuses to hold a p0deploy request whose config cannot be read", () =>
       Effect.gen(function* () {
         const directory = yield* Effect.promise(() =>
@@ -1538,6 +1614,8 @@ describe("DeployService", () => {
       WS_METHODS.deployLink,
       WS_METHODS.deployUnlink,
       WS_METHODS.deployUpdateAccount,
+      WS_METHODS.deployCliLogin,
+      WS_METHODS.deployCliInstall,
     ]) {
       assert.deepStrictEqual(scopes(method), [AuthProvidersManageScope]);
     }

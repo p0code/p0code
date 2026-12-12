@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 
+import { InjectedSecrets } from "./instanceEnvironment.ts";
 import type { McpProviderSessionConfig } from "./mcpSession.ts";
 import { randomUuidV4 } from "./randomUuid.ts";
 
@@ -257,6 +258,8 @@ const clearThreadToolResults = (state: ToolResultState, threadId: ThreadId): Too
 };
 
 const make = Effect.gen(function* () {
+  const injectedSecrets = yield* InjectedSecrets;
+  const issuedTokens = new Map<ThreadId, ReadonlySet<string>>();
   const sessions = yield* Ref.make(new Map<ThreadId, McpProviderSessionConfig>());
   const htmlRenders = yield* Ref.make(new Map<ThreadId, ReadonlyArray<KeptHtmlRender>>());
   const toolResultState = yield* Ref.make<ToolResultState>({
@@ -297,6 +300,14 @@ const make = Effect.gen(function* () {
         yield* Ref.update(approvalRequests, (kept) => withoutThread(kept, config.threadId));
       }
       yield* Ref.update(sessions, (current) => new Map(current).set(config.threadId, config));
+      // A rotated provider process may still hold an earlier token until the thread clears.
+      const token = config.authorizationHeader.replace(/^Bearer\s+/, "");
+      const tokens = new Set(issuedTokens.get(config.threadId)).add(token);
+      issuedTokens.set(config.threadId, tokens);
+      injectedSecrets.put(
+        config.threadId,
+        [...tokens].map((value) => ({ name: "T3_MCP_BEARER_TOKEN", value })),
+      );
     }),
     read: Effect.fn("McpProviderSessions.read")(function (threadId) {
       return Ref.get(sessions).pipe(Effect.map((current) => current.get(threadId)));
@@ -318,6 +329,12 @@ const make = Effect.gen(function* () {
           Ref.update(toolResultState, (state) => clearThreadToolResults(state, threadId)),
         ),
         Effect.andThen(Ref.update(approvalRequests, (kept) => withoutThread(kept, threadId))),
+        Effect.andThen(
+          Effect.sync(() => {
+            issuedTokens.delete(threadId);
+            injectedSecrets.remove(threadId);
+          }),
+        ),
       );
     }),
     recordHtmlRender: Effect.fn("McpProviderSessions.recordHtmlRender")(

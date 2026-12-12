@@ -35,6 +35,27 @@ describe("ProviderSettingsForm helpers", () => {
     ]);
   });
 
+  it("offers Codex Remote Control as an off-by-default switch", () => {
+    const codex = providerClients.get(ProviderDriverKind.make("codex"));
+    expect(codex).toBeDefined();
+
+    const remoteControl = deriveProviderSettingsFields(codex!).find(
+      (field) => field.key === "remoteControl",
+    );
+    expect(remoteControl).toMatchObject({
+      control: "switch",
+      label: "Remote Control",
+      description: "Reach this account's threads from the Codex app.",
+      defaultBooleanValue: false,
+    });
+    expect(nextProviderConfigWithFieldValue({}, remoteControl!, true)).toEqual({
+      remoteControl: true,
+    });
+    expect(
+      nextProviderConfigWithFieldValue({ remoteControl: true }, remoteControl!, false),
+    ).toBeUndefined();
+  });
+
   it("preserves unknown config keys while omitting empty configurable fields", () => {
     const opencode = providerClients.get(ProviderDriverKind.make("opencode"));
     expect(opencode).toBeDefined();
@@ -69,6 +90,26 @@ describe("ProviderSettingsForm helpers", () => {
     expect(
       nextProviderConfigWithFieldValue({ launchArgs: "--x" }, autoCompactWindow!, "300000"),
     ).toEqual({ launchArgs: "--x", autoCompactWindow: "300000" });
+  });
+
+  it("shows Remote Control as a switch stored only while on", () => {
+    const claude = providerClients.get(ProviderDriverKind.make("claudeAgent"));
+    expect(claude).toBeDefined();
+    const remoteControl = deriveProviderSettingsFields(claude!).find(
+      (field) => field.key === "remoteControl",
+    );
+    expect(remoteControl).toMatchObject({
+      control: "switch",
+      label: "Remote Control",
+      description: "Reach this account's threads from claude.ai/code and the Claude app.",
+      defaultBooleanValue: false,
+    });
+    expect(nextProviderConfigWithFieldValue({}, remoteControl!, true)).toEqual({
+      remoteControl: true,
+    });
+    expect(nextProviderConfigWithFieldValue({ remoteControl: true }, remoteControl!, false)).toBe(
+      undefined,
+    );
   });
 });
 

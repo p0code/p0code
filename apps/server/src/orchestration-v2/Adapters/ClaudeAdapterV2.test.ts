@@ -311,6 +311,46 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  it("starts Remote Control at startup only when the instance turns it on", () => {
+    const on = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-remote-control-on",
+      resume: false,
+      cwd: "/workspace",
+      settings: { ...DEFAULT_CLAUDE_SETTINGS, remoteControl: true },
+      toolSearchOverride: "true",
+    });
+    assert.equal(
+      (on.settings as { remoteControlAtStartup?: boolean }).remoteControlAtStartup,
+      true,
+    );
+    assert.deepInclude((on.settings as { env?: Record<string, string> }).env, {
+      ENABLE_TOOL_SEARCH: "true",
+    });
+
+    const off = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-remote-control-off",
+      resume: false,
+      cwd: "/workspace",
+      settings: { ...DEFAULT_CLAUDE_SETTINGS, remoteControl: false },
+    });
+    assert.isUndefined(
+      (off.settings as { remoteControlAtStartup?: boolean }).remoteControlAtStartup,
+    );
+    assert.notProperty(off.settings, "remoteControlAtStartup");
+    assert.notProperty(off.settings, "disableRemoteControl");
+
+    const unset = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-remote-control-unset",
+      resume: false,
+      cwd: "/workspace",
+    });
+    assert.notProperty(unset.settings, "remoteControlAtStartup");
+    assert.notProperty(unset.settings, "disableRemoteControl");
+  });
+
   it("passes the thread's other folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,

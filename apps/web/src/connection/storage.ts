@@ -619,6 +619,14 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
   const lock = yield* Semaphore.make(1);
   const errorState = yield* Ref.make<ConnectionCatalogError | null>(null);
 
+  // A failed read is not an empty catalog: never cache it, so the next read retries the backend.
+  // Stored reads surface it so updates cannot persist a document built on empty; plain reads
+  // degrade to empty transiently, leaving catalogError to name the problem at startup.
+  const readFailed = (stored: boolean, detail: string): CatalogStoreLoad =>
+    stored
+      ? { _tag: "unreadable", detail, preservedKey: null }
+      : { _tag: "loaded", catalog: EMPTY_CONNECTION_CATALOG_DOCUMENT };
+
   // Other tabs and windows write this document too. `stored` skips the cached copy, so a write
   // here starts from their changes and does not undo them, such as a removal record.
   const loadUnlocked = Effect.fn("web.connectionStorage.loadCatalog")(function* (stored = false) {
@@ -626,14 +634,21 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
     if (!stored && Option.isSome(cached)) {
       return cached.value;
     }
-    const result = yield* backend.read.pipe(
-      Effect.catch((error) =>
-        Effect.as(Ref.set(errorState, { reason: "read-failed", message: error.message }), null),
-      ),
-    );
+    const readResult = yield* Effect.result(backend.read);
+    if (readResult._tag === "Failure") {
+      const error = readResult.failure;
+      yield* Ref.set(errorState, { reason: "read-failed", message: error.message });
+      return readFailed(stored, error.message);
+    }
+    const result = readResult.success;
     const raw = typeof result === "object" && result !== null ? result.catalog : result;
     if (typeof result === "object" && result !== null) {
       yield* Ref.set(errorState, result.catalogError);
+      if (result.catalogError?.reason === "read-failed") {
+        return readFailed(stored, result.catalogError.message);
+      }
+    } else {
+      yield* Ref.set(errorState, null);
     }
     let loaded: CatalogStoreLoad = {
       _tag: "loaded",
@@ -693,8 +708,15 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
     function* (transform, sshTunnelClaim) {
       yield* lock.withPermits(1)(
         Effect.gen(function* () {
-          const next = transform(yield* loadDocumentUnlocked(true));
-          if ((yield* Ref.get(errorState))?.reason !== "encryption-unavailable") {
+          const catalog = yield* loadDocumentUnlocked(true);
+          const failure = yield* Ref.get(errorState);
+          const skipWrite =
+            failure?.reason === "encryption-unavailable" || failure?.reason === "read-failed";
+          if (failure?.reason === "read-failed") {
+            return yield* catalogError("load", failure.message);
+          }
+          const next = transform(catalog);
+          if (!skipWrite) {
             yield* backend.write(yield* encodeCatalog(next), sshTunnelClaim);
           }
           yield* Ref.set(state, Option.some({ _tag: "loaded", catalog: next }));

@@ -18,7 +18,12 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
-import { detectProject, GENERATED_DOCKERFILE_DIR, GENERATED_DOCKERIGNORE_NAME } from "../detect.ts";
+import {
+  detectProject,
+  GENERATED_DOCKERFILE_DIR,
+  GENERATED_DOCKERIGNORE_HEADER,
+  GENERATED_DOCKERIGNORE_NAME,
+} from "../detect.ts";
 import { DockerDeploy } from "./DockerDeploy.ts";
 
 export const DOCKER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
@@ -80,20 +85,31 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
     }
     const dockerfile = path.join(context, detection.dockerfile);
     if (detection.generated === null) return dockerfile;
-    const write = (target: string, contents: string) =>
-      fs.exists(target).pipe(
+    const write = (target: string, contents: string, refreshGenerated: boolean) => {
+      const create = fs
+        .makeDirectory(path.dirname(target), { recursive: true })
+        .pipe(
+          Effect.andThen(fs.writeFileString(target, contents)),
+          Effect.provideService(FileSystem.FileSystem, fs),
+        );
+      return fs.exists(target).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.orElseSucceed(() => false),
-        Effect.flatMap((present) =>
-          present
-            ? Effect.void
-            : fs
-                .makeDirectory(path.dirname(target), { recursive: true })
-                .pipe(
-                  Effect.andThen(fs.writeFileString(target, contents)),
-                  Effect.provideService(FileSystem.FileSystem, fs),
-                ),
-        ),
+        Effect.flatMap((present) => {
+          if (!present) return create;
+          if (!refreshGenerated) return Effect.void;
+          return fs.readFileString(target).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.orElseSucceed(() => ""),
+            // Only files p0code owns are refreshed; a hand-written one is left alone.
+            Effect.flatMap((previous) =>
+              previous.startsWith(GENERATED_DOCKERIGNORE_HEADER) ||
+              previous.startsWith(".git\n.env\n")
+                ? create
+                : Effect.void,
+            ),
+          );
+        }),
         Effect.mapError(
           (cause) =>
             new PluginError({
@@ -102,11 +118,13 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
             }),
         ),
       );
-    yield* write(dockerfile, detection.generated);
+    };
+    yield* write(dockerfile, detection.generated, false);
     if (detection.generatedDockerignore !== null) {
       yield* write(
         path.join(context, GENERATED_DOCKERFILE_DIR, GENERATED_DOCKERIGNORE_NAME),
         detection.generatedDockerignore,
+        true,
       );
     }
     return dockerfile;

@@ -106,9 +106,16 @@ describe("ConnectionStorage.makeCatalogStore", () => {
         reason: "remote-unavailable",
         detail: "permission denied",
       });
+      const real = EnvironmentId.make("real");
+      const stored = encodeCatalog({ ...emptyCatalog, disabledEnvironmentIds: [real] });
+      const writes: string[] = [];
+      let failReads = true;
       const store = yield* ConnectionStorage.makeCatalogStore({
-        read: Effect.fail(failure),
-        write: () => Effect.void,
+        read: Effect.suspend(() => (failReads ? Effect.fail(failure) : Effect.succeed(stored))),
+        write: (raw) =>
+          Effect.sync(() => {
+            writes.push(raw);
+          }),
       });
 
       expect(yield* store.read).toEqual({ _tag: "loaded", catalog: emptyCatalog });
@@ -116,6 +123,47 @@ describe("ConnectionStorage.makeCatalogStore", () => {
         reason: "read-failed",
         message: failure.message,
       });
+      // An update derived from the failed read fails instead of overwriting the saved catalog.
+      expect(
+        yield* store
+          .update((document) => ({ ...document, pinnedEnvironmentIds: [real] }))
+          .pipe(Effect.flip),
+      ).toBeInstanceOf(ConnectionTransientError);
+      expect(writes).toHaveLength(0);
+
+      // The failure was not cached as an empty catalog: once reads work again, the real
+      // catalog is back and updates persist on top of it.
+      failReads = false;
+      expect(yield* store.read).toMatchObject({
+        _tag: "loaded",
+        catalog: { disabledEnvironmentIds: [real] },
+      });
+      expect(yield* store.catalogError).toBeNull();
+      yield* store.update((document) => ({ ...document, pinnedEnvironmentIds: [real] }));
+      expect(writes).toHaveLength(1);
+      expect(decodeCatalog(writes[0]!)).toMatchObject({
+        disabledEnvironmentIds: [real],
+        pinnedEnvironmentIds: [real],
+      });
+    }),
+  );
+
+  it.effect("never persists an update after a desktop read reports read-failed", () =>
+    Effect.gen(function* () {
+      const write = vi.fn(() => Effect.void);
+      const store = yield* ConnectionStorage.makeCatalogStore({
+        read: Effect.succeed({
+          catalog: null,
+          catalogError: { reason: "read-failed", message: "bridge unavailable" },
+        }),
+        write,
+      });
+
+      expect(yield* store.read).toMatchObject({ _tag: "loaded", catalog: emptyCatalog });
+      expect(yield* store.update((document) => document).pipe(Effect.flip)).toBeInstanceOf(
+        ConnectionTransientError,
+      );
+      expect(write).not.toHaveBeenCalled();
     }),
   );
 
