@@ -31,6 +31,9 @@ const KNOWN_SHARED_DIRECTORIES = [
 
 // auth.lock guards the shadow home's private auth.json.
 const PRIVATE_ENTRY_NAMES = new Set(["auth.json", "auth.lock", "models_cache.json"]);
+// Credential backups and alternate auth files (auth.json.bak, auth-work.json) stay per-home,
+// but unrelated names such as author.json remain shared.
+const AUTH_LIKE_ENTRY_NAME = /^auth(?:$|[._-])/i;
 // Codex writes originator-partitioned catalogs as models_cache.<originator>.json.
 const PARTITIONED_MODELS_CACHE_PATTERN = /^models_cache\.[^.]+\.json$/;
 
@@ -39,7 +42,15 @@ function isPrivateEntryName(entryName: string): boolean {
 }
 
 // Finder maintains metadata separately for each directory, including shadow homes.
-const SHADOW_LOCAL_ENTRY_NAMES = new Set(["log", "memories", "tmp", ".DS_Store"]);
+// The app-server daemon runs under its home's login, so each shadow home needs its own.
+const SHADOW_LOCAL_ENTRY_NAMES = new Set([
+  "log",
+  "memories",
+  "tmp",
+  ".DS_Store",
+  "app-server-control",
+  "app-server-daemon",
+]);
 // Shadow homes may create local runtime locks first; replace them with shared links because they guard shared state.
 const REPLACEABLE_SHARED_RUNTIME_ENTRIES = new Set([
   "mcp-oauth-locks",
@@ -242,6 +253,40 @@ const removePrivateSymlink = Effect.fn("CodexHomeLayout.removePrivateSymlink")(f
   }
 });
 
+// Older setups linked some shadow-local entries to the shared home; drop only those links.
+const removeSharedLinkToShadowLocalEntry = Effect.fn(
+  "CodexHomeLayout.removeSharedLinkToShadowLocalEntry",
+)(function* (input: {
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly sharedHomePath: string;
+  readonly effectiveHomePath: string;
+  readonly entryName: string;
+}): Effect.fn.Return<void, CodexShadowHomeError, Path.Path> {
+  const path = yield* Path.Path;
+  const linkPath = path.join(input.effectiveHomePath, input.entryName);
+  const state = yield* readLinkState({ ...input, linkPath });
+  if (
+    state._tag !== "Symlink" ||
+    path.resolve(input.effectiveHomePath, state.target) !==
+      path.join(input.sharedHomePath, input.entryName)
+  ) {
+    return;
+  }
+  yield* input.fileSystem.remove(linkPath).pipe(
+    Effect.catchTags({
+      PlatformError: (cause) =>
+        new CodexShadowHomeFileSystemError({
+          sharedHomePath: input.sharedHomePath,
+          effectiveHomePath: input.effectiveHomePath,
+          operation: "remove",
+          path: linkPath,
+          entryName: input.entryName,
+          cause,
+        }),
+    }),
+  );
+});
+
 const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (input: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly sharedHomePath: string;
@@ -352,21 +397,38 @@ const ensureShadowAuthIsPrivate = Effect.fn("CodexHomeLayout.ensureShadowAuthIsP
     readonly effectiveHomePath: string;
   }): Effect.fn.Return<void, CodexShadowHomeError, Path.Path> {
     const path = yield* Path.Path;
-    const entryName = "auth.json";
-    const authPath = path.join(input.effectiveHomePath, entryName);
-    const state = yield* readLinkState({
-      ...input,
-      entryName,
-      linkPath: authPath,
-    });
-    if (state._tag === "Symlink") {
-      return yield* new CodexShadowHomePrivateEntrySymlinkError({
-        sharedHomePath: input.sharedHomePath,
-        effectiveHomePath: input.effectiveHomePath,
-        entryName,
-        path: authPath,
-      });
-    }
+    const shadowEntryNames = yield* input.fileSystem.readDirectory(input.effectiveHomePath).pipe(
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          new CodexShadowHomeFileSystemError({
+            sharedHomePath: input.sharedHomePath,
+            effectiveHomePath: input.effectiveHomePath,
+            operation: "readDirectory",
+            path: input.effectiveHomePath,
+            cause,
+          }),
+      }),
+    );
+    yield* Effect.forEach(
+      shadowEntryNames.filter((entryName) => AUTH_LIKE_ENTRY_NAME.test(entryName)),
+      Effect.fnUntraced(function* (entryName) {
+        const authPath = path.join(input.effectiveHomePath, entryName);
+        const state = yield* readLinkState({
+          ...input,
+          entryName,
+          linkPath: authPath,
+        });
+        if (state._tag === "Symlink") {
+          return yield* new CodexShadowHomePrivateEntrySymlinkError({
+            sharedHomePath: input.sharedHomePath,
+            effectiveHomePath: input.effectiveHomePath,
+            entryName,
+            path: authPath,
+          });
+        }
+      }),
+      { discard: true },
+    );
   },
 );
 
@@ -431,22 +493,36 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
   );
   const entries = new Set<string>(KNOWN_SHARED_DIRECTORIES);
   for (const entryName of sharedEntryNames) {
-    if (!isPrivateEntryName(entryName) && !SHADOW_LOCAL_ENTRY_NAMES.has(entryName)) {
+    if (
+      !isPrivateEntryName(entryName) &&
+      !SHADOW_LOCAL_ENTRY_NAMES.has(entryName) &&
+      !AUTH_LIKE_ENTRY_NAME.test(entryName)
+    ) {
       entries.add(entryName);
     }
   }
 
   yield* Effect.forEach(
     shadowEntryNames,
-    (entryName) =>
-      entryName !== "auth.json" && isPrivateEntryName(entryName)
-        ? removePrivateSymlink({
-            fileSystem,
-            sharedHomePath: layout.sharedHomePath,
-            effectiveHomePath,
-            entryName,
-          })
-        : Effect.void,
+    (entryName) => {
+      const input = {
+        fileSystem,
+        sharedHomePath: layout.sharedHomePath,
+        effectiveHomePath,
+        entryName,
+      };
+      // Older versions linked auth backups (auth.json.bak, auth-work.json) here too; drop those links.
+      // A linked auth.json still fails closed below, since removing it would sign the home out.
+      if (
+        entryName !== "auth.json" &&
+        (isPrivateEntryName(entryName) || AUTH_LIKE_ENTRY_NAME.test(entryName))
+      ) {
+        return removePrivateSymlink(input);
+      }
+      return SHADOW_LOCAL_ENTRY_NAMES.has(entryName)
+        ? removeSharedLinkToShadowLocalEntry(input)
+        : Effect.void;
+    },
     { discard: true },
   );
 
