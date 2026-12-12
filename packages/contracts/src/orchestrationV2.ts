@@ -4623,6 +4623,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getNativeChildWork: "orchestration.getNativeChildWork",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
+  retractSteer: "orchestration.retractSteer",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
@@ -5203,6 +5204,34 @@ export class OrchestrationV2ForceStopThreadError extends Schema.TaggedError<Orch
   }
 }
 
+export const OrchestrationV2RetractSteerInput = Schema.Struct({
+  threadId: ThreadId,
+  messageId: MessageId,
+});
+export type OrchestrationV2RetractSteerInput = typeof OrchestrationV2RetractSteerInput.Type;
+
+export const OrchestrationV2RetractSteerResult = Schema.Struct({
+  /** False when the agent had already read the steer, so it stays. */
+  retracted: Schema.Boolean,
+});
+export type OrchestrationV2RetractSteerResult = typeof OrchestrationV2RetractSteerResult.Type;
+
+export class OrchestrationV2RetractSteerError extends Schema.TaggedError<OrchestrationV2RetractSteerError>()(
+  "OrchestrationV2RetractSteerError",
+  {
+    threadId: ThreadId,
+    /** `unsupported`: this thread's agent cannot take a steer back. */
+    reason: Schema.optional(Schema.Literal("unsupported")),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.reason === "unsupported"
+      ? "This agent can't take a steer back."
+      : "Couldn't take the steer back.";
+  }
+}
+
 export const OrchestrationV2GetWorkflowScriptInput = Schema.Struct({
   threadId: ThreadId,
   scriptPath: TrimmedNonEmptyString,
@@ -5464,6 +5493,10 @@ export const OrchestrationV2RpcSchemas = {
   forceStopThread: {
     input: OrchestrationV2ForceStopThreadInput,
     output: OrchestrationV2ForceStopThreadResult,
+  },
+  retractSteer: {
+    input: OrchestrationV2RetractSteerInput,
+    output: OrchestrationV2RetractSteerResult,
   },
   getWorkflowScript: {
     input: OrchestrationV2GetWorkflowScriptInput,

@@ -867,6 +867,14 @@ export interface ClaudeAgentSdkQueryOpenInput {
   readonly onStartupPhase?: (phase: string | undefined) => Effect.Effect<void>;
 }
 
+// The SDK sends `cancel_async_message` through `cancelAsyncMessage` but leaves it out of its types.
+const cancelAsyncMessage = async (query: object, uuid: string): Promise<boolean> => {
+  const cancel: unknown = Reflect.get(query, "cancelAsyncMessage");
+  if (typeof cancel !== "function") return false;
+  const cancelled: unknown = await Reflect.apply(cancel, query, [uuid]);
+  return cancelled === true;
+};
+
 export interface ClaudeAgentSdkQuerySession {
   readonly messages: Stream.Stream<SDKMessage, ClaudeAgentSdkQueryRunnerError>;
   readonly offer: (
@@ -882,6 +890,10 @@ export interface ClaudeAgentSdkQuerySession {
   ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly renameSession: (title: string) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly stopTask: (taskId: string) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
+  /** Drops a prompt Claude has queued but not started. False once Claude has dequeued it. */
+  readonly cancelQueuedMessage: (
+    uuid: string,
+  ) => Effect.Effect<boolean, ClaudeAgentSdkQueryRunnerError>;
   readonly backgroundTasks: (
     toolUseId: string,
   ) => Effect.Effect<boolean, ClaudeAgentSdkQueryRunnerError>;
@@ -1407,6 +1419,15 @@ export type ClaudeAgentSdkProtocolLogEvent =
       readonly payload: {
         readonly type: "query.background_tasks";
         readonly toolUseId: string;
+      };
+    }
+  | {
+      readonly direction: "outgoing";
+      readonly stage: "decoded";
+      readonly payload: {
+        readonly type: "query.cancel_async_message";
+        readonly messageUuid: string;
+        readonly cancelled: boolean;
       };
     }
   | {
@@ -2308,6 +2329,19 @@ export const layerQueryRunner: Layer.Layer<
               }),
             ),
           ),
+        cancelQueuedMessage: (uuid) =>
+          Effect.tryPromise({
+            try: () => cancelAsyncMessage(queryRuntime, uuid),
+            catch: (cause) => queryRunnerError(cause, "cancelQueuedMessage"),
+          }).pipe(
+            Effect.tap((cancelled) =>
+              logProtocolEvent({
+                direction: "outgoing",
+                stage: "decoded",
+                payload: { type: "query.cancel_async_message", messageUuid: uuid, cancelled },
+              }),
+            ),
+          ),
         backgroundTasks: (toolUseId) =>
           Effect.tryPromise({
             try: () => queryRuntime.backgroundTasks(toolUseId),
@@ -2728,6 +2762,12 @@ const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
 Text you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you're about to ask refers to, send it with \`send_to_user\`. Put everything else in your final reply.
 `;
 
+// Claude tends to close a finished turn with an offer ("If you want, I can…") instead of
+// doing the next step itself.
+const CLAUDE_FOLLOW_THROUGH_INSTRUCTIONS = `### Ending your turn
+
+Do not end a turn by offering more work ("If you want, I can…", "Say the word and I'll…", "Want me to…?"). When the next step is part of what the user asked for, such as re-running a check or verifying a fix, do it before you end your turn. When it needs the user's go-ahead (a merge, a push, a message to someone, anything hard to undo) or a choice only they can make, ask one direct question. Otherwise leave it out.`;
+
 // Claude reads a CLAUDE.md that names a missing browser CLI as the user asking for it, and installs it.
 const CLAUDE_BROWSER_INSTRUCTIONS = `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()} A browser tool that project docs name but that is not installed is no reason to switch: use preview, and do not install it.`;
 
@@ -2935,6 +2975,7 @@ export function makeClaudeQueryOptions(input: {
             pluginInstructions: input.pluginInstructions,
           },
         }) +
+          `\n\n${CLAUDE_FOLLOW_THROUGH_INSTRUCTIONS}\n` +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
             : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
@@ -10921,17 +10962,31 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               message.type !== "result",
             );
           }
-          // Claude removed the steer before reading it. Its item stays pending, so the orchestrator
-          // sends it as the next turn once this run ends.
-          const dropped =
+          if (
             lifecycle !== null &&
             (lifecycle.state === "cancelled" ||
               lifecycle.state === "discarded" ||
               lifecycle.state === "refused")
-              ? context.pendingSteers.get(lifecycle.uuid)
-              : undefined;
-          if (dropped === undefined || lifecycle === null) return;
-          context.pendingSteers.delete(lifecycle.uuid);
+          ) {
+            yield* dropPendingSteer(context, lifecycle.uuid);
+          }
+        });
+
+        // Steers the user is taking back, by prompt uuid.
+        const retractingSteers = new Set<string>();
+
+        // Claude removed the steer before reading it. One the user took back settles cancelled;
+        // any other stays pending, so the orchestrator sends it as the next turn once this run ends.
+        const dropPendingSteer = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+          uuid: string,
+        ) {
+          const dropped = context.pendingSteers.get(uuid);
+          if (dropped === undefined) return;
+          context.pendingSteers.delete(uuid);
+          if (retractingSteers.has(uuid)) {
+            yield* emitSteerStatus(context, dropped.messageId, "cancelled");
+          }
           // The follow-up turn sends the same files and notes again.
           if (
             dropped.appContextOffered !== undefined &&
@@ -16244,6 +16299,37 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           yield* Fiber.joinAll(moves).pipe(Effect.timeoutOption(Math.max(0, remaining)));
         });
 
+        // Claude holds a steer until its next step; until then it can drop it from the queue.
+        const retractSteer = Effect.fn("ClaudeAdapterV2.retractSteer")(function* (
+          input: Parameters<
+            NonNullable<ProviderAdapter.ProviderAdapterV2SessionRuntime["retractSteer"]>
+          >[0],
+        ) {
+          const currentTurn = yield* Ref.get(activeTurn);
+          if (currentTurn?.providerTurnId !== input.providerTurnId) return false;
+          const pending = [...currentTurn.pendingSteers].find(
+            ([, steer]) => steer.messageId === input.messageId,
+          );
+          if (pending === undefined) return false;
+          const [uuid, steer] = pending;
+          retractingSteers.add(uuid);
+          return yield* steer.liveQuery.query.cancelQueuedMessage(uuid).pipe(
+            // Claude may report the drop on its stream first; either way it settles cancelled once.
+            Effect.tap((cancelled) =>
+              cancelled ? dropPendingSteer(currentTurn, uuid) : Effect.void,
+            ),
+            Effect.ensuring(Effect.sync(() => retractingSteers.delete(uuid))),
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CLAUDE_PROVIDER,
+                  detail: "Claude could not take the steer back.",
+                  payload: cause,
+                }),
+            ),
+          );
+        });
+
         const steerTurn = Effect.fn("ClaudeAdapterV2.steerTurn")(
           function* (turnInput: ProviderAdapter.ProviderAdapterV2SteerInput) {
             modelCatalog = yield* loadModelCatalog;
@@ -16701,6 +16787,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               message: { ...turnInput.message, text: "/compact" },
             }),
           steerTurn,
+          retractSteer,
           mcpApps: {
             listTools: Effect.fn("ClaudeAdapterV2.listMcpTools")(function* ({
               providerThread,

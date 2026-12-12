@@ -10709,10 +10709,13 @@
   "dfcaa7a8efd41b6e": "Du",
   "62ded9fcbceb5b7b": [["name"], " (gäst)"],
   "2f61fd8d7d7dc60d": "Väntar på att agenten ska läsa det här. Den läser omstyrningar mellan stegen, efter att ett körande kommando är klart.",
+  "e7e216d2d2486876": "Agenten läste aldrig den här omstyrningen.",
   "90005ecaf617a07c": "Köades först och flyttades sedan upp för att styra om den aktiva omgången",
   "ad7ed8b0d622f0f2": "Styrde om den aktiva omgången",
   "5661986afecc9e5e": "Omstyrning · väntar på att läsas",
+  "b580951304b9f103": "Omstyrning · inte läst",
   "7aed2deab99c1f43": "Omstyrning",
+  "2ae96252907eb500": "Ta tillbaka",
   "6e597eeb80483dda": "Redigera härifrån",
   "5b30ae788fdc4fd0": "Skickar…",
   "835b802a3c6cb7ef": [
@@ -11407,6 +11410,9 @@
   "486d0cee0fb48dda": "Meddelandet ligger fortfarande i kön.",
   "4b8bc85206949238": ["Ett meddelande kan ha högst ", ["max"], " bilagor."],
   "e52142cc42fac170": "Den tidigare ändringen sparades. Granska dina nyare ändringar och spara igen.",
+  "f8e3cfd5955baf31": "Kunde inte ta tillbaka omstyrningen",
+  "79b15ed4c9d7201d": "För sent att ta tillbaka",
+  "0b1f6cb133020874": "Agenten har redan läst den här omstyrningen.",
   "52174c81d384c1b8": "Det gick inte att öppna webbläsaren",
   "8431b608a2a2db79": "Sidochatten skapades, men den nådde inte den här klienten.",
   "e83195b8efce45d6": "Sidochatten är inte längre tillgänglig.",
@@ -22398,6 +22404,8 @@
     ["version"],
     " igen med uppdateringsknappen."
   ],
+  "10b57017041dd107": ["Det gick inte att kontrollera den senaste p0code-versionen. ", ["reason"]],
+  "2be7e85775ed8fc3": ["Servrarna stannar på ", ["version"], " tills den här appen uppdateras."],
   "9e415f0ae5ad30e1": "Leverantörsuppdateringen avbröts",
   "aed147971ae54e39": "Kunde inte kopiera",
   "6f1987ad33d55517": ["Mättnad och ljusstyrka för ", ["label"]],
@@ -23317,7 +23325,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "10b57017041dd107": ["Det gick inte att kontrollera den senaste p0code-versionen. ", ["reason"]],
-  "2be7e85775ed8fc3": ["Servrarna stannar på ", ["version"], " tills den här appen uppdateras."]
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

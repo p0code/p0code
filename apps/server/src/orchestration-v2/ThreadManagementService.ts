@@ -19,6 +19,9 @@ import {
   OrchestrationV2StopWorkflowError,
   type OrchestrationV2StopWorkflowInput,
   OrchestrationV2ForceStopThreadError,
+  OrchestrationV2RetractSteerError,
+  type OrchestrationV2RetractSteerInput,
+  type OrchestrationV2RetractSteerResult,
   type OrchestrationV2ForceStopThreadInput,
   type OrchestrationV2ForceStopThreadResult,
   type ModelSelection,
@@ -521,6 +524,8 @@ export interface ThreadManagementServiceShape {
     readonly projectId: ProjectId;
     readonly commandId: CommandId;
     readonly instanceId: ProviderInstanceId;
+    /** A thread carrying on with the account it already runs on; the active profile only picks accounts for new work. */
+    readonly continuesThread?: boolean;
   }) => Effect.Effect<void, ThreadManagementProviderInstanceDisabledError>;
   readonly isProviderInstanceEnabledForProject: (input: {
     readonly projectId: ProjectId;
@@ -559,6 +564,10 @@ export interface ThreadManagementServiceShape {
   readonly forceStopThread: (
     input: OrchestrationV2ForceStopThreadInput,
   ) => Effect.Effect<OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError>;
+  /** Withdraws a steer the agent has not read yet; its item then settles cancelled. */
+  readonly retractSteer: (
+    input: OrchestrationV2RetractSteerInput,
+  ) => Effect.Effect<OrchestrationV2RetractSteerResult, OrchestrationV2RetractSteerError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
     readonly taskIds: ReadonlyArray<string>;
@@ -649,6 +658,7 @@ const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
 const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
+const isRetractSteerError = Schema.is(OrchestrationV2RetractSteerError);
 
 const make = Effect.gen(function* () {
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -671,7 +681,13 @@ const make = Effect.gen(function* () {
             : serverSettings.getSettings.pipe(
                 Effect.orDie,
                 Effect.flatMap((current) =>
-                  resolveProjectProviderInstanceEnabled(current, input.projectId, input.instanceId)
+                  resolveProjectProviderInstanceEnabled(
+                    input.continuesThread === true
+                      ? { ...current, activeAccountProfileId: null }
+                      : current,
+                    input.projectId,
+                    input.instanceId,
+                  )
                     ? Effect.void
                     : new ThreadManagementProviderInstanceDisabledError({
                         projectId: input.projectId,
@@ -811,18 +827,22 @@ const make = Effect.gen(function* () {
                   projectId: projection.thread.projectId,
                   commandId: command.commandId,
                   instanceId: projection.thread.modelSelection.instanceId,
+                  continuesThread: true,
                 }),
               ),
             );
       case "message.dispatch":
         return orchestrator.getThreadRecords(command.threadId, []).pipe(
-          Effect.flatMap((projection) =>
-            assertProviderInstanceEnabled({
+          Effect.flatMap((projection) => {
+            const instanceId = (command.modelSelection ?? projection.thread.modelSelection)
+              .instanceId;
+            return assertProviderInstanceEnabled({
               projectId: projection.thread.projectId,
               commandId: command.commandId,
-              instanceId: (command.modelSelection ?? projection.thread.modelSelection).instanceId,
-            }),
-          ),
+              instanceId,
+              continuesThread: instanceId === projection.thread.modelSelection.instanceId,
+            });
+          }),
         );
       case "delegated_task.request":
         return orchestrator.getThreadRecords(command.parentThreadId, []).pipe(
@@ -847,6 +867,7 @@ const make = Effect.gen(function* () {
                     projectId: projection.thread.projectId,
                     commandId: command.commandId,
                     instanceId: run.providerInstanceId,
+                    continuesThread: true,
                   });
             }),
           );
@@ -1608,6 +1629,55 @@ const make = Effect.gen(function* () {
     return { type: "interrupt_requested", run: interruptibleRun, dispatch } as const;
   });
 
+  const retractSteer: ThreadManagementServiceShape["retractSteer"] = Effect.fn(
+    "ThreadManagementService.retractSteer",
+  )(
+    function* (input) {
+      const notWaiting = { retracted: false };
+      const records = yield* orchestrator.getThreadRecords(
+        input.threadId,
+        ["messages", "runs", "providerThreads"],
+        { messageIds: [input.messageId] },
+      );
+      const message = records.messages.find((row) => row.id === input.messageId);
+      const run = records.runs.find((row) => row.id === message?.runId);
+      if (run === undefined || run.status !== "running" || run.activeAttemptId === null) {
+        return notWaiting;
+      }
+      const { providerTurns } = yield* orchestrator.getThreadRecords(
+        input.threadId,
+        ["providerTurns"],
+        { providerTurnAttemptId: run.activeAttemptId },
+      );
+      const providerTurn = providerTurns.findLast((turn) => turn.status === "running");
+      const sessionId = records.providerThreads.find(
+        (thread) => thread.id === providerTurn?.providerThreadId,
+      )?.providerSessionId;
+      if (providerTurn === undefined || sessionId == null) return notWaiting;
+      const session = yield* sessions.get(sessionId);
+      if (Option.isNone(session)) return notWaiting;
+      if (session.value.retractSteer === undefined) {
+        return yield* new OrchestrationV2RetractSteerError({
+          threadId: input.threadId,
+          reason: "unsupported",
+        });
+      }
+      const retracted = yield* session.value.retractSteer({
+        providerTurnId: providerTurn.id,
+        messageId: input.messageId,
+      });
+      return { retracted };
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.mapError((cause) =>
+          isRetractSteerError(cause)
+            ? cause
+            : new OrchestrationV2RetractSteerError({ threadId: input.threadId, cause }),
+        ),
+      ),
+  );
+
   const forceStopThread: ThreadManagementServiceShape["forceStopThread"] = Effect.fn(
     "ThreadManagementService.forceStopThread",
   )(
@@ -2214,6 +2284,7 @@ const make = Effect.gen(function* () {
     stopDelegatedTasks,
     stopWorkflow,
     forceStopThread,
+    retractSteer,
     awaitBackgroundTasks,
     getThreadEventSequence: orchestrator.getThreadEventSequence,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,

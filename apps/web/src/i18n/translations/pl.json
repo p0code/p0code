@@ -11722,10 +11722,13 @@
   "dfcaa7a8efd41b6e": "Ty",
   "62ded9fcbceb5b7b": [["name"], " (gość)"],
   "2f61fd8d7d7dc60d": "Czeka na odczytanie przez agenta. Agent czyta sterowania między krokami, po zakończeniu działającego polecenia.",
+  "e7e216d2d2486876": "Agent nigdy nie odczytał tego sterowania.",
   "90005ecaf617a07c": "Początkowo w kolejce, potem awansowane na sterowanie bieżącą turą",
   "ad7ed8b0d622f0f2": "Sterowano bieżącą turą",
   "5661986afecc9e5e": "Sterowanie · czeka na odczytanie",
+  "b580951304b9f103": "Sterowanie · nieodczytane",
   "7aed2deab99c1f43": "Steruj",
+  "2ae96252907eb500": "Wycofaj",
   "6e597eeb80483dda": "Edytuj od tego miejsca",
   "5b30ae788fdc4fd0": "Wysyłanie…",
   "835b802a3c6cb7ef": [
@@ -12483,6 +12486,9 @@
   "486d0cee0fb48dda": "Wiadomość nadal jest w kolejce.",
   "4b8bc85206949238": ["Wiadomość może mieć co najwyżej ", ["max"], " załączników."],
   "e52142cc42fac170": "Wcześniejsza edycja została zapisana. Przejrzyj nowsze zmiany i zapisz ponownie.",
+  "f8e3cfd5955baf31": "Nie udało się wycofać sterowania",
+  "79b15ed4c9d7201d": "Za późno, by je wycofać",
+  "0b1f6cb133020874": "Agent już odczytał to sterowanie.",
   "52174c81d384c1b8": "Nie można otworzyć przeglądarki",
   "8431b608a2a2db79": "Czat boczny został utworzony, ale nie dotarł do tego klienta.",
   "e83195b8efce45d6": "Czat boczny nie jest już dostępny.",
@@ -24118,6 +24124,12 @@
     ["version"],
     " ponownie z przycisku aktualizacji."
   ],
+  "10b57017041dd107": ["Nie udało się sprawdzić najnowszego wydania p0code. ", ["reason"]],
+  "2be7e85775ed8fc3": [
+    "Serwery pozostaną na ",
+    ["version"],
+    ", dopóki ta aplikacja się nie zaktualizuje."
+  ],
   "9e415f0ae5ad30e1": "Aktualizacja dostawcy przerwana",
   "aed147971ae54e39": "Nie udało się skopiować",
   "6f1987ad33d55517": ["Nasycenie i jasność: ", ["label"]],
@@ -25075,11 +25087,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "10b57017041dd107": ["Nie udało się sprawdzić najnowszego wydania p0code. ", ["reason"]],
-  "2be7e85775ed8fc3": [
-    "Serwery pozostaną na ",
-    ["version"],
-    ", dopóki ta aplikacja się nie zaktualizuje."
-  ]
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

@@ -114,6 +114,12 @@ func open(args []string) error {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		if creds != nil && creds.Expired(time.Now()) {
+			if !creds.Local {
+				return errors.New("your sign-in has expired. Run \"p0tui login <link>\" to sign in again")
+			}
+			creds = nil // signInLocally signs in again with this machine's install
+		}
 		if creds != nil && !creds.Local {
 			opts.URL, opts.Token = creds.URL, creds.Token
 		} else if err := signInLocally(&opts, creds); err != nil {
