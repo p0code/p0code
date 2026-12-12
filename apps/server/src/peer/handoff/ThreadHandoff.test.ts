@@ -816,6 +816,32 @@ it.live("a thread outside git does not arrive without its files", () =>
           reason: "This thread's folder is not a Git repository with a commit, so it cannot move.",
         },
       ]);
+      // An agent asking to move it hears why at once, with what to use instead of a dead card.
+      const asked = yield* Effect.flip(
+        a.handoff.propose(
+          {
+            environmentId: laptop.environmentId,
+            requestNamespace: "test",
+            thread: {
+              threadId,
+              providerSessionId: "session",
+              providerInstanceId: modelSelection.instanceId,
+            },
+            client: undefined,
+            capabilities: new Set(["orchestration"]),
+            issuedAt: 0,
+          },
+          { environmentId: box.environmentId },
+        ),
+      );
+      expect(asked.reason).toBe("refused");
+      expect(asked.message).toContain("delegate_task");
+      expect(asked.message).toContain("target.environmentId");
+      expect(
+        (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.some(
+          (item) => item.type === "handoff_request",
+        ),
+      ).toBe(false);
       const started = yield* Effect.result(
         a.handoff.start({
           threadId,
@@ -1628,13 +1654,15 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-thread-handoff-" });
-      // A folder with no commit: the move is refused only once it departs.
+      // The folder stops being a Git repository after the card: the move is refused only once it departs.
       const laptopFolder = path.join(root, "laptop-scratch");
       const boxFolder = path.join(root, "box-scratch");
       yield* fileSystem.makeDirectory(laptopFolder);
       yield* fileSystem.makeDirectory(boxFolder);
       yield* git(laptopFolder, ["init", "--quiet", "--initial-branch=main"]);
       yield* fileSystem.writeFileString(path.join(laptopFolder, "notes.md"), "# findings\n");
+      yield* git(laptopFolder, ["add", "."]);
+      yield* git(laptopFolder, ["commit", "--quiet", "-m", "findings"]);
       const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const b = yield* serveBox(boxFolder, path.join(root, "box-state"), turns);
       const releases = yield* Queue.unbounded<void>();
@@ -1671,6 +1699,7 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
         },
         { environmentId: box.environmentId },
       );
+      yield* fileSystem.remove(path.join(laptopFolder, ".git"), { recursive: true });
       const card = a.orchestrator.getThreadProjection(threadId).pipe(
         Effect.map((projection) =>
           projection.turnItems.find((item) => item.type === "handoff_request"),
@@ -1698,6 +1727,7 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
       // The agent that asked reads the card, not the thread's move: it must carry the failure.
       const lastError =
         failed.thread.handoff?.state === "failed" ? failed.thread.handoff.lastError : "";
+      expect(lastError).toContain("not a git checkout");
       expect(yield* card).toMatchObject({ handoffStatus: "accepted", failure: lastError });
       // Clients built before `failure` existed still decode the card: they knew only these statuses.
       const encoded = yield* encodeTurnItem(yield* card);

@@ -827,6 +827,20 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  /** A folder that is not a Git repository with a commit cannot be packed, so the thread cannot move. */
+  const cannotPack = Effect.fn("ThreadHandoff.cannotPack")(function* (thread: {
+    readonly worktreePath: string | null;
+    readonly projectId: ProjectId;
+  }) {
+    const cwd =
+      thread.worktreePath ??
+      (yield* projects.getById(thread.projectId).pipe(
+        Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+        Effect.orElseSucceed(() => undefined),
+      ));
+    return cwd !== undefined && !(yield* git.canPack(cwd));
+  });
+
   const options: ThreadHandoff["Service"]["options"] = Effect.fn("ThreadHandoff.options")(
     function* (threadId) {
       const records = yield* threads
@@ -842,14 +856,8 @@ const make = Effect.gen(function* () {
           (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
         ),
       );
-      const cwd =
-        records.thread.worktreePath ??
-        (yield* projects.getById(records.thread.projectId).pipe(
-          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
-          Effect.orElseSucceed(() => undefined),
-        ));
       // The move would refuse it once accepted, so no destination is offered.
-      const notGit = cwd !== undefined && !(yield* git.canPack(cwd));
+      const notGit = yield* cannotPack(records.thread);
       return yield* Effect.forEach(
         listed,
         (link) =>
@@ -982,6 +990,14 @@ const make = Effect.gen(function* () {
         return yield* new ThreadHandoffError({
           reason: "refused",
           message: `This thread's move is already ${current}.`,
+        });
+      }
+      // Every destination would be disabled, so tell the agent now instead of showing a dead card.
+      if (yield* cannotPack(thread)) {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message:
+            "This thread's folder is not a Git repository with a commit, so it cannot move. To work on another machine, use `delegate_task` with `target.environmentId` and `target.projectId`.",
         });
       }
       // The card belongs to the turn that asks, as a link or secret request does.
