@@ -25,8 +25,9 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
+import { contextBreakdownTarget } from "./ContextBreakdown";
+import { ThreadDetailsContextBlock } from "./ThreadDetailsContextBlock";
 import {
-  ThreadDetailsContext,
   ThreadDetailsCost,
   ThreadDetailsUsage,
   type ThreadDetailsUsageInput,
@@ -324,7 +325,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           ) : null,
           context:
             visible.context && props.usage.contextWindow ? (
-              <ThreadDetailsContext usage={props.usage.contextWindow} />
+              <ThreadDetailsContextBlock
+                usage={props.usage.contextWindow}
+                breakdownTarget={contextBreakdownTarget(props.usage)}
+              />
             ) : null,
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />

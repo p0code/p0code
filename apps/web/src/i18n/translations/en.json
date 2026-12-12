@@ -1,6 +1,5 @@
 {
   "58340a699c9ec941": "Side chat",
-  "80b5e637e4e2b99b": "Comments must be anchored to a line within the diff.",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread on ", ["machine"]],
   "921d084f1108785b": "Machine",
@@ -8157,6 +8156,7 @@
   "6fe02f72ebeedc56": "Configure",
   "1a1f6c37865a03ce": "Build",
   "b4126ac8b7bff51c": "Debug",
+  "a58c31c2faf929f3": "Script not found.",
   "d24bd290598ff8dc": "This connection cannot change project actions.",
   "63e94a56d1d6fda2": "This connection cannot change keyboard shortcuts.",
   "23aec268bfdb8bfa": "Name is required.",
@@ -9388,10 +9388,11 @@
   "3cbd419a20b64b9d": "Context and usage",
   "c21bd3b623ec4410": ["Context ", ["usage"], ", show usage"],
   "138d54dd776dd658": "What fills the context",
-  "d5b3e21c25254c39": "Counting…",
   "bc3fe77f9122bf9f": [["percent"], " used"],
   "7acd6c997188ddea": ["MCP tools (", ["count"], ")"],
   "ed1c2f8005bf4b7c": "Loaded on demand",
+  "d5b3e21c25254c39": "Counting…",
+  "0a260bad94686c59": "Not in the window",
   "4c363d865e9f082e": "Choose a project",
   "348af08b0abfeedd": "Add a project",
   "3054a3b9fe618eeb": ["In group ", ["name"]],
@@ -9606,7 +9607,6 @@
   "1b701d046029f013": "Unable to open file in browser",
   "e302f2ff8b95e12b": "Failed to copy relative path",
   "62464c2e857ca14f": "Failed to copy full path",
-  "b0f0eb1ac68d5dc8": "Clipboard API unavailable.",
   "c0da2587fc795ced": "Preview media",
   "ca22903258f8a238": "Open in integrated browser",
   "46377bad527326ed": "Download",
@@ -10142,6 +10142,11 @@
   "0e88ab9f5175886c": ["Dropped ", ["item"], " at ", ["target"], "."],
   "01c4c228140e4c4d": ["Move ", ["name"]],
   "3ed9c97f8d57c3ee": "Thread details",
+  "f70dcd91536eb023": "Context window",
+  "d52e5e8f5892edad": "Context",
+  "dd447f5d45485234": [["usedTokens"], " tokens used"],
+  "efe68a5abe55a3c9": "MCP tools",
+  "4f8fb2b6c9670148": "MCP tools (deferred)",
   "43c5fbd02c6f330a": "Show less",
   "28d123ab4d64cf98": [
     "Show ",
@@ -10365,9 +10370,7 @@
   "e9a32d3bc6c4b17d": "Under pace",
   "0424f7ef1bbd30f8": "Limits",
   "4dd4656ecbf1e048": "Set up",
-  "f70dcd91536eb023": "Context window",
   "000eb0d8ff801e9b": "Context",
-  "dd447f5d45485234": [["usedTokens"], " tokens used"],
   "a1629abf1d5337bc": ["Context: ", ["usage"]],
   "c881c77ced4aa81e": ["Context: ", ["usedTokens"], " tokens used"],
   "e0898f67957a2357": [["used"], " of ", ["max"], " tokens used"],
@@ -11267,7 +11270,6 @@
   "403ea72058c9e917": "Retry",
   "0b4734029bbd1829": "The script was deleted, but its keyboard shortcut could not be removed because permission changed.",
   "547d15c444d601ac": "The script was saved, but this connection can no longer change keyboard shortcuts.",
-  "a58c31c2faf929f3": "Script not found.",
   "ba23dd67ab86b83e": ["Deleted action \"", ["name"], "\""],
   "a2a2f8a1295648e2": "Unknown",
   "5fb57d41f6b19fc6": "Could not delete action",
@@ -12822,6 +12824,7 @@
   "fd70fd2901ce4695": "Attach to chat",
   "f5c8b08a9b00899b": "Unable to copy screenshot path",
   "a46a40ee11ab130e": "Unable to copy recording path",
+  "b0f0eb1ac68d5dc8": "Clipboard API unavailable.",
   "409b7b3fddc75973": "Unable to stop recording",
   "cb25da6e6a0ee47f": "Unable to start recording",
   "51c6114e19228270": "Unable to capture screenshot",
@@ -13968,6 +13971,7 @@
   "4a0fe16bbac8d9cf": "Add a reaction",
   "0a1e46afca4b6be6": "Unresolve",
   "fa70d2a49fb3a393": "Resolve",
+  "80b5e637e4e2b99b": "Comments must be anchored to a line within the diff.",
   "704006c1c712ddb9": "Discard this comment",
   "7df673527a70fc21": [
     [
@@ -18400,7 +18404,6 @@
   "54d4c057eb766ef7": "Custom Codex home and config directory.",
   "2e4a6392eaf22792": "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.",
   "3942eafaea191250": "Additional CLI arguments passed to codex app-server on session start.",
-  "575c38fee639b727": "Remote Control",
   "50dba000d960bff6": "Reach this account's threads from the Codex app.",
   "ceb988ed045d885d": "Path to the Claude binary used by this instance.",
   "64c54bc5fecc68d1": "Custom Claude home and config directory. Keeps .claude.json and .claude separate.",
@@ -20018,16 +20021,6 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "day",
-        "other": "days"
-      }
-    ]
-  ],
   "4982cc81f15d2b83": [
     [
       "count",
@@ -20435,6 +20428,16 @@
   "06488e13efb35ebc": "Worktree location",
   "95e2dbc011342486": ["Decrease ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " in days"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "day",
+        "other": "days"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Increase ", ["label"]],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Rotated logs",
