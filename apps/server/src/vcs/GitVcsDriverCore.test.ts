@@ -5663,8 +5663,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
           const untrackedScanRoots: string[][] = [];
           const indexCommands = new Set<string>();
+          let numstatReads = 0;
           const spawner = ChildProcessSpawner.make((command) => {
             if (ChildProcess.isStandardCommand(command)) {
+              if (command.args.includes("--numstat")) numstatReads++;
               const indexCommand = [
                 "status",
                 "diff-index",
@@ -5705,6 +5707,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             deletions: 0,
           });
           assert.deepStrictEqual(untrackedScanRoots, []);
+          assert.equal(numstatReads, 1, "the branch and worktree share the same base");
           yield* Effect.forEach(
             Array.from({ length: 1_001 }, (_, index) => `bulk[1]/${index}.txt`),
             (file) => writeTextFile(cwd, file, "one\ntwo\n"),
