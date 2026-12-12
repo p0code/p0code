@@ -85,7 +85,22 @@ describe("detectProject", () => {
           expect(detection?.generated).toContain("FROM nginx:alpine");
           expect(detection?.generatedDockerignore).toContain(".npmrc");
           expect(detection?.generatedDockerignore).toContain("package*.json");
-          expect(detection?.generatedDockerignore).toContain("src");
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("keeps src/ in a static site with no build step, since index.html may load it", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({ scripts: { dev: "serve ." } }),
+        "index.html": '<script src="/src/app.js"></script>',
+        "src/app.js": "console.log('hi')",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.framework).toBe("static");
+          expect(detection?.generatedDockerignore?.split("\n")).not.toContain("src");
         }),
     ).pipe(Effect.runPromise);
   });

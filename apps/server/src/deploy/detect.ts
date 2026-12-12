@@ -116,9 +116,10 @@ const generatedDockerignore = (rootIgnore: string | null, staticOnly: boolean): 
     "node_modules",
     ".next",
     ".p0code",
-    // A static nginx image serves the folder itself, so keep build metadata and source out of it.
+    // A static nginx image serves the folder itself, so keep package metadata out of it. Static
+    // sites never have a build step, so their src/ may be what index.html loads; keep it.
     ...(staticOnly
-      ? [".npmrc", ".yarnrc*", "package*.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "src"]
+      ? [".npmrc", ".yarnrc*", "package*.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"]
       : []),
     ...(rootIgnore === null || rootIgnore.trim().length === 0
       ? []
