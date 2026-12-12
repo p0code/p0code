@@ -200,6 +200,38 @@ it("keeps the send shortcut without sending while editing the first queued messa
   expect(state.commandCalls).toBe(1);
 });
 
+it("shows the send shortcut as one joined hint on the first queued message", async () => {
+  setup();
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    canPromoteToSteer: true,
+    queuedRuns: [
+      {
+        run: { id: RunId.make("run:first"), userMessageId: "message:first" },
+        text: "First follow up",
+        attachments: [],
+      },
+    ],
+  };
+  await using _screen = await renderQueue({
+    steerShortcut: {
+      key: "enter",
+      ctrlKey: true,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+      modKey: false,
+    },
+  });
+
+  await expect.element(page.getByText("First follow up", { exact: true })).toBeVisible();
+  const sendNow = page.getByRole("button", { name: "Send now" });
+  await expect.element(sendNow).toBeVisible();
+  const hints = sendNow.element().querySelectorAll('[data-slot="kbd"]');
+  expect(hints.length).toBe(1);
+  expect(hints[0]?.textContent).toMatch(/↵$/u);
+});
+
 it("shows a queued code fragment with its first line's indentation", async () => {
   setup();
   const fragment = "  retries: 3\n  timeout: 30";

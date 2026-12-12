@@ -68,7 +68,7 @@ import { markdownProseDirection } from "~/textDirection";
 import { trimMessageText } from "@t3tools/shared/model";
 import { formatShortcutKeyParts, formatShortcutLabel } from "../../keybindings";
 import { Button, InlineButton } from "../ui/button";
-import { Kbd, KbdGroup } from "../ui/kbd";
+import { Kbd } from "../ui/kbd";
 import { toastManager } from "../ui/toast";
 import { m } from "../../i18n/messages";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -89,6 +89,14 @@ export interface EditQueuedRunRequest {
 
 // A longer queue shows its first messages and a button that shows the rest.
 const QUEUE_VISIBLE_ROWS = 3;
+
+// Mac glyphs from formatShortcutKeyParts, spelled out in tooltip prose.
+const MAC_MODIFIER_WORDS: Readonly<Record<string, string>> = {
+  "\u2303": "Ctrl",
+  "\u2325": "Alt",
+  "\u21e7": "Shift",
+  "\u2318": "Command",
+};
 
 export interface QueuedRunsControlHandle {
   steerNext: (repeat: boolean) => boolean;
@@ -136,6 +144,9 @@ export function QueuedRunsControl({
   const steerShortcutKeyParts = props.steerShortcut
     ? formatShortcutKeyParts(props.steerShortcut)
     : null;
+  const steerShortcutWordLabel =
+    steerShortcutKeyParts?.map((part) => MAC_MODIFIER_WORDS[part] ?? part).join("+") ?? null;
+  const steerShortcutKbdLabel = steerShortcutLabel?.replace(/Enter$/, "↵") ?? null;
   const projection = useQuietThreadProjection(
     scopeThreadRef(props.environmentId, props.threadId),
   )?.projection;
@@ -420,14 +431,14 @@ export function QueuedRunsControl({
                           <SharedTooltipTrigger
                             render={<span className="flex shrink-0" />}
                             label={
-                              item.serverIndex === 0 && steerShortcutLabel
+                              item.serverIndex === 0 && steerShortcutWordLabel
                                 ? workflow?.canSendNow
-                                  ? gt`Start a turn with this message (${{ shortcut: steerShortcutLabel }})`
+                                  ? gt`Start a turn with this message (${{ shortcut: steerShortcutWordLabel }})`
                                   : workflow?.promoteSkipsCompaction
-                                    ? gt`Skip compaction and send this message (${{ shortcut: steerShortcutLabel }})`
+                                    ? gt`Skip compaction and send this message (${{ shortcut: steerShortcutWordLabel }})`
                                     : movesCommandFirst
-                                      ? gt`Move this command to the front of the queue (${{ shortcut: steerShortcutLabel }})`
-                                      : gt`Send into the current turn (${{ shortcut: steerShortcutLabel }})`
+                                      ? gt`Move this command to the front of the queue (${{ shortcut: steerShortcutWordLabel }})`
+                                      : gt`Send into the current turn (${{ shortcut: steerShortcutWordLabel }})`
                                 : workflow?.canSendNow
                                   ? gt`Start a turn with this message`
                                   : workflow?.promoteSkipsCompaction
@@ -449,19 +460,9 @@ export function QueuedRunsControl({
                             >
                               <ArrowUpIcon />
                               <T>Send now</T>
-                              {item.serverIndex === 0 && steerShortcutKeyParts ? (
+                              {item.serverIndex === 0 && steerShortcutKbdLabel ? (
                                 <span aria-hidden className="inline-flex pointer-coarse:hidden">
-                                  <KbdGroup>
-                                    {steerShortcutKeyParts.map((part, index) => (
-                                      <Kbd
-                                        key={
-                                          index === steerShortcutKeyParts.length - 1 ? "key" : part
-                                        }
-                                      >
-                                        {part === "Enter" ? "↵" : part}
-                                      </Kbd>
-                                    ))}
-                                  </KbdGroup>
+                                  <Kbd>{steerShortcutKbdLabel}</Kbd>
                                 </span>
                               ) : null}
                             </Button>
