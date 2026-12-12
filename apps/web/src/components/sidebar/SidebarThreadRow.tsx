@@ -118,7 +118,6 @@ import {
   setFileDragActive,
 } from "../Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
-import { withoutTrailingEnvironmentLabel } from "../../sidebarProjectGrouping";
 import {
   LINKED_ITEMS_PREVIEW_LIMIT,
   LinkedItemsOverflow,
@@ -704,6 +703,7 @@ type SidebarThreadRowProps = {
   activeGroup?: boolean | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
+  environmentNamedInHeader?: boolean;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
   section?: SidebarSection | undefined;
   variantAction: SidebarSweepAction;
@@ -1044,21 +1044,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     : formatModelSlugName(thread.modelSelection.model);
 
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
-  const isScratchProject = props.project?.isScratch === true;
-  // A projectless thread has no project to name: its machine line already says where it runs,
-  // so the project name and icon would only repeat "No project" beside that machine. A real
-  // project's name likewise drops a trailing machine label the environment line shows itself.
-  const visibleProjectDisplayName = isScratchProject
-    ? null
-    : props.projectDisplayName === null
-      ? null
-      : withoutTrailingEnvironmentLabel(props.projectDisplayName, [props.environmentLabel]);
   const detailsTooltip = (
     <SidebarThreadTooltip
       thread={checkoutThread}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
-      projectDisplayName={visibleProjectDisplayName}
+      projectDisplayName={props.projectDisplayName}
       environmentLabel={props.environmentLabel}
       environmentMachine={props.environmentMachine}
       providerEntry={providerEntry}
@@ -1257,7 +1248,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
-    projectDisplayName: visibleProjectDisplayName,
+    projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
 
@@ -1488,21 +1479,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon =
-    props.project && !isScratchProject ? (
-      <ProjectFavicon
-        project={props.project}
-        fallbackProjects={projectIconFallbacks}
-        className={cn(
-          "size-4 shrink-0",
-          variant === "outline" &&
-            variantAction === "unsettle" &&
-            `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
-        )}
-      />
-    ) : null;
+  const projectFavicon = props.project ? (
+    <ProjectFavicon
+      project={props.project}
+      fallbackProjects={projectIconFallbacks}
+      className={cn(
+        "size-4 shrink-0",
+        variant === "outline" &&
+          variantAction === "unsettle" &&
+          `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
+      )}
+    />
+  ) : null;
+  // Folder headers and card project labels can already identify this machine.
+  const environmentNamedInHeader =
+    props.environmentNamedInHeader ||
+    (variant === "card" &&
+      [props.layout.top, props.layout.middle, props.layout.bottom].some((tokens) =>
+        tokens.some((token) => token.id === "projectName"),
+      ) &&
+      !!props.environmentLabel &&
+      props.projectDisplayName?.endsWith(` · ${props.environmentLabel}`));
   const compactEnvironment =
-    props.environmentLabel === null ? null : (
+    props.environmentLabel === null || environmentNamedInHeader ? null : (
       <SharedTooltipTrigger
         render={
           <span
@@ -1628,18 +1627,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "projectIcon":
         return projectFavicon;
       case "projectName":
-        return visibleProjectDisplayName ? (
+        return props.projectDisplayName ? (
           <span
             className={cn(
               "truncate font-normal text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
-            {visibleProjectDisplayName}
+            {props.projectDisplayName}
           </span>
         ) : null;
       case "environment":
-        if (props.environmentLabel === null) return null;
+        if (props.environmentLabel === null || environmentNamedInHeader) return null;
         return token.form === "compact" ? (
           compactEnvironment
         ) : (

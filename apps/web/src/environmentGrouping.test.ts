@@ -9,7 +9,6 @@ import {
   buildSidebarProjectSnapshots,
   labelScratchProjectGroups,
   resolveSidebarProjectScopeKeys,
-  withoutTrailingEnvironmentLabel,
 } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
 
@@ -205,21 +204,6 @@ describe("environment grouping", () => {
         (group) => group.displayName,
       ),
     ).toEqual(["No project"]);
-  });
-
-  it("drops a trailing machine label a thread row already shows itself", () => {
-    expect(withoutTrailingEnvironmentLabel("No project · Laptop", ["Laptop"])).toBe("No project");
-    expect(
-      withoutTrailingEnvironmentLabel("acme-web · howard-acer", ["Studio", "howard-acer"]),
-    ).toBe("acme-web");
-    // A different machine, or the label somewhere other than the end, is the name itself.
-    expect(withoutTrailingEnvironmentLabel("acme-web · howard-acer", ["Studio"])).toBe(
-      "acme-web · howard-acer",
-    );
-    expect(withoutTrailingEnvironmentLabel("howard-acer tools", ["howard-acer"])).toBe(
-      "howard-acer tools",
-    );
-    expect(withoutTrailingEnvironmentLabel("acme-web", [null, undefined, ""])).toBe("acme-web");
   });
 
   it("keeps the current environment when available and falls back otherwise", () => {
