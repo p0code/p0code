@@ -83,8 +83,9 @@ export interface InjectedSecret {
 
 const redactionMarker = (name: string) => `[redacted ${name}]`;
 
-// Shorter values ("1", "true", a region) are config, not credentials, and would rewrite ordinary output.
-const MIN_SECRET_LENGTH = 8;
+// Every value here was marked sensitive, so short passwords ("hunter2") count too. Only 1-3
+// character values ("1", "on") are skipped, since replacing them would mangle ordinary output.
+const MIN_SECRET_LENGTH = 4;
 
 interface Needle {
   readonly value: string;

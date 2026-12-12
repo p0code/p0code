@@ -229,6 +229,24 @@ describe("makeInjectedSecrets", () => {
     expect(secrets.redactChunk(second.pending, "x")).toEqual({ emit: "s3x", pending: "" });
   });
 
+  it("redacts a short sensitive password, even split across chunks", () => {
+    const secrets = makeInjectedSecrets();
+    secrets.put("instance", [
+      { name: "PASSWORD", value: "hunter2" },
+      { name: "FLAG", value: "on" },
+    ]);
+
+    expect(secrets.redactText("PASSWORD=hunter2 flag on")).toBe(
+      "PASSWORD=[redacted PASSWORD] flag on",
+    );
+    const first = secrets.redactChunk("", "login hun");
+    expect(first).toEqual({ emit: "login ", pending: "hun" });
+    expect(secrets.redactChunk(first.pending, "ter2 ok")).toEqual({
+      emit: "[redacted PASSWORD] ok",
+      pending: "",
+    });
+  });
+
   it("prefers the longest value whether or not it is split across chunks", () => {
     const secrets = makeInjectedSecrets();
     secrets.put("instance", [
