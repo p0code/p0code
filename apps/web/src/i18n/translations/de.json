@@ -1,6 +1,5 @@
 {
   "58340a699c9ec941": "Nebenchat",
-  "80b5e637e4e2b99b": "Kommentare müssen an einer Zeile innerhalb des Diffs verankert sein.",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread auf ", ["machine"]],
   "921d084f1108785b": "Rechner",
@@ -8318,6 +8317,7 @@
   "6fe02f72ebeedc56": "Konfigurieren",
   "1a1f6c37865a03ce": "Build",
   "b4126ac8b7bff51c": "Debuggen",
+  "a58c31c2faf929f3": "Skript nicht gefunden.",
   "d24bd290598ff8dc": "Diese Verbindung kann keine Projektaktionen ändern.",
   "63e94a56d1d6fda2": "Diese Verbindung kann keine Tastenkürzel ändern.",
   "23aec268bfdb8bfa": "Name ist erforderlich.",
@@ -9812,7 +9812,6 @@
   "1b701d046029f013": "Datei kann nicht im Browser geöffnet werden",
   "e302f2ff8b95e12b": "Relativer Pfad konnte nicht kopiert werden",
   "62464c2e857ca14f": "Vollständiger Pfad konnte nicht kopiert werden",
-  "b0f0eb1ac68d5dc8": "Zwischenablage-API nicht verfügbar.",
   "c0da2587fc795ced": "Medienvorschau",
   "ca22903258f8a238": "Im integrierten Browser öffnen",
   "46377bad527326ed": "Herunterladen",
@@ -10632,6 +10631,7 @@
   "f6729ad1815600e9": ["+", ["percent"], " % in ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Von ", ["sources"]],
   "2e05eae0078093af": [["label"], ": ", ["usage"], " über ", ["accounts"], " Konten"],
+  "400ff7481fdc76ba": "Speicherbelegung ansehen",
   "3484ce88f43275a5": "Die Zwischenablage-API ist beim Kopieren der Admin-Anfrage nicht verfügbar.",
   "2009fe299751c846": "Die Admin-Anfrage konnte nicht in die Zwischenablage kopiert werden.",
   "3dcd23340601462b": "Anfrage kopiert",
@@ -11534,7 +11534,6 @@
   "403ea72058c9e917": "Wiederholen",
   "0b4734029bbd1829": "Das Skript wurde gelöscht, aber sein Tastenkürzel konnte nicht entfernt werden, weil sich die Berechtigung geändert hat.",
   "547d15c444d601ac": "Das Skript wurde gespeichert, aber diese Verbindung kann keine Tastenkürzel mehr ändern.",
-  "a58c31c2faf929f3": "Skript nicht gefunden.",
   "ba23dd67ab86b83e": ["Aktion „", ["name"], "“ gelöscht"],
   "a2a2f8a1295648e2": "Unbekannt",
   "5fb57d41f6b19fc6": "Aktion konnte nicht gelöscht werden",
@@ -13128,6 +13127,7 @@
   "fd70fd2901ce4695": "An Chat anhängen",
   "f5c8b08a9b00899b": "Screenshot-Pfad kann nicht kopiert werden",
   "a46a40ee11ab130e": "Aufnahmepfad kann nicht kopiert werden",
+  "b0f0eb1ac68d5dc8": "Zwischenablage-API nicht verfügbar.",
   "409b7b3fddc75973": "Aufnahme kann nicht gestoppt werden",
   "cb25da6e6a0ee47f": "Aufnahme kann nicht gestartet werden",
   "51c6114e19228270": "Screenshot kann nicht erstellt werden",
@@ -14193,6 +14193,7 @@
   "4a0fe16bbac8d9cf": "Reaktion hinzufügen",
   "0a1e46afca4b6be6": "Wieder öffnen",
   "fa70d2a49fb3a393": "Auflösen",
+  "80b5e637e4e2b99b": "Kommentare müssen an einer Zeile innerhalb des Diffs verankert sein.",
   "704006c1c712ddb9": "Diesen Kommentar verwerfen",
   "7df673527a70fc21": [
     [
@@ -18641,7 +18642,7 @@
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR-Pfad",
   "edc61db5a86061b3": "Automatisch komprimieren nach",
   "7fd508716da071e1": "Inaktive Threads komprimieren",
-  "575c38fee639b727": "Remote Control",
+  "575c38fee639b727": "Fernsteuerung",
   "5c23fb5b38762b09": "GCP-Projekt",
   "fddda8ab066bb6b8": "GCP-Standort",
   "ec1c7c1a84bb3b28": "ACP-Quelle",
@@ -18657,7 +18658,6 @@
   "54d4c057eb766ef7": "Eigenes Codex-Home- und Konfigurationsverzeichnis.",
   "2e4a6392eaf22792": "Kontospezifisches Codex-Home. Hält auth.json getrennt und teilt den Zustand aus CODEX_HOME.",
   "3942eafaea191250": "Zusätzliche CLI-Argumente, die beim Sitzungsstart an codex app-server übergeben werden.",
-  "575c38fee639b727": "Fernsteuerung",
   "50dba000d960bff6": "Erreiche die Threads dieses Kontos aus der Codex App.",
   "ceb988ed045d885d": "Pfad zur Claude-Binärdatei dieser Instanz.",
   "64c54bc5fecc68d1": "Eigenes Claude-Home- und Konfigurationsverzeichnis. Hält .claude.json und .claude getrennt.",
@@ -20265,16 +20265,6 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "Tag",
-        "other": "Tage"
-      }
-    ]
-  ],
   "4982cc81f15d2b83": [
     [
       "count",
@@ -20682,6 +20672,16 @@
   "06488e13efb35ebc": "Worktree-Speicherort",
   "95e2dbc011342486": [["label"], " verringern"],
   "d3f2820b22c3cd5c": [["label"], " in Tagen"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Tag",
+        "other": "Tage"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": [["label"], " erhöhen"],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Rotierte Logs",
@@ -22027,6 +22027,7 @@
   "4845d80ee1fe19a3": "Bis es behoben ist",
   "8ecce321b138f497": "Für 1 Stunde",
   "ade891d044b9530c": "Bis morgen",
+  "f2dee74cd42f75ec": "Speicherbelegung ansehen",
   "7737f15cc36390b8": ", braucht dich",
   "47b0ec14afc8d78e": ", fehlgeschlagen",
   "d65c42826207b5ea": ", fertig",

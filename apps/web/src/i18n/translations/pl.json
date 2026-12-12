@@ -1,6 +1,5 @@
 {
   "58340a699c9ec941": "Czat boczny",
-  "80b5e637e4e2b99b": "Komentarze muszą być przypisane do wiersza w diffie.",
   "ee478f4526b4ca8f": "Wątek",
   "e059497cb4d3306a": ["Wątek na ", ["machine"]],
   "921d084f1108785b": "Komputer",
@@ -9179,6 +9178,7 @@
   "6fe02f72ebeedc56": "Konfiguruj",
   "1a1f6c37865a03ce": "Buduj",
   "b4126ac8b7bff51c": "Debuguj",
+  "a58c31c2faf929f3": "Nie znaleziono skryptu.",
   "d24bd290598ff8dc": "To połączenie nie może zmieniać działań projektu.",
   "63e94a56d1d6fda2": "To połączenie nie może zmieniać skrótów klawiszowych.",
   "23aec268bfdb8bfa": "Nazwa jest wymagana.",
@@ -10707,7 +10707,6 @@
   "1b701d046029f013": "Nie można otworzyć pliku w przeglądarce",
   "e302f2ff8b95e12b": "Nie udało się skopiować ścieżki względnej",
   "62464c2e857ca14f": "Nie udało się skopiować pełnej ścieżki",
-  "b0f0eb1ac68d5dc8": "Clipboard API jest niedostępne.",
   "c0da2587fc795ced": "Podejrzyj multimedia",
   "ca22903258f8a238": "Otwórz w zintegrowanej przeglądarce",
   "46377bad527326ed": "Pobierz",
@@ -11507,6 +11506,7 @@
   "f6729ad1815600e9": ["+", ["percent"], "% w ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Źródła: ", ["sources"]],
   "2e05eae0078093af": [["label"], ": ", ["usage"], " across ", ["accounts"], " accounts"],
+  "400ff7481fdc76ba": "Zobacz, co zajmuje miejsce",
   "3484ce88f43275a5": "Clipboard API jest niedostępne podczas kopiowania żądania do administratora.",
   "2009fe299751c846": "Nie udało się skopiować żądania dla administratora do schowka.",
   "3dcd23340601462b": "Skopiowano żądanie",
@@ -12467,7 +12467,6 @@
   "403ea72058c9e917": "Ponów",
   "0b4734029bbd1829": "Skrypt został usunięty, ale nie udało się usunąć jego skrótu klawiszowego, bo zmieniły się uprawnienia.",
   "547d15c444d601ac": "Skrypt został zapisany, ale to połączenie nie może już zmieniać skrótów klawiszowych.",
-  "a58c31c2faf929f3": "Nie znaleziono skryptu.",
   "ba23dd67ab86b83e": ["Usunięta akcja \\\"", ["name"], "\\\""],
   "a2a2f8a1295648e2": "Nieznane",
   "5fb57d41f6b19fc6": "Nie udało się usunąć akcji",
@@ -14116,6 +14115,7 @@
   "fd70fd2901ce4695": "Załącz do czatu",
   "f5c8b08a9b00899b": "Nie udało się skopiować ścieżki zrzutu ekranu",
   "a46a40ee11ab130e": "Nie udało się skopiować ścieżki nagrania",
+  "b0f0eb1ac68d5dc8": "Clipboard API jest niedostępne.",
   "409b7b3fddc75973": "Nie udało się zatrzymać nagrywania",
   "cb25da6e6a0ee47f": "Nie udało się rozpocząć nagrywania",
   "51c6114e19228270": "Nie udało się przechwycić zrzutu ekranu",
@@ -15314,6 +15314,7 @@
   "4a0fe16bbac8d9cf": "Dodaj reakcję",
   "0a1e46afca4b6be6": "Cofnij rozwiązanie",
   "fa70d2a49fb3a393": "Rozwiąż",
+  "80b5e637e4e2b99b": "Komentarze muszą być przypisane do wiersza w diffie.",
   "704006c1c712ddb9": "Odrzuć ten komentarz",
   "7df673527a70fc21": [
     [
@@ -19993,7 +19994,7 @@
   "1133859d617c8eea": "Ścieżka CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Automatyczne kompaktowanie po",
   "7fd508716da071e1": "Kompaktuj bezczynne wątki",
-  "575c38fee639b727": "Remote Control",
+  "575c38fee639b727": "Zdalne sterowanie",
   "5c23fb5b38762b09": "Projekt GCP",
   "fddda8ab066bb6b8": "Lokalizacja GCP",
   "ec1c7c1a84bb3b28": "Źródło ACP",
@@ -20009,7 +20010,6 @@
   "54d4c057eb766ef7": "Niestandardowy katalog domowy i konfiguracyjny Codex.",
   "2e4a6392eaf22792": "Katalog domowy Codex dla tego konta. Trzyma auth.json osobno, współdzieląc stan z CODEX_HOME.",
   "3942eafaea191250": "Dodatkowe argumenty CLI przekazywane do codex app-server przy starcie sesji.",
-  "575c38fee639b727": "Zdalne sterowanie",
   "50dba000d960bff6": "Uzyskaj dostęp do wątków tego konta z aplikacji Codex.",
   "ceb988ed045d885d": "Ścieżka do pliku binarnego Claude używanego przez tę instancję.",
   "64c54bc5fecc68d1": "Niestandardowy katalog domowy i konfiguracyjny Claude. Trzyma .claude.json i .claude osobno.",
@@ -21650,18 +21650,6 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
-    [
-      "count",
-      "plural",
-      {
-        "few": "dni",
-        "many": "dni",
-        "one": "dzień",
-        "other": "dni"
-      }
-    ]
-  ],
   "4982cc81f15d2b83": [
     [
       "count",
@@ -22071,6 +22059,18 @@
   "06488e13efb35ebc": "Lokalizacja worktree",
   "95e2dbc011342486": ["Zmniejsz ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " w dniach"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "few": "dni",
+        "many": "dni",
+        "one": "dzień",
+        "other": "dni"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Zwiększ ", ["label"]],
   "643ce90b70e3e880": "Worktree",
   "6b24800eb19dce6d": "Rotowane logi",
@@ -23520,6 +23520,7 @@
   "4845d80ee1fe19a3": "Do ustąpienia problemu",
   "8ecce321b138f497": "Na 1 godzinę",
   "ade891d044b9530c": "Do jutra",
+  "f2dee74cd42f75ec": "Zobacz, co zajmuje miejsce",
   "7737f15cc36390b8": ", potrzebuje Ciebie",
   "47b0ec14afc8d78e": ", niepowodzenie",
   "d65c42826207b5ea": ", gotowe",

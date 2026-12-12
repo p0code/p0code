@@ -5,7 +5,13 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 
-type Machine = { readonly environment: { readonly label: string }; hostPressure: HostPressure };
+type Machine = {
+  readonly environment: {
+    readonly label: string;
+    readonly capabilities: { agentStorage: boolean };
+  };
+  hostPressure: HostPressure;
+};
 const state = vi.hoisted(() => ({
   configs: new Map<string, Machine>(),
   disconnected: new Set<string>(),
@@ -54,7 +60,7 @@ function setup(machines: Record<string, Partial<HostPressure>>, disconnected: st
     Object.entries(machines).map(([label, pressure]) => [
       EnvironmentId.make(label),
       {
-        environment: { label },
+        environment: { label, capabilities: { agentStorage: true } },
         hostPressure: {
           ...CALM_HOST_PRESSURE,
           heaviestAgents: [
@@ -78,6 +84,35 @@ describe("SidebarHostPressureWarning", () => {
     await using screen = await render(<SidebarHostPressureWarning />);
     expect(screen.container.querySelectorAll("[data-host-pressure]")).toHaveLength(1);
     expect(screen.container.textContent).toBe("cups is low on memory");
+  });
+
+  it("fits the whole title in a narrow sidebar", async () => {
+    setup({ remoteTasker4: { disk: "severe" } });
+    await using screen = await render(
+      <div style={{ width: 240 }}>
+        <SidebarHostPressureWarning />
+      </div>,
+    );
+    const title = screen.container.querySelector<HTMLElement>("[data-host-pressure] span")!;
+    expect(title.textContent).toBe("remoteTasker4 is almost out of disk space");
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    expect(title.scrollHeight).toBeLessThanOrEqual(title.clientHeight);
+  });
+
+  it("links a disk warning to that machine's storage breakdown", async () => {
+    setup({ cups: { disk: "severe" } });
+    await using screen = await render(<SidebarHostPressureWarning />);
+    await act(() =>
+      screen.container.querySelector<HTMLButtonElement>("[data-host-pressure]")!.click(),
+    );
+    await act(() =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "See what's using space")!
+        .click(),
+    );
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.href).toBe("/settings/about#storage-cups"),
+    );
   });
 
   it("stays hidden until the problem clears, then shows its return", async () => {

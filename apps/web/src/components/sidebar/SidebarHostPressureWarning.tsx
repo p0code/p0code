@@ -27,8 +27,9 @@ import { useServerConfigs, useThreadShell } from "../../state/entities";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useForceStopThread } from "../chat/useForceStopThread";
+import { agentStorageTargetId } from "../settings/AgentStorageUsage";
 import { Button, InlineButton } from "../ui/button";
-import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
+import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 type GT = ReturnType<typeof useGT>;
@@ -79,9 +80,9 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
               render={
                 <Button
                   variant="warning-outline"
-                  size="compact"
+                  size="xs-multiline"
                   data-host-pressure={strained.map((entry) => entry.environmentId).join(" ")}
-                  className="w-full justify-start"
+                  className="w-full items-start justify-start text-left"
                 />
               }
             />
@@ -89,11 +90,11 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
           label={pillTitle}
           align="start"
         >
-          <TriangleAlertIcon />
-          <span className="mr-5 min-w-0 truncate">{pillTitle}</span>
+          <TriangleAlertIcon className="mt-px" />
+          <span className="mr-5 line-clamp-2 min-w-0 wrap-break-word">{pillTitle}</span>
         </SharedTooltipTrigger>
         {/* Same default as mobile's swipe; the popover still offers every duration. */}
-        <span className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover/host-pressure:opacity-100 pointer-coarse:opacity-100">
+        <span className="absolute top-1 right-1 flex opacity-0 transition-opacity focus-within:opacity-100 group-hover/host-pressure:opacity-100 pointer-coarse:opacity-100">
           <Button
             variant="ghost-warning"
             size="icon-tiny"
@@ -114,6 +115,9 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
               pressure={only.pressure}
               machineName={only.label}
             />
+            {only.kinds.includes("disk") ? (
+              <StorageButton environmentId={only.environmentId} />
+            ) : null}
             <AgentList environmentId={only.environmentId} pressure={only.pressure} />
           </>
         )}
@@ -222,10 +226,33 @@ function MachinesDetails(props: { readonly strained: ReadonlyArray<Strained> }) 
               {[...new Set(entry.kinds.map((kind) => kindTitle(gt, kind, null)))].join(" · ")}
             </p>
           ) : null}
+          {entry.kinds.includes("disk") ? (
+            <StorageButton environmentId={entry.environmentId} />
+          ) : null}
           <AgentList environmentId={entry.environmentId} pressure={entry.pressure} />
         </section>
       ))}
     </>
+  );
+}
+
+/** Opens the machine's storage breakdown in settings, already measuring. */
+function StorageButton(props: { readonly environmentId: EnvironmentId }) {
+  const navigate = useNavigate();
+  const supported =
+    useServerConfigs().get(props.environmentId)?.environment.capabilities.agentStorage === true;
+  if (!supported) return null;
+  return (
+    <div className="mt-2 text-xs">
+      <PopoverClose
+        render={<InlineButton />}
+        onClick={() =>
+          void navigate({ to: "/settings/about", hash: agentStorageTargetId(props.environmentId) })
+        }
+      >
+        <T>See what's using space</T>
+      </PopoverClose>
+    </div>
   );
 }
 

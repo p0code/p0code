@@ -7,6 +7,10 @@ import { ensureLocalApi } from "../../localApi";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { useSettingsSearchTarget, useSettingsSearchTargetId } from "./settingsLayout";
+
+/** Linking to `/settings/about` with this hash scrolls to the machine's storage and measures it. */
+export const agentStorageTargetId = (environmentId: EnvironmentId) => `storage-${environmentId}`;
 
 export function AgentStorageUsage({
   environmentId,
@@ -22,6 +26,9 @@ export function AgentStorageUsage({
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState("");
+  const targetId = agentStorageTargetId(environmentId);
+  const targetRef = useSettingsSearchTarget<HTMLElement>(targetId);
+  const linkedHere = useSettingsSearchTargetId() === targetId;
   const scan = async () => {
     const result = await inspect({ environmentId, input: {} });
     setUsage(result._tag === "Success" ? result.value : null);
@@ -58,7 +65,16 @@ export function AgentStorageUsage({
     setPending(false);
   };
   return (
-    <section className="space-y-3 px-3 py-3 text-sm sm:px-4">
+    <section
+      ref={(section) => {
+        targetRef(section);
+        // A "see what's using space" link lands here, so measuring takes no second click.
+        if (section && linkedHere && !pending) void run(false);
+      }}
+      id={targetId}
+      tabIndex={-1}
+      className="space-y-3 px-3 py-3 text-sm sm:px-4"
+    >
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-medium">{gt`Storage on ${{ machine: label }}`}</h2>
         <Button variant="outline" size="sm" disabled={pending} onClick={() => void run(false)}>

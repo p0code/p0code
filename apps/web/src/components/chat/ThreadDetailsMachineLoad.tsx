@@ -158,9 +158,10 @@ export function ThreadDetailsMachineLoad({
     readDocumentVisible,
     readServerDocumentVisible,
   );
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
   // A server without the RPC would reject every poll, quietly and forever.
-  const supported =
-    useServerConfigs().get(environmentId)?.environment.capabilities.hostResources === true;
+  const supported = capabilities?.hostResources === true;
+  const supportsStorage = capabilities?.agentStorage === true;
   const pollingActive = supported && !hiddenThread && documentVisible;
   const result = useAtomValue(
     pollingActive
@@ -242,6 +243,8 @@ export function ThreadDetailsMachineLoad({
             fill={storage.primary.usedPercent}
             tone={toneOf(pressure?.disk)}
             muted
+            // Without the storage RPC the settings page has no breakdown to show.
+            opensStorageOf={supportsStorage ? environmentId : undefined}
             value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
             ariaValue={gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`}
             tooltip={

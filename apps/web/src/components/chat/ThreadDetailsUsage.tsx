@@ -45,6 +45,7 @@ import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { agentStorageTargetId } from "../settings/AgentStorageUsage";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -480,7 +481,7 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   );
 }
 
-/** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
+/** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page, with `opensStorageOf` to that machine's storage. */
 export function UsageRow({
   label,
   fill,
@@ -493,6 +494,7 @@ export function UsageRow({
   muted = false,
   strong = false,
   opensUsage = false,
+  opensStorageOf,
 }: {
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
@@ -509,6 +511,7 @@ export function UsageRow({
   /** Text-only rows read as quiet by default; a strong one carries the section. */
   readonly strong?: boolean;
   readonly opensUsage?: boolean;
+  readonly opensStorageOf?: EnvironmentId | undefined;
 }) {
   const gt = useGT();
   const descriptionId = useId();
@@ -517,7 +520,7 @@ export function UsageRow({
     "aria-describedby": description.length > 0 ? descriptionId : undefined,
     className: cn(
       "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
-      opensUsage
+      opensUsage || opensStorageOf !== undefined
         ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
         : "cursor-default",
     ),
@@ -526,7 +529,13 @@ export function UsageRow({
     <Tooltip>
       <TooltipTrigger
         render={
-          opensUsage ? <Link to="/usage" {...rowProps} /> : <div tabIndex={0} {...rowProps} />
+          opensUsage ? (
+            <Link to="/usage" {...rowProps} />
+          ) : opensStorageOf !== undefined ? (
+            <Link to="/settings/about" hash={agentStorageTargetId(opensStorageOf)} {...rowProps} />
+          ) : (
+            <div tabIndex={0} {...rowProps} />
+          )
         }
       >
         <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
@@ -587,6 +596,9 @@ export function UsageRow({
         <div className="flex flex-col gap-0.5">
           {tooltip}
           {opensUsage ? <span className="text-muted-foreground">{gt`Open usage`}</span> : null}
+          {opensStorageOf !== undefined ? (
+            <span className="text-muted-foreground">{gt`See what's using space`}</span>
+          ) : null}
         </div>
       </TooltipPopup>
     </Tooltip>
