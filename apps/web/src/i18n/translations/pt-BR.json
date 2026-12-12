@@ -10557,6 +10557,7 @@
   "120eb06b162f0b8e": "Esta thread",
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "27e5b6c3dce25523": "Estimativa: contagem de tokens pelos preços de tabela da API, independentemente do que você paga ao seu provedor",
+  "2d59608851d11244": ["Inclui ~", ["inherited"], " de antes do fork"],
   "862aab981d0f5dfa": ["Deixados de fora, sem preço conhecido: ", ["models"]],
   "faee49a94a7f52f7": ["Renova em ", ["duration"], " · ", ["time"]],
   "15416e1eb3bb4c5f": [["label"], ": ", ["usage"]],

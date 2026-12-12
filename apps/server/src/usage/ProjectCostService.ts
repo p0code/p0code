@@ -35,6 +35,10 @@ interface ModelTokenRow {
   readonly threadCachedInputTokens: number;
   readonly threadCacheCreationTokens: number;
   readonly threadOutputTokens: number;
+  readonly inheritedUncachedInputTokens: number;
+  readonly inheritedCachedInputTokens: number;
+  readonly inheritedCacheCreationTokens: number;
+  readonly inheritedOutputTokens: number;
 }
 
 const projectTotals = (row: ModelTokenRow): UsageTokenTotals => ({
@@ -50,6 +54,14 @@ const threadTotals = (row: ModelTokenRow): UsageTokenTotals => ({
   cachedInputTokens: row.threadCachedInputTokens,
   cacheCreationTokens: row.threadCacheCreationTokens,
   outputTokens: row.threadOutputTokens,
+  reasoningTokens: 0,
+});
+
+const inheritedTotals = (row: ModelTokenRow): UsageTokenTotals => ({
+  uncachedInputTokens: row.inheritedUncachedInputTokens,
+  cachedInputTokens: row.inheritedCachedInputTokens,
+  cacheCreationTokens: row.inheritedCacheCreationTokens,
+  outputTokens: row.inheritedOutputTokens,
   reasoningTokens: 0,
 });
 
@@ -176,10 +188,10 @@ const make = Effect.gen(function* () {
     { readonly atMs: number; readonly breakdown: CostBreakdown }
   >();
 
-  // `family` is the thread plus its subagents and side chats; forks are their own threads and
-  // don't count toward the source. An empty id matches none. `project_family` adds the project's
-  // threads' subagents wherever they ran, so a thread never costs more than its project; one
-  // filed under another project counts toward both, so project totals must not be summed.
+  // `family` is the thread, its subagents and side chats, plus each fork source's family with a
+  // `cutoff` (forked-from run's end, else fork time; earliest wins) so only earlier turns count.
+  // `project_family` adds subagents wherever they ran; a thread filed under two projects counts
+  // toward both, so project totals must not be summed. An empty id matches none.
   const lineage = (projectId: string, threadId: string) => sql`
       WITH RECURSIVE parents(thread_id, parent_id) AS MATERIALIZED (
         -- Read each parent link once; walking the JSON on every step took a second on a big history.
@@ -191,10 +203,41 @@ const make = Effect.gen(function* () {
             OR json_extract(payload_json, '$.lineage.sideChat') = 1
           )
       ),
-      family(thread_id) AS (
-        SELECT ${threadId}
+      forks(thread_id, parent_id, cutoff) AS MATERIALIZED (
+        SELECT
+          th.thread_id,
+          json_extract(th.payload_json, '$.lineage.parentThreadId'),
+          -- Capped at the fork's creation, so a run finishing later can't move the cut.
+          MIN(
+            COALESCE(
+              (
+                SELECT run.completed_at FROM orchestration_v2_projection_runs run
+                WHERE json_extract(th.payload_json, '$.forkedFrom.type') = 'run'
+                  AND run.run_id = json_extract(th.payload_json, '$.forkedFrom.runId')
+              ),
+              th.created_at
+            ),
+            th.created_at
+          )
+        FROM orchestration_v2_projection_threads th
+        WHERE json_extract(th.payload_json, '$.lineage.parentThreadId') IS NOT NULL
+          AND json_extract(th.payload_json, '$.lineage.relationshipToParent') = 'fork'
+          AND COALESCE(json_extract(th.payload_json, '$.lineage.sideChat'), 0) <> 1
+      ),
+      sources(thread_id, cutoff) AS (
+        SELECT ${threadId}, NULL
         UNION
-        SELECT parents.thread_id FROM parents JOIN family ON parents.parent_id = family.thread_id
+        SELECT forks.parent_id, MIN(forks.cutoff, COALESCE(sources.cutoff, forks.cutoff))
+        FROM forks JOIN sources ON forks.thread_id = sources.thread_id
+      ),
+      family(thread_id, cutoff) AS (
+        SELECT thread_id, cutoff FROM sources
+        UNION
+        SELECT parents.thread_id, family.cutoff FROM parents JOIN family ON parents.parent_id = family.thread_id
+      ),
+      own(thread_id) AS MATERIALIZED (SELECT thread_id FROM family WHERE cutoff IS NULL),
+      inherited(thread_id, cutoff) AS MATERIALIZED (
+        SELECT thread_id, MAX(cutoff) FROM family WHERE cutoff IS NOT NULL GROUP BY thread_id
       ),
       project_family(thread_id) AS (
         SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${projectId}
@@ -202,6 +245,12 @@ const make = Effect.gen(function* () {
         SELECT parents.thread_id FROM parents JOIN project_family ON parents.parent_id = project_family.thread_id
       )
   `;
+
+  // Turn `pt` of the thread's own family, or of a source's family finished by the fork.
+  const ownTurn = sql`pt.thread_id IN (SELECT thread_id FROM own)`;
+  const inheritedTurn = sql`pt.thread_id IN (SELECT thread_id FROM inherited) AND COALESCE(pt.completed_at, pt.started_at) <= (
+    SELECT cutoff FROM inherited WHERE inherited.thread_id = pt.thread_id
+  )`;
 
   // Uncached input is the remainder after cache reads and writes; local commands are skipped.
   const readModelTokens = (input: ProjectCostInput) =>
@@ -216,11 +265,16 @@ const make = Effect.gen(function* () {
         SUM(CASE WHEN is_family THEN MAX(0, input - cached - created) ELSE 0 END) AS threadUncachedInputTokens,
         SUM(CASE WHEN is_family THEN cached ELSE 0 END) AS threadCachedInputTokens,
         SUM(CASE WHEN is_family THEN created ELSE 0 END) AS threadCacheCreationTokens,
-        SUM(CASE WHEN is_family THEN output ELSE 0 END) AS threadOutputTokens
+        SUM(CASE WHEN is_family THEN output ELSE 0 END) AS threadOutputTokens,
+        SUM(CASE WHEN is_inherited THEN MAX(0, input - cached - created) ELSE 0 END) AS inheritedUncachedInputTokens,
+        SUM(CASE WHEN is_inherited THEN cached ELSE 0 END) AS inheritedCachedInputTokens,
+        SUM(CASE WHEN is_inherited THEN created ELSE 0 END) AS inheritedCacheCreationTokens,
+        SUM(CASE WHEN is_inherited THEN output ELSE 0 END) AS inheritedOutputTokens
       FROM (
         SELECT
           pt.thread_id IN (SELECT thread_id FROM project_family) AS in_project,
-          pt.thread_id IN (SELECT thread_id FROM family) AS is_family,
+          (${ownTurn}) OR (${inheritedTurn}) AS is_family,
+          NOT (${ownTurn}) AND (${inheritedTurn}) AS is_inherited,
           COALESCE(
             json_extract(pt.payload_json, '$.model'),
             json_extract(pt.payload_json, '$.turnTokenUsage.models[0]'),
@@ -255,13 +309,19 @@ const make = Effect.gen(function* () {
     const projectEntries = named.flatMap(({ row, model }) =>
       hasTokens(projectTotals(row)) ? [{ model, totals: projectTotals(row) }] : [],
     );
-    const threadEntries =
+    const entriesOf = (totalsOf: (row: ModelTokenRow) => UsageTokenTotals) =>
       input.threadId === undefined
         ? []
         : named.flatMap(({ row, model }) =>
-            hasTokens(threadTotals(row)) ? [{ model, totals: threadTotals(row) }] : [],
+            hasTokens(totalsOf(row)) ? [{ model, totals: totalsOf(row) }] : [],
           );
-    const costs = yield* usage.priceModelTotals([...projectEntries, ...threadEntries]);
+    const threadEntries = entriesOf(threadTotals);
+    const inheritedEntries = entriesOf(inheritedTotals);
+    const costs = yield* usage.priceModelTotals([
+      ...projectEntries,
+      ...threadEntries,
+      ...inheritedEntries,
+    ]);
     const priced = (entries: typeof projectEntries, offset: number) =>
       sumModelCosts(
         entries.map((entry, index) => ({
@@ -269,11 +329,20 @@ const make = Effect.gen(function* () {
           costUsd: costs[offset + index] ?? null,
         })),
       );
+    const inheritedCostUsd = priced(
+      inheritedEntries,
+      projectEntries.length + threadEntries.length,
+    ).costUsd;
     const cost: ProjectCost = {
       project: priced(projectEntries, 0),
       ...(input.threadId === undefined
         ? {}
-        : { thread: priced(threadEntries, projectEntries.length) }),
+        : {
+            thread: {
+              ...priced(threadEntries, projectEntries.length),
+              ...(inheritedCostUsd > 0 ? { inheritedCostUsd } : {}),
+            },
+          }),
     };
 
     if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
@@ -314,7 +383,7 @@ const make = Effect.gen(function* () {
         WHERE json_extract(pt.payload_json, '$.turnTokenUsage.usageStatus') IN ('complete', 'partial')
           AND COALESCE(json_extract(pt.payload_json, '$.turnTokenUsage.localCommand'), 0) = 0
           AND (${input.projectId ?? null} IS NULL OR th.thread_id IN (SELECT thread_id FROM project_family))
-          AND (${input.threadId ?? null} IS NULL OR th.thread_id IN (SELECT thread_id FROM family))
+          AND (${input.threadId ?? null} IS NULL OR (${ownTurn}) OR (${inheritedTurn}))
           AND (${input.since ?? null} IS NULL OR COALESCE(pt.completed_at, pt.started_at) >= ${input.since ?? null})
           AND (${input.until ?? null} IS NULL OR COALESCE(pt.completed_at, pt.started_at) < ${input.until ?? null})
       )

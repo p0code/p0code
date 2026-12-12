@@ -10628,6 +10628,7 @@
   "120eb06b162f0b8e": "Dieser Thread",
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "27e5b6c3dce25523": "Schätzung: Token-Anzahl zu API-Listenpreisen, unabhängig davon, was du deinem Anbieter zahlst",
+  "2d59608851d11244": ["Enthält ~", ["inherited"], " aus der Zeit vor dem Fork"],
   "862aab981d0f5dfa": ["Nicht berücksichtigt, kein bekannter Preis: ", ["models"]],
   "faee49a94a7f52f7": ["Wird in ", ["duration"], " zurückgesetzt · ", ["time"]],
   "15416e1eb3bb4c5f": [["label"], ": ", ["usage"]],

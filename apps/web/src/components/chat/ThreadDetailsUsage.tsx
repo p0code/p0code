@@ -353,6 +353,11 @@ function CostRow({
           <span className="text-muted-foreground">
             {gt`Estimate: token counts at API list prices, whatever you pay your provider`}
           </span>
+          {amount?.inheritedCostUsd === undefined ? null : (
+            <span className="text-muted-foreground">
+              {gt`Includes ~${{ inherited: formatUsd(amount.inheritedCostUsd, locale) }} from before the fork`}
+            </span>
+          )}
           {amount?.partial ? (
             <span className="text-muted-foreground">
               {gt`Left out, no known price: ${{ models: amount.unpricedModels.join(", ") }}`}
