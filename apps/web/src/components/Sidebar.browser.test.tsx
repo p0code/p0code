@@ -637,6 +637,22 @@ describe("sidebar settled pagination", () => {
     await act(() => (retryButton.element() as HTMLButtonElement).click());
     await expect.element(moreButton).toBeInTheDocument();
     expect(settledRows()).toBe(35);
+
+    // Another window collapses its shelf. This window keeps its rows and toggles
+    // from its visible state, even though the stored preference has changed.
+    const key = "t3code:sidebar:settled-expanded";
+    await act(() => {
+      localStorage.setItem(key, "false");
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: "false" }));
+    });
+    expect(shelf.getAttribute("aria-expanded")).toBe("true");
+    expect(settledRows()).toBe(35);
+    await act(() => shelf.click());
+    expect(shelf.getAttribute("aria-expanded")).toBe("false");
+    expect(localStorage.getItem(key)).toBe("false");
+    await act(() => shelf.click());
+    expect(shelf.getAttribute("aria-expanded")).toBe("true");
+    expect(localStorage.getItem(key)).toBe("true");
   });
 });
 
