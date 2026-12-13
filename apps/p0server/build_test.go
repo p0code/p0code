@@ -52,7 +52,7 @@ func TestBuildUpload(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
 		if env != "" {
-			req.Header.Set("X-P0s-Env", env)
+			req.Header.Set("X-Deploy-Env", env)
 		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

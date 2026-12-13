@@ -195,7 +195,7 @@ describe("p0server provider", () => {
       assert.strictEqual(upload?.url.searchParams.get("name"), "web");
       assert.strictEqual(upload?.url.searchParams.get("dockerfile"), "Dockerfile");
       assert.deepStrictEqual(
-        JSON.parse(Buffer.from(upload?.headers["x-p0s-env"] ?? "", "base64").toString()),
+        JSON.parse(Buffer.from(upload?.headers["x-deploy-env"] ?? "", "base64").toString()),
         { API_KEY: "value" },
       );
 

@@ -357,7 +357,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
         HttpClientRequest.bodyUint8Array(archive, "application/gzip"),
         Object.keys(env).length === 0
           ? (request) => request
-          : HttpClientRequest.setHeader("x-p0s-env", Buffer.from(envJson).toString("base64")),
+          : HttpClientRequest.setHeader("x-deploy-env", Buffer.from(envJson).toString("base64")),
       );
       const started = yield* call(connection, request, BuildView, UPLOAD_TIMEOUT).pipe(
         Effect.mapError(toPluginError),

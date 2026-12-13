@@ -40,6 +40,20 @@ Enter an app name and an image such as `traefik/whoami` in the dashboard. If the
 
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
 
+## Deploy from p0code
+
+p0code can send a project folder to p0server, which builds it on the server and runs it at `https://<app>.<base domain>`. You don't need Docker or a registry on your own machine.
+
+1. On the server, run `sudo -u p0server p0s connect`. It prints one line: the panel address and a new API token.
+2. In p0code, open **Settings → Deploy → Add**, choose **Your server (p0server)** and paste that line.
+3. In a thread, open the rocket menu and choose **Deploy to <your server>**. The app is named after the project. Agents can deploy with `deploy_project` too. A project without a deploy target goes to your server when it is the only one linked.
+
+p0code uses the project's Dockerfile. Without one, it writes `.p0code/Dockerfile` for Next.js, Node (with a `start` script) or a static folder. Files that `.dockerignore` excludes are never uploaded, and neither are `.git`, `.env` or `node_modules` when p0code wrote the Dockerfile. The upload is limited to 512 MB once packed. p0server builds one project at a time and keeps the current and previous images of each app, so **Roll back** works without a registry.
+
+Whoever holds the line `p0s connect` printed controls Docker on the server. To cut off a machine, run `p0s token list`, then `p0s token revoke <id>`.
+
+API: `POST /api/deploy/docker/builds?name=<app>&dockerfile=<path>` with a tar or tar.gz build context as the body, plus an optional `X-Deploy-Env` header holding base64 JSON variables. It answers 202 with an image name. Then `GET /api/deploy/docker/builds?image=<image>` reports `queued`, `building`, `deploying`, `ready` (with `url`) or `failed` (with `error` and the end of the build output). Only API tokens can use these routes.
+
 ## The web panel
 
 - **Overview** charts CPU, memory and network for the last hour or day, and shows disk use and uptime. History is kept in memory, so restarting p0server starts the charts over.

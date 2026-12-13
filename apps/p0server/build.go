@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -107,16 +109,17 @@ func lastLines(output []byte, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// X-P0s-Env carries the app's variables as base64 JSON, since the body is the build context.
+// X-Deploy-Env carries the app's variables as base64 JSON, since the body is the build context.
+// Not X-P0s-*: Caddy strips those on the way in, so apps cannot forge sign-in headers.
 func envHeader(r *http.Request) (map[string]string, error) {
-	raw := r.Header.Get("X-P0s-Env")
+	raw := r.Header.Get("X-Deploy-Env")
 	if raw == "" {
 		return nil, nil
 	}
 	data, err := base64.StdEncoding.DecodeString(raw)
 	var env map[string]string
 	if err != nil || json.Unmarshal(data, &env) != nil {
-		return nil, errors.New("X-P0s-Env must be base64 JSON")
+		return nil, errors.New("X-Deploy-Env must be base64 JSON")
 	}
 	return env, nil
 }
@@ -241,7 +244,37 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 		fail("deploy failed: "+err.Error(), nil)
 		return
 	}
+	// Caddy fetches a certificate for a new address on first use; ready means the link works.
+	if s.awaitHTTPS != nil {
+		s.awaitHTTPS(url)
+	}
 	s.builds.update(v, func(v *buildView) { v.State, v.URL = "ready", url })
+}
+
+// Waits up to 90 seconds for https://host to answer through this machine's Caddy with a valid
+// certificate. Any HTTP answer counts, including a sign-in redirect.
+func awaitHTTPS(url string) {
+	host, ok := strings.CutPrefix(url, "https://")
+	if !ok {
+		return
+	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, network, "127.0.0.1:443")
+			},
+			TLSClientConfig: &tls.Config{ServerName: host},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		if response, err := client.Get(url); err == nil {
+			response.Body.Close()
+			return
+		}
+	}
 }
 
 // Removes an app's built images except the ones its current and previous revisions use.

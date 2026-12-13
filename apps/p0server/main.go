@@ -61,7 +61,7 @@ func cli(args []string) error {
 	if dir == "" {
 		return errors.New("data directory cannot be empty")
 	}
-	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds()}
+	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS}
 	switch rest[0] {
 	case "serve":
 		return s.serve(rest[1:])
