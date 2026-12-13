@@ -312,6 +312,7 @@ import * as HostResources from "./resourceTelemetry/HostResources.ts";
 
 import * as ProjectCostService from "./usage/ProjectCostService.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as WrappedService from "./usage/WrappedService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -2023,6 +2024,7 @@ export const layerWsRpc = (
             );
       const usage = yield* UsageService.UsageService;
       const projectCost = yield* ProjectCostService.ProjectCostService;
+      const wrapped = yield* WrappedService.WrappedService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -3749,6 +3751,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverGetUsageDetails]: (input) => projectCost.readDetails(input),
         [WS_METHODS.serverGetProjectCost]: (input) => projectCost.readProjectCost(input),
+        [WS_METHODS.serverGetWrappedYear]: (input) => wrapped.readYear(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),

@@ -43,6 +43,7 @@ import { SidebarAccountProfileToggle } from "./SidebarAccountProfileMenu";
 import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+import { SidebarWrappedNudge } from "./SidebarWrappedNudge";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 
@@ -294,6 +295,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
         <SidebarHostPressureWarning />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
+        <SidebarWrappedNudge />
       </div>
       <SidebarAccountProfileToggle />
       <SidebarUtilityMenu />

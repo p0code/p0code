@@ -558,6 +558,7 @@ import {
   UsageSummary,
   UsageSummaryInput,
 } from "./usage.ts";
+import { WrappedReadError, WrappedYear, WrappedYearInput } from "./wrapped.ts";
 import {
   StorageUsage,
   StorageInspectionError,
@@ -815,6 +816,7 @@ export const WS_METHODS = {
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetUsageDetails: "server.getUsageDetails",
   serverGetProjectCost: "server.getProjectCost",
+  serverGetWrappedYear: "server.getWrappedYear",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1573,6 +1575,12 @@ const WsServerGetProjectCostRpc = Rpc.make(WS_METHODS.serverGetProjectCost, {
   payload: ProjectCostInput,
   success: ProjectCost,
   error: Schema.Union([EnvironmentAuthorizationError, ProjectCostReadError]),
+});
+
+const WsServerGetWrappedYearRpc = Rpc.make(WS_METHODS.serverGetWrappedYear, {
+  payload: WrappedYearInput,
+  success: WrappedYear,
+  error: Schema.Union([EnvironmentAuthorizationError, WrappedReadError]),
 });
 
 const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates, {
@@ -3364,6 +3372,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerGetUsageDetailsRpc,
   WsServerGetProjectCostRpc,
+  WsServerGetWrappedYearRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
