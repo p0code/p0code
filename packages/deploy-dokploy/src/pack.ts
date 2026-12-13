@@ -4,12 +4,44 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
 import { zip } from "fflate";
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_FILES = 10_000;
-const forbidden = (name: string) =>
-  name === ".git" || name === "node_modules" || name.startsWith(".env");
+const isPluginError = Schema.is(PluginError);
+const privateNames = new Set([
+  ".git",
+  "node_modules",
+  ".ssh",
+  ".aws",
+  ".gnupg",
+  ".gcloud",
+  ".azure",
+  ".kube",
+  ".wrangler",
+  ".vercel",
+  ".npmrc",
+  ".netrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+  ".pypirc",
+  ".dockercfg",
+  ".pgpass",
+  ".htpasswd",
+  ".credentials",
+  "credentials.json",
+]);
+const forbidden = (name: string) => {
+  const lower = name.toLowerCase();
+  return (
+    privateNames.has(lower) ||
+    lower.startsWith(".env") ||
+    /^\.dev\.vars(?:\..+)?$/.test(lower) ||
+    /^id_(?:rsa|ed25519|ecdsa|dsa)(?:\..+)?$/.test(lower) ||
+    /\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$/.test(lower)
+  );
+};
 
 export const packProject = Effect.fn("Dokploy.packProject")(
   function* (directory: string, projectRoot: string) {
@@ -27,23 +59,44 @@ export const packProject = Effect.fn("Dokploy.packProject")(
         () => Effect.succeed(""),
       ),
     );
-    const ignore = dockerignore.default().add(ignoreText);
+    const ignore = dockerignore.default({ ignorecase: false }).add(ignoreText);
+    const keeps = ignoreText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("!"))
+      .map(
+        (line) =>
+          line
+            .slice(1)
+            .replace(/^\/|\/$/g, "")
+            .split(/[*?[\\]/, 1)[0] ?? "",
+      );
     const files: Record<string, Uint8Array> = {};
     let size = 0;
     let count = 0;
 
     const walk = Effect.fn("Dokploy.packProject.walk")(function* (
       folder: string,
+      ignored = false,
     ): Effect.fn.Return<void, PluginError | PlatformError.PlatformError> {
-      const entries = yield* fs.readDirectory(path.join(context, folder));
+      const entries = yield* fs.readDirectory(path.join(context, folder)).pipe(
+        Effect.catchIf(
+          () => ignored,
+          () => Effect.succeed([]),
+        ),
+      );
       for (const name of entries) {
         if (forbidden(name)) continue;
         const relativePath = folder === "" ? name : `${folder}/${name}`;
         const absolute = path.join(context, relativePath);
         const stat = yield* fs.lstat(absolute);
         if (stat.type === "Directory") {
-          // Walk ignored directories too: a later ! rule can bring back a nested file.
-          yield* walk(relativePath);
+          const skipped = ignore.ignores(relativePath);
+          const mayKeep = keeps.some(
+            (literal) =>
+              `${relativePath}/`.startsWith(literal) || literal.startsWith(`${relativePath}/`),
+          );
+          if (!skipped || mayKeep) yield* walk(relativePath, skipped);
         } else if (stat.type === "File" && !ignore.ignores(relativePath)) {
           size += Number(stat.size);
           count += 1;
@@ -72,11 +125,12 @@ export const packProject = Effect.fn("Dokploy.packProject")(
     });
     return { bytes, dockerfile: Object.hasOwn(files, "Dockerfile") };
   },
-  Effect.mapError(
-    () =>
-      new PluginError({
-        message:
-          "Could not pack the project. Check folder access and .dockerignore (maximum 100 MiB / 10,000 files).",
-      }),
+  Effect.mapError((error) =>
+    isPluginError(error)
+      ? error
+      : new PluginError({
+          message:
+            "Could not pack the project. Check folder access and .dockerignore (maximum 100 MiB / 10,000 files).",
+        }),
   ),
 );

@@ -10,6 +10,7 @@ export const Environment = Schema.Struct({
   environmentId: Schema.String,
   name: Schema.String,
   applications: Schema.Array(Application),
+  isDefault: Schema.optionalKey(Schema.Boolean),
 });
 export const Project = Schema.Struct({
   projectId: Schema.String,
@@ -28,9 +29,16 @@ export const AppDetail = Schema.Struct({
       host: Schema.String,
       https: Schema.Boolean,
       path: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      enabled: Schema.optionalKey(Schema.Boolean),
+      domainType: Schema.optionalKey(Schema.NullOr(Schema.String)),
     }),
   ),
 });
+
+export class UploadUncertainError extends Schema.TaggedError<UploadUncertainError>()(
+  "UploadUncertainError",
+  {},
+) {}
 
 export const validateOrigin = (value: string | undefined) =>
   Effect.try({
@@ -62,6 +70,7 @@ export const makeClient = (http: HttpClient.HttpClient, origin: string, key: str
     input?: Record<string, unknown> | FormData,
   ) {
     let req = HttpClientRequest.make(method)(`${origin}/api/${endpoint}`);
+    const upload = input instanceof FormData;
     if (input instanceof FormData) req = HttpClientRequest.bodyFormData(req, input);
     else if (input !== undefined && method === "POST")
       req = yield* HttpClientRequest.bodyJson(req, input).pipe(
@@ -75,18 +84,20 @@ export const makeClient = (http: HttpClient.HttpClient, origin: string, key: str
     // Do not follow redirects: the API key is scoped to the origin the person entered.
     const response = yield* http.execute(HttpClientRequest.setHeader(req, "x-api-key", key)).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.timeout("60 seconds"),
+      Effect.timeout(upload ? "10 minutes" : "30 seconds"),
       Effect.mapError(
         () =>
           new PluginError({
             message:
               "Dokploy is unreachable or timed out. Check the URL, certificate and server connection.",
+            ...(upload ? { cause: new UploadUncertainError({}) } : {}),
           }),
       ),
     );
     if (response.status === 401 || response.status === 403)
       return yield* new PluginError({
-        message: "Dokploy rejected the API key. Check the key and its project permissions.",
+        message:
+          "Dokploy rejected the API key or denied this operation. Check the key and its project permissions.",
       });
     if (response.status === 404 || response.status === 405)
       return yield* new PluginError({
@@ -95,15 +106,21 @@ export const makeClient = (http: HttpClient.HttpClient, origin: string, key: str
       });
     if (response.status < 200 || response.status >= 300)
       return yield* new PluginError({
-        message: `Dokploy returned HTTP ${response.status}. Check the application in Dokploy.`,
+        message:
+          response.status === 429
+            ? "Dokploy is rate limited. Wait before trying again."
+            : `Dokploy returned HTTP ${response.status}. Check the application in Dokploy.`,
+        ...(upload && response.status >= 500 ? { cause: new UploadUncertainError({}) } : {}),
       });
     return yield* response.json.pipe(
+      Effect.timeout(upload ? "10 minutes" : "30 seconds"),
       Effect.flatMap(Schema.decodeUnknownEffect(schema)),
       Effect.mapError(
         () =>
           new PluginError({
             message:
               "The server returned an unexpected response. Check that the URL points to a compatible Dokploy server.",
+            ...(upload ? { cause: new UploadUncertainError({}) } : {}),
           }),
       ),
     );

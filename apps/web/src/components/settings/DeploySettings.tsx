@@ -220,6 +220,12 @@ export function ProjectDeploySettings({
               key={JSON.stringify([deployment.accountId, deployment.deploymentId])}
               environmentId={environmentId}
               deployment={deployment}
+              supportsRollback={
+                overview.providers
+                  .find((provider) => provider.pluginId === deployment.pluginId)
+                  ?.supportedOperations?.includes("rollback") ??
+                !["claude-artifacts", "chatgpt-sites"].includes(deployment.pluginId)
+              }
               projectTitle={projectTitle}
               accountName={accountName(deployment.accountId)}
             />
@@ -541,7 +547,7 @@ function ProjectDomains({
       {domains.map((domain) => (
         <a
           key={domain.name}
-          href={`https://${domain.name}`}
+          href={domain.url ?? `https://${domain.name}`}
           target="_blank"
           rel="noreferrer"
           className="font-mono text-xs underline"
@@ -640,11 +646,13 @@ function DeploymentRow({
   deployment,
   projectTitle,
   accountName,
+  supportsRollback,
 }: {
   readonly environmentId: EnvironmentId;
   readonly deployment: DeployRecord;
   readonly projectTitle: string;
   readonly accountName: string;
+  readonly supportsRollback: boolean;
 }) {
   const gt = useGT();
   const status = useEnvironmentQuery(
@@ -659,8 +667,6 @@ function DeploymentRow({
   const [note, setNote] = useState<string | null>(null);
   const state = status.data?.state ?? deployment.state;
   const url = status.data?.url ?? deployment.url;
-  const supportsRollback =
-    deployment.pluginId !== "claude-artifacts" && deployment.pluginId !== "chatgpt-sites";
   // Docker and p0server keep only the previous image, so they cannot restore a chosen deployment.
   const targetsDeployment = !["docker", "p0server"].includes(deployment.pluginId);
   // Progress or the reason it failed, written by the provider in English.

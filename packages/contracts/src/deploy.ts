@@ -141,6 +141,7 @@ export const DeploySource = Schema.Struct({
   projectId: Schema.optionalKey(ProjectId),
   /** Absolute: the project's (or the thread's worktree's) root on this machine. */
   projectRoot: Schema.optionalKey(TrimmedNonEmptyString),
+  projectName: Schema.optionalKey(TrimmedNonEmptyString),
   /** Absolute: where to build or upload from; the root, or a folder inside it. */
   directory: Schema.optionalKey(TrimmedNonEmptyString),
   /** Build-time variables. */
@@ -202,6 +203,8 @@ export type DeployLogsRequest = typeof DeployLogsRequest.Type;
 export const DeployTargetRequest = Schema.Struct({
   account: DeployAccountRef,
   target: DeployTarget,
+  projectId: Schema.optionalKey(ProjectId),
+  environment: Schema.optionalKey(DeployEnvironment),
 });
 export type DeployTargetRequest = typeof DeployTargetRequest.Type;
 
@@ -227,6 +230,7 @@ export type DeployProviderSetEnvInput = typeof DeployProviderSetEnvInput.Type;
 
 export const DeployDomain = Schema.Struct({
   name: TrimmedNonEmptyString,
+  url: Schema.optionalKey(Schema.String),
   verified: Schema.optionalKey(Schema.Boolean),
 });
 export type DeployDomain = typeof DeployDomain.Type;

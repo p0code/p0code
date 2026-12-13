@@ -382,6 +382,9 @@ const make = Effect.gen(function* () {
       );
     }
     const { projectRoot, directory } = resolvedSource ?? (yield* resolveSource(input, mapping));
+    const projectName = path.basename(
+      (yield* workspace.projectRoot(input.projectId)) ?? projectRoot,
+    );
     const environment = input.environment ?? mapping.defaultEnvironment;
     const result = yield* provider
       .deploy({
@@ -392,6 +395,7 @@ const make = Effect.gen(function* () {
           kind: input.sourceKind,
           projectId: input.projectId,
           projectRoot,
+          projectName,
           directory,
           ...(input.branch === undefined ? {} : { branch: input.branch }),
           ...(providerConfigHash === undefined ? {} : { providerConfigHash }),
@@ -937,7 +941,12 @@ const make = Effect.gen(function* () {
     domains: Effect.fn("DeployService.domains")(function* (projectId) {
       const { mapping, ref, provider } = yield* requireMapping(projectId, false);
       return yield* provider
-        .listDomains({ account: ref, target: { kind: mapping.targetKind, id: mapping.targetId } })
+        .listDomains({
+          account: ref,
+          target: { kind: mapping.targetKind, id: mapping.targetId },
+          projectId,
+          environment: mapping.defaultEnvironment,
+        })
         .pipe(Effect.mapError(providerFailed()));
     }),
     projectRoot: workspace.projectRoot,

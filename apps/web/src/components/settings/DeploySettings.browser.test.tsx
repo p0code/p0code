@@ -334,6 +334,40 @@ describe("DeploySettingsPanel", () => {
     });
   });
 
+  it("prefills the Dokploy URL when relinking an expired account", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("dokploy"),
+          label: "Dokploy",
+          icon: null,
+          running: true,
+          link: {
+            accountIdLabel: "Dokploy URL",
+            accountIdPlaceholder: "https://dokploy.example.com",
+            tokenLabel: "API key",
+            hint: "Enter your Dokploy URL and API key.",
+          },
+        },
+      ],
+      accounts: [
+        {
+          ...OVERVIEW.accounts[1]!,
+          pluginId: PluginId.make("dokploy"),
+          teamId: "https://dokploy.example.com",
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Advanced", exact: true }));
+    await expect
+      .element(page.getByRole("textbox", { name: "Dokploy URL" }))
+      .toHaveValue("https://dokploy.example.com");
+  });
+
   it("shows CLI sign-in and offers tokens only under Advanced", async () => {
     setup({
       ...EMPTY_OVERVIEW,
@@ -662,6 +696,44 @@ describe("DeploySettingsPanel", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Logs" }));
     await expect.element(page.getByText(/Deployment ready/)).toBeVisible();
+  });
+
+  it("hides rollback for a provider that does not advertise it", async () => {
+    setup({
+      ...OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("dokploy"),
+          label: "Dokploy",
+          icon: null,
+          running: true,
+          supportedOperations: ["deploy", "logs", "deployment-status"],
+        },
+      ],
+      accounts: [{ ...OVERVIEW.accounts[0]!, pluginId: PluginId.make("dokploy") }],
+      deployments: [
+        {
+          pluginId: PluginId.make("dokploy"),
+          accountId: "acc-biz",
+          deploymentId: "dokploy-1",
+          projectId: PROJECT,
+          threadId: null,
+          targetKind: "docker-app",
+          targetName: "site",
+          environment: "production",
+          branch: null,
+          url: null,
+          state: "ready",
+          createdAt: "2026-12-13T00:00:00Z",
+        },
+      ],
+    });
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Site" />,
+      { router: "/settings/deploy" },
+    );
+    await expect.element(page.getByRole("button", { name: "Logs", exact: true })).toBeVisible();
+    expect(page.getByRole("button", { name: /Roll back/ }).elements()).toHaveLength(0);
   });
 
   it("parses KEY=value env lines cleanly", () => {

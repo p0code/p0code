@@ -9,6 +9,10 @@ import {
   DeployProviderProject,
   DeployProviderSetEnvInput,
   DeployProviderStatus,
+  DeployProviderLinkFields,
+  DeployProviderOperation,
+  DeploySourceKind,
+  DeployTargetKind,
   DeployResult,
   DeployRollbackInput,
   DeployTargetRequest,
@@ -17,10 +21,6 @@ import {
 } from "@t3tools/contracts";
 import type {
   DataSnapshotManifest,
-  DeployProviderLinkFields,
-  DeployProviderOperation,
-  DeploySourceKind,
-  DeployTargetKind,
   HttpQuotaAccount,
   PendingRestore,
   EnvironmentId,
@@ -39,7 +39,7 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
-import type * as Option from "effect/Option";
+import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
@@ -407,6 +407,13 @@ const deploymentInput = input(DeployDeploymentRequest);
 const targetInput = input(DeployTargetRequest);
 const rollbackInput = input(DeployRollbackInput);
 const envInput = input(DeployProviderSetEnvInput);
+const DescriptorMetadata = Schema.Struct({
+  supportedOperations: Schema.optionalKey(Schema.Array(DeployProviderOperation)),
+  supportedTargetKinds: Schema.optionalKey(Schema.Array(DeployTargetKind)),
+  supportedSourceKinds: Schema.optionalKey(Schema.Array(DeploySourceKind)),
+  link: Schema.optionalKey(DeployProviderLinkFields),
+});
+const decodeDescriptorMetadata = Schema.decodeOption(DescriptorMetadata);
 const decodeLogsInput = Schema.decodeUnknownEffect(DeployLogsRequest);
 
 /** Wraps a deploy provider so inputs and outputs are schema-checked at the host boundary. */
@@ -414,7 +421,14 @@ export const checkDeployProvider = (
   descriptor: DeployProviderDescriptor,
   provider: DeployProvider,
 ): StartedDeployProvider => ({
-  descriptor,
+  descriptor: {
+    id: descriptor.id,
+    label: descriptor.label,
+    ...(descriptor.icon === undefined ? {} : { icon: descriptor.icon }),
+    ...Option.getOrElse(decodeDescriptorMetadata(descriptor), () => ({
+      supportedOperations: [],
+    })),
+  },
   link: (value) => checkLink(linkInput(provider.link)(value)),
   unlink: accountInput(provider.unlink),
   status: (account) => checkStatus(accountInput(provider.status)(account)),

@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts";
-import { type DeployProviderStorage, PluginError } from "@t3tools/plugin-api";
+import { type DeployProviderStorage } from "@t3tools/plugin-api";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as UrlParams from "effect/http/UrlParams";
+import * as TestClock from "effect/testing/TestClock";
 import { unzipSync } from "fflate";
 
 import { createDokployDeployProvider } from "./index.ts";
@@ -29,13 +30,19 @@ const fixture = (
   const requests: HttpClientRequest.HttpClientRequest[] = [];
   const stored = new Map<string, string>();
   const storage: DeployProviderStorage = {
-    get: (key) => Effect.sync(() => Option.fromUndefinedOr(stored.get(key))),
+    get: (key) =>
+      Effect.sync(() => {
+        assert.match(key, /^[a-f0-9]{64}$/);
+        return Option.fromUndefinedOr(stored.get(key));
+      }),
     set: (key, value) =>
       Effect.sync(() => {
+        assert.match(key, /^[a-f0-9]{64}$/);
         stored.set(key, value);
       }),
     remove: (key) =>
       Effect.sync(() => {
+        assert.match(key, /^[a-f0-9]{64}$/);
         stored.delete(key);
       }),
   };
@@ -147,17 +154,41 @@ describe("Dokploy deploy provider", () => {
       ];
       let queued = false;
       const createdNames: unknown[] = [];
+      let projectCreated = false;
+      let appCreated = false;
+      let logPoll = 0;
       const test = fixture(async (request) => {
         switch (new URL(request.url).pathname) {
           case "/api/project.all":
-            return json([]);
+            return json(
+              projectCreated
+                ? [
+                    {
+                      projectId: "project-1",
+                      name: "site",
+                      environments: [
+                        {
+                          environmentId: "production",
+                          name: "production",
+                          isDefault: true,
+                          applications: appCreated
+                            ? [{ applicationId: "application-1", name: "site" }]
+                            : [],
+                        },
+                      ],
+                    },
+                  ]
+                : [],
+            );
           case "/api/project.create":
+            projectCreated = true;
             createdNames.push(body(request));
             return json({
               project: { projectId: "project-1", name: "site" },
               environment: { environmentId: "production", name: "production" },
             });
           case "/api/application.create":
+            appCreated = true;
             createdNames.push(body(request));
             return json({ applicationId: "application-1", name: "site" });
           case "/api/application.saveBuildType":
@@ -192,7 +223,10 @@ describe("Dokploy deploy provider", () => {
             });
           case "/api/deployment.readLogs":
             assert.include(UrlParams.toString(request.urlParams), "deploymentId=new");
-            return json(`Building\n${token}\nDone\n`);
+            logPoll += 1;
+            if (logPoll >= 2)
+              deployments = deployments.map((item) => ({ ...item, status: "done" }));
+            return json(logPoll === 1 ? `Building\n${token}\n` : `Building\n${token}\nDone\n`);
           default:
             throw new Error(`Unexpected route ${request.url}`);
         }
@@ -250,12 +284,14 @@ describe("Dokploy deploy provider", () => {
             .state,
           "ready",
         );
+        deployments = deployments.map((item) => ({ ...item, status: "running" }));
         assert.deepEqual(
           yield* provider
             .logs({ account, deploymentId: deployed.deploymentId, follow: true })
             .pipe(Stream.runCollect),
           ["Building", "[redacted]", "Done"],
         );
+        assert.equal(logPoll, 3);
         yield* provider.deploy(input);
         assert.equal(createdNames.length, 2);
         assert.deepEqual(
@@ -263,7 +299,16 @@ describe("Dokploy deploy provider", () => {
             account,
             target: { kind: "docker-app", id: "application-1" },
           }),
-          [{ name: "site.example.com" }],
+          [{ name: "site.example.com", url: "https://site.example.com/" }],
+        );
+        assert.deepEqual(
+          yield* provider.listDomains({
+            account,
+            target: input.target,
+            projectId: input.source.projectId,
+            environment: "production",
+          }),
+          [{ name: "site.example.com", url: "https://site.example.com/" }],
         );
         const crossAccount = yield* provider
           .deploymentStatus({
@@ -276,6 +321,85 @@ describe("Dokploy deploy provider", () => {
           (yield* provider.rollback({ account, target: input.target }).pipe(Effect.result))._tag,
           "Failure",
         );
+        yield* provider.unlink(account);
+        assert.equal(test.stored.size, 0);
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    },
+  );
+
+  it.effect(
+    "keeps uncertain uploads visible, tolerates domain failures, and recovers after queue expiry",
+    () => {
+      let uncertain = true;
+      let row = false;
+      const test = fixture((request) => {
+        switch (new URL(request.url).pathname) {
+          case "/api/project.all":
+            return json([]);
+          case "/api/deployment.all":
+            return json(
+              row
+                ? [{ deploymentId: "second", status: "running", createdAt: "2026-12-13T00:00:00Z" }]
+                : [],
+            );
+          case "/api/application.dropDeployment":
+            if (uncertain) throw new Error(token);
+            return json(true);
+          case "/api/application.one":
+            return json({ message: token }, 503);
+          default:
+            throw new Error("Existing application build configuration must stay untouched");
+        }
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        yield* fs.writeFileString(path.join(root, "index.html"), "test");
+        const provider = yield* createDokployDeployProvider({ storage: test.storage });
+        yield* provider.link({ account, token });
+        const input = {
+          account,
+          target: { kind: "docker-app" as const, id: "existing" },
+          source: { kind: "local-build" as const, projectRoot: root },
+          environment: "production" as const,
+        };
+        const first = yield* provider.deploy(input);
+        const status = yield* provider.deploymentStatus({
+          account,
+          deploymentId: first.deploymentId,
+        });
+        assert.equal(status.state, "queued");
+        assert.include(status.message ?? "", "confirmation was lost");
+        assert.equal((yield* provider.deploy(input).pipe(Effect.result))._tag, "Failure");
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(
+          (yield* provider.deploymentStatus({ account, deploymentId: first.deploymentId })).state,
+          "error",
+        );
+        uncertain = false;
+        const second = yield* provider.deploy(input);
+        row = true;
+        assert.equal(
+          (yield* provider.deploymentStatus({ account, deploymentId: second.deploymentId })).state,
+          "building",
+        );
+        assert.equal(
+          (yield* provider.deploymentStatus({ account, deploymentId: first.deploymentId })).state,
+          "error",
+        );
+        row = false;
+        assert.equal(
+          (yield* provider.deploymentStatus({ account, deploymentId: second.deploymentId })).state,
+          "error",
+        );
+        yield* provider.deploy(input);
+        assert.equal(
+          test.requests.some((request) => request.url.endsWith("saveBuildType")),
+          false,
+        );
+        yield* provider.unlink(account);
+        assert.equal(test.stored.size, 0);
       }).pipe(Effect.scoped, Effect.provide(test.layer));
     },
   );
@@ -287,7 +411,7 @@ describe("Dokploy deploy provider", () => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const root = yield* fs.makeTempDirectoryScoped();
-        for (const dir of [".git", "node_modules", "nested", "output"])
+        for (const dir of [".git", "node_modules", "nested", "output", "case", ".aws"])
           yield* fs.makeDirectory(path.join(root, dir));
         for (const file of [
           "Dockerfile",
@@ -298,6 +422,10 @@ describe("Dokploy deploy provider", () => {
           "nested/.env.prod",
           "output/drop.txt",
           "output/keep.txt",
+          "case/.ENV.prod",
+          ".npmrc",
+          ".aws/credentials",
+          "private.pem",
         ])
           yield* fs.writeFileString(path.join(root, file), "private-or-build");
         yield* fs.symlink(path.join(root, ".env"), path.join(root, "innocent.txt"));
@@ -315,7 +443,7 @@ describe("Dokploy deploy provider", () => {
         const outside = yield* fs.makeTempDirectoryScoped();
         const denied = yield* packProject(outside, root).pipe(Effect.result);
         assert.equal(denied._tag, "Failure");
-        if (denied._tag === "Failure") assert.instanceOf(denied.failure, PluginError);
+        if (denied._tag === "Failure") assert.include(denied.failure.message, "inside the project");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
