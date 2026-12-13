@@ -70,6 +70,7 @@ it.effect.each(
       [true, "settled only"],
       [false, "during continuation"],
       ["question", "during delivery"],
+      [false, "before the turn fails"],
     ] as const
   ).map(([kind, timing]) => ({
     mailbox: kind === true,
@@ -363,8 +364,43 @@ it.effect.each(
       }
       if (timing === "after delivery") yield* worker.drain();
       const delivery =
-        timing === "during delivery" ? yield* worker.runOnce().pipe(Effect.forkScoped) : null;
+        timing === "during delivery" || timing === "before the turn fails"
+          ? yield* worker.runOnce().pipe(Effect.forkScoped)
+          : null;
       if (delivery !== null) yield* Deferred.await(steerEntered);
+      if (timing === "before the turn fails") {
+        const failed = yield* watch(
+          (event) => event.type === "run.updated" && event.payload.status === "failed",
+        );
+        const current = yield* orchestrator.getThreadProjection(threadId);
+        const turn = current.providerTurns[0]!;
+        yield* Queue.offer(events, {
+          type: "turn.terminal",
+          driver,
+          providerThreadId: turn.providerThreadId,
+          providerTurnId: turn.id,
+          runOrdinal: first.runOrdinal,
+          status: "failed",
+          failure: { class: "provider_error", message: "provider disconnected", code: null },
+          threadDisposition: "reusable",
+        });
+        yield* Fiber.join(failed);
+        // The provider never answers the steer, which must not keep the next send waiting.
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("retry"),
+          threadId,
+          messageId: MessageId.make("message:retry"),
+          text: "retry",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        assert.equal(started.at(-1)?.message.text.split("\n").at(-1), "retry");
+        return;
+      }
       const completed = yield* watch(
         (event) =>
           event.type === "run.updated" &&
