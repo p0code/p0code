@@ -53,6 +53,15 @@ export function PluginInstaller({
     allowed ? serverEnvironment.pluginsInstalledList({ environmentId, input: {} }) : null,
   );
   const installed = installations.data;
+  // The catalog knows whether a newer compatible release exists; without it every row offered Update.
+  const shopState = useEnvironmentQuery(
+    allowed
+      ? serverEnvironment.pluginsShopList({ environmentId, input: { installedOnly: true } })
+      : null,
+  );
+  const catalogUpdateAvailable = (id: string) =>
+    shopState.data?.entries.some((state) => state.entry.id === id && state.updateAvailable) ??
+    false;
   const install = useAtomCommand(serverEnvironment.pluginsInstall, { reportFailure: false });
   const setEnabled = useAtomCommand(serverEnvironment.pluginsSetEnabled, { reportFailure: false });
   const update = useAtomCommand(serverEnvironment.pluginsUpdate, { reportFailure: false });
@@ -107,6 +116,7 @@ export function PluginInstaller({
   };
   const refresh = () => {
     installations.refresh();
+    shopState.refresh();
     onChange?.();
   };
   const run = async (action: () => ReturnType<typeof install>) => {
@@ -337,26 +347,31 @@ export function PluginInstaller({
                       </div>
                     ) : null}
                     <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!allowed || busy}
-                        onClick={() => {
-                          setError(null);
-                          if (origin?.kind === "github") {
-                            setUpdateId(record.id);
-                            setSource(origin.url);
-                            setMode("github");
-                          } else if (origin?.kind === "local" && !origin.path) {
-                            setUpdateId(record.id);
-                            setMode("local");
-                          } else if (origin?.kind === "catalog")
-                            void run(() => shopUpdate({ environmentId, input: { id: record.id } }));
-                          else void run(() => update({ environmentId, input: { id: record.id } }));
-                        }}
-                      >
-                        <T>Update</T>
-                      </Button>
+                      {origin?.kind === "catalog" && !catalogUpdateAvailable(record.id) ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!allowed || busy}
+                          onClick={() => {
+                            setError(null);
+                            if (origin?.kind === "github") {
+                              setUpdateId(record.id);
+                              setSource(origin.url);
+                              setMode("github");
+                            } else if (origin?.kind === "local" && !origin.path) {
+                              setUpdateId(record.id);
+                              setMode("local");
+                            } else if (origin?.kind === "catalog")
+                              void run(() =>
+                                shopUpdate({ environmentId, input: { id: record.id } }),
+                              );
+                            else
+                              void run(() => update({ environmentId, input: { id: record.id } }));
+                          }}
+                        >
+                          <T>Update</T>
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"

@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import { EnvironmentId, type PluginManifest, type PluginsInstalledList } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  PluginId,
+  type PluginManifest,
+  type PluginsInstalledList,
+} from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import * as Cause from "effect/Cause";
@@ -12,11 +17,15 @@ const state = vi.hoisted(() => ({
     installations: [],
     stagedManifests: [],
   } as typeof PluginsInstalledList.Type,
+  shop: { entries: [] } as { entries: { entry: { id: string }; updateAvailable: boolean }[] },
   commands: {} as Record<string, ReturnType<typeof vi.fn>>,
   pickFolder: vi.fn(async () => "/fixture/dist"),
 }));
 vi.mock("../../state/query", () => ({
-  useEnvironmentQuery: () => ({ data: state.data, refresh: vi.fn() }),
+  useEnvironmentQuery: (query: string | null) => ({
+    data: query === "shop" ? state.shop : state.data,
+    refresh: vi.fn(),
+  }),
 }));
 vi.mock("../../state/server", async () => {
   const { Atom } = await import("effect/reactivity");
@@ -32,9 +41,14 @@ vi.mock("../../state/server", async () => {
         "pluginsRollback",
         "pluginsRemove",
         "pluginsSetEnabled",
+        "pluginsShopList",
       ].map((name) => [
         name,
-        name === "pluginsInstalledList" ? () => undefined : { name, permissionAtom: () => allowed },
+        name === "pluginsInstalledList"
+          ? () => undefined
+          : name === "pluginsShopList"
+            ? () => "shop"
+            : { name, permissionAtom: () => allowed },
       ]),
     ),
   };
@@ -99,6 +113,7 @@ function stage() {
 }
 function reset() {
   state.data = { snapshot: { plugins: [] }, installations: [], stagedManifests: [] };
+  state.shop = { entries: [] };
   state.commands = {
     pluginsInstall: vi.fn(async () => stage()),
     pluginsUpdate: vi.fn(async () => stage()),
@@ -350,4 +365,42 @@ it("shows where a staged version came from when it differs from the active one",
   );
   await screen.getByRole("button", { name: "Review and activate" }).click();
   await expect.element(screen.getByRole("dialog").getByText("Source: /tmp/other")).toBeVisible();
+});
+
+it("offers Update for a catalog plugin only when the catalog has a newer release", async () => {
+  reset();
+  const record = {
+    id: "fixture",
+    activeVersion: "1.0.0",
+    previousVersion: null,
+    stagedVersion: null,
+    removedDataAt: null,
+    versions: [
+      {
+        version: "1.0.0",
+        source: { kind: "catalog" as const, id: PluginId.make("fixture") },
+        consented: true,
+        consentedCapabilities: [],
+        installedAt: "2026-01-01T00:00:00Z",
+        bundleSha256: "0".repeat(64),
+      },
+    ],
+  };
+  state.data = { ...state.data, installations: [record] };
+  {
+    await using screen = await render(
+      <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+    );
+    await expect.element(screen.getByRole("button", { name: "Roll back" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Update", exact: true }).elements()).toHaveLength(0);
+  }
+  state.shop = { entries: [{ entry: { id: "fixture" }, updateAvailable: true }] };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await screen.getByRole("button", { name: "Update", exact: true }).click();
+  expect(state.commands.pluginsShopUpdate).toHaveBeenCalledWith({
+    environmentId: "local",
+    input: { id: "fixture" },
+  });
 });
