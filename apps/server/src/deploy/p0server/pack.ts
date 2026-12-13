@@ -19,7 +19,7 @@ interface IgnoreRule {
   readonly literal: string;
 }
 
-const escapeRegExp = (text: string): string => text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A `.dockerignore` glob as a regular expression for a whole path, the way Docker reads it. */
 const globToRegExp = (glob: string): RegExp => {
@@ -43,8 +43,8 @@ const globToRegExp = (glob: string): RegExp => {
       if (close === -1) {
         source += "\\[";
       } else {
-        const set = glob.slice(index + 1, close).replace(/^!/, "^");
-        source += `[${set}]`;
+        // Passed through as Go's regexp reads it, so `[!x]` is `!` or `x`, as in Docker.
+        source += glob.slice(index, close + 1);
         index = close;
       }
     } else if (char === "\\" && index + 1 < glob.length) {
@@ -57,6 +57,16 @@ const globToRegExp = (glob: string): RegExp => {
   return new RegExp(`^${source}$`);
 };
 
+/** The pattern as Go's `filepath.Clean` leaves it, relative to the root: `a/./b/../c/` is `a/c`. */
+const cleanPath = (pattern: string): string => {
+  const parts: string[] = [];
+  for (const part of pattern.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part !== "" && part !== ".") parts.push(part);
+  }
+  return parts.join("/");
+};
+
 /**
  * One `.dockerignore` line as a rule. Docker anchors every pattern at the folder root, keeps `*`
  * and `?` within one path segment, and lets `**` span any number.
@@ -65,11 +75,8 @@ export const parseIgnoreLine = (line: string): IgnoreRule | null => {
   const trimmed = line.trim();
   if (trimmed === "" || trimmed.startsWith("#")) return null;
   const keep = trimmed.startsWith("!");
-  const glob = (keep ? trimmed.slice(1) : trimmed)
-    .trim()
-    .replace(/^(\.\/|\/)+/, "")
-    .replace(/\/+$/, "");
-  if (glob === "" || glob === ".") return null;
+  const glob = cleanPath((keep ? trimmed.slice(1) : trimmed).trim());
+  if (glob === "") return null;
   return { pattern: globToRegExp(glob), keep, literal: glob.split(/[*?[\\]/, 1)[0] ?? "" };
 };
 

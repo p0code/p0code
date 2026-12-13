@@ -442,7 +442,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
       Effect.fail(
         new PluginError({
           message:
-            "Set this app's variables in your server's web panel (they stay across deploys), or pass them when deploying.",
+            "Set this app's variables in your server's web panel, or pass them when deploying.",
         }),
       ),
   };

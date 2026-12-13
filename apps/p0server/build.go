@@ -112,6 +112,15 @@ func (b *builds) unfinished(name string) []string {
 	return images
 }
 
+// An upload only replaces an app that uploads made, never one deployed from a registry image,
+// so a project that happens to share its name cannot take that app over.
+func uploadMayReplace(st *state, name string) error {
+	if a, ok := st.Apps[name]; ok && !isBuiltImage(a.Current.Image) {
+		return fmt.Errorf("%s already runs %s on this server; deploy under another app name", name, a.Current.Image)
+	}
+	return nil
+}
+
 func validDockerfile(path string) bool {
 	return dockerfilePattern.MatchString(path) && !slices.Contains(strings.Split(path, "/"), "..")
 }
@@ -188,15 +197,6 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			apiError(w, 400, "invalid", err)
 			return
 		}
-		// An upload only replaces an app that uploads made, never one deployed from a registry
-		// image, so a project that happens to share its name cannot take that app over.
-		if st, err := s.store.read(); err != nil {
-			apiError(w, 500, "failed", err)
-			return
-		} else if a, ok := st.Apps[name]; ok && !isBuiltImage(a.Current.Image) {
-			apiError(w, 409, "invalid", fmt.Errorf("%s already runs %s on this server; deploy under another app name", name, a.Current.Image))
-			return
-		}
 		// The server-wide limits are sized for small JSON requests, not an upload.
 		// The write deadline too: the server's runs from the request start and would drop the reply.
 		uploadWindow := http.NewResponseController(w)
@@ -219,6 +219,18 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			} else {
 				apiError(w, 400, "failed", fmt.Errorf("upload failed: %w", err))
 			}
+			return
+		}
+		// Checked once the upload is in, so the client is reading and sees the answer.
+		st, err := s.store.read()
+		if err != nil {
+			os.Remove(upload.Name())
+			apiError(w, 500, "failed", err)
+			return
+		}
+		if err := uploadMayReplace(&st, name); err != nil {
+			os.Remove(upload.Name())
+			apiError(w, 409, "invalid", err)
 			return
 		}
 		now := time.Now().UTC()
@@ -259,6 +271,10 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 	s.builds.update(v, func(v *buildView) { v.State, v.Output = "deploying", lastLines(out, 200) })
 	url := ""
 	err = s.store.access(func(st *state) error {
+		// Again here: the panel may have deployed an image under this name during the build.
+		if err := uploadMayReplace(st, v.Name); err != nil {
+			return err
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		if err := s.deploy(ctx, st, deployInput{Name: v.Name, Source: source{Kind: "image", Image: v.Image}, Env: env}); err != nil {

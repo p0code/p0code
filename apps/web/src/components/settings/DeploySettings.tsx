@@ -178,6 +178,14 @@ export function ProjectDeploySettings({
     const account = overview.accounts.find((account) => account.id === id);
     return account ? deployAccountDisplayName(account) : id;
   };
+  const mappedAccount = overview.accounts.find(
+    (account) => account.id === overview.mappings[projectId]?.accountId,
+  );
+  // Docker and p0server apps take their variables elsewhere, so they have no editor here.
+  const operations = overview.providers.find(
+    (provider) => provider.pluginId === mappedAccount?.pluginId,
+  )?.supportedOperations;
+  const canEditEnv = operations === undefined || operations.includes("set-env");
 
   return (
     <>
@@ -189,7 +197,7 @@ export function ProjectDeploySettings({
           projectId={projectId}
           overview={overview}
           onDeploy={() => setDialog("deploy")}
-          onEditEnv={() => setDialog("env")}
+          {...(canEditEnv ? { onEditEnv: () => setDialog("env") } : {})}
         />
       </SettingsSection>
       {approvals.length > 0 ? (

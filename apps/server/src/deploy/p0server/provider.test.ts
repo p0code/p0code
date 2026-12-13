@@ -85,6 +85,14 @@ describe("packing", () => {
     assert.isFalse(ignored("*\n!src", "src/index.js"));
     assert.isTrue(ignored("*\n!src/**", "README.md"));
     assert.isTrue(ignored("docs\n!docs/keep.md\ndocs/keep.md", "docs/keep.md"));
+    // Escapes, classes and paths as Docker reads them.
+    assert.isTrue(ignored("\\*.txt", "*.txt"));
+    assert.isFalse(ignored("\\*.txt", "a.txt"));
+    assert.isFalse(ignored("secret\\?.txt", "secretX.txt"));
+    assert.isTrue(ignored("[!x].log", "!.log"));
+    assert.isFalse(ignored("[!x].log", "a.log"));
+    assert.isTrue(ignored("foo/../.env", ".env"));
+    assert.isTrue(ignored("a//b/./c/", "a/b/c/d"));
     assert.isNull(parseIgnoreLine("# comment"));
   });
 

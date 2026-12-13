@@ -50,7 +50,7 @@ p0code can send a project folder to p0server, which builds it on the server and 
 
 p0code uses the project's Dockerfile. Without one, it writes `.p0code/Dockerfile` for Next.js, Node (with a `start` script) or a static folder. Files that `.dockerignore` excludes are never uploaded, and neither are `.git`, `.env` or `node_modules` when p0code wrote the Dockerfile. The upload is limited to 512 MB once packed. p0server builds one project at a time and keeps the current and previous images of each app, so **Roll back** works without a registry.
 
-Set an app's variables, such as `DATABASE_URL`, on its page in the web panel. They stay across deploys from p0code. An upload never replaces an app deployed from a registry image: if the project's name is taken that way, p0server refuses the upload and you pick another app name.
+Set an app's variables, such as `DATABASE_URL`, on its page in the web panel. They stay across deploys from p0code, unless a deploy passes its own variables (an agent can), which then replace the whole set. An upload never replaces an app deployed from a registry image: if the project's name is taken that way, p0server refuses the upload and you pick another app name.
 
 Whoever holds the line `p0s connect` printed controls Docker on the server. To cut off a machine, run `p0s token list`, then `p0s token revoke <id>`.
 
