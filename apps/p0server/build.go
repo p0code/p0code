@@ -31,6 +31,7 @@ const (
 	buildTimeout    = 30 * time.Minute
 	buildOutputTail = 64 << 10
 	keptBuilds      = 50
+	pendingBuilds   = 3
 )
 
 var dockerfilePattern = regexp.MustCompile(`^[A-Za-z0-9._-][A-Za-z0-9._/-]{0,199}$`)
@@ -55,15 +56,20 @@ type builds struct {
 	once        sync.Once
 	initErr     error
 	lastLogSave time.Time
+	uploads     map[string]int64
 	slot        chan struct{}
 }
 
-func newBuilds() *builds { return &builds{slot: make(chan struct{}, 1)} }
+func newBuilds() *builds { return &builds{slot: make(chan struct{}, 1), uploads: map[string]int64{}} }
+
+func (b *builds) path(image string) string {
+	return filepath.Join(b.dir, "builds", digest(image)+".json")
+}
 
 func (b *builds) initialize(st store) error {
 	b.once.Do(func() {
 		b.dir = st.dir
-		data, err := os.ReadFile(filepath.Join(st.dir, "builds.json"))
+		entries, err := os.ReadDir(st.dir)
 		if errors.Is(err, os.ErrNotExist) {
 			return
 		}
@@ -71,7 +77,15 @@ func (b *builds) initialize(st store) error {
 			b.initErr = err
 			return
 		}
-		if err := json.Unmarshal(data, &b.all); err != nil {
+		for _, entry := range entries {
+			if !entry.IsDir() && strings.HasPrefix(entry.Name(), "p0s-context-") {
+				if err := os.Remove(filepath.Join(st.dir, entry.Name())); err != nil {
+					fmt.Fprintln(os.Stderr, "p0s: remove interrupted upload:", err)
+				}
+			}
+		}
+		paths, err := filepath.Glob(filepath.Join(st.dir, "builds", "*.json"))
+		if err != nil {
 			b.initErr = err
 			return
 		}
@@ -80,7 +94,17 @@ func (b *builds) initialize(st store) error {
 			b.initErr = err
 			return
 		}
-		for _, v := range b.all {
+		for _, path := range paths {
+			data, err := os.ReadFile(path)
+			var v buildView
+			if err == nil {
+				err = json.Unmarshal(data, &v)
+			}
+			if err != nil || !appPattern.MatchString(v.Name) || !strings.HasPrefix(v.Image, builtImagePrefix+v.Name+":") || path != b.path(v.Image) {
+				fmt.Fprintln(os.Stderr, "p0s: skipping unreadable build history:", path, err)
+				continue
+			}
+			b.all = append(b.all, &v)
 			if v.State == "ready" || v.State == "failed" {
 				continue
 			}
@@ -90,54 +114,120 @@ func (b *builds) initialize(st store) error {
 				v.State, v.Error = "failed", "The server restarted before this deployment finished. Deploy again to retry."
 			}
 			v.UpdatedAt = time.Now().UTC()
+			if err := b.saveLocked(&v); err != nil {
+				fmt.Fprintln(os.Stderr, "p0s:", err)
+			}
 		}
-		b.initErr = b.saveLocked()
+		slices.SortFunc(b.all, func(a, b *buildView) int { return a.At.Compare(b.At) })
+		b.trimLocked()
 	})
 	return b.initErr
 }
 
-func (b *builds) saveLocked() error {
+func (b *builds) saveLocked(v *buildView) error {
 	if b.dir == "" {
 		return nil
 	}
-	data, err := json.Marshal(b.all)
+	if err := os.MkdirAll(filepath.Join(b.dir, "builds"), 0700); err != nil {
+		return storageError("save build history", err)
+	}
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	if err := atomicWrite(filepath.Join(b.dir, "builds.json"), data, 0600); err != nil {
+	if err := atomicWrite(b.path(v.Image), data, 0600); err != nil {
 		return storageError("save build history", err)
 	}
 	return nil
 }
 
-func (b *builds) add(v *buildView) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	active := 0
-	for _, existing := range b.all {
-		if existing.State != "ready" && existing.State != "failed" {
-			active++
-			if existing.Name == v.Name {
-				return fmt.Errorf("%w: %s already has a deployment in progress", errBuildBusy, v.Name)
-			}
-		}
-	}
-	if active >= 10 {
-		return fmt.Errorf("%w: the build queue is full; try again after a build finishes", errBuildBusy)
-	}
-	previous := slices.Clone(b.all)
-	b.all = append(b.all, v)
+func (b *builds) trimLocked() {
 	for len(b.all) > keptBuilds {
 		index := slices.IndexFunc(b.all, func(v *buildView) bool { return v.State == "ready" || v.State == "failed" })
 		if index < 0 {
-			break
+			return
+		}
+		if b.dir != "" {
+			if err := os.Remove(b.path(b.all[index].Image)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintln(os.Stderr, "p0s: trim build history:", err)
+				return
+			}
 		}
 		b.all = slices.Delete(b.all, index, index+1)
 	}
-	if err := b.saveLocked(); err != nil {
-		b.all = previous
+}
+
+func (b *builds) availableLocked(name string) error {
+	active := len(b.uploads)
+	if _, ok := b.uploads[name]; ok {
+		return fmt.Errorf("%w: %s already has an upload in progress", errBuildBusy, name)
+	}
+	for _, v := range b.all {
+		if v.State != "ready" && v.State != "failed" {
+			active++
+			if v.Name == name {
+				return fmt.Errorf("%w: %s already has a deployment in progress", errBuildBusy, name)
+			}
+		}
+	}
+	if active >= pendingBuilds {
+		return fmt.Errorf("%w: the build queue is full; try again after a build finishes", errBuildBusy)
+	}
+	return nil
+}
+
+func (b *builds) reserveUpload(name string, length int64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.availableLocked(name); err != nil {
 		return err
 	}
+	if length < 0 {
+		length = maxBuildContext
+	}
+	if length > maxBuildContext {
+		return errUploadTooLarge
+	}
+	var disk syscall.Statfs_t
+	if err := syscall.Statfs(b.dir, &disk); err != nil {
+		return storageError("check upload space", err)
+	}
+	required := uint64(length) + (256 << 20)
+	for _, reserved := range b.uploads {
+		required += uint64(reserved)
+	}
+	if uint64(disk.Bavail)*uint64(disk.Bsize) < required {
+		return storageError("start upload", syscall.ENOSPC)
+	}
+	b.uploads[name] = length
+	return nil
+}
+
+func (b *builds) releaseUpload(name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.uploads, name)
+}
+
+var errUploadTooLarge = errors.New("the project is larger than 2 GiB")
+
+func (b *builds) add(v *buildView) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// An admitted upload hands its reservation to this durable queued record.
+	reserved, hadReservation := b.uploads[v.Name]
+	delete(b.uploads, v.Name)
+	if err := b.availableLocked(v.Name); err != nil {
+		if hadReservation {
+			b.uploads[v.Name] = reserved
+		}
+		return err
+	}
+	if err := b.saveLocked(v); err != nil {
+		return err
+	}
+	b.all = append(b.all, v)
+	b.trimLocked()
 	return nil
 }
 
@@ -146,7 +236,7 @@ func (b *builds) update(v *buildView, change func(*buildView)) error {
 	defer b.mu.Unlock()
 	change(v)
 	v.UpdatedAt = time.Now().UTC()
-	return b.saveLocked()
+	return b.saveLocked(v)
 }
 
 func (b *builds) list(name string) []buildView {
@@ -155,7 +245,9 @@ func (b *builds) list(name string) []buildView {
 	result := []buildView{}
 	for i := len(b.all) - 1; i >= 0; i-- {
 		if name == "" || b.all[i].Name == name {
-			result = append(result, *b.all[i])
+			summary := *b.all[i]
+			summary.Output = ""
+			result = append(result, summary)
 		}
 	}
 	return result
@@ -167,7 +259,7 @@ type buildLogKey struct{}
 type buildLogWriter struct {
 	builds *builds
 	view   *buildView
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 }
 
 func (w buildLogWriter) Write(p []byte) (int, error) {
@@ -176,12 +268,12 @@ func (w buildLogWriter) Write(p []byte) (int, error) {
 	defer b.mu.Unlock()
 	tail := tailBuffer{limit: buildOutputTail, data: []byte(w.view.Output), truncated: w.view.Truncated}
 	tail.Write(p)
-	w.view.Output, w.view.Truncated = strings.ToValidUTF8(string(tail.data), "�"), tail.truncated
+	w.view.Output, w.view.Truncated = string(tail.data), tail.truncated
 	w.view.UpdatedAt = time.Now().UTC()
 	// Keep disk writes bounded even for very noisy builds. Every state change flushes too.
 	if time.Since(b.lastLogSave) >= time.Second {
-		if err := b.saveLocked(); err != nil {
-			w.cancel()
+		if err := b.saveLocked(w.view); err != nil {
+			w.cancel(err)
 			return 0, err
 		}
 		b.lastLogSave = time.Now()
@@ -201,7 +293,9 @@ func (b *builds) find(image string) (buildView, bool) {
 	defer b.mu.Unlock()
 	for _, v := range b.all {
 		if v.Image == image {
-			return *v, true
+			snapshot := *v
+			snapshot.Output = strings.ToValidUTF8(snapshot.Output, "�")
+			return snapshot, true
 		}
 	}
 	return buildView{}, false
@@ -255,15 +349,6 @@ func uploadMayReplace(st *state, name string) error {
 
 func validDockerfile(path string) bool {
 	return dockerfilePattern.MatchString(path) && !slices.Contains(strings.Split(path, "/"), "..")
-}
-
-// The last lines of a build log, which is where Docker says what failed.
-func lastLines(output []byte, n int) string {
-	lines := strings.Split(strings.TrimRight(string(output), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
 }
 
 // X-Deploy-Env carries the app's variables as base64 JSON, since the body is the build context.
@@ -341,6 +426,28 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			apiError(w, 400, "invalid", err)
 			return
 		}
+
+		existing, err := s.store.read()
+		if err != nil {
+			apiError(w, 500, "failed", err)
+			return
+		}
+		if err := uploadMayReplace(&existing, name); err != nil {
+			apiError(w, 409, "invalid", err)
+			return
+		}
+		if err := s.builds.reserveUpload(name, r.ContentLength); err != nil {
+			status := http.StatusInsufficientStorage
+			if errors.Is(err, errBuildBusy) {
+				status = http.StatusConflict
+			}
+			if errors.Is(err, errUploadTooLarge) {
+				status = http.StatusRequestEntityTooLarge
+			}
+			apiError(w, status, "failed", err)
+			return
+		}
+		defer s.builds.releaseUpload(name)
 		// The server-wide limits are sized for small JSON requests, not an upload.
 		// The write deadline too: the server's runs from the request start and would drop the reply.
 		uploadWindow := http.NewResponseController(w)
@@ -413,8 +520,10 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 		fail(err.Error(), nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), buildTimeout)
-	defer cancel()
+	ctx, timeout := context.WithTimeout(context.Background(), buildTimeout)
+	defer timeout()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	ctx = context.WithValue(ctx, buildLogKey{}, buildLogWriter{s.builds, v, cancel})
 	input, err := os.Open(contextFile)
 	if err != nil {
@@ -425,6 +534,9 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 	input.Close()
 	if err != nil {
 		message := "The project could not be built. Check the build output below, fix the error and deploy again."
+		if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.DeadlineExceeded) {
+			message = cause.Error()
+		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			message = "The build exceeded the 30-minute limit. Check the build output and try again."
 		}
