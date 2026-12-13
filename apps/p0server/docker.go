@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -50,7 +51,11 @@ func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
 	return out.data, err
 }
 
-type docker struct{ run command }
+type docker struct {
+	run command
+	// Runs a command with stdin; only builds of uploaded projects need it.
+	build func(context.Context, io.Reader, string, ...string) ([]byte, error)
+}
 
 type container struct {
 	ID           string
@@ -113,8 +118,10 @@ func (d docker) inspect(ctx context.Context, name, id string) (container, error)
 }
 
 func (d docker) image(ctx context.Context, r *revision) error {
-	if _, err := d.call(ctx, "pull", "--quiet", "--", r.Image); err != nil {
-		return err
+	if !isBuiltImage(r.Image) {
+		if _, err := d.call(ctx, "pull", "--quiet", "--", r.Image); err != nil {
+			return err
+		}
 	}
 	out, err := d.call(ctx, "image", "inspect", "--", r.Image)
 	if err != nil {

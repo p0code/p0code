@@ -30,10 +30,21 @@ export type DockerDeploySetupResult =
   | { readonly _tag: "approval-required" }
   | { readonly _tag: "failed"; readonly message: string };
 
+/** The linked, turned-on p0server account a project can deploy to in one click, if any. */
+export function linkedServerAccount(overview: DeployOverview) {
+  return overview.accounts.find(
+    (account) =>
+      account.pluginId === "p0server" &&
+      account.enabled !== false &&
+      account.status.state === "linked",
+  );
+}
+
 /**
- * The one-click Docker path: link a Docker account when none is linked, map this project to a
- * Docker app named after it, then deploy the working tree. The Docker provider builds the
- * project's Dockerfile, or writes one for its framework.
+ * The one-click path: map this project to an app named after it, then deploy the working tree.
+ * With `server`, the app runs on that linked p0server; otherwise on this machine's Docker, linked
+ * first when needed. Either way the project's Dockerfile is built, or one written for its
+ * framework.
  */
 export function useDockerDeploySetup() {
   const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
@@ -46,6 +57,8 @@ export function useDockerDeploySetup() {
     readonly projectTitle: string;
     readonly overview: DeployOverview;
     readonly threadId?: ThreadId;
+    /** A linked p0server account to deploy to instead of this machine's Docker. */
+    readonly serverAccountId?: string;
   }): Promise<DockerDeploySetupResult> => {
     const existing = input.overview.accounts.find(
       (account) =>
@@ -53,7 +66,7 @@ export function useDockerDeploySetup() {
         account.enabled !== false &&
         account.status.state === "linked",
     );
-    let accountId = existing?.id;
+    let accountId = input.serverAccountId ?? existing?.id;
     if (accountId === undefined) {
       const linked = await link({
         environmentId: input.environmentId,

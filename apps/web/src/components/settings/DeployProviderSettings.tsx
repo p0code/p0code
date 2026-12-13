@@ -57,6 +57,7 @@ function DeployProviderIcon({ id, icon }: { readonly id: string; readonly icon?:
     case "docker":
       return <ContainerIcon className="size-4" aria-hidden />;
     case "p0deploy":
+    case "p0server":
       return <ServerIcon className="size-4" aria-hidden />;
     case "claude-artifacts":
     case "chatgpt-sites":
@@ -281,11 +282,13 @@ function AddDeployProviderDialog({
   const options = [
     option("vercel", "Vercel"),
     option("cloudflare", "Cloudflare"),
+    option("p0server", gt`Your server (p0server)`),
     option("docker", gt`Docker on this machine`),
     option("p0deploy", gt`Remote server (SSH)`),
     ...providers
       .filter(
-        (provider) => !["vercel", "cloudflare", "docker", "p0deploy"].includes(provider.pluginId),
+        (provider) =>
+          !["vercel", "cloudflare", "p0server", "docker", "p0deploy"].includes(provider.pluginId),
       )
       .map((provider) => option(provider.pluginId, provider.label, provider.icon)),
   ];
@@ -427,6 +430,10 @@ function DeployCredentialSignIn({
   const [failure, setFailure] = useState<string | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
 
+  // p0server has no sign-in page: linking always takes the line `p0s connect` prints.
+  const connectionLine = provider.pluginId === "p0server";
+  const withToken = advanced || connectionLine;
+
   const submit = async () => {
     setBusy(true);
     onBusyChange?.(true);
@@ -437,7 +444,7 @@ function DeployCredentialSignIn({
         pluginId: provider.pluginId,
         ...(account ? { accountId: account.id } : {}),
         ...(advanced && teamId.trim() ? { teamId: teamId.trim() } : {}),
-        ...(advanced && token.trim() ? { token: token.trim() } : {}),
+        ...(withToken && token.trim() ? { token: token.trim() } : {}),
       },
     });
     setToken("");
@@ -468,18 +475,39 @@ function DeployCredentialSignIn({
         <Button
           size="sm"
           variant="outline"
-          disabled={!canLink || busy || (advanced && provider.cliAuth && !token.trim())}
+          disabled={
+            !canLink ||
+            busy ||
+            (advanced && provider.cliAuth && !token.trim()) ||
+            (connectionLine && !token.trim())
+          }
           onClick={() => void submit()}
         >
-          {advanced && token.trim()
-            ? gt`Link with access token`
-            : provider.linkHint
-              ? gt`Link`
-              : gt`Sign in`}
+          {connectionLine
+            ? gt`Link`
+            : advanced && token.trim()
+              ? gt`Link with access token`
+              : provider.linkHint
+                ? gt`Link`
+                : gt`Sign in`}
         </Button>
       }
     >
-      {advanced ? (
+      {connectionLine ? (
+        <div className="py-2">
+          <Input
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            size="sm"
+            value={token}
+            disabled={!canLink || busy}
+            placeholder="https://p0s.example.com/#token=…"
+            aria-label={gt`Connection line from p0s connect`}
+            onChange={(event) => setToken(event.target.value)}
+          />
+        </div>
+      ) : advanced ? (
         <div className="grid gap-2 py-2 sm:grid-cols-2">
           <Input
             type="password"

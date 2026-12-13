@@ -55,18 +55,20 @@ func cli(args []string) error {
 		}
 	}
 	if len(rest) == 0 || rest[0] == "--help" || rest[0] == "-h" {
-		fmt.Println("Usage: p0s [--data-dir PATH] serve | pair | token | config")
+		fmt.Println("Usage: p0s [--data-dir PATH] serve | pair | connect | token | config")
 		return nil
 	}
 	if dir == "" {
 		return errors.New("data directory cannot be empty")
 	}
-	s := service{store: store{dir: dir}, docker: docker{run: run}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}}
+	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS}
 	switch rest[0] {
 	case "serve":
 		return s.serve(rest[1:])
 	case "pair":
 		return s.pairCLI(rest[1:])
+	case "connect":
+		return s.connectCLI(rest[1:])
 	case "token":
 		return s.tokenCLI(rest[1:])
 	case "config":
@@ -138,7 +140,7 @@ func (s service) serve(args []string) error {
 	defer close(stop)
 	go s.reconcile(stop)
 	go s.metrics.run()
-	server := http.Server{Addr: s.listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 6 * time.Minute, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
+	server := http.Server{Addr: s.listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 6 * time.Minute, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 64 << 10}
 	return server.ListenAndServe()
 }
 
@@ -200,6 +202,32 @@ func (s service) pairCLI(args []string) error {
 		fmt.Println(url + "/login")
 	}
 	return nil
+}
+
+// Prints one line p0code takes in Settings → Deploy → Your server: the panel address and a new
+// API token. Anyone holding it controls this server's Docker, so treat it like a password.
+func (s service) connectCLI(args []string) error {
+	flags := flag.NewFlagSet("connect", flag.ContinueOnError)
+	label := flags.String("label", "p0code", "token label")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || len(*label) > 128 {
+		return errors.New("usage: p0s connect [--label LABEL]")
+	}
+	return s.store.access(func(st *state) error {
+		url := st.Config.url(st.Config.Admin)
+		if url == "" {
+			return errors.New("set base-domain and admin-subdomain first")
+		}
+		c, token := issue(st, *label, false)
+		if err := s.store.save(st); err != nil {
+			return err
+		}
+		fmt.Println(url + "/#token=" + token)
+		fmt.Fprintln(os.Stderr, "Token ID:", c.ID, "(revoke with: p0s token revoke "+c.ID+")")
+		return nil
+	})
 }
 
 func (s service) tokenCLI(args []string) error {

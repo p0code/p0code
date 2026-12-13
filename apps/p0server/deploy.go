@@ -100,6 +100,9 @@ type service struct {
 	listen  string
 	run     command
 	metrics *metrics
+	builds  *builds
+	// Called before a build reports ready; nil skips the wait (tests).
+	awaitHTTPS func(url string)
 }
 
 // An explicit redirect, because a wildcard http:// site elsewhere in the Caddyfile
@@ -268,7 +271,23 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 	}
 	a.Current = revision
 	a.label = "deploy"
-	return s.change(ctx, st, i.Name, "replace", a)
+	if err := s.change(ctx, st, i.Name, "replace", a); err != nil {
+		return err
+	}
+	s.pruneKept(ctx, st, i.Name)
+	return nil
+}
+
+// Drops built images no revision of the app can go back to.
+func (s service) pruneKept(ctx context.Context, st *state, name string) {
+	var keep []string
+	if a, ok := st.Apps[name]; ok {
+		keep = append(keep, a.Current.Image)
+		if a.Previous != nil {
+			keep = append(keep, a.Previous.Image)
+		}
+	}
+	s.pruneBuilds(ctx, name, keep...)
 }
 
 func (s service) action(ctx context.Context, st *state, name, action string) error {
@@ -277,8 +296,14 @@ func (s service) action(ctx context.Context, st *state, name, action string) err
 		return errMissing
 	}
 	switch action {
-	case "start", "stop", "restart", "remove":
+	case "start", "stop", "restart":
 		return s.change(ctx, st, name, action, a)
+	case "remove":
+		if err := s.change(ctx, st, name, action, a); err != nil {
+			return err
+		}
+		s.pruneKept(ctx, st, name)
+		return nil
 	case "redeploy":
 		a.label = action
 		previous := a.Current
@@ -298,7 +323,11 @@ func (s service) action(ctx context.Context, st *state, name, action string) err
 		return errors.New("invalid action")
 	}
 	a.Current.At = time.Now().UTC()
-	return s.change(ctx, st, name, "replace", a)
+	if err := s.change(ctx, st, name, "replace", a); err != nil {
+		return err
+	}
+	s.pruneKept(ctx, st, name)
+	return nil
 }
 
 // Recreates the container from the same image with a new environment.
