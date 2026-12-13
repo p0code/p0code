@@ -322,7 +322,7 @@ func (s *signIn) app(w http.ResponseWriter, r *http.Request) {
 			return forApp(record) && matches(record.browser, browser)
 		}, true)
 		if !ok {
-			http.Error(w, "Invalid or expired sign-in", http.StatusForbidden)
+			http.Error(w, "Sign-in expired or is invalid. Return to the app or panel and start sign-in again in the same browser.", http.StatusForbidden)
 			return
 		}
 		const lifetime = 8 * time.Hour
@@ -369,12 +369,12 @@ func (s *signIn) portal(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/auth/start" {
 		record, ok := s.starts.get(r.URL.Query().Get("flow"), current, true)
 		if !ok {
-			http.Error(w, "Invalid or expired sign-in", http.StatusForbidden)
+			http.Error(w, "Sign-in expired or is invalid. Return to the app or panel and start sign-in again in the same browser.", http.StatusForbidden)
 			return
 		}
 		config, _, err := oauthConfig(ctx, st.Provider, admin)
 		if err != nil {
-			http.Error(w, "Sign-in provider unavailable", http.StatusBadGateway)
+			http.Error(w, "The sign-in provider could not be reached. Return to the app and try again in a few minutes.", http.StatusBadGateway)
 			return
 		}
 		record.verifier, record.nonce = oauth2.GenerateVerifier(), secret()
@@ -402,20 +402,20 @@ func (s *signIn) portal(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
 	code := r.URL.Query().Get("code")
 	if browser == "" || state == "" || code == "" {
-		http.Error(w, "Invalid or expired sign-in", http.StatusForbidden)
+		http.Error(w, "Sign-in expired or is invalid. Return to the app or panel and start sign-in again in the same browser.", http.StatusForbidden)
 		return
 	}
 	record, ok := s.callbacks.get(state, func(record loginRecord) bool {
 		return current(record) && matches(record.callbackBrowser, digest(browser))
 	}, true)
 	if !ok {
-		http.Error(w, "Invalid or expired sign-in", http.StatusForbidden)
+		http.Error(w, "Sign-in expired or is invalid. Return to the app or panel and start sign-in again in the same browser.", http.StatusForbidden)
 		return
 	}
 	browserCookie(w, oauthCookie, "", -1)
 	record.identity, err = authenticate(ctx, st.Provider, admin, code, record)
 	if err != nil {
-		http.Error(w, "Sign-in failed or account is not allowed", http.StatusForbidden)
+		http.Error(w, "Sign-in failed or this account is not allowed. Try again with an allowed account, or ask the server owner to check access settings.", http.StatusForbidden)
 		return
 	}
 	ticket := s.tickets.put(record, time.Minute)

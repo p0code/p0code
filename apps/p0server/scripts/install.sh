@@ -1,31 +1,144 @@
 #!/bin/sh
 set -eu
-if [ "$(id -u)" -ne 0 ] || [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
-  echo "Usage: sudo scripts/install.sh /path/to/p0s-linux-binary" >&2
-  exit 2
+
+usage() {
+  echo 'Usage: sudo sh install.sh [--version RELEASE_TAG | /path/to/p0s-linux-binary]'
+  echo 'Installs Docker and Caddy if missing, backs up an existing install, and starts p0server.'
+}
+fail() { echo "p0server install: $*" >&2; exit 1; }
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+[ "$(id -u)" -eq 0 ] || fail 'Run this installer as root (sudo sh install.sh).'
+[ "$(uname -s)" = Linux ] || fail 'A Linux host with systemd is required.'
+[ -d /run/systemd/system ] || fail 'systemd must be running. Use a VPS booted with systemd.'
+command -v flock >/dev/null || fail 'Install util-linux (flock) first.'
+exec 9>/run/lock/p0server-install.lock
+flock -n 9 || fail 'Another p0server installer is running.'
+
+version=latest
+binary=
+case "$#" in
+  0) ;;
+  1) [ -f "$1" ] || fail 'Expected a local binary, or --version RELEASE_TAG.'; binary=$(realpath "$1") ;;
+  2) [ "$1" = --version ] || fail 'Use --version RELEASE_TAG.'; version=$2 ;;
+  *) usage >&2; exit 2 ;;
+esac
+case "$version" in ''|*[!A-Za-z0-9._-]*) fail 'Invalid release tag.' ;; esac
+work=$(mktemp -d)
+backup=
+was_active=false
+replaced=false
+cleanup() {
+  status=$?
+  set +e
+  trap - EXIT HUP INT TERM
+  if [ "$status" -ne 0 ] && [ -n "$backup" ]; then
+    if [ "$replaced" = true ] && [ -f "$backup/p0s" ]; then
+      install -m 0755 "$backup/p0s" /usr/local/bin/p0s.new && mv -f /usr/local/bin/p0s.new /usr/local/bin/p0s
+      if [ -f "$backup/p0server.service" ]; then cp -p "$backup/p0server.service" /etc/systemd/system/p0server.service; fi
+      systemctl daemon-reload || true
+    fi
+    if [ "$was_active" = true ]; then systemctl restart p0server.service || true; fi
+    echo "Install failed. Previous binary/unit restored when available. Backup kept at $backup; check journalctl -u p0server -n 80 --no-pager." >&2
+  fi
+  rm -rf "$work"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' HUP TERM
+if [ -n "$binary" ]; then
+  unit=$(dirname "$(realpath "$0")")/p0server.service
+  [ -f "$unit" ] || fail 'Local installs need p0server.service beside install.sh.'
+else
+  command -v curl >/dev/null || fail 'Install curl and ca-certificates first: apt-get update && apt-get install -y curl ca-certificates'
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) fail 'Supported architectures: amd64 and arm64.' ;;
+  esac
+  releases=https://github.com/p0code/p0code/releases
+  if [ "$version" = latest ]; then
+    resolved=$(curl --fail --silent --show-error --location --retry 3 --output /dev/null --write-out '%{url_effective}' "$releases/latest")
+    version=${resolved##*/}
+  fi
+  asset=p0s-linux-$arch.tar.gz
+  echo "Downloading p0server $version ($arch)…"
+  for file in "$asset" "$asset.sha256"; do
+    curl --fail --silent --show-error --location --retry 3 "$releases/download/$version/$file" -o "$work/$file" || fail "Release $version has no downloadable $file. Choose a release containing p0s assets with --version TAG."
+  done
+  [ "$(awk -v name="$asset" 'NF == 2 && $2 == name && length($1) == 64 && $1 !~ /[^0-9a-f]/ {n++} END {print n+0}' "$work/$asset.sha256")" = 1 ] || fail 'Release checksum must name the downloaded archive.'
+  (cd "$work" && sha256sum --check "$asset.sha256") || fail 'Checksum verification failed; nothing was installed.'
+  tar -xzf "$work/$asset" -C "$work" p0s p0server.service
+  binary=$work/p0s
+  unit=$work/p0server.service
 fi
-if ! getent group docker >/dev/null; then
-  echo "Install Docker first so the docker group exists." >&2
-  exit 1
-fi
+
+command -v curl >/dev/null || fail 'Install curl and ca-certificates first.'
+for dependency in docker caddy; do
+  if ! command -v "$dependency" >/dev/null; then
+    command -v apt-get >/dev/null || fail "Install $dependency first. Automatic dependency setup supports Ubuntu/Debian."
+    if [ "$dependency" = docker ]; then package=docker.io; else package=caddy; fi
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$package"
+  fi
+done
+systemctl enable --now docker caddy
 getent group p0server >/dev/null || groupadd --system p0server
 id p0server >/dev/null 2>&1 || useradd --system --gid p0server --home-dir /var/lib/p0server --shell /usr/sbin/nologin p0server
+getent group docker >/dev/null || fail 'Docker must provide a docker group with access to its socket.'
 usermod -aG docker p0server
 install -d -m 0700 -o p0server -g p0server /var/lib/p0server
 mkdir -p /etc/caddy/conf.d
 snippet=/etc/caddy/conf.d/p0server.caddy
-if [ -L "$snippet" ]; then
-  echo "Expected a regular Caddy snippet at $snippet" >&2
-  exit 1
+[ ! -L "$snippet" ] || fail "Expected a regular Caddy snippet at $snippet"
+[ ! -e "$snippet" ] || [ -f "$snippet" ] || fail "Expected a regular Caddy snippet at $snippet"
+
+systemctl is-active --quiet p0server.service && was_active=true
+if [ -e /usr/local/bin/p0s ] || [ -e /var/lib/p0server/state.json ]; then
+  install -d -m 0700 /var/backups/p0server
+  backup=$(mktemp -d /var/backups/p0server/"$(date -u +%Y%m%dT%H%M%SZ)".XXXXXX)
+  if [ "$was_active" = true ]; then systemctl stop p0server.service; fi
+  # CLI commands take this same lock; do not snapshot a half-finished change.
+  (
+    flock -x 8
+    for file in /var/lib/p0server/state.json /usr/local/bin/p0s /etc/systemd/system/p0server.service "$snippet" /etc/caddy/Caddyfile; do
+      if [ -f "$file" ]; then cp -p "$file" "$backup/$(basename "$file")"; fi
+    done
+  ) 8>/var/lib/p0server/state.lock
+  chown p0server:p0server /var/lib/p0server/state.lock
+  echo "Backup: $backup (contains secrets; keep it private)."
 fi
-if [ ! -e "$snippet" ]; then
-  install -m 0644 -o p0server -g p0server /dev/null "$snippet"
-else
-  test -f "$snippet"
-  chown p0server:p0server "$snippet"
-  chmod 0644 "$snippet"
+if [ ! -s "$snippet" ]; then printf '# Managed by p0server\n' > "$snippet"; fi
+chown p0server:p0server "$snippet"
+chmod 0644 "$snippet"
+if ! grep -Eq '^[[:space:]]*import[[:space:]]+/etc/caddy/conf.d/\*.caddy[[:space:]]*$' /etc/caddy/Caddyfile; then
+  cp -p /etc/caddy/Caddyfile "$work/Caddyfile"
+  printf '\nimport /etc/caddy/conf.d/*.caddy\n' >> /etc/caddy/Caddyfile
+  if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; then
+    cp -p "$work/Caddyfile" /etc/caddy/Caddyfile
+    if [ "$was_active" = true ]; then systemctl start p0server.service; fi
+    fail 'Caddy configuration is invalid. Restored the original Caddyfile; check its imports before retrying.'
+  fi
 fi
-install -m 0755 "$1" /usr/local/bin/p0s
-install -m 0644 "$(dirname "$0")/p0server.service" /etc/systemd/system/p0server.service
+systemctl reload caddy
+replaced=true
+install -m 0755 "$binary" /usr/local/bin/p0s.new
+mv -f /usr/local/bin/p0s.new /usr/local/bin/p0s
+install -m 0644 "$unit" /etc/systemd/system/p0server.service
 systemctl daemon-reload
 systemctl enable p0server.service
+systemctl restart p0server.service
+if ! curl --fail --silent --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3780/login -o /dev/null; then
+  fail 'p0server did not become ready. Check: journalctl -u p0server -n 80 --no-pager. The backup is kept.'
+fi
+cat <<'NEXT'
+p0server is running. Next, point *.apps.example.com at this VPS, open TCP 80/443
+in the VPS firewall, and substitute your domain in these commands:
+  sudo -u p0server p0s config set base-domain apps.example.com
+  sudo -u p0server p0s config set tls on
+  sudo -u p0server p0s config set admin-subdomain deploy
+  sudo -u p0server p0s pair
+Then open the printed panel URL and enter the one-time code.
+To link p0code: sudo -u p0server p0s connect
+To upgrade: rerun this installer. Existing configuration and apps are kept.
+NEXT
