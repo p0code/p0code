@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { detectProject } from "../detect.ts";
 import { contextFiles, isIgnored, packContext, parseIgnoreLine } from "./pack.ts";
 import {
   buildFailureMessage,
@@ -169,6 +170,48 @@ describe("packing", () => {
     assert.include(await contextFiles(intended, "Dockerfile"), ".env.production");
     assert.notInclude(await contextFiles(intended, "Dockerfile"), ".env");
   });
+
+  it.effect(
+    "keeps example env files with p0code's ignore file, without walking ignored folders",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(() =>
+          tempProject({
+            "package.json": JSON.stringify({ scripts: { start: "node server.js" } }),
+            "server.js": "",
+            ".env": "SECRET=1",
+            ".env.example": "SECRET=",
+            "node_modules/x/.env.example": "",
+          }),
+        );
+        const detection = yield* detectProject(root);
+        const locked = NodePath.join(root, "node_modules/x");
+        const files = yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(NodePath.join(root, ".p0code"));
+          await NodeFSP.writeFile(
+            NodePath.join(root, ".p0code/Dockerfile.dockerignore"),
+            detection?.generatedDockerignore ?? "",
+          );
+          await NodeFSP.writeFile(
+            NodePath.join(root, ".p0code/Dockerfile"),
+            detection?.generated ?? "",
+          );
+          // An unreadable ignored folder proves the walk never goes in.
+          await NodeFSP.chmod(locked, 0o000);
+          try {
+            return await contextFiles(root, ".p0code/Dockerfile");
+          } finally {
+            await NodeFSP.chmod(locked, 0o755);
+          }
+        });
+        assert.deepStrictEqual(files, [
+          ".env.example",
+          ".p0code/Dockerfile",
+          "package.json",
+          "server.js",
+        ]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it("walks into an ignored folder when a ! rule keeps something there", async () => {
     const root = await tempProject({

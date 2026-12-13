@@ -87,6 +87,8 @@ describe("detectProject", () => {
           expect(detection?.generated).toContain("FROM nginx:alpine");
           expect(detection?.generatedDockerignore).toContain(".npmrc");
           expect(detection?.generatedDockerignore).toContain("package*.json");
+          // nginx serves the folder as files, so example env files would be public.
+          expect(detection?.generatedDockerignore).not.toContain("!**/.env.example");
         }),
     ).pipe(Effect.runPromise);
   });

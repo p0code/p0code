@@ -43,8 +43,8 @@ page under **Settings → Projects**.
 
 When a project has no Dockerfile, p0code writes `.p0code/Dockerfile` from what it finds and builds
 that, after checking that Docker is on and reachable. It also writes
-`.p0code/Dockerfile.dockerignore` so host `node_modules`, `.git`, `.next` and `.env*` never leak into
-the image; that ignore file is refreshed on later deploys (once it carries p0code's header) and
+`.p0code/Dockerfile.dockerignore` so host `node_modules`, `.git`, `.next` and `.env*` files never leak into
+the image (a project that builds keeps `.env.example` and `.env.sample`); that ignore file is refreshed on later deploys (once it carries p0code's header) and
 keeps the patterns from your own root `.dockerignore`. It understands Next.js, Node apps with a
 `start` script, Vite and Create React App sites (built, then served by nginx with routes falling
 back to `index.html`), plain static folders, and `yarn.lock` besides `bun.lock`, `pnpm-lock.yaml` and
@@ -52,7 +52,8 @@ back to `index.html`), plain static folders, and `yarn.lock` besides `bun.lock`,
 files, `.npmrc`, lockfiles and `src` are left out of that image. Edit or delete the generated
 Dockerfile whenever you like — a Dockerfile you wrote is always used instead. p0code never
 overwrites the generated Dockerfile, so delete it to get a fresh one on the next deploy. `.env`
-files at any depth stay out of the image except `.env.example` and `.env.sample`; add a `!` line
+files at any depth stay out of the image, except `.env.example` and `.env.sample` in a project that
+builds; add a `!` line
 such as `!.env.production` to your `.dockerignore` to ship one on purpose.
 
 Roll back on the header button restores Docker's previous image. Providers that cannot target a

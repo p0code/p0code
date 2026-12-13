@@ -115,8 +115,8 @@ const generatedDockerignore = (rootIgnore: string | null, staticOnly: boolean): 
     "**/.git",
     "**/.env",
     "**/.env.*",
-    "!**/.env.example",
-    "!**/.env.sample",
+    // A static image serves its folder as files, so even example env files stay out of it.
+    ...(staticOnly ? [] : ["!**/.env.example", "!**/.env.sample"]),
     "**/node_modules",
     ".next",
     ".p0code",

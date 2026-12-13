@@ -20,6 +20,8 @@ interface IgnoreRule {
   readonly keep: boolean;
   /** The rule's text before its first wildcard, to tell which folders it can reach into. */
   readonly literal: string;
+  /** The cleaned glob, without the `!`. */
+  readonly glob: string;
 }
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -86,7 +88,12 @@ export const parseIgnoreLine = (line: string): IgnoreRule | null => {
   const keep = trimmed.startsWith("!");
   const glob = cleanPath((keep ? trimmed.slice(1) : trimmed).trim());
   if (glob === "") return null;
-  return { pattern: globToRegExp(glob), keep, literal: glob.split(/[*?[\\]/, 1)[0] ?? "" };
+  return {
+    pattern: globToRegExp(glob),
+    keep,
+    literal: glob.split(/[*?[\\]/, 1)[0] ?? "",
+    glob,
+  };
 };
 
 /**
@@ -118,6 +125,8 @@ const DEFAULT_UPLOAD_IGNORE = [
   "**/node_modules",
 ];
 
+const EXAMPLE_ENV_KEEPS = new Set(["**/.env.example", "**/.env.sample"]);
+
 /** The rules in order, and the project's own `!` rules, which may reach into ignored folders. */
 const readIgnore = async (context: string, dockerfile: string) => {
   const parse = (lines: ReadonlyArray<string>) =>
@@ -128,7 +137,12 @@ const readIgnore = async (context: string, dockerfile: string) => {
     const text = await NodeFSP.readFile(`${context}/${candidate}`, "utf8").catch(() => null);
     if (text !== null) {
       const own = parse(text.split(/\r?\n/));
-      return { rules: [...defaults, ...own], keeps: own.filter((rule) => rule.keep) };
+      return {
+        rules: [...defaults, ...own],
+        // The example-env exceptions p0code writes only matter outside ignored folders; letting
+        // them reach in would walk every node_modules and .git.
+        keeps: own.filter((rule) => rule.keep && !EXAMPLE_ENV_KEEPS.has(rule.glob)),
+      };
     }
   }
   return { rules: defaults, keeps: [] };
