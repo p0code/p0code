@@ -311,4 +311,17 @@ func TestRoutesAndRollback(t *testing.T) {
 		}
 	}
 
+	startError = "permission denied while trying to connect to the Docker daemon socket"
+	_, err = s.docker.call(ctx, "start", st.Apps["one"].ID)
+	var misclassified *startupError
+	if err == nil || errors.As(err, &misclassified) {
+		t.Fatalf("Docker permission failure blamed on CMD: %v", err)
+	}
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	_, err = s.docker.call(canceled, "start", st.Apps["one"].ID)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("startup cancellation lost: %v", err)
+	}
+
 }

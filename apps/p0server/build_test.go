@@ -165,7 +165,7 @@ func TestBuiltImagesSkipPullAndArePruned(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	r := revision{Image: "p0s-build/web:3"}
+	r := revision{Image: "p0s-build/web:3", PortAutomatic: true}
 	if err := d.image(context.Background(), &r); err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +180,11 @@ func TestBuiltImagesSkipPullAndArePruned(t *testing.T) {
 	if err := d.inspectImage(context.Background(), r.ImageID, &r); err != nil || r.Port != 8080 {
 		t.Fatalf("explicit port overridden: port=%d err=%v", r.Port, err)
 	}
+	r.Port = 0
+	if err := d.inspectImage(context.Background(), r.ImageID, &r); err != nil || r.Port != 0 {
+		t.Fatalf("legacy portless revision inferred PORT or EXPOSE: port=%d err=%v", r.Port, err)
+	}
+
 	calls = nil
 	service{docker: d}.pruneBuilds(context.Background(), "web", "p0s-build/web:3", "p0s-build/web:2")
 	if !slices.Contains(calls, "image rm -- p0s-build/web:1") || slices.Contains(calls, "image rm -- p0s-build/web:2") || slices.Contains(calls, "image rm -- p0s-build/web:3") {

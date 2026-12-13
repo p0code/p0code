@@ -98,7 +98,11 @@ const labelPrefix = "dev.p0code.deploy."
 func (d docker) call(ctx context.Context, args ...string) ([]byte, error) {
 	out, err := d.run(ctx, "docker", args...)
 	if err != nil {
+		if ctx.Err() != nil {
+			return out, fmt.Errorf("Docker %s did not finish: %w", args[0], ctx.Err())
+		}
 		message := strings.ToLower(string(out))
+		entrypointFailure := strings.Contains(message, "exec:") || strings.Contains(message, "exec ") || strings.Contains(message, "executable file")
 		switch {
 		case strings.Contains(message, "no space left"), strings.Contains(message, "disk quota exceeded"):
 			return out, errors.New("Docker ran out of disk space. Free space on the server and deploy again.")
@@ -108,15 +112,16 @@ func (d docker) call(ctx context.Context, args ...string) ([]byte, error) {
 			return out, errors.New("The requested host port is already in use. Choose another host port or let Docker assign one.")
 		case strings.Contains(message, "pull access denied"), strings.Contains(message, "unauthorized"), strings.Contains(message, "manifest unknown"), strings.Contains(message, "no such image"):
 			return out, errors.New("Docker could not find or access the image. Check its name and tag and the server's registry login.")
+		case strings.Contains(message, "permission denied") && !entrypointFailure:
+			return out, errors.New("Docker denied access. Check the p0server user's permission to use Docker.")
 		case args[0] == "start":
+			summary := "Docker could not start the app. Check Docker and the startup diagnostics."
+			if entrypointFailure {
+				summary = "The app could not start. Check that its Dockerfile CMD or ENTRYPOINT exists and is executable."
+			}
 			tail := tailBuffer{limit: buildOutputTail}
 			tail.Write(out)
-			return out, &startupError{message: "The app could not start. Check that its Dockerfile CMD or ENTRYPOINT exists and is executable.", output: string(tail.data)}
-		case strings.Contains(message, "permission denied"):
-			return out, errors.New("Docker denied access. Check the p0server user's permission to use Docker.")
-		}
-		if ctx.Err() != nil {
-			return out, fmt.Errorf("Docker %s did not finish: %w", args[0], ctx.Err())
+			return out, &startupError{message: summary, output: string(tail.data)}
 		}
 		return out, fmt.Errorf("Docker could not %s the app. Check the server's Docker service and logs.", args[0])
 	}
@@ -167,6 +172,9 @@ func (d docker) inspectImage(ctx context.Context, image string, r *revision) err
 		return errors.New("invalid Docker image inspect response")
 	}
 	r.ImageID = images[0].ID
+	if !r.PortAutomatic && r.Port == 0 {
+		return nil
+	}
 	if r.Port == 0 {
 		raw, specified := r.Env["PORT"]
 		if !specified {
