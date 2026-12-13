@@ -7,6 +7,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   AccountProfileId,
+  AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -1572,6 +1573,75 @@ describe("DeployService", () => {
     );
   });
 
+  /** A deploy server that follows p0code's release, keyed by the token it was linked with. */
+  const updateCalls: Array<string> = [];
+  const selfUpdatingBuiltin: BuiltinDeployProvider = {
+    ...shadowingBuiltin,
+    info: { ...shadowingBuiltin.info, id: "box-deploy", label: "Box" },
+    provider: checkDeployProvider(
+      { id: "box-deploy", label: "Box", icon: "server" },
+      {
+        ...offStub(),
+        link: (input) =>
+          Effect.succeed({ _tag: "linked" as const, accountLabel: input.token ?? "box" }),
+      },
+    ),
+    serverUpdates: {
+      status: (account) =>
+        account.accountId.endsWith("gone")
+          ? Effect.fail(new PluginError({ message: "This server is not linked." }))
+          : Effect.succeed({ host: "box.example.com", version: "0.2.7", canUpdate: true }),
+      update: (account, version) =>
+        Effect.suspend(() => {
+          updateCalls.push(`${account.accountId}:${version}`);
+          return version === "9.9.9"
+            ? Effect.fail(new PluginError({ message: "Release v9.9.9 has no p0s assets." }))
+            : Effect.succeed({ status: "updated" as const, version });
+        }),
+    },
+  };
+
+  it.layer(
+    layerFor([], Layer.succeed(BuiltinDeployProviders, [selfUpdatingBuiltin, shadowingBuiltin])),
+  )((it) => {
+    it.effect("lists enabled deploy servers and moves one to a release", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const box = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN, label: "VPS" });
+        const off = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN });
+        yield* deploy.updateAccount({ accountId: off.accountId, enabled: false });
+        // Other providers have nothing to update.
+        yield* deploy.link({ pluginId: "fake-deploy", token: TOKEN });
+
+        assert.deepStrictEqual(yield* deploy.serverHosts, [
+          {
+            accountId: box.accountId,
+            label: "VPS",
+            host: "box.example.com",
+            version: "0.2.7",
+            canUpdate: true,
+          },
+        ]);
+        assert.deepStrictEqual(
+          yield* deploy.updateServerHost({ accountId: box.accountId, version: "0.2.8" }),
+          { status: "updated", version: "0.2.8" },
+        );
+        assert.deepStrictEqual(updateCalls, [`${box.accountId}:0.2.8`]);
+        const failed = yield* deploy
+          .updateServerHost({ accountId: box.accountId, version: "9.9.9" })
+          .pipe(Effect.flip);
+        assert.deepStrictEqual(
+          [failed.reason, failed.message],
+          ["provider-failed", "Release v9.9.9 has no p0s assets."],
+        );
+        assert.strictEqual(
+          yield* reasonOf(deploy.updateServerHost({ accountId: off.accountId, version: "0.2.8" })),
+          "account-disabled",
+        );
+      }),
+    );
+  });
+
   it.layer(layerFor([], Layer.succeed(BuiltinDeployProviders, [p0deployBuiltin])))((it) => {
     it.effect("re-holds a p0deploy approval when its config changes before approval", () =>
       Effect.gen(function* () {
@@ -1777,9 +1847,14 @@ describe("DeployService", () => {
       WS_METHODS.deployStatus,
       WS_METHODS.deployLogs,
       WS_METHODS.deployDomains,
+      WS_METHODS.deployServerHosts,
     ]) {
       assert.deepStrictEqual(scopes(method), [AuthOrchestrationReadScope]);
     }
+    // Restarting a deploy server on a new release is maintenance, like a p0code server update.
+    assert.deepStrictEqual(scopes(WS_METHODS.deployUpdateServerHost), [
+      AuthEnvironmentMaintainScope,
+    ]);
     for (const method of [
       WS_METHODS.deployLink,
       WS_METHODS.deployUnlink,

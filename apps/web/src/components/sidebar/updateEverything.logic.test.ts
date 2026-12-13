@@ -418,6 +418,9 @@ describe("runUpdateEverything", () => {
     const calls: string[] = [];
     const result = await runUpdateEverything({
       downloadLocal: async () => false,
+      updateDeployServers: async () => {
+        calls.push("deploy");
+      },
       updateProviders: async () => {
         calls.push("providers");
       },
@@ -426,7 +429,7 @@ describe("runUpdateEverything", () => {
       },
     });
 
-    expect(calls).toEqual(["providers", "servers"]);
+    expect(calls).toEqual(["deploy", "providers", "servers"]);
     expect(result.localReady).toBe(false);
   });
 });

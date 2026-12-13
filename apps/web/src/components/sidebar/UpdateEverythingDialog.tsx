@@ -131,26 +131,31 @@ function UpdateEverythingDialogContent({
   const running = stopped + continuing;
   const restarting = new Set(restarts.map((machine) => machine.environmentId));
   const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
-  const skipped = rows.filter((row) => row.skipped !== null);
-  const hasNothingToUpdate = title === undefined && updating.length === 0;
-  const hasBody = notes.length > 0 || updating.length > 0 || skipped.length > 0;
+  const deployServers = rows.flatMap((row) => (row.deployServer ? [row.deployServer] : []));
+  const deployServersLabel = gt`Deploy servers`;
+  const updateCount =
+    updating.length + deployServers.filter((host) => host.skipped === null).length;
+  const skipped = rows.filter((row) => row.skipped !== null && row.deployServer === undefined);
+  const hasNothingToUpdate = title === undefined && updateCount === 0;
+  const hasBody =
+    notes.length > 0 || updating.length > 0 || skipped.length > 0 || deployServers.length > 0;
 
   return (
     <>
       <AlertDialogHeader className="shrink-0">
         <AlertDialogTitle>
           {title ??
-            (updating.length === 0
+            (updateCount === 0
               ? checking
                 ? gt`Checking for updates…`
-                : skipped.length > 0
+                : rows.some((row) => row.skipped !== null)
                   ? gt`Nothing to update`
                   : gt`Up to date`
               : gt`${plural(
-                  { count: updating.length },
+                  { count: updateCount },
                   {
-                    one: part`Update ${{ count: updating.length }} machine?`,
-                    other: part`Update ${{ count: updating.length }} machines?`,
+                    one: part`Update ${{ count: updateCount }} machine?`,
+                    other: part`Update ${{ count: updateCount }} machines?`,
                   },
                 )}`)}
         </AlertDialogTitle>
@@ -252,6 +257,30 @@ function UpdateEverythingDialogContent({
                   </div>
                 ))}
               </div>
+            ) : null}
+            {deployServers.length > 0 ? (
+              <section aria-label={deployServersLabel}>
+                <p className="border-b pb-1.5 text-muted-foreground text-xs">
+                  {deployServersLabel}
+                </p>
+                <ul>
+                  {deployServers.map((host) => (
+                    <li key={host.host} className="border-b border-border/50 py-2 last:border-b-0">
+                      <p className="truncate text-sm">{host.host}</p>
+                      <p className="flex flex-wrap items-baseline gap-x-1 font-mono text-xs text-muted-foreground">
+                        <span>{host.version ?? gt`Unknown`}</span>
+                        <span>→</span>
+                        <span>{host.targetVersion}</span>
+                      </p>
+                      {host.skipped !== null ? (
+                        <p className="mt-0.5 wrap-anywhere text-muted-foreground text-xs">
+                          {gt`Skipped`}: {host.skipped}
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ) : null}
             {skipped.length > 0 ? (
               <Collapsible>

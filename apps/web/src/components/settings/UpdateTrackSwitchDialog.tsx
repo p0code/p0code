@@ -209,7 +209,8 @@ function SwitchPlan({
       ]}
       restarts={everything.restarts}
       confirmLabel={checking ? gt`Checking…` : gt`Switch to ${{ label }}`}
-      busy={checking}
+      busy={checking || everything.checkingDeployServers}
+      checking={everything.checkingDeployServers}
       disabledReason={switchesLocal && localBlocked !== null ? localBlocked : idle.disabledReason}
       onConfirm={() => void run()}
     />

@@ -502,6 +502,46 @@ export const DeploySetEnvInput = Schema.Struct({
 });
 export type DeploySetEnvInput = typeof DeploySetEnvInput.Type;
 
+/** The last or ongoing self-update a deploy server reports. */
+export const DeployServerUpdateAttempt = Schema.Struct({
+  state: Schema.Literals(["idle", "pending", "running", "failed", "done"]),
+  target: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+  output: Schema.optionalKey(Schema.String),
+  at: Schema.optionalKey(Schema.String),
+});
+export type DeployServerUpdateAttempt = typeof DeployServerUpdateAttempt.Type;
+
+/**
+ * A linked deploy server that p0code can keep on its own release (a p0server box). `version` is
+ * null when the server did not answer, and `problem` then says why.
+ */
+export const DeployServerHost = Schema.Struct({
+  accountId: DeployAccountId,
+  label: Schema.String,
+  host: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  /** False when the server was installed before it could update itself. */
+  canUpdate: Schema.Boolean,
+  update: Schema.optionalKey(DeployServerUpdateAttempt),
+  problem: Schema.optionalKey(Schema.String),
+});
+export type DeployServerHost = typeof DeployServerHost.Type;
+
+export const DeployServerUpdateInput = Schema.Struct({
+  accountId: DeployAccountId,
+  /** A p0code release version without the leading `v`. */
+  version: TrimmedNonEmptyString,
+});
+export type DeployServerUpdateInput = typeof DeployServerUpdateInput.Type;
+
+/** "current": the server already ran the version, so nothing restarted. */
+export const DeployServerUpdateResult = Schema.Struct({
+  status: Schema.Literals(["updated", "current"]),
+  version: Schema.String,
+});
+export type DeployServerUpdateResult = typeof DeployServerUpdateResult.Type;
+
 export const DeployErrorReason = Schema.Literals([
   "unknown-provider",
   "provider-off",

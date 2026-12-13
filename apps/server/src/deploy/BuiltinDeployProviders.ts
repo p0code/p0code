@@ -38,8 +38,10 @@ import { DOCKER_PROVIDER_INFO, makeDockerDeployProvider } from "./docker/provide
 import { makeP0DeployProvider, P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 import {
   makeP0ServerDeployProvider,
+  makeP0ServerUpdates,
   P0SERVER_LINK_HINT,
   P0SERVER_PROVIDER_INFO,
+  type P0ServerUpdates,
 } from "./p0server/provider.ts";
 
 export interface BuiltinDeployProviderInfo {
@@ -61,6 +63,8 @@ export interface BuiltinDeployProvider {
   readonly availability?: Effect.Effect<string | null>;
   /** A line shown where the account is linked, instead of the generic sign-in copy. */
   readonly linkHint?: string;
+  /** A deploy server that can move to p0code's release (p0server). */
+  readonly serverUpdates?: P0ServerUpdates;
 }
 
 export class BuiltinDeployProviders extends Context.Service<
@@ -163,9 +167,9 @@ export const layer = Layer.effect(
     });
     const docker = yield* makeDockerDeployProvider;
     const p0deploy = yield* makeP0DeployProvider();
-    const p0server = yield* makeP0ServerDeployProvider(
-      secretStorage(secrets, P0SERVER_PROVIDER_INFO.id),
-    );
+    const p0serverStorage = secretStorage(secrets, P0SERVER_PROVIDER_INFO.id);
+    const p0server = yield* makeP0ServerDeployProvider(p0serverStorage);
+    const p0serverUpdates = yield* makeP0ServerUpdates(p0serverStorage);
     const registry = yield* ProviderRegistry.ProviderRegistry;
     // Availability is read at overview time: signing in or lifting a limit shows up without a restart.
     const agentPublish = yield* Effect.forEach(AGENT_PUBLISH_PROVIDERS, (spec) =>
@@ -190,7 +194,12 @@ export const layer = Layer.effect(
         provider: p0deploy,
         linkHint: "Uses this machine's ssh setup and the project's p0deploy.json.",
       },
-      { info: P0SERVER_PROVIDER_INFO, provider: p0server, linkHint: P0SERVER_LINK_HINT },
+      {
+        info: P0SERVER_PROVIDER_INFO,
+        provider: p0server,
+        linkHint: P0SERVER_LINK_HINT,
+        serverUpdates: p0serverUpdates,
+      },
       ...agentPublish,
     ]);
   }),

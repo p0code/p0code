@@ -5,6 +5,7 @@ import {
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import {
   type DesktopUpdateChannel,
+  type DeployServerHost,
   type EnvironmentId,
   type ServerConfig,
   type ServerSelfUpdateCapability,
@@ -487,6 +488,7 @@ function trackSwitchMove(
 
 export interface UpdateEverythingSteps<Providers, Servers> {
   readonly downloadLocal?: () => Promise<boolean>;
+  readonly updateDeployServers?: () => Promise<void>;
   readonly updateProviders: () => Promise<Providers>;
   readonly stageServers?: () => ReadonlyMap<EnvironmentId, Promise<unknown>>;
   readonly updateServers: (
@@ -509,14 +511,15 @@ export async function runUpdateEverything<Providers, Servers>(
   );
   const [localReady, remote] = await Promise.all([
     steps.downloadLocal?.() ?? Promise.resolve(true),
-    steps
-      .updateProviders()
+    (steps.updateDeployServers?.() ?? Promise.resolve())
+      .then(() => steps.updateProviders())
       .then(async (providers) => ({ providers, servers: await steps.updateServers(staged) })),
   ]);
   return { localReady, ...remote };
 }
 
 export type UpdateRunMachineStatus =
+  | "deploy"
   | "providers"
   | "waiting"
   | "downloading"
@@ -534,13 +537,46 @@ export interface UpdateRunMachine {
   readonly result: "done" | "failed" | null;
   readonly failure: string | null;
   readonly providerFailure: string | null;
+  readonly deployServer?: DeployServerTarget;
+}
+
+export interface DeployServerTarget extends DeployServerHost {
+  readonly environmentId: EnvironmentId;
+  readonly targetVersion: string;
+  readonly skipped: string | null;
+}
+
+export const updateRunMachineKey = (machine: UpdateRunMachine) =>
+  machine.deployServer
+    ? `${machine.environmentId}:${machine.deployServer.accountId}`
+    : machine.environmentId;
+
+export function describeDeployServer(
+  host: DeployServerHost,
+  environmentId: EnvironmentId,
+  targetVersion: string,
+  canUpdate: boolean,
+  resolve: MessageResolver = m,
+): DeployServerTarget {
+  const skipped =
+    host.problem ??
+    (host.version === targetVersion
+      ? resolve(msg("Up to date"))
+      : !canUpdate
+        ? resolve(msg("no permission"))
+        : !host.canUpdate
+          ? resolve(msg("Re-run the installer once to enable updates from p0code."))
+          : host.version !== null && compareSemverVersions(host.version, targetVersion) > 0
+            ? resolve(msg("already on a newer version"))
+            : null);
+  return { ...host, environmentId, targetVersion, skipped };
 }
 
 export interface UpdateEverythingRun {
   /** Track switches retry through their planner, which re-checks each database. */
   readonly trackSwitch?: boolean;
   readonly localVersion: string | null;
-  readonly phase: "providers" | "servers" | "countdown" | "installing";
+  readonly phase: "deploy" | "providers" | "servers" | "countdown" | "installing";
   readonly restartAt: number | null;
   readonly machines: ReadonlyArray<UpdateRunMachine>;
 }
@@ -551,6 +587,7 @@ export function resolveUpdateRunMachineStatus(
   serverState: ServerUpdateState,
 ): UpdateRunMachineStatus {
   if (machine.result !== null) return machine.result;
+  if (machine.deployServer) return phase === "deploy" ? "deploy" : "waiting";
   if (machine.handedOffVersion !== null) return "restarting";
   if (phase === "providers" && machine.updatesProviders) return "providers";
   if (machine.server !== null && serverState.status === "running") {
@@ -707,6 +744,7 @@ export function describeUpdateCapsule(
 
 /** `msg()` strings: resolve them with `m` or `useMessages()` where they show. */
 export const RUN_STATUS_LABELS: Record<UpdateRunMachineStatus, string> = {
+  deploy: msg("updating deploy server"),
   providers: msg("updating providers"),
   waiting: msg("waiting"),
   downloading: msg("downloading"),
@@ -813,6 +851,7 @@ export interface UpdateEverythingPlan {
     readonly providers: ReadonlyArray<string>;
   }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
+  readonly deployServers?: ReadonlyArray<DeployServerTarget>;
 }
 
 export interface UpdateEverythingRow {
@@ -821,6 +860,7 @@ export interface UpdateEverythingRow {
   readonly app: "this-app" | "server" | "desktop-app" | null;
   readonly skipped: string | null;
   readonly providers: ReadonlyArray<string>;
+  readonly deployServer?: DeployServerTarget;
 }
 
 /** "Update this app, 2 servers, and 3 providers" as one sentence per combination; null when nothing. */
@@ -1012,7 +1052,9 @@ export function describeUpdateEverything(
       "update",
       {
         app: Boolean(plan.localVersion),
-        servers: plan.servers.length,
+        servers:
+          plan.servers.length +
+          (plan.deployServers?.filter((host) => host.skipped === null).length ?? 0),
         providers: providerCount,
       },
       resolve,
@@ -1060,8 +1102,19 @@ export function describeUpdateEverything(
     version:
       plan.localVersion ??
       plan.servers.find((server) => server.selfUpdate !== "desktop-managed")?.targetVersion ??
+      plan.deployServers?.find((host) => host.skipped === null)?.targetVersion ??
       null,
     providerCount,
-    rows: Array.from(rows.values()),
+    rows: [
+      ...Array.from(rows.values()),
+      ...(plan.deployServers ?? []).map((host) => ({
+        environmentId: host.environmentId,
+        label: host.host,
+        app: null,
+        providers: [],
+        skipped: host.skipped,
+        deployServer: host,
+      })),
+    ],
   };
 }

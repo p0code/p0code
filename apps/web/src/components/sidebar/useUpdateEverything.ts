@@ -1,4 +1,6 @@
 import { msg, useMessages } from "gt-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
@@ -11,6 +13,8 @@ import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { useEnvironments } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
+import { deployEnvironment, deployServerHostsAtom } from "~/state/deploy";
+import { formatEnvironmentQueryError } from "~/state/query";
 import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { npmReleaseAtom, npmReleaseFailureMessage } from "~/state/npmRelease";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
@@ -28,10 +32,12 @@ import {
   collectServerUpdateTargets,
   collectUpdateEverythingResult,
   describeUpdateEverything,
+  describeDeployServer,
   resolveFleetTargetVersion,
   runUpdateEverything,
   shouldLookUpNewestRelease,
   type UpdateRunMachine,
+  type DeployServerTarget,
 } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
@@ -108,7 +114,46 @@ export function useUpdateEverything(
     followsNewestRelease ? registryVersion : null,
   );
   const newestOnTrack = resolveFleetTargetVersion(APP_VERSION, registryVersion);
+  const deployHosts = useAtomValue(
+    deployServerHostsAtom(
+      environmentIdsKey(
+        environments
+          .filter(
+            (environment) =>
+              environment.connection.phase === "connected" &&
+              environment.serverConfig?.environment.capabilities.deployServerUpdates === true,
+          )
+          .map((environment) => environment.environmentId),
+      ),
+    ),
+  );
+  const deployServersByHost = new Map<string, DeployServerTarget>();
+  for (const { environmentId, canUpdate, result } of deployHosts) {
+    for (const host of AsyncResult.getOrElse(result, () => [])) {
+      const target = describeDeployServer(
+        host,
+        environmentId,
+        channelSwitch?.version ?? targetVersion,
+        canUpdate,
+        resolve,
+      );
+      const existing = deployServersByHost.get(host.host);
+      // Several environments can link the same box; prefer a connection allowed to update it.
+      if (existing === undefined || (existing.skipped !== null && target.skipped === null)) {
+        deployServersByHost.set(host.host, target);
+      }
+    }
+  }
+  const deployServers = Array.from(deployServersByHost.values());
+  const checkingDeployServers = deployHosts.some(({ result }) => result.waiting);
   const notices = [
+    ...deployHosts.flatMap(({ environmentId, result }) =>
+      AsyncResult.isFailure(result)
+        ? [
+            `${environments.find((environment) => environment.environmentId === environmentId)?.label ?? environmentId}: ${formatEnvironmentQueryError(result.cause, resolve)}`,
+          ]
+        : [],
+    ),
     looksUpNewestRelease && AsyncResult.isFailure(registry)
       ? resolve(
           msg`Couldn't check for the newest p0code release. ${{ reason: npmReleaseFailureMessage(registry.cause, resolve) }}`,
@@ -129,6 +174,9 @@ export function useUpdateEverything(
   // A track switch moves app and servers only; provider updates stay a separate choice.
   const providers = channelSwitch ? { machines: [], updateAll: async () => [] } : providerUpdates;
   const updateServer = useServerUpdate();
+  const updateDeployServer = useAtomCommand(deployEnvironment.updateServerHost, {
+    reportFailure: false,
+  });
   const stageServerUpdate = useAtomCommand(serverEnvironment.stageServerUpdate, {
     reportFailure: false,
   });
@@ -139,6 +187,7 @@ export function useUpdateEverything(
       localMachines: machines.filter((machine) => machine.hostedByThisApp),
       servers: moving,
       skipped,
+      deployServers,
       providerMachines: providers.machines.map((machine) => ({
         environmentId: machine.environmentId,
         label: machine.label,
@@ -151,7 +200,11 @@ export function useUpdateEverything(
   );
 
   return {
-    hasUpdates: servers.length > 0 || providers.machines.length > 0,
+    hasUpdates:
+      servers.length > 0 ||
+      providers.machines.length > 0 ||
+      deployServers.some((host) => host.skipped === null),
+    checkingDeployServers,
     machines,
     ...view,
     notices,
@@ -197,18 +250,68 @@ export function useUpdateEverything(
         });
       }
       const localVersion = installLocal ? localUpdateVersion : null;
+      const deployTargets = deployServers.filter((host) => host.skipped === null);
       setUpdateEverythingRun(() => ({
         ...(channelSwitch ? { trackSwitch: true } : {}),
         localVersion,
-        phase: "providers",
+        phase: deployTargets.length > 0 ? "deploy" : "providers",
         restartAt: null,
-        machines: Array.from(machinesById.values()),
+        machines: [
+          ...Array.from(machinesById.values()),
+          ...deployTargets.map((host): UpdateRunMachine => ({
+            environmentId: host.environmentId,
+            label: host.host,
+            updatesProviders: false,
+            server: null,
+            deployServer: host,
+            handedOffVersion: null,
+            startedAt,
+            result: null,
+            failure: null,
+            providerFailure: null,
+          })),
+        ],
       }));
       const providerFailures = new Map<UpdateRunMachine["environmentId"], string>();
       const finishedServers: Array<{ label: string; outcome: ServerUpdateOutcome }> = [];
       try {
         const outcome = await runUpdateEverything({
           ...(downloadLocal ? { downloadLocal: () => downloadLocal(reportLocalError) } : {}),
+          updateDeployServers: async () => {
+            await Promise.all(
+              deployTargets.map(async (host: DeployServerTarget) => {
+                const result = await updateDeployServer({
+                  environmentId: host.environmentId,
+                  input: { accountId: host.accountId, version: host.targetVersion },
+                });
+                const failure =
+                  result._tag === "Failure"
+                    ? (thrownErrorMessage(squashAtomCommandFailure(result), resolve) ??
+                      resolve(msg("Update failed")))
+                    : null;
+                finishedServers.push({
+                  label: host.host,
+                  outcome:
+                    failure === null
+                      ? { status: "updated" }
+                      : { status: "failed", message: failure },
+                });
+                setUpdateEverythingRun(
+                  (run) =>
+                    run && {
+                      ...run,
+                      machines: run.machines.map((machine) =>
+                        machine.environmentId === host.environmentId &&
+                        machine.deployServer?.accountId === host.accountId
+                          ? { ...machine, result: failure === null ? "done" : "failed", failure }
+                          : machine,
+                      ),
+                    },
+                );
+              }),
+            );
+            setUpdateEverythingRun((run) => run && { ...run, phase: "providers" });
+          },
           updateProviders: async () => {
             const runs = await providers.updateAll({ quiet: true });
             const outcomes = runs.map((run) => {
@@ -317,7 +420,8 @@ export function useUpdateEverything(
               localVersion: null,
             }),
         );
-        showUpdateEverythingResult(result(await Promise.all(outcome.servers)));
+        await Promise.all(outcome.servers);
+        showUpdateEverythingResult(result(finishedServers));
       } catch (error) {
         setUpdateEverythingRun(() => null);
         throw error;

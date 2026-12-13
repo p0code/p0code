@@ -23696,5 +23696,11 @@
   ],
   "cefbd55aaeebb1ee": "Une rétrospective de l’année calculée localement à partir de votre historique p0code.",
   "5b20a928ed0332fb": "Impossible de lire votre année.",
-  "cb8330edc3b19dd9": "Calcul de votre année…"
+  "cb8330edc3b19dd9": "Calcul de votre année…",
+  "7252047348c34515": "Serveur de déploiement",
+  "3621b68bdaed7854": "Ignoré",
+  "f48403772783d7d2": "Relancez une fois le programme d’installation pour activer les mises à jour depuis p0code.",
+  "c6d5c80075f04606": "utilise déjà une version plus récente",
+  "ec67769eee85a073": "mise à jour du serveur de déploiement",
+  "8d3523b4fafff051": "Serveurs de déploiement"
 }

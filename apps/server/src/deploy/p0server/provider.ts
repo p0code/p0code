@@ -4,18 +4,25 @@
  * image there, deploys it and serves it at https://<app>.<base domain>. Linking takes the one
  * line `p0s connect` prints on the server: its address and an API token.
  */
-import type { DeployAccountRef, DeploymentState } from "@t3tools/contracts";
+import {
+  type DeployAccountRef,
+  type DeploymentState,
+  DeployServerUpdateAttempt,
+  type DeployServerUpdateResult,
+} from "@t3tools/contracts";
 import {
   checkDeployProvider,
   type DeployProvider,
   type DeployProviderStorage,
   PluginError,
 } from "@t3tools/plugin-api";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -136,7 +143,11 @@ const LogView = Schema.Struct({ lines: Schema.Array(Schema.String) });
 
 type BuildView = typeof BuildView.Type;
 
-const ErrorBody = Schema.Struct({ message: Schema.String });
+// The Docker routes answer `{ message }`; the server routes answer `{ error }`.
+const ErrorBody = Schema.Struct({
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.Unknown),
+});
 
 /** p0server's messages are Go-style lowercase fragments; the UI shows sentences. */
 const sentence = (text: string): string => {
@@ -285,13 +296,11 @@ class P0ServerHttpError extends Schema.TaggedError<P0ServerHttpError>()("P0Serve
   message: Schema.String,
 }) {}
 
-export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider")(function* (
+/** Requests to a linked p0server with its stored token; the token never leaves this module. */
+const makeP0ServerClient = Effect.fn("makeP0ServerClient")(function* (
   storage: DeployProviderStorage,
 ) {
   const http = yield* HttpClient.HttpClient;
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const dockerfileFor = makeDockerfileFor(fs, path);
 
   const storageKey = (account: DeployAccountRef) => `${account.accountId}:connection`;
 
@@ -336,7 +345,11 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
       );
     if (response.status >= 400) {
       const body = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(response).pipe(
-        Effect.option,
+        Effect.map(
+          (value) => value.message ?? (typeof value.error === "string" ? value.error : undefined),
+        ),
+        Effect.map(Option.fromUndefinedOr),
+        Effect.orElseSucceed(() => Option.none<string>()),
       );
       return yield* new P0ServerHttpError({
         status: response.status,
@@ -351,8 +364,10 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
                       ? "The server is out of disk space. Free some space on it, then deploy again."
                       : response.status === 413
                         ? "The project is too large for the server to take. Leave build outputs and dependency folders out with .dockerignore."
-                        : `The server answered ${response.status}.`,
-                onSome: (value) => sentence(value.message),
+                        : response.status >= 502 && response.status <= 504
+                          ? `${new URL(connection.url).host} answered ${response.status}: p0server is not answering behind Caddy. Check \`systemctl status p0server\` there.`
+                          : `The server answered ${response.status}.`,
+                onSome: sentence,
               }),
       });
     }
@@ -367,8 +382,19 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
     );
   });
 
-  const toPluginError = (error: P0ServerHttpError | PluginError) =>
-    error._tag === "P0ServerHttpError" ? new PluginError({ message: error.message }) : error;
+  return { storageKey, readConnection, call };
+});
+
+const toPluginError = (error: P0ServerHttpError | PluginError) =>
+  error._tag === "P0ServerHttpError" ? new PluginError({ message: error.message }) : error;
+
+export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider")(function* (
+  storage: DeployProviderStorage,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dockerfileFor = makeDockerfileFor(fs, path);
+  const { storageKey, readConnection, call } = yield* makeP0ServerClient(storage);
 
   const get = <S extends Schema.Top>(connection: Connection, route: string, schema: S) =>
     call(connection, HttpClientRequest.get(`${connection.url}${route}`), schema);
@@ -618,4 +644,170 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
     },
     provider,
   );
+});
+
+const SERVER = "/api/deploy/server";
+const UPDATE_POLL_INTERVAL = Duration.seconds(3);
+const UPDATE_POLL_REQUEST_TIMEOUT = Duration.seconds(10);
+/** The installer waits 90s for readiness and then rolls back, so this covers download plus both. */
+const UPDATE_DEADLINE_MINUTES = 3;
+const STATUS_TIMEOUT = Duration.seconds(10);
+
+const ServerView = Schema.Struct({
+  version: Schema.String,
+  canUpdate: Schema.Boolean,
+  update: Schema.optionalKey(DeployServerUpdateAttempt),
+});
+type ServerView = typeof ServerView.Type;
+
+export const P0SERVER_REINSTALL_HINT = "Re-run the installer once to enable updates from p0code.";
+
+const bare = (version: string) => version.trim().replace(/^v/, "");
+
+/** What a linked p0server says about its own release; it never fails for an unreachable box. */
+export interface P0ServerHostStatus {
+  readonly host: string;
+  readonly version: string | null;
+  readonly canUpdate: boolean;
+  readonly update?: DeployServerUpdateAttempt;
+  readonly problem?: string;
+}
+
+export interface P0ServerUpdates {
+  readonly status: (account: DeployAccountRef) => Effect.Effect<P0ServerHostStatus, PluginError>;
+  /** Asks the server to install `version`, then waits until it runs it, fails, or runs out of time. */
+  readonly update: (
+    account: DeployAccountRef,
+    version: string,
+  ) => Effect.Effect<DeployServerUpdateResult, PluginError>;
+}
+
+/** The update outcome a status answer settles, if it settles one. */
+const settledUpdate = (
+  view: ServerView,
+  target: string,
+): { readonly done: true } | { readonly failed: string } | null => {
+  if (bare(view.version) === target) return { done: true };
+  if (view.update === undefined || bare(view.update.target ?? "") !== target) return null;
+  if (view.update.state === "done") return { done: true };
+  if (view.update.state === "failed") {
+    return {
+      failed: [
+        sentence(
+          view.update.error ?? "The update failed and the server went back to its previous version",
+        ),
+        view.update.output?.slice(-16_384),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    };
+  }
+  return null;
+};
+
+export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
+  storage: DeployProviderStorage,
+) {
+  const { readConnection, call } = yield* makeP0ServerClient(storage);
+
+  const view = (connection: Connection, timeout: Duration.Duration) =>
+    call(connection, HttpClientRequest.get(`${connection.url}${SERVER}`), ServerView, timeout);
+
+  const status = Effect.fn("P0ServerUpdates.status")(function* (account: DeployAccountRef) {
+    const connection = yield* readConnection(account);
+    const host = new URL(connection.url).host;
+    return yield* view(connection, STATUS_TIMEOUT).pipe(
+      Effect.map((answer): P0ServerHostStatus => ({
+        host,
+        version: bare(answer.version),
+        canUpdate: answer.canUpdate,
+        ...(answer.update === undefined ? {} : { update: answer.update }),
+      })),
+      Effect.catch((error) =>
+        // A p0server from before self-update has no such route; the installer brings both.
+        Effect.succeed<P0ServerHostStatus>(
+          error.status === 404 || error.status === 405
+            ? { host, version: null, canUpdate: false }
+            : { host, version: null, canUpdate: false, problem: error.message },
+        ),
+      ),
+    );
+  });
+
+  /** Polls through the restart: no answer or a 5xx is the gap while the service comes back. */
+  const waitFor = Effect.fn("P0ServerUpdates.waitFor")(function* (
+    connection: Connection,
+    target: string,
+  ) {
+    const host = new URL(connection.url).host;
+    const deadline = (yield* Clock.currentTimeMillis) + UPDATE_DEADLINE_MINUTES * 60_000;
+    while (true) {
+      yield* Effect.sleep(UPDATE_POLL_INTERVAL);
+      const answer = yield* Effect.result(view(connection, UPDATE_POLL_REQUEST_TIMEOUT));
+      if (Result.isSuccess(answer)) {
+        const settled = settledUpdate(answer.success, target);
+        if (settled !== null) {
+          if ("failed" in settled) return yield* new PluginError({ message: settled.failed });
+          return;
+        }
+      } else if (answer.failure.status >= 400 && answer.failure.status < 500) {
+        return yield* new PluginError({ message: answer.failure.message });
+      }
+      if ((yield* Clock.currentTimeMillis) >= deadline) {
+        return yield* new PluginError({
+          message: `${host} did not come back on ${target} within ${UPDATE_DEADLINE_MINUTES} minutes. Check \`journalctl -u p0server\` there.`,
+        });
+      }
+    }
+  });
+
+  const update = Effect.fn("P0ServerUpdates.update")(function* (
+    account: DeployAccountRef,
+    version: string,
+  ) {
+    const target = bare(version);
+    const connection = yield* readConnection(account);
+    const started = yield* call(
+      connection,
+      HttpClientRequest.post(`${connection.url}${SERVER}/update`).pipe(
+        HttpClientRequest.bodyJsonUnsafe({ version: target }),
+      ),
+      DeployServerUpdateAttempt,
+    ).pipe(
+      Effect.map((attempt) =>
+        attempt.state === "done" ? ("current" as const) : ("started" as const),
+      ),
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          if (error.status === 404 || error.status === 405 || error.status === 501) {
+            return yield* new PluginError({
+              message:
+                error.status === 501
+                  ? `${error.message} ${P0SERVER_REINSTALL_HINT}`
+                  : P0SERVER_REINSTALL_HINT,
+            });
+          }
+          // Another client started this same update; follow it instead of failing.
+          if (error.status === 409) {
+            const now = yield* view(connection, STATUS_TIMEOUT).pipe(Effect.option);
+            const ongoing = Option.isSome(now) ? now.value.update : undefined;
+            if (
+              ongoing !== undefined &&
+              ongoing.state !== "failed" &&
+              ongoing.state !== "idle" &&
+              bare(ongoing.target ?? "") === target
+            ) {
+              return "started" as const;
+            }
+          }
+          return yield* new PluginError({ message: error.message });
+        }),
+      ),
+    );
+    if (started === "current") return { status: "current" as const, version: target };
+    yield* waitFor(connection, target);
+    return { status: "updated" as const, version: target };
+  });
+
+  return { status, update } satisfies P0ServerUpdates;
 });

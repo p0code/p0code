@@ -1,4 +1,4 @@
-import type { DesktopUpdateState } from "@t3tools/contracts";
+import { DeployAccountId, EnvironmentId, type DesktopUpdateState } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -6,6 +6,8 @@ import "~/index.css";
 import { render, stubGlobal } from "../../../test/render";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
+import { describeDeployServer } from "./updateEverything.logic";
+import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 
 const mocks = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -110,6 +112,62 @@ function setup(
 }
 
 describe("SidebarUpdatePill update everything", () => {
+  it("shows deploy-server versions and skipped reasons alongside this app", async () => {
+    setup(null);
+    const targetVersion = "0.2.7-nightly.20261214.44";
+    const rows: UpdateEverythingRow[] = [
+      { environmentId: null, label: "This app", app: "this-app", skipped: null, providers: [] },
+    ];
+    for (const [id, version, canUpdate, problem] of [
+      ["deploy", "0.2.7-nightly.20261213.43", true, undefined],
+      ["current", targetVersion, true, undefined],
+      ["older", "0.2.6", false, undefined],
+      ["offline", null, false, "Could not reach offline.example.com."],
+    ] as const) {
+      const deployServer = describeDeployServer(
+        {
+          accountId: DeployAccountId.make(id),
+          label: id,
+          host: `${id}.example.com`,
+          version,
+          canUpdate,
+          ...(problem ? { problem } : {}),
+        },
+        EnvironmentId.make("local"),
+        targetVersion,
+        true,
+      );
+      rows.push({
+        environmentId: deployServer.environmentId,
+        label: deployServer.host,
+        app: null,
+        skipped: deployServer.skipped,
+        providers: [],
+        deployServer,
+      });
+    }
+    await using _screen = await render(
+      <UpdateEverythingDialog
+        open
+        onOpenChange={() => {}}
+        version={targetVersion}
+        providerCount={0}
+        rows={rows}
+        restarts={[]}
+        onConfirm={() => {}}
+      />,
+    );
+    await expect.element(page.getByRole("heading", { name: "Update 2 machines?" })).toBeVisible();
+    await expect
+      .element(page.getByRole("region", { name: "Deploy servers" }))
+      .toMatchTextContent(/0\.2\.7-nightly\.20261213\.43/);
+    await expect.element(page.getByText("Skipped: Up to date")).toBeVisible();
+    await expect.element(page.getByText(/Re-run the installer once/)).toBeVisible();
+    await expect.element(page.getByText(/Could not reach offline.example.com/)).toBeVisible();
+    await expect.element(page.getByText("restarts last")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeEnabled();
+  });
+
   it("checks this app too when it has no update on offer", async () => {
     const upToDate: DesktopUpdateState = {
       ...nightlyUpdate([]),

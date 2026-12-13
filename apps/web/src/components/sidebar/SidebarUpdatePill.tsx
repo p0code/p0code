@@ -447,7 +447,8 @@ function SidebarUpdateControl() {
       rows={everything.rows}
       notes={everything.notices}
       restarts={everything.restarts}
-      checking={providerCheck === "dialog"}
+      checking={providerCheck === "dialog" || everything.checkingDeployServers}
+      busy={everything.checkingDeployServers}
       onConfirm={() => void runEverything()}
     />
   );

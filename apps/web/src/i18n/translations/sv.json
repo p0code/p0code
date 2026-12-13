@@ -23462,5 +23462,11 @@
   ],
   "cefbd55aaeebb1ee": "En årssammanfattning beräknad lokalt från din p0code-historik.",
   "5b20a928ed0332fb": "Det gick inte att läsa ditt år.",
-  "cb8330edc3b19dd9": "Räknar ihop ditt år…"
+  "cb8330edc3b19dd9": "Räknar ihop ditt år…",
+  "7252047348c34515": "Distributionsserver",
+  "3621b68bdaed7854": "Överhoppad",
+  "f48403772783d7d2": "Kör installationsprogrammet en gång till för att aktivera uppdateringar från p0code.",
+  "c6d5c80075f04606": "har redan en nyare version",
+  "ec67769eee85a073": "uppdaterar distributionsserver",
+  "8d3523b4fafff051": "Distributionsservrar"
 }
