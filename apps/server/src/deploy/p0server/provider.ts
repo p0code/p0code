@@ -188,8 +188,8 @@ export const buildFailureMessage = (build: BuildView): string => {
       : cause === undefined || cause === head
         ? undefined
         : clip(cause, 200);
-  const summary =
-    head === "" ? "The build failed" : reason === undefined ? head : `${head}: ${reason}`;
+  const title = head === "" ? "The build failed" : head;
+  const summary = reason === undefined ? title : `${title}: ${reason}`;
   return `${sentence(summary)} Open Logs for the build output.`;
 };
 
@@ -587,12 +587,15 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
         Duration.minutes(5),
       ).pipe(
         Effect.mapError((error) =>
-          error._tag === "P0ServerHttpError" &&
-          (error.status === 404 || /no previous deployment/i.test(error.message))
+          error._tag === "P0ServerHttpError" && /no previous deployment/i.test(error.message)
             ? new PluginError({
                 message: "There is no earlier deploy of this app to roll back to.",
               })
-            : toPluginError(error),
+            : error._tag === "P0ServerHttpError" && error.status === 404
+              ? new PluginError({
+                  message: `The app "${name}" is not on your server anymore. Deploy it again.`,
+                })
+              : toPluginError(error),
         ),
       );
       return { deploymentId: app.image, ...(app.url === "" ? {} : { url: app.url }) };

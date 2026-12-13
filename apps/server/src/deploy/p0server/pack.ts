@@ -8,6 +8,8 @@ import * as NodeFSP from "node:fs/promises";
 
 import * as Tar from "tar";
 
+import { GENERATED_DOCKERIGNORE_HEADER, PROJECT_IGNORE_MARKER } from "../detect.ts";
+
 /**
  * Below p0server's own 2 GiB limit on purpose: the archive is built in memory before it is sent,
  * and a larger one is almost always a build output or dependency folder left in by mistake.
@@ -127,8 +129,16 @@ const readIgnore = async (context: string, dockerfile: string) => {
   for (const candidate of [`${dockerfile}.dockerignore`, ".dockerignore"]) {
     const text = await NodeFSP.readFile(`${context}/${candidate}`, "utf8").catch(() => null);
     if (text !== null) {
-      const own = parse(text.split(/\r?\n/));
-      return { rules: [...defaults, ...own], keeps: own.filter((rule) => rule.keep) };
+      const lines = text.split(/\r?\n/);
+      // In a file p0code wrote, its own `!` lines only refine its excludes; reaching into every
+      // ignored folder for them would walk build output. The project's lines below keep Docker's reach.
+      const generated = text.startsWith(GENERATED_DOCKERIGNORE_HEADER);
+      const marker = lines.indexOf(PROJECT_IGNORE_MARKER);
+      const projectLines = !generated ? lines : marker === -1 ? [] : lines.slice(marker + 1);
+      return {
+        rules: [...defaults, ...parse(lines)],
+        keeps: parse(projectLines).filter((rule) => rule.keep),
+      };
     }
   }
   return { rules: defaults, keeps: [] };
@@ -149,14 +159,18 @@ export const contextFiles = async (context: string, dockerfile: string): Promise
     );
   };
   const files: string[] = [];
-  const walk = async (relative: string): Promise<void> => {
-    const entries = await NodeFSP.readdir(relative === "" ? context : `${context}/${relative}`, {
-      withFileTypes: true,
+  const walk = async (relative: string, ignored = false): Promise<void> => {
+    const folder = relative === "" ? context : `${context}/${relative}`;
+    // A folder the ignore file leaves out is only searched for kept files; one it can't read holds none.
+    const entries = await NodeFSP.readdir(folder, { withFileTypes: true }).catch((error) => {
+      if (ignored) return [];
+      throw error;
     });
     for (const entry of entries) {
       const path = relative === "" ? entry.name : `${relative}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!isIgnored(rules, path) || mayKeepInside(path)) await walk(path);
+        const skipped = isIgnored(rules, path);
+        if (!skipped || mayKeepInside(path)) await walk(path, ignored || skipped);
       } else if ((entry.isFile() || entry.isSymbolicLink()) && !isIgnored(rules, path)) {
         files.push(path);
       }

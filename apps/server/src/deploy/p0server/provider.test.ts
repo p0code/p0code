@@ -184,29 +184,32 @@ describe("packing", () => {
             "fixtures/.env.example": "",
             "fixtures/data.json": "",
             "node_modules/x/.env.example": "",
+            ".next/cache/.env.example": "",
+            ".dockerignore": "fixtures\n!**/.env.example\n",
           }),
         );
         const detection = yield* detectProject(root);
-        const locked = NodePath.join(root, "node_modules/x");
+        const locked = ["node_modules/x", ".next/cache"].map((path) => NodePath.join(root, path));
         const files = yield* Effect.promise(async () => {
           await NodeFSP.mkdir(NodePath.join(root, ".p0code"));
           await NodeFSP.writeFile(
             NodePath.join(root, ".p0code/Dockerfile.dockerignore"),
-            `${detection?.generatedDockerignore ?? ""}fixtures\n!**/.env.example\n`,
+            detection?.generatedDockerignore ?? "",
           );
           await NodeFSP.writeFile(
             NodePath.join(root, ".p0code/Dockerfile"),
             detection?.generated ?? "",
           );
-          // An unreadable ignored folder proves the walk never goes in.
-          await NodeFSP.chmod(locked, 0o000);
+          // Unreadable ignored folders: never entered, or passed over without failing the upload.
+          for (const folder of locked) await NodeFSP.chmod(folder, 0o000);
           try {
             return await contextFiles(root, ".p0code/Dockerfile");
           } finally {
-            await NodeFSP.chmod(locked, 0o755);
+            for (const folder of locked) await NodeFSP.chmod(folder, 0o755);
           }
         });
         assert.deepStrictEqual(files, [
+          ".dockerignore",
           ".env.example",
           ".p0code/Dockerfile",
           "fixtures/.env.example",
@@ -333,6 +336,14 @@ describe("build reports", () => {
         ].join("\n"),
       }),
       "The project could not be built: `npm run build` exited with code 2. Open Logs for the build output.",
+    );
+    assert.strictEqual(
+      buildFailureMessage({
+        ...build,
+        output:
+          'ERROR: failed to solve: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1',
+      }),
+      "The build failed: `npm ci` exited with code 1. Open Logs for the build output.",
     );
     assert.strictEqual(
       buildFailureMessage({
