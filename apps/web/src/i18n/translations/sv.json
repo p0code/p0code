@@ -23478,10 +23478,10 @@
   "f71a40c5705d617d": "Lägg till ett annat konto",
   "205bb7d225712243": "Välj kontot som publicerar. Stöder vanliga webbsidor, till exempel en byggd React- eller Vite-webbplats, utan serverkod eller databas.",
   "9b5f32e6a9547723": "Publiceringskonto",
-  "2bc1cf9f1ad4414d": "Aktivera och logga in på detta konto i Inställningar → Leverantörer.",
   "401e9f9bcde6bae8": "Använd detta konto i",
   "5f0731db69078940": "Redan länkat; inloggningen har uppdaterats.",
   "ea558d82a7071482": "Lägg först till ett konto i Inställningar → Leverantörer.",
   "65983914c5cdc9ae": "Endast dessa profiler",
-  "dfbb357eee2b11aa": "Välj minst en profil eller välj Alla profiler."
+  "dfbb357eee2b11aa": "Välj minst en profil eller välj Alla profiler.",
+  "f4641f247ac4401b": "Inga konton i den här profilen."
 }

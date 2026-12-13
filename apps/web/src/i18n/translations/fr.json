@@ -23708,10 +23708,10 @@
   "f71a40c5705d617d": "Ajouter un autre compte",
   "205bb7d225712243": "Choisissez le compte qui publie. Prend en charge les pages web simples, comme un site React ou Vite compilé, sans code serveur ni base de données.",
   "9b5f32e6a9547723": "Compte de publication",
-  "2bc1cf9f1ad4414d": "Activez ce compte et connectez-vous dans Paramètres → Fournisseurs.",
   "401e9f9bcde6bae8": "Utiliser ce compte dans",
   "5f0731db69078940": "Déjà associé ; connexion mise à jour.",
   "ea558d82a7071482": "Ajoutez d’abord un compte dans Paramètres → Fournisseurs.",
   "65983914c5cdc9ae": "Uniquement ces profils",
-  "dfbb357eee2b11aa": "Sélectionnez au moins un profil ou choisissez Tous les profils."
+  "dfbb357eee2b11aa": "Sélectionnez au moins un profil ou choisissez Tous les profils.",
+  "f4641f247ac4401b": "Aucun compte dans ce profil."
 }

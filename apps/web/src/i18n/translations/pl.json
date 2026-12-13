@@ -25240,10 +25240,10 @@
   "f71a40c5705d617d": "Dodaj kolejne konto",
   "205bb7d225712243": "Wybierz konto do publikowania. Obsługuje proste strony internetowe, na przykład zbudowaną witrynę React lub Vite, bez kodu serwera i bazy danych.",
   "9b5f32e6a9547723": "Konto do publikowania",
-  "2bc1cf9f1ad4414d": "Włącz to konto i zaloguj się w Ustawienia → Dostawcy.",
   "401e9f9bcde6bae8": "Używaj tego konta w",
   "5f0731db69078940": "Już połączono; odświeżono logowanie.",
   "ea558d82a7071482": "Najpierw dodaj konto w Ustawienia → Dostawcy.",
   "65983914c5cdc9ae": "Tylko te profile",
-  "dfbb357eee2b11aa": "Wybierz co najmniej jeden profil lub opcję Wszystkie profile."
+  "dfbb357eee2b11aa": "Wybierz co najmniej jeden profil lub opcję Wszystkie profile.",
+  "f4641f247ac4401b": "Brak kont w tym profilu."
 }

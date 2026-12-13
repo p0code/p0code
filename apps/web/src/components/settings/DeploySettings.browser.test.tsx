@@ -154,6 +154,7 @@ vi.mock("../../state/deploy", async () => {
 });
 
 vi.mock("../../state/query", () => ({
+  useEnvironmentQueryRefresh: () => ({ refresh: () => {}, isPending: () => false }),
   useEnvironmentQuery: (atom: { readonly __query?: string } | null) => {
     if (atom?.__query === "overview") {
       return {
@@ -534,6 +535,15 @@ describe("DeploySettingsPanel", () => {
     await expect
       .element(page.getByText("Current profile: Home. Includes accounts used in all profiles."))
       .toBeVisible();
+    await userEvent.click(page.getByRole("radio", { name: "Only these profiles", exact: true }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "updateAccount",
+      input: { accountId: "acc-old", profileIds: [HOME] },
+    });
+    mocks.overview = { ...mocks.overview!, otherProfileAccounts: [OVERVIEW.accounts[0]!] };
+    await screen.rerender(<DeploySettingsPanel preselect={{}} />);
+    await userEvent.click(page.getByRole("button", { name: "Show all", exact: true }));
+    await expect.element(page.getByTestId("deploy-account-acc-biz")).toBeVisible();
   });
 
   it("offers the target picker in the selected project's Deploy dialog", async () => {

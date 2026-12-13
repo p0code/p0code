@@ -378,7 +378,7 @@ export const DeployOverview = Schema.Struct({
   /** Recent deployments, newest first, kept across restarts and capped per project. */
   deployments: Schema.Array(DeployRecord),
   approvals: Schema.Array(DeployPendingApproval),
-  /** Accounts only other profiles show, so the person can see why they are missing and move them. */
+  /** Other profiles' account metadata; live status is checked only with includeOtherProfiles. */
   otherProfileAccounts: Schema.optionalKey(Schema.Array(DeployAccountSummary)),
 });
 export type DeployOverview = typeof DeployOverview.Type;

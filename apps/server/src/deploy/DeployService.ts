@@ -97,6 +97,7 @@ export class DeployService extends Context.Service<
   DeployService,
   {
     readonly overview: Effect.Effect<DeployOverview, DeployError>;
+    readonly overviewWithOtherProfiles: Effect.Effect<DeployOverview, DeployError>;
     readonly cliStatus: (pluginId: string) => Effect.Effect<DeployCliStatus, DeployError>;
     readonly cliInstall: (pluginId: string) => Effect.Effect<DeployCliStatus, DeployError>;
     readonly cliLogin: (
@@ -574,8 +575,9 @@ const make = Effect.gen(function* () {
     account: DeployAccount,
   ) {
     const profileId = yield* activeProfile;
-    if (!isDeployAccountInProfile(account, profileId) && profileId !== null) {
-      yield* store.updateAccount(account.id, { profileIds: [...account.profileIds, profileId] });
+    const current = yield* requireAnyAccount(account.id);
+    if (!isDeployAccountInProfile(current, profileId) && profileId !== null) {
+      yield* store.updateAccount(current.id, { profileIds: [...current.profileIds, profileId] });
     }
   });
 
@@ -583,19 +585,23 @@ const make = Effect.gen(function* () {
     provider: StartedDeployProvider,
     account: DeployAccount,
   ) {
-    const status = yield* provider.status(refOf(account)).pipe(Effect.orElseSucceed(() => null));
+    const status = yield* provider.status(refOf(account)).pipe(
+      Effect.timeout("10 seconds"),
+      Effect.catchCause(() => Effect.succeed(null)),
+    );
     if (status?.identity === undefined) return null;
     const candidates = (yield* store.listAccounts).filter(
       (candidate) =>
         candidate.id !== account.id &&
         candidate.pluginId === account.pluginId &&
         candidate.cliSubject === undefined &&
-        candidate.teamId === account.teamId,
+        (candidate.teamId === account.teamId ||
+          (builtinFor(account.pluginId)?.agentDriver !== undefined && candidate.teamId === null)),
     );
     for (const candidate of candidates) {
       const current = yield* provider.status(refOf(candidate)).pipe(
         Effect.timeout("10 seconds"),
-        Effect.orElseSucceed(() => null),
+        Effect.catchCause(() => Effect.succeed(null)),
       );
       if (current?.identity === status.identity) return candidate;
     }
@@ -614,7 +620,7 @@ const make = Effect.gen(function* () {
     readonly accountId?: string;
   }) {
     if (input.accountId === undefined) return null;
-    const account = yield* requireAccount(input.accountId);
+    const account = yield* requireAnyAccount(input.accountId);
     if (account.pluginId !== input.pluginId || account.cliSubject === undefined) {
       return yield* fail(
         "unknown-account",
@@ -739,6 +745,52 @@ const make = Effect.gen(function* () {
     return result;
   });
 
+  const overview = Effect.fn("DeployService.overview")(function* (includeOtherProfiles: boolean) {
+    const activeProfileId = yield* activeProfile;
+    const entries = yield* pluginProviders;
+    const all = yield* store.listAccounts;
+    const visible = all.filter((account) => isDeployAccountInProfile(account, activeProfileId));
+    const summarize = (list: ReadonlyArray<DeployAccount>) =>
+      Effect.forEach(
+        list,
+        (account) =>
+          runningProvider(account.pluginId).pipe(
+            Effect.flatMap((provider) => summarizeAccount(account, provider)),
+          ),
+        { concurrency: "unbounded" },
+      );
+    const [accounts, otherProfileAccounts] = yield* Effect.all(
+      [
+        summarize(visible),
+        Effect.forEach(
+          all.filter((account) => !isDeployAccountInProfile(account, activeProfileId)),
+          (account) =>
+            includeOtherProfiles
+              ? runningProvider(account.pluginId).pipe(
+                  Effect.flatMap((provider) => summarizeAccount(account, provider)),
+                )
+              : summarizeAccount(account, null),
+          { concurrency: "unbounded" },
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const shown = new Set(visible.map((account) => account.id));
+    const mappings: Record<string, DeployProjectMapping> = {};
+    for (const mapping of yield* store.listMappings) {
+      if (shown.has(mapping.accountId)) mappings[mapping.projectId] = mapping;
+    }
+    return {
+      activeProfileId,
+      providers: [...(yield* builtinSummaries), ...entries.map(summarizePlugin)],
+      accounts,
+      mappings,
+      deployments: (yield* store.listRecords).filter((record) => shown.has(record.accountId)),
+      approvals: (yield* store.listApprovals).filter((approval) => shown.has(approval.accountId)),
+      ...(otherProfileAccounts.length === 0 ? {} : { otherProfileAccounts }),
+    };
+  });
+
   return DeployService.of({
     cliStatus: Effect.fn("DeployService.cliStatus")(function* (pluginId) {
       const cli = yield* requireCli(pluginId);
@@ -772,49 +824,15 @@ const make = Effect.gen(function* () {
           Effect.asVoid,
         ),
       ),
-    overview: Effect.gen(function* () {
-      const activeProfileId = yield* activeProfile;
-      const entries = yield* pluginProviders;
-      const all = yield* store.listAccounts;
-      const visible = all.filter((account) => isDeployAccountInProfile(account, activeProfileId));
-      const summarize = (list: ReadonlyArray<DeployAccount>) =>
-        Effect.forEach(
-          list,
-          (account) =>
-            runningProvider(account.pluginId).pipe(
-              Effect.flatMap((provider) => summarizeAccount(account, provider)),
-            ),
-          { concurrency: "unbounded" },
-        );
-      const [accounts, otherProfileAccounts] = yield* Effect.all(
-        [
-          summarize(visible),
-          summarize(all.filter((account) => !isDeployAccountInProfile(account, activeProfileId))),
-        ],
-        { concurrency: "unbounded" },
-      );
-      const shown = new Set(visible.map((account) => account.id));
-      const mappings: Record<string, DeployProjectMapping> = {};
-      for (const mapping of yield* store.listMappings) {
-        if (shown.has(mapping.accountId)) mappings[mapping.projectId] = mapping;
-      }
-      return {
-        activeProfileId,
-        providers: [...(yield* builtinSummaries), ...entries.map(summarizePlugin)],
-        accounts,
-        mappings,
-        deployments: (yield* store.listRecords).filter((record) => shown.has(record.accountId)),
-        approvals: (yield* store.listApprovals).filter((approval) => shown.has(approval.accountId)),
-        ...(otherProfileAccounts.length === 0 ? {} : { otherProfileAccounts }),
-      };
-    }),
+    overview: overview(false),
+    overviewWithOtherProfiles: overview(true),
     link: Effect.fn("DeployService.link")(function* (input) {
       if (input.auth === "cli") return yield* linkCli(input);
       const provider = yield* requireProvider(input.pluginId);
       let account: DeployAccount;
       let created = false;
       if (input.accountId !== undefined) {
-        account = yield* requireAccount(input.accountId);
+        account = yield* requireAnyAccount(input.accountId);
         if (account.cliSubject !== undefined) {
           return yield* fail(
             "provider-failed",
@@ -881,6 +899,9 @@ const make = Effect.gen(function* () {
       ) {
         const twin = yield* findTwin(provider, account);
         if (twin !== null) {
+          if (builtinFor(account.pluginId)?.agentDriver !== undefined && twin.teamId === null) {
+            yield* store.updateAccount(twin.id, { teamId: account.teamId });
+          }
           // Move the fresh sign-in onto the account already linked, then drop the new record.
           if (input.token !== undefined) {
             yield* provider.link({ account: refOf(twin), token: input.token }).pipe(

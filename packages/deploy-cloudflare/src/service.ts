@@ -396,6 +396,7 @@ export const makeCloudflareProvider = Effect.fn("CloudflareProvider.make")(funct
       return {
         state: "error",
         accountLabel: meta.accountLabel,
+        identity: meta.accountId,
         message: error.message,
       } satisfies DeployProviderStatus;
     }

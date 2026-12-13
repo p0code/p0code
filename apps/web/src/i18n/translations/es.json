@@ -23609,10 +23609,10 @@
   "f71a40c5705d617d": "Añadir otra cuenta",
   "205bb7d225712243": "Elige la cuenta que publica. Admite páginas web sencillas, como un sitio compilado con React o Vite, sin código de servidor ni base de datos.",
   "9b5f32e6a9547723": "Cuenta de publicación",
-  "2bc1cf9f1ad4414d": "Activa esta cuenta e inicia sesión en Ajustes → Proveedores.",
   "401e9f9bcde6bae8": "Usar esta cuenta en",
   "5f0731db69078940": "Ya vinculada; se actualizó el inicio de sesión.",
   "ea558d82a7071482": "Primero añade una cuenta en Ajustes → Proveedores.",
   "65983914c5cdc9ae": "Solo estos perfiles",
-  "dfbb357eee2b11aa": "Selecciona al menos un perfil o elige Todos los perfiles."
+  "dfbb357eee2b11aa": "Selecciona al menos un perfil o elige Todos los perfiles.",
+  "f4641f247ac4401b": "No hay cuentas en este perfil."
 }

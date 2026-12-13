@@ -475,6 +475,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
               Effect.succeed({
                 state: error.status === 401 ? ("expired" as const) : ("error" as const),
                 accountLabel: new URL(connection.url).host,
+                identity: connection.url,
                 message: error.message,
               }),
             ),

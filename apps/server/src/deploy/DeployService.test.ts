@@ -17,6 +17,8 @@ import {
   type ManagedPolicySummary,
   type PluginManifest,
   ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   type RuntimeMode,
   ThreadId,
   WS_METHODS,
@@ -36,6 +38,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -71,6 +75,8 @@ import { DeployService, DeployWorkspace, layer as deployLayer, redact } from "./
 import * as DeployStore from "./DeployStore.ts";
 import { DockerDeploy } from "./docker/DockerDeploy.ts";
 import { P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
+import { AGENT_PUBLISH_PROVIDERS } from "./agentPublish/availability.ts";
+import { agentPublishInfo, makeAgentPublishProvider } from "./agentPublish/provider.ts";
 
 const TOKEN = "tok-SECRET-4242";
 
@@ -218,12 +224,18 @@ const fakeProvider = defineDeployProvider({
         unlink: (account) => storage.remove(tokenKey(account)),
         status: (account) =>
           Effect.gen(function* () {
+            calls.push({ call: "status", input: account });
             const token = yield* storage.get(tokenKey(account));
             if (Option.isNone(token)) {
               return { state: "unlinked" as const, accountLabel: null, message: null };
             }
             if (Option.isSome(yield* storage.get(`expired:${account.accountId}`))) {
-              return { state: "expired" as const, accountLabel: "acme", message: "Sign in again." };
+              return {
+                state: "expired" as const,
+                accountLabel: "acme",
+                message: "Sign in again.",
+                ...(token.value.includes("-identity") ? { identity: "fixture-user" } : {}),
+              };
             }
             return {
               state: "linked" as const,
@@ -397,6 +409,7 @@ const fakeP0Deploy: StartedDeployProvider = {
 const p0deployBuiltin: BuiltinDeployProvider = {
   info: P0DEPLOY_PROVIDER_INFO,
   provider: fakeP0Deploy,
+  singleAccount: true,
 };
 
 const threads: Record<string, { runtimeMode: RuntimeMode; worktreePath: string | null }> = {
@@ -652,12 +665,23 @@ describe("DeployService", () => {
             accountId: first.accountId,
             sourceKind: "git",
           });
+          storageByPlugin.get("fake-deploy")?.set(`expired:${first.accountId}`, "1");
           const refreshed = yield* linkAccount({
             teamId: "team_refresh",
             token: TOKEN + "-identity-new",
           });
           assert.strictEqual(refreshed.accountId, first.accountId);
           assert.isTrue(refreshed.existing);
+          const concurrent = yield* Effect.all(
+            [
+              linkAccount({ teamId: "team_refresh", token: TOKEN + "-identity-new" }),
+              linkAccount({ teamId: "team_refresh", token: TOKEN + "-identity-new" }),
+            ],
+            { concurrency: "unbounded" },
+          );
+          assert.isTrue(
+            concurrent.every((result) => result.accountId === first.accountId && result.existing),
+          );
           const overview = yield* deploy.overview;
           assert.strictEqual(
             overview.accounts.filter((a) => a.teamId === "team_refresh").length,
@@ -1208,6 +1232,29 @@ describe("DeployService", () => {
         assert.deepStrictEqual(Object.keys(inHome.mappings), [OTHER_PROJECT]);
         assert.isFalse(inHome.deployments.some((record) => record.accountId === work.accountId));
         assert.deepStrictEqual(inHome.approvals, []);
+        const statusCount = () =>
+          calls.filter(
+            (entry) =>
+              entry.call === "status" &&
+              (entry.input as DeployAccountRef).accountId === work.accountId,
+          ).length;
+        const beforeStatus = statusCount();
+        yield* deploy.overview;
+        assert.strictEqual(statusCount(), beforeStatus);
+        assert.strictEqual(
+          (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.find(
+            (account) => account.id === work.accountId,
+          )?.status.state,
+          "linked",
+        );
+        assert.isAbove(statusCount(), beforeStatus);
+        yield* deploy.link({ pluginId: "fake-deploy", accountId: work.accountId, token: TOKEN });
+        assert.deepStrictEqual(
+          (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.find(
+            (account) => account.id === work.accountId,
+          )?.profileIds,
+          [WORK],
+        );
 
         // Every call naming the hidden account is refused on the server, not only hidden.
         for (const effect of [
@@ -1352,6 +1399,135 @@ describe("DeployService", () => {
 
   it.layer(
     layerFor(
+      [],
+      Layer.succeed(BuiltinDeployProviders, [
+        {
+          ...shadowingBuiltin,
+          provider: {
+            ...shadowingBuiltin.provider,
+            link: () => Effect.succeed({ _tag: "linked" as const, accountLabel: "unreachable" }),
+            status: () => Effect.never,
+          },
+        },
+      ]),
+    ),
+  )((it) => {
+    it.effect("a hanging identity probe times out and releases the account link queue", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const pending = yield* Effect.all(
+          [
+            deploy.link({ pluginId: "fake-deploy", token: TOKEN }),
+            deploy.link({ pluginId: "fake-deploy", token: TOKEN }),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.forkChild);
+        yield* TestClock.adjust("20 seconds");
+        const results = yield* Fiber.join(pending);
+        assert.notStrictEqual(results[0].accountId, results[1].accountId);
+      }),
+    );
+  });
+
+  const publishedInstances: string[] = [];
+  const publishSpec = AGENT_PUBLISH_PROVIDERS[0]!;
+  const agentBuiltins = Layer.effect(
+    BuiltinDeployProviders,
+    Effect.gen(function* () {
+      return [
+        {
+          info: agentPublishInfo(publishSpec),
+          provider: yield* makeAgentPublishProvider(publishSpec),
+          agentDriver: publishSpec.driver,
+        },
+      ];
+    }),
+  ).pipe(
+    Layer.provide(
+      providerRegistryLayer(
+        ["personal", "school"].map((name) => ({
+          instanceId: ProviderInstanceId.make(`claude_${name}`),
+          driver: ProviderDriverKind.make("claudeAgent"),
+          displayName: name,
+          enabled: true,
+          installed: true,
+          version: "1",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-12-10T10:00:00.000Z",
+          models: [
+            {
+              slug: "fixture",
+              name: "Fixture",
+              isCustom: false,
+              isDefault: true,
+              capabilities: null,
+            },
+          ],
+          slashCommands: [],
+          skills: [],
+        })),
+      ),
+    ),
+    Layer.provide(
+      Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+        launch: (input) =>
+          Effect.sync(() => publishedInstances.push(input.modelSelection?.instanceId ?? "")).pipe(
+            Effect.andThen(Effect.die("captured launch")),
+          ),
+      }),
+    ),
+    Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+  it.layer(layerFor([], agentBuiltins))((it) => {
+    it.effect(
+      "reuses a legacy publishing account and launches on the explicitly chosen instance",
+      () =>
+        Effect.gen(function* () {
+          const store = yield* DeployStore.DeployStore;
+          const deploy = yield* DeployService;
+          yield* store.insertAccount({
+            id: "legacy-publish",
+            pluginId: publishSpec.id,
+            label: "My site",
+            teamId: null,
+            profileIds: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+          });
+          yield* deploy.mapProject({ projectId: PROJECT, mapping: target("legacy-publish") });
+          const linked = yield* deploy.link({
+            pluginId: publishSpec.id,
+            teamId: "claude_personal",
+          });
+          assert.strictEqual(linked.accountId, "legacy-publish");
+          assert.isTrue(linked.existing);
+          assert.strictEqual(
+            (yield* store.getAccount(linked.accountId))?.teamId,
+            "claude_personal",
+          );
+          assert.strictEqual(
+            (yield* deploy.overview).mappings[PROJECT]?.accountId,
+            linked.accountId,
+          );
+          const school = yield* deploy.link({ pluginId: publishSpec.id, teamId: "claude_school" });
+          assert.notStrictEqual(school.accountId, linked.accountId);
+          const builtin = (yield* BuiltinDeployProviders)[0]!;
+          yield* Effect.exit(
+            builtin.provider.deploy({
+              account: { accountId: school.accountId, teamId: "claude_school" },
+              target: { kind: "pages", id: "default" },
+              environment: "production",
+              source: { kind: "local-build", projectId: PROJECT, projectRoot: ROOT },
+            }),
+          );
+          assert.deepStrictEqual(publishedInstances, ["claude_school"]);
+        }),
+    );
+  });
+
+  it.layer(
+    layerFor(
       [fakeProvider, offProvider],
       Layer.succeed(BuiltinDeployProviders, [shadowingBuiltin]),
     ),
@@ -1461,6 +1637,22 @@ describe("DeployService", () => {
             { state: "linked", accountId: account.id, accountLabel: "Test Team" },
           ]);
           assert.strictEqual(account.auth, "cli");
+          yield* deploy.updateAccount({ accountId: account.id, profileIds: [WORK] });
+          yield* setActiveProfile(HOME);
+          const reconnected = yield* deploy.link({
+            pluginId: "fake-deploy",
+            accountId: account.id,
+            auth: "cli",
+          });
+          assert.strictEqual(reconnected.accountId, account.id);
+          assert.deepStrictEqual(
+            (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.[0]?.profileIds,
+            [WORK],
+          );
+          const duplicate = yield* deploy.link({ pluginId: "fake-deploy", auth: "cli" });
+          assert.strictEqual(duplicate.accountId, account.id);
+          assert.isTrue(duplicate.existing);
+          yield* setActiveProfile(null);
           assert.notInclude(JSON.stringify({ account, events }), TOKEN);
         }),
     );
@@ -1519,6 +1711,13 @@ describe("DeployService", () => {
         assert.strictEqual(providers[0]?.version, "0.2.0");
         assert.strictEqual(providers[1]?.version, "0.3.0");
         assert.include(providers[5]?.unavailableReason ?? "", "No Claude provider");
+        assert.isTrue(providers[2]?.retired);
+        assert.isTrue(providers[3]?.singleAccount);
+        assert.strictEqual(providers[5]?.agentDriver, "claudeAgent");
+        assert.include(
+          yield* failureOf((yield* DeployService).link({ pluginId: "docker" })),
+          "no longer offered",
+        );
       }),
     );
 
@@ -1819,6 +2018,17 @@ describe("DeployService", () => {
           p0deployCalls.length = 0;
           const deploy = yield* DeployService;
           const { accountId } = yield* deploy.link({ pluginId: "p0deploy", token: "token" });
+          yield* deploy.updateAccount({ accountId, profileIds: [WORK] });
+          yield* setActiveProfile(HOME);
+          const reused = yield* deploy.link({ pluginId: "p0deploy" });
+          assert.strictEqual(reused.accountId, accountId);
+          assert.isTrue(reused.existing);
+          assert.deepStrictEqual(
+            (yield* deploy.overview).accounts.find((account) => account.id === accountId)
+              ?.profileIds,
+            [WORK, HOME],
+          );
+          yield* setActiveProfile(null);
           yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
 
           const held = yield* deploy.start({

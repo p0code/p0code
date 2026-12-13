@@ -151,6 +151,7 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
           Effect.succeed({
             state: "error" as const,
             accountLabel: null,
+            ...(account.teamId === undefined ? {} : { identity: account.teamId }),
             message: error.message,
           }),
         ),

@@ -1823,7 +1823,7 @@ const WsDeployCliInstallRpc = Rpc.make(WS_METHODS.deployCliInstall, {
   error: DeployRpcError,
 });
 const WsDeployOverviewRpc = Rpc.make(WS_METHODS.deployOverview, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ includeOtherProfiles: Schema.optionalKey(Schema.Boolean) }),
   success: DeployOverview,
   error: DeployRpcError,
 });

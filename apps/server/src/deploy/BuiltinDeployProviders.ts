@@ -70,7 +70,7 @@ export interface BuiltinDeployProvider {
   readonly agentDriver?: ProviderDriverKind;
   /** Kept so linked accounts still work; new accounts cannot be linked. */
   readonly retired?: boolean;
-  /** Every account would be the same one, so a second link is refused. */
+  /** One environment account, reused when linked again. */
   readonly singleAccount?: boolean;
 }
 

@@ -3,12 +3,15 @@ import { deployAccountDisplayName } from "@t3tools/client-runtime/state/deploy";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
   AccountProfile,
+  AccountProfileId,
   DeployAccountSummary,
   DeployOverview,
   DeployProviderSummary,
   DeployWarning,
   EnvironmentId,
 } from "@t3tools/contracts";
+import { isProviderAvailable } from "@t3tools/contracts";
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
@@ -25,6 +28,8 @@ import { ProviderInstancesLayout, type ProviderInstanceListRow } from "./Provide
 
 import { isWebUrl } from "../../browser/webUrl";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useNowMinute } from "../../hooks/useNowMinute";
+import { useEnvironmentQuery } from "../../state/query";
 import { ensureLocalApi } from "../../localApi";
 import { deployEnvironment } from "../../state/deploy";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -105,9 +110,16 @@ export function DeployProviderSettings({
   const profile = profiles.find((candidate) => candidate.id === overview.activeProfileId);
 
   const [showAll, setShowAll] = useState(false);
+  const allQuery = useEnvironmentQuery(
+    showAll
+      ? deployEnvironment.overview({ environmentId, input: { includeOtherProfiles: true } })
+      : null,
+  );
   const otherAccounts = overview.otherProfileAccounts ?? [];
   const allAccounts = [...overview.accounts, ...otherAccounts];
-  const shownAccounts = showAll ? allAccounts : overview.accounts;
+  const shownAccounts = showAll
+    ? [...overview.accounts, ...(allQuery.data?.otherProfileAccounts ?? [])]
+    : overview.accounts;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = shownAccounts.find((account) => account.id === selectedId) ?? shownAccounts[0];
   const rows: ProviderInstanceListRow[] = shownAccounts.map((account) => {
@@ -163,6 +175,8 @@ export function DeployProviderSettings({
                 ? gt`Showing all accounts.`
                 : gt`Current profile: ${{ profile: profile.name }}. Includes accounts used in all profiles.`}
             </span>
+            {showAll && allQuery.isPending ? <span role="status">{gt`Loading…`}</span> : null}
+            {showAll && allQuery.error ? <span role="alert">{allQuery.error}</span> : null}
             {otherAccounts.length > 0 ? (
               <>
                 {!showAll ? (
@@ -188,6 +202,7 @@ export function DeployProviderSettings({
                 environmentId={environmentId}
                 account={selected}
                 profiles={profiles}
+                activeProfileId={overview.activeProfileId}
                 provider={overview.providers.find(
                   (provider) => provider.pluginId === selected.pluginId,
                 )}
@@ -198,7 +213,14 @@ export function DeployProviderSettings({
               ) : null}
             </>
           ) : (
-            <SettingsRow title={gt`Not set up`} description={gt`No accounts linked yet.`} />
+            <SettingsRow
+              title={gt`Not set up`}
+              description={
+                otherAccounts.length > 0
+                  ? gt`No accounts in this profile.`
+                  : gt`No accounts linked yet.`
+              }
+            />
           )
         }
       />
@@ -474,6 +496,7 @@ function DeployAgentSignIn({
   const instances = (useEnvironmentProviders().get(environmentId) ?? []).filter(
     (instance) => instance.driver === provider.agentDriver,
   );
+  const now = Date.parse(`${useNowMinute()}:00Z`);
   const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
   const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
   const [selected, setSelected] = useState<string | null>(null);
@@ -481,7 +504,12 @@ function DeployAgentSignIn({
   const [failure, setFailure] = useState<string | null>(null);
   const usable = instances.filter(
     (instance) =>
-      instance.enabled && instance.installed && instance.auth.status === "authenticated",
+      instance.enabled &&
+      instance.installed &&
+      isProviderAvailable(instance) &&
+      instance.auth.status === "authenticated" &&
+      instance.models.length > 0 &&
+      exhaustedUsageWindow(instance, now) === undefined,
   );
   const instanceId = selected ?? usable[0]?.instanceId ?? instances[0]?.instanceId ?? "";
   return (
@@ -499,9 +527,7 @@ function DeployAgentSignIn({
             label: instance.displayName ?? instance.instanceId,
             icon: <DeployProviderIcon id={provider.pluginId} />,
             disabled: !usable.includes(instance),
-            ...(!usable.includes(instance)
-              ? { hint: gt`Enable and sign in to this account in Settings → Providers.` }
-              : {}),
+            ...(!usable.includes(instance) ? { hint: gt`Not available yet` } : {}),
           }))}
         />
         {instances.length === 0 ? (
@@ -715,12 +741,14 @@ function DeployAccountCard({
   environmentId,
   account,
   profiles,
+  activeProfileId,
   provider,
   extraWarnings,
 }: {
   readonly environmentId: EnvironmentId;
   readonly account: DeployAccountSummary;
   readonly profiles: ReadonlyArray<AccountProfile>;
+  readonly activeProfileId: AccountProfileId | null;
   readonly provider: DeployProviderSummary | undefined;
   readonly extraWarnings: ReadonlyArray<DeployWarning>;
 }) {
@@ -733,6 +761,10 @@ function DeployAccountCard({
   const [relinking, setRelinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = deployAccountDisplayName(account);
+  const validProfileIds = account.profileIds.filter((id) =>
+    profiles.some((profile) => profile.id === id),
+  );
+  const defaultProfile = profiles.find((profile) => profile.id === activeProfileId) ?? profiles[0];
   const providerName = provider?.label ?? account.pluginId;
   const enabled = account.enabled !== false;
   const linked = account.status.state === "linked";
@@ -826,7 +858,7 @@ function DeployAccountCard({
               <Button size="sm" variant="outline" render={<Link to="/settings/plugins" />}>
                 <T>Open Plugins</T>
               </Button>
-            ) : !linked ? (
+            ) : !linked && !provider?.agentDriver ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -858,7 +890,12 @@ function DeployAccountCard({
           ) : null}
         </ProviderAccountRow>
       )}
-      {running && !linked && provider && account.auth !== "cli" && relinking ? (
+      {running &&
+      !linked &&
+      provider &&
+      !provider.agentDriver &&
+      account.auth !== "cli" &&
+      relinking ? (
         <DeployCredentialSignIn
           account={account}
           environmentId={environmentId}
@@ -900,7 +937,9 @@ function DeployAccountCard({
                 value={account.profileIds.length === 0 ? "all" : "selected"}
                 disabled={!canUpdate || busy}
                 onValueChange={(value) =>
-                  void update({ profileIds: value === "all" ? [] : [profiles[0]!.id] })
+                  void update({
+                    profileIds: value === "all" ? [] : defaultProfile ? [defaultProfile.id] : [],
+                  })
                 }
               >
                 <label className="flex items-center gap-2 text-sm">
@@ -915,19 +954,17 @@ function DeployAccountCard({
               {account.profileIds.length > 0 ? (
                 <div className="space-y-2 pl-6">
                   {profiles.map((profile) => {
-                    const checked = account.profileIds.includes(profile.id);
+                    const checked = validProfileIds.includes(profile.id);
                     return (
                       <label key={profile.id} className="flex items-center gap-2 text-sm">
                         <Checkbox
                           checked={checked}
-                          disabled={
-                            !canUpdate || busy || (checked && account.profileIds.length === 1)
-                          }
+                          disabled={!canUpdate || busy || (checked && validProfileIds.length === 1)}
                           onCheckedChange={(next) =>
                             void update({
                               profileIds: next
-                                ? [...account.profileIds, profile.id]
-                                : account.profileIds.filter((id) => id !== profile.id),
+                                ? [...validProfileIds, profile.id]
+                                : validProfileIds.filter((id) => id !== profile.id),
                             })
                           }
                         />
