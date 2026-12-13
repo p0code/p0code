@@ -25,6 +25,8 @@ function took(build: Build): string | null {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+export const fromLastDay = (build: Build) => Date.now() - Date.parse(build.at) < 86_400_000;
+
 /** The first sentence of a failure, which is the part worth reading in a list. */
 export const headline = (error: string) =>
   error

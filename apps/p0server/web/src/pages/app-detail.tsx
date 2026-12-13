@@ -574,7 +574,8 @@ function EnvEditor({
       : (envKeyProblem(row.key) ?? ((counts.get(row.key) ?? 0) > 1 ? "Listed twice." : undefined));
   const invalid = filled.some((row) => problem(row));
   const next = Object.fromEntries(filled.map((row) => [row.key, row.value]));
-  const changed = JSON.stringify(next) !== JSON.stringify(env);
+  const sorted = (vars: Record<string, string>) => JSON.stringify(Object.entries(vars).sort());
+  const changed = sorted(next) !== sorted(env);
 
   const merge = (vars: Record<string, string>) => {
     const kept = rows.filter((row) => (row.key || row.value) && !(row.key in vars));

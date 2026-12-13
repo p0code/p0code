@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { APPS, type AppList, type Session, type System, usePoll, useBuilds } from "../api";
-import { BuildList } from "../builds";
+import { BuildList, fromLastDay } from "../builds";
 import { Chart } from "../chart";
 import { ConnectSteps } from "../connect";
 import { bytes, duration, percent } from "../format";
@@ -50,9 +50,9 @@ export function OverviewPage({ session }: { session: Session }) {
   const { builds } = useBuilds();
   const running = apps.data?.apps.filter((app) => app.state === "running").length;
   const troubled = apps.data?.apps.filter((app) => appState(app).tone === "bad") ?? [];
-  // Builds that failed or still run, newer than whatever their app now runs.
+  // Builds from the last day that failed or still run, newer than whatever their app now runs.
   const pending = (builds ?? []).filter((build) => {
-    if (build.state === "ready") return false;
+    if (build.state === "ready" || !fromLastDay(build)) return false;
     const app = apps.data?.apps.find((a) => a.name === build.name);
     return !app || Date.parse(build.at) > Date.parse(app.deployedAt);
   });
