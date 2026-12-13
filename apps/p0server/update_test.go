@@ -11,13 +11,16 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
+	"unicode/utf8"
 )
 
 func testUpdater(t *testing.T) *serverUpdater {
 	t.Helper()
 	base := t.TempDir()
-	u := &serverUpdater{dataDir: filepath.Join(base, "state"), statusDir: filepath.Join(base, "updater"), unitDir: filepath.Join(base, "units"), installer: filepath.Join(base, "install.sh"), version: "0.2.7-nightly.20261213.43"}
+	u := &serverUpdater{dataDir: filepath.Join(base, "state"), statusDir: filepath.Join(base, "updater"), unitDir: filepath.Join(base, "units"), installer: filepath.Join(base, "install.sh"), version: "0.2.7-nightly.20261213.43", watching: func() bool { return true }}
 	for _, dir := range []string{u.dataDir, u.statusDir, u.unitDir} {
 		if err := os.Mkdir(dir, 0700); err != nil {
 			t.Fatal(err)
@@ -153,7 +156,7 @@ func TestServerUpdateAPI(t *testing.T) {
 }
 
 func TestRootUpdaterRejectsUntrustedRequests(t *testing.T) {
-	for _, kind := range []string{"invalid version", "extra fields", "symlink", "downgrade"} {
+	for _, kind := range []string{"invalid version", "extra fields", "symlink", "downgrade", "FIFO", "directory", "oversized"} {
 		t.Run(kind, func(t *testing.T) {
 			u := testUpdater(t)
 			request := filepath.Join(u.dataDir, updateRequestName)
@@ -163,6 +166,19 @@ func TestRootUpdaterRejectsUntrustedRequests(t *testing.T) {
 				data = `{"version":"0.2.8","installer":"other"}`
 			case "downgrade":
 				data = `{"version":"0.2.6"}`
+			case "FIFO":
+				if err := syscall.Mkfifo(request, 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "directory":
+				if err := os.Mkdir(request, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(request, "invalid"), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "oversized":
+				data = strings.Repeat("x", (128<<10)+1)
 			case "symlink":
 				path := filepath.Join(u.dataDir, "other.json")
 				if err := os.WriteFile(path, []byte(`{"version":"0.2.8"}`), 0600); err != nil {
@@ -172,7 +188,7 @@ func TestRootUpdaterRejectsUntrustedRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if kind != "symlink" {
+			if kind != "symlink" && kind != "FIFO" && kind != "directory" {
 				if err := os.WriteFile(request, []byte(data), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -196,5 +212,132 @@ func TestUpdateReleaseOrdering(t *testing.T) {
 		if compareRelease(pair[0], pair[1]) >= 0 || compareRelease(pair[1], pair[0]) <= 0 || compareRelease(pair[0], pair[0]) != 0 {
 			t.Fatalf("ordering: %v", pair)
 		}
+	}
+}
+
+func TestUpdaterRecoveryAndAvailability(t *testing.T) {
+	u := testUpdater(t)
+	if !u.available() {
+		t.Fatal("configured updater is unavailable")
+	}
+	u.watching = func() bool { return false }
+	if u.available() {
+		t.Fatal("disabled watcher advertised updates")
+	}
+	u.watching = func() bool { return true }
+	if err := os.Remove(u.statusDir); err != nil {
+		t.Fatal(err)
+	}
+	if u.available() {
+		t.Fatal("missing status dir advertised updates")
+	}
+	if err := os.Mkdir(u.statusDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	unit := filepath.Join(u.unitDir, "p0server-update.path")
+	if err := os.Remove(unit); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(u.installer, unit); err != nil {
+		t.Fatal(err)
+	}
+	if u.available() {
+		t.Fatal("symlinked unit advertised updates")
+	}
+	if newServerUpdater(t.TempDir()).available() {
+		t.Fatal("custom data directory advertised updates")
+	}
+
+	statusFile := filepath.Join(u.statusDir, "status.json")
+	if err := os.WriteFile(statusFile, []byte(`{"state":"done","target":"0.2.8","at":"2026-12-13T12:00:00Z","futureField":true}`), 0640); err != nil {
+		t.Fatal(err)
+	}
+	status, err := u.status()
+	if err != nil || status.State != "done" {
+		t.Fatalf("future status fields: %+v %v", status, err)
+	}
+	if err := os.WriteFile(statusFile, []byte(`broken`), 0640); err != nil {
+		t.Fatal(err)
+	}
+	status, err = u.status()
+	if err != nil || status.State != "failed" || status.Error == "" {
+		t.Fatalf("corrupt status recovery: %+v %v", status, err)
+	}
+	if err := u.saveStatus(serverUpdate{State: "running", Target: "0.2.8"}); err != nil {
+		t.Fatal(err)
+	}
+	status, err = u.status()
+	if err != nil || status.State != "failed" {
+		t.Fatalf("orphaned running status: %+v %v", status, err)
+	}
+	if err := u.enqueue(updateRequest{Version: "0.2.8"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.finish("timeout"); err != nil {
+		t.Fatal(err)
+	}
+	status, err = u.status()
+	if err != nil || status.State != "failed" || !strings.Contains(status.Error, "timeout") {
+		t.Fatalf("timeout cleanup: %+v %v", status, err)
+	}
+	if _, err := os.Stat(filepath.Join(u.dataDir, updateRequestName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("timeout kept request: %v", err)
+	}
+
+	if err := u.enqueue(updateRequest{Version: "0.2.8"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(statusFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(u.statusDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.apply(func(string, io.Writer) error { t.Fatal("installer ran without durable status"); return nil }); err == nil {
+		t.Fatal("expected status persistence failure")
+	}
+	if _, err := os.Stat(filepath.Join(u.dataDir, updateRequestName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("persistence failure kept request: %v", err)
+	}
+}
+
+func TestUpdaterOutputAndTerminalTransition(t *testing.T) {
+	u := testUpdater(t)
+	if err := u.enqueue(updateRequest{Version: "0.2.8"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.apply(func(string, io.Writer) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	status, err := u.status()
+	if err != nil || status.State != "done" {
+		t.Fatalf("done: %+v %v", status, err)
+	}
+	// Publishing the terminal status precedes removing the request.
+	if err := u.enqueue(updateRequest{Version: "0.2.8"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.saveStatus(serverUpdate{State: "done", Target: "0.2.8", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	status, err = u.status()
+	if err != nil || status.State != "done" {
+		t.Fatalf("terminal status regressed to pending: %+v %v", status, err)
+	}
+	if err := u.clearRequest(); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.enqueue(updateRequest{Version: "0.2.8"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.apply(func(_ string, output io.Writer) error {
+		_, err := output.Write(append([]byte(strings.Repeat("x", 20<<10)), []byte("\xff尾\x00")...))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	status, err = u.status()
+	if err != nil || len(status.Output) != 16<<10 || !utf8.ValidString(status.Output) || !strings.HasSuffix(status.Output, "?尾\x00") {
+		t.Fatalf("bounded UTF-8 output: length %d, error %v", len(status.Output), err)
 	}
 }

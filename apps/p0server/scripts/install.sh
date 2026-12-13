@@ -13,8 +13,8 @@ main() {
   [ "$(uname -s)" = Linux ] || fail 'A Linux host with systemd is required.'
   [ -d /run/systemd/system ] || fail 'systemd must be running. Use a VPS booted with systemd.'
   command -v flock >/dev/null || fail 'Install util-linux (flock) first.'
-  exec 9>/run/lock/p0server-install.lock
-  flock -n 9 || fail 'Another p0server installer is running.'
+  exec 9>/run/p0server-install.lock
+  flock -w 120 9 || fail 'Another p0server installer is running.'
 
   version=latest
   binary=
@@ -32,6 +32,7 @@ main() {
   replaced=false
   updater_replaced=false
   had_updater=false
+  updater_assets=true
   probing=false
   caddy_changed=false
   created_snippet=false
@@ -68,9 +69,6 @@ main() {
         fi
         systemctl daemon-reload || true
       fi
-      if [ "$restart_service" = true ]; then
-        systemctl restart p0server.service || true
-      fi
       echo "Install failed. Previous binary/unit restored when available. Backup kept at $backup; check journalctl -u p0server -n 80 --no-pager." >&2
     elif [ "$status" -ne 0 ] && [ "$replaced" = true ]; then
       rm -f /usr/local/bin/p0s /etc/systemd/system/p0server.service
@@ -88,7 +86,13 @@ main() {
         fi
       done
       systemctl daemon-reload || true
-      if [ "$had_updater" = true ]; then systemctl enable --now p0server-update.path || true; fi
+      if [ "$had_updater" = true ]; then
+        systemctl reset-failed p0server-update.path p0server-update.service || true
+        systemctl enable --now p0server-update.path || true
+      fi
+    fi
+    if [ "$status" -ne 0 ] && [ -n "$backup" ] && [ "$restart_service" = true ]; then
+      systemctl restart p0server.service || true
     fi
     rm -rf "$work"
     exit "$status"
@@ -108,9 +112,13 @@ main() {
       *) fail 'Supported architectures: amd64 and arm64.' ;;
     esac
     releases=https://github.com/p0code/p0code/releases
+    automatic=false
     if [ "$version" = latest ]; then
-      resolved=$(curl --fail --silent --show-error --location --retry 3 --output /dev/null --write-out '%{url_effective}' "$releases/latest")
+      automatic=true
+      resolved=$(curl --fail --silent --show-error --location --connect-timeout 10 --max-time 30 --retry 2 --retry-max-time 45 --output /dev/null --write-out '%{url_effective}' "$releases/latest")
       version=${resolved##*/}
+    fi
+    if [ "$version" != latest ] && { [ "${P0S_UPDATE_ONLY:-0}" = 1 ] || [ "$automatic" = true ]; }; then
       if [ -x /usr/local/bin/p0s ]; then
         installed=$(/usr/local/bin/p0s --version 2>/dev/null | sed -n 's/^p0s //p')
         case "$installed" in
@@ -125,20 +133,36 @@ main() {
     asset=p0s-linux-$arch.tar.gz
     echo "Downloading p0server $version ($arch)…"
     for file in "$asset" "$asset.sha256"; do
-      curl --fail --silent --show-error --location --retry 3 "$releases/download/$version/$file" -o "$work/$file" || fail "Release $version has no downloadable $file. Choose a release containing p0s assets with --version TAG."
+      curl --fail --silent --show-error --location --connect-timeout 10 --max-time 30 --retry 2 --retry-max-time 45 "$releases/download/$version/$file" -o "$work/$file" || fail "Release $version has no downloadable $file. Choose a release containing p0s assets with --version TAG."
     done
     [ "$(awk -v name="$asset" 'NF == 2 && $2 == name && length($1) == 64 && $1 !~ /[^0-9a-f]/ {n++} END {print n+0}' "$work/$asset.sha256")" = 1 ] || fail 'Release checksum must name the downloaded archive.'
     (cd "$work" && sha256sum --check "$asset.sha256") || fail 'Checksum verification failed; nothing was installed.'
-    tar -xzf "$work/$asset" -C "$work" p0s install.sh p0server.service p0server-update.path p0server-update.service
+    tar -xzf "$work/$asset" -C "$work" p0s p0server.service || fail 'Release archive is missing p0s or p0server.service.'
+    tar -tzf "$work/$asset" > "$work/members"
+    if grep -qx p0server-update.path "$work/members" && grep -qx p0server-update.service "$work/members"; then
+      tar -xzf "$work/$asset" -C "$work" install.sh p0server-update.path p0server-update.service || fail 'Release archive has incomplete updater assets.'
+    else
+      if grep -qx p0server-update.path "$work/members" || grep -qx p0server-update.service "$work/members"; then
+        fail 'Release archive has incomplete updater units.'
+      fi
+      [ "${P0S_UPDATE_ONLY:-0}" != 1 ] || fail 'This release predates remote updates. Install it manually with --version TAG.'
+      updater_assets=false
+      echo 'This release predates updates from p0code. Remote updates will be disabled; rerun a newer installer to enable them again.'
+    fi
     assets=$work
     binary=$work/p0s
     unit=$work/p0server.service
+    for path in "$binary" "$unit"; do
+      [ -f "$path" ] && [ ! -L "$path" ] || fail 'Release binary and service unit must be regular files.'
+    done
     [ "$("$binary" --version)" = "p0s ${version#v}" ] || fail 'Release archive contains a different p0server version; nothing was installed.'
   fi
 
-  for name in install.sh p0server-update.path p0server-update.service; do
-    [ -f "$assets/$name" ] && [ ! -L "$assets/$name" ] || fail "Installer assets need $name beside install.sh."
-  done
+  if [ "$updater_assets" = true ]; then
+    for name in install.sh p0server-update.path p0server-update.service; do
+      [ -f "$assets/$name" ] && [ ! -L "$assets/$name" ] || fail "Installer assets need $name beside install.sh."
+    done
+  fi
   command -v curl >/dev/null || fail 'Install curl and ca-certificates first.'
   for dependency in docker caddy; do
     if ! command -v "$dependency" >/dev/null; then
@@ -173,15 +197,21 @@ main() {
     install -d -m 0700 /var/backups/p0server
     backup=$(mktemp -d /var/backups/p0server/"$(date -u +%Y%m%dT%H%M%SZ)".XXXXXX)
     if [ "$restart_service" = true ]; then systemctl stop p0server.service; fi
-    # CLI commands take this same lock; do not snapshot a half-finished change.
-    # Create as the service user and only open read-only as root: state paths are untrusted.
-    runuser -u p0server -- sh -c 'umask 077; : >> /var/lib/p0server/state.lock'
-    (
-      flock -x 8
-      for file in /var/lib/p0server/state.json /usr/local/bin/p0s /etc/systemd/system/p0server.service /usr/local/lib/p0server/install.sh /etc/systemd/system/p0server-update.path /etc/systemd/system/p0server-update.service "$snippet" /etc/caddy/Caddyfile; do
-        if [ -f "$file" ]; then cp -p "$file" "$backup/$(basename "$file")"; fi
-      done
-    ) 8</var/lib/p0server/state.lock
+    for name in state.json state.lock serve.lock; do
+      path=/var/lib/p0server/$name
+      if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+        fail "Expected a regular state file at $path."
+      fi
+    done
+    # Lock and read private state as its owner, under a timeout, never with root's read rights.
+    if [ -f /var/lib/p0server/state.json ]; then
+      runuser -u p0server -- timeout 30 flock -w 25 /var/lib/p0server/state.lock cat /var/lib/p0server/state.json > "$backup/state.json"
+    else
+      runuser -u p0server -- timeout 30 flock -w 25 /var/lib/p0server/state.lock true
+    fi
+    for file in /usr/local/bin/p0s /etc/systemd/system/p0server.service /usr/local/lib/p0server/install.sh /etc/systemd/system/p0server-update.path /etc/systemd/system/p0server-update.service "$snippet" /etc/caddy/Caddyfile; do
+      if [ -f "$file" ]; then cp -p "$file" "$backup/$(basename "$file")"; fi
+    done
     echo "Backup: $backup (contains secrets; keep it private)."
   fi
   if [ ! -e "$snippet" ]; then created_snippet=true; fi
@@ -214,13 +244,17 @@ main() {
   install -d -m 0755 -o root -g root /usr/local/lib/p0server
   install -d -m 2750 -o root -g p0server /var/lib/p0server-updater
   updater_replaced=true
+  if [ "$updater_assets" = false ]; then systemctl disable --now p0server-update.path || true; fi
   for name in install.sh p0server-update.path p0server-update.service; do
     if [ "$name" = install.sh ]; then destination=/usr/local/lib/p0server/$name; else destination=/etc/systemd/system/$name; fi
-    install -m 0644 -o root -g root "$assets/$name" "$destination.new"
-    mv -f "$destination.new" "$destination"
+    if [ "$updater_assets" = true ]; then
+      install -m 0644 -o root -g root "$assets/$name" "$destination.new"
+      mv -f "$destination.new" "$destination"
+    else
+      rm -f "$destination"
+    fi
   done
   systemctl daemon-reload
-  systemctl enable --now p0server-update.path
   if [ "$had_service" = false ]; then systemctl enable p0server.service; fi
   if [ "$had_service" = false ] || [ "$restart_service" = true ]; then
     systemctl restart p0server.service || fail 'Could not start p0server. Check journalctl -u p0server -n 80 --no-pager.'
@@ -229,6 +263,10 @@ main() {
     fi
   else
     echo 'p0server was stopped before the upgrade and has been left stopped. Start it when ready: sudo systemctl start p0server'
+  fi
+  if [ "$updater_assets" = true ]; then
+    systemctl reset-failed p0server-update.path p0server-update.service || true
+    systemctl enable --now p0server-update.path
   fi
   if [ -n "$backup" ] && [ -f "$backup/state.json" ] && grep -Eq '"base-domain"[[:space:]]*:[[:space:]]*"[^"]+"' "$backup/state.json"; then
     echo 'p0server upgraded. Existing configuration, credentials and apps were kept.'

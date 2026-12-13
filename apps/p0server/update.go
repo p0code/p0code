@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,8 +10,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -36,10 +39,11 @@ type updateRequest struct {
 
 type serverUpdater struct {
 	dataDir, statusDir, unitDir, installer, version string
+	watching                                        func() bool
 }
 
 func newServerUpdater(dataDir string) *serverUpdater {
-	return &serverUpdater{dataDir: dataDir, statusDir: updaterStateDir, unitDir: "/etc/systemd/system", installer: installedInstaller, version: version}
+	return &serverUpdater{dataDir: dataDir, statusDir: updaterStateDir, unitDir: "/etc/systemd/system", installer: installedInstaller, version: strings.TrimPrefix(version, "v")}
 }
 
 func (u *serverUpdater) available() bool {
@@ -52,7 +56,35 @@ func (u *serverUpdater) available() bool {
 			return false
 		}
 	}
-	return true
+	info, err := os.Lstat(u.statusDir)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0200 == 0 {
+		return false
+	}
+	const readAndSearch = 4 | 1
+	if syscall.Access(u.statusDir, readAndSearch) != nil {
+		return false
+	}
+	if u.watching != nil {
+		return u.watching()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "p0server-update.path", "p0server.service", "--property=Id,ActiveState,UnitFileState,MainPID").Output()
+	active, daemon := false, false
+	for _, block := range strings.Split(strings.TrimSpace(string(output)), "\n\n") {
+		fields := make(map[string]string)
+		for _, line := range strings.Split(block, "\n") {
+			key, value, _ := strings.Cut(line, "=")
+			fields[key] = value
+		}
+		switch fields["Id"] {
+		case "p0server-update.path":
+			active = fields["ActiveState"] == "active" && (fields["UnitFileState"] == "enabled" || fields["UnitFileState"] == "enabled-runtime")
+		case "p0server.service":
+			daemon = fields["ActiveState"] == "active" && fields["MainPID"] == strconv.Itoa(os.Getpid())
+		}
+	}
+	return err == nil && active && daemon
 }
 
 // Pin the directory and refuse symlinks/FIFOs before reading untrusted requests as root.
@@ -75,7 +107,9 @@ func readUpdateJSON(dir, name string, value interface{}) (os.FileInfo, error) {
 		return nil, errors.New("invalid updater file")
 	}
 	d := json.NewDecoder(io.LimitReader(f, (128<<10)+1))
-	d.DisallowUnknownFields()
+	if name == updateRequestName {
+		d.DisallowUnknownFields()
+	}
 	if err := d.Decode(value); err != nil {
 		return nil, err
 	}
@@ -89,13 +123,13 @@ func (u *serverUpdater) status() (*serverUpdate, error) {
 	var status serverUpdate
 	_, err := readUpdateJSON(u.statusDir, "status.json", &status)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("read updater status: %w", err)
+		status = serverUpdate{State: "failed", Error: "The last updater result is unreadable. Check journalctl -u p0server-update, then retry.", At: time.Now().UTC()}
 	}
-	hasStatus := err == nil
+	hasStatus := !errors.Is(err, os.ErrNotExist)
 	var request updateRequest
 	info, err := readUpdateJSON(u.dataDir, updateRequestName, &request)
 	if err == nil {
-		if hasStatus && status.Target == request.Version && status.State == "running" {
+		if hasStatus && status.Target == request.Version && !status.At.Before(info.ModTime()) {
 			return &status, nil
 		}
 		return &serverUpdate{State: "pending", Target: request.Version, At: info.ModTime().UTC()}, nil
@@ -104,6 +138,10 @@ func (u *serverUpdater) status() (*serverUpdate, error) {
 		return nil, fmt.Errorf("read update request: %w", err)
 	}
 	if hasStatus {
+		if status.State == "running" || status.State == "pending" {
+			status.State = "failed"
+			status.Error = "The updater stopped before completing its request. Check journalctl -u p0server-update, then retry."
+		}
 		return &status, nil
 	}
 	return nil, nil
@@ -301,31 +339,79 @@ func applyServerUpdate() error {
 	if os.Geteuid() != 0 {
 		return errors.New("the updater must run as root through p0server-update.service")
 	}
-	unlock, err := lockFile("/run/lock/p0server-update.lock", syscall.LOCK_EX|syscall.LOCK_NB)
+	unlock, err := lockFile("/run/p0server-update.lock", syscall.LOCK_EX|syscall.LOCK_NB)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
 	u := newServerUpdater("/var/lib/p0server")
 	return u.apply(func(target string, output io.Writer) error {
-		cmd := exec.Command("/bin/sh", installedInstaller, "--version", "v"+target)
-		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LANG=C.UTF-8"}
+		cmd := exec.CommandContext(ctx, "/bin/sh", installedInstaller, "--version", "v"+target)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		// Let the installer's TERM trap roll back before forcing it to exit.
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+		cmd.WaitDelay = 2 * time.Minute
+		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LANG=C.UTF-8", "P0S_UPDATE_ONLY=1"}
 		cmd.Stdout, cmd.Stderr = output, output
 		return cmd.Run()
 	})
 }
 
-func (u *serverUpdater) apply(install func(string, io.Writer) error) error {
+func finishServerUpdate() error {
+	if os.Geteuid() != 0 {
+		return errors.New("the updater must run as root through systemd")
+	}
+	unlock, err := lockFile("/run/p0server-update.lock", syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	u := newServerUpdater("/var/lib/p0server")
+	return u.finish(os.Getenv("SERVICE_RESULT"))
+}
+
+func (u *serverUpdater) clearRequest() error {
 	root, err := os.OpenRoot(u.dataDir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
+	if err := root.Remove(updateRequestName); err != nil && !errors.Is(err, os.ErrNotExist) {
+		// Quarantine a malformed directory without following or recursively deleting it.
+		if err := root.Rename(updateRequestName, fmt.Sprintf(".rejected-update-%d", time.Now().UnixNano())); err != nil {
+			return err
+		}
+	}
+	return syncDirectory(u.dataDir)
+}
+
+func (u *serverUpdater) finish(result string) error {
+	if result == "success" {
+		return nil
+	}
+	status, err := u.status()
+	if err != nil || status == nil {
+		status = &serverUpdate{}
+	}
+	if status.State != "done" && (status.State != "failed" || status.Error == "") {
+		status.State = "failed"
+		status.Error = "The updater was interrupted (" + result + "). Check journalctl -u p0server-update and rerun the installer if the panel did not recover."
+	}
+	saveErr := u.saveStatus(*status)
+	return errors.Join(saveErr, u.clearRequest())
+}
+
+func (u *serverUpdater) apply(install func(string, io.Writer) error) (result error) {
 	var request updateRequest
-	_, err = readUpdateJSON(u.dataDir, updateRequestName, &request)
+	_, err := readUpdateJSON(u.dataDir, updateRequestName, &request)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+	defer func() { result = errors.Join(result, u.clearRequest()) }()
 	status := serverUpdate{State: "failed"}
 	if err != nil || !validUpdateVersion(request.Version) {
 		status.Error = "Invalid update request; choose a release version from p0code."
@@ -341,7 +427,7 @@ func (u *serverUpdater) apply(install func(string, io.Writer) error) error {
 			output := &updateLog{}
 			if err := install(request.Version, output); err != nil {
 				status.State = "failed"
-				status.Error = fmt.Sprintf("p0server update failed (%v); the installer attempted to restore the previous release. Check the update output and journalctl -u p0server-update.", err)
+				status.Error = fmt.Sprintf("p0server update failed (%v). Check the installer output and journalctl -u p0server-update for recovery details.", err)
 			} else {
 				status.State = "done"
 			}
@@ -351,10 +437,7 @@ func (u *serverUpdater) apply(install func(string, io.Writer) error) error {
 	if err := u.saveStatus(status); err != nil {
 		return err
 	}
-	if err := root.Remove(updateRequestName); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return syncDirectory(u.dataDir)
+	return nil
 }
 
 type updateLog struct{ data []byte }
