@@ -46,7 +46,7 @@ main() {
           systemctl stop p0server.service || true
         fi
       fi
-      if [ "$created_snippet" = true ]; then rm -f "$snippet"; fi
+      if [ "$created_snippet" = true ] && [ -z "$backup" ]; then rm -f "$snippet"; fi
       if [ "$caddy_changed" = true ]; then
         cp -p "$work/Caddyfile" /etc/caddy/Caddyfile
         systemctl reload caddy || true
@@ -205,8 +205,10 @@ main() {
     return
   fi
   cat <<'NEXT'
-p0server is running. Next, point *.apps.example.com at this VPS, open TCP 80/443
-in the VPS firewall, and substitute your domain in these commands:
+p0server is installed. To finish setup, start it if needed:
+  sudo systemctl start p0server
+Point *.apps.example.com at this VPS, open TCP 80/443 in the VPS firewall,
+and substitute your domain in these commands:
   sudo -u p0server p0s config set base-domain apps.example.com
   sudo -u p0server p0s config set tls on
   sudo -u p0server p0s config set admin-subdomain deploy
