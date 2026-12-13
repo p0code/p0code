@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
     isElectron: true,
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
+    refreshDeployServers: vi.fn(),
     rows: [] as ReadonlyArray<UpdateEverythingRow>,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -48,7 +49,7 @@ vi.mock("./useUpdateEverything", async () => {
       useSyncExternalStore(mocks.subscribe, () => mocks.version);
       return {
         hasUpdates: mocks.hasUpdates,
-        refreshDeployServers: vi.fn(),
+        refreshDeployServers: mocks.refreshDeployServers,
         summary: "Update everything",
         version: localUpdateVersion,
         providerCount: 0,
@@ -110,6 +111,7 @@ function setup(
   mocks.update = update;
   mocks.hasUpdates = hasUpdates;
   mocks.rows = rows;
+  mocks.refreshDeployServers = vi.fn();
 }
 
 describe("SidebarUpdatePill update everything", () => {
@@ -191,6 +193,7 @@ describe("SidebarUpdatePill update everything", () => {
 
     await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
     expect(checkForUpdate).toHaveBeenCalledOnce();
+    expect(mocks.refreshDeployServers).toHaveBeenCalledOnce();
   });
 
   it("checks this app from its own button before the update state loads", async () => {
@@ -201,6 +204,7 @@ describe("SidebarUpdatePill update everything", () => {
     await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
 
     expect(checkForUpdate).toHaveBeenCalledOnce();
+    expect(mocks.refreshDeployServers).toHaveBeenCalledOnce();
   });
 
   it("does not check this app from the dialog when updates are unavailable", async () => {

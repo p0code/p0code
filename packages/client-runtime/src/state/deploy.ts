@@ -104,6 +104,7 @@ export function createDeployEnvironmentAtoms<R, E>(
   return {
     overview,
     serverHosts,
+    // Deploy boxes update independently; each box arbitrates concurrent requests with 409.
     updateServerHost: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:deploy:update-server-host",
       tag: WS_METHODS.deployUpdateServerHost,

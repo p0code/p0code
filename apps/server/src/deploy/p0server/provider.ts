@@ -760,6 +760,17 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
           if ("failed" in settled) return yield* new PluginError({ message: settled.failed });
           return;
         }
+        const ongoing = answer.success.update;
+        if (
+          ongoing !== undefined &&
+          (ongoing.state === "pending" || ongoing.state === "running") &&
+          ongoing.target !== undefined &&
+          bare(ongoing.target) !== target
+        ) {
+          return yield* new PluginError({
+            message: `An update to ${ongoing.target} is already running.`,
+          });
+        }
         if (conflict !== undefined && bare(answer.success.update?.target ?? "") !== target) {
           return yield* new PluginError({ message: conflict });
         }
@@ -812,7 +823,12 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
             }
           }
           // A restart can consume the accepted response; observe the result without repeating POST.
-          if (retryableUpdateStatus(error.status) || error.status === 200 || error.status === 202) {
+          if (
+            error.status === 0 ||
+            (error.status >= 502 && error.status <= 504) ||
+            error.status === 200 ||
+            error.status === 202
+          ) {
             return "started" as const;
           }
           return yield* new PluginError({ message: error.message });
