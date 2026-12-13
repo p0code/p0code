@@ -20,6 +20,7 @@ import {
   buildLogLines,
   makeP0ServerDeployProvider,
   readConnectionLine,
+  unreachableMessage,
 } from "./provider.ts";
 
 const ACCOUNT = { accountId: "server-1" };
@@ -74,6 +75,18 @@ describe("readConnectionLine", () => {
     assert.include(problem("https://p0s.example.com"), "missing its token");
     assert.include(problem("not a url"), "starts with https://");
     assert.include(problem("  "), "p0s connect");
+  });
+
+  it("tells an untrusted certificate, a bad name and a closed port apart", () => {
+    const host = "p0s.example.com";
+    assert.include(
+      unreachableMessage(host, "DEPTH_ZERO_SELF_SIGNED_CERT"),
+      "certificate is not valid",
+    );
+    assert.include(unreachableMessage(host, "CERT_HAS_EXPIRED"), "p0s config set tls on");
+    assert.include(unreachableMessage(host, "ENOTFOUND"), "does not resolve");
+    assert.include(unreachableMessage(host, "ECONNREFUSED"), "refused the connection");
+    assert.include(unreachableMessage(host, undefined), "Could not reach");
   });
 });
 

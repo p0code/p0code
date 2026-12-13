@@ -233,6 +233,35 @@ const appMessage = (app: AppView): string | undefined =>
         ? "The app keeps restarting. Open Logs to see why it exits."
         : `The app is ${app.state}. Open Logs to see why.`;
 
+/** The system error code (`ECONNREFUSED`, `CERT_HAS_EXPIRED`, …) under a failed request. */
+const networkErrorCode = (error: unknown): string | undefined => {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && typeof current === "object" && current !== null; depth += 1) {
+    if ("code" in current && typeof current.code === "string") return current.code;
+    current =
+      "cause" in current && current.cause !== undefined
+        ? current.cause
+        : "reason" in current
+          ? current.reason
+          : undefined;
+  }
+  return undefined;
+};
+
+/** Why a request never got an answer, in terms of what to check. */
+export const unreachableMessage = (host: string, code: string | undefined): string => {
+  if (code !== undefined && /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|ERR_SSL/.test(code)) {
+    return `${host} answered, but its HTTPS certificate is not valid (${code}). Turn on TLS on the server (\`p0s config set tls on\`) so Caddy gets a real certificate, then run \`p0s connect\` again.`;
+  }
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") {
+    return `${host} does not resolve. Check the address, and that its DNS record points at the server.`;
+  }
+  if (code === "ECONNREFUSED") {
+    return `${host} refused the connection. Check that p0server and Caddy are running there (\`systemctl status p0server caddy\`).`;
+  }
+  return `Could not reach ${host}. Check the address, and that p0server is running there (\`systemctl status p0server\`).`;
+};
+
 /** Never carries the request: its headers hold the token. */
 class P0ServerHttpError extends Schema.TaggedError<P0ServerHttpError>()("P0ServerHttpError", {
   status: Schema.Number,
@@ -278,10 +307,10 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
       .pipe(
         Effect.timeout(timeout),
         Effect.mapError(
-          () =>
+          (error) =>
             new P0ServerHttpError({
               status: 0,
-              message: `Could not reach ${new URL(connection.url).host}. Check the address, and that p0server is running there (\`systemctl status p0server\`).`,
+              message: unreachableMessage(new URL(connection.url).host, networkErrorCode(error)),
             }),
         ),
       );
