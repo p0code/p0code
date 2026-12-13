@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import { EnvironmentId, type PluginManifest, type PluginsInstalledList } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  PluginId,
+  type PluginManifest,
+  type PluginsInstalledList,
+} from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import * as Cause from "effect/Cause";
@@ -12,11 +17,26 @@ const state = vi.hoisted(() => ({
     installations: [],
     stagedManifests: [],
   } as typeof PluginsInstalledList.Type,
+  shop: { entries: [], stale: false, error: null } as {
+    stale: boolean;
+    error: string | null;
+    entries: {
+      entry: { id: string };
+      updateAvailable: boolean;
+      selectedVersion: { version: string } | null;
+    }[];
+  },
+  shopQueryError: null as string | null,
+  queryRefresh: vi.fn(),
   commands: {} as Record<string, ReturnType<typeof vi.fn>>,
   pickFolder: vi.fn(async () => "/fixture/dist"),
 }));
 vi.mock("../../state/query", () => ({
-  useEnvironmentQuery: () => ({ data: state.data, refresh: vi.fn() }),
+  useEnvironmentQuery: (query: string | null) => ({
+    data: query === "shop" ? state.shop : state.data,
+    error: query === "shop" ? state.shopQueryError : null,
+    refresh: state.queryRefresh,
+  }),
 }));
 vi.mock("../../state/server", async () => {
   const { Atom } = await import("effect/reactivity");
@@ -32,9 +52,15 @@ vi.mock("../../state/server", async () => {
         "pluginsRollback",
         "pluginsRemove",
         "pluginsSetEnabled",
+        "pluginsShopList",
+        "pluginsShopRefresh",
       ].map((name) => [
         name,
-        name === "pluginsInstalledList" ? () => undefined : { name, permissionAtom: () => allowed },
+        name === "pluginsInstalledList"
+          ? () => undefined
+          : name === "pluginsShopList"
+            ? () => "shop"
+            : { name, permissionAtom: () => allowed },
       ]),
     ),
   };
@@ -99,10 +125,14 @@ function stage() {
 }
 function reset() {
   state.data = { snapshot: { plugins: [] }, installations: [], stagedManifests: [] };
+  state.shop = { entries: [], stale: false, error: null };
+  state.shopQueryError = null;
+  state.queryRefresh = vi.fn();
   state.commands = {
     pluginsInstall: vi.fn(async () => stage()),
     pluginsUpdate: vi.fn(async () => stage()),
     pluginsShopUpdate: vi.fn(async () => stage()),
+    pluginsShopRefresh: vi.fn(async () => ({ _tag: "Success", value: {} })),
     pluginsConsent: vi.fn(async () => {
       const result = stage();
       const record = { ...result.value.record, activeVersion: "2.0.0", stagedVersion: null };
@@ -350,4 +380,139 @@ it("shows where a staged version came from when it differs from the active one",
   );
   await screen.getByRole("button", { name: "Review and activate" }).click();
   await expect.element(screen.getByRole("dialog").getByText("Source: /tmp/other")).toBeVisible();
+});
+
+function catalogRecord(versions: string[], stagedVersion: string | null = null) {
+  return {
+    id: "fixture",
+    activeVersion: "1.0.0",
+    previousVersion: null,
+    stagedVersion,
+    removedDataAt: null,
+    versions: versions.map((version) => ({
+      version,
+      source: { kind: "catalog" as const, id: PluginId.make("fixture") },
+      consented: version === "1.0.0",
+      consentedCapabilities: [],
+      installedAt: "2026-01-01T00:00:00Z",
+      bundleSha256: "0".repeat(64),
+    })),
+  };
+}
+const updateButtons = (screen: { container: HTMLElement }) =>
+  [...screen.container.querySelectorAll("button")].filter(
+    (button) => button.textContent === "Update",
+  );
+
+it("hides Update on a catalog plugin the catalog says is up to date", async () => {
+  reset();
+  state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
+  state.shop = {
+    stale: false,
+    error: null,
+    entries: [
+      { entry: { id: "fixture" }, updateAvailable: false, selectedVersion: { version: "1.0.0" } },
+    ],
+  };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Roll back" })).toBeVisible();
+  expect(updateButtons(screen)).toHaveLength(0);
+});
+
+it("hides Update when the newer catalog release is already staged", async () => {
+  reset();
+  state.data = { ...state.data, installations: [catalogRecord(["1.0.0", "1.1.0"], "1.1.0")] };
+  state.shop = {
+    stale: false,
+    error: null,
+    entries: [
+      { entry: { id: "fixture" }, updateAvailable: true, selectedVersion: { version: "1.1.0" } },
+    ],
+  };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Roll back" })).toBeVisible();
+  expect(updateButtons(screen)).toHaveLength(0);
+});
+
+it("keeps Update while the catalog has no answer for the plugin", async () => {
+  reset();
+  state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+});
+
+it("offers and runs Update when the catalog has a newer release", async () => {
+  reset();
+  state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
+  state.shop = {
+    stale: false,
+    error: null,
+    entries: [
+      { entry: { id: "fixture" }, updateAvailable: true, selectedVersion: { version: "1.1.0" } },
+    ],
+  };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await screen.getByRole("button", { name: "Update", exact: true }).click();
+  expect(state.commands.pluginsShopUpdate).toHaveBeenCalledWith({
+    environmentId: "local",
+    input: { id: "fixture" },
+  });
+});
+
+it("re-fetches the catalog when you refresh plugins", async () => {
+  reset();
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await screen.getByRole("button", { name: "Refresh plugins" }).click();
+  expect(state.commands.pluginsShopRefresh).toHaveBeenCalledWith({
+    environmentId: "local",
+    input: {},
+  });
+  // Both lists re-read after the forced catalog fetch, so the new answer shows.
+  await expect.poll(() => state.queryRefresh.mock.calls.length).toBeGreaterThanOrEqual(3);
+  expect(state.commands.pluginsShopRefresh?.mock.invocationCallOrder[0]).toBeLessThan(
+    state.queryRefresh.mock.invocationCallOrder.at(-1) ?? 0,
+  );
+});
+
+it("keeps Update when the catalog answer is stale from a failed fetch", async () => {
+  reset();
+  state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
+  state.shop = {
+    stale: true,
+    error: null,
+    entries: [
+      { entry: { id: "fixture" }, updateAvailable: false, selectedVersion: { version: "1.0.0" } },
+    ],
+  };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+});
+
+it("keeps Update when the catalog query failed but still holds an older answer", async () => {
+  reset();
+  state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
+  state.shop = {
+    stale: false,
+    error: null,
+    entries: [
+      { entry: { id: "fixture" }, updateAvailable: false, selectedVersion: { version: "1.0.0" } },
+    ],
+  };
+  state.shopQueryError = "The server connection dropped.";
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
 });
