@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +122,12 @@ func TestSubdomains(t *testing.T) {
 }
 
 func TestRoutesAndRollback(t *testing.T) {
+	ready := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer ready.Close()
+	readyPort := strings.TrimPrefix(ready.URL, "http://127.0.0.1:")
+	if _, err := strconv.Atoi(readyPort); err != nil {
+		t.Fatal(err)
+	}
 	const oldID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const newID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	const imageID = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
@@ -135,6 +142,8 @@ func TestRoutesAndRollback(t *testing.T) {
 	fail := "reload"
 	failAt := 1
 	reloads := 0
+	crashNew := false
+	candidateName := "two"
 	fake := func(_ context.Context, bin string, args ...string) ([]byte, error) {
 		if bin == "caddy" {
 			if args[0] == "adapt" {
@@ -158,8 +167,8 @@ func TestRoutesAndRollback(t *testing.T) {
 			name := "one"
 			port := "32001"
 			if id == newID {
-				name = "two"
-				port = "32002"
+				name = candidateName
+				port = readyPort
 			}
 			return fmt.Appendf(nil, `[{"Id":%q,"State":{"Status":%q},"Config":{"Labels":{"dev.p0code.deploy.app":%q}},"NetworkSettings":{"Ports":{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":%q}]}}}]`, id, statuses[id], name, port), nil
 		case "pull":
@@ -167,6 +176,15 @@ func TestRoutesAndRollback(t *testing.T) {
 		case "image":
 			return fmt.Appendf(nil, `[{"Id":%q,"Config":{"ExposedPorts":{"80/tcp":{}}}}]`, imageID), nil
 		case "create":
+			if crashNew {
+				if statuses[oldID] != "running" {
+					t.Error("old app stopped before candidate readiness")
+				}
+				data, _ := os.ReadFile(path)
+				if !strings.Contains(string(data), "127.0.0.1:32001") {
+					t.Error("old traffic removed before candidate readiness")
+				}
+			}
 			if strings.Contains(strings.Join(args, " "), "private-value") {
 				t.Error("env leaked into argv")
 			}
@@ -174,8 +192,13 @@ func TestRoutesAndRollback(t *testing.T) {
 			return []byte(newID), nil
 		case "start":
 			statuses[id] = "running"
+			if crashNew && id == newID {
+				statuses[id] = "exited"
+			}
 		case "stop":
 			statuses[id] = "exited"
+		case "logs":
+			return []byte("startup failed marker\n"), nil
 		case "rm":
 			delete(statuses, id)
 		default:
@@ -229,4 +252,21 @@ func TestRoutesAndRollback(t *testing.T) {
 	if route := string(s.snippet(ctx, &st, "")); !strings.Contains(route, "503") || strings.Contains(route, "reverse_proxy") {
 		t.Fatal(route)
 	}
+	if err := s.action(ctx, &st, "one", "start"); err != nil {
+		t.Fatal(err)
+	}
+	crashNew, candidateName = true, "one"
+	err = s.deploy(ctx, &st, deployInput{Name: "one", Source: source{Kind: "image", Image: "example/app:next"}})
+	var startup *startupError
+	if !errors.As(err, &startup) || !strings.Contains(startup.output, "startup failed marker") {
+		t.Fatalf("startup failure lost diagnostics: %v", err)
+	}
+	if statuses[oldID] != "running" || statuses[newID] != "" || st.Apps["one"].ID != oldID {
+		t.Fatalf("crashed candidate replaced old app: %v %+v", statuses, st.Apps["one"])
+	}
+	data, err = os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "127.0.0.1:32001") {
+		t.Fatalf("crashed candidate removed old traffic: %s %v", data, err)
+	}
+
 }

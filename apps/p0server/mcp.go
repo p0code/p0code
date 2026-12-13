@@ -119,7 +119,7 @@ func (s service) mcpServer() *mcp.Server {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		var value appListView
-		err := s.store.access(func(st *state) error {
+		err := s.store.snapshot(func(st *state) error {
 			list, err := s.appList(ctx, st)
 			if err != nil {
 				return err
@@ -165,7 +165,7 @@ func (s service) mcpServer() *mcp.Server {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		var value appDetailView
-		err := s.store.access(func(st *state) error {
+		err := s.store.snapshot(func(st *state) error {
 			detail, err := s.appDetail(ctx, st, input.Name)
 			if err != nil {
 				return err
@@ -191,7 +191,7 @@ func (s service) mcpServer() *mcp.Server {
 			lines = *input.Lines
 		}
 		var value logView
-		err := s.store.access(func(st *state) error {
+		err := s.store.snapshot(func(st *state) error {
 			logs, err := s.appLogs(ctx, st, input.Name, lines)
 			if err != nil {
 				return err
