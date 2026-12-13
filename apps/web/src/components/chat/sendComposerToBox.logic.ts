@@ -53,46 +53,71 @@ export function boxProject(
   );
 }
 
+function modelUsable(provider: ServerProvider, modelSlug: string | undefined): boolean {
+  return provider.models.some(
+    (model) =>
+      (model.slug === modelSlug || model.aliases?.includes(modelSlug ?? "")) &&
+      (model.subProvider === undefined ||
+        provider.subProviders?.find((subProvider) => subProvider.name === model.subProvider)
+          ?.unavailableReason === undefined),
+  );
+}
+
+/** Mirrors the picker-ready rules so a box send never picks a provider the picker would hide. */
+function providerUsable(
+  provider: ServerProvider,
+  settings: ServerSettings,
+  projectId: EnvironmentProject["id"],
+): boolean {
+  if (
+    !provider.enabled ||
+    provider.availability === "unavailable" ||
+    provider.models.length === 0 ||
+    !resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId)
+  )
+    return false;
+  if (provider.status === "ready")
+    return provider.installed && provider.auth.status !== "unauthenticated";
+  if (provider.status === "warning") {
+    const usableSubProviders = new Set(
+      provider.subProviders
+        ?.filter((subProvider) => subProvider.unavailableReason === undefined)
+        .map((subProvider) => subProvider.name),
+    );
+    if (
+      provider.models.some(
+        (model) => model.subProvider !== undefined && usableSubProviders.has(model.subProvider),
+      )
+    )
+      return true;
+    if (provider.subProviders !== undefined) return false;
+    if (provider.modelsRetained === true) return true;
+    return (
+      provider.installed &&
+      provider.auth.status !== "unauthenticated" &&
+      !(provider.auth.credentialStatus === "expired" && provider.auth.canRenewCredential !== true)
+    );
+  }
+  return provider.modelsRetained === true && provider.subProviders === undefined;
+}
+
 export function boxModel(
   input: Pick<ComposerBoxesInput, "modelSelection" | "driver">,
   project: EnvironmentProject,
   providers: ReadonlyArray<ServerProvider>,
   settings: ServerSettings,
 ) {
-  const usable = providers.filter(
-    (provider) =>
-      provider.enabled &&
-      provider.installed &&
-      provider.models.length > 0 &&
-      provider.status !== "error" &&
-      provider.auth.status !== "unauthenticated" &&
-      provider.availability !== "unavailable" &&
-      !(
-        provider.status === "warning" &&
-        provider.auth.credentialStatus === "expired" &&
-        provider.auth.canRenewCredential !== true
-      ) &&
-      resolveProjectProviderInstanceEnabled(settings, project.id, provider.instanceId),
-  );
+  const usable = providers.filter((provider) => providerUsable(provider, settings, project.id));
   const matching =
     usable.find(
       (provider) =>
         provider.driver === input.driver &&
-        provider.models.some(
-          (model) =>
-            model.slug === input.modelSelection.model ||
-            model.aliases?.includes(input.modelSelection.model),
-        ) &&
+        modelUsable(provider, input.modelSelection.model) &&
         provider.instanceId === input.modelSelection.instanceId,
     ) ??
     usable.find(
       (provider) =>
-        provider.driver === input.driver &&
-        provider.models.some(
-          (model) =>
-            model.slug === input.modelSelection.model ||
-            model.aliases?.includes(input.modelSelection.model),
-        ),
+        provider.driver === input.driver && modelUsable(provider, input.modelSelection.model),
     );
   const preferred = resolveProjectSettings(settings, project.id, project).settings
     .defaultModelSelection;
@@ -100,10 +125,7 @@ export function boxModel(
     preferred &&
     usable.some(
       (provider) =>
-        provider.instanceId === preferred.instanceId &&
-        provider.models.some(
-          (model) => model.slug === preferred.model || model.aliases?.includes(preferred.model),
-        ),
+        provider.instanceId === preferred.instanceId && modelUsable(provider, preferred.model),
     )
       ? preferred
       : resolveProjectDefaultProviderModelSelection(usable, settings, project.id);
@@ -124,7 +146,12 @@ export function recordedBoxLaunchRejection(error: unknown): boolean {
     return true;
   let cause = error;
   for (let depth = 0; depth < 8 && typeof cause === "object" && cause !== null; depth++) {
-    if ("_tag" in cause && cause._tag === "OrchestratorCommandPreviouslyRejectedError") return true;
+    // A wire-decoded defect cause keeps its name but loses the server-side _tag.
+    if (
+      ("_tag" in cause && cause._tag === "OrchestratorCommandPreviouslyRejectedError") ||
+      ("name" in cause && cause.name === "OrchestratorCommandPreviouslyRejectedError")
+    )
+      return true;
     cause = "cause" in cause ? cause.cause : undefined;
   }
   return false;

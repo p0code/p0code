@@ -574,6 +574,7 @@ export interface ChatComposerProps {
     },
   ) => void;
   onResume: () => void;
+  onSendingToBoxesChange?: (busy: boolean) => void;
   onInterrupt: () => void;
   onSelectActivePendingUserInputOption: (questionId: string, optionValue: string) => boolean;
   onAdvanceActivePendingUserInput: () => void;
@@ -771,6 +772,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onMoveEditingQueuedMessageToStash,
   } = props;
   const [isSendingToBoxes, setIsSendingToBoxes] = useState(false);
+  const [boxesResultsPending, setBoxesResultsPending] = useState(false);
+  const handleSendingToBoxesChange = (busy: boolean) => {
+    setIsSendingToBoxes(busy);
+    props.onSendingToBoxesChange?.(busy);
+  };
   const isSendBusy = isOrdinarySendBusy || isSendingToBoxes;
   const {
     activePendingProgress: incomingPendingProgress,
@@ -1523,7 +1529,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canResume &&
     !composerDraftHasUserContent(composerDraft) &&
     !messageHasPreparingImages &&
-    !isEditingQueuedMessage;
+    !isEditingQueuedMessage &&
+    !boxesResultsPending;
   const collapsedComposerPrimaryActionDisabled =
     phase === "running" ||
     isSendBusy ||
@@ -4371,6 +4378,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !messageHasPreparingImages &&
     !composerSendHeld &&
     !isEditingQueuedMessage &&
+    multipleModelSelections === null &&
     activePendingProgress === null
       ? {
           environmentId,
@@ -4380,7 +4388,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           promptEffort: selectedPromptEffort,
           driver: selectedProvider,
           runtimeMode: compatibleRuntimeMode,
-          onBusyChange: setIsSendingToBoxes,
+          onBusyChange: handleSendingToBoxesChange,
         }
       : undefined;
   const composerForm = (
@@ -4541,6 +4549,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {collapsedComposerImagePreviews}
                   <CollapsedComposerStopAction
                     sendToBoxes={sendToBoxesInput}
+                    onPendingResultsChange={setBoxesResultsPending}
                     sendToBoxesDisabled={isSendBusy || composerSendHeld || showResumeAction}
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
                     canOperateThread={canOperateThread}
@@ -4878,6 +4887,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       isPreparingWorktree={isPreparingWorktree}
                       hasSendableContent={hasMessageToSend || voiceInputActive}
                       canResume={showResumeAction}
+                      onBoxesPendingResultsChange={setBoxesResultsPending}
                       preserveComposerFocusOnPointerDown={isMobileViewport}
                       isEditingQueuedMessage={isEditingQueuedMessage}
                       onSubmitMessage={handleSubmitMessageStable}

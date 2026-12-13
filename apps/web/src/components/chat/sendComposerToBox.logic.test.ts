@@ -9,7 +9,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { boxModel, boxProject } from "./sendComposerToBox.logic";
+import { boxModel, boxProject, recordedBoxLaunchRejection } from "./sendComposerToBox.logic";
 
 const sourceId = EnvironmentId.make("source");
 const targetId = EnvironmentId.make("target");
@@ -139,5 +139,41 @@ describe("box destinations", () => {
     expect(() => boxModel(requested, target, [{ ...fallback, models: [] }], settings)).toThrow(
       "No provider is available on this box.",
     );
+    expect(() => boxModel(requested, target, [{ ...fallback, enabled: false }], settings)).toThrow(
+      "No provider is available on this box.",
+    );
+    expect(() =>
+      boxModel(requested, target, [{ ...fallback, status: "disabled" }], settings),
+    ).toThrow("No provider is available on this box.");
+    expect(() =>
+      boxModel(
+        requested,
+        target,
+        [
+          {
+            ...fallback,
+            status: "warning",
+            auth: { status: "authenticated", credentialStatus: "expired" },
+          },
+        ],
+        settings,
+      ),
+    ).toThrow("No provider is available on this box.");
+    expect(
+      boxModel(
+        requested,
+        target,
+        [{ ...fallback, status: "warning", auth: { status: "authenticated" } }],
+        settings,
+      ).selection,
+    ).toEqual(settings.defaultModelSelection);
+  });
+
+  it("recognizes a recorded rejection after a wire round trip drops its tag", () => {
+    const decodedCause = new Error("Command previously rejected");
+    decodedCause.name = "OrchestratorCommandPreviouslyRejectedError";
+    const decoded = new Error("Failed to launch thread", { cause: decodedCause });
+    expect(recordedBoxLaunchRejection(decoded)).toBe(true);
+    expect(recordedBoxLaunchRejection(new Error("boom"))).toBe(false);
   });
 });

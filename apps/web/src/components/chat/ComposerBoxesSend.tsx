@@ -40,7 +40,7 @@ type BoxResult =
 const uncertainBoxAttempts = new Map<string, BoxLaunchAttempt>();
 
 function boxBatchKey(input: ComposerBoxesInput, draft: ComposerThreadDraftState): string {
-  return [
+  const raw = [
     composerTargetKey(input.draftTarget),
     draft.prompt,
     draft.images.map((image) => image.id).join(","),
@@ -49,6 +49,12 @@ function boxBatchKey(input: ComposerBoxesInput, draft: ComposerThreadDraftState)
     draft.threadContexts.map((context) => context.contextId).join(","),
     draft.replyTo?.contextId ?? "",
   ].join("\u0000");
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < raw.length; index++) {
+    hash ^= raw.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
 }
 
 class BoxBatch {
@@ -75,8 +81,17 @@ class BoxBatch {
     const attemptKey = `${this.key}\u0000${id}`;
     const attempt = (!fresh && uncertainBoxAttempts.get(attemptKey)) || newBoxLaunchAttempt();
     uncertainBoxAttempts.set(attemptKey, attempt);
+    while (uncertainBoxAttempts.size > 64) {
+      const oldest = uncertainBoxAttempts.keys().next().value;
+      if (oldest === undefined) break;
+      uncertainBoxAttempts.delete(oldest);
+    }
     this.attempts.set(id, attempt);
     return attempt;
+  }
+
+  evictAttempts() {
+    for (const id of this.attempts.keys()) uncertainBoxAttempts.delete(`${this.key}\u0000${id}`);
   }
 
   accept(id: EnvironmentId) {
@@ -138,26 +153,37 @@ export function ComposerBoxesSend({
   const sending = useRef(false);
   const mounted = useRef(true);
   const batch = useRef<BoxBatch | null>(null);
+  const [results, setResults] = useState<ReadonlyMap<EnvironmentId, BoxResult>>(new Map());
   const promptAfterClear = useRef(false);
   const ignoreClearTransition = useRef(false);
   const draftHasContent = useComposerDraftStore((store) =>
     composerDraftHasUserContent(store.getComposerDraft(input.draftTarget)),
   );
   const prevDraftHasContent = useRef(draftHasContent);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- latches when content typed after a box send cleared the draft is then sent or deleted, so a later retry cannot resurrect that prompt
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- latches when content typed after a box send cleared the draft is then sent or deleted, so a later retry cannot resurrect that prompt; the batch is dropped eagerly on that transition instead of lingering as pending results
   useEffect(() => {
     const wasHasContent = prevDraftHasContent.current;
     prevDraftHasContent.current = draftHasContent;
     if (wasHasContent && !draftHasContent) {
-      if (ignoreClearTransition.current) ignoreClearTransition.current = false;
-      else promptAfterClear.current = true;
+      if (ignoreClearTransition.current) {
+        ignoreClearTransition.current = false;
+      } else {
+        promptAfterClear.current = true;
+        const stale = sending.current ? null : batch.current;
+        if (stale) {
+          stale.evictAttempts();
+          stale.release();
+          batch.current = null;
+          promptAfterClear.current = false;
+          setResults(new Map());
+        }
+      }
     }
   }, [draftHasContent]);
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<EnvironmentId>>(
     new Set([input.environmentId]),
   );
-  const [results, setResults] = useState<ReadonlyMap<EnvironmentId, BoxResult>>(new Map());
   const { environments } = useEnvironments();
   const hiddenEnvironments = useProfileHiddenEnvironmentIds();
   const permitted = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
@@ -234,6 +260,7 @@ export function ComposerBoxesSend({
           (composerDraftContentChanged(batch.current.draft, draft) || batch.current.finished)) ||
         (!batch.current.isCleared && !composerDraftHasUserContent(draft) && results.size > 0))
     ) {
+      batch.current.evictAttempts();
       batch.current.release();
       batch.current = null;
       promptAfterClear.current = false;
@@ -251,6 +278,7 @@ export function ComposerBoxesSend({
       existingBatch &&
       composerTargetKey(existingBatch.input.draftTarget) !== composerTargetKey(input.draftTarget)
     ) {
+      existingBatch.evictAttempts();
       existingBatch.release();
       existingBatch = null;
       batch.current = null;
@@ -263,6 +291,7 @@ export function ComposerBoxesSend({
       ((promptAfterClear.current && existingBatch.isCleared) ||
         (!existingBatch.isCleared && !composerDraftHasUserContent(currentDraft)))
     ) {
+      existingBatch.evictAttempts();
       existingBatch.release();
       existingBatch = null;
       batch.current = null;
@@ -336,6 +365,7 @@ export function ComposerBoxesSend({
     <Popover
       open={open}
       onOpenChange={(next) => {
+        if (!next) suppressClick.current = false;
         setOpen(next);
         onOpenChange(next);
       }}
@@ -369,6 +399,7 @@ export function ComposerBoxesSend({
         }}
         onClickCapture={(event) => {
           if (suppressClick.current) {
+            suppressClick.current = false;
             event.preventDefault();
             event.stopPropagation();
           }
@@ -477,6 +508,7 @@ export function ComposerBoxesSend({
                 className="mr-auto"
                 disabled={busy}
                 onClick={() => {
+                  batch.current?.evictAttempts();
                   batch.current?.release();
                   batch.current = null;
                   promptAfterClear.current = false;
@@ -500,6 +532,8 @@ export function ComposerBoxesSend({
               size="sm"
               disabled={
                 busy ||
+                (!draftHasContent &&
+                  ![...results.values()].some((result) => result.status === "failed")) ||
                 !eligible.some(
                   (box) => selected.has(box.id) && results.get(box.id)?.status !== "opened",
                 )
