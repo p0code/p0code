@@ -193,10 +193,14 @@ func authorized(r *http.Request, st *state) (bool, bool) {
 }
 
 func (s service) handler() http.Handler {
+	if s.builds == nil {
+		s.builds = newBuilds()
+	}
 	mux := http.NewServeMux()
 	limit := new(rateLimit)
 	s.registerSignIn(mux)
 	s.registerMcp(mux)
+	s.registerBuild(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { respond(w, 200, map[string]string{"status": "ok"}) })
 	for _, path := range []string{"/api/auth/pair", "/api/auth/login"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {

@@ -62,6 +62,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { BuiltinDeployProviders } from "./BuiltinDeployProviders.ts";
 import { DeployStore } from "./DeployStore.ts";
 import { P0DEPLOY_PROVIDER_ID } from "./p0deploy/provider.ts";
+import { P0SERVER_PROVIDER_ID } from "./p0server/provider.ts";
 import { p0deployConfigHash } from "./p0deploy/snapshot.ts";
 
 /** What the deploy gate and the folder check need to know about threads and projects. */
@@ -117,6 +118,8 @@ export class DeployService extends Context.Service<
     readonly setEnv: (input: DeploySetEnvInput) => Effect.Effect<void, DeployError>;
     /** Whether any of these reaches the Docker provider, which needs `deploy:operate`. */
     readonly usesDocker: (...refs: ReadonlyArray<DeployRef>) => Effect.Effect<boolean, DeployError>;
+    /** The project's folder on this server, when it knows it. */
+    readonly projectRoot: (projectId: ProjectId) => Effect.Effect<string | null>;
   }
 >()("p0/deploy/DeployService") {}
 
@@ -896,6 +899,7 @@ const make = Effect.gen(function* () {
         .listDomains({ account: ref, target: { kind: mapping.targetKind, id: mapping.targetId } })
         .pipe(Effect.mapError(providerFailed()));
     }),
+    projectRoot: workspace.projectRoot,
     usesDocker: Effect.fn("DeployService.usesDocker")(function* (...refs) {
       const accounts = yield* store.listAccounts;
       for (const ref of refs) {
@@ -906,7 +910,13 @@ const make = Effect.gen(function* () {
               ? (yield* store.getMapping(ref.projectId))?.accountId
               : (yield* store.getApproval(ref.approvalId))?.approval.accountId;
         const account = accounts.find((candidate) => candidate.id === accountId);
-        if (account?.pluginId === DOCKER_DEPLOY_PROVIDER_ID) return true;
+        // p0server controls Docker on another machine, so it needs the same permission.
+        if (
+          account?.pluginId === DOCKER_DEPLOY_PROVIDER_ID ||
+          account?.pluginId === P0SERVER_PROVIDER_ID
+        ) {
+          return true;
+        }
       }
       return false;
     }),

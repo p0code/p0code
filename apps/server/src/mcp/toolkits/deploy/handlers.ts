@@ -48,16 +48,71 @@ const callerProject = Effect.fn("DeployToolkit.callerProject")(function* (projec
   return threadId;
 });
 
+/** An app name from the folder name that fits `[a-z0-9-]{1,48}` and no other project uses. */
+const serverAppName = (
+  folder: string,
+  projectId: ProjectId,
+  taken: ReadonlySet<string>,
+): string => {
+  const slug =
+    folder
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "app";
+  return taken.has(slug) ? `${slug}-${projectId.slice(0, 4).toLowerCase()}`.slice(0, 48) : slug;
+};
+
+/**
+ * With no deploy target set and exactly one linked p0server, an agent's deploy goes there as an
+ * app named after the project folder, the same as the one-click button in the thread header.
+ */
+const mapToLinkedServer = Effect.fn("DeployToolkit.mapToLinkedServer")(function* (
+  projectId: ProjectId,
+) {
+  const deploy = yield* DeployService;
+  const overview = yield* deploy.overview;
+  const servers = overview.accounts.filter(
+    (account) =>
+      account.pluginId === "p0server" &&
+      account.enabled !== false &&
+      account.status.state === "linked",
+  );
+  const root = yield* deploy.projectRoot(projectId);
+  if (servers.length !== 1 || servers[0] === undefined || root === null) return false;
+  const folder = root.split(/[\\/]/).findLast((part) => part !== "") ?? "app";
+  const taken = new Set(
+    Object.entries(overview.mappings)
+      .filter(([mapped]) => mapped !== projectId)
+      .map(([, mapping]) => mapping.targetId),
+  );
+  yield* deploy.mapProject({
+    projectId,
+    mapping: {
+      accountId: servers[0].id,
+      targetKind: "docker-app",
+      targetId: serverAppName(folder, projectId, taken),
+      targetName: folder,
+      defaultEnvironment: "production",
+    },
+  });
+  return true;
+});
+
 export const layer = McpToolAccess.toLayer(DeployToolkit, {
   deploy_project: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const threadId = yield* callerProject(input.projectId);
       const deploy = yield* DeployService;
-      const overview = yield* deploy.overview;
+      let overview = yield* deploy.overview;
+      if (overview.mappings[input.projectId] === undefined) {
+        if (yield* mapToLinkedServer(input.projectId)) overview = yield* deploy.overview;
+      }
       const mapping = overview.mappings[input.projectId];
       if (mapping === undefined) {
         return yield* notMapped(
-          "This project has no deploy target. Choose one in Settings → Deploy, then ask again.",
+          "This project has no deploy target. Choose one in Settings → Deploy (or link your server there), then ask again.",
         );
       }
       const account = overview.accounts.find((candidate) => candidate.id === mapping.accountId);

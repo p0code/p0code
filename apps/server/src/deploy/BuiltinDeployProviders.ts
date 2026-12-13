@@ -1,5 +1,5 @@
 /**
- * Built-in deploy providers (Vercel, Cloudflare, Docker). Secrets live under `deploy-builtin:<id>:<key>`,
+ * Built-in deploy providers (Vercel, Cloudflare, Docker, p0server). Secrets live under `deploy-builtin:<id>:<key>`,
  * isolated from `plugin-<id>-*`. Reads perform a one-time read-through copy from legacy plugin
  * secrets without deleting them, so already-linked accounts keep working across upgrades.
  */
@@ -36,6 +36,11 @@ import {
 import * as DeployCli from "./DeployCli.ts";
 import { DOCKER_PROVIDER_INFO, makeDockerDeployProvider } from "./docker/provider.ts";
 import { makeP0DeployProvider, P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
+import {
+  makeP0ServerDeployProvider,
+  P0SERVER_LINK_HINT,
+  P0SERVER_PROVIDER_INFO,
+} from "./p0server/provider.ts";
 
 export interface BuiltinDeployProviderInfo {
   readonly id: string;
@@ -72,6 +77,7 @@ export const BUILTIN_DEPLOY_PROVIDER_IDS: ReadonlyArray<string> = [
   CLOUDFLARE_PROVIDER_INFO.id,
   DOCKER_PROVIDER_INFO.id,
   P0DEPLOY_PROVIDER_INFO.id,
+  P0SERVER_PROVIDER_INFO.id,
   ...AGENT_PUBLISH_PROVIDERS.map((spec) => spec.id),
 ];
 
@@ -157,6 +163,9 @@ export const layer = Layer.effect(
     });
     const docker = yield* makeDockerDeployProvider;
     const p0deploy = yield* makeP0DeployProvider();
+    const p0server = yield* makeP0ServerDeployProvider(
+      secretStorage(secrets, P0SERVER_PROVIDER_INFO.id),
+    );
     const registry = yield* ProviderRegistry.ProviderRegistry;
     // Availability is read at overview time: signing in or lifting a limit shows up without a restart.
     const agentPublish = yield* Effect.forEach(AGENT_PUBLISH_PROVIDERS, (spec) =>
@@ -181,6 +190,7 @@ export const layer = Layer.effect(
         provider: p0deploy,
         linkHint: "Uses this machine's ssh setup and the project's p0deploy.json.",
       },
+      { info: P0SERVER_PROVIDER_INFO, provider: p0server, linkHint: P0SERVER_LINK_HINT },
       ...agentPublish,
     ]);
   }),

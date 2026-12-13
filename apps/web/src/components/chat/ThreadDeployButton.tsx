@@ -6,7 +6,7 @@ import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon, RocketIcon } from "lucide-react";
 import { useState } from "react";
 
-import { useDockerDeploySetup } from "../../hooks/useDockerDeploySetup";
+import { linkedServerAccount, useDockerDeploySetup } from "../../hooks/useDockerDeploySetup";
 import { deployEnvironment, useDeployOverview } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -106,14 +106,21 @@ export function ThreadDeployButton({
   const dockerProvider = overview?.providers.find(
     (provider) => provider.pluginId === "docker" && provider.running,
   );
-  if (overview === null || (summary === null && dockerProvider === undefined)) return null;
+  const serverAccount = overview === null ? undefined : linkedServerAccount(overview);
+  if (
+    overview === null ||
+    (summary === null && dockerProvider === undefined && serverAccount === undefined)
+  ) {
+    return null;
+  }
+  const serverName = serverAccount?.label ?? serverAccount?.status.accountLabel ?? "";
 
   const state = status.data?.state ?? latest?.state ?? null;
   const url = status.data?.url ?? latest?.url ?? null;
   const host = deployUrlHost(url);
   const supportsRollback = summary?.provider?.supportedOperations?.includes("rollback") ?? true;
-  // Docker keeps only the previous image, so it cannot restore a chosen deployment.
-  const targetsDeployment = summary?.account?.pluginId !== "docker";
+  // Docker and p0server keep only the previous image, so they cannot restore a chosen deployment.
+  const targetsDeployment = !["docker", "p0server"].includes(summary?.account?.pluginId ?? "");
 
   const runStart = async (accountId: string) => {
     setBusy(true);
@@ -140,7 +147,7 @@ export function ThreadDeployButton({
     );
   };
 
-  const runDockerSetup = async () => {
+  const runSetup = async (serverAccountId?: string) => {
     setBusy(true);
     setNote(null);
     const result = await setupDocker({
@@ -149,6 +156,7 @@ export function ThreadDeployButton({
       projectTitle,
       overview,
       threadId,
+      ...(serverAccountId === undefined ? {} : { serverAccountId }),
     });
     setBusy(false);
     setNote(
@@ -234,14 +242,31 @@ export function ThreadDeployButton({
                 {latest === null ? <T>Deploy</T> : <T>Deploy again</T>}
               </Button>
             ) : (
-              <Button
-                size="xs"
-                disabled={busy || !canDeploy || !canMap}
-                onClick={() => void runDockerSetup()}
-              >
-                <RocketIcon />
-                <T>Deploy with Docker</T>
-              </Button>
+              <>
+                {serverAccount ? (
+                  <Button
+                    size="xs"
+                    disabled={busy || !canDeploy || !canMap}
+                    onClick={() => void runSetup(serverAccount.id)}
+                  >
+                    <RocketIcon />
+                    <T>
+                      Deploy to <Var>{serverName}</Var>
+                    </T>
+                  </Button>
+                ) : null}
+                {dockerProvider ? (
+                  <Button
+                    size="xs"
+                    variant={serverAccount ? "outline" : "default"}
+                    disabled={busy || !canDeploy || !canMap}
+                    onClick={() => void runSetup()}
+                  >
+                    {serverAccount ? null : <RocketIcon />}
+                    <T>Deploy with Docker</T>
+                  </Button>
+                ) : null}
+              </>
             )}
             {latest ? (
               <Button size="xs" variant="outline" onClick={() => setLogsOpen(!logsOpen)}>
@@ -289,9 +314,18 @@ export function ThreadDeployButton({
           ) : null}
           {summary === null ? (
             <p className="text-xs text-muted-foreground">
-              <T>
-                Builds the project's Dockerfile, or writes one for Next.js, Node or a static folder.
-              </T>
+              {serverAccount ? (
+                <T>
+                  Uploads the project to <Var>{serverName}</Var>, builds it there and gives it its
+                  own HTTPS address. Uses the project's Dockerfile, or writes one for Next.js, Node
+                  or a static folder.
+                </T>
+              ) : (
+                <T>
+                  Builds the project's Dockerfile, or writes one for Next.js, Node or a static
+                  folder.
+                </T>
+              )}
             </p>
           ) : null}
         </div>

@@ -1,0 +1,457 @@
+/**
+ * The built-in `p0server` deploy provider: a p0server on another machine, such as a VPS, builds
+ * and runs the project. p0code packs the project folder and uploads it; p0server builds the
+ * image there, deploys it and serves it at https://<app>.<base domain>. Linking takes the one
+ * line `p0s connect` prints on the server: its address and an API token.
+ */
+import type { DeployAccountRef, DeploymentState } from "@t3tools/contracts";
+import {
+  checkDeployProvider,
+  type DeployProvider,
+  type DeployProviderStorage,
+  PluginError,
+} from "@t3tools/plugin-api";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+
+import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
+import { makeDockerfileFor } from "../dockerfile.ts";
+import { packContext } from "./pack.ts";
+
+export const P0SERVER_PROVIDER_ID = "p0server" as const;
+
+export const P0SERVER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
+  id: P0SERVER_PROVIDER_ID,
+  label: "Your server (p0server)",
+  icon: "server",
+  version: "1.0.0",
+  description:
+    "Build and run projects on your own server with p0server. Each app gets its own HTTPS address.",
+  supportedOperations: [
+    "link",
+    "unlink",
+    "status",
+    "list-projects",
+    "deploy",
+    "deployment-status",
+    "logs",
+    "rollback",
+    "list-domains",
+  ],
+  // Empty like Docker's: clients from before `docker-app` reject an overview that lists it.
+  supportedTargetKinds: [],
+  supportedSourceKinds: ["local-build"],
+};
+
+export const P0SERVER_LINK_HINT =
+  "On the server, run `sudo -u p0server p0s connect` and paste the line it prints.";
+
+const BUILT_IMAGE_PREFIX = "p0s-build/";
+const REQUEST_TIMEOUT = Duration.seconds(30);
+const UPLOAD_TIMEOUT = Duration.minutes(10);
+const LOG_LINES = 500;
+const APPS = "/api/deploy/docker/apps";
+const BUILDS = "/api/deploy/docker/builds";
+
+interface Connection {
+  readonly url: string;
+  readonly token: string;
+}
+
+const ConnectionJson = Schema.fromJsonString(
+  Schema.Struct({ url: Schema.String, token: Schema.String }),
+);
+const decodeConnection = Schema.decodeEffect(ConnectionJson);
+const encodeConnection = Schema.encodeEffect(ConnectionJson);
+
+/**
+ * `https://p0s.example.com/#token=…`, as `p0s connect` prints it, or the address and a token
+ * separated by a space. Plain http is only accepted for this machine.
+ */
+export const parseConnection = (text: string): Connection | null => {
+  const trimmed = text.trim();
+  const [address = "", spaced] = trimmed.split(/\s+/, 2);
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
+  const token = spaced ?? new URLSearchParams(url.hash.slice(1)).get("token") ?? "";
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (token === "" || (url.protocol !== "https:" && !(url.protocol === "http:" && local))) {
+    return null;
+  }
+  return { url: url.origin, token };
+};
+
+const encodeEnvJson = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
+
+const AppView = Schema.Struct({
+  name: Schema.String,
+  image: Schema.String,
+  state: Schema.String,
+  health: Schema.String,
+  url: Schema.String,
+});
+type AppView = typeof AppView.Type;
+
+const AppList = Schema.Struct({
+  engine: Schema.Struct({
+    available: Schema.Boolean,
+    version: Schema.NullOr(Schema.String),
+    message: Schema.NullOr(Schema.String),
+  }),
+  apps: Schema.Array(AppView),
+});
+
+const BuildView = Schema.Struct({
+  image: Schema.String,
+  name: Schema.String,
+  state: Schema.Literals(["queued", "building", "deploying", "ready", "failed"]),
+  output: Schema.String,
+  error: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(Schema.String),
+});
+
+const LogView = Schema.Struct({ lines: Schema.Array(Schema.String) });
+
+const ErrorBody = Schema.Struct({ message: Schema.String });
+
+const appNameOf = (image: string): string | null => {
+  if (!image.startsWith(BUILT_IMAGE_PREFIX)) return null;
+  const name = image.slice(BUILT_IMAGE_PREFIX.length).split(":")[0] ?? "";
+  return /^[a-z0-9][a-z0-9-]{0,47}$/.test(name) ? name : null;
+};
+
+const stateOf = (app: AppView): DeploymentState => {
+  if (app.state === "running") {
+    return app.health === "starting" ? "building" : app.health === "unhealthy" ? "error" : "ready";
+  }
+  return app.state === "created" || app.state === "restarting" ? "building" : "error";
+};
+
+const appMessage = (app: AppView): string | undefined =>
+  app.state === "running"
+    ? app.health === "unhealthy"
+      ? "The app is running but failing its health check."
+      : undefined
+    : app.state === "created" || app.state === "restarting"
+      ? undefined
+      : `The app is ${app.state}.`;
+
+/** Never carries the request: its headers hold the token. */
+class P0ServerHttpError extends Schema.TaggedError<P0ServerHttpError>()("P0ServerHttpError", {
+  status: Schema.Number,
+  message: Schema.String,
+}) {}
+
+export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider")(function* (
+  storage: DeployProviderStorage,
+) {
+  const http = yield* HttpClient.HttpClient;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dockerfileFor = makeDockerfileFor(fs, path);
+
+  const storageKey = (account: DeployAccountRef) => `${account.accountId}:connection`;
+
+  const readConnection = (account: DeployAccountRef) =>
+    storage
+      .get(storageKey(account))
+      .pipe(
+        Effect.flatMap((stored) =>
+          Option.isNone(stored)
+            ? Effect.fail(
+                new PluginError({ message: `This server is not linked. ${P0SERVER_LINK_HINT}` }),
+              )
+            : decodeConnection(stored.value).pipe(
+                Effect.mapError(
+                  () =>
+                    new PluginError({ message: `Link this server again. ${P0SERVER_LINK_HINT}` }),
+                ),
+              ),
+        ),
+      );
+
+  const call = Effect.fn("P0ServerDeployProvider.call")(function* <S extends Schema.Top>(
+    connection: Connection,
+    request: HttpClientRequest.HttpClientRequest,
+    schema: S,
+    timeout: Duration.Duration = REQUEST_TIMEOUT,
+  ) {
+    const response = yield* http
+      .execute(request.pipe(HttpClientRequest.bearerToken(connection.token)))
+      .pipe(
+        Effect.timeout(timeout),
+        Effect.mapError(
+          () =>
+            new P0ServerHttpError({
+              status: 0,
+              message: `Could not reach ${new URL(connection.url).host}.`,
+            }),
+        ),
+      );
+    if (response.status >= 400) {
+      const body = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(response).pipe(
+        Effect.option,
+      );
+      return yield* new P0ServerHttpError({
+        status: response.status,
+        message:
+          response.status === 401
+            ? `The server refused the token. ${P0SERVER_LINK_HINT}`
+            : Option.match(body, {
+                onNone: () => `The server answered ${response.status}.`,
+                onSome: (value) => value.message,
+              }),
+      });
+    }
+    return yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(
+      Effect.mapError(
+        () =>
+          new P0ServerHttpError({
+            status: response.status,
+            message: "The server's answer was not understood. Update p0server.",
+          }),
+      ),
+    );
+  });
+
+  const toPluginError = (error: P0ServerHttpError | PluginError) =>
+    error._tag === "P0ServerHttpError" ? new PluginError({ message: error.message }) : error;
+
+  const get = <S extends Schema.Top>(connection: Connection, route: string, schema: S) =>
+    call(connection, HttpClientRequest.get(`${connection.url}${route}`), schema);
+
+  const listApps = (connection: Connection) => get(connection, APPS, AppList);
+
+  const appOf = (connection: Connection, name: string) =>
+    get(connection, `${APPS}/${name}`, Schema.Struct({ app: AppView })).pipe(
+      Effect.map((detail) => Option.some(detail.app)),
+      Effect.catchIf(
+        (error: P0ServerHttpError) => error.status === 404,
+        () => Effect.succeed(Option.none<AppView>()),
+      ),
+    );
+
+  const buildOf = (connection: Connection, image: string) =>
+    get(connection, `${BUILDS}?image=${encodeURIComponent(image)}`, BuildView).pipe(
+      Effect.asSome,
+      // p0server keeps builds in memory: after a restart the app says whether it went live.
+      Effect.catchIf(
+        (error: P0ServerHttpError) => error.status === 404,
+        () => Effect.succeed(Option.none<typeof BuildView.Type>()),
+      ),
+    );
+
+  const requireName = (id: string) =>
+    /^[a-z0-9][a-z0-9-]{0,47}$/.test(id)
+      ? Effect.succeed(id)
+      : Effect.fail(
+          new PluginError({
+            message: "App names use lowercase letters, digits and dashes (max 48).",
+          }),
+        );
+
+  const provider: DeployProvider = {
+    link: Effect.fn("P0ServerDeployProvider.link")(function* (input) {
+      const connection = parseConnection(input.token ?? "");
+      if (connection === null) {
+        return yield* new PluginError({
+          message: `Paste the line \`p0s connect\` prints, starting with https://. ${P0SERVER_LINK_HINT}`,
+        });
+      }
+      const list = yield* listApps(connection).pipe(Effect.mapError(toPluginError));
+      const encoded = yield* encodeConnection(connection).pipe(
+        Effect.mapError(() => new PluginError({ message: "Could not save the connection." })),
+      );
+      yield* storage.set(storageKey(input.account), encoded);
+      const host = new URL(connection.url).host;
+      return {
+        _tag: "linked" as const,
+        accountLabel: host,
+        ...(list.engine.available
+          ? {}
+          : {
+              warnings: [
+                {
+                  code: "docker-unavailable",
+                  message: list.engine.message ?? "Docker is not available on the server.",
+                },
+              ],
+            }),
+      };
+    }),
+    unlink: (account) => storage.remove(storageKey(account)),
+    status: (account) =>
+      readConnection(account).pipe(
+        Effect.flatMap((connection) =>
+          listApps(connection).pipe(
+            Effect.map((list) => ({
+              state: list.engine.available ? ("linked" as const) : ("error" as const),
+              accountLabel: new URL(connection.url).host,
+              message: list.engine.available
+                ? null
+                : (list.engine.message ?? "Docker is not available on the server."),
+            })),
+            Effect.catch((error) =>
+              Effect.succeed({
+                state: error.status === 401 ? ("expired" as const) : ("error" as const),
+                accountLabel: new URL(connection.url).host,
+                message: error.message,
+              }),
+            ),
+          ),
+        ),
+        Effect.orElseSucceed(() => ({
+          state: "unlinked" as const,
+          accountLabel: null,
+          message: null,
+        })),
+      ),
+    listProjects: (account) =>
+      readConnection(account).pipe(
+        Effect.flatMap((connection) => listApps(connection).pipe(Effect.mapError(toPluginError))),
+        Effect.map((list) =>
+          list.apps.map((app) => ({
+            id: app.name,
+            name: app.name,
+            kind: "docker-app" as const,
+            ...(app.url === "" ? {} : { url: app.url }),
+          })),
+        ),
+      ),
+    deploy: Effect.fn("P0ServerDeployProvider.deploy")(function* (input) {
+      const name = yield* requireName(input.target.id);
+      const context = input.source.directory ?? input.source.projectRoot;
+      if (input.source.kind !== "local-build" || context === undefined) {
+        return yield* new PluginError({
+          message: "p0server builds the project folder; choose Local build.",
+        });
+      }
+      const connection = yield* readConnection(input.account);
+      const dockerfile = yield* dockerfileFor(context);
+      const relativeDockerfile = path.relative(context, dockerfile).split(path.sep).join("/");
+      const archive = yield* Effect.tryPromise({
+        try: () => packContext(context, relativeDockerfile),
+        catch: (cause) =>
+          new PluginError({
+            message: cause instanceof Error ? cause.message : "Could not pack the project.",
+          }),
+      });
+      const env = input.envVars ?? {};
+      const envJson = yield* encodeEnvJson(env).pipe(
+        Effect.mapError(() => new PluginError({ message: "Could not encode the variables." })),
+      );
+      const query = new URLSearchParams({ name, dockerfile: relativeDockerfile });
+      const request = HttpClientRequest.post(`${connection.url}${BUILDS}?${query}`).pipe(
+        HttpClientRequest.bodyUint8Array(archive, "application/gzip"),
+        Object.keys(env).length === 0
+          ? (request) => request
+          : HttpClientRequest.setHeader("x-p0s-env", Buffer.from(envJson).toString("base64")),
+      );
+      const started = yield* call(connection, request, BuildView, UPLOAD_TIMEOUT).pipe(
+        Effect.mapError(toPluginError),
+      );
+      return { deploymentId: started.image };
+    }),
+    deploymentStatus: Effect.fn("P0ServerDeployProvider.deploymentStatus")(function* (input) {
+      const name = appNameOf(input.deploymentId);
+      if (name === null) {
+        return yield* new PluginError({ message: "Unknown p0server deployment." });
+      }
+      const connection = yield* readConnection(input.account);
+      const build = yield* buildOf(connection, input.deploymentId);
+      if (Option.isSome(build) && build.value.state !== "ready") {
+        return build.value.state === "failed"
+          ? {
+              deploymentId: input.deploymentId,
+              state: "error" as const,
+              message: build.value.error ?? "The build failed.",
+            }
+          : { deploymentId: input.deploymentId, state: "building" as const };
+      }
+      const app = yield* appOf(connection, name);
+      if (Option.isNone(app)) {
+        return {
+          deploymentId: input.deploymentId,
+          state: "canceled" as const,
+          message: "The app was removed from the server.",
+        };
+      }
+      if (app.value.image !== input.deploymentId) {
+        return {
+          deploymentId: input.deploymentId,
+          state: "canceled" as const,
+          message: "A newer deploy replaced this one.",
+        };
+      }
+      const message = appMessage(app.value);
+      return {
+        deploymentId: input.deploymentId,
+        state: stateOf(app.value),
+        ...(app.value.url === "" ? {} : { url: app.value.url }),
+        ...(message === undefined ? {} : { message }),
+      };
+    }, Effect.mapError(toPluginError)),
+    logs: (input) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const name = appNameOf(input.deploymentId);
+          if (name === null) {
+            return yield* new PluginError({ message: "Unknown p0server deployment." });
+          }
+          const connection = yield* readConnection(input.account);
+          const build = yield* buildOf(connection, input.deploymentId);
+          // Until it is live, the build output is what explains this deploy.
+          if (Option.isSome(build) && build.value.state !== "ready") {
+            const lines = build.value.output.split("\n");
+            return Stream.fromIterable(
+              build.value.error === undefined ? lines : [...lines, "", build.value.error],
+            );
+          }
+          const logs = yield* get(connection, `${APPS}/${name}/logs?lines=${LOG_LINES}`, LogView);
+          return Stream.fromIterable(logs.lines);
+        }).pipe(Effect.mapError(toPluginError)),
+      ),
+    // p0server keeps one previous image per app, so Roll back always means "the one before".
+    rollback: Effect.fn("P0ServerDeployProvider.rollback")(function* (input) {
+      const name = yield* requireName(input.target.id);
+      const connection = yield* readConnection(input.account);
+      const app = yield* call(
+        connection,
+        HttpClientRequest.post(`${connection.url}${APPS}/${name}/actions`).pipe(
+          HttpClientRequest.bodyJsonUnsafe({ action: "rollback" }),
+        ),
+        AppView,
+        Duration.minutes(5),
+      ).pipe(Effect.mapError(toPluginError));
+      return { deploymentId: app.image, ...(app.url === "" ? {} : { url: app.url }) };
+    }),
+    listDomains: () => Effect.succeed([]),
+    setEnv: () =>
+      Effect.fail(
+        new PluginError({
+          message: "p0server apps take their variables with each deploy; pass them when deploying.",
+        }),
+      ),
+  };
+
+  return checkDeployProvider(
+    {
+      id: P0SERVER_PROVIDER_INFO.id,
+      label: P0SERVER_PROVIDER_INFO.label,
+      icon: P0SERVER_PROVIDER_INFO.icon,
+    },
+    provider,
+  );
+});

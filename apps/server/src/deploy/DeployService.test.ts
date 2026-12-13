@@ -1267,6 +1267,7 @@ describe("DeployService", () => {
             ["cloudflare", "builtin", true],
             ["docker", "builtin", true],
             ["p0deploy", "builtin", true],
+            ["p0server", "builtin", true],
             // No provider instance is configured in this layer, so the AI hosts are unavailable.
             ["claude-artifacts", "builtin", false],
             ["chatgpt-sites", "builtin", false],
@@ -1278,7 +1279,7 @@ describe("DeployService", () => {
         assert.deepStrictEqual(providers[2]?.supportedTargetKinds, []);
         assert.strictEqual(providers[0]?.version, "0.2.0");
         assert.strictEqual(providers[1]?.version, "0.3.0");
-        assert.include(providers[4]?.unavailableReason ?? "", "No Claude provider");
+        assert.include(providers[5]?.unavailableReason ?? "", "No Claude provider");
       }),
     );
 

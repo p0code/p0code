@@ -654,7 +654,7 @@ function DeploymentRow({
   const supportsRollback =
     deployment.pluginId !== "claude-artifacts" && deployment.pluginId !== "chatgpt-sites";
   // Docker keeps only the previous image, so it cannot restore a chosen deployment.
-  const targetsDeployment = deployment.pluginId !== "docker";
+  const targetsDeployment = !["docker", "p0server"].includes(deployment.pluginId);
 
   return (
     <SettingsRow
