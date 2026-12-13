@@ -345,6 +345,7 @@ const makeP0ServerClient = Effect.fn("makeP0ServerClient")(function* (
       );
     if (response.status >= 400) {
       const body = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(response).pipe(
+        Effect.timeout(timeout),
         Effect.map(
           (value) => value.message ?? (typeof value.error === "string" ? value.error : undefined),
         ),
@@ -372,6 +373,7 @@ const makeP0ServerClient = Effect.fn("makeP0ServerClient")(function* (
       });
     }
     return yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(
+      Effect.timeout(timeout),
       Effect.mapError(
         () =>
           new P0ServerHttpError({

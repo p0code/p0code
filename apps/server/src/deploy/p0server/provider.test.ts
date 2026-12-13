@@ -546,6 +546,7 @@ const fakeUpdatingServer = () => {
     version: string;
     canUpdate: boolean;
     routes: boolean;
+    stallBody: boolean;
     update: Record<string, string> | undefined;
     /** Polls the restart takes; Infinity never comes back. */
     restartPolls: number;
@@ -554,6 +555,7 @@ const fakeUpdatingServer = () => {
     version: "0.2.7-nightly.20261213.43",
     canUpdate: true,
     routes: true,
+    stallBody: false,
     update: undefined,
     restartPolls: 2,
     failWith: null,
@@ -576,6 +578,14 @@ const fakeUpdatingServer = () => {
       }
       if (!state.routes) return reply(404, "404 page not found");
       if (url.pathname === "/api/deploy/server" && request.method === "GET") {
+        if (state.stallBody) {
+          return HttpClientResponse.fromWeb(
+            request,
+            new Response(new ReadableStream(), {
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
         if (down > 0) {
           down -= 1;
           // Caddy answers 502 while p0server is down; then the box drops connections entirely.
@@ -701,6 +711,16 @@ describe("p0server self-update", () => {
         "did not come back on 0.2.7-nightly.20261214.44 within 3 minutes",
       );
       assert.include((yield* updates.status(ACCOUNT)).problem ?? "", "p0s.example.com");
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("keeps the update deadline when a poll returns headers but stalls its body", () => {
+    const server = fakeUpdatingServer();
+    server.state.stallBody = true;
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      const error = yield* driven(updates.update(ACCOUNT, TARGET), 65).pipe(Effect.flip);
+      assert.include(error.message, "within 3 minutes");
     }).pipe(Effect.provide(server.layer));
   });
 
