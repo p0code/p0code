@@ -309,12 +309,14 @@ export async function sendComposerToBox(
       input.runtimeMode,
       provider.supportedRuntimeModes,
     );
-    const runtimeMode =
-      clampManagedRuntimeMode(
-        environment.serverConfig.managedPolicy,
-        compatibleRuntimeMode.mode,
-        compatibleRuntimeMode.modes,
-      ) ?? compatibleRuntimeMode.mode;
+    const runtimeMode = clampManagedRuntimeMode(
+      environment.serverConfig.managedPolicy,
+      compatibleRuntimeMode.mode,
+      compatibleRuntimeMode.modes,
+    );
+    if (runtimeMode === undefined)
+      throw new Error(m(msg("No runtime mode is allowed on this box.")));
+    const title = deriveComposerSendTitle({ ...snapshot, messageText, attachments: supported });
     const result = await runAtomCommand(
       appAtomRegistry,
       threadEnvironment.startTurn,
@@ -340,12 +342,13 @@ export async function sendComposerToBox(
             ...(context ? { context } : {}),
           },
           modelSelection: selection,
+          titleSeed: title,
           runtimeMode,
           interactionMode: "default",
           bootstrap: {
             createThread: {
               projectId: project.id,
-              title: deriveComposerSendTitle({ ...snapshot, messageText, attachments: supported }),
+              title,
               modelSelection: selection,
               runtimeMode,
               interactionMode: "default",

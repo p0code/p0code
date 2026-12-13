@@ -126,6 +126,7 @@ it.each(["hold", "touch", "right-click", "keyboard"] as const)(
       await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     }
     await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
+    expect(document.querySelector('[data-chat-composer-floating-layer="true"]')).not.toBeNull();
     await expect.element(page.getByRole("checkbox", { name: "Studio laptop" })).toBeChecked();
     await expect.element(page.getByRole("checkbox", { name: "Travel laptop" })).toBeDisabled();
     expect(submitted).not.toHaveBeenCalled();
@@ -394,6 +395,39 @@ it("sends selected online boxes independently, clears once, and retries only the
   expect(boxesMock.send.mock.calls[2]![3]).toBe(firstAttempt);
   await expect.element(page.getByText("Scratch thread", { exact: false })).toBeVisible();
   expect(page.getByRole("link", { name: "Open thread" }).elements()).toHaveLength(2);
+  expect(boxesMock.release).toHaveBeenCalled();
+  expect(boxesMock.release.mock.calls.flat(2)).not.toContainEqual(
+    expect.objectContaining({ id: file.id }),
+  );
+});
+
+it("discards failed results so Resume returns", async () => {
+  const props = boxesSetup();
+  boxesMock.send.mockRejectedValueOnce(new Error("Fixture box disconnected"));
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await page.getByRole("button", { name: "Send to boxes", exact: true }).click();
+  await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
+  await page.getByRole("button", { name: "Discard results" }).click();
+  await screen.rerender(<ComposerPrimaryActions {...props} hasSendableContent={false} canResume />);
+  await expect.element(page.getByRole("button", { name: "Resume thread" })).toBeVisible();
+});
+
+it("opens Send to boxes on hold even when the source send is blocked", async () => {
+  const props = boxesSetup();
+  await using screen = await render(
+    <ComposerPrimaryActions {...props} sendDisabledReason="Fixture blocker" />,
+  );
+  using _timers = fakeTimers();
+  const button = screen.getByRole("button", { name: "Fixture blocker" }).element() as HTMLElement;
+  await act(() =>
+    button.parentElement!.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
+    ),
+  );
+  await act(() => vi.advanceTimersByTime(500));
+  await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
+  expect(props.onSubmitMessage).not.toHaveBeenCalled();
 });
 
 function setup() {

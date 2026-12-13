@@ -517,6 +517,89 @@ describe("attachmentUploadQueue", () => {
         ),
       ).rejects.toThrow("Attached thread is on another machine");
       expect(mocks.runAtomCommand.mock.calls.length).toBe(beforeStranded + 1);
+      // An expired same-box upload with no local file left fails with a clear per-box error.
+      mocks.executeAtomQuery.mockResolvedValueOnce({
+        _tag: "Failure",
+        error: { _tag: "AssetAttachmentNotFoundError" },
+      });
+      await expect(
+        sendComposerToBox(input, firstEnvironment, draft, newBoxLaunchAttempt()),
+      ).rejects.toThrow("Uploaded attachment expired. Remove it and attach it again.");
+      // With the local file still present, the expired upload is replaced by a fresh copy.
+      mocks.executeAtomQuery.mockResolvedValueOnce({
+        _tag: "Failure",
+        error: { _tag: "AssetAttachmentNotFoundError" },
+      });
+      TestXmlHttpRequest.onSend = (request) => request.complete();
+      await expect(
+        sendComposerToBox(
+          input,
+          firstEnvironment,
+          { ...draft, files: [{ ...file, file: makeFile("restored").file }] },
+          newBoxLaunchAttempt(),
+        ),
+      ).rejects.toThrow("Fixture launch rejected");
+      TestXmlHttpRequest.onSend = null;
+      const relaunched = mocks.runAtomCommand.mock.calls
+        .filter((call) => call[1] === mocks.startTurn)
+        .at(-1)![2] as {
+        input: { message: { attachments: ReadonlyArray<{ id: string }> } };
+      };
+      expect(relaunched.input.message.attachments[0]?.id).toBe(
+        "pending-environment-1-restored.pdf",
+      );
+      // The destination managed-policy ceiling clamps the runtime mode, and the
+      // launch carries a title seed so the server generates a thread title.
+      Object.assign(environment.serverConfig, {
+        managedPolicy: {
+          organization: "Fixture",
+          limits: { maxRuntimeMode: "auto-accept-edits" },
+        },
+      });
+      await sendComposerToBox(
+        { ...input, runtimeMode: "full-access" as const },
+        secondEnvironment,
+        { ...draft, files: [] },
+        newBoxLaunchAttempt(),
+      );
+      const clamped = mocks.runAtomCommand.mock.calls
+        .filter((call) => call[1] === mocks.startTurn)
+        .at(-1)![2] as { input: { runtimeMode: string; titleSeed?: string } };
+      expect(clamped.input.runtimeMode).toBe("auto-accept-edits");
+      expect(clamped.input.titleSeed).toBe("Review this file");
+      // No provider-compatible mode under the ceiling is a clear per-box error.
+      mocks.readProviders.mockReturnValue([
+        {
+          instanceId,
+          driver,
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          models: [
+            {
+              slug: "fixture-model",
+              name: "Fixture",
+              isCustom: false,
+              isDefault: true,
+              capabilities: null,
+            },
+          ],
+          supportedRuntimeModes: ["full-access"],
+          slashCommands: [],
+          skills: [],
+        },
+      ]);
+      await expect(
+        sendComposerToBox(
+          { ...input, runtimeMode: "full-access" as const },
+          secondEnvironment,
+          { ...draft, files: [] },
+          newBoxLaunchAttempt(),
+        ),
+      ).rejects.toThrow("No runtime mode is allowed on this box.");
     } finally {
       store.clearComposerContent(draftTarget);
     }

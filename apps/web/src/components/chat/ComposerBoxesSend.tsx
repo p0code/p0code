@@ -20,6 +20,7 @@ import { Checkbox } from "../ui/checkbox";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { composerDraftContentChanged } from "./composerSend.logic";
+import { composerFloatingLayerProps } from "./composerEventScope";
 import { recordedBoxLaunchRejection } from "./sendComposerToBox.logic";
 import {
   newBoxLaunchAttempt,
@@ -33,9 +34,27 @@ type BoxResult =
   | { readonly status: "opened"; readonly value: Awaited<ReturnType<typeof sendComposerToBox>> }
   | { readonly status: "failed"; readonly error: string };
 
+// Attempts whose launch may have reached the server survive this control
+// unmounting (thread switch, opening a result), so a retry reuses their ids
+// instead of creating a duplicate thread. Successful launches drop theirs.
+const uncertainBoxAttempts = new Map<string, BoxLaunchAttempt>();
+
+function boxBatchKey(input: ComposerBoxesInput, draft: ComposerThreadDraftState): string {
+  return [
+    composerTargetKey(input.draftTarget),
+    draft.prompt,
+    draft.images.map((image) => image.id).join(","),
+    draft.files.map((file) => file.id).join(","),
+    draft.terminalContexts.map((context) => context.id).join(","),
+    draft.threadContexts.map((context) => context.contextId).join(","),
+    draft.replyTo?.contextId ?? "",
+  ].join("\u0000");
+}
+
 class BoxBatch {
   input: ComposerBoxesInput;
   readonly draft: ComposerThreadDraftState;
+  private readonly key: string;
   private readonly attempts = new Map<EnvironmentId, BoxLaunchAttempt>();
   private readonly succeeded = new Set<EnvironmentId>();
   private cleared = false;
@@ -44,6 +63,7 @@ class BoxBatch {
   constructor(input: ComposerBoxesInput, draft: ComposerThreadDraftState) {
     this.input = input;
     this.draft = draft;
+    this.key = boxBatchKey(input, draft);
   }
 
   refreshInput(input: ComposerBoxesInput) {
@@ -52,13 +72,20 @@ class BoxBatch {
   }
 
   attemptFor(id: EnvironmentId, fresh = false): BoxLaunchAttempt {
-    const attempt = (!fresh && this.attempts.get(id)) || newBoxLaunchAttempt();
+    const attemptKey = `${this.key}\u0000${id}`;
+    const attempt = (!fresh && uncertainBoxAttempts.get(attemptKey)) || newBoxLaunchAttempt();
+    uncertainBoxAttempts.set(attemptKey, attempt);
     this.attempts.set(id, attempt);
     return attempt;
   }
 
   accept(id: EnvironmentId) {
     this.succeeded.add(id);
+    uncertainBoxAttempts.delete(`${this.key}\u0000${id}`);
+  }
+
+  get isCleared() {
+    return this.cleared;
   }
   markCleared() {
     this.cleared = true;
@@ -95,12 +122,14 @@ export function ComposerBoxesSend({
   enabled,
   onOpenChange,
   onPendingResultsChange,
+  onSendingResultsChange,
 }: {
   readonly input: ComposerBoxesInput;
   readonly children: ReactNode;
   readonly enabled: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPendingResultsChange?: (pending: boolean) => void;
+  readonly onSendingResultsChange?: (sending: boolean) => void;
 }) {
   const gt = useGT();
   const anchor = useRef<HTMLSpanElement>(null);
@@ -109,6 +138,21 @@ export function ComposerBoxesSend({
   const sending = useRef(false);
   const mounted = useRef(true);
   const batch = useRef<BoxBatch | null>(null);
+  const promptAfterClear = useRef(false);
+  const ignoreClearTransition = useRef(false);
+  const draftHasContent = useComposerDraftStore((store) =>
+    composerDraftHasUserContent(store.getComposerDraft(input.draftTarget)),
+  );
+  const prevDraftHasContent = useRef(draftHasContent);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- latches when content typed after a box send cleared the draft is then sent or deleted, so a later retry cannot resurrect that prompt
+  useEffect(() => {
+    const wasHasContent = prevDraftHasContent.current;
+    prevDraftHasContent.current = draftHasContent;
+    if (wasHasContent && !draftHasContent) {
+      if (ignoreClearTransition.current) ignoreClearTransition.current = false;
+      else promptAfterClear.current = true;
+    }
+  }, [draftHasContent]);
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<EnvironmentId>>(
     new Set([input.environmentId]),
@@ -151,10 +195,11 @@ export function ComposerBoxesSend({
   }
   const busy = [...results.values()].some((result) => result.status === "sending");
   const hasFailedResults = [...results.values()].some((result) => result.status === "failed");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the wrapping primary action mounted while failed box results wait for retry, so closing the menu cannot discard them
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the wrapping primary action mounted while box sends settle or failed results wait for retry, so closing the menu cannot discard them mid-flight
   useEffect(() => {
     onPendingResultsChange?.(hasFailedResults);
-  }, [hasFailedResults, onPendingResultsChange]);
+    onSendingResultsChange?.(busy);
+  }, [busy, hasFailedResults, onPendingResultsChange, onSendingResultsChange]);
   const eligible = [...boxes.values()].filter((box) => box.reason === null);
   const stopTimer = () => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -167,9 +212,11 @@ export function ComposerBoxesSend({
       mounted.current = false;
       if (timer.current !== null) clearTimeout(timer.current);
       if (!sending.current) batch.current?.release();
+      onOpenChange(false);
       onPendingResultsChange?.(false);
+      onSendingResultsChange?.(false);
     };
-  }, [onPendingResultsChange]);
+  }, [onOpenChange, onPendingResultsChange, onSendingResultsChange]);
   const show = () => {
     if (!enabled && results.size === 0) return;
     stopTimer();
@@ -182,11 +229,14 @@ export function ComposerBoxesSend({
       !sending.current &&
       batch.current &&
       (staleTarget ||
+        (promptAfterClear.current && batch.current.isCleared) ||
         (composerDraftHasUserContent(draft) &&
-          composerDraftContentChanged(batch.current.draft, draft)))
+          (composerDraftContentChanged(batch.current.draft, draft) || batch.current.finished)) ||
+        (!batch.current.isCleared && !composerDraftHasUserContent(draft) && results.size > 0))
     ) {
       batch.current.release();
       batch.current = null;
+      promptAfterClear.current = false;
       setResults(new Map());
       if (staleTarget) setSelected(new Set([input.environmentId]));
     }
@@ -207,10 +257,23 @@ export function ComposerBoxesSend({
       priorResults = new Map();
       setResults(new Map());
     }
-    const draft =
-      existingBatch?.draft ?? useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
+    const currentDraft = useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
+    if (
+      existingBatch &&
+      ((promptAfterClear.current && existingBatch.isCleared) ||
+        (!existingBatch.isCleared && !composerDraftHasUserContent(currentDraft)))
+    ) {
+      existingBatch.release();
+      existingBatch = null;
+      batch.current = null;
+      promptAfterClear.current = false;
+      priorResults = new Map();
+      setResults(new Map());
+    }
+    const draft = existingBatch?.draft ?? currentDraft;
     if (!draft || !composerDraftHasUserContent(draft)) return;
     const currentBatch = existingBatch ?? new BoxBatch(input, draft);
+    if (!existingBatch) promptAfterClear.current = false;
     currentBatch.refreshInput(input);
     batch.current = currentBatch;
     const targets = eligible.filter(
@@ -250,8 +313,10 @@ export function ComposerBoxesSend({
                 store.getComposerDraft(currentBatch.input.draftTarget),
               )
             ) {
+              ignoreClearTransition.current = true;
               store.clearComposerContent(currentBatch.input.draftTarget);
               currentBatch.markCleared();
+              promptAfterClear.current = false;
             }
           }
         } catch (error) {
@@ -318,6 +383,7 @@ export function ComposerBoxesSend({
         align="end"
         touchBackdrop
         aria-label={gt`Send to boxes`}
+        {...composerFloatingLayerProps}
       >
         <div className="grid gap-3 px-4">
           <PopoverTitle>{gt`Send to boxes`}</PopoverTitle>
@@ -403,6 +469,23 @@ export function ComposerBoxesSend({
             })}
           </div>
           <div className="flex justify-end gap-2">
+            {results.size > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mr-auto"
+                disabled={busy}
+                onClick={() => {
+                  batch.current?.release();
+                  batch.current = null;
+                  promptAfterClear.current = false;
+                  setResults(new Map());
+                  setOpen(false);
+                  onOpenChange(false);
+                }}
+              >{gt`Discard results`}</Button>
+            ) : null}
             <Button
               type="button"
               variant="ghost"

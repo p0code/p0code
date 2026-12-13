@@ -61,11 +61,17 @@ export function boxModel(
 ) {
   const usable = providers.filter(
     (provider) =>
+      provider.enabled &&
       provider.installed &&
       provider.models.length > 0 &&
       provider.status !== "error" &&
       provider.auth.status !== "unauthenticated" &&
       provider.availability !== "unavailable" &&
+      !(
+        provider.status === "warning" &&
+        provider.auth.credentialStatus === "expired" &&
+        provider.auth.canRenewCredential !== true
+      ) &&
       resolveProjectProviderInstanceEnabled(settings, project.id, provider.instanceId),
   );
   const matching =

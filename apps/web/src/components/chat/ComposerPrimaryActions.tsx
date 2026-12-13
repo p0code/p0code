@@ -215,7 +215,7 @@ export function CollapsedComposerStopAction({
   sendToBoxesDisabled?: boolean;
 }) {
   const [boxesMenuOpen, setBoxesMenuOpen] = useState(false);
-  const [boxesPendingResults, setBoxesPendingResults] = useState(false);
+  const [boxesSendingResults, setBoxesSendingResults] = useState(false);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const guardLandedClick: MouseEventHandler = (event) => {
     if (stopPhase === "landed") event.stopPropagation();
@@ -225,7 +225,7 @@ export function CollapsedComposerStopAction({
     hasSendableContent ||
     isEditingQueuedMessage ||
     boxesMenuOpen ||
-    boxesPendingResults
+    boxesSendingResults
   ) {
     const action = (
       <span className="contents" onClickCapture={guardLandedClick}>
@@ -237,7 +237,7 @@ export function CollapsedComposerStopAction({
         input={sendToBoxes}
         enabled={canOperateThread && hasSendableContent && !sendToBoxesDisabled}
         onOpenChange={setBoxesMenuOpen}
-        onPendingResultsChange={setBoxesPendingResults}
+        onSendingResultsChange={setBoxesSendingResults}
       >
         {action}
       </ComposerBoxesSend>
@@ -299,6 +299,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const formattingLocale = useFormattingLocale();
   const [boxesMenuOpen, setBoxesMenuOpen] = useState(false);
   const [boxesPendingResults, setBoxesPendingResults] = useState(false);
+  const [boxesSendingResults, setBoxesSendingResults] = useState(false);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const pointerFocusProps = preserveComposerFocusOnPointerDown
     ? { onPointerDown: preventPointerFocus }
@@ -410,7 +411,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     !isEditingQueuedMessage &&
     !isSendHeld &&
     !boxesMenuOpen &&
-    !boxesPendingResults
+    !boxesSendingResults
   ) {
     return (
       <>
@@ -425,7 +426,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     !hasSendableContent &&
     !isEditingQueuedMessage &&
     !boxesMenuOpen &&
-    !boxesPendingResults;
+    !boxesPendingResults &&
+    !boxesSendingResults;
 
   const compactTokens =
     compactBeforeSendTokens !== null && !showResume && !isEditingQueuedMessage
@@ -490,13 +492,14 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           return;
         }
         if (showResume) onResume?.();
+        else if (boxesPendingResults && !hasSendableContent) event.preventDefault();
         else onSubmitMessage?.(event);
       }}
       disabled={
         isBusyOrHeld ||
         isSendDisabled ||
         isEnvironmentUnavailable ||
-        (!hasSendableContent && !showResume)
+        (!hasSendableContent && !showResume && !boxesPendingResults)
       }
       aria-label={submitStatus ?? submitLabel}
       aria-busy={isBusyOrHeld || undefined}
@@ -548,9 +551,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         input={sendToBoxes}
         onOpenChange={setBoxesMenuOpen}
         onPendingResultsChange={setBoxesPendingResults}
-        enabled={
-          !isBusyOrHeld && !isSendDisabled && !isEnvironmentUnavailable && hasSendableContent
-        }
+        onSendingResultsChange={setBoxesSendingResults}
+        enabled={!isBusyOrHeld && hasSendableContent}
       >
         {submitWithTooltip}
       </ComposerBoxesSend>
