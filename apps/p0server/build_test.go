@@ -131,10 +131,12 @@ func TestBuildUpload(t *testing.T) {
 	mu.Lock()
 	failBuild = false
 	duringBuild = func() {
-		_ = s.store.access(func(st *state) error {
+		if err := s.store.access(func(st *state) error {
 			st.Apps["shop"] = app{Current: revision{Image: "ghcr.io/me/shop:1"}}
 			return s.store.save(st)
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}
 	mu.Unlock()
 	rec = call("POST", "?name=shop", token, "")

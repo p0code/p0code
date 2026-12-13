@@ -60,11 +60,15 @@ const globToRegExp = (glob: string): RegExp => {
 
 /** The pattern as Go's `filepath.Clean` leaves it: `a/./b/../c/` is `a/c`. */
 const cleanPath = (pattern: string): string => {
+  const rooted = pattern.startsWith("/");
   const parts: string[] = [];
   for (const part of pattern.split("/")) {
-    // A leading `..` stays, as in Go, so the pattern can never match inside the folder.
-    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
-    else if (part !== "" && part !== ".") parts.push(part);
+    if (part === "" || part === ".") continue;
+    if (part !== "..") parts.push(part);
+    else if (parts.length > 0 && parts.at(-1) !== "..") parts.pop();
+    // Above the root, `/..` is the root itself; a relative `..` stays, as in Go, so the
+    // pattern can never match inside the folder.
+    else if (!rooted) parts.push(part);
   }
   return parts.join("/");
 };
