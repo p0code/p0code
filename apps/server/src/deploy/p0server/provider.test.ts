@@ -331,6 +331,18 @@ describe("p0server provider", () => {
         state: "error",
         message: "Docker build failed. Open Logs for the build output.",
       });
+      // The deploy before it keeps answering, and the message says so.
+      server.setApp({
+        name: "web",
+        image: "p0s-build/web:0",
+        state: "running",
+        health: "none",
+        url: "https://web.example.com",
+      });
+      assert.strictEqual(
+        (yield* status()).message,
+        "Docker build failed. Open Logs for the build output. The previous deploy is still live.",
+      );
       assert.deepStrictEqual(
         yield* Stream.runCollect(
           provider.logs({ account: ACCOUNT, deploymentId: "p0s-build/web:1" }),

@@ -103,6 +103,8 @@ p0code can send a project folder to p0server, which builds it on the server and 
 
 The rocket menu follows the deploy: the upload, the wait for another build, the build step it is on, the app starting, then the live address. If the build fails, the menu says which command failed and opens the build log.
 
+A new build only takes traffic once it is healthy. If it fails to build, crashes on start or listens on the wrong port, the deploy fails and the previous version keeps serving; the rocket menu says so. The app's port is the one you set on its page, otherwise the image's `PORT` variable, otherwise its Dockerfile's `EXPOSE`. An image with none of these fails with a message saying how to set one. A deploy that would reuse a host port another running app holds fails without touching either app. Each app takes one upload at a time: deploying again while a build runs is refused until it finishes. If p0server restarts mid-build, that build is marked failed; deploy again.
+
 p0code uses the project's Dockerfile. Without one, it writes `.p0code/Dockerfile` for Next.js, Node (with a `start` script, listening on `PORT`, which is 3000), a Vite or Create React App site (built, then served with routes falling back to `index.html`), or a static folder.
 
 The upload never includes `.git`, `.env` and `.env.*` files, or `node_modules` folders, wherever they are in the project. `.env.example` and `.env.sample` are included. To ship one of the others on purpose, bring it back with a `!` line in `.dockerignore`, such as `!.env.production`. Everything else `.dockerignore` excludes stays behind too. The upload is limited to 512 MB once packed.

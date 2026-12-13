@@ -458,13 +458,27 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
       const connection = yield* readConnection(input.account);
       const build = yield* buildOf(connection, input.deploymentId);
       if (Option.isSome(build) && build.value.state !== "ready") {
+        if (build.value.state !== "failed") {
+          return {
+            deploymentId: input.deploymentId,
+            state: "building" as const,
+            message: buildProgress(build.value),
+          };
+        }
+        // A failed build never replaces the running app, so say the old one still answers.
+        const live = yield* appOf(connection, name).pipe(
+          Effect.orElseSucceed(() => Option.none<AppView>()),
+        );
+        const stillServing =
+          Option.isSome(live) &&
+          live.value.image !== input.deploymentId &&
+          live.value.state === "running";
         return {
           deploymentId: input.deploymentId,
-          state: build.value.state === "failed" ? ("error" as const) : ("building" as const),
-          message:
-            build.value.state === "failed"
-              ? buildFailureMessage(build.value)
-              : buildProgress(build.value),
+          state: "error" as const,
+          message: stillServing
+            ? `${buildFailureMessage(build.value)} The previous deploy is still live.`
+            : buildFailureMessage(build.value),
         };
       }
       const app = yield* appOf(connection, name);
