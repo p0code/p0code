@@ -256,6 +256,13 @@ func TestUpdaterRecoveryAndAvailability(t *testing.T) {
 	if err != nil || status.State != "done" {
 		t.Fatalf("future status fields: %+v %v", status, err)
 	}
+	if err := u.finish("exit-code"); err != nil {
+		t.Fatal(err)
+	}
+	status, err = u.status()
+	if err != nil || status.State != "failed" || status.Error == "" {
+		t.Fatalf("failed updater retained an earlier success: %+v %v", status, err)
+	}
 	if err := os.WriteFile(statusFile, []byte(`broken`), 0640); err != nil {
 		t.Fatal(err)
 	}

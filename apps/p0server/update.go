@@ -43,7 +43,7 @@ type serverUpdater struct {
 }
 
 func newServerUpdater(dataDir string) *serverUpdater {
-	return &serverUpdater{dataDir: dataDir, statusDir: updaterStateDir, unitDir: "/etc/systemd/system", installer: installedInstaller, version: strings.TrimPrefix(version, "v")}
+	return &serverUpdater{dataDir: filepath.Clean(dataDir), statusDir: updaterStateDir, unitDir: "/etc/systemd/system", installer: installedInstaller, version: strings.TrimPrefix(version, "v")}
 }
 
 func (u *serverUpdater) available() bool {
@@ -397,7 +397,7 @@ func (u *serverUpdater) finish(result string) error {
 	if err != nil || status == nil {
 		status = &serverUpdate{}
 	}
-	if status.State != "done" && (status.State != "failed" || status.Error == "") {
+	if status.State != "failed" || status.Error == "" {
 		status.State = "failed"
 		status.Error = "The updater was interrupted (" + result + "). Check journalctl -u p0server-update and rerun the installer if the panel did not recover."
 	}
