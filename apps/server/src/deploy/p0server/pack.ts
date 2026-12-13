@@ -8,7 +8,10 @@ import * as NodeFSP from "node:fs/promises";
 
 import * as Tar from "tar";
 
-/** Larger uploads are almost always a build output or dependency folder left in by mistake. */
+/**
+ * Below p0server's own 2 GiB limit on purpose: the archive is built in memory before it is sent,
+ * and a larger one is almost always a build output or dependency folder left in by mistake.
+ */
 const MAX_CONTEXT_BYTES = 512 * 1024 * 1024;
 
 interface IgnoreRule {

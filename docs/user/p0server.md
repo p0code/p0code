@@ -107,7 +107,7 @@ A new build only takes traffic once it is healthy. If it fails to build, crashes
 
 p0code uses the project's Dockerfile. Without one, it writes `.p0code/Dockerfile` for Next.js, Node (with a `start` script, listening on `PORT`, which is 3000), a Vite or Create React App site (built, then served with routes falling back to `index.html`), or a static folder.
 
-The upload never includes `.git`, `.env` and `.env.*` files, or `node_modules` folders, wherever they are in the project. `.env.example` and `.env.sample` are included. To ship one of the others on purpose, bring it back with a `!` line in `.dockerignore`, such as `!.env.production`. Everything else `.dockerignore` excludes stays behind too. p0code limits the upload to 512 MB once packed, and sends its size, so the server sets aside only that much disk.
+The upload never includes `.git`, `.env` and `.env.*` files, or `node_modules` folders, wherever they are in the project. `.env.example` and `.env.sample` are included. To ship one of the others on purpose, bring it back with a `!` line in `.dockerignore`, such as `!.env.production`. Everything else `.dockerignore` excludes stays behind too. p0code stops at 512 MB once packed, below the server's own 2 GiB limit, because it packs the project in memory first and a larger project almost always has build output or dependencies left in. It sends the upload's size, so the server sets aside only that much disk.
 
 p0server builds one project at a time and keeps the current and previous images of each app, so **Roll back** works without a registry. It always returns to the deploy before the current one.
 
