@@ -614,21 +614,28 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(providerFailed()));
     // The restored deployment becomes the newest record, so the project shows what is live now
     // rather than the deployment the rollback replaced.
-    const previous = yield* store.getRecord(account.id, result.deploymentId);
-    yield* store.insertRecord({
-      pluginId: account.pluginId,
-      accountId: account.id,
-      deploymentId: result.deploymentId,
-      projectId: input.projectId,
-      threadId: input.threadId ?? previous?.threadId ?? null,
-      targetKind: mapping.targetKind,
-      targetName: mapping.targetName,
-      environment: previous?.environment ?? mapping.defaultEnvironment,
-      branch: previous?.branch ?? null,
-      url: result.url ?? previous?.url ?? null,
-      state: "queued",
-      createdAt: DateTime.formatIso(yield* DateTime.now),
-    });
+    // The rollback already happened, so a failure to record it must not report it as failed.
+    yield* Effect.gen(function* () {
+      const previous = yield* store.getRecord(account.id, result.deploymentId);
+      yield* store.insertRecord({
+        pluginId: account.pluginId,
+        accountId: account.id,
+        deploymentId: result.deploymentId,
+        projectId: input.projectId,
+        threadId: input.threadId ?? previous?.threadId ?? null,
+        targetKind: mapping.targetKind,
+        targetName: mapping.targetName,
+        environment: previous?.environment ?? mapping.defaultEnvironment,
+        branch: previous?.branch ?? null,
+        url: result.url ?? previous?.url ?? null,
+        state: "queued",
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not record the rollback", { error: error.message }),
+      ),
+    );
     return result;
   });
 

@@ -68,6 +68,8 @@ describe("detectProject", () => {
           expect(detection?.generatedDockerignore).toContain("node_modules");
           expect(detection?.generatedDockerignore).toContain(".env.*");
           expect(detection?.generatedDockerignore).toContain(".p0code");
+          // Example env files hold no secrets and builds may read them.
+          expect(detection?.generatedDockerignore?.split("\n")).toContain("!**/.env.example");
         }),
     ).pipe(Effect.runPromise);
   });

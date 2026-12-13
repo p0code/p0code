@@ -204,6 +204,7 @@ export const buildLogLines = (build: BuildView): ReadonlyArray<string> => {
   const [head = "", ...rest] = build.error.split("\n");
   const detail = rest.join("\n").trim();
   const covered = detail === "" || output.includes(detail);
+  if (covered && output.includes(head.trim())) return lines;
   return [...lines, ...(lines.length === 0 ? [] : [""]), head, ...(covered ? [] : rest)];
 };
 
@@ -315,7 +316,10 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
           (error) =>
             new P0ServerHttpError({
               status: 0,
-              message: unreachableMessage(new URL(connection.url).host, networkErrorCode(error)),
+              message:
+                error._tag === "TimeoutError"
+                  ? `${new URL(connection.url).host} did not answer in time. The server may be busy or the connection slow; try again.`
+                  : unreachableMessage(new URL(connection.url).host, networkErrorCode(error)),
             }),
         ),
       );

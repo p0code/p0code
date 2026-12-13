@@ -50,7 +50,10 @@ keeps the patterns from your own root `.dockerignore`. It understands Next.js, N
 back to `index.html`), plain static folders, and `yarn.lock` besides `bun.lock`, `pnpm-lock.yaml` and
 `package-lock.json`. A static folder is served as-is only when it has no build script; package
 files, `.npmrc`, lockfiles and `src` are left out of that image. Edit or delete the generated
-Dockerfile whenever you like — a Dockerfile you wrote is always used instead.
+Dockerfile whenever you like — a Dockerfile you wrote is always used instead. p0code never
+overwrites the generated Dockerfile, so delete it to get a fresh one on the next deploy. `.env`
+files at any depth stay out of the image except `.env.example` and `.env.sample`; add a `!` line
+such as `!.env.production` to your `.dockerignore` to ship one on purpose.
 
 Roll back on the header button restores Docker's previous image. Providers that cannot target a
 specific deployment hide the button; providers that can, roll back to the shown deployment.

@@ -115,6 +115,8 @@ const generatedDockerignore = (rootIgnore: string | null, staticOnly: boolean): 
     "**/.git",
     "**/.env",
     "**/.env.*",
+    "!**/.env.example",
+    "!**/.env.sample",
     "**/node_modules",
     ".next",
     ".p0code",
