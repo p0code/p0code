@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -195,6 +196,9 @@ func authorized(r *http.Request, st *state) (bool, bool) {
 func (s service) handler() http.Handler {
 	if s.builds == nil {
 		s.builds = newBuilds()
+	}
+	if err := s.builds.initialize(s.store); err != nil {
+		fmt.Fprintln(os.Stderr, "p0s: load build history:", err)
 	}
 	mux := http.NewServeMux()
 	limit := new(rateLimit)

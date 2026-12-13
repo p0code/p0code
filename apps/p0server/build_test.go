@@ -5,11 +5,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -115,7 +120,7 @@ func TestBuildUpload(t *testing.T) {
 	if json.Unmarshal(rec.Body.Bytes(), &started) != nil {
 		t.Fatal(rec.Body)
 	}
-	if done := settle(started.Image); done.State != "failed" || !strings.Contains(done.Error, "missing script: build") {
+	if done := settle(started.Image); done.State != "failed" || !strings.Contains(done.Output, "missing script: build") {
 		t.Fatalf("failed build: %+v", done)
 	}
 	if err := s.store.access(func(st *state) error {
@@ -179,5 +184,245 @@ func TestBuiltImagesSkipPullAndArePruned(t *testing.T) {
 	service{docker: d, builds: b}.pruneBuilds(context.Background(), "web", "p0s-build/web:3")
 	if slices.Contains(calls, "image rm -- p0s-build/web:1") || !slices.Contains(calls, "image rm -- p0s-build/web:2") {
 		t.Fatalf("prune with a build in flight: %v", calls)
+	}
+}
+
+func TestLiveBuildLogsAndRecovery(t *testing.T) {
+	st := store{dir: t.TempDir()}
+	var token, session string
+	if err := st.access(func(state *state) error {
+		state.Config = config{TLS: true, Admin: "admin", BaseDomain: "apps.example.com"}
+		_, token = issue(state, "client", false)
+		_, session = issue(state, "portal", true)
+		return st.save(state)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b := newBuilds()
+	s := service{store: st, builds: b}
+	handler := s.handler()
+	v := &buildView{Image: "p0s-build/web:1", Name: "web", State: "building", At: time.Now().UTC()}
+	if err := b.add(v); err != nil {
+		t.Fatal(err)
+	}
+	input, send := io.Pipe()
+	defer input.Close()
+	defer send.Close()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	wrote := make(chan struct{})
+	writer := &signalBuildLog{writer: buildLogWriter{b, v, cancel}, wrote: wrote}
+	ctx = context.WithValue(ctx, buildLogKey{}, writer)
+	done := make(chan error, 1)
+	go func() {
+		_, err := runWithInput(ctx, input, "sh", "-c", "printf 'building now\\n'; cat >/dev/null")
+		done <- err
+	}()
+	<-wrote
+	// A deployment holds this lock while it starts a container. Log reads must still finish.
+	unlock, err := lockFile(filepath.Join(st.dir, "state.lock"), syscall.LOCK_EX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{buildPath + "?image=" + v.Image, "/api/portal/builds?image=" + v.Image, "/api/portal/builds?name=web"} {
+		req := httptest.NewRequest("GET", "https://admin.apps.example.com"+path, nil)
+		if strings.HasPrefix(path, buildPath) {
+			req.Header.Set("Authorization", "Bearer "+token)
+		} else {
+			req.AddCookie(&http.Cookie{Name: cookieName, Value: session})
+		}
+		reply := httptest.NewRecorder()
+		handler.ServeHTTP(reply, req)
+		if reply.Code != 200 || (!strings.Contains(path, "?name=") && !strings.Contains(reply.Body.String(), "building now")) {
+			t.Fatalf("%s: %d %s", path, reply.Code, reply.Body)
+		}
+		if strings.Contains(path, "?name=") {
+			var summaries []buildView
+			if err := json.Unmarshal(reply.Body.Bytes(), &summaries); err != nil || len(summaries) != 1 || summaries[0].Output != "" {
+				t.Fatalf("history list included logs: %s %v", reply.Body, err)
+			}
+		}
+	}
+	unlock()
+	send.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := b.add(&buildView{Image: "p0s-build/web:2", Name: "web", State: "queued"}); !errors.Is(err, errBuildBusy) {
+		t.Fatalf("concurrent deployment: %v", err)
+	}
+	restarted := newBuilds()
+	if err := restarted.initialize(st); err != nil {
+		t.Fatal(err)
+	}
+	restored, ok := restarted.find(v.Image)
+	if !ok || restored.State != "failed" || !strings.Contains(restored.Error, "restarted") || !strings.Contains(restored.Output, "building now") {
+		t.Fatalf("lost interrupted build: %+v", restored)
+	}
+	if err := b.update(v, func(v *buildView) { v.State, v.Error = "failed", "broken Dockerfile" }); err != nil {
+		t.Fatal(err)
+	}
+	finished := newBuilds()
+	if err := finished.initialize(st); err != nil {
+		t.Fatal(err)
+	}
+	restored, _ = finished.find(v.Image)
+	if restored.Error != "broken Dockerfile" {
+		t.Fatalf("lost failure: %+v", restored)
+	}
+	info, err := os.Stat(b.path(v.Image))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("log permissions: %v %v", info, err)
+	}
+	req := httptest.NewRequest("GET", "https://admin.apps.example.com/api/portal/builds", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	reply := httptest.NewRecorder()
+	handler.ServeHTTP(reply, req)
+	if reply.Code != 401 {
+		t.Fatalf("portal accepted deploy token: %d", reply.Code)
+	}
+}
+
+type signalBuildLog struct {
+	writer io.Writer
+	wrote  chan struct{}
+	once   sync.Once
+}
+
+func (w *signalBuildLog) Write(p []byte) (int, error) {
+	n, err := w.writer.Write(p)
+	w.once.Do(func() { close(w.wrote) })
+	return n, err
+}
+
+func TestBuildAdmissionAndDamagedHistory(t *testing.T) {
+	s, token := tokenService(t)
+	s.builds = newBuilds()
+	history := filepath.Join(s.store.dir, "builds")
+	if err := os.Mkdir(history, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(history, "broken.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	abandoned := filepath.Join(s.store.dir, "p0s-context-interrupted")
+	if err := os.WriteFile(abandoned, []byte("upload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	handler := s.handler()
+	if _, err := os.Stat(abandoned); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("abandoned upload not cleaned: %v", err)
+	}
+	for _, path := range []string{"/healthz", "/api/auth/methods"} {
+		reply := httptest.NewRecorder()
+		handler.ServeHTTP(reply, httptest.NewRequest("GET", "http://127.0.0.1"+path, nil))
+		if reply.Code != 200 {
+			t.Fatalf("history disabled %s: %d %s", path, reply.Code, reply.Body)
+		}
+	}
+	reservations := []*uploadReservation{}
+	for i := range pendingBuilds {
+		reservation, err := s.builds.reserveUpload(fmt.Sprintf("queued-%d", i), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reservations = append(reservations, reservation)
+	}
+	body := &trackedBuildBody{}
+	request := httptest.NewRequest("POST", "http://127.0.0.1"+buildPath+"?name=extra", body)
+	request.Header.Set("Authorization", "Bearer "+token)
+	reply := httptest.NewRecorder()
+	handler.ServeHTTP(reply, request)
+	if reply.Code != 409 || body.read {
+		t.Fatalf("full queue read rejected body: %d read=%v", reply.Code, body.read)
+	}
+	s.builds.releaseUpload("queued-0", reservations[0])
+	if _, err := s.builds.reserveUpload("queued-0", 1); err != nil {
+		t.Fatal(err)
+	}
+	s.builds.releaseUpload("queued-0", reservations[0])
+	if _, err := s.builds.reserveUpload("queued-0", 1); !errors.Is(err, errBuildBusy) {
+		t.Fatalf("stale release removed newer reservation: %v", err)
+	}
+	// An active upload reserves the name before its body starts streaming.
+	body = &trackedBuildBody{}
+	request = httptest.NewRequest("POST", "http://127.0.0.1"+buildPath+"?name=queued-1", body)
+	request.Header.Set("Authorization", "Bearer "+token)
+	reply = httptest.NewRecorder()
+	handler.ServeHTTP(reply, request)
+	if reply.Code != 409 || body.read {
+		t.Fatalf("duplicate read rejected body: %d read=%v", reply.Code, body.read)
+	}
+
+	for name, reservation := range s.builds.uploads {
+		s.builds.releaseUpload(name, reservation)
+	}
+	body = &trackedBuildBody{}
+	request = httptest.NewRequest("POST", "http://127.0.0.1"+buildPath+"?name=oversized", body)
+	request.ContentLength = maxBuildContext + 1
+	request.Header.Set("Authorization", "Bearer "+token)
+	reply = httptest.NewRecorder()
+	handler.ServeHTTP(reply, request)
+	if reply.Code != 413 || body.read {
+		t.Fatalf("oversized request read body: %d read=%v", reply.Code, body.read)
+	}
+}
+
+type trackedBuildBody struct{ read bool }
+
+func (b *trackedBuildBody) Read([]byte) (int, error) { b.read = true; return 0, io.EOF }
+
+func TestBuildPersistenceFailureAndCommittedRecovery(t *testing.T) {
+	st := store{dir: t.TempDir()}
+	b := newBuilds()
+	if err := b.initialize(st); err != nil {
+		t.Fatal(err)
+	}
+	v := &buildView{Image: "p0s-build/web:1", Name: "web", State: "deploying", At: time.Now().UTC()}
+	if err := b.add(v); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.access(func(state *state) error {
+		state.Apps["web"] = app{Subdomain: "web", Current: revision{Image: v.Image}}
+		return st.save(state)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	recovered := newBuilds()
+	if err := recovered.initialize(st); err != nil {
+		t.Fatal(err)
+	}
+	ready, _ := recovered.find(v.Image)
+	if ready.State != "ready" {
+		t.Fatalf("committed deployment not recovered: %+v", ready)
+	}
+	// A filesystem failure must cancel the subprocess with its actual cause and release the app.
+	if err := os.Remove(b.path(v.Image)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(st.dir, "builds")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(st.dir, "builds"), []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	writer := buildLogWriter{b, v, cancel}
+	if _, err := writer.Write([]byte("next build step")); err == nil || context.Cause(ctx) == nil || !strings.Contains(context.Cause(ctx).Error(), "save build history") {
+		t.Fatalf("storage failure lost: %v / %v", err, context.Cause(ctx))
+	}
+	if err := b.update(v, func(v *buildView) { v.State, v.Error = "failed", context.Cause(ctx).Error() }); err == nil {
+		t.Fatal("expected persistence failure")
+	}
+	failed, _ := b.find(v.Image)
+	if failed.State != "failed" {
+		t.Fatalf("persistence failure left app blocked: %+v", failed)
+	}
+	if err := os.Remove(filepath.Join(st.dir, "builds")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.add(&buildView{Image: "p0s-build/web:2", Name: "web", State: "queued"}); err != nil {
+		t.Fatalf("failed build blocked retry: %v", err)
 	}
 }
