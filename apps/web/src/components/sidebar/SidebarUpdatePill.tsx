@@ -452,10 +452,9 @@ function SidebarUpdateControl() {
     />
   );
 
+  // A null state still shows the button: the window can check before the first state read.
   const canShowIdleDesktopUpdate =
-    isElectron &&
-    state !== null &&
-    getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
+    isElectron && getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
   let control: ReactNode = null;
   if (canShowIdleDesktopUpdate || showUpdateDetails || showCheckIcon) {
