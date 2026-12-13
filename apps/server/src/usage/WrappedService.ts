@@ -8,11 +8,16 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import * as ProcessRunner from "../processRunner.ts";
 
@@ -21,7 +26,9 @@ const CACHE_TTL_MS = 10 * 60_000;
 const TOP_MODELS = 5;
 const TOP_PROJECTS = 3;
 const GIT_CONCURRENCY = 4;
-const HOUR_MS = 3_600_000;
+/** Past this, the story shows without the git slide rather than keep the dialog loading. */
+const GIT_DEADLINE = "90 seconds";
+const QUARTER_HOUR_MS = 900_000;
 const DAY_MS = 86_400_000;
 
 // Git output stays parseable in any locale, and a read never waits on a prompt or takes a lock.
@@ -41,12 +48,13 @@ function makeZone(timeZone: string) {
   });
   const offsets = new Map<number, number>();
   const offsetAt = (ms: number) => {
-    // Zones change offset on the hour, so one lookup serves every instant in that UTC hour.
-    const hour = Math.floor(ms / HOUR_MS);
-    const known = offsets.get(hour);
+    // Every zone changes offset on a quarter hour (Lord Howe shifts at :30), so one lookup serves
+    // every instant in that UTC quarter hour.
+    const slot = Math.floor(ms / QUARTER_HOUR_MS);
+    const known = offsets.get(slot);
     if (known !== undefined) return known;
     const parts = Object.fromEntries(
-      format.formatToParts(hour * HOUR_MS).map((part) => [part.type, part.value]),
+      format.formatToParts(slot * QUARTER_HOUR_MS).map((part) => [part.type, part.value]),
     );
     const wall = Date.UTC(
       Number(parts.year),
@@ -56,8 +64,8 @@ function makeZone(timeZone: string) {
       Number(parts.minute),
       Number(parts.second),
     );
-    const offset = wall - hour * HOUR_MS;
-    offsets.set(hour, offset);
+    const offset = wall - slot * QUARTER_HOUR_MS;
+    offsets.set(slot, offset);
     return offset;
   };
   return {
@@ -155,7 +163,14 @@ interface Window {
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const processRunner = yield* ProcessRunner.ProcessRunner;
-  const cache = new Map<string, { readonly atMs: number; readonly year: WrappedYear }>();
+  const cache = new Map<
+    string,
+    { readonly atMs: number; readonly result: Deferred.Deferred<WrappedYear, WrappedReadError> }
+  >();
+  // Reads run here rather than in the request, so closing the dialog does not cancel a read the
+  // next open (or another client) is waiting on.
+  const readScope = yield* Scope.make();
+  yield* Effect.addFinalizer(() => Scope.close(readScope, Exit.void));
 
   const git = (cwd: string, args: ReadonlyArray<string>, timeout: Duration.Input) =>
     processRunner.run({ command: "git", args: ["-C", cwd, ...args], env: GIT_ENV, timeout }).pipe(
@@ -292,7 +307,7 @@ const make = Effect.gen(function* () {
           WHERE json_type(payload_json, '$.delegatedFrom') = 'object') AS crossMachineTasks,
         (SELECT COUNT(*) FROM year_subagents WHERE origin = 'app_owned') AS delegated,
         (SELECT COUNT(*) FROM year_subagents WHERE origin = 'provider_native') AS nativeSubagents,
-        (SELECT COUNT(*) FROM peer_environment_links) AS linkedEnvironments
+        (SELECT COUNT(*) FROM peer_environment_links WHERE linked_at < ${e}) AS linkedEnvironments
     `;
 
     const runs = yield* sql<{
@@ -502,7 +517,9 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const key = `${input.year}\0${input.timeZone}`;
     const cached = cache.get(key);
-    if (cached !== undefined && now - cached.atMs < CACHE_TTL_MS) return cached.year;
+    if (cached !== undefined && now - cached.atMs < CACHE_TTL_MS) {
+      return yield* Deferred.await(cached.result);
+    }
 
     const start = zone.startOf(input.year);
     const end = zone.startOf(input.year + 1);
@@ -512,19 +529,32 @@ const make = Effect.gen(function* () {
       startIso: DateTime.formatIso(DateTime.makeUnsafe(start)),
       endIso: DateTime.formatIso(DateTime.makeUnsafe(end)),
     };
-    const [database, git] = yield* Effect.all(
+    const read = Effect.all(
       [
         readDatabase(window, zone).pipe(
+          NodeSqliteClient.readOnly,
           Effect.mapError((cause) => new WrappedReadError({ reason: "readFailed", cause })),
         ),
-        readGit(window).pipe(Effect.orElseSucceed(() => null)),
+        readGit(window).pipe(
+          Effect.timeout(GIT_DEADLINE),
+          Effect.orElseSucceed(() => null),
+        ),
       ],
       { concurrency: 2 },
-    );
-    const year: WrappedYear = { year: input.year, ...database, git };
+    ).pipe(Effect.map(([database, git]): WrappedYear => ({ year: input.year, ...database, git })));
+
+    const entry = { atMs: now, result: yield* Deferred.make<WrappedYear, WrappedReadError>() };
     if (cache.size >= 8) cache.clear();
-    cache.set(key, { atMs: now, year });
-    return year;
+    cache.set(key, entry);
+    yield* read.pipe(
+      Effect.exit,
+      Effect.flatMap((exit) => {
+        if (Exit.isFailure(exit) && cache.get(key) === entry) cache.delete(key);
+        return Deferred.done(entry.result, exit);
+      }),
+      Effect.forkIn(readScope),
+    );
+    return yield* Deferred.await(entry.result);
   });
 
   return WrappedService.of({ readYear });

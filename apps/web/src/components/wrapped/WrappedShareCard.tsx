@@ -124,9 +124,16 @@ export function WrappedShareCard({
   readonly className?: string;
 }) {
   const palette = PALETTES[appearance];
-  const titleLines = wrapLines(content.title, 16, 2);
-  const subtitleLines = wrapLines(content.subtitle, 40, 2);
   const titleTop = 500;
+  const titleLines = wrapLines(content.title, 16, 2).map((line, index) => ({
+    line,
+    y: titleTop + index * 100,
+  }));
+  const subtitleTop = titleTop + titleLines.length * 100 - 20;
+  const subtitleLines = wrapLines(content.subtitle, 40, 2).map((line, index) => ({
+    line,
+    y: subtitleTop + index * 48,
+  }));
   const tilesTop = 770;
   const tileWidth = 470;
   const tileHeight = 140;
@@ -159,11 +166,11 @@ export function WrappedShareCard({
       <text x={70} y={250} fill={palette.accent} fontSize={120} fontWeight={800}>
         {content.year}
       </text>
-      {titleLines.map((line, index) => (
+      {titleLines.map(({ line, y }) => (
         <text
-          key={`title:${line}`}
+          key={y}
           x={70}
-          y={titleTop + index * 100}
+          y={y}
           fill={palette.text}
           fontSize={92}
           fontWeight={800}
@@ -172,14 +179,8 @@ export function WrappedShareCard({
           {line}
         </text>
       ))}
-      {subtitleLines.map((line, index) => (
-        <text
-          key={`subtitle:${line}`}
-          x={70}
-          y={titleTop + titleLines.length * 100 - 20 + index * 48}
-          fill={palette.muted}
-          fontSize={36}
-        >
+      {subtitleLines.map(({ line, y }) => (
+        <text key={y} x={70} y={y} fill={palette.muted} fontSize={36}>
           {line}
         </text>
       ))}

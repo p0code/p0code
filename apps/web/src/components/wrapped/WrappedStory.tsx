@@ -20,6 +20,7 @@ import { useTheme } from "~/hooks/useTheme";
 import { writePngToClipboard } from "~/hooks/useCopyToClipboard";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
+import { environmentCatalog } from "~/connection/catalog";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
@@ -875,6 +876,7 @@ function Story({ year }: { readonly year: WrappedYear }) {
       <div
         key={slide}
         className="flex min-h-0 flex-1 cursor-pointer select-none flex-col gap-5 overflow-y-auto px-6 pt-6 pb-4"
+        role="group"
         aria-roledescription={gt`slide`}
         aria-label={gt`${{ position: current + 1 }} of ${{ total: slides.length }}`}
         onClick={onTap}
@@ -982,7 +984,11 @@ export function WrappedStory({
 }: {
   readonly fallbackEnvironmentId: EnvironmentId | null;
 }) {
-  const environmentId = useAtomValue(localEnvironmentIdAtom) ?? fallbackEnvironmentId;
+  const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
+  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  // A hosted client has no local server, so it reads from the first environment it knows.
+  const environmentId =
+    localEnvironmentId ?? fallbackEnvironmentId ?? catalog.entries.keys().next().value ?? null;
   const [input] = useState(() => ({
     year: wrappedYearFor(new Date()),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
