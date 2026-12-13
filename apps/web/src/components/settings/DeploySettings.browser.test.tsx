@@ -519,6 +519,25 @@ describe("DeploySettingsPanel", () => {
     });
   });
 
+  it("hides Env vars for a target whose provider cannot set them", async () => {
+    setup({
+      ...OVERVIEW,
+      providers: [
+        {
+          ...OVERVIEW.providers[0]!,
+          supportedOperations: ["link", "status", "deploy", "deployment-status"],
+        },
+      ],
+    });
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Acme Web" />,
+      { router: "/settings/deploy" },
+    );
+
+    await expect.element(page.getByText("acme-web").first()).toBeVisible();
+    expect(page.getByRole("button", { name: "Env vars" }).elements()).toHaveLength(0);
+  });
+
   it("passes accountId on deploy and shows approval gating for non-full-access threads", async () => {
     setup();
     await using _screen = await render(

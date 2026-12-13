@@ -93,6 +93,8 @@ describe("packing", () => {
     assert.isFalse(ignored("[!x].log", "a.log"));
     assert.isTrue(ignored("foo/../.env", ".env"));
     assert.isTrue(ignored("a//b/./c/", "a/b/c/d"));
+    assert.isTrue(ignored("*\n!../.env", ".env"));
+    assert.isTrue(ignored("[\\]]x", "]x"));
     assert.isNull(parseIgnoreLine("# comment"));
   });
 

@@ -39,8 +39,9 @@ const globToRegExp = (glob: string): RegExp => {
     } else if (char === "?") {
       source += "[^/]";
     } else if (char === "[") {
-      const close = glob.indexOf("]", index + 1);
-      if (close === -1) {
+      let close = index + 1;
+      while (close < glob.length && glob[close] !== "]") close += glob[close] === "\\" ? 2 : 1;
+      if (close >= glob.length) {
         source += "\\[";
       } else {
         // Passed through as Go's regexp reads it, so `[!x]` is `!` or `x`, as in Docker.
@@ -57,11 +58,12 @@ const globToRegExp = (glob: string): RegExp => {
   return new RegExp(`^${source}$`);
 };
 
-/** The pattern as Go's `filepath.Clean` leaves it, relative to the root: `a/./b/../c/` is `a/c`. */
+/** The pattern as Go's `filepath.Clean` leaves it: `a/./b/../c/` is `a/c`. */
 const cleanPath = (pattern: string): string => {
   const parts: string[] = [];
   for (const part of pattern.split("/")) {
-    if (part === "..") parts.pop();
+    // A leading `..` stays, as in Go, so the pattern can never match inside the folder.
+    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
     else if (part !== "" && part !== ".") parts.push(part);
   }
   return parts.join("/");

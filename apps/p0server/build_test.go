@@ -28,9 +28,13 @@ func TestBuildUpload(t *testing.T) {
 	var gotArgs, removed []string
 	var gotBody string
 	failBuild := false
+	var duringBuild func()
 	s.docker.build = func(_ context.Context, input io.Reader, bin string, args ...string) ([]byte, error) {
 		body, _ := io.ReadAll(input)
 		mu.Lock()
+		if duringBuild != nil {
+			duringBuild()
+		}
 		defer mu.Unlock()
 		gotArgs, gotBody = append([]string{bin}, args...), string(body)
 		if failBuild {
@@ -122,6 +126,23 @@ func TestBuildUpload(t *testing.T) {
 	}
 	if rec := call("POST", "?name=blog", token, ""); rec.Code != 409 || !strings.Contains(rec.Body.String(), "ghcr.io/me/blog:1") {
 		t.Fatalf("taking over a registry app: %d %s", rec.Code, rec.Body)
+	}
+	// A registry app deployed under the name while the upload builds is still left alone.
+	mu.Lock()
+	failBuild = false
+	duringBuild = func() {
+		_ = s.store.access(func(st *state) error {
+			st.Apps["shop"] = app{Current: revision{Image: "ghcr.io/me/shop:1"}}
+			return s.store.save(st)
+		})
+	}
+	mu.Unlock()
+	rec = call("POST", "?name=shop", token, "")
+	if json.Unmarshal(rec.Body.Bytes(), &started) != nil {
+		t.Fatal(rec.Body)
+	}
+	if done := settle(started.Image); done.State != "failed" || !strings.Contains(done.Error, "ghcr.io/me/shop:1") {
+		t.Fatalf("registry app appearing mid-build: %+v", done)
 	}
 }
 
