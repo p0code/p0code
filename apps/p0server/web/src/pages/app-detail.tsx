@@ -48,6 +48,7 @@ import {
   Modal,
   Note,
   Status,
+  STOP_SIGNALS,
   useAction,
   useFeedback,
   usePageTitle,
@@ -92,7 +93,11 @@ export function AppDetailPage({
   const tab: Tab = TABS.find((t) => t.id === rawTab)?.id ?? "";
   const path = `${APPS}/${encodeURIComponent(name)}`;
   const status = usePoll<AppStatus>(path);
-  const logs = usePoll<Logs>(`${path}/logs?lines=500`, tab === "" ? 3000 : 15000);
+  // Other tabs only need the last lines, for the crash summary.
+  const logs = usePoll<Logs>(
+    `${path}/logs?lines=${tab === "" ? 500 : 20}`,
+    tab === "" ? 3000 : 15000,
+  );
   const detail = usePoll<AppDetail>(`/api/portal/apps/${encodeURIComponent(name)}`, 0);
   const { builds, reload: reloadBuilds } = useBuilds(name);
   const { busy, run } = useAction();
@@ -362,10 +367,11 @@ function Trouble({
   name: string;
 }) {
   const crashing = app.state === "restarting";
-  const crashed = app.state === "exited" && !!status.exitCode;
+  const crashed = app.state === "exited" && !!status.exitCode && !STOP_SIGNALS.has(status.exitCode);
   const unhealthy = app.state === "running" && app.health === "unhealthy";
   const missing = app.state === "dead";
-  if (!crashing && !crashed && !unhealthy && !missing) return null;
+  const dockerError = !!status.error;
+  if (!crashing && !crashed && !unhealthy && !missing && !dockerError) return null;
 
   const tail = (logs ?? [])
     .map((line) => splitLogLine(line).text)
@@ -378,7 +384,9 @@ function Trouble({
       ? `${name} keeps crashing`
       : crashed
         ? `${name} stopped with exit code ${status.exitCode}`
-        : `${name} is failing its health check`;
+        : unhealthy
+          ? `${name} is failing its health check`
+          : `Docker couldn't run ${name}`;
   const hint = missing
     ? "Docker no longer has it. Redeploy to create it again."
     : unhealthy
@@ -578,7 +586,7 @@ function EnvEditor({
   const changed = sorted(next) !== sorted(env);
 
   const merge = (vars: Record<string, string>) => {
-    const kept = rows.filter((row) => (row.key || row.value) && !(row.key in vars));
+    const kept = rows.filter((row) => (row.key || row.value) && !Object.hasOwn(vars, row.key));
     setRows([...kept, ...fresh(vars)]);
   };
   const update = (id: number, patch: Partial<Row>) =>
@@ -593,7 +601,7 @@ function EnvEditor({
       if (!Object.keys(vars).length) return;
       event.preventDefault();
       const rest = rows.filter((row) => row.id !== id || row.value);
-      setRows([...rest.filter((row) => !(row.key in vars)), ...fresh(vars)]);
+      setRows([...rest.filter((row) => !Object.hasOwn(vars, row.key)), ...fresh(vars)]);
     } catch {
       // Not an env file; let the paste happen as typed text.
     }

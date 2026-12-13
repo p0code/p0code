@@ -92,11 +92,11 @@ export function ContainersPage() {
                 </div>
                 <div className="flex gap-4 text-muted tabular-nums lg:contents lg:text-ink">
                   <div>
-                    <span className="lg:hidden">CPU </span>
+                    <span className="lg:sr-only">CPU </span>
                     {c.cpuPercent === null ? "–" : percent(c.cpuPercent)}
                   </div>
                   <div>
-                    <span className="lg:hidden">Memory </span>
+                    <span className="lg:sr-only">Memory </span>
                     {c.memoryBytes === null ? "–" : bytes(c.memoryBytes)}
                   </div>
                 </div>

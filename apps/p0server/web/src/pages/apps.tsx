@@ -94,7 +94,7 @@ export function AppRows({ apps, compact }: { apps: AppView[]; compact?: boolean 
         >
           <span>Name</span>
           <span>Status</span>
-          <span>Running</span>
+          <span>Source</span>
           <span>Deployed</span>
         </li>
       ) : null}
@@ -138,7 +138,7 @@ export function AppRows({ apps, compact }: { apps: AppView[]; compact?: boolean 
                     {image.built ? "Uploaded project" : image.text}
                   </div>
                   <div className="text-muted max-md:text-xs">
-                    <span className="md:hidden">Deployed </span>
+                    <span className="md:sr-only">Deployed </span>
                     <Ago at={app.deployedAt} />
                   </div>
                   <ChevronRight className="hidden size-4 text-muted md:block" />

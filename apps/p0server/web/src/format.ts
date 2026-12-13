@@ -71,7 +71,7 @@ export function envKeyProblem(key: string): string | undefined {
 
 /** KEY=value lines, as in an env file. Comments, blank lines and `export ` prefixes are skipped. */
 export function parseEnv(text: string): Record<string, string> {
-  const env: Record<string, string> = {};
+  const env = new Map<string, string>();
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/^\s*export\s+/, "");
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
@@ -83,7 +83,7 @@ export function parseEnv(text: string): Record<string, string> {
     let value = line.slice(separator + 1);
     const quoted = /^\s*(["'])(.*)\1\s*$/.exec(value);
     if (quoted) value = quoted[2]!;
-    env[key] = value;
+    env.set(key, value);
   }
-  return env;
+  return Object.fromEntries(env);
 }

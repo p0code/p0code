@@ -36,9 +36,10 @@ export const headline = (error: string) =>
 
 /** Recent builds; each opens its output. `showName` for lists that mix apps. */
 export function BuildList({ builds, showName }: { builds: Build[]; showName?: boolean }) {
-  const [open, setOpen] = useState<string>();
-  // Taken from the live list, so an open dialog follows a running build.
-  const opened = builds.find((build) => build.image === open);
+  const [open, setOpen] = useState<Build>();
+  // Taken from the live list, so an open dialog follows a running build; the snapshot keeps it
+  // open once the build drops out of a filtered or truncated list.
+  const opened = open && (builds.find((build) => build.image === open.image) ?? open);
   return (
     <>
       <ul className="divide-y divide-line">
@@ -46,7 +47,7 @@ export function BuildList({ builds, showName }: { builds: Build[]; showName?: bo
           <li key={build.image}>
             <button
               type="button"
-              onClick={() => setOpen(build.image)}
+              onClick={() => setOpen(build)}
               className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-raised"
             >
               <div className="min-w-0 flex-1">

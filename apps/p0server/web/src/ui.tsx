@@ -17,6 +17,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -205,6 +206,9 @@ export function stateTone(state: string, health = "none"): Tone {
   return state === "running" ? "good" : "idle";
 }
 
+/** Exit codes of a process ended by `docker stop` (SIGTERM, then SIGKILL), not by a crash. */
+export const STOP_SIGNALS = new Set([137, 143]);
+
 /** An app's state in the words a person would use, from Docker's state and health. */
 export function appState(
   app: Pick<AppView, "state" | "health" | "restartCount">,
@@ -222,7 +226,7 @@ export function appState(
     case "restarting":
       return { tone: "bad", label: "Crashing" };
     case "exited":
-      return exitCode
+      return exitCode && !STOP_SIGNALS.has(exitCode)
         ? { tone: "bad", label: `Crashed (exit code ${exitCode})` }
         : { tone: "idle", label: "Stopped" };
     case "paused":
@@ -418,6 +422,7 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog || dialog.open) return;
@@ -428,6 +433,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
       onClose={onClose}
       onCancel={(event) => {
         event.preventDefault();
@@ -440,7 +446,9 @@ export function Modal({
     >
       <div className="flex max-h-[90vh] flex-col">
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line py-2 pr-2 pl-4">
-          <h2 className="truncate font-semibold">{title}</h2>
+          <h2 id={titleId} className="truncate font-semibold">
+            {title}
+          </h2>
           <Button variant="ghost" square aria-label="Close" onClick={onClose}>
             <X className="size-4" />
           </Button>
