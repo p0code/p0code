@@ -10358,12 +10358,15 @@
   "e54836c4be5ecbf3": "Mit Docker deployen",
   "7f41545dc72a20ff": "Logs",
   "7193ce455921f6a8": "Zurücksetzen",
-  "5182c3fd42270af3": [
+  "6b18cff4bb5912ef": [
     "Lädt das Projekt auf ",
     { "i": 1, "v": "v" },
-    " hoch, baut es dort und gibt ihm eine eigene HTTPS-Adresse. Nutzt das Dockerfile des Projekts oder schreibt eines für Next.js, Node oder einen statischen Ordner."
+    " hoch, baut es dort und gibt ihm eine eigene HTTPS-Adresse. Nutzt das Dockerfile des Projekts oder schreibt eines für Next.js, Node, Vite oder einen statischen Ordner. .env-Dateien, .git und node_modules bleiben auf diesem Rechner."
   ],
-  "33e3a94bf32a3b45": "Baut das Dockerfile des Projekts oder schreibt eines für Next.js, Node oder einen statischen Ordner.",
+  "2a10f96121b0344d": "Baut das Dockerfile des Projekts oder schreibt eines für Next.js, Node, Vite oder einen statischen Ordner.",
+  "0a566c660b727057": "Deploy wird gestartet…",
+  "3505277f779f597f": ["Projekt wird gepackt und auf ", ["server"], " hochgeladen…"],
+  "40b3c5b3ae683827": "Auf den vorherigen Deploy zurückgesetzt.",
   "6cfcdea92cfd773f": "Versionskontrolle",
   "913eaa8bec3d6292": "Drücke Leertaste oder Eingabe, um einen Block aufzunehmen. Verschiebe ihn mit den Pfeiltasten, lege ihn mit Leertaste oder Eingabe ab und brich mit Escape ab.",
   "aef65e1ba59f67a4": [["item"], " aufgenommen."],

@@ -604,14 +604,46 @@ const make = Effect.gen(function* () {
   const runRollback = Effect.fn("DeployService.runRollback")(function* (
     input: DeployProjectRollbackInput,
   ) {
-    const { mapping, ref, provider } = yield* requireMapping(input.projectId);
-    return yield* provider
+    const { mapping, account, ref, provider } = yield* requireMapping(input.projectId);
+    const result = yield* provider
       .rollback({
         account: ref,
         target: { kind: mapping.targetKind, id: mapping.targetId },
         ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId }),
       })
       .pipe(Effect.mapError(providerFailed()));
+    // The restored deployment becomes the newest record, so the project shows what is live now
+    // rather than the deployment the rollback replaced.
+    // The rollback already happened, so a failure to record it must not report it as failed.
+    yield* Effect.gen(function* () {
+      const previous = yield* store.getRecord(account.id, result.deploymentId);
+      // Some providers finish a rollback before answering; the overview should not say Queued.
+      const state = yield* provider
+        .deploymentStatus({ account: ref, deploymentId: result.deploymentId })
+        .pipe(
+          Effect.map((status) => status.state),
+          Effect.orElseSucceed(() => "queued" as const),
+        );
+      yield* store.insertRecord({
+        pluginId: account.pluginId,
+        accountId: account.id,
+        deploymentId: result.deploymentId,
+        projectId: input.projectId,
+        threadId: input.threadId ?? previous?.threadId ?? null,
+        targetKind: mapping.targetKind,
+        targetName: mapping.targetName,
+        environment: previous?.environment ?? mapping.defaultEnvironment,
+        branch: previous?.branch ?? null,
+        url: result.url ?? previous?.url ?? null,
+        state,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not record the rollback", { error: error.message }),
+      ),
+    );
+    return result;
   });
 
   return DeployService.of({

@@ -10269,12 +10269,15 @@
   "e54836c4be5ecbf3": "Desplegar con Docker",
   "7f41545dc72a20ff": "Registros",
   "7193ce455921f6a8": "Restaurar versión anterior",
-  "5182c3fd42270af3": [
+  "6b18cff4bb5912ef": [
     "Sube el proyecto a ",
     { "i": 1, "v": "v" },
-    ", lo compila allí y le da su propia dirección HTTPS. Usa el Dockerfile del proyecto o escribe uno para Next.js, Node o una carpeta estática."
+    ", lo compila allí y le da su propia dirección HTTPS. Usa el Dockerfile del proyecto o escribe uno para Next.js, Node, Vite o una carpeta estática. Los archivos .env, .git y node_modules se quedan en esta máquina."
   ],
-  "33e3a94bf32a3b45": "Compila el Dockerfile del proyecto o escribe uno para Next.js, Node o una carpeta estática.",
+  "2a10f96121b0344d": "Compila el Dockerfile del proyecto o escribe uno para Next.js, Node, Vite o una carpeta estática.",
+  "0a566c660b727057": "Iniciando el despliegue…",
+  "3505277f779f597f": ["Empaquetando el proyecto y subiéndolo a ", ["server"], "…"],
+  "40b3c5b3ae683827": "Se volvió al despliegue anterior.",
   "6cfcdea92cfd773f": "Control de versiones",
   "913eaa8bec3d6292": "Para tomar un bloque, pulsa Espacio o Intro. Muévelo con las flechas, suéltalo con Espacio o Intro y cancela con Escape.",
   "aef65e1ba59f67a4": [["item"], " seleccionado."],

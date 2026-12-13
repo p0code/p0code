@@ -11248,12 +11248,15 @@
   "e54836c4be5ecbf3": "Wdróż z Dockerem",
   "7f41545dc72a20ff": "Logs",
   "7193ce455921f6a8": "Roll back",
-  "5182c3fd42270af3": [
+  "6b18cff4bb5912ef": [
     "Wysyła projekt na ",
     { "i": 1, "v": "v" },
-    ", buduje go tam i nadaje mu własny adres HTTPS. Używa Dockerfile projektu albo tworzy go dla Next.js, Node lub folderu statycznego."
+    ", buduje go tam i nadaje mu własny adres HTTPS. Używa Dockerfile projektu albo tworzy go dla Next.js, Node, Vite lub folderu statycznego. Pliki .env, .git i node_modules zostają na tym komputerze."
   ],
-  "33e3a94bf32a3b45": "Buduje Dockerfile projektu lub tworzy go dla Next.js, Node albo folderu statycznego.",
+  "2a10f96121b0344d": "Buduje Dockerfile projektu lub tworzy go dla Next.js, Node, Vite albo folderu statycznego.",
+  "0a566c660b727057": "Uruchamianie wdrożenia…",
+  "3505277f779f597f": ["Pakowanie projektu i wysyłanie na ", ["server"], "…"],
+  "40b3c5b3ae683827": "Przywrócono poprzednie wdrożenie.",
   "6cfcdea92cfd773f": "Kontrola wersji",
   "913eaa8bec3d6292": "Aby podnieść blok, naciśnij Spację lub Enter. Przesuwaj go strzałkami, upuść Spacją lub Enterem, a anuluj Escape.",
   "aef65e1ba59f67a4": ["Podniesiono: ", ["item"], "."],

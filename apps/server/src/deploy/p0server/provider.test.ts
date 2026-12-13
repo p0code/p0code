@@ -14,8 +14,15 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { detectProject } from "../detect.ts";
 import { contextFiles, isIgnored, packContext, parseIgnoreLine } from "./pack.ts";
-import { makeP0ServerDeployProvider, parseConnection } from "./provider.ts";
+import {
+  buildFailureMessage,
+  buildLogLines,
+  makeP0ServerDeployProvider,
+  readConnectionLine,
+  unreachableMessage,
+} from "./provider.ts";
 
 const ACCOUNT = { accountId: "server-1" };
 const TOKEN = "p0s_token_abcdefghijklmnop";
@@ -47,23 +54,40 @@ const tarNames = (archive: Uint8Array): string[] => {
   return names;
 };
 
-describe("parseConnection", () => {
+describe("readConnectionLine", () => {
   it("reads the line p0s connect prints and the spaced form", () => {
-    assert.deepStrictEqual(parseConnection(` ${LINE} `), {
+    assert.deepStrictEqual(readConnectionLine(` ${LINE} `), {
       url: "https://p0s.example.com",
       token: TOKEN,
     });
-    assert.deepStrictEqual(parseConnection(`https://p0s.example.com ${TOKEN}`), {
+    assert.deepStrictEqual(readConnectionLine(`https://p0s.example.com ${TOKEN}`), {
       url: "https://p0s.example.com",
       token: TOKEN,
     });
+    assert.notProperty(readConnectionLine(`http://127.0.0.1:8080/#token=${TOKEN}`), "problem");
   });
 
-  it("refuses plain http off this machine, and a missing token", () => {
-    assert.strictEqual(parseConnection(`http://p0s.example.com/#token=${TOKEN}`), null);
-    assert.strictEqual(parseConnection("https://p0s.example.com"), null);
-    assert.strictEqual(parseConnection("not a url"), null);
-    assert.isNotNull(parseConnection(`http://127.0.0.1:8080/#token=${TOKEN}`));
+  it("says what is wrong with a line it refuses", () => {
+    const problem = (text: string) => {
+      const read = readConnectionLine(text);
+      return "problem" in read ? read.problem : null;
+    };
+    assert.include(problem(`http://p0s.example.com/#token=${TOKEN}`), "HTTPS only");
+    assert.include(problem("https://p0s.example.com"), "missing its token");
+    assert.include(problem("not a url"), "starts with https://");
+    assert.include(problem("  "), "p0s connect");
+  });
+
+  it("tells an untrusted certificate, a bad name and a closed port apart", () => {
+    const host = "p0s.example.com";
+    assert.include(
+      unreachableMessage(host, "DEPTH_ZERO_SELF_SIGNED_CERT"),
+      "certificate is not valid",
+    );
+    assert.include(unreachableMessage(host, "CERT_HAS_EXPIRED"), "p0s config set tls on");
+    assert.include(unreachableMessage(host, "ENOTFOUND"), "does not resolve");
+    assert.include(unreachableMessage(host, "ECONNREFUSED"), "refused the connection");
+    assert.include(unreachableMessage(host, undefined), "Could not reach");
   });
 });
 
@@ -117,11 +141,83 @@ describe("packing", () => {
       ".dockerignore",
       ".p0code/Dockerfile",
       "package.json",
-      "packages/a/node_modules/kept.js",
       "src/index.js",
     ]);
     assert.deepStrictEqual(tarNames(await packContext(root, ".p0code/Dockerfile")), files);
   });
+
+  it("never uploads secrets, Git or dependencies unless the ignore file asks for them", async () => {
+    const files = {
+      Dockerfile: "FROM node",
+      "index.js": "",
+      ".env": "SECRET=1",
+      ".env.production": "SECRET=2",
+      ".env.example": "SECRET=",
+      "apps/web/.env.local": "SECRET=3",
+      ".git/config": "",
+      "vendor/lib/.git/config": "[remote] url = https://token@example.com",
+      "node_modules/x/index.js": "",
+      "apps/web/node_modules/y.js": "",
+    };
+    // No .dockerignore at all, as with a hand-written Dockerfile.
+    assert.deepStrictEqual(await contextFiles(await tempProject(files), "Dockerfile"), [
+      ".env.example",
+      "Dockerfile",
+      "index.js",
+    ]);
+    // A `!` line is how a project says it means to ship one.
+    const intended = await tempProject({ ...files, ".dockerignore": "!.env.production\n" });
+    assert.include(await contextFiles(intended, "Dockerfile"), ".env.production");
+    assert.notInclude(await contextFiles(intended, "Dockerfile"), ".env");
+  });
+
+  it.effect(
+    "keeps example env files, also in folders the project ignores, without walking node_modules",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(() =>
+          tempProject({
+            "package.json": JSON.stringify({ scripts: { start: "node server.js" } }),
+            "server.js": "",
+            ".env": "SECRET=1",
+            ".env.example": "SECRET=",
+            "fixtures/.env.example": "",
+            "fixtures/data.json": "",
+            "node_modules/x/.env.example": "",
+            ".next/cache/.env.example": "",
+            ".dockerignore": "fixtures\n!**/.env.example\n",
+          }),
+        );
+        const detection = yield* detectProject(root);
+        const locked = ["node_modules/x", ".next/cache"].map((path) => NodePath.join(root, path));
+        const files = yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(NodePath.join(root, ".p0code"));
+          await NodeFSP.writeFile(
+            NodePath.join(root, ".p0code/Dockerfile.dockerignore"),
+            detection?.generatedDockerignore ?? "",
+          );
+          await NodeFSP.writeFile(
+            NodePath.join(root, ".p0code/Dockerfile"),
+            detection?.generated ?? "",
+          );
+          // Unreadable ignored folders: never entered, or passed over without failing the upload.
+          for (const folder of locked) await NodeFSP.chmod(folder, 0o000);
+          try {
+            return await contextFiles(root, ".p0code/Dockerfile");
+          } finally {
+            for (const folder of locked) await NodeFSP.chmod(folder, 0o755);
+          }
+        });
+        assert.deepStrictEqual(files, [
+          ".dockerignore",
+          ".env.example",
+          ".p0code/Dockerfile",
+          "fixtures/.env.example",
+          "package.json",
+          "server.js",
+        ]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it("walks into an ignored folder when a ! rule keeps something there", async () => {
     const root = await tempProject({
@@ -149,6 +245,7 @@ const fakeServer = () => {
     output: "step 1",
   };
   let app = { name: "web", image: "p0s-build/web:1", state: "running", health: "none", url: "" };
+  let uploadFailure: { status: number; body: unknown } | null = null;
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
       const url = new URL(request.url);
@@ -175,11 +272,17 @@ const fakeServer = () => {
         });
       }
       if (url.pathname === "/api/deploy/docker/builds") {
+        if (request.method === "POST" && uploadFailure !== null) {
+          return reply(uploadFailure.status, uploadFailure.body);
+        }
         return request.method === "POST"
           ? reply(202, { ...build, state: "queued" })
           : reply(200, build);
       }
-      if (url.pathname === "/api/deploy/docker/apps/web") return reply(200, { app });
+      // Newer servers add the app's history; older clients must not mind.
+      if (url.pathname === "/api/deploy/docker/apps/web") {
+        return reply(200, { app, history: [{ action: "deploy", image: app.image, at: "" }] });
+      }
       if (url.pathname === "/api/deploy/docker/apps/web/logs") {
         return reply(200, { lines: ["listening on 3000"], truncated: false });
       }
@@ -191,6 +294,7 @@ const fakeServer = () => {
     requests,
     setBuild: (next: Record<string, unknown>) => void (build = next),
     setApp: (next: typeof app) => void (app = next),
+    failUpload: (status: number, body: unknown) => void (uploadFailure = { status, body }),
   };
 };
 
@@ -203,6 +307,70 @@ const fakeStorage = () => {
   };
   return { storage, stored };
 };
+
+describe("build reports", () => {
+  const build = { image: "p0s-build/web:1", name: "web", state: "failed" as const };
+
+  it("sums up a failed build in a line, from older and newer servers alike", () => {
+    // Older servers put the end of the build output in `error`.
+    const dump = [
+      "docker build failed:",
+      "#5 [2/2] RUN npm run build",
+      "#5 0.300 error TS2304: Cannot find name 'foo'.",
+      'ERROR: failed to build: failed to solve: process "/bin/sh -c npm run build" did not complete successfully: exit code: 2',
+    ].join("\n");
+    assert.strictEqual(
+      buildFailureMessage({ ...build, error: dump }),
+      "Docker build failed: `npm run build` exited with code 2. Open Logs for the build output.",
+    );
+    // Newer servers keep the output apart and point at it "below".
+    assert.strictEqual(
+      buildFailureMessage({
+        ...build,
+        error:
+          "The project could not be built. Check the build output below, fix the error and deploy again.",
+        output: [
+          "#5 [2/2] RUN npm run build",
+          '#5 ERROR: process "/bin/sh -c npm run build" did not complete successfully: exit code: 2',
+          "------",
+        ].join("\n"),
+      }),
+      "The project could not be built: `npm run build` exited with code 2. Open Logs for the build output.",
+    );
+    assert.strictEqual(
+      buildFailureMessage({
+        ...build,
+        output:
+          'ERROR: failed to solve: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1',
+      }),
+      "The build failed: `npm ci` exited with code 1. Open Logs for the build output.",
+    );
+    assert.strictEqual(
+      buildFailureMessage({
+        ...build,
+        error: "The build exceeded the 30-minute limit. Check the build output and try again.",
+      }),
+      "The build exceeded the 30-minute limit. Open Logs for the build output.",
+    );
+    assert.strictEqual(
+      buildFailureMessage({ ...build, error: "deploy failed: port 3000 is not listening" }),
+      "Deploy failed: port 3000 is not listening. Open Logs for the build output.",
+    );
+    assert.strictEqual(
+      buildFailureMessage(build),
+      "The build failed. Open Logs for the build output.",
+    );
+    // The dump repeats the output's end, so the logs keep only its first line.
+    const output = dump.split("\n").slice(1).join("\n");
+    assert.deepStrictEqual(buildLogLines({ ...build, output, error: dump }), [
+      ...output.split("\n"),
+      "",
+      "docker build failed:",
+    ]);
+    // A server without `output` still shows the reason.
+    assert.deepStrictEqual(buildLogLines({ ...build, error: "upload failed" }), ["upload failed"]);
+  });
+});
 
 describe("p0server provider", () => {
   it.effect("links, uploads the project, then follows the build to the live app", () => {
@@ -241,7 +409,11 @@ describe("p0server provider", () => {
 
       const status = (deploymentId = "p0s-build/web:1") =>
         provider.deploymentStatus({ account: ACCOUNT, deploymentId });
-      assert.strictEqual((yield* status()).state, "building");
+      assert.deepStrictEqual(yield* status(), {
+        deploymentId: "p0s-build/web:1",
+        state: "building",
+        message: "Building: step 1",
+      });
       const buildLogs = yield* Stream.runCollect(
         provider.logs({ account: ACCOUNT, deploymentId: "p0s-build/web:1" }),
       );
@@ -257,8 +429,26 @@ describe("p0server provider", () => {
       assert.deepStrictEqual(yield* status(), {
         deploymentId: "p0s-build/web:1",
         state: "error",
-        message: "docker build failed",
+        message: "Docker build failed. Open Logs for the build output.",
       });
+      // The deploy before it keeps answering, and the message says so.
+      server.setApp({
+        name: "web",
+        image: "p0s-build/web:0",
+        state: "running",
+        health: "none",
+        url: "https://web.example.com",
+      });
+      assert.strictEqual(
+        (yield* status()).message,
+        "Docker build failed. Open Logs for the build output. The previous deploy is still live.",
+      );
+      assert.deepStrictEqual(
+        yield* Stream.runCollect(
+          provider.logs({ account: ACCOUNT, deploymentId: "p0s-build/web:1" }),
+        ),
+        ["npm ERR!", "", "docker build failed"],
+      );
 
       server.setBuild({ image: "p0s-build/web:1", name: "web", state: "ready", output: "" });
       server.setApp({
@@ -277,8 +467,55 @@ describe("p0server provider", () => {
         provider.logs({ account: ACCOUNT, deploymentId: "p0s-build/web:1" }),
       );
       assert.deepStrictEqual(appLogs, ["listening on 3000"]);
+      // A crash loop is a failure; a deliberate stop is not.
+      server.setApp({
+        name: "web",
+        image: "p0s-build/web:1",
+        state: "restarting",
+        health: "none",
+        url: "https://web.example.com",
+      });
+      assert.strictEqual((yield* status()).state, "error");
+      server.setApp({
+        name: "web",
+        image: "p0s-build/web:1",
+        state: "exited",
+        health: "none",
+        url: "https://web.example.com",
+      });
+      assert.include(yield* status(), {
+        state: "canceled",
+        message: "The app is stopped. Start it from your server's panel.",
+      });
       // A newer deploy took over, and an unknown build (server restarted) falls back to the app.
       assert.strictEqual((yield* status("p0s-build/web:0")).state, "canceled");
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("passes on why the server refused an upload", () => {
+    const server = fakeServer();
+    const { storage } = fakeStorage();
+    return Effect.gen(function* () {
+      const provider = yield* makeP0ServerDeployProvider(storage);
+      yield* provider.link({ account: ACCOUNT, token: LINE });
+      const root = yield* Effect.promise(() => tempProject({ Dockerfile: "FROM nginx" }));
+      const deploy = provider
+        .deploy({
+          account: ACCOUNT,
+          target: { kind: "docker-app", id: "web" },
+          source: { kind: "local-build", projectRoot: root },
+          environment: "production",
+        })
+        .pipe(Effect.flip);
+      server.failUpload(507, {
+        message: "start upload: the server is out of disk space; free space and deploy again",
+      });
+      assert.strictEqual(
+        (yield* deploy).message,
+        "Start upload: the server is out of disk space; free space and deploy again.",
+      );
+      server.failUpload(507, "");
+      assert.include((yield* deploy).message, "out of disk space");
     }).pipe(Effect.provide(server.layer));
   });
 
