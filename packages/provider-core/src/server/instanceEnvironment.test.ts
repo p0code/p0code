@@ -3,12 +3,25 @@ import { describe, expect, it } from "@effect/vitest";
 import { SecretProviderId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import {
+  makeInjectedSecrets,
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "./instanceEnvironment.ts";
+
+// Effect's spawner extends the real process.env, so these cases set it and return what was there.
+function replaceServerEnv(values: Record<string, string | undefined>) {
+  const previous = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  return previous;
+}
 
 describe("mergeProviderInstanceEnvironment", () => {
   it.effect.each([{ value: "~/.account", tail: ".account" }])(
@@ -115,6 +128,36 @@ describe("mergeProviderInstanceEnvironment", () => {
       }),
   );
 
+  it.live("keeps the AppImage runtime out of a spawn that extends the server's environment", () =>
+    Effect.gen(function* () {
+      const runtime = {
+        APPIMAGE: "/home/ada/T3-Code.AppImage",
+        APPDIR: appDir,
+        ARGV0: "/home/ada/T3-Code.AppImage",
+        OWD: "/home/ada",
+        LD_LIBRARY_PATH: `${appDir}/usr/lib`,
+      };
+      const keys = Object.keys(runtime);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => replaceServerEnv(runtime)),
+        (previous) => Effect.sync(() => replaceServerEnv(previous)),
+      );
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const seen = yield* spawner.string(
+        ChildProcess.make(
+          process.execPath,
+          [
+            "-e",
+            `process.stdout.write(JSON.stringify(${JSON.stringify(keys)}.filter((key) => key in process.env)))`,
+          ],
+          { env: yield* mergeProviderInstanceEnvironment(undefined), extendEnv: true },
+        ),
+      );
+
+      expect(JSON.parse(seen)).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("replaces every inherited spelling of a name on Windows, and only there", () =>
     Effect.gen(function* () {
       const merge = (platform: NodeJS.Platform) =>
@@ -190,4 +233,108 @@ describe("withVendorCliInstallPath", () => {
       });
     }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );
+});
+
+describe("makeInjectedSecrets", () => {
+  it("replaces every exact value once, without rescanning the markers it inserts", () => {
+    const secrets = makeInjectedSecrets();
+    secrets.put("instance", [
+      { name: "PIN", value: "4242-4242" },
+      { name: "TOKEN", value: "redacted" },
+      { name: "LONG", value: "abc-redacted-xyz" },
+      { name: "CLAUDE_CODE_USE_BEDROCK", value: "1" },
+    ]);
+
+    expect(secrets.redactText("exit code 1\n-  version: 1.2.1")).toBe(
+      "exit code 1\n-  version: 1.2.1",
+    );
+    expect(secrets.redactText("pin=4242-4242 long=abc-redacted-xyz token=redacted 4 2")).toBe(
+      "pin=[redacted PIN] long=[redacted LONG] token=[redacted TOKEN] 4 2",
+    );
+    const redacted = secrets.redact(
+      JSON.parse('{"4242-4242":"redacted","__proto__":{"a":"4242-4242"},"n":7}'),
+    );
+    expect(JSON.stringify(redacted)).toBe(
+      '{"[redacted PIN]":"[redacted TOKEN]","__proto__":{"a":"[redacted PIN]"},"n":7}',
+    );
+    expect(Object.getPrototypeOf(redacted)).toBe(Object.prototype);
+  });
+
+  it("replaces a value split across chunks and releases tails that never complete it", () => {
+    const secrets = makeInjectedSecrets();
+    secrets.put("instance", [{ name: "KEY", value: "s3cret-value" }]);
+
+    const first = secrets.redactChunk("", "KEY=s3cr");
+    expect(first).toEqual({ emit: "KEY=", pending: "s3cr" });
+    const second = secrets.redactChunk(first.pending, "et-value\nnext s3");
+    expect(second).toEqual({ emit: "[redacted KEY]\nnext ", pending: "s3" });
+    expect(secrets.redactChunk(second.pending, "x")).toEqual({ emit: "s3x", pending: "" });
+  });
+
+  it("redacts a short sensitive password, even split across chunks", () => {
+    const secrets = makeInjectedSecrets();
+    secrets.put("instance", [
+      { name: "PASSWORD", value: "hunter2" },
+      { name: "FLAG", value: "on" },
+    ]);
+
+    expect(secrets.redactText("PASSWORD=hunter2 flag on")).toBe(
+      "PASSWORD=[redacted PASSWORD] flag on",
+    );
+    const first = secrets.redactChunk("", "login hun");
+    expect(first).toEqual({ emit: "login ", pending: "hun" });
+    expect(secrets.redactChunk(first.pending, "ter2 ok")).toEqual({
+      emit: "[redacted PASSWORD] ok",
+      pending: "",
+    });
+  });
+
+  it("prefers the longest value whether or not it is split across chunks", () => {
+    const secrets = makeInjectedSecrets();
+    secrets.put("instance", [
+      { name: "SHORT", value: "aaabbbccc" },
+      { name: "LONG", value: "aaabbbcccdddeeefff" },
+      { name: "TAIL", value: "cccdddZZZZZZ" },
+    ]);
+
+    const first = secrets.redactChunk("", "x aaabbbccc");
+    expect(first).toEqual({ emit: "x ", pending: "aaabbbccc" });
+    expect(secrets.redactChunk(first.pending, "dddeeefff")).toEqual({
+      emit: "[redacted LONG]",
+      pending: "",
+    });
+    expect(secrets.redactChunk(first.pending, "dddx")).toEqual({
+      emit: "[redacted SHORT]dddx",
+      pending: "",
+    });
+    // A tail held at the end of the stream can itself be a whole shorter value.
+    expect(secrets.redactText(first.pending)).toBe("[redacted SHORT]");
+    // The leftmost match wins even when a later value begins inside it.
+    const split = secrets.redactChunk("", "aaabbbcccddd");
+    expect(secrets.redactChunk(split.pending, "ZZZZZZ").emit).toBe(
+      split.emit + "[redacted SHORT]dddZZZZZZ",
+    );
+    expect(secrets.redactText("aaabbbcccdddZZZZZZ")).toBe("[redacted SHORT]dddZZZZZZ");
+  });
+
+  it("handles very long values and deeply nested JSON", () => {
+    const secrets = makeInjectedSecrets();
+    const long = "a".repeat(48_000) + "b";
+    secrets.put("instance", [
+      { name: "LONG", value: long },
+      { name: "KEY", value: "secret-value" },
+    ]);
+    expect(secrets.redactText("hello")).toBe("hello");
+    expect(secrets.redactText(`x${long}y`)).toBe("x[redacted LONG]y");
+
+    let nested: unknown = "secret-value";
+    for (let depth = 0; depth < 3_000; depth++) nested = depth % 2 === 0 ? [nested] : { k: nested };
+    let redacted = secrets.redact(nested);
+    for (let depth = 2_999; depth >= 0; depth--) {
+      redacted = depth % 2 === 0 ? (redacted as Array<unknown>)[0] : (redacted as { k: unknown }).k;
+    }
+    expect(redacted).toBe("[redacted KEY]");
+    const untouched = { a: [{ b: "plain" }] };
+    expect(secrets.redact(untouched)).toBe(untouched);
+  });
 });

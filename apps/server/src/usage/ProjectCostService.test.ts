@@ -51,6 +51,7 @@ const seedThread = (
   model: string,
   title = "t",
   parentThreadId?: string,
+  lineageExtras: Record<string, unknown> = {},
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -61,7 +62,7 @@ const seedThread = (
       ) VALUES (
         ${threadId}, ${projectId}, ${title}, 'codex', 'full-access', 'default',
         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z',
-        ${JSON.stringify({ modelSelection: { model }, ...(parentThreadId === undefined ? {} : { lineage: { parentThreadId } }) })}
+        ${JSON.stringify({ modelSelection: { model }, ...(parentThreadId === undefined ? {} : { lineage: { parentThreadId, ...lineageExtras } }) })}
       )
     `;
   });
@@ -114,8 +115,183 @@ describe("ProjectCostService", () => {
       const cost = yield* service.readProjectCost({ projectId: PROJECT, threadId: THREAD_1 });
 
       assert.closeTo(cost.thread?.costUsd ?? Number.NaN, 700 * 0.001, 1e-9);
-      // The project total stays the project's own threads.
-      assert.closeTo(cost.project.costUsd, 1100 * 0.001, 1e-9);
+      // The project counts its threads' subagents too, even one that ran in another project,
+      // so a thread never costs more than its project.
+      assert.closeTo(cost.project.costUsd, 1500 * 0.001, 1e-9);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps a fork's spend off the thread it came from, but counts side chats", () =>
+    Effect.gen(function* () {
+      yield* seedThread("thread-1", PROJECT, "model-a");
+      yield* seedThread("subagent", PROJECT, "model-a", "t", "thread-1");
+      yield* seedThread("fork", PROJECT, "model-a", "t", "thread-1", {
+        relationshipToParent: "fork",
+      });
+      yield* seedThread("side-chat", PROJECT, "model-a", "t", "thread-1", {
+        relationshipToParent: "fork",
+        sideChat: true,
+      });
+      yield* seedTurn("thread-1", usage({ inputTokens: 100, outputTokens: 0 }));
+      yield* seedTurn("subagent", usage({ inputTokens: 200, outputTokens: 0 }));
+      yield* seedTurn("fork", usage({ inputTokens: 400, outputTokens: 0 }));
+      yield* seedTurn("side-chat", usage({ inputTokens: 800, outputTokens: 0 }));
+
+      const service = yield* ProjectCostService.ProjectCostService;
+      const source = yield* service.readProjectCost({ projectId: PROJECT, threadId: THREAD_1 });
+      assert.closeTo(source.thread?.costUsd ?? Number.NaN, 1100 * 0.001, 1e-9);
+      assert.closeTo(source.project.costUsd, 1500 * 0.001, 1e-9);
+
+      const fork = yield* service.readProjectCost({
+        projectId: PROJECT,
+        threadId: ThreadId.make("fork"),
+      });
+      assert.closeTo(fork.thread?.costUsd ?? Number.NaN, 400 * 0.001, 1e-9);
+
+      const breakdown = yield* service.readCostBreakdown({ threadId: THREAD_1, top: 5 });
+      assert.closeTo(breakdown.total.costUsd, 1100 * 0.001, 1e-9);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  describe("forks carry the cost from before the fork", () => {
+    const seedRun = (runId: string, threadId: string, runOrdinal: number, completedAt: string) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runs (
+            run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json
+          ) VALUES (
+            ${runId}, ${threadId}, ${runOrdinal}, 'codex', 'completed', ${completedAt},
+            ${completedAt}, '{}'
+          )
+        `;
+      });
+    const setThread = (threadId: string, fields: { forkedFrom?: unknown; createdAt?: string }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        if (fields.forkedFrom !== undefined) {
+          yield* sql`
+            UPDATE orchestration_v2_projection_threads
+            SET payload_json = json_set(payload_json, '$.forkedFrom', json(${JSON.stringify(fields.forkedFrom)}))
+            WHERE thread_id = ${threadId}
+          `;
+        }
+        if (fields.createdAt !== undefined) {
+          yield* sql`
+            UPDATE orchestration_v2_projection_threads SET created_at = ${fields.createdAt}
+            WHERE thread_id = ${threadId}
+          `;
+        }
+      });
+    const fork = { relationshipToParent: "fork" };
+
+    // thread-1 runs at 10:00 (100 + its subagent's 200) and 12:00 (1000); the fork is taken
+    // from the 10:00 run at 13:00 and spends 400; thread-1's 1000 came after that run.
+    const seedForkedThread = Effect.gen(function* () {
+      yield* seedThread("thread-1", PROJECT, "model-a");
+      yield* seedThread("subagent", PROJECT, "model-a", "t", "thread-1");
+      yield* seedThread("fork", PROJECT, "model-a", "t", "thread-1", fork);
+      yield* seedRun("run-1", "thread-1", 1, "2026-03-01T10:00:00.000Z");
+      yield* seedRun("run-2", "thread-1", 2, "2026-03-01T12:00:00.000Z");
+      yield* setThread("fork", {
+        forkedFrom: { type: "run", threadId: "thread-1", runId: "run-1" },
+        createdAt: "2026-03-01T13:00:00.000Z",
+      });
+      yield* seedTurn("thread-1", usage({ inputTokens: 100 }), "2026-03-01T09:59:00.000Z");
+      yield* seedTurn("subagent", usage({ inputTokens: 200 }), "2026-03-01T09:58:00.000Z");
+      yield* seedTurn("thread-1", usage({ inputTokens: 1000 }), "2026-03-01T11:59:00.000Z");
+      yield* seedTurn("fork", usage({ inputTokens: 400 }), "2026-03-01T13:30:00.000Z");
+    });
+
+    it.effect("counts the source up to the forked-from run, not what it spent after", () =>
+      Effect.gen(function* () {
+        yield* seedForkedThread;
+        const service = yield* ProjectCostService.ProjectCostService;
+
+        const forked = yield* service.readProjectCost({
+          projectId: PROJECT,
+          threadId: ThreadId.make("fork"),
+        });
+        assert.closeTo(forked.thread?.costUsd ?? Number.NaN, 700 * 0.001, 1e-9);
+        assert.closeTo(forked.thread?.inheritedCostUsd ?? Number.NaN, 300 * 0.001, 1e-9);
+        // Inherited spend is only shown on the fork; the project counts each turn once.
+        assert.closeTo(forked.project.costUsd, 1700 * 0.001, 1e-9);
+
+        const source = yield* service.readProjectCost({ projectId: PROJECT, threadId: THREAD_1 });
+        assert.closeTo(source.thread?.costUsd ?? Number.NaN, 1300 * 0.001, 1e-9);
+        assert.isUndefined(source.thread?.inheritedCostUsd);
+        assert.closeTo(source.project.costUsd, 1700 * 0.001, 1e-9);
+
+        const breakdown = yield* service.readCostBreakdown({
+          threadId: ThreadId.make("fork"),
+          top: 5,
+        });
+        assert.closeTo(breakdown.total.costUsd, 700 * 0.001, 1e-9);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("never cuts later than the fork's creation", () =>
+      Effect.gen(function* () {
+        yield* seedForkedThread;
+        // Forked at 10:30 from run-2, which only finished at 12:00.
+        yield* seedThread("early-fork", PROJECT, "model-a", "t", "thread-1", fork);
+        yield* setThread("early-fork", {
+          forkedFrom: { type: "run", threadId: "thread-1", runId: "run-2" },
+          createdAt: "2026-03-01T10:30:00.000Z",
+        });
+        const service = yield* ProjectCostService.ProjectCostService;
+
+        const forked = yield* service.readProjectCost({
+          projectId: PROJECT,
+          threadId: ThreadId.make("early-fork"),
+        });
+        assert.closeTo(forked.thread?.inheritedCostUsd ?? Number.NaN, 300 * 0.001, 1e-9);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("walks a fork of a fork back to the first fork point", () =>
+      Effect.gen(function* () {
+        yield* seedForkedThread;
+        // Forked from the fork at 14:00 with no run to point at, so its creation time is the cut.
+        yield* seedThread("fork-2", PROJECT, "model-a", "t", "fork", fork);
+        yield* setThread("fork-2", {
+          forkedFrom: { type: "node", nodeId: "node" },
+          createdAt: "2026-03-01T14:00:00.000Z",
+        });
+        yield* seedTurn("fork", usage({ inputTokens: 2000 }), "2026-03-01T15:00:00.000Z");
+        yield* seedTurn("fork-2", usage({ inputTokens: 4000 }), "2026-03-01T16:00:00.000Z");
+        const service = yield* ProjectCostService.ProjectCostService;
+
+        const forked = yield* service.readProjectCost({
+          projectId: PROJECT,
+          threadId: ThreadId.make("fork-2"),
+        });
+        // Its own 4000, the fork's 400 before 14:00, and thread-1's 300 before run-1 ended.
+        assert.closeTo(forked.thread?.costUsd ?? Number.NaN, 4700 * 0.001, 1e-9);
+        assert.closeTo(forked.thread?.inheritedCostUsd ?? Number.NaN, 700 * 0.001, 1e-9);
+        assert.closeTo(forked.project.costUsd, 7700 * 0.001, 1e-9);
+
+        const middle = yield* service.readProjectCost({
+          projectId: PROJECT,
+          threadId: ThreadId.make("fork"),
+        });
+        assert.closeTo(middle.thread?.costUsd ?? Number.NaN, 2700 * 0.001, 1e-9);
+      }).pipe(Effect.provide(layer)),
+    );
+  });
+
+  it.effect("stops walking when parent links loop", () =>
+    Effect.gen(function* () {
+      yield* seedThread("thread-1", PROJECT, "model-a", "t", "loop");
+      yield* seedThread("loop", OTHER_PROJECT, "model-a", "t", "thread-1");
+      yield* seedTurn("thread-1", usage({ inputTokens: 100, outputTokens: 0 }));
+      yield* seedTurn("loop", usage({ inputTokens: 200, outputTokens: 0 }));
+
+      const service = yield* ProjectCostService.ProjectCostService;
+      const cost = yield* service.readProjectCost({ projectId: PROJECT, threadId: THREAD_1 });
+
+      assert.closeTo(cost.thread?.costUsd ?? Number.NaN, 300 * 0.001, 1e-9);
+      assert.closeTo(cost.project.costUsd, 300 * 0.001, 1e-9);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -287,6 +463,24 @@ describe("ProjectCostService", () => {
         });
         assert.closeTo(ranged.total.costUsd, 1050 * 0.001 + 140 * 0.01, 1e-9);
         assert.strictEqual(ranged.threadCount, 3);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("counts subagents toward the thread and project that started them", () =>
+      Effect.gen(function* () {
+        yield* seedThread("thread-1", PROJECT, "model-a");
+        yield* seedThread("child", OTHER_PROJECT, "model-a", "t", "thread-1");
+        yield* seedTurn("thread-1", usage({ inputTokens: 100, outputTokens: 0 }));
+        yield* seedTurn("child", usage({ inputTokens: 200, outputTokens: 0 }));
+
+        const service = yield* ProjectCostService.ProjectCostService;
+        const thread = yield* service.readCostBreakdown({ threadId: THREAD_1, top: 5 });
+        const project = yield* service.readCostBreakdown({ projectId: PROJECT, top: 5 });
+
+        // Same figures as the thread details panel, so an agent never contradicts it.
+        assert.closeTo(thread.total.costUsd, 300 * 0.001, 1e-9);
+        assert.closeTo(project.total.costUsd, 300 * 0.001, 1e-9);
+        assert.strictEqual(project.threadCount, 2);
       }).pipe(Effect.provide(layer)),
     );
 

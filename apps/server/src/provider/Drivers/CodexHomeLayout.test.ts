@@ -127,6 +127,179 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
     );
 
     it.effect.skipIf(!symlinksSupported)(
+      "keeps auth-like entries private to each home without touching shared copies",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
+          const shadowHome = path.join(shadowRoot, "shadow");
+          const authLikeNames = [
+            "auth-fixture-a.json",
+            "auth_fixture_b.json",
+            "auth.json.bak",
+            "AUTH.Backup",
+            "auth.lock",
+          ];
+
+          for (const name of authLikeNames) {
+            yield* writeTextFile(path.join(sharedHome, name), `{"shared":"${name}"}\n`);
+          }
+          yield* writeTextFile(path.join(sharedHome, "author.json"), '{"author":true}\n');
+          yield* writeTextFile(path.join(shadowHome, "auth.json"), '{"shadow":true}\n');
+          yield* fileSystem.symlink(
+            path.join(sharedHome, "auth.lock"),
+            path.join(shadowHome, "auth.lock"),
+          );
+
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+
+          for (const name of authLikeNames) {
+            const shadowEntry = yield* fileSystem
+              .stat(path.join(shadowHome, name))
+              .pipe(Effect.result);
+            expect({ name, tag: shadowEntry._tag }).toEqual({ name, tag: "Failure" });
+            expect(yield* fileSystem.readFileString(path.join(sharedHome, name))).toBe(
+              `{"shared":"${name}"}\n`,
+            );
+          }
+          expect(yield* fileSystem.readLink(path.join(shadowHome, "author.json"))).toBe(
+            path.join(sharedHome, "author.json"),
+          );
+          expect(yield* fileSystem.readFileString(path.join(shadowHome, "auth.json"))).toBe(
+            '{"shadow":true}\n',
+          );
+
+          // Older versions linked auth-like backups into shadow homes; those links get removed.
+          const backupLink = path.join(shadowHome, "auth.json.bak");
+          const altAuthLink = path.join(shadowHome, "auth-work.json");
+          yield* writeTextFile(path.join(sharedHome, "auth-work.json"), '{"shared":"work"}\n');
+          yield* fileSystem.symlink(path.join(sharedHome, "auth.json.bak"), backupLink);
+          yield* fileSystem.symlink(path.join(sharedHome, "auth-work.json"), altAuthLink);
+          yield* materializeCodexShadowHome(layout);
+          expect(yield* fileSystem.exists(backupLink)).toBe(false);
+          expect(yield* fileSystem.exists(altAuthLink)).toBe(false);
+          expect(yield* fileSystem.readFileString(path.join(sharedHome, "auth.json.bak"))).toBe(
+            '{"shared":"auth.json.bak"}\n',
+          );
+          expect(yield* fileSystem.readFileString(path.join(sharedHome, "auth-work.json"))).toBe(
+            '{"shared":"work"}\n',
+          );
+          expect(yield* fileSystem.readFileString(path.join(shadowHome, "auth.json"))).toBe(
+            '{"shadow":true}\n',
+          );
+
+          // A linked auth.json would share the login, and removing it would sign the home out.
+          yield* fileSystem.remove(path.join(shadowHome, "auth.json"));
+          yield* writeTextFile(path.join(sharedHome, "auth.json"), '{"shared":true}\n');
+          yield* fileSystem.symlink(
+            path.join(sharedHome, "auth.json"),
+            path.join(shadowHome, "auth.json"),
+          );
+          const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
+          expect(error).toMatchObject({
+            _tag: "CodexShadowHomePrivateEntrySymlinkError",
+            entryName: "auth.json",
+          });
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "does not link the shared home's app-server daemon state into the shadow home",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
+          const shadowHome = path.join(shadowRoot, "shadow");
+
+          yield* writeTextFile(path.join(sharedHome, "app-server-control", "stub"), "");
+          yield* writeTextFile(path.join(sharedHome, "app-server-daemon", "app-server.pid"), "1");
+          yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
+          yield* writeTextFile(path.join(shadowHome, "auth.json"), '{"shadow":true}\n');
+          yield* writeTextFile(path.join(shadowHome, "app-server-control", "local-marker"), "mine");
+          yield* writeTextFile(path.join(shadowHome, "app-server-daemon", "local-marker"), "mine");
+
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({
+              homePath: sharedHome,
+              shadowHomePath: shadowHome,
+            }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+
+          const controlLinkResult = yield* fileSystem
+            .readLink(path.join(shadowHome, "app-server-control"))
+            .pipe(Effect.result);
+          const daemonLinkResult = yield* fileSystem
+            .readLink(path.join(shadowHome, "app-server-daemon"))
+            .pipe(Effect.result);
+          const configTarget = yield* fileSystem.readLink(path.join(shadowHome, "config.toml"));
+
+          expect(controlLinkResult._tag).toBe("Failure");
+          expect(daemonLinkResult._tag).toBe("Failure");
+          expect(
+            yield* fileSystem.readFileString(
+              path.join(shadowHome, "app-server-control", "local-marker"),
+            ),
+          ).toBe("mine");
+          expect(
+            yield* fileSystem.readFileString(
+              path.join(shadowHome, "app-server-daemon", "local-marker"),
+            ),
+          ).toBe("mine");
+          expect(configTarget).toBe(path.join(sharedHome, "config.toml"));
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "removes app-server daemon links an earlier setup made in the shadow home",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
+          const shadowHome = path.join(shadowRoot, "shadow");
+
+          yield* writeTextFile(path.join(sharedHome, "app-server-control", "stub"), "");
+          yield* writeTextFile(path.join(sharedHome, "app-server-daemon", "app-server.pid"), "1");
+          yield* writeTextFile(path.join(shadowHome, "auth.json"), '{"shadow":true}\n');
+          yield* fileSystem.symlink(
+            path.join(sharedHome, "app-server-control"),
+            path.join(shadowHome, "app-server-control"),
+          );
+          yield* fileSystem.symlink(
+            path.join(sharedHome, "app-server-daemon"),
+            path.join(shadowHome, "app-server-daemon"),
+          );
+
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({
+              homePath: sharedHome,
+              shadowHomePath: shadowHome,
+            }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+
+          const shadowEntries = yield* fileSystem.readDirectory(shadowHome);
+          expect(shadowEntries).not.toContain("app-server-control");
+          expect(shadowEntries).not.toContain("app-server-daemon");
+          expect(
+            yield* fileSystem.exists(path.join(sharedHome, "app-server-daemon", "app-server.pid")),
+          ).toBe(true);
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
       "replaces a Codex-created local sqlite maintenance lock with the shared lock",
       () =>
         Effect.gen(function* () {

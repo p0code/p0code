@@ -1,7 +1,7 @@
 /**
- * Settings → Deploy host service. Provider ids resolve to a built-in (Vercel, Cloudflare) first,
- * then a `deploy:provider` plugin. Accounts are profile-scoped; non-full-access threads need
- * approval. Own-server (`./ownServer.ts`) is a non-functional stub and is not wired.
+ * Settings → Deploy host service. Provider ids resolve to a built-in (Vercel, Cloudflare, Docker,
+ * a p0deploy SSH server or an AI-hosted page) first, then a `deploy:provider` plugin. Accounts are
+ * profile-scoped; non-full-access threads need approval.
  */
 import {
   type AccountProfileId,
@@ -52,13 +52,18 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as Digest from "effect/crypto/Digest";
 
+import * as P0Deploy from "@t3tools/p0deploy";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { PluginHost } from "../plugins/PluginHost.ts";
 import { ProjectService } from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BuiltinDeployProviders } from "./BuiltinDeployProviders.ts";
 import { DeployStore } from "./DeployStore.ts";
+import { P0DEPLOY_PROVIDER_ID } from "./p0deploy/provider.ts";
+import { P0SERVER_PROVIDER_ID } from "./p0server/provider.ts";
+import { p0deployConfigHash } from "./p0deploy/snapshot.ts";
 
 /** What the deploy gate and the folder check need to know about threads and projects. */
 export class DeployWorkspace extends Context.Service<
@@ -86,6 +91,7 @@ export class DeployService extends Context.Service<
   {
     readonly overview: Effect.Effect<DeployOverview, DeployError>;
     readonly cliStatus: (pluginId: string) => Effect.Effect<DeployCliStatus, DeployError>;
+    readonly cliInstall: (pluginId: string) => Effect.Effect<DeployCliStatus, DeployError>;
     readonly cliLogin: (
       input: DeployCliLoginInput,
     ) => Stream.Stream<DeployCliLoginEvent, DeployError>;
@@ -100,7 +106,7 @@ export class DeployService extends Context.Service<
     readonly start: (input: DeployStartInput) => Effect.Effect<DeployStartResult, DeployError>;
     readonly decideApproval: (
       input: DeployDecideApprovalInput,
-    ) => Effect.Effect<DeployRecord | null, DeployError>;
+    ) => Effect.Effect<DeployRecord | DeployResult | DeployPendingApproval | null, DeployError>;
     readonly status: (input: DeployDeploymentInput) => Effect.Effect<DeploymentStatus, DeployError>;
     readonly logs: (input: DeployLogsInput) => Stream.Stream<string, DeployError>;
     readonly rollback: (
@@ -112,6 +118,8 @@ export class DeployService extends Context.Service<
     readonly setEnv: (input: DeploySetEnvInput) => Effect.Effect<void, DeployError>;
     /** Whether any of these reaches the Docker provider, which needs `deploy:operate`. */
     readonly usesDocker: (...refs: ReadonlyArray<DeployRef>) => Effect.Effect<boolean, DeployError>;
+    /** The project's folder on this server, when it knows it. */
+    readonly projectRoot: (projectId: ProjectId) => Effect.Effect<string | null>;
   }
 >()("p0/deploy/DeployService") {}
 
@@ -134,6 +142,7 @@ const make = Effect.gen(function* () {
   const workspace = yield* DeployWorkspace;
   const store = yield* DeployStore;
   const random = yield* SecureRandom.SecureRandom;
+  const digester = yield* Digest.Digest;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -260,7 +269,8 @@ const make = Effect.gen(function* () {
     input: DeployStartInput,
     mapping: DeployProjectMapping,
   ) {
-    const thread = input.threadId === undefined ? null : yield* workspace.thread(input.threadId);
+    const sourceThreadId = input.sourceThreadId ?? input.threadId;
+    const thread = sourceThreadId === undefined ? null : yield* workspace.thread(sourceThreadId);
     const projectRoot =
       thread !== null && thread.projectId === input.projectId && thread.worktreePath !== null
         ? thread.worktreePath
@@ -286,19 +296,28 @@ const make = Effect.gen(function* () {
     return { projectRoot: realRoot, directory: realDirectory, thread };
   });
 
-  const builtinSummaries: ReadonlyArray<DeployProviderSummary> = builtins.map(({ info, cli }) => ({
-    pluginId: info.id,
-    label: info.label,
-    icon: info.icon,
-    running: true,
-    origin: "builtin",
-    ...(cli === undefined ? {} : { cliAuth: true }),
-    version: info.version,
-    description: info.description,
-    supportedOperations: info.supportedOperations,
-    supportedTargetKinds: info.supportedTargetKinds,
-    supportedSourceKinds: info.supportedSourceKinds,
-  }));
+  const builtinSummaries: Effect.Effect<ReadonlyArray<DeployProviderSummary>> = Effect.forEach(
+    builtins,
+    ({ info, cli, availability, linkHint }) =>
+      Effect.gen(function* () {
+        const unavailableReason = availability === undefined ? null : yield* availability;
+        return {
+          pluginId: info.id,
+          label: info.label,
+          icon: info.icon,
+          running: unavailableReason === null,
+          origin: "builtin" as const,
+          ...(cli === undefined ? {} : { cliAuth: true }),
+          ...(linkHint === undefined ? {} : { linkHint }),
+          ...(unavailableReason === null ? {} : { unavailableReason }),
+          version: info.version,
+          description: info.description,
+          supportedOperations: info.supportedOperations,
+          supportedTargetKinds: info.supportedTargetKinds,
+          supportedSourceKinds: info.supportedSourceKinds,
+        } satisfies DeployProviderSummary;
+      }),
+  );
 
   const summarizePlugin = (
     entry: Effect.Success<typeof host.deployProviders>[number],
@@ -341,7 +360,11 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const runDeploy = Effect.fn("DeployService.runDeploy")(function* (input: DeployStartInput) {
+  const runDeploy = Effect.fn("DeployService.runDeploy")(function* (
+    input: DeployStartInput,
+    providerConfigHash?: string,
+    resolvedSource?: { readonly projectRoot: string; readonly directory: string },
+  ) {
     const { mapping, account, ref, provider } = yield* requireMapping(input.projectId);
     if (input.accountId !== account.id) {
       return yield* fail(
@@ -349,7 +372,7 @@ const make = Effect.gen(function* () {
         "This project now deploys to a different account. Start the deploy again.",
       );
     }
-    const { projectRoot, directory } = yield* resolveSource(input, mapping);
+    const { projectRoot, directory } = resolvedSource ?? (yield* resolveSource(input, mapping));
     const environment = input.environment ?? mapping.defaultEnvironment;
     const result = yield* provider
       .deploy({
@@ -358,9 +381,11 @@ const make = Effect.gen(function* () {
         environment,
         source: {
           kind: input.sourceKind,
+          projectId: input.projectId,
           projectRoot,
           directory,
           ...(input.branch === undefined ? {} : { branch: input.branch }),
+          ...(providerConfigHash === undefined ? {} : { providerConfigHash }),
         },
         ...(input.envVars === undefined ? {} : { envVars: input.envVars }),
       })
@@ -370,7 +395,7 @@ const make = Effect.gen(function* () {
       accountId: account.id,
       deploymentId: result.deploymentId,
       projectId: input.projectId,
-      threadId: input.threadId ?? null,
+      threadId: input.threadId ?? input.sourceThreadId ?? null,
       targetKind: mapping.targetKind,
       targetName: mapping.targetName,
       environment,
@@ -389,6 +414,72 @@ const make = Effect.gen(function* () {
     return record;
   });
 
+  /**
+   * What the approval card shows, plus the p0deploy config digest it describes. Approving reloads
+   * the config and refuses a different one, so a held thread cannot change hosts or forwards
+   * between the card and the deploy.
+   */
+  const approvalSnapshot = Effect.fn("DeployService.approvalSnapshot")(function* (
+    pluginId: string,
+    directory: string,
+  ) {
+    if (pluginId === "claude-artifacts" || pluginId === "chatgpt-sites") {
+      return {
+        details: [
+          `Runs a full-access ${pluginId === "claude-artifacts" ? "Claude" : "Codex"} agent thread in this project to publish static files.`,
+        ],
+        configHash: null,
+      };
+    }
+    if (pluginId !== P0DEPLOY_PROVIDER_ID) {
+      return { details: [] as ReadonlyArray<string>, configHash: null };
+    }
+    const configPath = path.join(directory, "p0deploy.json");
+    const loaded = yield* P0Deploy.loadConfig(configPath).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(
+        (cause) =>
+          new DeployError({
+            reason: "provider-failed",
+            message: `Could not read ${configPath}, so there is nothing to approve. Fix it and deploy again: ${cause.message}`,
+          }),
+      ),
+    );
+    const configHash = yield* p0deployConfigHash(loaded.config).pipe(
+      Effect.provideService(Digest.Digest, digester),
+      Effect.mapError(
+        (cause) =>
+          new DeployError({
+            reason: "provider-failed",
+            message: `Could not read ${configPath}, so there is nothing to approve. Fix it and deploy again: ${String(cause)}`,
+          }),
+      ),
+    );
+    const targets = loaded.config.targets;
+    const list = <A>(values: ReadonlyArray<A>, format: (value: A) => string = String) =>
+      [...new Set(values.map(format))].join(", ");
+    const volumes = targets.flatMap((target) => target.volumes);
+    const ports = targets.flatMap((target) => target.ports);
+    const envFiles = targets.flatMap((target) =>
+      target.envFile === undefined ? [] : [target.envFile],
+    );
+    const forwards = targets.flatMap((target) => target.forwardEnv);
+    return {
+      details: [
+        `Hosts: ${list(targets, (target) => target.host)}`,
+        ...(loaded.config.build.host === undefined
+          ? []
+          : [`Build host: ${loaded.config.build.host}`]),
+        ...(volumes.length === 0 ? [] : [`Volumes: ${list(volumes)}`]),
+        ...(ports.length === 0 ? [] : [`Ports: ${list(ports)}`]),
+        ...(envFiles.length === 0 ? [] : [`Env files: ${list(envFiles)}`]),
+        ...(forwards.length === 0 ? [] : [`Forwards: ${list(forwards)}`]),
+      ],
+      configHash,
+    };
+  });
+
   const hold = Effect.fn("DeployService.hold")(function* (
     input: DeployStartInput,
     threadId: ThreadId,
@@ -396,8 +487,10 @@ const make = Effect.gen(function* () {
     account: DeployAccount,
     directory: string,
   ) {
+    const snapshot = yield* approvalSnapshot(account.pluginId, directory);
     const approval: DeployPendingApproval = {
       id: yield* random.uuidV4(),
+      operation: "deploy",
       projectId: input.projectId,
       pluginId: account.pluginId,
       accountId: account.id,
@@ -405,10 +498,36 @@ const make = Effect.gen(function* () {
       environment: input.environment ?? mapping.defaultEnvironment,
       branch: input.branch ?? null,
       directory,
+      ...(snapshot.details.length === 0 ? {} : { details: snapshot.details }),
+      ...(snapshot.configHash === null ? {} : { configHash: snapshot.configHash }),
       threadId,
       requestedAt: DateTime.formatIso(yield* DateTime.now),
     };
     yield* store.insertApproval({ approval, request: input });
+    return approval;
+  });
+
+  /** Holds a rollback for a person the same way a deploy is held. */
+  const holdRollback = Effect.fn("DeployService.holdRollback")(function* (
+    input: DeployProjectRollbackInput,
+    threadId: ThreadId,
+    mapping: DeployProjectMapping,
+    account: DeployAccount,
+  ) {
+    const approval: DeployPendingApproval = {
+      id: yield* random.uuidV4(),
+      operation: "rollback",
+      projectId: input.projectId,
+      pluginId: account.pluginId,
+      accountId: account.id,
+      targetName: mapping.targetName,
+      environment: mapping.defaultEnvironment,
+      branch: null,
+      directory: null,
+      threadId,
+      requestedAt: DateTime.formatIso(yield* DateTime.now),
+    };
+    yield* store.insertApproval({ approval, rollback: input });
     return approval;
   });
 
@@ -464,9 +583,77 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const requireRecord = Effect.fn("DeployService.requireRecord")(function* (
+    accountId: string,
+    deploymentId: string,
+    projectId?: ProjectId,
+  ) {
+    const record = yield* store.getRecord(accountId, deploymentId);
+    if (record === null) {
+      return yield* fail(
+        "provider-failed",
+        "Unknown deployment. Refresh the page and try the newest one.",
+      );
+    }
+    if (projectId !== undefined && record.projectId !== projectId) {
+      return yield* fail("provider-failed", "This deployment belongs to another project.");
+    }
+    return record;
+  });
+
+  const runRollback = Effect.fn("DeployService.runRollback")(function* (
+    input: DeployProjectRollbackInput,
+  ) {
+    const { mapping, account, ref, provider } = yield* requireMapping(input.projectId);
+    const result = yield* provider
+      .rollback({
+        account: ref,
+        target: { kind: mapping.targetKind, id: mapping.targetId },
+        ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId }),
+      })
+      .pipe(Effect.mapError(providerFailed()));
+    // The restored deployment becomes the newest record, so the project shows what is live now
+    // rather than the deployment the rollback replaced.
+    // The rollback already happened, so a failure to record it must not report it as failed.
+    yield* Effect.gen(function* () {
+      const previous = yield* store.getRecord(account.id, result.deploymentId);
+      // Some providers finish a rollback before answering; the overview should not say Queued.
+      const state = yield* provider
+        .deploymentStatus({ account: ref, deploymentId: result.deploymentId })
+        .pipe(
+          Effect.map((status) => status.state),
+          Effect.orElseSucceed(() => "queued" as const),
+        );
+      yield* store.insertRecord({
+        pluginId: account.pluginId,
+        accountId: account.id,
+        deploymentId: result.deploymentId,
+        projectId: input.projectId,
+        threadId: input.threadId ?? previous?.threadId ?? null,
+        targetKind: mapping.targetKind,
+        targetName: mapping.targetName,
+        environment: previous?.environment ?? mapping.defaultEnvironment,
+        branch: previous?.branch ?? null,
+        url: result.url ?? previous?.url ?? null,
+        state,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not record the rollback", { error: error.message }),
+      ),
+    );
+    return result;
+  });
+
   return DeployService.of({
     cliStatus: Effect.fn("DeployService.cliStatus")(function* (pluginId) {
       const cli = yield* requireCli(pluginId);
+      return yield* cli.status();
+    }),
+    cliInstall: Effect.fn("DeployService.cliInstall")(function* (pluginId) {
+      const cli = yield* requireCli(pluginId);
+      yield* cli.install().pipe(Effect.mapError(providerFailed()));
       return yield* cli.status();
     }),
     cliLogin: (input) =>
@@ -512,7 +699,7 @@ const make = Effect.gen(function* () {
       }
       return {
         activeProfileId,
-        providers: [...builtinSummaries, ...entries.map(summarizePlugin)],
+        providers: [...(yield* builtinSummaries), ...entries.map(summarizePlugin)],
         accounts,
         mappings,
         deployments: (yield* store.listRecords).filter((record) => shown.has(record.accountId)),
@@ -640,10 +827,61 @@ const make = Effect.gen(function* () {
       if (!(yield* store.deleteApproval(input.approvalId))) {
         return yield* fail("unknown-approval", "This deploy request was already answered.");
       }
-      return input.approve ? yield* runDeploy(held.request) : null;
+      if (!input.approve) return null;
+      if ("rollback" in held) return yield* runRollback(held.rollback);
+      if (held.approval.configHash !== undefined) {
+        const savedDirectory = held.approval.directory;
+        const { mapping, account } = yield* requireMapping(held.request.projectId);
+        if (account.id !== held.approval.accountId) {
+          return yield* fail(
+            "account-mismatch",
+            "This project now deploys to a different account. Start the deploy again.",
+          );
+        }
+        if (savedDirectory === null) {
+          return yield* fail("provider-failed", "This deploy has no folder to re-check.");
+        }
+        const source = yield* resolveSource(held.request, mapping);
+        if (source.directory !== savedDirectory) {
+          // A symlink, worktree or mapping now points somewhere else; review the new folder.
+          return yield* hold(
+            held.request,
+            held.approval.threadId,
+            mapping,
+            account,
+            source.directory,
+          );
+        }
+        const snapshot = yield* approvalSnapshot(account.pluginId, source.directory).pipe(
+          Effect.option,
+        );
+        if (Option.isNone(snapshot)) {
+          return yield* fail(
+            "provider-failed",
+            "The deploy config changed and cannot be read. Fix it and start the deploy again.",
+          );
+        }
+        if (snapshot.value.configHash !== held.approval.configHash) {
+          // The card described an older config; replace it with a fresh request to review.
+          return yield* hold(
+            held.request,
+            held.approval.threadId,
+            mapping,
+            account,
+            source.directory,
+          );
+        }
+        // Use the folder this approval checked, never a path a symlink may have moved since.
+        return yield* runDeploy(held.request, held.approval.configHash, {
+          projectRoot: source.projectRoot,
+          directory: source.directory,
+        });
+      }
+      return yield* runDeploy(held.request);
     }),
     status: Effect.fn("DeployService.status")(function* (input) {
       const { ref, provider } = yield* requireAccountProvider(input.accountId, false);
+      yield* requireRecord(input.accountId, input.deploymentId);
       const status = yield* provider
         .deploymentStatus({ account: ref, deploymentId: input.deploymentId })
         .pipe(Effect.mapError(providerFailed()));
@@ -658,6 +896,7 @@ const make = Effect.gen(function* () {
     logs: (input) =>
       Stream.unwrap(
         requireAccountProvider(input.accountId, false).pipe(
+          Effect.tap(() => requireRecord(input.accountId, input.deploymentId)),
           Effect.map(({ ref, provider }) =>
             provider
               .logs({
@@ -670,14 +909,21 @@ const make = Effect.gen(function* () {
         ),
       ),
     rollback: Effect.fn("DeployService.rollback")(function* (input) {
-      const { mapping, ref, provider } = yield* requireMapping(input.projectId);
-      return yield* provider
-        .rollback({
-          account: ref,
-          target: { kind: mapping.targetKind, id: mapping.targetId },
-          ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId }),
-        })
-        .pipe(Effect.mapError(providerFailed()));
+      const { mapping, account } = yield* requireMapping(input.projectId);
+      if (input.deploymentId !== undefined) {
+        yield* requireRecord(account.id, input.deploymentId, input.projectId);
+      }
+      if (input.threadId !== undefined) {
+        const thread = yield* workspace.thread(input.threadId);
+        if (thread?.runtimeMode !== "full-access") {
+          const approval = yield* holdRollback(input, input.threadId, mapping, account);
+          return yield* fail(
+            "approval-required",
+            `This thread does not have Full access, so the rollback waits for approval in Settings → Deploy (${approval.id}).`,
+          );
+        }
+      }
+      return yield* runRollback(input);
     }),
     domains: Effect.fn("DeployService.domains")(function* (projectId) {
       const { mapping, ref, provider } = yield* requireMapping(projectId, false);
@@ -685,6 +931,7 @@ const make = Effect.gen(function* () {
         .listDomains({ account: ref, target: { kind: mapping.targetKind, id: mapping.targetId } })
         .pipe(Effect.mapError(providerFailed()));
     }),
+    projectRoot: workspace.projectRoot,
     usesDocker: Effect.fn("DeployService.usesDocker")(function* (...refs) {
       const accounts = yield* store.listAccounts;
       for (const ref of refs) {
@@ -695,7 +942,13 @@ const make = Effect.gen(function* () {
               ? (yield* store.getMapping(ref.projectId))?.accountId
               : (yield* store.getApproval(ref.approvalId))?.approval.accountId;
         const account = accounts.find((candidate) => candidate.id === accountId);
-        if (account?.pluginId === DOCKER_DEPLOY_PROVIDER_ID) return true;
+        // p0server controls Docker on another machine, so it needs the same permission.
+        if (
+          account?.pluginId === DOCKER_DEPLOY_PROVIDER_ID ||
+          account?.pluginId === P0SERVER_PROVIDER_ID
+        ) {
+          return true;
+        }
       }
       return false;
     }),

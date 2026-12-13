@@ -65,6 +65,7 @@ import {
   DeployLogsInput,
   DeployMapProjectInput,
   DeployOverview,
+  DeployPendingApproval,
   DeployProjectInput,
   DeployProjectRollbackInput,
   DeployProviderProject,
@@ -408,6 +409,7 @@ import {
   OrchestrationV2GetNativeChildWorkError,
   OrchestrationV2StopWorkflowError,
   OrchestrationV2ForceStopThreadError,
+  OrchestrationV2RetractSteerError,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2CommandOutputError,
@@ -560,6 +562,7 @@ import {
   StorageUsage,
   StorageInspectionError,
   AgentStoragePurgeResult,
+  DependencyFoldersPurgeResult,
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -758,6 +761,7 @@ export const WS_METHODS = {
   serverInspectStorage: "server.inspectStorage",
   serverPurgeAgentStorage: "server.purgeAgentStorage",
   serverRunStorageCleanup: "server.runStorageCleanup",
+  serverPurgeDependencyFolders: "server.purgeDependencyFolders",
   serverImportLegacyKeychain: "server.importLegacyKeychain",
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
@@ -882,6 +886,7 @@ export const WS_METHODS = {
   deployLink: "deploy.link",
   deployCliStatus: "deploy.cliStatus",
   deployCliLogin: "deploy.cliLogin",
+  deployCliInstall: "deploy.cliInstall",
   deployUnlink: "deploy.unlink",
   deployUpdateAccount: "deploy.updateAccount",
   deployListProjects: "deploy.listProjects",
@@ -1192,6 +1197,11 @@ const WsServerInspectStorageRpc = Rpc.make(WS_METHODS.serverInspectStorage, {
 const WsServerPurgeAgentStorageRpc = Rpc.make(WS_METHODS.serverPurgeAgentStorage, {
   payload: Schema.Struct({ plan: Schema.String }),
   success: AgentStoragePurgeResult,
+  error: Schema.Union([StorageInspectionError, EnvironmentAuthorizationError]),
+});
+const WsServerPurgeDependencyFoldersRpc = Rpc.make(WS_METHODS.serverPurgeDependencyFolders, {
+  payload: Schema.Struct({}),
+  success: DependencyFoldersPurgeResult,
   error: Schema.Union([StorageInspectionError, EnvironmentAuthorizationError]),
 });
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -1793,6 +1803,12 @@ const WsDeployCliLoginRpc = Rpc.make(WS_METHODS.deployCliLogin, {
   error: DeployRpcError,
   stream: true,
 });
+/** Installs the provider's CLI into p0code's own tools folder on the deploy host. */
+const WsDeployCliInstallRpc = Rpc.make(WS_METHODS.deployCliInstall, {
+  payload: DeployCliInput,
+  success: DeployCliStatus,
+  error: DeployRpcError,
+});
 const WsDeployOverviewRpc = Rpc.make(WS_METHODS.deployOverview, {
   payload: Schema.Struct({}),
   success: DeployOverview,
@@ -1835,10 +1851,10 @@ const WsDeployStartRpc = Rpc.make(WS_METHODS.deployStart, {
   success: DeployStartResult,
   error: DeployRpcError,
 });
-/** Approving runs the held deploy; declining drops it. */
+/** Approving runs the held deploy or rollback; declining drops it. */
 const WsDeployDecideApprovalRpc = Rpc.make(WS_METHODS.deployDecideApproval, {
   payload: DeployDecideApprovalInput,
-  success: Schema.NullOr(DeployRecord),
+  success: Schema.Union([DeployRecord, DeployResult, DeployPendingApproval, Schema.Null]),
   error: DeployRpcError,
 });
 const WsDeployStatusRpc = Rpc.make(WS_METHODS.deployStatus, {
@@ -2972,6 +2988,12 @@ const WsOrchestrationV2ForceStopThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS
   error: Schema.Union([OrchestrationV2ForceStopThreadError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2RetractSteerRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.retractSteer, {
+  payload: OrchestrationV2RpcSchemas.retractSteer.input,
+  success: OrchestrationV2RpcSchemas.retractSteer.output,
+  error: Schema.Union([OrchestrationV2RetractSteerError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2GetWorkflowScriptRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getWorkflowScript,
   {
@@ -3290,6 +3312,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerInspectStorageRpc,
   WsServerPurgeAgentStorageRpc,
   WsServerRunStorageCleanupRpc,
+  WsServerPurgeDependencyFoldersRpc,
   WsServerImportLegacyKeychainRpc,
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,
@@ -3407,6 +3430,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeployLinkRpc,
   WsDeployCliStatusRpc,
   WsDeployCliLoginRpc,
+  WsDeployCliInstallRpc,
   WsDeployUnlinkRpc,
   WsDeployUpdateAccountRpc,
   WsDeployListProjectsRpc,
@@ -3568,6 +3592,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetNativeChildWorkRpc,
   WsOrchestrationV2StopWorkflowRpc,
   WsOrchestrationV2ForceStopThreadRpc,
+  WsOrchestrationV2RetractSteerRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,

@@ -8321,6 +8321,7 @@
   "6fe02f72ebeedc56": "Configurer",
   "1a1f6c37865a03ce": "Compiler",
   "b4126ac8b7bff51c": "Déboguer",
+  "a58c31c2faf929f3": "Script introuvable.",
   "d24bd290598ff8dc": "Cette connexion ne peut pas modifier les actions du projet.",
   "63e94a56d1d6fda2": "Cette connexion ne peut pas modifier les raccourcis clavier.",
   "23aec268bfdb8bfa": "Le nom est obligatoire.",
@@ -9705,10 +9706,11 @@
   "3cbd419a20b64b9d": "Contexte et utilisation",
   "c21bd3b623ec4410": ["Contexte ", ["usage"], ", afficher l'utilisation"],
   "138d54dd776dd658": "Ce qui remplit le contexte",
-  "d5b3e21c25254c39": "Calcul…",
   "bc3fe77f9122bf9f": [["percent"], " utilisé"],
   "7acd6c997188ddea": ["Outils MCP (", ["count"], ")"],
   "ed1c2f8005bf4b7c": "Chargé à la demande",
+  "d5b3e21c25254c39": "Calcul…",
+  "0a260bad94686c59": "Hors de la fenêtre",
   "4c363d865e9f082e": "Choisir un projet",
   "348af08b0abfeedd": "Ajouter un projet",
   "3054a3b9fe618eeb": ["Dans le groupe ", ["name"]],
@@ -9923,7 +9925,6 @@
   "1b701d046029f013": "Impossible d’ouvrir le fichier dans le navigateur",
   "e302f2ff8b95e12b": "Échec de la copie du chemin relatif",
   "62464c2e857ca14f": "Échec de la copie du chemin complet",
-  "b0f0eb1ac68d5dc8": "API Presse-papiers indisponible.",
   "c0da2587fc795ced": "Aperçu du média",
   "ca22903258f8a238": "Ouvrir dans le navigateur intégré",
   "46377bad527326ed": "Télécharger",
@@ -10439,6 +10440,35 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "Le déploiement n'a pas démarré.",
+  "654f9c25c83b1673": "Ce fil nécessite un accès complet ; le déploiement attend donc une approbation dans Réglages → Deploy.",
+  "379501cbc4ba10cb": "Déploiement démarré.",
+  "9a93abbf6a61f8e1": "Déployer ce projet",
+  "6e5ae1e810e37dec": ["Déploiement : ", ["state"]],
+  "43448054c1d0afb0": ["Restauré vers ", ["deployment"], "."],
+  "d3b2c882aa57fe9f": "Le retour arrière n'a pas démarré.",
+  "85a9033ad53f0109": "En attente des lignes de journal…",
+  "5fd3e9d8430ef53c": "En file d’attente",
+  "dbd1df6ba1f7b7fa": "Compilation",
+  "97ad719a804368ad": "Prêt",
+  "2e0222c50414bab0": "Échec",
+  "29dee37f2f93f5d4": "Annulé",
+  "8279db589cda9dcf": "Déployer",
+  "322fad8f665fdb0f": "Ce projet n'a pas encore de cible de déploiement.",
+  "c5db19d4155b1ee9": "Redéployer",
+  "2318dc7b6158db7c": ["Déployer sur ", { "i": 1, "v": "v" }],
+  "e54836c4be5ecbf3": "Déployer avec Docker",
+  "7f41545dc72a20ff": "Journaux",
+  "7193ce455921f6a8": "Revenir à la version précédente",
+  "6b18cff4bb5912ef": [
+    "Envoie le projet sur ",
+    { "i": 1, "v": "v" },
+    ", le construit là-bas et lui donne sa propre adresse HTTPS. Utilise le Dockerfile du projet, ou en écrit un pour Next.js, Node, Vite ou un dossier statique. Les fichiers .env, .git et node_modules restent sur cette machine."
+  ],
+  "2a10f96121b0344d": "Compile le Dockerfile du projet ou en écrit un pour Next.js, Node, Vite ou un dossier statique.",
+  "0a566c660b727057": "Lancement du déploiement…",
+  "3505277f779f597f": ["Empaquetage du projet et envoi vers ", ["server"], "…"],
+  "40b3c5b3ae683827": "Retour au déploiement précédent effectué.",
   "6cfcdea92cfd773f": "Gestion de versions",
   "913eaa8bec3d6292": "Pour saisir un bloc, appuie sur Espace ou Entrée. Déplace-le avec les flèches, dépose-le avec Espace ou Entrée, et annule avec Échap.",
   "aef65e1ba59f67a4": [["item"], " saisi."],
@@ -10448,6 +10478,11 @@
   "0e88ab9f5175886c": [["item"], " déposé sur ", ["target"], "."],
   "01c4c228140e4c4d": ["Déplacer ", ["name"]],
   "3ed9c97f8d57c3ee": "Détails du fil",
+  "f70dcd91536eb023": "Fenêtre de contexte",
+  "d52e5e8f5892edad": "Contexte",
+  "dd447f5d45485234": [["usedTokens"], " tokens utilisés"],
+  "efe68a5abe55a3c9": "Outils MCP",
+  "4f8fb2b6c9670148": "Outils MCP (différés)",
   "43c5fbd02c6f330a": "Afficher moins",
   "28d123ab4d64cf98": [
     "Afficher ",
@@ -10671,9 +10706,7 @@
   "e9a32d3bc6c4b17d": "En dessous du rythme",
   "0424f7ef1bbd30f8": "Limites",
   "4dd4656ecbf1e048": "Configurer",
-  "f70dcd91536eb023": "Fenêtre de contexte",
   "000eb0d8ff801e9b": "Contexte",
-  "dd447f5d45485234": [["usedTokens"], " tokens utilisés"],
   "a1629abf1d5337bc": ["Contexte : ", ["usage"]],
   "c881c77ced4aa81e": ["Contexte : ", ["usedTokens"], " tokens utilisés"],
   "e0898f67957a2357": [["used"], " sur ", ["max"], " jetons utilisés"],
@@ -10683,6 +10716,7 @@
   "120eb06b162f0b8e": "Ce fil",
   "fb9a968239b0bfc2": [["label"], " : ", ["value"]],
   "27e5b6c3dce25523": "Estimation : nombre de tokens aux prix catalogue de l’API, quel que soit le tarif de votre fournisseur",
+  "2d59608851d11244": ["Inclut ~", ["inherited"], " d'avant la bifurcation"],
   "862aab981d0f5dfa": ["Exclus, prix inconnu : ", ["models"]],
   "faee49a94a7f52f7": ["Réinitialisation dans ", ["duration"], " · ", ["time"]],
   "15416e1eb3bb4c5f": [["label"], " : ", ["usage"]],
@@ -10690,6 +10724,7 @@
   "f6729ad1815600e9": ["+", ["percent"], " % dans ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Depuis ", ["sources"]],
   "2e05eae0078093af": [["label"], " : ", ["usage"], " sur ", ["accounts"], " comptes"],
+  "400ff7481fdc76ba": "Voir ce qui occupe l’espace",
   "3484ce88f43275a5": "L’API Presse-papiers n’est pas disponible pour copier la demande à l’administrateur.",
   "2009fe299751c846": "Impossible de copier la demande à l’administrateur dans le presse-papiers.",
   "3dcd23340601462b": "Demande copiée",
@@ -10904,10 +10939,13 @@
   "dfcaa7a8efd41b6e": "Vous",
   "62ded9fcbceb5b7b": [["name"], " (invité)"],
   "2f61fd8d7d7dc60d": "En attente de lecture par l’agent. Il lit les réorientations entre deux étapes, une fois la commande en cours terminée.",
+  "e7e216d2d2486876": "L’agent n’a jamais lu cette réorientation.",
   "90005ecaf617a07c": "Initialement en file d’attente, puis promu pour réorienter le tour actif",
   "ad7ed8b0d622f0f2": "A réorienté le tour actif",
   "5661986afecc9e5e": "Réorientation · en attente de lecture",
+  "b580951304b9f103": "Réorientation · non lue",
   "7aed2deab99c1f43": "Réorientation",
+  "2ae96252907eb500": "Retirer",
   "6e597eeb80483dda": "Modifier à partir d’ici",
   "5b30ae788fdc4fd0": "Envoi…",
   "835b802a3c6cb7ef": [
@@ -11483,6 +11521,8 @@
   "5608ecc50b01947d": "Les machines mises de côté ne peuvent pas aller dans une réponse",
   "ef4cb923bcc27e45": "Les fichiers mis de côté appartiennent à un autre environnement",
   "accf62d0df299c53": "Restaurez ce prompt dans l’environnement qui a reçu ses fichiers.",
+  "3a642798c6a63f6d": "Les mentions de threads mises de côté appartiennent à un autre environnement",
+  "766a05f89d701f65": "Restaurez ce prompt dans un environnement qui peut lire ces threads.",
   "0fd73b26bb7d56d5": "Restaurez ce prompt une fois ses images enregistrées.",
   "ba7c2c6a906261d5": "Le prompt restauré peut réapparaître dans la réserve",
   "8cab6f88570418eb": "Le stockage du navigateur a refusé la mise à jour ; cette entrée pourrait donc encore être là après un rechargement.",
@@ -11588,7 +11628,6 @@
   "403ea72058c9e917": "Réessayer",
   "0b4734029bbd1829": "Le script a été supprimé, mais son raccourci clavier n’a pas pu être retiré car les autorisations ont changé.",
   "547d15c444d601ac": "Le script a été enregistré, mais cette connexion ne peut plus modifier les raccourcis clavier.",
-  "a58c31c2faf929f3": "Script introuvable.",
   "ba23dd67ab86b83e": ["Action « ", ["name"], " » supprimée"],
   "a2a2f8a1295648e2": "Inconnue",
   "5fb57d41f6b19fc6": "Impossible de supprimer l’action",
@@ -11612,6 +11651,9 @@
   "486d0cee0fb48dda": "Le message est toujours en file d’attente.",
   "4b8bc85206949238": ["Un message peut contenir au plus ", ["max"], " pièces jointes."],
   "e52142cc42fac170": "La modification précédente a été enregistrée. Relisez vos changements plus récents et enregistrez à nouveau.",
+  "f8e3cfd5955baf31": "Impossible de retirer la réorientation",
+  "79b15ed4c9d7201d": "Trop tard pour la retirer",
+  "0b1f6cb133020874": "L’agent a déjà lu cette réorientation.",
   "52174c81d384c1b8": "Impossible d’ouvrir le navigateur",
   "8431b608a2a2db79": "La discussion annexe a été créée, mais elle n’est pas parvenue à ce client.",
   "e83195b8efce45d6": "La discussion annexe n’est plus disponible.",
@@ -11710,6 +11752,7 @@
   "886e9c70f2762a21": "Taille du texte de l’appareil",
   "ec276002288a2245": "Capture d’écran en cours",
   "c19d0973a245b148": "Enregistrer la capture d’écran",
+  "40f1d5b388d30255": "Coller dans l’appareil",
   "2f0da542d4c7e9dc": "Plus d’actions sur l’appareil",
   "b84fcf0d52765fd5": "Rendre l’appareil au pool",
   "0dcdd0840deb51ab": "Éteindre l’appareil",
@@ -11951,6 +11994,8 @@
   "9ee41ab9bd4f0d86": "Journal des événements",
   "ea2c2eef08b6ce84": "Aucun événement pour l’instant.",
   "3c36a7c887389a2b": "Échec de la capture d’écran. Réessayez.",
+  "8b226764f49c38c8": "Impossible de lire le presse-papiers. Autorisez l’accès au presse-papiers et réessayez.",
+  "96c1dfd955e8df37": "Copié dans le presse-papiers du simulateur. Appuyez longuement sur un champ de texte, puis touchez Coller.",
   "d42b8c628ac8a27d": "Réponse de pliage Android inattendue.",
   "c586847a4804bd0e": ["Échec de la commande de pliage (", ["status"], ")."],
   "f3722f25e8b86480": "Supprimer le commentaire",
@@ -13163,6 +13208,7 @@
   "fd70fd2901ce4695": "Joindre au chat",
   "f5c8b08a9b00899b": "Impossible de copier le chemin de la capture d’écran",
   "a46a40ee11ab130e": "Impossible de copier le chemin de l’enregistrement",
+  "b0f0eb1ac68d5dc8": "API Presse-papiers indisponible.",
   "409b7b3fddc75973": "Impossible d’arrêter l’enregistrement",
   "cb25da6e6a0ee47f": "Impossible de démarrer l’enregistrement",
   "51c6114e19228270": "Impossible de prendre la capture d’écran",
@@ -14284,6 +14330,7 @@
   "4a0fe16bbac8d9cf": "Ajouter une réaction",
   "0a1e46afca4b6be6": "Rouvrir",
   "fa70d2a49fb3a393": "Résoudre",
+  "80b5e637e4e2b99b": "Les commentaires doivent être rattachés à une ligne du diff.",
   "704006c1c712ddb9": "Abandonner ce commentaire",
   "7df673527a70fc21": [
     [
@@ -15597,16 +15644,16 @@
   "e15dec65e9af7991": "Aucun fil archivé",
   "d0091af66f464127": "Vérification des environnements connectés.",
   "733f2678bd120c7e": "Les fils archivés apparaîtront ici.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Archivé ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Créé ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -15659,7 +15706,7 @@
   "c70997735272aa6c": "Copiez le jeton et appairez-vous depuis un autre client avec l’hôte joignable de ce backend.",
   "13488d9b83ff07dc": "Partager",
   "5adbfd44f824ee4e": "Joindre cette machine via",
-  "8da0cf9e4d783da6": "Copier uniquement le code",
+  "a04b8b310b86dada": "Copier uniquement le code",
   "ee9a4237b04b3cf5": "Pas de QR code pour ce point de terminaison. Un autre appareil qui scannerait un lien de loopback s’appellerait lui-même ; copiez plutôt l’URL pour l’utiliser sur cette machine.",
   "415be9664d98e332": "Cet appareil",
   "ee9249732796c1e0": "Utiliser dans une autre app (MCP)",
@@ -16556,20 +16603,43 @@
     " min. Les agents en cours s’arrêtent au redémarrage."
   ],
   "c56b618d212bf018": "Redémarrer et récupérer",
+  "3e821a32cf30fe18": [
+    "Supprimer tous les dossiers node_modules, .next, .turbo et .venv de vos projets et worktrees sur ",
+    ["machine"],
+    " ? Les serveurs de développement qui les utilisent ne fonctionneront plus jusqu’à la réinstallation."
+  ],
+  "11c0a38c39c7fc16": "Impossible de supprimer les dossiers de dépendances.",
+  "0d87c59754f10c7f": "Rien à supprimer.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " dossier supprimé, ", ["size"], " libérés."],
+        "many": ["", ["count"], " dossiers supprimés, ", ["size"], " libérés."],
+        "other": ["", ["count"], " dossiers supprimés, ", ["size"], " libérés."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": [["count"], " ignoré(s) car encore utilisé(s)."],
+  "4f6e865a999d0dd1": [["count"], " n’ont pas pu être supprimés."],
+  "a0f461534d81f555": "Supprimer les dossiers de dépendances",
+  "012c69037549f0d4": "Supprime node_modules, .next, .turbo et .venv dans chaque projet et worktree. Les dossiers utilisés par un fil en cours ou un terminal ouvert sont conservés.",
+  "78b926809086135f": "Suppression…",
+  "dda0b75fc5854fda": "Supprimer",
+  "8795726fd03eaec1": ["Impossible d’installer ", ["cli"], "."],
   "69a884e0636c4ba8": ["Connecté en tant que ", ["account"]],
   "0739a81c1e02a6b3": "Connecté.",
   "8b7fa7359bc5eed1": "Démarrage de la connexion…",
   "e3149348ae6d1a75": "Annuler la connexion",
   "44964936daf0565c": "Impossible d’associer la session CLI. Vérifiez le compte connecté.",
   "418179ae08470909": "This connection can view deploy accounts but cannot change them.",
-  "a080408c9154915a": [
-    "Installez ",
-    ["cli"],
-    " sur l’hôte de déploiement, puis relancez la vérification."
-  ],
+  "236bcb998bca507d": ["Installation de ", ["cli"], "…"],
+  "ac5f3582be4a0f52": [["cli"], " n’est pas installé sur l’hôte de déploiement."],
   "b7a92fb237d656d9": ["Impossible de vérifier la CLI ", ["cli"], " sur l’hôte de déploiement."],
   "408175c8009f2a17": "Sign in on the deploy host.",
   "a0ef4e1d402019eb": ["Vérification de la CLI ", ["cli"], "…"],
+  "7c5b8f9f76914bc4": ["Installer ", ["cli"]],
   "dee7577532a78229": "Changer de compte",
   "73682c3ffe85a056": ["Team: ", ["team"]],
   "366e370da9d8b04c": "Ouvrir le navigateur",
@@ -16588,7 +16658,7 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Aucun compte associé pour le moment.",
   "46d65943e4f39c17": ["Activer ", ["provider"]],
-  "0e943684150dec45": "Coming soon",
+  "28e21551d0158c4d": "Votre serveur (p0server)",
   "09a922dccc933864": "Docker sur cette machine",
   "ca7881751a9ba6b3": "Serveur distant (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16596,6 +16666,8 @@
   "caba0d2991f8a230": "Avancé",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "b108c23ec62ee9d9": "Ligne de connexion de p0s connect",
+  "83e7fe6401f0176f": "Lier",
   "68ef4fc97532f710": "Jeton d’accès",
   "cfefe70d8d1f646e": ["Jeton d’accès ", ["provider"]],
   "97aeb8aa6a6a52f3": "ID d'équipe (facultatif)",
@@ -16644,19 +16716,15 @@
   "3523f13cff5c5356": "Déploiements",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "En attente d'approbation dans les réglages Deploy.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Choisir une cible",
   "e533edb6950f4f78": "Aucune cible",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Production",
   "a375dcd0b23c850d": "Aperçu",
-  "43448054c1d0afb0": ["Restauré vers ", ["deployment"], "."],
-  "5fd3e9d8430ef53c": "En file d’attente",
-  "dbd1df6ba1f7b7fa": "Compilation",
-  "97ad719a804368ad": "Prêt",
-  "2e0222c50414bab0": "Échec",
-  "29dee37f2f93f5d4": "Annulé",
-  "85a9033ad53f0109": "En attente des lignes de journal…",
+  "901d79aec86d5e64": "La configuration de déploiement a changé",
+  "c36af0053139e883": "Vérifiez la demande mise à jour avant d'approuver.",
   "3b7111d8626874c1": "Branche Git",
   "38e6059528fb9a46": "Build local",
   "35aeafc51ae40ad1": "Branche par défaut",
@@ -16702,7 +16770,25 @@
     "."
   ],
   "88de3ba4187a7749": "Variables d'env.",
-  "8279db589cda9dcf": "Déployer",
+  "d19489304afd8497": [
+    "Un fil sans accès complet a demandé de restaurer ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16722,8 +16808,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Approuver et restaurer",
   "4064fb5fc6c6be17": "Approuver et déployer",
-  "7f41545dc72a20ff": "Journaux",
   "a0305b61cfcc9aaa": "Restaurer celui-ci",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16872,6 +16958,8 @@
   "0b94a344e96fcd76": "Déjà disponible localement",
   "6f07262f55e55748": "Connecté",
   "d0ff3301635f91ab": "Afficher l’erreur",
+  "2a2a42b92a143046": "Cet hôte d’appareils n’existe plus.",
+  "ab997b43212e2afa": "Cet hôte d’appareils n’existe plus.",
   "22ae7f418a124cfb": "Enregistrer l’hôte",
   "95ba87d3f22e9cdd": "La liste des appareils est peut-être incomplète",
   "265a9156386708bf": "La liste iOS est peut-être incomplète",
@@ -17075,7 +17163,6 @@
   "4a87ded5d07b7370": "Déploiement…",
   "0b368305b31a99a7": "Déployer une app",
   "c1b27cad36ba9390": "Redéployer",
-  "7193ce455921f6a8": "Revenir à la version précédente",
   "58c9024be4791706": "Image",
   "b7081d2139dc9690": [
     "Connecté en tant que ",
@@ -18030,6 +18117,7 @@
   "c684ff9c409fc8c0": "Secret client",
   "2645be659a9140fb": "Émetteur, s’il n’est pas celui du serveur",
   "7cdd2d273988c65d": "Point de terminaison des jetons, s’il n’est pas à l’adresse de l’émetteur",
+  "ef9d2fa913e924e7": "Ce serveur MCP n’existe plus.",
   "27b44316eab62b46": "Ajouter un serveur",
   "42a9107e82aa4685": "p0code a déjà un serveur portant ce nom.",
   "d5ae1220fef464ca": "Utilisez des lettres minuscules, des chiffres, - et _, en commençant par une lettre.",
@@ -18711,6 +18799,7 @@
   "1133859d617c8eea": "Chemin CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Compactage automatique après",
   "7fd508716da071e1": "Compacter les fils inactifs",
+  "575c38fee639b727": "Contrôle à distance",
   "5c23fb5b38762b09": "Projet GCP",
   "fddda8ab066bb6b8": "Région GCP",
   "ec1c7c1a84bb3b28": "Source ACP",
@@ -18726,11 +18815,13 @@
   "54d4c057eb766ef7": "Répertoire personnalisé de home et de configuration Codex.",
   "2e4a6392eaf22792": "Home Codex propre au compte. Garde auth.json séparé tout en partageant l’état de CODEX_HOME.",
   "3942eafaea191250": "Arguments CLI supplémentaires passés à codex app-server au démarrage de la session.",
+  "50dba000d960bff6": "Accédez aux fils de ce compte depuis l’application Codex.",
   "ceb988ed045d885d": "Chemin du binaire Claude utilisé par cette instance.",
   "64c54bc5fecc68d1": "Répertoire personnalisé de home et de configuration Claude. Garde .claude.json et .claude séparés.",
   "a3b693fb7ca3174e": "Arguments CLI supplémentaires passés au démarrage de la session.",
   "551d98dc74df638a": "Compacter après 100 000 à 1 000 000 de jetons. Laissez vide pour utiliser la valeur par défaut de Claude.",
   "82b13c46005c2eab": "Quand compacter un fil inactif de plus de 200 000 jetons : à votre retour, juste avant l’expiration de son cache de prompt, ou jamais. Remplace la valeur par défaut de Fournisseurs > Avancé.",
+  "acb62b1faded9ad1": "Accédez aux fils de ce compte depuis claude.ai/code et l'application Claude.",
   "64565bcf0b25ff9e": "Compte Google et Gemini Enterprise utilisent votre forfait existant. Clé d’API Gemini et Agent Platform facturent à l’usage sur votre clé ou projet Google Cloud.",
   "d7577da004121503": "Clé express Gemini ou Vertex AI. Stockée séparément sur l’hôte.",
   "2dffea5b1668724a": "Requis pour Gemini Enterprise. Agent Platform l’utilise quand aucune clé d’API n’est définie.",
@@ -19454,6 +19545,7 @@
   "a844a27ea5562bea": "Le regroupement exécute une fois la dernière charge utile quand la fenêtre ouverte par la première livraison se ferme. Les clés vides s’exécutent normalement.",
   "3251afd79525a3fd": "Exiger une signature",
   "c44384bc2871dca0": "Rejette les requêtes sans signature HMAC-SHA256 valide du corps.",
+  "b2c855fe7aff25cf": "Exécuter le",
   "aceef99b454c3fd2": "Exécuter à",
   "06c1387ed52a09c7": "le",
   "c252355a8f2e8f2d": "Exécuter toutes les",
@@ -19531,7 +19623,14 @@
   "9dff814460a9d10d": "Nom d’utilisateur ou mot de passe incorrect",
   "3b812effcd4c2380": "L’identifiant du relais ou la clé publique est déjà lié à un autre environnement.",
   "0d72eea1c8516e08": "Saisissez une URL HTTPS de relais (HTTP est autorisé uniquement en boucle locale).",
+  "c4d2e098073c51e1": "L'URL ne pointe pas vers ce relais. Utilisez son origine HTTPS publique.",
   "993aaa9bded59db3": "Impossible de joindre le relais. Vérifiez l’URL et votre connexion réseau.",
+  "53b5375f444ab8e7": "Le relais n'a pas encore de compte ou ne prend pas en charge la connexion par compte. Exécutez `hhh-relay user add` sur le relais (et mettez-le à jour si nécessaire).",
+  "67c0c849685b1c22": "La vérification TLS du relais a échoué. S'il utilise une AC privée, ajoutez-la avec T3CODE_RELAY_CA_CERT ; sinon vérifiez le certificat du relais.",
+  "096196aff306330b": "Le port 443 ne parle pas TLS. Vérifiez l'URL du relais et qu'aucun proxy n'intercepte HTTPS.",
+  "3baad40ba1eb3f33": "Le jeton d'inscription est invalide ou expiré. Créez-en un nouveau sur le relais.",
+  "8836483e5b3fee07": "Le relais exécute une version ancienne ou incompatible. Mettez-le à jour et réessayez.",
+  "405336254fe2a506": "Trop de tentatives. Attendez une minute et réessayez.",
   "4aa5596283bdbc42": "Impossible de lier le relais. Vérifiez sa configuration et réessayez.",
   "9fc778a80f86bacb": "Relais auto-hébergé",
   "688bb6c85761867f": "Certificat",
@@ -19548,7 +19647,6 @@
   "16478211fb0b9deb": "Jeton d'inscription",
   "8b0316bf30df60a3": "Lier le relais",
   "f5185f3896be813f": "Se connecter et lier",
-  "da21fd1f858b4a10": "Créer un compte",
   "ce6c43fc58d4ca75": "Épinglez le compte ACME avec CAA pour protéger le trafic contre un relais sans contrôle du DNS. Un opérateur DNS peut retirer cet épinglage ; Certificate Transparency révèle les certificats émis. Hébergez votre propre relais pour éviter un tiers.",
   "8dd8583cb63446de": "Dissocier le relais",
   "b316e643b21058a0": "Opérer",
@@ -20346,7 +20444,7 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
@@ -20753,6 +20851,16 @@
   "06488e13efb35ebc": "Emplacement des worktrees",
   "95e2dbc011342486": ["Diminuer ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " en jours"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "jour",
+        "other": "jours"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Augmenter ", ["label"]],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Journaux archivés",
@@ -20810,7 +20918,6 @@
   "f6c8a58623c3a00c": ["Impossible d’exécuter le nettoyage sur ", ["label"]],
   "9672487a555c8e95": "Nettoyage",
   "412ef0a0a8c7d228": "Activez une règle de nettoyage pour utiliser cette option.",
-  "78b926809086135f": "Suppression…",
   "13d078f8b571281a": "Supprimer maintenant",
   "658e08b27c9e0eeb": "Dernière exécution",
   "4b2f52e1b5de48cb": "Mettez à jour les environnements sélectionnés pour utiliser le nettoyage du stockage, ou choisissez une machine qui le prend en charge.",
@@ -22101,6 +22208,7 @@
   "4845d80ee1fe19a3": "Jusqu’à résolution",
   "8ecce321b138f497": "Pendant 1 heure",
   "ade891d044b9530c": "Jusqu’à demain",
+  "f2dee74cd42f75ec": "Voir ce qui occupe l’espace",
   "7737f15cc36390b8": ", a besoin de vous",
   "47b0ec14afc8d78e": ", en échec",
   "d65c42826207b5ea": ", terminé",
@@ -22643,6 +22751,12 @@
     ["version"],
     " depuis le bouton de mise à jour."
   ],
+  "10b57017041dd107": ["Impossible de vérifier la dernière version de p0code. ", ["reason"]],
+  "2be7e85775ed8fc3": [
+    "Les serveurs restent en ",
+    ["version"],
+    " jusqu'à la mise à jour de cette application."
+  ],
   "9e415f0ae5ad30e1": "Mise à jour du fournisseur interrompue",
   "aed147971ae54e39": "Échec de la copie",
   "6f1987ad33d55517": ["Saturation et luminosité de ", ["label"]],
@@ -22676,7 +22790,7 @@
   "382d7cf7796c0019": "Open account",
   "b1fae88e7e0836c0": "Renewing…",
   "8d802467f2a7f93b": "Afficher l’utilisation des agents ?",
-  "ffa1c1b986b75ada": "p0code lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
+  "20e531e4f5324fb6": "p0code lit ces données depuis chaque agent, à l’échelle du système. Désactivez ceux que vous ne voulez pas voir lus, puis choisissez Autoriser.",
   "d0eb90f0a42166b7": "Ne pas autoriser",
   "c23c1f8ee3808edb": "Autoriser",
   "bdce0ad68690fdc1": "Lit son historique de sessions, ainsi que sa connexion pour rattacher les limites à votre compte et demander à Anthropic vos crédits de réinitialisation.",

@@ -8,6 +8,7 @@ import {
   derivePhysicalProjectKey,
   isPickableProjectMember,
   resolveScratchProjectScopeKey,
+  SCRATCH_PROJECT_SCOPE_KEY,
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
@@ -67,6 +68,22 @@ export function projectGroupsSpanEnvironments(
   return false;
 }
 
+/**
+ * Every machine's scratch row is called "No project". When more than one shows, name its machine
+ * so the rows can be told apart.
+ */
+export function labelScratchProjectGroups(
+  groups: ReadonlyArray<SidebarProjectSnapshot>,
+  environmentLabelOf: (environmentId: EnvironmentId) => string | null,
+): SidebarProjectSnapshot[] {
+  if (groups.filter((group) => group.isScratch).length < 2) return [...groups];
+  return groups.map((group) => {
+    if (!group.isScratch) return group;
+    const label = environmentLabelOf(group.environmentId)?.trim();
+    return label ? { ...group, displayName: `${group.displayName} · ${label}` } : group;
+  });
+}
+
 export interface SidebarProjectPickerEntry {
   group: SidebarProjectSnapshot;
   targetProject: SidebarProjectGroupMember;
@@ -106,8 +123,12 @@ function resolveSidebarProjectScopeKey(input: {
     input.groups.find(
       (candidate) =>
         candidate.isScratch &&
-        resolveScratchProjectScopeKey(input.key, candidate.memberProjects, input.settings) ===
-          candidate.projectKey,
+        resolveScratchProjectScopeKey(
+          input.key,
+          candidate.memberProjects,
+          input.settings,
+          false,
+        ) === candidate.projectKey,
     );
   return group?.projectKey ?? (input.canClearMissingScope ? null : input.key);
 }
@@ -119,7 +140,17 @@ export function resolveSidebarProjectScopeKeys(input: {
   readonly canClearMissingScope?: boolean;
 }): string[] {
   return [
-    ...new Set(input.keys.flatMap((key) => resolveSidebarProjectScopeKey({ ...input, key }) ?? [])),
+    ...new Set(
+      input.keys.flatMap((key) => {
+        const resolved =
+          key === SCRATCH_PROJECT_SCOPE_KEY
+            ? SCRATCH_PROJECT_SCOPE_KEY
+            : resolveSidebarProjectScopeKey({ ...input, key });
+        if (resolved !== SCRATCH_PROJECT_SCOPE_KEY) return resolved ?? [];
+        // A merged "No project" saved before each machine got its own row still selects them all.
+        return input.groups.filter((group) => group.isScratch).map((group) => group.projectKey);
+      }),
+    ),
   ];
 }
 

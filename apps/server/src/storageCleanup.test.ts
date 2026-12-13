@@ -2267,6 +2267,57 @@ describe("orphan worktree reports", () => {
       ),
   );
 
+  it.live("uses the worktree-path index and tolerates malformed payloads", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        let query = "";
+        const fixture = yield* cleanupFixture(
+          undefined,
+          new Proxy(sql, {
+            apply(target, thisArg, args) {
+              const text = args[0].join("");
+              if (text.includes("SELECT DISTINCT") && text.includes('AS "worktreePath"'))
+                query = text;
+              return Reflect.apply(target, thisArg, args);
+            },
+          }),
+        );
+        const timestamp = DateTime.formatIso(at(0));
+        for (const [id, payload] of [
+          ["referenced", JSON.stringify({ worktreePath: fixture.worktree })],
+          ["malformed", "{not-json"],
+        ] as const) {
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_threads
+              (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+               created_at, updated_at, archived_at, payload_json)
+            VALUES (${id}, 'project-1', ${id}, 'codex', 'full-access', 'default',
+                    ${timestamp}, ${timestamp}, ${timestamp}, ${payload})
+          `;
+        }
+        fixture.setThreads([]);
+        yield* fixture.fs.utimes(fixture.worktree, 1, 1);
+        const orphan = `${fixture.config.worktreesDir}/repository/orphan`;
+        yield* fixture.fs.makeDirectory(orphan, { recursive: true });
+        yield* fixture.fs.utimes(orphan, 1, 1);
+        const report = yield* fixture.service.runNow;
+        expect(report.counts.failed).toBe(0);
+        expect(
+          report.entries
+            .filter((entry) => entry.kind === "worktree" && entry.threadId === null)
+            .map((entry) => entry.path),
+        ).toEqual([orphan]);
+        const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`);
+        const details = plan.map((row) => row.detail).join("\n");
+        expect(details).toContain(
+          "USING COVERING INDEX orchestration_v2_projection_threads_worktree_path_idx",
+        );
+        expect(details).not.toContain("TEMP B-TREE");
+      }).pipe(Effect.provide(Sqlite.layerMemory)),
+    ),
+  );
+
   it.live.each([
     { home: "an installed", worktreeHome: false, customFolderOutcome: "removed" },
     { home: "a git worktree's dev", worktreeHome: true, customFolderOutcome: "kept" },
@@ -3262,6 +3313,34 @@ it.live("pauses agent cache cleanup when a thread in another project is running"
       expect((yield* fixture.service.purgeAgentStorage(preview.plan).pipe(Effect.flip))._tag).toBe(
         "StorageInspectionError",
       );
+    }),
+  ),
+);
+
+it.live("deletes dependency folders only where nothing is using them", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const fixture = yield* cleanupFixture();
+      const folder = (name: string) => `${fixture.config.baseDir}/deps/${name}`;
+      for (const name of ["idle", "running", "terminal", "settling"])
+        yield* fixture.fs.makeDirectory(`${folder(name)}/node_modules/dep`, { recursive: true });
+      const thread = (name: string, overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
+        shell({ id: ThreadId.make(name), worktreePath: folder(name), ...overrides });
+      fixture.setThreads([
+        thread("idle"),
+        thread("running", { status: "running", activeRunId: RunId.make("busy") }),
+        thread("terminal"),
+        thread("settling"),
+      ]);
+      yield* fixture.openTerminal({ cwd: folder("terminal"), worktreePath: null });
+      fixture.setPendingSettleScripts(["settling"]);
+
+      const result = yield* fixture.service.purgeDependencyFolders;
+
+      expect(result).toMatchObject({ removed: 1, failed: 0, skipped: 3 });
+      expect(yield* fixture.fs.exists(`${folder("idle")}/node_modules`)).toBe(false);
+      for (const name of ["running", "terminal", "settling"])
+        expect(yield* fixture.fs.exists(`${folder(name)}/node_modules`)).toBe(true);
     }),
   ),
 );

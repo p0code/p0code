@@ -10,11 +10,12 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { ProcessRunner } from "../processRunner.ts";
+import { type ProcessRunError, ProcessRunner } from "../processRunner.ts";
 
 const json = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S) =>
   Schema.decodeUnknownOption(Schema.fromJsonString(schema));
@@ -65,7 +66,26 @@ function watchDeviceCode(provider: "vercel" | "cloudflare", onAuthorize: (url: s
   };
 }
 
-export const make = Effect.fn("DeployCli.make")(function* (provider: "vercel" | "cloudflare") {
+const isPluginError = Schema.is(PluginError);
+
+const PACKAGE_MANAGERS = ["pnpm", "bun", "npm"] as const;
+
+/** Install args that keep the package inside `dir` (never global). */
+const installArgs = (manager: (typeof PACKAGE_MANAGERS)[number], pkg: string, dir: string) =>
+  manager === "pnpm"
+    ? ["add", pkg, "--dir", dir]
+    : manager === "bun"
+      ? ["add", pkg, "--cwd", dir]
+      : ["install", pkg, "--prefix", dir, "--no-fund", "--no-audit"];
+
+/**
+ * `toolsDir` is p0code's own tools folder (`<baseDir>/tools`, shared with the device toolchain).
+ * A CLI p0code installs lives in `<toolsDir>/<command>/node_modules/.bin`.
+ */
+export const make = Effect.fn("DeployCli.make")(function* (
+  provider: "vercel" | "cloudflare",
+  toolsDir: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const runner = yield* ProcessRunner;
@@ -93,12 +113,46 @@ export const make = Effect.fn("DeployCli.make")(function* (provider: "vercel" | 
   const failed = { state: "error" } as const;
   const error = (message: string) => new PluginError({ message });
 
-  const executable = resolveCommandPaths(command, { env: hostEnv, until: () => true }).pipe(
-    Effect.provideService(FileSystem.FileSystem, fs),
-    Effect.provideService(Path.Path, path),
-    Effect.map(([found]) => found),
-    Effect.timeoutOption("2 seconds"),
-    Effect.map(Option.getOrUndefined),
+  const prefix = path.join(toolsDir, command);
+  const managedBinary = path.join(
+    prefix,
+    "node_modules",
+    ".bin",
+    platform === "win32" ? `${command}.cmd` : command,
+  );
+  const env = {
+    NO_COLOR: "1",
+    VERCEL_TOKEN: undefined,
+    VERCEL_TELEMETRY_DISABLED: "1",
+    CLOUDFLARE_API_TOKEN: undefined,
+    CLOUDFLARE_API_KEY: undefined,
+    CLOUDFLARE_EMAIL: undefined,
+    CLOUDFLARE_ACCOUNT_ID: undefined,
+    WRANGLER_API_TOKEN: undefined,
+    WRANGLER_LOG_SANITIZE: "true",
+    WRANGLER_WRITE_LOGS: "false",
+    WRANGLER_SEND_METRICS: "false",
+  };
+
+  const onPath = (name: string) =>
+    resolveCommandPaths(name, { env: hostEnv, until: () => true }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.map(([found]) => found),
+      Effect.timeoutOption("2 seconds"),
+      Effect.map(Option.getOrUndefined),
+    );
+
+  // The host's own install wins; otherwise the one p0code installed.
+  const managed = fs.exists(managedBinary).pipe(
+    Effect.map((exists) => (exists ? managedBinary : undefined)),
+    Effect.orElseSucceed(() => undefined),
+  );
+  const executable = onPath(command).pipe(
+    Effect.filterOrElse(
+      (found): found is string => found !== undefined,
+      () => managed,
+    ),
   );
 
   const withCli = Effect.fn("DeployCli.withCli")(function* (binary: string) {
@@ -137,19 +191,9 @@ export const make = Effect.fn("DeployCli.make")(function* (provider: "vercel" | 
         timeoutBehavior: "timedOutResult",
         maxOutputBytes: 128 * 1024,
         env: {
+          ...env,
           CI: login ? undefined : "true",
-          NO_COLOR: "1",
-          VERCEL_TOKEN: undefined,
-          VERCEL_TELEMETRY_DISABLED: "1",
-          CLOUDFLARE_API_TOKEN: undefined,
-          CLOUDFLARE_API_KEY: undefined,
-          CLOUDFLARE_EMAIL: undefined,
-          CLOUDFLARE_ACCOUNT_ID: undefined,
-          WRANGLER_API_TOKEN: undefined,
           WRANGLER_LOG: login ? undefined : "none",
-          WRANGLER_LOG_SANITIZE: "true",
-          WRANGLER_WRITE_LOGS: "false",
-          WRANGLER_SEND_METRICS: "false",
         },
       });
     };
@@ -253,6 +297,59 @@ export const make = Effect.fn("DeployCli.make")(function* (provider: "vercel" | 
     ),
   );
 
+  const install = Effect.fn("DeployCli.install")(
+    function* (): Effect.fn.Return<
+      void,
+      PluginError | PlatformError.PlatformError | ProcessRunError
+    > {
+      if (yield* executable) return;
+      const nodeMissing = error(
+        `Installing ${name} needs Node.js on the deploy host. Install Node.js from nodejs.org, then try again.`,
+      );
+      if (!(yield* onPath("node"))) return yield* nodeMissing;
+      let manager: {
+        readonly name: (typeof PACKAGE_MANAGERS)[number];
+        readonly path: string;
+      } | null = null;
+      for (const candidate of PACKAGE_MANAGERS) {
+        const found = yield* onPath(candidate);
+        if (found) {
+          manager = { name: candidate, path: found };
+          break;
+        }
+      }
+      if (!manager) return yield* nodeMissing;
+      yield* fs.makeDirectory(prefix, { recursive: true });
+      // A package.json of its own keeps the install here instead of in a parent project.
+      const manifest = path.join(prefix, "package.json");
+      if (!(yield* fs.exists(manifest)))
+        yield* fs.writeFileString(manifest, `{ "private": true }\n`);
+      const result = yield* runner.run({
+        command: manager.path,
+        args: installArgs(manager.name, command, prefix),
+        cwd: prefix,
+        timeout: "5 minutes",
+        timeoutBehavior: "timedOutResult",
+        maxOutputBytes: 1024 * 1024,
+        outputMode: "truncate",
+        env,
+      });
+      if (result.timedOut) return yield* error(`Installing ${name} timed out. Try again.`);
+      if (result.code !== 0) {
+        return yield* error(
+          `Could not install ${name} with ${manager.name} (exit code ${String(result.code)}).`,
+        );
+      }
+      if (!(yield* executable)) {
+        return yield* error(`${name} was installed but p0code could not find it. Try again.`);
+      }
+    },
+    Effect.mapError((cause) =>
+      isPluginError(cause) ? cause : error(`Could not install ${name} on the deploy host.`),
+    ),
+    lock.withPermits(1),
+  );
+
   const session = Effect.fn("DeployCli.linkSession")(function* (account?: DeployAccountRef) {
     const current = yield* probe(account?.teamId);
     if (current.state === "missing")
@@ -269,7 +366,7 @@ export const make = Effect.fn("DeployCli.make")(function* (provider: "vercel" | 
     return current;
   });
 
-  return { status, login, session };
+  return { status, login, install, session };
 });
 
 export type DeployCli = Effect.Success<ReturnType<typeof make>>;

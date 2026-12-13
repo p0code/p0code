@@ -113,6 +113,33 @@ it("authenticates and reconnects with bounded jittered backoff, ignores stale cl
   }
 });
 
+it("reports a handshake rejection instead of reconnecting silently", async () => {
+  sockets.length = 0;
+  const keys = generateEnvironmentKeyPair();
+  const client = new RelayTunnelClient({
+    relayUrl: "https://relay.test",
+    slug: "abcdef",
+    privateKey: keys.privateKey,
+    challenges: new HttpChallengeStore(),
+    getSecureContext: async () => {
+      throw new Error("unused");
+    },
+    onSecureConnection: () => {},
+  });
+  try {
+    const reported = new Promise<Error>((resolve) => client.once("connectionError", resolve));
+    client.start();
+    const socket = sockets[0];
+    if (!socket) throw new Error("Missing socket");
+    socket.emit("close", 1008, Buffer.from("Authentication rejected"));
+    expect((await reported).message).toBe(
+      "Relay closed the connection (1008): Authentication rejected",
+    );
+  } finally {
+    client.stop();
+  }
+});
+
 it("asks allowLabel before anything else, so an unknown name never requests a certificate", async () => {
   sockets.length = 0;
   const keys = generateEnvironmentKeyPair();

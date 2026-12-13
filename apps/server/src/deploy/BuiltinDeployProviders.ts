@@ -1,5 +1,5 @@
 /**
- * Built-in deploy providers (Vercel, Cloudflare, Docker). Secrets live under `deploy-builtin:<id>:<key>`,
+ * Built-in deploy providers (Vercel, Cloudflare, Docker, p0server). Secrets live under `deploy-builtin:<id>:<key>`,
  * isolated from `plugin-<id>-*`. Reads perform a one-time read-through copy from legacy plugin
  * secrets without deleting them, so already-linked accounts keep working across upgrades.
  */
@@ -22,10 +22,25 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { AGENT_PUBLISH_PROVIDERS } from "./agentPublish/availability.ts";
+import {
+  agentPublishAvailability,
+  agentPublishInfo,
+  makeAgentPublishProvider,
+} from "./agentPublish/provider.ts";
 import * as DeployCli from "./DeployCli.ts";
 import { DOCKER_PROVIDER_INFO, makeDockerDeployProvider } from "./docker/provider.ts";
+import { makeP0DeployProvider, P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
+import {
+  makeP0ServerDeployProvider,
+  P0SERVER_LINK_HINT,
+  P0SERVER_PROVIDER_INFO,
+} from "./p0server/provider.ts";
 
 export interface BuiltinDeployProviderInfo {
   readonly id: string;
@@ -42,6 +57,10 @@ export interface BuiltinDeployProvider {
   readonly info: BuiltinDeployProviderInfo;
   readonly provider: StartedDeployProvider;
   readonly cli?: DeployCli.DeployCli;
+  /** Why this provider cannot be used right now; null or absent when it can. */
+  readonly availability?: Effect.Effect<string | null>;
+  /** A line shown where the account is linked, instead of the generic sign-in copy. */
+  readonly linkHint?: string;
 }
 
 export class BuiltinDeployProviders extends Context.Service<
@@ -57,6 +76,9 @@ export const BUILTIN_DEPLOY_PROVIDER_IDS: ReadonlyArray<string> = [
   VERCEL_PROVIDER_INFO.id,
   CLOUDFLARE_PROVIDER_INFO.id,
   DOCKER_PROVIDER_INFO.id,
+  P0DEPLOY_PROVIDER_INFO.id,
+  P0SERVER_PROVIDER_INFO.id,
+  ...AGENT_PUBLISH_PROVIDERS.map((spec) => spec.id),
 ];
 
 export const isBuiltinDeployProviderId = (id: string): boolean =>
@@ -126,8 +148,11 @@ export const layer = Layer.effect(
   BuiltinDeployProviders,
   Effect.gen(function* () {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const vercelCli = yield* DeployCli.make("vercel");
-    const cloudflareCli = yield* DeployCli.make("cloudflare");
+    const config = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
+    const toolsDir = path.join(config.baseDir, "tools");
+    const vercelCli = yield* DeployCli.make("vercel", toolsDir);
+    const cloudflareCli = yield* DeployCli.make("cloudflare", toolsDir);
     const vercel = yield* createVercelDeployProvider({
       storage: secretStorage(secrets, VERCEL_PROVIDER_INFO.id),
       cliSession: vercelCli.session,
@@ -137,10 +162,36 @@ export const layer = Layer.effect(
       cliSession: cloudflareCli.session,
     });
     const docker = yield* makeDockerDeployProvider;
+    const p0deploy = yield* makeP0DeployProvider();
+    const p0server = yield* makeP0ServerDeployProvider(
+      secretStorage(secrets, P0SERVER_PROVIDER_INFO.id),
+    );
+    const registry = yield* ProviderRegistry.ProviderRegistry;
+    // Availability is read at overview time: signing in or lifting a limit shows up without a restart.
+    const agentPublish = yield* Effect.forEach(AGENT_PUBLISH_PROVIDERS, (spec) =>
+      Effect.gen(function* () {
+        return {
+          info: agentPublishInfo(spec),
+          provider: yield* makeAgentPublishProvider(spec),
+          availability: agentPublishAvailability(spec).pipe(
+            Effect.provideService(ProviderRegistry.ProviderRegistry, registry),
+            Effect.orElseSucceed(() => null),
+          ),
+          linkHint: spec.linkHint,
+        };
+      }),
+    );
     return BuiltinDeployProviders.of([
       { info: VERCEL_PROVIDER_INFO, provider: vercel, cli: vercelCli },
       { info: CLOUDFLARE_PROVIDER_INFO, provider: cloudflare, cli: cloudflareCli },
       { info: DOCKER_PROVIDER_INFO, provider: docker },
+      {
+        info: P0DEPLOY_PROVIDER_INFO,
+        provider: p0deploy,
+        linkHint: "Uses this machine's ssh setup and the project's p0deploy.json.",
+      },
+      { info: P0SERVER_PROVIDER_INFO, provider: p0server, linkHint: P0SERVER_LINK_HINT },
+      ...agentPublish,
     ]);
   }),
 );

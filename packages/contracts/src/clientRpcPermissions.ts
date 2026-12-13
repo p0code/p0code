@@ -68,6 +68,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // sign-in does; mapping a project is a setting; deploying, rolling back and setting a
   // project's variables change what runs in production, as operating a thread does.
   [WS_METHODS.deployCliLogin]: AuthProvidersManageScope,
+  [WS_METHODS.deployCliInstall]: AuthProvidersManageScope,
   [WS_METHODS.deployLink]: AuthProvidersManageScope,
   [WS_METHODS.deployUnlink]: AuthProvidersManageScope,
   [WS_METHODS.deployUpdateAccount]: AuthProvidersManageScope,
@@ -93,6 +94,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverInspectStorage]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverPurgeAgentStorage]: AuthSettingsWriteScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
+  [WS_METHODS.serverPurgeDependencyFolders]: AuthSettingsWriteScope,
   // Moving old credentials into p0code changes what this home stores.
   [WS_METHODS.serverImportLegacyKeychain]: AuthSettingsWriteScope,
   // Consent decides which home the next start uses, as saving settings does.
@@ -167,6 +169,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.workflowsDeleteDefinition]: AuthTerminalOperateScope,
   // Force stop kills agent processes, as Stop on a terminal does.
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
+  [ORCHESTRATION_V2_WS_METHODS.retractSteer]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.
   [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksLink]: AuthAccessWriteScope,

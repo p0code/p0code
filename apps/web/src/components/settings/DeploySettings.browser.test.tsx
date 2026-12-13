@@ -140,6 +140,7 @@ vi.mock("../../state/deploy", async () => {
       cliStatus: () => ({ __query: "cli-status" }),
       cliLogin: () => ({ __query: "cli-login" }),
       cliLoginPermissions: makeCommand("cli-login"),
+      cliInstall: makeCommand("cli-install"),
       link: makeCommand("link"),
       unlink: makeCommand("unlink"),
       updateAccount: makeCommand("updateAccount"),
@@ -286,7 +287,7 @@ describe("DeploySettingsPanel", () => {
     await expect
       .element(dialog.getByRole("radio", { name: "Docker on this machine" }))
       .toBeDisabled();
-    await expect.element(dialog.getByText("Coming soon")).toBeVisible();
+    await expect.element(dialog.getByRole("radio", { name: "Remote server (SSH)" })).toBeDisabled();
     await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
     await expect.element(dialog.getByRole("link", { name: "Plugins" })).toBeVisible();
   });
@@ -313,8 +314,14 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(dialog.getByRole("radio", { name: "Cloudflare" }));
     await userEvent.click(dialog.getByRole("button", { name: "Next" }));
     await expect
-      .element(dialog.getByText("Install wrangler on the deploy host, then check again."))
+      .element(dialog.getByText("wrangler isn't installed on the deploy host."))
       .toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Check again" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Install wrangler" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "cli-install",
+      input: { pluginId: PluginId.make("cloudflare") },
+    });
     expect(dialog.getByLabelText("Cloudflare access token").elements()).toHaveLength(0);
     await userEvent.click(dialog.getByRole("button", { name: "Advanced", exact: true }));
     await userEvent.fill(dialog.getByLabelText("Cloudflare access token"), "test-token");
@@ -512,6 +519,25 @@ describe("DeploySettingsPanel", () => {
     });
   });
 
+  it("hides Env vars for a target whose provider cannot set them", async () => {
+    setup({
+      ...OVERVIEW,
+      providers: [
+        {
+          ...OVERVIEW.providers[0]!,
+          supportedOperations: ["link", "status", "deploy", "deployment-status"],
+        },
+      ],
+    });
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Acme Web" />,
+      { router: "/settings/deploy" },
+    );
+
+    await expect.element(page.getByText("acme-web").first()).toBeVisible();
+    expect(page.getByRole("button", { name: "Env vars" }).elements()).toHaveLength(0);
+  });
+
   it("passes accountId on deploy and shows approval gating for non-full-access threads", async () => {
     setup();
     await using _screen = await render(
@@ -533,7 +559,7 @@ describe("DeploySettingsPanel", () => {
         environment: "production",
         sourceKind: "git",
         branch: "feat/v2",
-        threadId: THREAD,
+        sourceThreadId: THREAD,
       },
     });
     await expect.element(dialog.getByRole("button", { name: "Approve and deploy" })).toBeVisible();

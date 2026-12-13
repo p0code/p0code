@@ -32,6 +32,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import { buildUnavailableProviderSnapshot } from "./unavailableProviderSnapshot.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
+import { withSensitiveEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 
 export class ProviderInstanceRegistry extends Context.Service<
   ProviderInstanceRegistry,
@@ -429,10 +430,14 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
   const retired = yield* Deferred.make<void>();
   yield* Scope.addFinalizer(childScope, Deferred.done(retired, Exit.void));
   const created = createResult.success;
+  const redactingAdapter = yield* withSensitiveEnvironment(
+    created.orchestrationAdapter,
+    secrets.environment,
+  );
   const { instance, setPresentation } = withLivePresentation(
     {
       ...created,
-      orchestrationAdapter: { ...created.orchestrationAdapter, retired: Deferred.await(retired) },
+      orchestrationAdapter: { ...redactingAdapter, retired: Deferred.await(retired) },
     },
     entry,
     driver.metadata.snapshotOmitsDisplayName ? undefined : driver.metadata.displayName,

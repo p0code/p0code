@@ -2,7 +2,7 @@ import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
-import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Atom } from "effect/reactivity";
 
@@ -11,7 +11,8 @@ import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { useEnvironments } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
-import { npmReleaseAtom } from "~/state/npmRelease";
+import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { npmReleaseAtom, npmReleaseFailureMessage } from "~/state/npmRelease";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -20,6 +21,7 @@ import { useProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer, type ServerUpdateOutcome, useServerUpdate } from "../ServerUpdateAction";
 import {
   type ChannelSwitchRelease,
+  canFollowNewestRelease,
   closeFinishedUpdateRun,
   collectChannelSwitchTargets,
   collectRestartingMachines,
@@ -28,6 +30,7 @@ import {
   describeUpdateEverything,
   resolveFleetTargetVersion,
   runUpdateEverything,
+  shouldLookUpNewestRelease,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
 import {
@@ -83,21 +86,39 @@ export function useUpdateEverything(
     canMaintain: canUpdateServer(sessionStates[index]!),
     updateState: updateStates[index]!,
   }));
-  // Servers follow the registry only when this app updates in the same run, so they never move
-  // ahead of it. Preview builds have no registry track. A managed fleet can install from an update
-  // mirror that trails the registry, so it keeps the version this app found.
+  // A managed policy can point this app's own updates at a mirror that trails the registry, so its
+  // own server's policy keeps the version its check found. A remote machine's policy says nothing
+  // about this app's feed.
+  const managedPolicy = usePrimaryManagedPolicy();
+  const looksUpNewestRelease =
+    lookUpNewest && shouldLookUpNewestRelease(APP_VERSION, managedPolicy !== undefined);
   const registry = useAtomValue(
-    lookUpNewest &&
-      localUpdateVersion !== null &&
-      cliReleaseChannelOf(APP_VERSION) !== "preview" &&
-      machines.every((machine) => machine.serverConfig?.managedPolicy === undefined)
+    looksUpNewestRelease
       ? npmReleaseAtom(desktopUpdateChannelOf(APP_VERSION))
       : noRegistryLookupAtom,
   );
+  const registryVersion = AsyncResult.isSuccess(registry)
+    ? (registry.value?.version ?? null)
+    : null;
+  // A desktop app that cannot install a newer release itself must not leave its servers ahead of
+  // it; a web client follows the server that serves it.
+  const followsNewestRelease = canFollowNewestRelease(isElectron, localUpdateVersion);
   const targetVersion = resolveFleetTargetVersion(
     localUpdateVersion ?? APP_VERSION,
-    AsyncResult.isSuccess(registry) ? (registry.value?.version ?? null) : null,
+    followsNewestRelease ? registryVersion : null,
   );
+  const newestOnTrack = resolveFleetTargetVersion(APP_VERSION, registryVersion);
+  const notices = [
+    looksUpNewestRelease && AsyncResult.isFailure(registry)
+      ? resolve(
+          msg`Couldn't check for the newest p0code release. ${{ reason: npmReleaseFailureMessage(registry.cause, resolve) }}`,
+        )
+      : null,
+    // Say why the fleet stops at this app's version instead of the published one.
+    !followsNewestRelease && newestOnTrack !== APP_VERSION
+      ? resolve(msg`Servers stay on ${{ version: APP_VERSION }} until this app updates.`)
+      : null,
+  ].filter((notice): notice is string => notice !== null);
   const { targets: servers, skipped } = channelSwitch
     ? collectChannelSwitchTargets(machines, channelSwitch, resolve)
     : collectServerUpdateTargets(machines, targetVersion, resolve);
@@ -133,6 +154,7 @@ export function useUpdateEverything(
     hasUpdates: servers.length > 0 || providers.machines.length > 0,
     machines,
     ...view,
+    notices,
     restarts,
     run: async ({
       downloadLocal,

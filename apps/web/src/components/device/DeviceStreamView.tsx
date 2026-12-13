@@ -78,6 +78,8 @@ export interface DeviceViewControls {
 export interface DeviceStreamHandle {
   readonly pressButton: (button: DeviceHardwareButton) => void;
   readonly rotate: () => void;
+  /** Types the text into the focused field on the device. */
+  readonly sendText: (text: string) => void;
   readonly inputConnected: boolean;
 }
 
@@ -310,6 +312,7 @@ export function DeviceStreamView(props: {
               ? {
                   pressButton: client.pressButton,
                   rotate: client.rotate,
+                  sendText: client.sendText,
                   inputConnected: inputState.connected,
                 }
               : null,

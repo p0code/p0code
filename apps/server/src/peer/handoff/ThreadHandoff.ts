@@ -3,6 +3,7 @@ import {
   type EnvironmentId,
   isMovedThreadId,
   linkOriginIsFenced,
+  MessageId,
   type OrchestratorMcpFailure,
   ThreadHandoffError,
   type OrchestrationV2AppThread,
@@ -247,6 +248,49 @@ const make = Effect.gen(function* () {
           (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
         ),
       );
+
+  /**
+   * Ends a move as failed. An agent whose request the user accepted ended its turn to wait for
+   * the move, so it is woken with the reason, as a link request's answer wakes its agent.
+   */
+  const failMove = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    expected: HandoffState,
+    failed: Extract<OrchestrationV2ThreadHandoff, { readonly state: "failed" }>,
+  ) {
+    yield* setHandoff(threadId, expected, failed, "failed");
+    yield* Effect.gen(function* () {
+      const records = yield* threads.getThreadRecords(threadId, ["turnItems"], {
+        turnItemTypes: ["handoff_request"],
+        messageRoles: [],
+      });
+      const asked = records.turnItems.some(
+        (item) =>
+          item.type === "handoff_request" &&
+          item.acceptedHandoffId === failed.handoffId &&
+          item.failure !== undefined,
+      );
+      if (!asked || records.thread.archivedAt !== null || records.thread.deletedAt !== null) {
+        return;
+      }
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`command:handoff:${threadId}:${failed.handoffId}:tell-agent`),
+        threadId,
+        messageId: MessageId.make(`message:handoff-failed:${failed.handoffId}`),
+        text: `The user accepted moving this thread to ${failed.label}, but the move failed: ${failed.lastError} The thread stays here.`,
+        notification: {
+          source: { kind: "background_task" },
+          outcome: "failed",
+          summary: `Could not move to ${failed.label}`,
+        },
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      });
+    }).pipe(Effect.ignoreCause({ log: true }));
+  });
 
   /**
    * The thread's mode there: its own, lowered to the most its link allows. The other
@@ -728,18 +772,13 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.scoped, Effect.result);
     if (result._tag === "Failure") {
       if (uncertain) return yield* result.failure;
-      yield* setHandoff(
-        threadId,
-        "departing",
-        {
-          state: "failed",
-          handoffId: handoff.handoffId,
-          environmentId: handoff.environmentId,
-          label: handoff.label,
-          lastError: result.failure.message,
-        },
-        "failed",
-      );
+      yield* failMove(threadId, "departing", {
+        state: "failed",
+        handoffId: handoff.handoffId,
+        environmentId: handoff.environmentId,
+        label: handoff.label,
+        lastError: result.failure.message,
+      });
       stopRecovering();
       return yield* result.failure;
     }
@@ -788,6 +827,20 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  /** A folder that is not a Git repository with a commit cannot be packed, so the thread cannot move. */
+  const cannotPack = Effect.fn("ThreadHandoff.cannotPack")(function* (thread: {
+    readonly worktreePath: string | null;
+    readonly projectId: ProjectId;
+  }) {
+    const cwd =
+      thread.worktreePath ??
+      (yield* projects.getById(thread.projectId).pipe(
+        Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+        Effect.orElseSucceed(() => undefined),
+      ));
+    return cwd !== undefined && !(yield* git.canPack(cwd));
+  });
+
   const options: ThreadHandoff["Service"]["options"] = Effect.fn("ThreadHandoff.options")(
     function* (threadId) {
       const records = yield* threads
@@ -803,14 +856,8 @@ const make = Effect.gen(function* () {
           (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
         ),
       );
-      const cwd =
-        records.thread.worktreePath ??
-        (yield* projects.getById(records.thread.projectId).pipe(
-          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
-          Effect.orElseSucceed(() => undefined),
-        ));
       // The move would refuse it once accepted, so no destination is offered.
-      const notGit = cwd !== undefined && !(yield* git.canPack(cwd));
+      const notGit = yield* cannotPack(records.thread);
       return yield* Effect.forEach(
         listed,
         (link) =>
@@ -943,6 +990,14 @@ const make = Effect.gen(function* () {
         return yield* new ThreadHandoffError({
           reason: "refused",
           message: `This thread's move is already ${current}.`,
+        });
+      }
+      // Every destination would be disabled, so tell the agent now instead of showing a dead card.
+      if (yield* cannotPack(thread)) {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message:
+            "This thread's folder is not a Git repository with a commit, so it cannot move. To work on another machine, use `delegate_task` with `target.environmentId` and `target.projectId`.",
         });
       }
       // The card belongs to the turn that asks, as a link or secret request does.
@@ -1206,12 +1261,11 @@ const make = Effect.gen(function* () {
         }
         if (yield* subagentsStillWork(threadId)) {
           const { acceptedAt: _a, projectId: _p, continuationPrompt: _c, ...failed } = handoff;
-          yield* setHandoff(
-            threadId,
-            "pending",
-            { ...failed, state: "failed", lastError: SUBAGENTS_STILL_WORK },
-            "failed",
-          );
+          yield* failMove(threadId, "pending", {
+            ...failed,
+            state: "failed",
+            lastError: SUBAGENTS_STILL_WORK,
+          });
           return;
         }
         const { acceptedAt: _accepted, ...moving } = handoff;

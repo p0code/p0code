@@ -24,6 +24,7 @@ import { type ComponentProps, useState } from "react";
 
 import { deployEnvironment } from "../../state/deploy";
 import { useProjects } from "../../state/entities";
+import { useDockerDeploySetup } from "../../hooks/useDockerDeploySetup";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Badge } from "../ui/badge";
@@ -42,6 +43,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Textarea } from "../ui/textarea";
+import { toastManager } from "../ui/toast";
 
 import { DeployProviderSettings } from "./DeployProviderSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -176,17 +178,26 @@ export function ProjectDeploySettings({
     const account = overview.accounts.find((account) => account.id === id);
     return account ? deployAccountDisplayName(account) : id;
   };
+  const mappedAccount = overview.accounts.find(
+    (account) => account.id === overview.mappings[projectId]?.accountId,
+  );
+  // Docker and p0server apps take their variables elsewhere, so they have no editor here.
+  const operations = overview.providers.find(
+    (provider) => provider.pluginId === mappedAccount?.pluginId,
+  )?.supportedOperations;
+  const canEditEnv = operations === undefined || operations.includes("set-env");
 
   return (
     <>
       <SettingsSection title={gt`Deploy`}>
         <ProjectRow
           title={gt`Target`}
+          projectTitle={projectTitle}
           environmentId={environmentId}
           projectId={projectId}
           overview={overview}
           onDeploy={() => setDialog("deploy")}
-          onEditEnv={() => setDialog("env")}
+          {...(canEditEnv ? { onEditEnv: () => setDialog("env") } : {})}
         />
       </SettingsSection>
       {approvals.length > 0 ? (
@@ -257,6 +268,7 @@ function DeployDialog(props: ComponentProps<typeof DeployRunDialog>) {
         <DialogPanel>
           <ProjectRow
             title={gt`Target`}
+            projectTitle={props.projectTitle}
             environmentId={props.environmentId}
             projectId={props.projectId}
             overview={props.overview}
@@ -275,6 +287,7 @@ function ProjectRow({
   environmentId,
   projectId,
   title,
+  projectTitle,
   overview,
   onDeploy,
   onEditEnv,
@@ -282,6 +295,8 @@ function ProjectRow({
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly title: string;
+  /** Used for the Docker app name when the project has no target yet. */
+  readonly projectTitle?: string;
   readonly overview: DeployOverview;
   readonly onDeploy?: () => void;
   readonly onEditEnv?: () => void;
@@ -290,7 +305,13 @@ function ProjectRow({
   const canMap = useAtomValue(deployEnvironment.mapProject.permissionAtom(environmentId));
   const canDeploy = useAtomValue(deployEnvironment.start.permissionAtom(environmentId));
   const mapProject = useAtomCommand(deployEnvironment.mapProject);
+  const setupDocker = useDockerDeploySetup();
+  const [dockerBusy, setDockerBusy] = useState(false);
+  const [dockerNote, setDockerNote] = useState<string | null>(null);
   const target = deployTargetFor(overview, projectId);
+  const dockerProvider = overview.providers.find(
+    (provider) => provider.pluginId === "docker" && provider.running,
+  );
   const readyAccounts = overview.accounts.filter((account) => {
     const provider =
       overview.providers.find((candidate) => candidate.pluginId === account.pluginId) ?? null;
@@ -310,31 +331,61 @@ function ProjectRow({
     <SettingsRow
       title={title}
       description={
-        target ? (
-          <>
+        <>
+          {target ? (
+            <>
+              <T>
+                Deploys to <Var>{target.mapping.targetName}</Var> (
+                <Var>{targetKindLabel(gt, target.mapping.targetKind)}</Var>) via{" "}
+                <Var>{target.accountName}</Var> on <Var>{target.providerLabel}</Var>
+              </T>
+              {targetReady ? (
+                <ProjectDomains environmentId={environmentId} projectId={projectId} />
+              ) : null}
+            </>
+          ) : readyAccounts.length > 0 ? (
+            <T>Not mapped to a deploy target.</T>
+          ) : (
             <T>
-              Deploys to <Var>{target.mapping.targetName}</Var> (
-              <Var>{targetKindLabel(gt, target.mapping.targetKind)}</Var>) via{" "}
-              <Var>{target.accountName}</Var> on <Var>{target.providerLabel}</Var>
+              Link or enable an account in{" "}
+              <Link to="/settings/deploy" search={{ environmentId }} className="underline">
+                Deploy settings
+              </Link>
+              .
             </T>
-            {targetReady ? (
-              <ProjectDomains environmentId={environmentId} projectId={projectId} />
-            ) : null}
-          </>
-        ) : readyAccounts.length > 0 ? (
-          <T>Not mapped to a deploy target.</T>
-        ) : (
-          <T>
-            Link or enable an account in{" "}
-            <Link to="/settings/deploy" search={{ environmentId }} className="underline">
-              Deploy settings
-            </Link>
-            .
-          </T>
-        )
+          )}
+          {dockerNote ? <span className="mt-1 block">{dockerNote}</span> : null}
+        </>
       }
       control={
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {target === null && dockerProvider !== undefined ? (
+            <Button
+              size="xs"
+              disabled={dockerBusy || !canDeploy || !canMap}
+              onClick={async () => {
+                setDockerBusy(true);
+                setDockerNote(null);
+                const result = await setupDocker({
+                  environmentId,
+                  projectId,
+                  projectTitle: projectTitle ?? title,
+                  overview,
+                });
+                setDockerBusy(false);
+                setDockerNote(
+                  result._tag === "failed"
+                    ? result.message
+                    : result._tag === "approval-required"
+                      ? gt`Waiting for approval in Deploy settings.`
+                      : gt`Deploy started.`,
+                );
+              }}
+            >
+              <RocketIcon />
+              <T>Deploy with Docker</T>
+            </Button>
+          ) : null}
           <Select
             value={value}
             disabled={!canMap || (readyAccounts.length === 0 && !target)}
@@ -514,26 +565,51 @@ function ApprovalRow({
   readonly projectTitle: string;
   readonly accountName: string;
 }) {
+  const gt = useGT();
   const canDecide = useAtomValue(deployEnvironment.decideApproval.permissionAtom(environmentId));
   const decide = useAtomCommand(deployEnvironment.decideApproval);
   const [busy, setBusy] = useState(false);
   const answer = async (approve: boolean) => {
     setBusy(true);
-    await decide({ environmentId, input: { approvalId: approval.id, approve } });
+    const result = await decide({ environmentId, input: { approvalId: approval.id, approve } });
     setBusy(false);
+    if (
+      result._tag === "Success" &&
+      result.value !== null &&
+      result.value !== undefined &&
+      "requestedAt" in result.value
+    ) {
+      toastManager.add({
+        type: "warning",
+        title: gt`The deploy config changed`,
+        description: gt`Review the updated request before approving.`,
+      });
+    }
   };
   return (
     <SettingsRow
       title={projectTitle}
       description={
         <>
-          <T>
-            A thread without Full access asked to deploy to <Var>{approval.targetName}</Var> via{" "}
-            <Var>{accountName}</Var> (<Var>{approval.environment}</Var>).
-          </T>
+          {approval.operation === "rollback" ? (
+            <T>
+              A thread without Full access asked to roll back <Var>{projectTitle}</Var> on{" "}
+              <Var>{approval.targetName}</Var> via <Var>{accountName}</Var>.
+            </T>
+          ) : (
+            <T>
+              A thread without Full access asked to deploy to <Var>{approval.targetName}</Var> via{" "}
+              <Var>{accountName}</Var> (<Var>{approval.environment}</Var>).
+            </T>
+          )}
           {approval.directory ? (
             <span className="block font-mono text-xs">{approval.directory}</span>
           ) : null}
+          {approval.details?.map((line) => (
+            <span key={line} className="block font-mono text-xs text-warning-foreground">
+              {line}
+            </span>
+          ))}
         </>
       }
       control={
@@ -547,7 +623,11 @@ function ApprovalRow({
             <T>Decline</T>
           </Button>
           <Button size="xs" disabled={!canDecide || busy} onClick={() => void answer(true)}>
-            <T>Approve and deploy</T>
+            {approval.operation === "rollback" ? (
+              <T>Approve and roll back</T>
+            ) : (
+              <T>Approve and deploy</T>
+            )}
           </Button>
         </div>
       }
@@ -579,6 +659,12 @@ function DeploymentRow({
   const [note, setNote] = useState<string | null>(null);
   const state = status.data?.state ?? deployment.state;
   const url = status.data?.url ?? deployment.url;
+  const supportsRollback =
+    deployment.pluginId !== "claude-artifacts" && deployment.pluginId !== "chatgpt-sites";
+  // Docker and p0server keep only the previous image, so they cannot restore a chosen deployment.
+  const targetsDeployment = !["docker", "p0server"].includes(deployment.pluginId);
+  // Progress or the reason it failed, written by the provider in English.
+  const statusMessage = state === "ready" ? null : (status.data?.message ?? null);
 
   return (
     <SettingsRow
@@ -605,6 +691,7 @@ function DeploymentRow({
               <ExternalLinkIcon className="size-3" />
             </a>
           ) : null}
+          {statusMessage ? <span className="block">{statusMessage}</span> : null}
           {note ? <span className="block">{note}</span> : null}
           <DeployLogsSheet
             open={logsOpen}
@@ -619,24 +706,31 @@ function DeploymentRow({
           <Button size="xs" variant="outline" onClick={() => setLogsOpen(true)}>
             <T>Logs</T>
           </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!canRollback || state !== "ready"}
-            onClick={async () => {
-              const result = await rollback({
-                environmentId,
-                input: { projectId: deployment.projectId, deploymentId: deployment.deploymentId },
-              });
-              setNote(
-                result._tag === "Success"
-                  ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
-                  : failureText(result, gt`The request failed.`),
-              );
-            }}
-          >
-            <T>Roll back to this</T>
-          </Button>
+          {supportsRollback ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!canRollback || state !== "ready"}
+              onClick={async () => {
+                const result = await rollback({
+                  environmentId,
+                  input: {
+                    projectId: deployment.projectId,
+                    ...(targetsDeployment ? { deploymentId: deployment.deploymentId } : {}),
+                  },
+                });
+                setNote(
+                  result._tag === "Failure"
+                    ? failureText(result, gt`The request failed.`)
+                    : targetsDeployment
+                      ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
+                      : gt`Rolled back to the previous deploy.`,
+                );
+              }}
+            >
+              {targetsDeployment ? <T>Roll back to this</T> : <T>Roll back</T>}
+            </Button>
+          ) : null}
         </div>
       }
     />
@@ -739,7 +833,10 @@ function DeployRunDialog({
     target?.mapping.defaultEnvironment ?? "preview",
   );
   const [branch, setBranch] = useState(initialBranch ?? "");
-  const [sourceKind, setSourceKind] = useState<"git" | "local-build">("git");
+  const sourceKinds = target?.provider?.supportedSourceKinds ?? ["git", "local-build"];
+  const [sourceKind, setSourceKind] = useState<"git" | "local-build">(
+    sourceKinds.includes("git") ? "git" : "local-build",
+  );
   const [directory, setDirectory] = useState(target?.mapping.directory ?? "");
   const [allowOutsideProject, setAllowOutsideProject] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -762,7 +859,7 @@ function DeployRunDialog({
         ...(trimmedBranch.length > 0 ? { branch: trimmedBranch } : {}),
         ...(trimmedDirectory.length > 0 ? { directory: trimmedDirectory } : {}),
         ...(allowOutsideProject ? { allowOutsideProject: true } : {}),
-        ...(threadId === undefined ? {} : { threadId }),
+        ...(threadId === undefined ? {} : { sourceThreadId: threadId }),
       },
     });
     setBusy(false);
@@ -852,21 +949,27 @@ function DeployRunDialog({
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
-                      <SelectItem value="git">{gt`Git branch`}</SelectItem>
-                      <SelectItem value="local-build">{gt`Local build`}</SelectItem>
+                      {sourceKinds.includes("git") ? (
+                        <SelectItem value="git">{gt`Git branch`}</SelectItem>
+                      ) : null}
+                      {sourceKinds.includes("local-build") ? (
+                        <SelectItem value="local-build">{gt`Local build`}</SelectItem>
+                      ) : null}
                     </SelectPopup>
                   </Select>
                 </label>
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  <T>Branch</T>
-                  <Input
-                    size="sm"
-                    className="w-40"
-                    value={branch}
-                    placeholder={gt`Default branch`}
-                    onChange={(event) => setBranch(event.target.value)}
-                  />
-                </label>
+                {sourceKind === "git" ? (
+                  <label className="flex items-center justify-between gap-3 text-sm">
+                    <T>Branch</T>
+                    <Input
+                      size="sm"
+                      className="w-40"
+                      value={branch}
+                      placeholder={gt`Default branch`}
+                      onChange={(event) => setBranch(event.target.value)}
+                    />
+                  </label>
+                ) : null}
                 {sourceKind === "local-build" ? (
                   <>
                     <label className="flex items-center justify-between gap-3 text-sm">

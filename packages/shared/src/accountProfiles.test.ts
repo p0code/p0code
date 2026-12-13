@@ -351,6 +351,63 @@ describe("project separation", () => {
     ).toBe(true);
   });
 
+  it("never files a scratch project as a whole", () => {
+    const thread = ThreadId.make("thread-personal");
+    const filedScratch = {
+      ...projectSettings("personal"),
+      // A stray project-level entry (no current UI writes one) must not take over the project.
+      projectAccountProfileIds: { [scratchProject]: work },
+      threadAccountProfileIds: { [thread]: personalProfile },
+    };
+
+    // The project stays reachable from every profile; only its threads are filed.
+    expect(isProjectInActiveAccountProfile(filedScratch, scratchProject, { isScratch: true })).toBe(
+      true,
+    );
+    expect(
+      isProjectInActiveAccountProfile(
+        { ...filedScratch, activeAccountProfileId: work },
+        scratchProject,
+        { isScratch: true },
+      ),
+    ).toBe(true);
+
+    // The thread's own profile wins, so it stays in Personal instead of following the project.
+    expect(
+      threadAccountProfile(filedScratch, {
+        id: thread,
+        projectId: scratchProject,
+        isScratchProject: true,
+      })?.id,
+    ).toBe(personalProfile);
+    expect(
+      isThreadInActiveAccountProfile(
+        { ...filedScratch, activeAccountProfileId: work },
+        { id: thread, projectId: scratchProject, isScratchProject: true },
+      ),
+    ).toBe(false);
+
+    // A new No project thread is still filed under the active profile, not the stray project one.
+    expect(
+      newThreadAccountProfilePatch(filedScratch, {
+        id: ThreadId.make("thread-new"),
+        projectId: scratchProject,
+        isScratchProject: true,
+      }),
+    ).toEqual({ threadAccountProfileIds: { [ThreadId.make("thread-new")]: personalProfile } });
+    expect(
+      threadAccountProfileMove(filedScratch, {
+        id: thread,
+        projectId: scratchProject,
+        isScratchProject: true,
+      }),
+    ).toEqual({
+      scope: "thread",
+      profiles: filedScratch.accountProfiles,
+      assignedId: personalProfile,
+    });
+  });
+
   it("hides nothing with a single profile", () => {
     const single = {
       ...projectSettings("personal"),

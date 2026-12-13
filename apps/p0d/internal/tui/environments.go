@@ -78,6 +78,26 @@ func (m *model) showEnvironments() {
 		m.switchEnvironment(c.env.URL, c.env.Token, nil, c.env.ID)
 		return nil
 	})
+	m.dialog.footer = "enter switch · ctrl+d forget a saved machine"
+	m.dialog.onKey = map[string]func(dialogItem) tea.Cmd{
+		"ctrl+d": func(it dialogItem) tea.Cmd { return m.forgetEnvironment(it.value.(envChoice)) },
+	}
+}
+
+// forgetEnvironment deletes a saved sign-in, leaving that machine first if it is open.
+func (m *model) forgetEnvironment(c envChoice) tea.Cmd {
+	if c.home || c.peer != nil {
+		m.showEnvironments()
+		return m.notify("Only machines you signed in to from here can be forgotten", true)
+	}
+	if err := rpcclient.ForgetEnvironment(c.env.ID); err != nil {
+		return m.fail(err)
+	}
+	if !m.onHome && m.opts.URL == c.env.URL {
+		m.switchEnvironment(m.home.url, m.home.token, m.home.refresh, "")
+	}
+	m.showEnvironments()
+	return m.notify("Forgot "+c.env.Label, false)
 }
 
 // pairWithPeer asks this environment for a one-time credential on the linked one, signs
@@ -102,7 +122,7 @@ func (m *model) pairWithPeer(p p0api.PeerLink) tea.Cmd {
 		if err != nil {
 			return toastMsg{"Signing in to " + p.Label + ": " + err.Error(), true}
 		}
-		env := rpcclient.Environment{ID: pairing.EnvironmentID, Label: pairing.Label, URL: creds.URL, Token: creds.Token}
+		env := rpcclient.Environment{ID: pairing.EnvironmentID, Label: pairing.Label, URL: creds.URL, Token: creds.Token, ExpiresAt: creds.ExpiresAt}
 		if err := rpcclient.SaveEnvironment(env); err != nil {
 			return toastMsg{err.Error(), true}
 		}

@@ -13,6 +13,7 @@ import {
   nextProviderConfigWithFieldValue,
   reconcileRowsDraft,
   seedRowsDraft,
+  toCommandArgumentRows,
 } from "./ProviderSettingsForm";
 
 describe("ProviderSettingsForm helpers", () => {
@@ -32,6 +33,27 @@ describe("ProviderSettingsForm helpers", () => {
       { key: "token", secret: true, acceptsSecretReference: undefined },
       { key: "apiKey", secret: true, acceptsSecretReference: true },
     ]);
+  });
+
+  it("offers Codex Remote Control as an off-by-default switch", () => {
+    const codex = providerClients.get(ProviderDriverKind.make("codex"));
+    expect(codex).toBeDefined();
+
+    const remoteControl = deriveProviderSettingsFields(codex!).find(
+      (field) => field.key === "remoteControl",
+    );
+    expect(remoteControl).toMatchObject({
+      control: "switch",
+      label: "Remote Control",
+      description: "Reach this account's threads from the Codex app.",
+      defaultBooleanValue: false,
+    });
+    expect(nextProviderConfigWithFieldValue({}, remoteControl!, true)).toEqual({
+      remoteControl: true,
+    });
+    expect(
+      nextProviderConfigWithFieldValue({ remoteControl: true }, remoteControl!, false),
+    ).toBeUndefined();
   });
 
   it("preserves unknown config keys while omitting empty configurable fields", () => {
@@ -69,6 +91,26 @@ describe("ProviderSettingsForm helpers", () => {
       nextProviderConfigWithFieldValue({ launchArgs: "--x" }, autoCompactWindow!, "300000"),
     ).toEqual({ launchArgs: "--x", autoCompactWindow: "300000" });
   });
+
+  it("shows Remote Control as a switch stored only while on", () => {
+    const claude = providerClients.get(ProviderDriverKind.make("claudeAgent"));
+    expect(claude).toBeDefined();
+    const remoteControl = deriveProviderSettingsFields(claude!).find(
+      (field) => field.key === "remoteControl",
+    );
+    expect(remoteControl).toMatchObject({
+      control: "switch",
+      label: "Remote Control",
+      description: "Reach this account's threads from claude.ai/code and the Claude app.",
+      defaultBooleanValue: false,
+    });
+    expect(nextProviderConfigWithFieldValue({}, remoteControl!, true)).toEqual({
+      remoteControl: true,
+    });
+    expect(nextProviderConfigWithFieldValue({ remoteControl: true }, remoteControl!, false)).toBe(
+      undefined,
+    );
+  });
 });
 
 describe("reconcileRowsDraft", () => {
@@ -93,5 +135,19 @@ describe("reconcileRowsDraft", () => {
     const next = reconcileRowsDraft(draft, ["c"], equal, toRows);
     expect(next.rows.map((row) => row.value)).toEqual(["c"]);
     expect(next.lastPublished).toBeUndefined();
+  });
+});
+
+describe("toCommandArgumentRows", () => {
+  it("keeps row ids across an outside edit unless a duplicate value lost a copy", () => {
+    const rows = toCommandArgumentRows(["--a", "--b", "--x", "--x"]);
+    const ids = rows.map((row) => row.id);
+
+    expect(toCommandArgumentRows(["--b", "--x", "--x"], rows).map((row) => row.id)).toEqual(
+      ids.slice(1),
+    );
+    const afterDuplicateRemoved = toCommandArgumentRows(["--a", "--b", "--x"], rows);
+    expect(afterDuplicateRemoved.map((row) => row.id).slice(0, 2)).toEqual(ids.slice(0, 2));
+    expect(ids).not.toContain(afterDuplicateRemoved[2]!.id);
   });
 });

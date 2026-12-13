@@ -113,6 +113,7 @@ export function createDeployEnvironmentAtoms<R, E>(
       completeWhen: (event) => event.state === "linked",
     }),
     cliLoginPermissions: createCommandPermissions(runtime, WS_METHODS.deployCliLogin),
+    cliInstall: command("cli-install", WS_METHODS.deployCliInstall),
     providerProjects: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:deploy:provider-projects",
       tag: WS_METHODS.deployListProjects,

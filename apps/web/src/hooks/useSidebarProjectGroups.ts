@@ -5,7 +5,7 @@ import {
   getProjectOrderKey,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
+import { buildSidebarProjectSnapshots, labelScratchProjectGroups } from "../sidebarProjectGrouping";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
 import {
   useDelegatedUnderParent,
@@ -44,12 +44,17 @@ export function useSidebarProjectGroups() {
   const unsortedGroups = buildSidebarProjectSnapshots(
     {
       projects: sortOrder === "manual" ? orderedProjects : projects,
-      groupScratchProjects: true,
+      // Each machine's "No project" is its own row, so its threads and profile stay that machine's.
+      groupScratchProjects: false,
       settings: groupingSettings,
       primaryEnvironmentId,
       resolveEnvironmentLabel: (environmentId) => labels.get(environmentId) ?? null,
     },
     resolve,
   );
-  return sortSidebarV2ProjectGroups(unsortedGroups, threads, sortOrder, delegatedUnderParent);
+  const groups = labelScratchProjectGroups(
+    unsortedGroups,
+    (environmentId) => labels.get(environmentId) ?? null,
+  );
+  return sortSidebarV2ProjectGroups(groups, threads, sortOrder, delegatedUnderParent);
 }

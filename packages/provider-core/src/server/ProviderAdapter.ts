@@ -832,7 +832,26 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
     /** The native session is the only copy of the thread's imported history: fail when it is gone. */
     readonly importedNativeSession?: boolean;
+    /** The run this load is for, when it continues a run a server restart cut off. */
+    readonly restartContinuationRunId?: RunId;
   }) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
+  /**
+   * Stops what a restart load keeps running for `runId`, once that run ended for good before
+   * its turn started. A load for another run is left alone.
+   */
+  readonly endRestartLoad?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly runId: RunId;
+  }) => Effect.Effect<void>;
+  /**
+   * Hands the restart load of `runId` to `retryRunId`, the run that retries its failed start.
+   * A session that still has the thread loaded gets no second load to learn this from.
+   */
+  readonly retryRestartLoad?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly runId: RunId;
+    readonly retryRunId: RunId;
+  }) => Effect.Effect<void>;
   /** False means the native protocol explicitly does not support history injection. */
   readonly injectHistory?: (
     input: ProviderAdapterV2HistoricalContext & {
@@ -851,6 +870,14 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly steerTurn: (
     input: ProviderAdapterV2SteerInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
+  /**
+   * Withdraws a steer the agent has not read yet. True when it was withdrawn; its item then
+   * settles cancelled. False when the agent already read it or it is no longer waiting.
+   */
+  readonly retractSteer?: (input: {
+    readonly providerTurnId: ProviderTurnId;
+    readonly messageId: MessageId;
+  }) => Effect.Effect<boolean, ProviderAdapterV2Error>;
   /** Applies a thread's new selection to its running process where the provider can; otherwise it waits for the next turn. */
   readonly applyModelSelection?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;

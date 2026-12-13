@@ -212,6 +212,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   }, [compactSearchOpen]);
 
   const handleSectionClick = (to: SettingsPath) => {
+    setCompactSearchOpen(false);
     void navigate({
       to,
       hash: "",
@@ -226,7 +227,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     setActiveResultIndex(0);
   };
   const handleSearchResultClick = (item: SettingsSearchItem) => {
-    clearSearch();
+    // The narrow nav collapses to an icon strip with no room for results.
+    if (window.matchMedia("(width < 48rem)").matches) clearSearch();
     setCompactSearchOpen(false);
     const targetId = item.targetId ?? item.id;
     revealSettingsSearchTarget(targetId);
@@ -287,6 +289,25 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     <nav
       {...navArea}
       role="navigation"
+      onBlur={(event) => {
+        if (!isSearching && !event.currentTarget.contains(event.relatedTarget)) {
+          setCompactSearchOpen(false);
+        }
+      }}
+      // Safari and macOS Firefox do not focus clicked buttons, so a blur would collapse the
+      // overlay before the click lands; keep focus on the search input instead.
+      onMouseDown={(event) => {
+        if (compactSearchOpen && event.target !== searchInputRef.current) event.preventDefault();
+      }}
+      onClick={(event) => {
+        if (
+          !isSearching &&
+          event.target instanceof Element &&
+          !event.target.closest("button, input")
+        ) {
+          setCompactSearchOpen(false);
+        }
+      }}
       className={cn(
         "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-14",
         compactSearchOpen &&
@@ -316,9 +337,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 }}
                 onKeyDown={handleSearchKeyDown}
                 onFocus={() => setCompactSearchOpen(true)}
-                onBlur={() => {
-                  if (!isSearching) setCompactSearchOpen(false);
-                }}
                 placeholder={gt`Search`}
                 aria-label={gt`Search settings`}
                 role="combobox"

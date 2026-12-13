@@ -1,3 +1,4 @@
+import { useServerConfigs } from "../../state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentId,
@@ -12,6 +13,7 @@ import { use, useState, useSyncExternalStore } from "react";
 import { formatBytes } from "../../lib/formatBytes";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
+import { useCanOpenAgentStorage } from "../settings/AgentStorageUsage";
 import { HiddenThreadContext } from "./backgroundThread";
 import {
   type HostStorageSummary,
@@ -157,7 +159,11 @@ export function ThreadDetailsMachineLoad({
     readDocumentVisible,
     readServerDocumentVisible,
   );
-  const pollingActive = !hiddenThread && documentVisible;
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
+  // A server without the RPC would reject every poll, quietly and forever.
+  const supported = capabilities?.hostResources === true;
+  const canOpenStorage = useCanOpenAgentStorage(environmentId);
+  const pollingActive = supported && !hiddenThread && documentVisible;
   const result = useAtomValue(
     pollingActive
       ? serverEnvironment.liveHostResources({ environmentId, input: {} })
@@ -238,6 +244,8 @@ export function ThreadDetailsMachineLoad({
             fill={storage.primary.usedPercent}
             tone={toneOf(pressure?.disk)}
             muted
+            // Settings only lists storage it can measure for this session.
+            opensStorageOf={canOpenStorage ? environmentId : undefined}
             value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
             ariaValue={gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`}
             tooltip={

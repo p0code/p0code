@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { AgentStorageUsage } from "./AgentStorageUsage";
+import { SettingsPageContainer } from "./settingsLayout";
 
 const actions = vi.hoisted(() => ({
   inspect: vi.fn(),
@@ -56,4 +57,24 @@ it("previews storage on the selected machine and confirms only its quoted cleanu
   });
   await expect.element(screen.getByRole("status")).toHaveTextContent("Recovered 80 B.");
   expect(actions.inspect).toHaveBeenCalledTimes(2);
+});
+
+it("measures at once when a see-what's-using-space link lands on it", async () => {
+  actions.inspect.mockClear().mockResolvedValue({
+    _tag: "Success",
+    value: {
+      sizes: { tools: 0, caches: 0, userdata: 0, worktrees: 500, other: 0 },
+      plan: "quote",
+      reclaimable: 0,
+      busy: false,
+    },
+  });
+  await using screen = await render(
+    <SettingsPageContainer>
+      <AgentStorageUsage environmentId={EnvironmentId.make("remote")} label="Remote" />
+    </SettingsPageContainer>,
+    { router: "/#storage-remote" },
+  );
+  await expect.element(screen.getByText("500 B in the p0code home folder")).toBeVisible();
+  expect(actions.inspect).toHaveBeenCalledOnce();
 });

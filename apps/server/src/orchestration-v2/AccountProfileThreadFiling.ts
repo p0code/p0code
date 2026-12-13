@@ -5,24 +5,38 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import { forkParked } from "../serverActivation.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
 /**
  * Files each new listed thread under the active account profile, so "No project" threads separate
  * like projects do, and forgets deleted threads (their profile and team entries). Threads under a
- * filed project need no entry.
+ * filed project need no entry; a scratch project is never filed as a whole, so its threads always
+ * get one.
  */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const settings = yield* ServerSettings.ServerSettingsService;
+    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const file = Effect.fn("AccountProfileThreadFiling.file")(function* (
       event: OrchestrationV2DomainEvent,
     ) {
       if (event.type === "thread.created") {
         if (!isListedThreadLineage(event.payload.lineage)) return;
-        const patch = newThreadAccountProfilePatch(yield* settings.getSettings, event.payload);
+        const current = yield* settings.getSettings;
+        // Only a project-level entry can suppress this filing, and a scratch project's is inert.
+        const isScratchProject = Object.hasOwn(
+          current.projectAccountProfileIds,
+          event.payload.projectId,
+        )
+          ? yield* folders.isScratchProject(event.payload.projectId)
+          : undefined;
+        const patch = newThreadAccountProfilePatch(current, {
+          ...event.payload,
+          isScratchProject,
+        });
         if (patch !== undefined) yield* settings.updateSettings(patch);
       } else if (event.type === "thread.deleted") {
         const current = yield* settings.getSettings;

@@ -21,19 +21,34 @@ describe("thread details items", () => {
       legacy: false,
       items: { usage: true, retired: false, gitActions: false },
       usage: true,
-      context: false,
+      context: true,
       gitActions: false,
     },
-  ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
+  ])(
+    "resolves Usage from overrides and the retired Labs flag, and Context from overrides: %o",
+    (row) => {
+      const visibility = resolveThreadDetailsVisibility({
+        threadDetailsItems: row.items,
+        threadDetailsUsageEnabled: row.legacy,
+      });
+      expect(visibility.usage).toBe(row.usage);
+      expect(visibility.context).toBe(row.context);
+      // Context window and Machine load show by default; Usage limits still opt in.
+      expect(visibility.machineLoad).toBe(true);
+      expect(visibility.servers).toBe(true);
+      expect(visibility.gitActions).toBe(row.gitActions);
+      expect(visibility.repositories).toBe(false);
+    },
+  );
+
+  it("honors an explicit opt-out of Context window and Machine load", () => {
     const visibility = resolveThreadDetailsVisibility({
-      threadDetailsItems: row.items,
-      threadDetailsUsageEnabled: row.legacy,
+      threadDetailsItems: { context: false, machineLoad: false },
+      threadDetailsUsageEnabled: true,
     });
-    expect(visibility.usage).toBe(row.usage);
-    expect(visibility.context).toBe(row.context);
-    expect(visibility.servers).toBe(true);
-    expect(visibility.gitActions).toBe(row.gitActions);
-    expect(visibility.repositories).toBe(false);
+    expect(visibility.context).toBe(false);
+    expect(visibility.machineLoad).toBe(false);
+    expect(visibility.usage).toBe(true);
   });
 
   it.each([{}, { gitActions: false }])(

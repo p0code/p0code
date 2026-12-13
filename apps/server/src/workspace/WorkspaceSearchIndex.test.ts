@@ -1,4 +1,5 @@
 import { FileFinder, type GrepResult } from "@ff-labs/fff-node";
+import * as NodeOS from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterEach, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -17,6 +18,38 @@ const testLayer = VcsProcess.layer.pipe(Layer.provideMerge(NodeServices.layer));
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+it.live("refuses to index the home folder on macOS, even with a trailing slash", () =>
+  Effect.gen(function* () {
+    const create = vi.spyOn(FileFinder, "create");
+    const error = yield* WorkspaceSearchIndex.make(`${NodeOS.homedir()}/`).pipe(Effect.flip);
+    expect(create).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(WorkspaceSearchIndex.WorkspaceSearchIndexCreateFailed);
+    expect(error.reason).toContain("add a subfolder");
+  }).pipe(Effect.provide(testLayer), Effect.provideService(HostProcess.Platform, "darwin")),
+);
+
+it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "refuses a home folder reached through a symlink",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-home-link-" });
+      const parent = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-home-link-parent-",
+      });
+      const link = path.join(parent, "home");
+      yield* fileSystem.symlink(home, link);
+      const create = vi.spyOn(FileFinder, "create");
+      const error = yield* WorkspaceSearchIndex.make(link).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.flip,
+      );
+      expect(create).not.toHaveBeenCalled();
+      expect(error).toBeInstanceOf(WorkspaceSearchIndex.WorkspaceSearchIndexCreateFailed);
+    }).pipe(Effect.provide(testLayer), Effect.provideService(HostProcess.Platform, "darwin")),
+);
 
 it.live("answers content searches with git grep while a slow content index builds", () =>
   Effect.gen(function* () {
@@ -41,7 +74,7 @@ it.live("answers content searches with git grep while a slow content index build
     }
     const cwd = path.join(repoRoot, "project");
     yield* fileSystem.makeDirectory(cwd);
-    yield* fileSystem.writeFileString(path.join(cwd, ".gitignore"), "ignored.txt\n");
+    yield* fileSystem.writeFileString(path.join(cwd, ".gitignore"), "ignored.txt\ndata/\n");
     yield* fileSystem.makeDirectory(path.join(cwd, "src"));
     yield* fileSystem.writeFileString(
       path.join(cwd, "src/a.ts"),
@@ -49,9 +82,26 @@ it.live("answers content searches with git grep while a slow content index build
     );
     yield* fileSystem.writeFileString(path.join(cwd, "ignored.txt"), "needle\n");
     // fff leaves out what `.ignore` excludes, so git results must leave it out too.
-    yield* fileSystem.writeFileString(path.join(cwd, ".ignore"), "out/\n");
+    yield* fileSystem.writeFileString(path.join(cwd, ".ignore"), "out/\n!data/\n");
     yield* fileSystem.makeDirectory(path.join(cwd, "out/deep"), { recursive: true });
     yield* fileSystem.writeFileString(path.join(cwd, "out/deep/g.txt"), "needle\n");
+    // Git grep reads a file whole, so it must not be given one over fff's 10 MiB cap: untracked,
+    // under a folder `.ignore` re-includes, or tracked with a small blob behind a clean filter.
+    const oversized = Buffer.alloc(10 * 1024 * 1024 + 64, " ");
+    oversized.write("needle kiwi\n");
+    const git = (...args: ReadonlyArray<string>) =>
+      vcsProcess.run({ operation: "test.git", command: "git", args, cwd });
+    yield* fileSystem.writeFile(path.join(cwd, "oversized.txt"), oversized);
+    yield* fileSystem.makeDirectory(path.join(cwd, "data"));
+    yield* fileSystem.writeFile(path.join(cwd, "data/large.txt"), oversized);
+    yield* fileSystem.writeFileString(path.join(cwd, "data/small.txt"), "kiwi\n");
+    yield* git("config", "filter.pointer.clean", "git hash-object --stdin");
+    yield* fileSystem.writeFileString(
+      path.join(repoRoot, ".git/info/attributes"),
+      "*.bin filter=pointer\n",
+    );
+    yield* fileSystem.writeFile(path.join(cwd, "filtered.bin"), oversized);
+    yield* git("add", "filtered.bin");
 
     let isWarmupComplete = false;
     const grep = vi.fn(async () => ({
@@ -115,6 +165,9 @@ it.live("answers content searches with git grep while a slow content index build
       truncated: false,
     });
     expect((yield* search({ caseSensitive: true, wholeWord: true })).matches).toEqual([]);
+    expect((yield* search({ query: "kiwi" })).matches.map((match) => match.path)).toEqual([
+      "data/small.txt",
+    ]);
     expect((yield* search({ query: "a.b" })).matches.map((match) => match.matchRanges)).toEqual([
       [{ start: 8, end: 11 }],
     ]);
@@ -319,6 +372,18 @@ it.live("answers content searches with git grep while a slow content index build
       }
       yield* fileSystem.remove(path.join(cwd, newlinePath));
     }
+
+    // More oversized files than fit on git's command line: git would read the rest whole, so the
+    // search waits for the index instead.
+    yield* fileSystem.makeDirectory(path.join(cwd, "many"));
+    for (let index = 0; index < 100; index += 1) {
+      yield* fileSystem.link(
+        path.join(cwd, "oversized.txt"),
+        path.join(cwd, `many/${String(index).padEnd(200, "x")}.txt`),
+      );
+    }
+    expect((yield* Effect.flip(search({})))._tag).toBe("WorkspaceSearchIndexScanTimedOut");
+    yield* fileSystem.remove(path.join(cwd, "many"), { recursive: true });
 
     isWarmupComplete = true;
     yield* search({});

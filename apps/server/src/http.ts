@@ -576,15 +576,15 @@ export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
   "metadata",
   Effect.fnUntraced(function* (handlers) {
     const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-    return handlers.handle(
-      "descriptor",
-      Effect.fn("environment.metadata.descriptor")(function* (args) {
-        yield* annotateEnvironmentRequest(args.endpoint.name);
-        const descriptor = yield* serverEnvironment.getDescriptor;
-        const origin = yield* yield* PublicOrigin;
-        return { ...descriptor, ...(origin === null ? {} : { publicOrigin: origin }) };
-      }),
-    );
+    const describe = Effect.fn("environment.metadata.descriptor")(function* (args: {
+      readonly endpoint: { readonly name: string };
+    }) {
+      yield* annotateEnvironmentRequest(args.endpoint.name);
+      const descriptor = yield* serverEnvironment.getDescriptor;
+      const origin = yield* yield* PublicOrigin;
+      return { ...descriptor, ...(origin === null ? {} : { publicOrigin: origin }) };
+    });
+    return handlers.handle("descriptor", describe).handle("descriptorAlias", describe);
   }),
 );
 
@@ -688,9 +688,9 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
         ),
         // The configured URL can carry a collector key under any query name.
         HttpObservability.redactingEveryUrlParam,
-        Effect.orElseSucceed(() =>
-          HttpServerResponse.text("Trace export failed.", { status: 502 }),
-        ),
+        // The spans are already recorded locally; a failure here would pause the browser
+        // exporter and drop later spans from local diagnostics too.
+        Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 204 })),
       );
   }).pipe(
     Effect.catchTags({

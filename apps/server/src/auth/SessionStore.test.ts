@@ -494,6 +494,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
+  it.effect("rejects tokens carrying a trailing segment", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const issued = yield* sessions.issue({ subject: "one-time-token" });
+      const ticket = yield* sessions.issueWebSocketToken(issued.sessionId);
+      expect((yield* Effect.flip(sessions.verify(`${issued.token}.extra`)))._tag).toBe(
+        "MalformedSessionTokenError",
+      );
+      expect((yield* Effect.flip(sessions.verify(`${issued.token}.`)))._tag).toBe(
+        "MalformedSessionTokenError",
+      );
+      expect(
+        (yield* Effect.flip(sessions.verifyWebSocketToken(`${ticket.token}.extra`)))._tag,
+      ).toBe("MalformedWebSocketTokenError");
+      expect((yield* Effect.flip(sessions.verifyWebSocketToken(`${ticket.token}.`)))._tag).toBe(
+        "MalformedWebSocketTokenError",
+      );
+      const renewable = { ttl: Duration.hours(1), renewalWindow: Duration.hours(2) };
+      const relay = yield* sessions.issue({ ...relaySessionInput, ...renewable });
+      const renewal = sessions.renew(`${relay.token}.extra`, {
+        proofKeyThumbprint: relaySessionInput.proofKeyThumbprint,
+        consumeProof: Effect.void,
+        ...renewable,
+      });
+      expect((yield* Effect.flip(renewal))._tag).toBe("MalformedSessionTokenError");
+    }).pipe(Effect.provide(layerSessionStore())),
+  );
+
   it.effect("extends a session once per step and refuses one that has ended", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

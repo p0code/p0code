@@ -28,7 +28,11 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 }));
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import {
+  UsageAccessDialog,
+  UsageAccessQuestion,
+  type UsageAccessPrompt,
+} from "./UsageAccessDialog";
 
 const environmentId = EnvironmentId.make("primary");
 const prompt = (driver: string): UsageAccessPrompt => ({
@@ -60,4 +64,45 @@ it("says what each agent's access reads and saves only the agents left on", asyn
     { driver: "claudeAgent", usageAccess: "allowed" },
     { driver: "codex", usageAccess: "denied" },
   ]);
+});
+
+it("keeps the Allow button on screen when the agent list overflows its scroll container", async () => {
+  state.config = Atom.make({ settings: { providerInstances: {} } });
+  const container = document.createElement("div");
+  container.style.cssText = "height: 20rem; overflow-y: auto;";
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <UsageAccessQuestion
+        prompts={Array.from({ length: 14 }, (_, index) => prompt(`agent${index}`))}
+      />
+    </RegistryContext.Provider>,
+    { container },
+  );
+  const allow = screen.getByRole("button", { name: "Allow", exact: true });
+  await expect.element(allow).toBeVisible();
+
+  const allowBox = allow.element().getBoundingClientRect();
+  const containerBox = container.getBoundingClientRect();
+  expect(allowBox.top).toBeGreaterThanOrEqual(containerBox.top - 1);
+  expect(allowBox.bottom).toBeLessThanOrEqual(containerBox.bottom + 1);
+});
+
+it("keeps the dialog's Allow button on screen when the agent list overflows the panel", async () => {
+  state.config = Atom.make({ settings: { providerInstances: {} } });
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <UsageAccessDialog
+        prompts={Array.from({ length: 14 }, (_, index) => prompt(`agent${index}`))}
+        onOpenChange={() => {}}
+      />
+    </RegistryContext.Provider>,
+  );
+  const allow = screen.getByRole("button", { name: "Allow", exact: true });
+  await expect.element(allow).toBeVisible();
+  // The popup animates in, so wait for it to settle inside the window.
+  await vi.waitFor(() => {
+    const allowBox = allow.element().getBoundingClientRect();
+    expect(allowBox.top).toBeGreaterThanOrEqual(0);
+    expect(allowBox.bottom).toBeLessThanOrEqual(window.innerHeight);
+  });
 });

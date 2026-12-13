@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,6 +23,12 @@ type Credentials struct {
 	// Local marks a sign-in made with this machine's own install; its URL is looked up
 	// again on every launch because the backend's port changes.
 	Local bool `json:"local,omitempty"`
+}
+
+// Expired reports whether the server has stopped accepting the token. A zero ExpiresAt
+// is a server that didn't say.
+func (c *Credentials) Expired(now time.Time) bool {
+	return !c.ExpiresAt.IsZero() && !now.Before(c.ExpiresAt)
 }
 
 // ParsePairingURL splits "https://host/pair#token=..." into the backend origin and the
@@ -178,10 +185,11 @@ func DeleteCredentials() error {
 
 // Environment is a saved sign-in to another machine, reached through a peer link.
 type Environment struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	URL   string `json:"url"`
-	Token string `json:"token"`
+	ID        string    `json:"id"`
+	Label     string    `json:"label"`
+	URL       string    `json:"url"`
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
 }
 
 func environmentsPath() (string, error) {
@@ -203,23 +211,27 @@ func LoadEnvironments() []Environment {
 	}
 	var envs []Environment
 	json.Unmarshal(b, &envs)
-	return envs
+	now := time.Now()
+	return slices.DeleteFunc(envs, func(e Environment) bool { return !e.ExpiresAt.IsZero() && !now.Before(e.ExpiresAt) })
 }
 
 // SaveEnvironment adds env, replacing an earlier sign-in to the same environment.
 func SaveEnvironment(env Environment) error {
+	others := slices.DeleteFunc(LoadEnvironments(), func(e Environment) bool { return e.ID == env.ID })
+	return writeEnvironments(append([]Environment{env}, others...))
+}
+
+// ForgetEnvironment deletes the saved sign-in to environment id.
+func ForgetEnvironment(id string) error {
+	return writeEnvironments(slices.DeleteFunc(LoadEnvironments(), func(e Environment) bool { return e.ID == id }))
+}
+
+func writeEnvironments(envs []Environment) error {
 	path, err := environmentsPath()
 	if err != nil {
 		return err
 	}
-	envs := LoadEnvironments()
-	out := []Environment{env}
-	for _, e := range envs {
-		if e.ID != env.ID {
-			out = append(out, e)
-		}
-	}
-	return writePrivate(path, out)
+	return writePrivate(path, envs)
 }
 
 // SignInAt exchanges a pairing credential at the first of urls that is environmentID.

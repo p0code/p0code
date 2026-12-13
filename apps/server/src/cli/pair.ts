@@ -3,6 +3,7 @@ import { AppHomeConfig } from "@t3tools/shared/appHome";
 import {
   type AuthEnvironmentScope,
   AuthStandardClientScopes,
+  ENVIRONMENT_DESCRIPTOR_PATHS,
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
   PortSchema,
@@ -51,7 +52,6 @@ import { authScopesFlag } from "./authScopes.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
 import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
 
-const WELL_KNOWN_ENVIRONMENT_PATH = "/.well-known/p0/environment";
 const PAIR_PROBE_TIMEOUT = Duration.millis(2_500);
 // Tailscale's first HTTPS request may take seconds to provision a certificate.
 const TAILSCALE_PROBE_ATTEMPTS = 5;
@@ -212,6 +212,10 @@ const resolveTailscaleLocalTarget = (
   return { localPort: state.port };
 };
 
+/**
+ * The QR code, URL, and app link all carry the token, so they are printed together or not at all.
+ * Hidden output (the default off a terminal) is safe to paste into a log or report.
+ */
 const formatPairOutput = (input: {
   readonly serverLabel: string;
   readonly origin: string;
@@ -219,28 +223,30 @@ const formatPairOutput = (input: {
   readonly token: string;
   readonly expiresAt: DateTime.Utc;
   readonly notes: ReadonlyArray<string>;
-  /** Plaintext credentials are opt-in, so captured output is safe to paste into a report. */
   readonly showToken: boolean;
-}): string => {
-  const displayPairingUrl = input.showToken
-    ? input.pairingUrl
-    : stripPairingTokenFromUrl(new URL(input.pairingUrl)).toString();
-  return [
+}): string =>
+  [
     `Pairing with ${input.serverLabel} (${input.origin}).`,
     "",
-    renderTerminalQrCode(input.pairingUrl),
-    "",
-    `Pairing URL: ${displayPairingUrl}`,
-    `App link: ${buildPairingAppLink(displayPairingUrl)}`,
-    ...(input.showToken ? [`Token: ${input.token}`] : []),
+    ...(input.showToken
+      ? [
+          renderTerminalQrCode(input.pairingUrl),
+          "",
+          `Pairing URL: ${input.pairingUrl}`,
+          `App link: ${buildPairingAppLink(input.pairingUrl)}`,
+          `Token: ${input.token}`,
+        ]
+      : [`Pairing URL: ${stripPairingTokenFromUrl(new URL(input.pairingUrl)).toString()}`]),
     `Expires: ${DateTime.formatIso(input.expiresAt)}`,
     ...(input.showToken
       ? []
-      : ["", "Note: The token is hidden from this output. Pass --show-token to print it."]),
+      : [
+          "",
+          "Note: The token, QR code, and app link are hidden to keep the token out of logs (the default when output is not a terminal). Re-run with --show-token to print them.",
+        ]),
     ...input.notes.flatMap((note) => ["", `Note: ${note}`]),
     "",
   ].join("\n");
-};
 
 type EnvironmentProbeResult =
   | { readonly _tag: "descriptor"; readonly descriptor: ExecutionEnvironmentDescriptor }
@@ -254,20 +260,35 @@ const probeEnvironmentDescriptor: (
 )(
   function* (baseUrl: string) {
     const client = yield* HttpClient.HttpClient;
-    const request = HttpClientRequest.get(new URL(WELL_KNOWN_ENVIRONMENT_PATH, baseUrl).toString());
-    const response = yield* client.execute(request).pipe(
-      Effect.timeout(PAIR_PROBE_TIMEOUT),
-      Effect.mapError(() => ({ _tag: "unreachable" }) as const),
-    );
-    // Gateway errors identify stale proxy mappings that pairing may repair.
-    if (response.status === 502 || response.status === 503 || response.status === 504) {
-      return { _tag: "unreachable" } as const;
+    // Servers of different ages answer different paths; anything else (the web app's HTML
+    // fallback, a 404, a proxy failing one path) means "try the next one".
+    let unreachable = false;
+    for (const path of ENVIRONMENT_DESCRIPTOR_PATHS) {
+      const request = HttpClientRequest.get(new URL(path, baseUrl).toString());
+      const outcome = yield* client.execute(request).pipe(
+        Effect.mapError(() => ({ _tag: "unreachable" }) as const),
+        Effect.flatMap((response): Effect.Effect<EnvironmentProbeResult> =>
+          // Gateway errors identify stale proxy mappings that pairing may repair.
+          response.status === 502 || response.status === 503 || response.status === 504
+            ? Effect.succeed({ _tag: "unreachable" } as const)
+            : HttpClientResponse.filterStatusOk(response).pipe(
+                Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)),
+                Effect.map((descriptor) => ({ _tag: "descriptor", descriptor }) as const),
+                Effect.orElseSucceed(() => ({ _tag: "not-a-p0-server" }) as const),
+              ),
+        ),
+        // Covers the body too, so a port occupant that stalls after its headers cannot hang pair.
+        Effect.timeoutOrElse({
+          duration: PAIR_PROBE_TIMEOUT,
+          orElse: () => Effect.succeed<EnvironmentProbeResult>({ _tag: "unreachable" }),
+        }),
+      );
+      if (outcome._tag === "descriptor") return outcome;
+      if (outcome._tag === "unreachable") unreachable = true;
     }
-    const descriptor = yield* HttpClientResponse.filterStatusOk(response).pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)),
-      Effect.mapError(() => ({ _tag: "not-a-p0-server" }) as const),
-    );
-    return { _tag: "descriptor", descriptor } as const;
+    return unreachable
+      ? ({ _tag: "unreachable" } as const)
+      : ({ _tag: "not-a-p0-server" } as const);
   },
   Effect.catch((outcome) => Effect.succeed(outcome)),
 );
@@ -540,9 +561,9 @@ const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
 
 const showTokenFlag = Flag.Boolean("show-token").pipe(
   Flag.withDescription(
-    "Print the pairing token and a pairing URL that contains it. Off by default so captured output stays safe.",
+    "Print the token, QR code, and a pairing URL that contains it. On by default only when stdout is a terminal, so captured output stays safe; --no-show-token hides it there too.",
   ),
-  Flag.withDefault(false),
+  Flag.optional,
 );
 
 export const pairCommand = Command.make("pair", {
@@ -635,7 +656,7 @@ export const pairCommand = Command.make("pair", {
           token: issued.credential,
           expiresAt: issued.expiresAt,
           notes,
-          showToken: flags.showToken,
+          showToken: Option.getOrElse(flags.showToken, () => process.stdout.isTTY === true),
         }),
       );
     }).pipe(Effect.provide(FetchHttpClient.layer)),

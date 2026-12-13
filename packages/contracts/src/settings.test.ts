@@ -13,6 +13,7 @@ import {
   ClientSettingsPatch,
   ClientServerSettingsPatch,
   ClaudeSettings,
+  CodexSettings,
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
   idleCompactionPatch,
@@ -43,6 +44,7 @@ const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSet
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+const decodeCodexSettings = Schema.decodeUnknownSync(CodexSettings);
 
 it("drops theme defaults from a client's settings patch", () => {
   expect(
@@ -270,6 +272,14 @@ describe("ServerSettings secret providers", () => {
   });
 });
 
+describe("Codex remote control setting", () => {
+  it("stays off for settings saved before the toggle existed", () => {
+    expect(decodeCodexSettings({}).remoteControl).toBe(false);
+    expect(decodeCodexSettings({ remoteControl: true }).remoteControl).toBe(true);
+    expect(decodeCodexSettings({ remoteControl: false }).remoteControl).toBe(false);
+  });
+});
+
 describe("custom model settings", () => {
   const capabilities = {
     optionDescriptors: [
@@ -290,6 +300,12 @@ describe("custom model settings", () => {
       "bare-slug",
       { slug: "named", name: "Named", capabilities },
     ]);
+  });
+
+  it("defaults Remote Control off for settings saved before it existed", () => {
+    expect(decodeClaudeSettings({}).remoteControl).toBe(false);
+    expect(decodeClaudeSettings({ remoteControl: true }).remoteControl).toBe(true);
+    expect(decodeClaudeSettings({ remoteControl: false }).remoteControl).toBe(false);
   });
 });
 

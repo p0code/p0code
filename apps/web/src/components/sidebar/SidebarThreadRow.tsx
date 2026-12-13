@@ -109,6 +109,7 @@ import {
   animateSidebarLayoutChanges,
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
+  type SidebarSection,
   resolveThreadLastVisitedAt,
   resolveWorkingStartedAt,
   useRetainedValue,
@@ -261,6 +262,8 @@ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
 // The compact provider's instance badge hangs 0.1875rem past the icon's right and bottom edges.
 // A clipped line ending in it keeps that much room past its right edge without moving its items.
 const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
+const DIMMED_PROJECT_ICON_CLASS_NAME =
+  "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
 
 function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
@@ -700,6 +703,9 @@ type SidebarThreadRowProps = {
   activeGroup?: boolean | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
+  environmentNamedInHeader?: boolean;
+  /** Read by the list motion, which fades a row that moves into or out of Working. */
+  section?: SidebarSection | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1477,11 +1483,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <ProjectFavicon
       project={props.project}
       fallbackProjects={projectIconFallbacks}
-      className="size-4 shrink-0"
+      className={cn(
+        "size-4 shrink-0",
+        variant === "outline" &&
+          variantAction === "unsettle" &&
+          `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
+      )}
     />
   ) : null;
+  // Folder headers and card project labels can already identify this machine.
+  const environmentNamedInHeader =
+    props.environmentNamedInHeader ||
+    (variant === "card" &&
+      [props.layout.top, props.layout.middle, props.layout.bottom].some((tokens) =>
+        tokens.some((token) => token.id === "projectName"),
+      ) &&
+      !!props.environmentLabel &&
+      props.projectDisplayName?.endsWith(` · ${props.environmentLabel}`));
   const compactEnvironment =
-    props.environmentLabel === null ? null : (
+    props.environmentLabel === null || environmentNamedInHeader ? null : (
       <SharedTooltipTrigger
         render={
           <span
@@ -1618,7 +1638,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         ) : null;
       case "environment":
-        if (props.environmentLabel === null) return null;
+        if (props.environmentLabel === null || environmentNamedInHeader) return null;
         return token.form === "compact" ? (
           compactEnvironment
         ) : (
@@ -1813,6 +1833,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     return (
       <li
         data-thread-item={threadKey}
+        data-sidebar-section={props.section}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
@@ -1889,7 +1910,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
                   (!props.isActive || variantAction === "unsettle") &&
-                    "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+                    DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
                 {props.project ? (
@@ -2101,6 +2122,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   return (
     <li
       data-thread-item={threadKey}
+      data-sidebar-section={props.section}
       {...sortableRootProps}
       {...(fileDropHandlers ?? {})}
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows

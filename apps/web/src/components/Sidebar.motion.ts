@@ -3,7 +3,39 @@ const rowTravel = (height: number) => Math.min(height, 40);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
 const MAX_FADED_ROWS_PER_UPDATE = 40;
 
-type RowPosition = { top: number; left: number; width: number; height: number };
+type RowPosition = {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  section: string | undefined;
+  /** The row this box belongs to; a remount (a card turning slim) keeps the same identity. */
+  identity: string | null;
+};
+
+// Starting or finishing a run can carry a row across the whole list, so it fades out at its old
+// place and in at its new one instead of sliding.
+const crossesWorking = (from: RowPosition, to: RowPosition) =>
+  from.section !== to.section && (from.section === "working" || to.section === "working");
+
+/**
+ * The list row a direct child draws. Rows key on their thread, headings and markers on their
+ * sidebar row id, so a child that is unmounted and mounted again in one update is the same row.
+ */
+function rowIdentity(node: HTMLElement): string | null {
+  const own = node.dataset.threadItem ?? node.dataset.sidebarRow;
+  if (own !== undefined) return own;
+  const child = node.querySelector<HTMLElement>("[data-thread-item], [data-sidebar-row]");
+  return child?.dataset.threadItem ?? child?.dataset.sidebarRow ?? null;
+}
+
+/** Whether a fading copy at this box would paint over a row the list still shows. */
+function overlapsLiveRow(top: number, height: number, live: ReadonlyArray<RowPosition>): boolean {
+  const bottom = top + height;
+  return live.some(
+    (row) => row.height > 0 && row.top < bottom - 0.5 && row.top + row.height > top + 0.5,
+  );
+}
 
 function progress(animation: Animation) {
   return animation.playState === "finished"
@@ -162,23 +194,46 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
               left: node.offsetLeft,
               width: node.offsetWidth,
               height: node.offsetHeight,
+              section: node.dataset.sidebarSection,
+              identity: rowIdentity(node),
             },
           ]),
       );
+      // Rows that fade out and back in instead of moving.
+      const crossed = new Set<HTMLElement>();
       let fadeCount = 0;
       if (positions !== null) {
         for (const [node, position] of positions) {
-          if (!next.has(node) && position.height > 0) fadeCount++;
+          const nextPosition = next.get(node);
+          if (nextPosition !== undefined && crossesWorking(position, nextPosition)) {
+            crossed.add(node);
+          }
+          if ((!nextPosition || crossed.has(node)) && position.height > 0) fadeCount++;
         }
         for (const [node, position] of next) {
-          if (!positions.has(node) && position.height > 0) fadeCount++;
+          if ((!positions.has(node) || crossed.has(node)) && position.height > 0) fadeCount++;
         }
       }
+      const kept = (node: HTMLElement) => next.has(node) && !crossed.has(node);
       const shouldAnimate =
         animate &&
         positions !== null &&
         !reducedMotion?.matches &&
         fadeCount <= MAX_FADED_ROWS_PER_UPDATE;
+      // Rows that arrived after a copy was made can land on it; a fading copy never paints over
+      // anything the list shows now.
+      if (shouldAnimate) {
+        const livePositions = [...next.values()];
+        for (const [clone, animation] of exiting) {
+          const top = Number.parseFloat(clone.style.top);
+          const height = Number.parseFloat(clone.style.height);
+          if (!Number.isFinite(top) || !Number.isFinite(height)) continue;
+          if (!overlapsLiveRow(top, height, livePositions)) continue;
+          animation.cancel();
+          clone.remove();
+          exiting.delete(clone);
+        }
+      }
       // A removal near the bottom shrinks the list and the browser clamps scrollTop, moving
       // every row on screen; offsets include that shift so those rows slide instead of jump.
       let shift = 0;
@@ -205,15 +260,41 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       };
       if (!shouldAnimate) clearFades();
       else {
+        const liveIdentities = new Set(
+          [...next.keys()].flatMap((node) => {
+            const identity = rowIdentity(node);
+            return identity === null ? [] : [identity];
+          }),
+        );
+        // Only rows that were not there before, or that cross Working, appear in a vacated slot
+        // at once; a row that moves up into it slides from its old place, so a fade under it reads.
+        const arrivingPositions = [...next].flatMap(([node, position]) =>
+          positions!.has(node) && !crossed.has(node) ? [] : [position],
+        );
         for (const [node, position] of next) {
-          const previousTop = positions!.get(node)?.top;
+          const previousTop = crossed.has(node) ? undefined : positions!.get(node)?.top;
           if (previousTop === undefined || previousTop + shift === position.top) continue;
           movedDelta.set(node, previousTop + remainingOffset(node) - position.top + shift);
         }
         for (const [node, position] of positions!) {
-          if (next.has(node)) continue;
-          const delta = ridingDelta(oldOrder, oldOrder.indexOf(node), (n) => next.has(n));
+          if (kept(node)) continue;
+          // A row that only remounted keeps showing its new box, so fading the old one would
+          // draw the same title twice. A row arriving in the vacated slot (the next Settled page,
+          // say) must not be painted over by the row that used to sit there.
+          const removed = !next.has(node);
+          if (removed && position.identity !== null && liveIdentities.has(position.identity)) {
+            continue;
+          }
+          const top = position.top + remainingOffset(node) + shift;
+          if (overlapsLiveRow(top, position.height, arrivingPositions)) continue;
+          const delta = ridingDelta(oldOrder, oldOrder.indexOf(node), kept);
           fadeOut(node, position, delta === undefined ? rowTravel(position.height) : -delta, shift);
+        }
+        // The clones above read these animations, so they stop only now.
+        for (const node of crossed) {
+          cancel(node);
+          entering.get(node)?.animation.cancel();
+          entering.delete(node);
         }
       }
       for (const [node, entry] of entering) {
@@ -229,9 +310,13 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         for (const [index, node] of nextOrder.entries()) {
           const position = next.get(node)!;
           const previousTop = positions!.get(node)?.top;
-          if (previousTop === undefined) {
+          if (previousTop === undefined || crossed.has(node)) {
             if (position.height > 0) {
-              const delta = ridingDelta(nextOrder, index, (n) => positions!.has(n));
+              const delta = ridingDelta(
+                nextOrder,
+                index,
+                (n) => positions!.has(n) && !crossed.has(n),
+              );
               const travel = delta === undefined ? -rowTravel(position.height) : delta;
               const animation = node.animate(
                 [

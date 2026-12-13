@@ -23,20 +23,12 @@ const runsProjectCode = (block) =>
     block,
   );
 
-test("releases use Blacksmith only where someone is waiting, never on the schedule", () => {
+test("releases run on GitHub-hosted runners only", () => {
   const github = ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"];
-  const blacksmith = [
-    "blacksmith-4vcpu-ubuntu-2404",
-    "blacksmith-4vcpu-ubuntu-2404-arm",
-    "blacksmith-6vcpu-macos-26",
-  ];
-  const choice = /^\$\{\{ github\.event_name == 'schedule' && '(\S+)' \|\| '(\S+)' \}\}$/;
   for (const path of ["workflows/release.yml", "workflows/release-desktop.yml"]) {
     for (const [, runner] of read(path).matchAll(/^ +(?:runs-on|runner): (\S.*)$/gm)) {
       if (runner.startsWith("${{ inputs.")) continue;
-      const [, scheduled = runner, started] = choice.exec(runner) ?? [];
-      assert.ok(github.includes(scheduled), `${path}: ${runner}`);
-      if (started !== undefined) assert.ok(blacksmith.includes(started), `${path}: ${runner}`);
+      assert.ok(github.includes(runner), `${path}: ${runner}`);
     }
   }
 });

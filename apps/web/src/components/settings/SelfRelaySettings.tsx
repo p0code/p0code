@@ -29,10 +29,7 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
   const gt = useGT();
   const m = useMessages();
   const [relayUrl, setRelayUrl] = useState("");
-  const [configRelayUrl, setConfigRelayUrl] = useState("");
-  const status = useEnvironmentQuery(
-    serverEnvironment.relayStatus({ environmentId, input: { relayUrl: configRelayUrl } }),
-  );
+  const status = useEnvironmentQuery(serverEnvironment.relayStatus({ environmentId, input: {} }));
   const canLink = useAtomValue(serverEnvironment.relayLink.permissionAtom(environmentId));
   const canUnlink = useAtomValue(serverEnvironment.relayUnlink.permissionAtom(environmentId));
   const canExpose = useAtomValue(serverEnvironment.relayExposePort.permissionAtom(environmentId));
@@ -125,6 +122,11 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
               {status.data.connected ? gt`Connected` : gt`Reconnecting`} · {gt`Certificate`}:{" "}
               {status.data.certificate}
             </p>
+            {status.data.problem ? (
+              <p role="status" className="text-sm text-destructive">
+                {status.data.problem}
+              </p>
+            ) : null}
             <Button
               disabled={!canUnlink || busy}
               onClick={async () => {
@@ -160,7 +162,6 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
                   value={relayUrl}
                   disabled={busy}
                   onChange={(event) => setRelayUrl(event.target.value)}
-                  onBlur={() => setConfigRelayUrl(relayUrl.trim())}
                 />
               </label>
               {!form.advanced ? (
@@ -223,13 +224,6 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
                     : m(msg("Sign in and link"))}
               </Button>
             </form>
-            {status.data?.signupUrl && !form.advanced ? (
-              <p className="text-sm">
-                <a href={status.data.signupUrl} target="_blank" rel="noreferrer">
-                  {m(msg("Create account"))}
-                </a>
-              </p>
-            ) : null}
             <Button
               variant="ghost"
               size="sm"

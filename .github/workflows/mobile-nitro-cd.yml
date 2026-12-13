@@ -53,7 +53,7 @@ jobs:
   ios-testflight:
     name: iOS TestFlight
     if: github.repository == 'pingdotgg/t3code' && (github.event_name == 'push' || inputs.platform == 'ios' || inputs.platform == 'all')
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: xcode-27
     timeout-minutes: 60
     permissions:
       contents: read
@@ -334,7 +334,7 @@ jobs:
   android-apk:
     name: Android Release APK
     if: github.repository == 'pingdotgg/t3code' && (github.event_name == 'push' || inputs.platform == 'android' || inputs.platform == 'all')
-    runs-on: blacksmith-32vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -365,17 +365,10 @@ jobs:
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
           } >> "$GITHUB_ENV"
 
-      - name: Mount Android build cache
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        with:
-          key: ${{ github.repository }}-nitro-android-apk
-          path: ~/.cache/t3-nitro-android-apk
-
       - name: Configure Gradle and ccache
         run: |
           mkdir -p "$GRADLE_USER_HOME" "$CCACHE_DIR"
           printf 'org.gradle.caching=true\norg.gradle.daemon=false\n' > "$GRADLE_USER_HOME/gradle.properties"
-          sudo sed -i 's|http://|https://|g' /etc/apt/blacksmith-ubuntu-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update -qq && sudo apt-get install -y -qq ccache ninja-build
           ccache --zero-stats
 

@@ -231,6 +231,8 @@ export const ProjectCostAmount = Schema.Struct({
   /** Some models have no known price, so the real cost is higher. */
   partial: Schema.Boolean,
   unpricedModels: Schema.Array(TrimmedNonEmptyString),
+  /** A fork's share of `costUsd` spent before the fork, in the thread it came from. */
+  inheritedCostUsd: Schema.optional(Schema.Number),
 });
 export type ProjectCostAmount = typeof ProjectCostAmount.Type;
 

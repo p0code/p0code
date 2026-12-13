@@ -50,6 +50,7 @@ interface FakeCodexInput {
   stderr?: string;
   requireImage?: boolean;
   requireServiceTier?: string;
+  requireApprovalPolicy?: string;
   requireReasoningEffort?: string;
   forbidReasoningEffort?: boolean;
   requireArg?: string;
@@ -61,12 +62,16 @@ interface FakeCodexInput {
   requireInstructions?: string;
   requireMcpServersOff?: ReadonlyArray<string>;
   requireOriginator?: string;
+  requireCanonicalOutputPath?: boolean;
+  requireDaybreakOff?: boolean;
+  cliProbeVersion?: string | null | undefined;
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
   const check = JSON.stringify({
     requireImage: input.requireImage ?? false,
     requireServiceTier: input.requireServiceTier ?? null,
+    requireApprovalPolicy: input.requireApprovalPolicy ?? null,
     requireReasoningEffort: input.requireReasoningEffort ?? null,
     forbidReasoningEffort: input.forbidReasoningEffort ?? false,
     requireArg: input.requireArg ?? null,
@@ -78,6 +83,9 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireInstructions: input.requireInstructions ?? null,
     requireMcpServersOff: input.requireMcpServersOff ?? [],
     requireOriginator: input.requireOriginator ?? null,
+    requireCanonicalOutputPath: input.requireCanonicalOutputPath ?? false,
+    requireDaybreakOff: input.requireDaybreakOff ?? false,
+    cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
     stderr: input.stderr ?? null,
     output: input.output,
     exitCode: input.exitCode ?? 0,
@@ -91,6 +99,10 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         'import * as NodeFS from "node:fs";',
         `const check = ${check};`,
         "const args = process.argv.slice(2);",
+        'if (args.includes("--version")) {',
+        '  console.log(check.cliProbeVersion === null ? "unknown" : `codex-cli ${check.cliProbeVersion}`);',
+        "  process.exit(0);",
+        "}",
         'const isMcpList = args.includes("mcp") && args.includes("list");',
         ...(input.lifecycle === undefined
           ? []
@@ -110,18 +122,26 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "let outputPath = null;",
         "let seenImage = false;",
         'let seenServiceTier = "";',
+        'let seenApprovalPolicy = "";',
+        "let seenApprovalPolicyCount = 0;",
         'let seenReasoningEffort = "";',
+        "let daybreak = true;",
         'let instructions = "";',
         "for (let index = 0; index < args.length; index += 1) {",
         '  if (args[index] === "--image") {',
         "    index += 1;",
         "    if (args[index]) seenImage = true;",
-        '  } else if (args[index] === "--config") {',
+        '  } else if (args[index] === "--config" || args[index] === "-c") {',
         "    index += 1;",
         '    const value = args[index] ?? "";',
+        '    if (value.startsWith("daybreak=")) daybreak = JSON.parse(value.slice("daybreak=".length));',
         '    if (value.startsWith("developer_instructions=")) instructions = JSON.parse(value.slice("developer_instructions=".length));',
         '    if (value.startsWith("service_tier=")) seenServiceTier = value;',
+        '    if (value.startsWith("approval_policy=")) { seenApprovalPolicy = value; if (value === `approval_policy="${check.requireApprovalPolicy}"`) seenApprovalPolicyCount += 1; }',
         '    if (value.startsWith("model_reasoning_effort=")) seenReasoningEffort = value;',
+        '  } else if (args[index]?.startsWith("--config=") || args[index]?.startsWith("-c=")) {',
+        '    const value = args[index].slice(args[index].indexOf("=") + 1);',
+        '    if (value.startsWith("approval_policy=")) { seenApprovalPolicy = value; if (value === `approval_policy="${check.requireApprovalPolicy}"`) seenApprovalPolicyCount += 1; }',
         '  } else if (args[index] === "--output-last-message") {',
         "    index += 1;",
         "    outputPath = args[index] ?? null;",
@@ -161,10 +181,14 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "for (const name of check.requireMcpServersOff) {",
         '  if (!offServers.has(name)) fail("MCP server left on: " + name, 13);',
         "}",
+        'if (check.requireDaybreakOff && daybreak) fail("Daybreak is unavailable for this model", 15);',
         "if (check.requireOriginator !== null && process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE !== check.requireOriginator) {",
         '  fail("unexpected originator: " + process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE, 14);',
         "}",
         'if (check.requiredCwd !== null && process.cwd() !== check.requiredCwd) fail("cannot inspect checkout", 10);',
+        "if (check.requireCanonicalOutputPath && outputPath !== null && NodeFS.realpathSync(outputPath) !== outputPath) {",
+        '  fail("output path is not canonical: " + outputPath, 16);',
+        "}",
         'if (check.requireInstructions !== null && !instructions.includes(check.requireInstructions)) fail("missing writer task", 11);',
         "if (check.requireArg !== null && !originalArgs.includes(` ${check.requireArg} `)) {",
         '  fail("missing arg: " + check.requireArg, 8);',
@@ -178,6 +202,18 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '  seenServiceTier !== `service_tier="${check.requireServiceTier}"`',
         ") {",
         '  fail("unexpected service tier config: " + seenServiceTier, 5);',
+        "}",
+        "if (",
+        "  check.requireApprovalPolicy !== null &&",
+        '  seenApprovalPolicy !== `approval_policy="${check.requireApprovalPolicy}"`',
+        ") {",
+        '  fail("unexpected approval policy config: " + seenApprovalPolicy, 15);',
+        "}",
+        "if (",
+        "  check.requireApprovalPolicy !== null &&",
+        "  seenApprovalPolicyCount !== 1",
+        ") {",
+        '  fail("approval policy config should appear exactly once: " + seenApprovalPolicyCount, 16);',
         "}",
         "if (",
         "  check.requireReasoningEffort !== null &&",
@@ -201,6 +237,15 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
       ].join("\n"),
     });
   });
+}
+
+function setTempDirectory(directory: string): () => void {
+  const previous = process.env.TMPDIR;
+  process.env.TMPDIR = directory;
+  return () => {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  };
 }
 
 function withFakeCodexEnv<A, E, R>(
@@ -407,6 +452,57 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect.each([
+    { cliVersion: null, strict: false, expected: true },
+    { cliVersion: "0.174.0", cliProbeVersion: "0.160.0", strict: true, expected: false },
+    { cliVersion: "0.161.0", cliProbeVersion: "0.161.0", strict: true, expected: true },
+    { cliVersion: "0.174.0", cliProbeVersion: null, strict: true, expected: false },
+  ])("turns off inherited Daybreak when the CLI accepts it ($cliVersion, strict=$strict)", (row) =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Background title" }),
+        cliVersion: row.cliVersion,
+        cliProbeVersion: row.cliProbeVersion,
+        launchArgs: `${row.strict ? "--strict-config " : ""}${row.expected ? "--config daybreak=true" : ""}`,
+        requireDaybreakOff: row.expected,
+        ...(row.expected ? {} : { forbidArg: "--config daybreak=false" }),
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Describe this change",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Background title");
+        }),
+    ),
+  );
+
+  it.effect("keeps approval policy never over launch args that allow escalation", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Remove default shapes" }),
+        // The environment override wins over launchArgs, so an ambient value cannot bypass this.
+        // Includes -c/inline forms and a dangling --config the exec filter drops.
+        environment: {
+          T3CODE_CODEX_LAUNCH_ARGS:
+            "--config 'approval_policy=\"on-request\"' -c approval_policy=on-request --config=approval_policy=on-request --config",
+        },
+        requireApprovalPolicy: "never",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Remove default shapes from characters",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Remove default shapes");
+        }),
+    ),
+  );
+
   it.effect("passes exec-safe launch args into codex exec", () =>
     withFakeCodexEnv(
       {
@@ -453,6 +549,34 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           expect(generated.branch).toBe("feat/background-generation");
         }),
     ),
+  );
+
+  it.effect("passes Codex a canonical output path when the temp directory is a symlink", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const realTemp = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-real-" });
+      const linkParent = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-link-" });
+      const linkedTemp = path.join(linkParent, "tmp");
+      yield* fs.symlink(realTemp, linkedTemp);
+      const restoreTempDirectory = setTempDirectory(linkedTemp);
+      yield* Effect.addFinalizer(() => Effect.sync(restoreTempDirectory));
+      yield* withFakeCodexEnv(
+        {
+          output: JSON.stringify({ title: "Canonical title" }),
+          requireCanonicalOutputPath: true,
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const result = yield* textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Describe this change",
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            });
+            expect(result.title).toBe("Canonical title");
+          }),
+      );
+    }),
   );
 });
 

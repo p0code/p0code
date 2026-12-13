@@ -31,12 +31,13 @@ type credential struct {
 	Username string `json:"username,omitempty"`
 }
 type revision struct {
-	Image    string
-	ImageID  string
-	Port     int
-	HostPort int
-	Env      map[string]string
-	At       time.Time
+	Image         string
+	ImageID       string
+	Port          int
+	HostPort      int
+	PortAutomatic bool `json:",omitempty"`
+	Env           map[string]string
+	At            time.Time
 }
 
 // One entry per change made to an app, newest last.
@@ -100,6 +101,14 @@ func (s store) access(fn func(*state) error) error {
 	return fn(&st)
 }
 
+func (s store) snapshot(fn func(*state) error) error {
+	st, err := s.read()
+	if err != nil {
+		return err
+	}
+	return fn(&st)
+}
+
 // Atomic state replacement lets auth read committed configuration without the deployment lock.
 func (s store) read() (state, error) {
 	path := filepath.Join(s.dir, "state.json")
@@ -116,34 +125,61 @@ func (s store) read() (state, error) {
 	return st, nil
 }
 
-func (s store) save(st *state) error {
+func (s store) prepare(st *state) (func() error, func(), error) {
 	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	commit, cleanup, err := prepareAtomic(filepath.Join(s.dir, "state.json"), data, 0600)
+	if err != nil {
+		return nil, nil, storageError("save server state", err)
+	}
+	return commit, cleanup, nil
+}
+
+func (s store) save(st *state) error {
+	commit, cleanup, err := s.prepare(st)
 	if err != nil {
 		return err
 	}
-	return atomicWrite(filepath.Join(s.dir, "state.json"), data, 0600)
+	defer cleanup()
+	return commit()
 }
 
 func atomicWrite(path string, data []byte, mode os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".p0server-*")
+	commit, cleanup, err := prepareAtomic(path, data, mode)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if err := f.Chmod(mode); err != nil {
-		return err
+	defer cleanup()
+	return commit()
+}
+
+// Prepare all bytes before the caller switches traffic; committing only renames the file.
+func prepareAtomic(path string, data []byte, mode os.FileMode) (commit func() error, cleanup func(), err error) {
+	f, err := os.CreateTemp(filepath.Dir(path), ".p0server-*")
+	if err != nil {
+		return nil, nil, err
 	}
-	if _, err := f.Write(data); err != nil {
-		return err
+	discard := func() { f.Close(); os.Remove(f.Name()) }
+	defer func() {
+		if err != nil {
+			discard()
+		}
+	}()
+	if err = f.Chmod(mode); err != nil {
+		return nil, nil, err
 	}
-	if err := f.Sync(); err != nil {
-		return err
+	if _, err = f.Write(data); err != nil {
+		return nil, nil, err
 	}
-	if err := f.Close(); err != nil {
-		return err
+	if err = f.Sync(); err != nil {
+		return nil, nil, err
 	}
-	return os.Rename(f.Name(), path)
+	if err = f.Close(); err != nil {
+		return nil, nil, err
+	}
+	return func() error { return os.Rename(f.Name(), path) }, discard, nil
 }
 
 func digest(value string) string {

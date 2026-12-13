@@ -12,11 +12,13 @@ import {
 } from "@t3tools/contracts";
 import { checkDeployProvider, type DeployProvider, PluginError } from "@t3tools/plugin-api";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
+import { makeDockerfileFor } from "../dockerfile.ts";
 import { DockerDeploy } from "./DockerDeploy.ts";
 
 export const DOCKER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
@@ -57,6 +59,9 @@ const stateOf = (app: DockerApp): DeploymentState => {
 export const makeDockerDeployProvider = Effect.gen(function* () {
   const docker = yield* DockerDeploy;
   const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+
+  const dockerfileFor = makeDockerfileFor(fs, path);
 
   const appByContainer = (containerId: string) =>
     docker.list.pipe(
@@ -127,15 +132,24 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
           message: "Docker deploys build the project's Dockerfile.",
         });
       }
+      // Only write a Dockerfile into the person's checkout once Docker can actually take the deploy.
+      const engine = yield* docker.engineStatus.pipe(Effect.mapError(pluginError));
+      if (!engine.enabled) {
+        return yield* new PluginError({ message: "Docker deploys are off on this environment." });
+      }
+      if (!engine.available) {
+        return yield* new PluginError({ message: engine.message ?? "Docker is not available." });
+      }
       // DeployService resolved the folder and kept it inside the project unless the person
       // allowed one outside, as it does for every provider.
+      const dockerfile = yield* dockerfileFor(context);
       const app = yield* docker
         .deploySource(
           name,
           {
             kind: "project",
             context,
-            dockerfile: path.join(context, "Dockerfile"),
+            dockerfile,
             projectId: null,
           },
           input.envVars === undefined ? {} : { env: input.envVars },

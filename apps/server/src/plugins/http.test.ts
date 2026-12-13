@@ -28,7 +28,7 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { PluginHost } from "./PluginHost.ts";
 import { layerSecretRedaction, makeLayer } from "./http.ts";
 
-const SECRET = "route-secret-for-tests";
+const SECRET = "route-secret-for-tests00";
 const ROUTE = "/api/test/ping";
 const PUBLIC_ROUTE = "/api/public/webhook";
 const MIXED_ROUTE = "/api/mixed/ping";

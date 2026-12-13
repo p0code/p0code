@@ -132,6 +132,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
         binaryPath: executable.executablePath,
         homePath,
         launchArgs: managedCodexLaunchArgs(invocation.command, authArgs),
+        remoteControl: options.config.remoteControl,
       }),
       environment,
       revision: profileKey,

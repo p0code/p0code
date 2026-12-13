@@ -14,7 +14,7 @@ it("serves existing relay URLs only while enabled and with the ingress bearer", 
       Layer.provideMerge(
         Layer.mock(BridgeService)({
           isEnabled: Effect.sync(() => enabled),
-          routeSecret: "test-ingress-secret",
+          routeSecret: "test-ingress-secret0",
           route,
         }),
       ),
@@ -37,10 +37,10 @@ it("serves existing relay URLs only while enabled and with the ingress bearer", 
       ["/api/t3-connect/mint-credential", "mintCredential"],
     ] as const) {
       enabled = false;
-      expect((await post(path, "test-ingress-secret")).status).toBe(404);
+      expect((await post(path, "test-ingress-secret0")).status).toBe(404);
       enabled = true;
       expect((await post(path, "wrong")).status).toBe(403);
-      const response = await post(path, "test-ingress-secret");
+      const response = await post(path, "test-ingress-secret0");
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ proof: "signed" });
       expect(route).toHaveBeenLastCalledWith(action, { proof: "request" });

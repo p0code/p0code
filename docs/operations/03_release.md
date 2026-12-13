@@ -7,7 +7,7 @@ Everything ships from `.github/workflows/release.yml` to [GitHub Releases](https
 | **Prod** (`stable`) | `X.Y.Z`                        | push a `vX.Y.Z` tag, or dispatch `channel=stable`                         | published, marked latest |
 | **Nightly**         | `X.Y.Z-nightly.YYYYMMDD.<run>` | dispatch `channel=nightly`, or the daily 18:00 UTC schedule (from `main`) | prerelease, never latest |
 
-Each release carries the macOS arm64 DMG and zip, Linux x64/arm64 AppImage, deb and rpm, their updater manifests (`latest*.yml` or `nightly*.yml`) and blockmaps, the `p0-<version>-<platform>.tar.gz` CLI archives (darwin-arm64, linux-x64, linux-arm64), `SHA256SUMS`, and `release.json` (the server's database migration head, read before a track switch). There is no macOS x64, Windows, mobile or npm build. Nothing is published to npm: `p0` on npm is an unrelated package, so never install, publish or look up `p0` there.
+Each release carries the macOS arm64 DMG and zip, Linux x64/arm64 AppImage, deb and rpm, their updater manifests (`latest*.yml` or `nightly*.yml`) and blockmaps, the `p0-<version>-<platform>.tar.gz` CLI archives (darwin-arm64, linux-x64, linux-arm64), the `p0s-linux-{amd64,arm64}.tar.gz` deploy-box archives and their `.sha256` files, the standalone `p0s-install.sh` installer, `SHA256SUMS`, and `release.json` (the server's database migration head, read before a track switch). There is no macOS x64, Windows, mobile or npm build. Nothing is published to npm: `p0` on npm is an unrelated package, so never install, publish or look up `p0` there.
 
 Prod installs only ever see Prod: the desktop updaters and `scripts/install.sh` select by version format, and GitHub's "latest" is set only for plain `X.Y.Z` releases.
 
@@ -37,10 +37,8 @@ After a Prod release, `finalize` commits the version bump to `main` as `github-a
 
 ## Runners
 
-Releases someone starts (a dispatch or a tag) build the desktop apps, the JS bundle and the main
-test job on [Blacksmith](https://www.blacksmith.sh); the scheduled nightly and every other job use
-GitHub's runners. This keeps within Blacksmith's free 3,000 2-vCPU minutes a month, where one macOS
-minute costs 20. If they run out, put the GitHub labels back in `release.yml`.
+Every release job runs on GitHub-hosted runners, which are free for this public repo. Blacksmith
+was dropped once its free minutes ran out.
 
 ## Signing
 

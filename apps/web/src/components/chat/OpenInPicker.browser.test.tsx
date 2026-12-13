@@ -304,3 +304,15 @@ describe("modal and inert suppression", () => {
     expect(state.run).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("no detected editor", () => {
+  it("keeps an icon on the compact open button", async () => {
+    await using fixture = await setup();
+    const { renderPicker, primaryButton } = fixture;
+    state.allowed.add(selected);
+    state.clientEditors = [];
+
+    await renderPicker([]);
+    expect(primaryButton().querySelector("svg")).not.toBeNull();
+  });
+});

@@ -1094,6 +1094,7 @@ function projectEntriesFailureContext(error: WorkspaceEntries.WorkspaceEntriesEr
   readonly normalizedCwd?: string;
   readonly timeout?: string;
   readonly detail?: string;
+  readonly message?: string;
 } {
   switch (error._tag) {
     case "WorkspaceRootNotExistsError":
@@ -1128,6 +1129,7 @@ function projectEntriesFailureContext(error: WorkspaceEntries.WorkspaceEntriesEr
         failure: "search_index_create_failed",
         normalizedCwd: error.cwd,
         detail: error.reason,
+        message: error.reason,
       };
     case "WorkspaceSearchIndexScanTimedOut":
       return {
@@ -2694,6 +2696,7 @@ export const layerWsRpc = (
         [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) => threadManagement.stopWorkflow(input),
         [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
           threadManagement.forceStopThread(input),
+        [ORCHESTRATION_V2_WS_METHODS.retractSteer]: (input) => threadManagement.retractSteer(input),
         [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: (input) =>
           readWorkflowScript({ scriptPath: input.scriptPath }),
         [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>
@@ -3539,6 +3542,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverInspectStorage]: () => storageCleanup.inspectStorage,
         [WS_METHODS.serverPurgeAgentStorage]: ({ plan }) => storageCleanup.purgeAgentStorage(plan),
         [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
+        [WS_METHODS.serverPurgeDependencyFolders]: () => storageCleanup.purgeDependencyFolders,
         [WS_METHODS.serverImportLegacyKeychain]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* () {
@@ -3816,6 +3820,7 @@ export const layerWsRpc = (
         [WS_METHODS.deployLink]: (input) => deploy.link(input),
         [WS_METHODS.deployCliStatus]: ({ pluginId }) => deploy.cliStatus(pluginId),
         [WS_METHODS.deployCliLogin]: (input) => deploy.cliLogin(input),
+        [WS_METHODS.deployCliInstall]: ({ pluginId }) => deploy.cliInstall(pluginId),
         [WS_METHODS.deployUnlink]: ({ accountId }) => deploy.unlink(accountId),
         [WS_METHODS.deployUpdateAccount]: (input) => deploy.updateAccount(input),
         [WS_METHODS.deployListProjects]: ({ accountId }) =>
@@ -4805,6 +4810,12 @@ export const layerWsRpc = (
       );
     }),
   );
+
+// Inbound frame cap for the shared WebSocketServer (server.ts): oversize
+// frames close 1009 at the ws layer before JSON parsing. Largest legit
+// frame is assets.persistChatAttachments (80 MiB images = 111,848,108
+// base64 chars); 120 MiB leaves headroom for metadata and the envelope.
+export const WS_MAX_PAYLOAD_BYTES = 120 * 1024 * 1024;
 
 // Default socket-level Defect frames end every pending client request.
 export const WS_RPC_SERVER_OPTIONS = {

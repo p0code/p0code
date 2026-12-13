@@ -852,13 +852,21 @@ export const CodexSettings = makeProviderSettingsSchema(
         description: "Additional CLI arguments passed to codex app-server on session start.",
       }),
     ),
+    remoteControl: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({
+        title: "Remote Control",
+        description: "Reach this account's threads from the Codex app.",
+        providerSettingsForm: { control: "switch" },
+      }),
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {
-    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs"],
+    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs", "remoteControl"],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
@@ -949,9 +957,27 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    remoteControl: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({
+        title: "Remote Control",
+        description: "Reach this account's threads from claude.ai/code and the Claude app.",
+        providerSettingsForm: {
+          control: "switch",
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompactWindow", "idleCompaction", "launchArgs"],
+    order: [
+      "binaryPath",
+      "homePath",
+      "autoCompactWindow",
+      "idleCompaction",
+      "remoteControl",
+      "launchArgs",
+    ],
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
@@ -1451,6 +1477,16 @@ export const AgentStoragePurgeResult = Schema.Struct({
   failed: Schema.Boolean,
 });
 export type AgentStoragePurgeResult = typeof AgentStoragePurgeResult.Type;
+
+/** What deleting node_modules and build caches across every project did. */
+export const DependencyFoldersPurgeResult = Schema.Struct({
+  removed: Schema.Number,
+  failed: Schema.Number,
+  /** Folders left alone because a running thread works in that project or worktree. */
+  skipped: Schema.Number,
+  bytesFreed: Schema.Number,
+});
+export type DependencyFoldersPurgeResult = typeof DependencyFoldersPurgeResult.Type;
 
 export class StorageInspectionError extends Schema.TaggedError<StorageInspectionError>()(
   "StorageInspectionError",

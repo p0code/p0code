@@ -158,11 +158,38 @@ const SERVER_GIT_CONFIG = [
   ["gc.auto", "0"],
 ] as const;
 
+// GIT_ALLOW_PROTOCOL overrides every protocol.*.allow config, including a repository's own
+// `protocol.ext.allow=always`. Not-from-user callers (handoff submodule clones) lose `file`,
+// matching Git's submodule protection; direct local clones keep it.
+const SERVER_GIT_ALLOW_PROTOCOL = "https:http:git:ssh:file";
+const SERVER_GIT_ALLOW_PROTOCOL_NOT_FROM_USER = "https:http:git:ssh";
+
 export const serverGitConfigEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => {
   const added: NodeJS.ProcessEnv = {};
   for (const [key, value] of SERVER_GIT_CONFIG) {
     Object.assign(added, gitConfigEnv({ ...env, ...added }, key, value, platform));
   }
+  const fromUserKeys = Object.keys(env).filter((name) =>
+    platform === "win32"
+      ? name.toUpperCase() === "GIT_PROTOCOL_FROM_USER"
+      : name === "GIT_PROTOCOL_FROM_USER",
+  );
+  const fromUser = env[fromUserKeys.at(-1) ?? "GIT_PROTOCOL_FROM_USER"];
+  const notFromUser = fromUser !== undefined && /^(?:0+|false|no|off)?$/i.test(fromUser.trim());
+  const allowProtocol = notFromUser
+    ? SERVER_GIT_ALLOW_PROTOCOL_NOT_FROM_USER
+    : SERVER_GIT_ALLOW_PROTOCOL;
+  const allowProtocolKeys = Object.keys(env).filter((name) =>
+    platform === "win32"
+      ? name.toUpperCase() === "GIT_ALLOW_PROTOCOL"
+      : name === "GIT_ALLOW_PROTOCOL",
+  );
+  Object.assign(
+    added,
+    Object.fromEntries(
+      [...allowProtocolKeys, "GIT_ALLOW_PROTOCOL"].map((name) => [name, allowProtocol]),
+    ),
+  );
   return added;
 };
 

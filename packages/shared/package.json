@@ -289,6 +289,10 @@
       "types": "./src/path.ts",
       "import": "./src/path.ts"
     },
+    "./macosAppData": {
+      "types": "./src/macosAppData.ts",
+      "import": "./src/macosAppData.ts"
+    },
     "./keybindings": {
       "types": "./src/keybindings.ts",
       "import": "./src/keybindings.ts"

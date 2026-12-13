@@ -32,7 +32,7 @@ export const upCommand = Command.make("up", {
         if (!changed.changed && Option.isSome(flags.lan) && before.installed)
           yield* service.restart;
         yield* Console.log(
-          "Background service ready. Run `p0 pair` for a pairing QR, or `p0 relay link https://relay-host --token TOKEN` for public HTTPS.",
+          "Background service ready. Run `p0 pair` for a pairing QR, or `p0 relay link https://relay-host --token-stdin` for public HTTPS.",
         );
       }).pipe(
         Effect.provide(

@@ -3,7 +3,15 @@ import * as NodeUtil from "node:util";
 import * as NodePath from "node:path";
 import { RelayState } from "./state.ts";
 import { RelayServer } from "./server.ts";
+import { runRelayDoctor } from "./doctor.ts";
+import {
+  describeRelayCertificateError,
+  normalizeRelayHost,
+  relayDnsProblem,
+  relayHostProblem,
+} from "./startup.ts";
 import { AcmeCertificateManager, HttpChallengeStore } from "@t3tools/relay-tunnel/certificates";
+import { certificateRetryDelay } from "@t3tools/relay-tunnel/errors";
 
 const { values, positionals } = NodeUtil.parseArgs({
   allowPositionals: true,
@@ -29,6 +37,13 @@ const statePath = NodePath.resolve(
   values.state ?? process.env.RELAY_STATE ?? "./relay-data/state.sqlite",
 );
 const state = new RelayState(statePath);
+
+function number(value: string | undefined, fallback: number, max: number): number {
+  const result = value === undefined ? fallback : Number(value);
+  if (!Number.isInteger(result) || result < 1 || result > max)
+    throw new Error("Invalid numeric option");
+  return result;
+}
 
 /** Hidden TTY password entry, with backspace and Ctrl-C; automation uses P0_RELAY_USER_PASSWORD. */
 function readPassword(prompt: string): Promise<string> {
@@ -128,14 +143,53 @@ if (command === "enroll") {
   } finally {
     state.close();
   }
+} else if (command === "doctor") {
+  const configuredHost = values.host ?? process.env.RELAY_HOST;
+  if (!configuredHost) throw new Error("RELAY_HOST or --host is required");
+  const relayHost = normalizeRelayHost(configuredHost);
+  const cert = values.cert ?? process.env.RELAY_CERT;
+  const ok = await runRelayDoctor({
+    relayHost,
+    certDir: NodePath.resolve(
+      values["cert-dir"] ?? process.env.RELAY_CERT_DIR ?? "./relay-data/certs",
+    ),
+    httpPort: number(values["http-port"] ?? process.env.RELAY_HTTP_PORT, 80, 65535),
+    tlsPort: number(values["tls-port"] ?? process.env.RELAY_TLS_PORT, 443, 65535),
+    ...(cert ? { cert } : {}),
+  });
+  state.close();
+  if (!ok) process.exitCode = 1;
 } else if (command === "serve") {
-  const relayHost = values.host ?? process.env.RELAY_HOST;
-  if (!relayHost) throw new Error("RELAY_HOST or --host is required");
+  const configuredHost = values.host ?? process.env.RELAY_HOST;
+  if (!configuredHost) throw new Error("RELAY_HOST or --host is required");
+  const relayHost = normalizeRelayHost(configuredHost);
+  const hostProblem = relayHostProblem(relayHost);
+  if (hostProblem) {
+    state.close();
+    console.error(hostProblem);
+    process.exit(1);
+  }
   const cert = values.cert ?? process.env.RELAY_CERT;
   const key = values.key ?? process.env.RELAY_KEY;
   if (Boolean(cert) !== Boolean(key)) throw new Error("Both cert and key are required");
   const email = values.email ?? process.env.RELAY_ACME_EMAIL;
   const directoryUrl = values["directory-url"] ?? process.env.RELAY_ACME_DIRECTORY_URL;
+  const publicHosts =
+    values["public-hosts"] ??
+    /^(1|true|yes|on)$/i.test((process.env.RELAY_PUBLIC_HOSTS ?? "").trim());
+  const publicDomain = values["public-domain"] || process.env.RELAY_PUBLIC_DOMAIN || undefined;
+  const allowSignup =
+    values["allow-signup"] ??
+    /^(1|true|yes|on)$/i.test((process.env.RELAY_ALLOW_SIGNUP ?? "").trim());
+  let served = false;
+  const serving = (): void => {
+    if (served) return;
+    served = true;
+    console.log(
+      `hhh-relay serving ${relayHost}` +
+        (publicHosts ? `, public hosts under ${publicDomain ?? relayHost}` : ""),
+    );
+  };
   const challenges = new HttpChallengeStore();
   const certificates = new AcmeCertificateManager({
     challenges,
@@ -145,21 +199,11 @@ if (command === "enroll") {
     ...(cert && key ? { byo: { cert, key } } : {}),
     ...(email ? { email } : {}),
     ...(directoryUrl ? { directoryUrl } : {}),
-    onError: (error) => console.error("Certificate renewal failed:", error.message),
+    onError: (error, retryAt) =>
+      console.error(`[relay] ${describeRelayCertificateError(error, relayHost, retryAt)}`),
+    // A retry can succeed long after the first attempt, and the installer greps for this line.
+    onSuccess: () => serving(),
   });
-  const number = (value: string | undefined, fallback: number, max: number): number => {
-    const result = value === undefined ? fallback : Number(value);
-    if (!Number.isInteger(result) || result < 1 || result > max)
-      throw new Error("Invalid numeric option");
-    return result;
-  };
-  const publicHosts =
-    values["public-hosts"] ??
-    /^(1|true|yes|on)$/i.test((process.env.RELAY_PUBLIC_HOSTS ?? "").trim());
-  const publicDomain = values["public-domain"] || process.env.RELAY_PUBLIC_DOMAIN || undefined;
-  const allowSignup =
-    values["allow-signup"] ??
-    /^(1|true|yes|on)$/i.test((process.env.RELAY_ALLOW_SIGNUP ?? "").trim());
   const relay = new RelayServer({
     relayHost,
     state,
@@ -190,15 +234,36 @@ if (command === "enroll") {
   process.once("SIGTERM", () => {
     void shutdown();
   });
-  await certificates.getSecureContext(relayHost).catch(async (error: unknown) => {
-    await shutdown();
-    throw error;
-  });
-  console.log(
-    `hhh-relay serving ${relayHost}` +
-      (publicHosts ? `, public hosts under ${publicDomain ?? relayHost}` : ""),
-  );
+  if (cert && key) {
+    // A private CA certificate is a fixed file, so a bad path is fatal instead of retried.
+    await certificates.getSecureContext(relayHost).catch(async (error: unknown) => {
+      await shutdown();
+      throw error;
+    });
+  } else {
+    let dnsAttempt = 0;
+    const acquireCertificate = async (): Promise<void> => {
+      const dnsProblem = await relayDnsProblem(relayHost);
+      if (dnsProblem) {
+        const delay = certificateRetryDelay(dnsAttempt++);
+        console.error(
+          `[relay] ${dnsProblem} Retrying at ${new Date(Date.now() + delay).toISOString()}.`,
+        );
+        setTimeout(() => void acquireCertificate(), delay).unref();
+        return;
+      }
+      try {
+        await certificates.getSecureContext(relayHost);
+      } catch {
+        // onError logged the reason and scheduled the next attempt with backoff.
+        return;
+      }
+    };
+    await acquireCertificate();
+  }
 } else {
   state.close();
-  throw new Error("Usage: hhh-relay serve|enroll|ls|revoke|block|unblock|blocked|user [options]");
+  throw new Error(
+    "Usage: hhh-relay serve|doctor|enroll|ls|revoke|block|unblock|blocked|user [options]",
+  );
 }

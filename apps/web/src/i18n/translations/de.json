@@ -8320,6 +8320,7 @@
   "6fe02f72ebeedc56": "Konfigurieren",
   "1a1f6c37865a03ce": "Build",
   "b4126ac8b7bff51c": "Debuggen",
+  "a58c31c2faf929f3": "Skript nicht gefunden.",
   "d24bd290598ff8dc": "Diese Verbindung kann keine Projektaktionen ändern.",
   "63e94a56d1d6fda2": "Diese Verbindung kann keine Tastenkürzel ändern.",
   "23aec268bfdb8bfa": "Name ist erforderlich.",
@@ -9721,10 +9722,11 @@
   "3cbd419a20b64b9d": "Kontext und Nutzung",
   "c21bd3b623ec4410": ["Kontext ", ["usage"], ", Nutzung anzeigen"],
   "138d54dd776dd658": "Was den Kontext füllt",
-  "d5b3e21c25254c39": "Wird gezählt…",
   "bc3fe77f9122bf9f": [["percent"], " belegt"],
   "7acd6c997188ddea": ["MCP-Tools (", ["count"], ")"],
   "ed1c2f8005bf4b7c": "Wird bei Bedarf geladen",
+  "d5b3e21c25254c39": "Wird gezählt…",
+  "0a260bad94686c59": "Nicht im Fenster",
   "4c363d865e9f082e": "Projekt wählen",
   "348af08b0abfeedd": "Projekt hinzufügen",
   "3054a3b9fe618eeb": ["In Gruppe ", ["name"]],
@@ -9939,7 +9941,6 @@
   "1b701d046029f013": "Datei kann nicht im Browser geöffnet werden",
   "e302f2ff8b95e12b": "Relativer Pfad konnte nicht kopiert werden",
   "62464c2e857ca14f": "Vollständiger Pfad konnte nicht kopiert werden",
-  "b0f0eb1ac68d5dc8": "Zwischenablage-API nicht verfügbar.",
   "c0da2587fc795ced": "Medienvorschau",
   "ca22903258f8a238": "Im integrierten Browser öffnen",
   "46377bad527326ed": "Herunterladen",
@@ -10465,6 +10466,35 @@
       "v": "v"
     }
   ],
+  "4f52a27df37d69c8": "Das Deployment wurde nicht gestartet.",
+  "654f9c25c83b1673": "Dieser Thread braucht Vollzugriff; das Deployment wartet deshalb in Einstellungen → Deploy auf die Freigabe.",
+  "379501cbc4ba10cb": "Deployment gestartet.",
+  "9a93abbf6a61f8e1": "Dieses Projekt deployen",
+  "6e5ae1e810e37dec": ["Deployment: ", ["state"]],
+  "43448054c1d0afb0": ["Auf ", ["deployment"], " zurückgesetzt."],
+  "d3b2c882aa57fe9f": "Das Rollback wurde nicht gestartet.",
+  "85a9033ad53f0109": "Warte auf Logzeilen…",
+  "5fd3e9d8430ef53c": "Eingereiht",
+  "dbd1df6ba1f7b7fa": "Wird gebaut",
+  "97ad719a804368ad": "Bereit",
+  "2e0222c50414bab0": "Fehlgeschlagen",
+  "29dee37f2f93f5d4": "Abgebrochen",
+  "8279db589cda9dcf": "Bereitstellen",
+  "322fad8f665fdb0f": "Dieses Projekt hat noch kein Deploy-Ziel.",
+  "c5db19d4155b1ee9": "Erneut deployen",
+  "2318dc7b6158db7c": ["Auf ", { "i": 1, "v": "v" }, " deployen"],
+  "e54836c4be5ecbf3": "Mit Docker deployen",
+  "7f41545dc72a20ff": "Logs",
+  "7193ce455921f6a8": "Zurücksetzen",
+  "6b18cff4bb5912ef": [
+    "Lädt das Projekt auf ",
+    { "i": 1, "v": "v" },
+    " hoch, baut es dort und gibt ihm eine eigene HTTPS-Adresse. Nutzt das Dockerfile des Projekts oder schreibt eines für Next.js, Node, Vite oder einen statischen Ordner. .env-Dateien, .git und node_modules bleiben auf diesem Rechner."
+  ],
+  "2a10f96121b0344d": "Baut das Dockerfile des Projekts oder schreibt eines für Next.js, Node, Vite oder einen statischen Ordner.",
+  "0a566c660b727057": "Deploy wird gestartet…",
+  "3505277f779f597f": ["Projekt wird gepackt und auf ", ["server"], " hochgeladen…"],
+  "40b3c5b3ae683827": "Auf den vorherigen Deploy zurückgesetzt.",
   "6cfcdea92cfd773f": "Versionskontrolle",
   "913eaa8bec3d6292": "Drücke Leertaste oder Eingabe, um einen Block aufzunehmen. Verschiebe ihn mit den Pfeiltasten, lege ihn mit Leertaste oder Eingabe ab und brich mit Escape ab.",
   "aef65e1ba59f67a4": [["item"], " aufgenommen."],
@@ -10474,6 +10504,11 @@
   "0e88ab9f5175886c": [["item"], " bei ", ["target"], " abgelegt."],
   "01c4c228140e4c4d": [["name"], " verschieben"],
   "3ed9c97f8d57c3ee": "Thread-Details",
+  "f70dcd91536eb023": "Kontextfenster",
+  "d52e5e8f5892edad": "Kontext",
+  "dd447f5d45485234": [["usedTokens"], " Tokens genutzt"],
+  "efe68a5abe55a3c9": "MCP-Tools",
+  "4f8fb2b6c9670148": "MCP-Tools (verzögert)",
   "43c5fbd02c6f330a": "Weniger anzeigen",
   "28d123ab4d64cf98": [
     {
@@ -10720,9 +10755,7 @@
   "e9a32d3bc6c4b17d": "Unter dem Tempo",
   "0424f7ef1bbd30f8": "Limits",
   "4dd4656ecbf1e048": "Einrichten",
-  "f70dcd91536eb023": "Kontextfenster",
   "000eb0d8ff801e9b": "Kontext",
-  "dd447f5d45485234": [["usedTokens"], " Tokens genutzt"],
   "a1629abf1d5337bc": ["Kontext: ", ["usage"]],
   "c881c77ced4aa81e": ["Kontext: ", ["usedTokens"], " Tokens genutzt"],
   "e0898f67957a2357": [["used"], " von ", ["max"], " Tokens verbraucht"],
@@ -10732,6 +10765,7 @@
   "120eb06b162f0b8e": "Dieser Thread",
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "27e5b6c3dce25523": "Schätzung: Token-Anzahl zu API-Listenpreisen, unabhängig davon, was du deinem Anbieter zahlst",
+  "2d59608851d11244": ["Enthält ~", ["inherited"], " aus der Zeit vor dem Fork"],
   "862aab981d0f5dfa": ["Nicht berücksichtigt, kein bekannter Preis: ", ["models"]],
   "faee49a94a7f52f7": ["Wird in ", ["duration"], " zurückgesetzt · ", ["time"]],
   "15416e1eb3bb4c5f": [["label"], ": ", ["usage"]],
@@ -10739,6 +10773,7 @@
   "f6729ad1815600e9": ["+", ["percent"], " % in ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Von ", ["sources"]],
   "2e05eae0078093af": [["label"], ": ", ["usage"], " über ", ["accounts"], " Konten"],
+  "400ff7481fdc76ba": "Speicherbelegung ansehen",
   "3484ce88f43275a5": "Die Zwischenablage-API ist beim Kopieren der Admin-Anfrage nicht verfügbar.",
   "2009fe299751c846": "Die Admin-Anfrage konnte nicht in die Zwischenablage kopiert werden.",
   "3dcd23340601462b": "Anfrage kopiert",
@@ -10953,10 +10988,13 @@
   "dfcaa7a8efd41b6e": "Du",
   "62ded9fcbceb5b7b": [["name"], " (Gast)"],
   "2f61fd8d7d7dc60d": "Wartet darauf, dass der Agent dies liest. Er liest Umlenkungen zwischen Schritten, nachdem ein laufender Befehl beendet ist.",
+  "e7e216d2d2486876": "Der Agent hat diese Umlenkung nie gelesen.",
   "90005ecaf617a07c": "Zuerst eingereiht, dann zum Umlenken der aktiven Runde vorgezogen",
   "ad7ed8b0d622f0f2": "Hat die aktive Runde umgelenkt",
   "5661986afecc9e5e": "Umlenkung · wartet darauf, gelesen zu werden",
+  "b580951304b9f103": "Umlenkung · nicht gelesen",
   "7aed2deab99c1f43": "Umlenkung",
+  "2ae96252907eb500": "Zurücknehmen",
   "6e597eeb80483dda": "Ab hier bearbeiten",
   "5b30ae788fdc4fd0": "Wird gesendet…",
   "835b802a3c6cb7ef": [
@@ -11527,6 +11565,8 @@
   "5608ecc50b01947d": "Abgelegte Rechner können nicht in eine Antwort",
   "ef4cb923bcc27e45": "Abgelegte Dateien gehören zu einer anderen Umgebung",
   "accf62d0df299c53": "Stelle diesen Prompt in der Umgebung wieder her, die seine Dateien erhalten hat.",
+  "3a642798c6a63f6d": "Abgelegte Thread-Erwähnungen gehören zu einer anderen Umgebung",
+  "766a05f89d701f65": "Stelle diesen Prompt in einer Umgebung wieder her, die diese Threads lesen kann.",
   "0fd73b26bb7d56d5": "Stelle diesen Prompt wieder her, sobald seine Bilder gespeichert sind.",
   "ba7c2c6a906261d5": "Wiederhergestellter Prompt erscheint möglicherweise wieder in der Ablage",
   "8cab6f88570418eb": "Der Browserspeicher hat die Aktualisierung abgelehnt, daher könnte dieser Eintrag nach dem Neuladen noch da sein.",
@@ -11636,7 +11676,6 @@
   "403ea72058c9e917": "Wiederholen",
   "0b4734029bbd1829": "Das Skript wurde gelöscht, aber sein Tastenkürzel konnte nicht entfernt werden, weil sich die Berechtigung geändert hat.",
   "547d15c444d601ac": "Das Skript wurde gespeichert, aber diese Verbindung kann keine Tastenkürzel mehr ändern.",
-  "a58c31c2faf929f3": "Skript nicht gefunden.",
   "ba23dd67ab86b83e": ["Aktion „", ["name"], "“ gelöscht"],
   "a2a2f8a1295648e2": "Unbekannt",
   "5fb57d41f6b19fc6": "Aktion konnte nicht gelöscht werden",
@@ -11656,6 +11695,9 @@
   "486d0cee0fb48dda": "Die Nachricht ist weiterhin in der Warteschlange.",
   "4b8bc85206949238": ["Eine Nachricht kann höchstens ", ["max"], " Anhänge haben."],
   "e52142cc42fac170": "Die frühere Änderung wurde gespeichert. Prüfe deine neueren Änderungen und speichere erneut.",
+  "f8e3cfd5955baf31": "Umlenkung konnte nicht zurückgenommen werden",
+  "79b15ed4c9d7201d": "Zu spät zum Zurücknehmen",
+  "0b1f6cb133020874": "Der Agent hat diese Umlenkung bereits gelesen.",
   "52174c81d384c1b8": "Browser kann nicht geöffnet werden",
   "8431b608a2a2db79": "Der Nebenchat wurde erstellt, hat diesen Client aber nicht erreicht.",
   "e83195b8efce45d6": "Der Nebenchat ist nicht mehr verfügbar.",
@@ -11750,6 +11792,7 @@
   "886e9c70f2762a21": "Textgröße des Geräts",
   "ec276002288a2245": "Screenshot wird erstellt",
   "c19d0973a245b148": "Screenshot speichern",
+  "40f1d5b388d30255": "In Gerät einfügen",
   "2f0da542d4c7e9dc": "Weitere Geräteaktionen",
   "b84fcf0d52765fd5": "Gerät an den Pool zurückgeben",
   "0dcdd0840deb51ab": "Gerät ausschalten",
@@ -11990,6 +12033,8 @@
   "9ee41ab9bd4f0d86": "Ereignisprotokoll",
   "ea2c2eef08b6ce84": "Noch keine Ereignisse.",
   "3c36a7c887389a2b": "Screenshot fehlgeschlagen. Versuche es erneut.",
+  "8b226764f49c38c8": "Die Zwischenablage konnte nicht gelesen werden. Erlaube den Zugriff auf die Zwischenablage und versuche es erneut.",
+  "96c1dfd955e8df37": "In die Zwischenablage des Simulators kopiert. Halte ein Textfeld gedrückt und tippe auf „Einsetzen“.",
   "d42b8c628ac8a27d": "Unerwartete Antwort auf den Android-Faltbefehl.",
   "c586847a4804bd0e": ["Faltbefehl fehlgeschlagen (", ["status"], ")."],
   "f3722f25e8b86480": "Kommentar löschen",
@@ -13223,6 +13268,7 @@
   "fd70fd2901ce4695": "An Chat anhängen",
   "f5c8b08a9b00899b": "Screenshot-Pfad kann nicht kopiert werden",
   "a46a40ee11ab130e": "Aufnahmepfad kann nicht kopiert werden",
+  "b0f0eb1ac68d5dc8": "Zwischenablage-API nicht verfügbar.",
   "409b7b3fddc75973": "Aufnahme kann nicht gestoppt werden",
   "cb25da6e6a0ee47f": "Aufnahme kann nicht gestartet werden",
   "51c6114e19228270": "Screenshot kann nicht erstellt werden",
@@ -14288,6 +14334,7 @@
   "4a0fe16bbac8d9cf": "Reaktion hinzufügen",
   "0a1e46afca4b6be6": "Wieder öffnen",
   "fa70d2a49fb3a393": "Auflösen",
+  "80b5e637e4e2b99b": "Kommentare müssen an einer Zeile innerhalb des Diffs verankert sein.",
   "704006c1c712ddb9": "Diesen Kommentar verwerfen",
   "7df673527a70fc21": [
     [
@@ -15578,16 +15625,16 @@
   "e15dec65e9af7991": "Keine archivierten Threads",
   "d0091af66f464127": "Verbundene Umgebungen werden geprüft.",
   "733f2678bd120c7e": "Archivierte Threads erscheinen hier.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Archiviert ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Erstellt ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -15640,7 +15687,7 @@
   "c70997735272aa6c": "Kopiere das Token und kopple von einem anderen Client über den erreichbaren Host dieses Backends.",
   "13488d9b83ff07dc": "Teilen",
   "5adbfd44f824ee4e": "Diesen Rechner erreichen über",
-  "8da0cf9e4d783da6": "Nur Code kopieren",
+  "a04b8b310b86dada": "Nur Code kopieren",
   "ee9a4237b04b3cf5": "Kein QR-Code für diesen Endpunkt. Ein anderes Gerät, das einen Loopback-Link scannt, würde sich selbst anwählen; kopiere stattdessen die URL zur Verwendung auf diesem Rechner.",
   "415be9664d98e332": "Dieses Gerät",
   "ee9249732796c1e0": "In einer anderen App verwenden (MCP)",
@@ -16540,13 +16587,38 @@
     " Min. offline. Laufende Agenten werden beim Neustart beendet."
   ],
   "c56b618d212bf018": "Neu starten und zurückgewinnen",
+  "3e821a32cf30fe18": [
+    "Alle Ordner node_modules, .next, .turbo und .venv in deinen Projekten und Worktrees auf ",
+    ["machine"],
+    "? Dev-Server, die sie nutzen, funktionieren erst nach einer Neuinstallation wieder."
+  ],
+  "11c0a38c39c7fc16": "Abhängigkeitsordner konnten nicht gelöscht werden.",
+  "0d87c59754f10c7f": "Nichts zu löschen.",
+  "9b90b889d74c57f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " Ordner gelöscht und ", ["size"], " freigegeben."],
+        "other": ["", ["count"], " Ordner gelöscht und ", ["size"], " freigegeben."]
+      }
+    ]
+  ],
+  "f0241a4d226f27ba": [["count"], " übersprungen, da noch in Benutzung."],
+  "4f6e865a999d0dd1": [["count"], " konnten nicht gelöscht werden."],
+  "a0f461534d81f555": "Abhängigkeitsordner löschen",
+  "012c69037549f0d4": "Löscht node_modules, .next, .turbo und .venv in jedem Projekt und Worktree. Ordner, die ein laufender Thread oder ein offenes Terminal nutzt, bleiben erhalten.",
+  "78b926809086135f": "Wird gelöscht…",
+  "dda0b75fc5854fda": "Löschen",
+  "8795726fd03eaec1": ["Konnte ", ["cli"], " nicht installieren."],
   "69a884e0636c4ba8": ["Angemeldet als ", ["account"]],
   "0739a81c1e02a6b3": "Angemeldet.",
   "8b7fa7359bc5eed1": "Anmeldung wird gestartet…",
   "e3149348ae6d1a75": "Anmeldung abbrechen",
   "44964936daf0565c": "Die CLI-Sitzung konnte nicht verknüpft werden. Prüfe, welches Konto angemeldet ist.",
   "418179ae08470909": "This connection can view deploy accounts but cannot change them.",
-  "a080408c9154915a": ["Installiere ", ["cli"], " auf dem Bereitstellungshost und prüfe erneut."],
+  "236bcb998bca507d": [["cli"], " wird installiert…"],
+  "ac5f3582be4a0f52": [["cli"], " ist auf dem Bereitstellungshost nicht installiert."],
   "b7a92fb237d656d9": [
     "Die ",
     ["cli"],
@@ -16554,6 +16626,7 @@
   ],
   "408175c8009f2a17": "Sign in on the deploy host.",
   "a0ef4e1d402019eb": [["cli"], "-CLI wird geprüft …"],
+  "7c5b8f9f76914bc4": [["cli"], " installieren"],
   "dee7577532a78229": "Konto wechseln",
   "73682c3ffe85a056": ["Team: ", ["team"]],
   "366e370da9d8b04c": "Browser öffnen",
@@ -16568,7 +16641,7 @@
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Noch keine Konten verknüpft.",
   "46d65943e4f39c17": [["provider"], " aktivieren"],
-  "0e943684150dec45": "Coming soon",
+  "28e21551d0158c4d": "Eigener Server (p0server)",
   "09a922dccc933864": "Docker auf diesem Rechner",
   "ca7881751a9ba6b3": "Entfernter Server (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
@@ -16576,6 +16649,8 @@
   "caba0d2991f8a230": "Erweitert",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
+  "b108c23ec62ee9d9": "Verbindungszeile aus p0s connect",
+  "83e7fe6401f0176f": "Verbinden",
   "68ef4fc97532f710": "Zugriffstoken",
   "cfefe70d8d1f646e": ["Zugriffstoken für ", ["provider"]],
   "97aeb8aa6a6a52f3": "Team-ID (optional)",
@@ -16624,19 +16699,15 @@
   "3523f13cff5c5356": "Bereitstellungen",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
   "142c15c55fef3692": "Choose a deploy target for this project.",
+  "6309b0504d343814": "Wartet in den Deploy-Einstellungen auf Freigabe.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Ziel wählen",
   "e533edb6950f4f78": "Kein Ziel",
   "47b092ed6a1c487b": "Default environment",
   "d2ece42e39996712": "Produktion",
   "a375dcd0b23c850d": "Vorschau",
-  "43448054c1d0afb0": ["Auf ", ["deployment"], " zurückgesetzt."],
-  "5fd3e9d8430ef53c": "Eingereiht",
-  "dbd1df6ba1f7b7fa": "Wird gebaut",
-  "97ad719a804368ad": "Bereit",
-  "2e0222c50414bab0": "Fehlgeschlagen",
-  "29dee37f2f93f5d4": "Abgebrochen",
-  "85a9033ad53f0109": "Warte auf Logzeilen…",
+  "901d79aec86d5e64": "Die Deploy-Konfiguration hat sich geändert",
+  "c36af0053139e883": "Prüfe die aktualisierte Anfrage, bevor du sie freigibst.",
   "3b7111d8626874c1": "Git-Branch",
   "38e6059528fb9a46": "Lokaler Build",
   "35aeafc51ae40ad1": "Standard-Branch",
@@ -16682,7 +16753,25 @@
     "."
   ],
   "88de3ba4187a7749": "Umgebungsvariablen",
-  "8279db589cda9dcf": "Bereitstellen",
+  "d19489304afd8497": [
+    "Ein Thread ohne Vollzugriff bat darum, ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " auf",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " über ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " zurückzurollen."
+  ],
   "83fb0f0cb82e7901": [
     "A thread without Full access asked to deploy to ",
     {
@@ -16702,8 +16791,8 @@
     },
     ")."
   ],
+  "3d34531ac656cbdc": "Freigeben und zurückrollen",
   "4064fb5fc6c6be17": "Genehmigen und bereitstellen",
-  "7f41545dc72a20ff": "Logs",
   "a0305b61cfcc9aaa": "Hierauf zurücksetzen",
   "5d7c3237ce20c97a": [
     "Logs for ",
@@ -16852,6 +16941,8 @@
   "0b94a344e96fcd76": "Lokal bereits verfügbar",
   "6f07262f55e55748": "Verbunden",
   "d0ff3301635f91ab": "Fehler anzeigen",
+  "2a2a42b92a143046": "Dieser Geräte-Host existiert nicht mehr.",
+  "ab997b43212e2afa": "Dieser Geräte-Host existiert nicht mehr.",
   "22ae7f418a124cfb": "Host speichern",
   "95ba87d3f22e9cdd": "Geräteliste ist möglicherweise unvollständig",
   "265a9156386708bf": "iOS-Liste ist möglicherweise unvollständig",
@@ -17053,7 +17144,6 @@
   "4a87ded5d07b7370": "Wird bereitgestellt…",
   "0b368305b31a99a7": "App bereitstellen",
   "c1b27cad36ba9390": "Erneut bereitstellen",
-  "7193ce455921f6a8": "Zurücksetzen",
   "58c9024be4791706": "Image",
   "b7081d2139dc9690": [
     "Angemeldet als ",
@@ -18010,6 +18100,7 @@
   "c684ff9c409fc8c0": "Client-Secret",
   "2645be659a9140fb": "Aussteller, falls nicht der des Servers",
   "7cdd2d273988c65d": "Token-Endpunkt, falls nicht unter der Adresse des Ausstellers",
+  "ef9d2fa913e924e7": "Dieser MCP-Server existiert nicht mehr.",
   "27b44316eab62b46": "Server hinzufügen",
   "42a9107e82aa4685": "p0code hat bereits einen Server mit diesem Namen.",
   "d5ae1220fef464ca": "Verwende Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben.",
@@ -18691,6 +18782,7 @@
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR-Pfad",
   "edc61db5a86061b3": "Automatisch komprimieren nach",
   "7fd508716da071e1": "Inaktive Threads komprimieren",
+  "575c38fee639b727": "Fernsteuerung",
   "5c23fb5b38762b09": "GCP-Projekt",
   "fddda8ab066bb6b8": "GCP-Standort",
   "ec1c7c1a84bb3b28": "ACP-Quelle",
@@ -18706,11 +18798,13 @@
   "54d4c057eb766ef7": "Eigenes Codex-Home- und Konfigurationsverzeichnis.",
   "2e4a6392eaf22792": "Kontospezifisches Codex-Home. Hält auth.json getrennt und teilt den Zustand aus CODEX_HOME.",
   "3942eafaea191250": "Zusätzliche CLI-Argumente, die beim Sitzungsstart an codex app-server übergeben werden.",
+  "50dba000d960bff6": "Erreiche die Threads dieses Kontos aus der Codex App.",
   "ceb988ed045d885d": "Pfad zur Claude-Binärdatei dieser Instanz.",
   "64c54bc5fecc68d1": "Eigenes Claude-Home- und Konfigurationsverzeichnis. Hält .claude.json und .claude getrennt.",
   "a3b693fb7ca3174e": "Zusätzliche CLI-Argumente, die beim Sitzungsstart übergeben werden.",
   "551d98dc74df638a": "Nach 100.000 bis 1.000.000 Tokens komprimieren. Leer lassen, um den Standard von Claude zu verwenden.",
   "82b13c46005c2eab": "Wann ein inaktiver Thread mit über 200.000 Tokens komprimiert wird: nachdem du zurückkommst, kurz bevor sein Prompt-Cache abläuft, oder nie. Überschreibt den Standard unter Anbieter > Erweitert.",
+  "acb62b1faded9ad1": "Erreiche die Threads dieses Kontos von claude.ai/code und der Claude App aus.",
   "64565bcf0b25ff9e": "Google-Konto und Gemini Enterprise nutzen deinen bestehenden Tarif. Gemini-API-Schlüssel und Agent Platform rechnen pro Nutzung über deinen Schlüssel oder dein Google-Cloud-Projekt ab.",
   "d7577da004121503": "Express-Schlüssel für Gemini oder Vertex AI. Wird separat auf dem Host gespeichert.",
   "2dffea5b1668724a": "Erforderlich für Gemini Enterprise. Agent Platform verwendet es, wenn kein API-Schlüssel gesetzt ist.",
@@ -19408,6 +19502,7 @@
   "a844a27ea5562bea": "Beim Zusammenfassen wird die neueste Payload einmal ausgeführt, wenn das Zeitfenster ab der ersten Zustellung endet. Leere Schlüssel werden normal ausgeführt.",
   "3251afd79525a3fd": "Signatur verlangen",
   "c44384bc2871dca0": "Anfragen ohne gültige HMAC-SHA256-Signatur des Bodys ablehnen.",
+  "b2c855fe7aff25cf": "Ausführen am",
   "aceef99b454c3fd2": "Ausführen um",
   "06c1387ed52a09c7": "am",
   "c252355a8f2e8f2d": "Ausführen alle",
@@ -19485,7 +19580,14 @@
   "9dff814460a9d10d": "Falscher Benutzername oder falsches Passwort",
   "3b812effcd4c2380": "Der Relay-Name oder öffentliche Schlüssel ist bereits mit einer anderen Umgebung verknüpft.",
   "0d72eea1c8516e08": "Gib eine HTTPS-Relay-URL ein (HTTP ist nur auf Loopback erlaubt).",
+  "c4d2e098073c51e1": "Die URL verweist nicht auf dieses Relay. Verwende dessen öffentliche HTTPS-Adresse.",
   "993aaa9bded59db3": "Das Relay ist nicht erreichbar. Prüfe die URL und deine Netzwerkverbindung.",
+  "53b5375f444ab8e7": "Das Relay hat noch kein Konto oder unterstützt keine Kontoanmeldung. Führe `hhh-relay user add` auf dem Relay aus (und aktualisiere es bei Bedarf).",
+  "67c0c849685b1c22": "TLS-Verifikation für das Relay fehlgeschlagen. Wenn es eine private CA nutzt, füge sie mit T3CODE_RELAY_CA_CERT hinzu; sonst prüfe das Relay-Zertifikat.",
+  "096196aff306330b": "Port 443 spricht kein TLS. Prüfe die Relay-URL und ob ein Proxy HTTPS abfängt.",
+  "3baad40ba1eb3f33": "Das Registrierungstoken ist ungültig oder abgelaufen. Erstelle auf dem Relay ein neues.",
+  "8836483e5b3fee07": "Das Relay läuft mit einer älteren oder inkompatiblen Version. Aktualisiere es und versuche es erneut.",
+  "405336254fe2a506": "Zu viele Versuche. Warte eine Minute und versuche es erneut.",
   "4aa5596283bdbc42": "Das Relay konnte nicht verknüpft werden. Prüfe die Relay-Einstellungen und versuche es erneut.",
   "9fc778a80f86bacb": "Selbst gehostetes Relay",
   "688bb6c85761867f": "Zertifikat",
@@ -19502,7 +19604,6 @@
   "16478211fb0b9deb": "Registrierungstoken",
   "8b0316bf30df60a3": "Relay verknüpfen",
   "f5185f3896be813f": "Anmelden und verknüpfen",
-  "da21fd1f858b4a10": "Konto erstellen",
   "ce6c43fc58d4ca75": "Binden Sie das ACME-Konto mit CAA, um den Datenverkehr vor einem Relay ohne DNS-Kontrolle zu schützen. Ein DNS-Betreiber kann die Bindung entfernen; Certificate Transparency macht die Ausstellung sichtbar. Betreiben Sie Ihr eigenes Relay, um Dritte zu vermeiden.",
   "8dd8583cb63446de": "Relay-Verknüpfung aufheben",
   "b316e643b21058a0": "Bedienen",
@@ -20304,13 +20405,13 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
       {
         "one": "Tag",
-        "other": "Tage"
+        "other": "Tagen"
       }
     ]
   ],
@@ -20711,6 +20812,16 @@
   "06488e13efb35ebc": "Worktree-Speicherort",
   "95e2dbc011342486": [["label"], " verringern"],
   "d3f2820b22c3cd5c": [["label"], " in Tagen"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Tag",
+        "other": "Tage"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": [["label"], " erhöhen"],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Rotierte Logs",
@@ -20768,7 +20879,6 @@
   "f6c8a58623c3a00c": ["Bereinigung auf ", ["label"], " konnte nicht ausgeführt werden"],
   "9672487a555c8e95": "Bereinigung",
   "412ef0a0a8c7d228": "Schalte eine Bereinigungsregel ein, um das zu nutzen.",
-  "78b926809086135f": "Wird gelöscht…",
   "13d078f8b571281a": "Jetzt löschen",
   "658e08b27c9e0eeb": "Letzte Ausführung",
   "4b2f52e1b5de48cb": "Aktualisiere die ausgewählten Umgebungen, um die Speicherbereinigung zu nutzen, oder wähle einen Rechner, der sie unterstützt.",
@@ -22057,6 +22167,7 @@
   "4845d80ee1fe19a3": "Bis es behoben ist",
   "8ecce321b138f497": "Für 1 Stunde",
   "ade891d044b9530c": "Bis morgen",
+  "f2dee74cd42f75ec": "Speicherbelegung ansehen",
   "7737f15cc36390b8": ", braucht dich",
   "47b0ec14afc8d78e": ", fehlgeschlagen",
   "d65c42826207b5ea": ", fertig",
@@ -22604,6 +22715,8 @@
     ["version"],
     " erneut über die Update-Schaltfläche."
   ],
+  "10b57017041dd107": ["Konnte die neueste p0code-Version nicht prüfen. ", ["reason"]],
+  "2be7e85775ed8fc3": ["Server bleiben auf ", ["version"], ", bis diese App aktualisiert wird."],
   "9e415f0ae5ad30e1": "Anbieter-Update unterbrochen",
   "aed147971ae54e39": "Kopieren fehlgeschlagen",
   "6f1987ad33d55517": ["Sättigung und Helligkeit von ", ["label"]],
@@ -22637,7 +22750,7 @@
   "382d7cf7796c0019": "Open account",
   "b1fae88e7e0836c0": "Renewing…",
   "8d802467f2a7f93b": "Agenten-Nutzung anzeigen?",
-  "ffa1c1b986b75ada": "p0code liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
+  "20e531e4f5324fb6": "p0code liest das systemweit von jedem Agenten. Schalte alle aus, die nicht gelesen werden sollen, und wähle dann „Erlauben“.",
   "d0eb90f0a42166b7": "Nicht erlauben",
   "c23c1f8ee3808edb": "Erlauben",
   "bdce0ad68690fdc1": "Liest den Sitzungsverlauf und die Anmeldung, um Limits deinem Konto zuzuordnen und bei Anthropic deine Reset-Guthaben abzufragen.",

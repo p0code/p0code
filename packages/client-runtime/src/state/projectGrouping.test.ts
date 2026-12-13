@@ -9,6 +9,7 @@ import {
   derivePhysicalProjectKey,
   resolveGroupDefaultProject,
   resolveScratchProjectScopeKey,
+  scratchProjectScopeKey,
   type ProjectGroupingSettings,
 } from "./projectGrouping.ts";
 
@@ -180,6 +181,7 @@ describe("buildProjectGroups", () => {
           makeProject("scratch-named", "/scratch/b", {
             title: "Sketches",
             hasCustomTitle: true,
+            environmentId: EnvironmentId.make("remote"),
             isScratch: true,
             repositoryIdentity: null,
           }),
@@ -189,6 +191,48 @@ describe("buildProjectGroups", () => {
       bracketed,
     );
     expect(groups.map((group) => group.label)).toEqual(["[No project]", "Sketches"]);
+  });
+
+  it("never groups scratch by repository, and merges one machine's scratch homes", () => {
+    const remoteEnvironmentId = EnvironmentId.make("remote");
+    const projects = [
+      makeProject("scratch", "/scratch", {
+        title: "No project",
+        isScratch: true,
+        repositoryIdentity,
+      }),
+      // An older scratch home from the same machine (a migration or a symlink) belongs to the row.
+      makeProject("scratch-legacy", "/scratch-legacy", {
+        title: "No project",
+        isScratch: true,
+        repositoryIdentity: null,
+      }),
+      makeProject("checkout", "/work/repo"),
+      makeProject("remote-checkout", "/srv/repo", { environmentId: remoteEnvironmentId }),
+    ];
+
+    const groups = buildProjectGroups({ projects, settings: settings("repository") });
+    const scratchGroups = groups.filter((group) => group.representative.isScratch);
+    expect(scratchGroups.map((group) => group.members.map((member) => member.project.id))).toEqual([
+      ["scratch", "scratch-legacy"],
+    ]);
+    expect(groups.find((group) => group.key === repositoryIdentity.canonicalKey)?.members).toEqual([
+      { physicalProjectKey: derivePhysicalProjectKey(projects[2]!), project: projects[2] },
+      { physicalProjectKey: derivePhysicalProjectKey(projects[3]!), project: projects[3] },
+    ]);
+    expect(scratchGroups[0]?.key).toBe(scratchProjectScopeKey(environmentId));
+
+    // With merged scratch homes (mobile), the one row still never joins the repository group.
+    const merged = buildProjectGroups({
+      projects,
+      settings: settings("repository"),
+      groupScratchProjects: true,
+    });
+    expect(merged.filter((group) => group.representative.isScratch)).toHaveLength(1);
+    expect(merged.find((group) => group.key === repositoryIdentity.canonicalKey)?.members).toEqual([
+      { physicalProjectKey: derivePhysicalProjectKey(projects[2]!), project: projects[2] },
+      { physicalProjectKey: derivePhysicalProjectKey(projects[3]!), project: projects[3] },
+    ]);
   });
 
   it("preserves every physical clone as a selectable member in repository modes", () => {

@@ -38,7 +38,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { m as resolveMessage } from "~/i18n/messages";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom, useEnvironmentsWithScope } from "~/state/session";
@@ -116,6 +116,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { DesktopBackendAboutRow } from "./DesktopBackendSettings";
 import { AgentStorageUsage } from "./AgentStorageUsage";
+import { DependencyFoldersPurge } from "./DependencyFoldersPurge";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
@@ -343,7 +344,13 @@ function AboutVersionSection() {
   };
 
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
-  const buttonTooltip = updateState ? getDesktopUpdateButtonTooltip(updateState, messages) : null;
+  const disabledReason = getDesktopUpdateDisabledReason(updateState, updatesDenial, messages);
+  const buttonTooltip =
+    action === "none" && disabledReason !== null
+      ? null
+      : updateState
+        ? getDesktopUpdateButtonTooltip(updateState, messages)
+        : null;
   const buttonDisabled =
     action === "none"
       ? !canCheckForUpdate(updateState)
@@ -361,8 +368,7 @@ function AboutVersionSection() {
   const description =
     action === "download" || action === "install"
       ? gt`Update available.`
-      : (getDesktopUpdateDisabledReason(updateState, updatesDenial, messages) ??
-        gt`Current version of the application.`);
+      : (disabledReason ?? gt`Current version of the application.`);
 
   return (
     <>
@@ -2718,11 +2724,19 @@ export function AboutSettingsPanel() {
       {storageEnvironments.length === 0 ? null : (
         <SettingsSection id="storage" title={gt`Storage`}>
           {storageEnvironments.map((environment) => (
-            <AgentStorageUsage
-              key={environment.environmentId}
-              environmentId={environment.environmentId}
-              label={environment.label}
-            />
+            <Fragment key={environment.environmentId}>
+              <AgentStorageUsage
+                environmentId={environment.environmentId}
+                label={environment.label}
+              />
+              {environment.serverConfig?.environment.capabilities.dependencyFolderPurge ===
+                true && (
+                <DependencyFoldersPurge
+                  environmentId={environment.environmentId}
+                  label={environment.label}
+                />
+              )}
+            </Fragment>
           ))}
         </SettingsSection>
       )}

@@ -100,6 +100,9 @@ type service struct {
 	listen  string
 	run     command
 	metrics *metrics
+	builds  *builds
+	// Called before a build reports ready; nil skips the wait (tests).
+	awaitHTTPS func(url string)
 }
 
 // An explicit redirect, because a wildcard http:// site elsewhere in the Caddyfile
@@ -182,6 +185,10 @@ func (s service) apply(ctx context.Context, st *state) error {
 	return s.applySnippet(ctx, st, s.snippet(ctx, st, ""))
 }
 
+type routeRestoreError struct{ error }
+
+func (e *routeRestoreError) Unwrap() error { return e.error }
+
 func (s service) applySnippet(ctx context.Context, st *state, snippet []byte) error {
 	if err := st.validateSignIn(); err != nil {
 		return err
@@ -190,9 +197,19 @@ func (s service) applySnippet(ctx context.Context, st *state, snippet []byte) er
 	if err != nil {
 		return fmt.Errorf("read Caddy snippet: %w", err)
 	}
+	commit, cleanup, err := s.store.prepare(st)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 	// The service owns this file. It only needs read access to the containing directory.
-	restore := func(reload bool) error {
-		if err := os.WriteFile(st.Snippet, previous, 0644); err != nil {
+	restore := func(reload bool) (err error) {
+		defer func() {
+			if reload && err != nil {
+				err = &routeRestoreError{err}
+			}
+		}()
+		if err := writeSnippet(st.Snippet, previous); err != nil {
 			return err
 		}
 		if reload {
@@ -202,7 +219,7 @@ func (s service) applySnippet(ctx context.Context, st *state, snippet []byte) er
 		}
 		return nil
 	}
-	if err := os.WriteFile(st.Snippet, snippet, 0644); err != nil {
+	if err := writeSnippet(st.Snippet, snippet); err != nil {
 		return errors.Join(err, restore(false))
 	}
 	if err := s.caddy(ctx, st, "validate"); err != nil {
@@ -214,8 +231,27 @@ func (s service) applySnippet(ctx context.Context, st *state, snippet []byte) er
 	if err := s.caddy(ctx, st, "reload"); err != nil {
 		return errors.Join(err, restore(true))
 	}
-	if err := s.store.save(st); err != nil {
+	if err := commit(); err != nil {
 		return errors.Join(err, restore(true))
+	}
+	return nil
+}
+
+// Keep existing blocks allocated so an out-of-space write can restore the old snippet.
+func writeSnippet(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.Write(data); err != nil {
+		return storageError("write routes", err)
+	}
+	if err := f.Truncate(int64(len(data))); err != nil {
+		return storageError("write routes", err)
+	}
+	if err := f.Sync(); err != nil {
+		return storageError("write routes", err)
 	}
 	return nil
 }
@@ -228,11 +264,13 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 		return errors.New("set base-domain before deploying")
 	}
 	a, exists := st.Apps[i.Name]
-	revision := revision{Image: i.Source.Image, At: time.Now().UTC()}
+	revision := revision{Image: i.Source.Image, At: time.Now().UTC(), PortAutomatic: true}
 	if exists {
 		revision.Port, revision.HostPort, revision.Env = a.Current.Port, a.Current.HostPort, a.Current.Env
+		revision.PortAutomatic = a.Current.PortAutomatic
 		if revision.Image != a.Current.Image {
 			revision.Port = 0
+			revision.PortAutomatic = true
 		}
 		previous := a.Current
 		a.Previous = &previous
@@ -250,6 +288,7 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 	}
 	if i.Port != nil {
 		revision.Port = *i.Port
+		revision.PortAutomatic = false
 	}
 	if i.HostPort != nil {
 		revision.HostPort = *i.HostPort
@@ -268,7 +307,23 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 	}
 	a.Current = revision
 	a.label = "deploy"
-	return s.change(ctx, st, i.Name, "replace", a)
+	if err := s.change(ctx, st, i.Name, "replace", a); err != nil {
+		return err
+	}
+	s.pruneKept(ctx, st, i.Name)
+	return nil
+}
+
+// Drops built images no revision of the app can go back to.
+func (s service) pruneKept(ctx context.Context, st *state, name string) {
+	var keep []string
+	for _, a := range st.Apps {
+		keep = append(keep, a.Current.Image)
+		if a.Previous != nil {
+			keep = append(keep, a.Previous.Image)
+		}
+	}
+	s.pruneBuilds(ctx, name, keep...)
 }
 
 func (s service) action(ctx context.Context, st *state, name, action string) error {
@@ -277,8 +332,14 @@ func (s service) action(ctx context.Context, st *state, name, action string) err
 		return errMissing
 	}
 	switch action {
-	case "start", "stop", "restart", "remove":
+	case "start", "stop", "restart":
 		return s.change(ctx, st, name, action, a)
+	case "remove":
+		if err := s.change(ctx, st, name, action, a); err != nil {
+			return err
+		}
+		s.pruneKept(ctx, st, name)
+		return nil
 	case "redeploy":
 		a.label = action
 		previous := a.Current
@@ -298,7 +359,11 @@ func (s service) action(ctx context.Context, st *state, name, action string) err
 		return errors.New("invalid action")
 	}
 	a.Current.At = time.Now().UTC()
-	return s.change(ctx, st, name, "replace", a)
+	if err := s.change(ctx, st, name, "replace", a); err != nil {
+		return err
+	}
+	s.pruneKept(ctx, st, name)
+	return nil
 }
 
 // Recreates the container from the same image with a new environment.
@@ -314,6 +379,11 @@ func (s service) setEnv(ctx context.Context, st *state, name string, env map[str
 	previous := a.Current
 	a.Previous = &previous
 	a.Current.Env, a.Current.At = env, time.Now().UTC()
+	if a.Current.PortAutomatic {
+		if err := s.docker.inspectImage(ctx, a.Current.ImageID, &a.Current); err != nil {
+			return err
+		}
+	}
 	a.label = "environment"
 	return s.change(ctx, st, name, "replace", a)
 }
@@ -331,7 +401,7 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 	if label == "" {
 		label = action
 	}
-	var wasRunning, renamed, changed, quiesced bool
+	var wasRunning, changed, quiesced bool
 	var created string
 	if exists {
 		c, err := s.docker.inspect(ctx, name, old.ID)
@@ -346,13 +416,6 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		}
 		repair, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		if created != "" {
-			err = errors.Join(err, s.docker.mutate(repair, "rm", created))
-		}
-		if renamed {
-			_, renameErr := s.docker.call(repair, "rename", "--", old.ID, "p0code-"+name)
-			err = errors.Join(err, renameErr)
-		}
 		if exists {
 			st.Apps[name] = old
 			if changed {
@@ -365,12 +428,22 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		} else {
 			delete(st.Apps, name)
 		}
-		if quiesced || changed || created != "" {
+		var restoreErr error
+		var uncertainRoutes *routeRestoreError
+		if quiesced || changed || errors.As(err, &uncertainRoutes) {
 			// Docker can assign another port when a container is restarted.
-			err = errors.Join(err, s.apply(repair, st))
+			restoreErr = s.apply(repair, st)
+			err = errors.Join(err, restoreErr)
+		}
+		if created != "" {
+			if restoreErr == nil {
+				err = errors.Join(err, s.docker.mutate(repair, "rm", created))
+			} else {
+				fmt.Fprintf(os.Stderr, "p0s: retained candidate %s for %s because previous routes could not be restored\n", created, name)
+			}
 		}
 	}()
-	if wasRunning && action != "start" && old.Current.Port != 0 {
+	if wasRunning && action != "start" && action != "replace" && old.Current.Port != 0 {
 		// Unpublish before Docker can release a port that another process might reuse.
 		if err = s.applySnippet(ctx, st, s.snippet(ctx, st, name)); err != nil {
 			return err
@@ -378,33 +451,31 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		quiesced = true
 	}
 	switch action {
-	case "replace", "remove":
+	case "replace":
+		if wasRunning && next.Current.HostPort != 0 && next.Current.HostPort == old.Current.HostPort {
+			return errors.New("The current app still uses this fixed host port. Choose a different host port, or stop the app before replacing it.")
+		}
+		created, err = s.docker.create(ctx, s.store.dir, name, next)
+		if err != nil {
+			return err
+		}
+		if err = s.docker.mutate(ctx, "start", created); err != nil {
+			return err
+		}
+		if err = s.docker.waitReady(ctx, name, created, next.Current.Port); err != nil {
+			return err
+		}
+		next.ID = created
+		next.record(label)
+		st.Apps[name] = next
+	case "remove":
 		if wasRunning {
 			changed = true
 			if err = s.docker.mutate(ctx, "stop", old.ID); err != nil {
 				return err
 			}
 		}
-		if exists {
-			if _, err = s.docker.call(ctx, "rename", "--", old.ID, "p0s-backup-"+old.ID); err != nil {
-				return err
-			}
-			renamed = true
-		}
-		if action == "remove" {
-			delete(st.Apps, name)
-		} else {
-			created, err = s.docker.create(ctx, s.store.dir, name, next)
-			if err != nil {
-				return err
-			}
-			if err = s.docker.mutate(ctx, "start", created); err != nil {
-				return err
-			}
-			next.ID = created
-			next.record(label)
-			st.Apps[name] = next
-		}
+		delete(st.Apps, name)
 	default:
 		changed = true
 		if err = s.docker.mutate(ctx, action, old.ID); err != nil {

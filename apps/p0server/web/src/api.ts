@@ -22,6 +22,7 @@ export interface AppList {
   apps: AppView[];
 }
 export interface AppStatus {
+  healthChecks?: { exitCode: number; output: string; at: string }[];
   app: AppView;
   usage: {
     cpuPercent: number;
@@ -42,6 +43,22 @@ export interface Logs {
   lines: string[];
   truncated: boolean;
 }
+/** A build of an uploaded project, then the deploy of what it built. */
+export interface Build {
+  image: string;
+  name: string;
+  state: "queued" | "building" | "deploying" | "ready" | "failed";
+  output: string;
+  error?: string;
+  url?: string;
+  at: string;
+  updatedAt?: string;
+  truncated?: boolean;
+}
+export const BUILDS = "/api/portal/builds";
+export const buildRunning = (build: Build) =>
+  build.state === "queued" || build.state === "building" || build.state === "deploying";
+
 export interface Sample {
   at: string;
   cpu: number;
@@ -88,6 +105,7 @@ export interface Session {
   who: string;
   baseDomain: string;
   signInReady: boolean;
+  mcpUrl: string;
 }
 export interface Provider {
   type: "" | "github" | "oidc";
@@ -99,6 +117,12 @@ export interface Provider {
   admins: { emails: string[] | null; usernames: string[] | null };
   redirectUri: string;
 }
+
+/** The HTTP status of a failed `api` call, when it got that far. */
+export const errorStatus = (error: unknown): number | undefined =>
+  error instanceof Error && "status" in error && typeof error.status === "number"
+    ? error.status
+    : undefined;
 
 /** GET without a body, POST with one. A 401 returns the app to the sign-in page. */
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -118,31 +142,48 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
       window.dispatchEvent(new Event("signed-out"));
     }
     const message = (data as { message?: string } | null)?.message;
-    throw new Error(message ?? response.statusText);
+    throw Object.assign(new Error(message ?? (response.statusText || `HTTP ${response.status}`)), {
+      status: response.status,
+    });
   }
   return data as T;
 }
 
-/** Fetches `path`, then again `every` ms after each answer, so slow requests never pile up. */
-export function usePoll<T>(path: string, every = 5000) {
-  const [state, setState] = useState<{ path: string; data?: T; error?: string }>({ path });
+/**
+ * Fetches `path`, then again `every` ms after each answer, so slow requests never pile up.
+ * `hurry` shortens the wait to 2 s while it holds for the last answer; pass a stable function.
+ */
+export function usePoll<T>(path: string, every = 5000, hurry?: (data: T) => boolean) {
+  const [state, setState] = useState<{
+    path: string;
+    data?: T | undefined;
+    error?: string | undefined;
+    status?: number | undefined;
+  }>({ path });
   const [round, setRound] = useState(0);
 
   useEffect(() => {
     let stopped = false;
     let timer: number | undefined;
     const load = async () => {
+      let wait = every;
       try {
         const data = await api<T>(path);
+        if (hurry?.(data)) wait = Math.min(every, 2000);
         if (!stopped) setState({ path, data });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        const status = errorStatus(error);
         // Keep showing the last good answer for this path.
         if (!stopped) {
-          setState((last) => ({ ...(last.path === path ? last : { path }), error: message }));
+          setState((last) => ({
+            ...(last.path === path ? last : { path }),
+            error: message,
+            status,
+          }));
         }
       }
-      if (!stopped && every > 0) timer = window.setTimeout(load, every);
+      if (!stopped && every > 0) timer = window.setTimeout(load, wait);
     };
     void load();
     return () => {
@@ -150,9 +191,35 @@ export function usePoll<T>(path: string, every = 5000) {
       window.clearTimeout(timer);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `round` restarts the poll.
-  }, [path, every, round]);
+  }, [path, every, hurry, round]);
 
   const reload = useCallback(() => setRound((n) => n + 1), []);
   const current = state.path === path ? state : undefined;
-  return { data: current?.data, error: current?.error, reload };
+  return {
+    data: current?.data,
+    error: current?.error,
+    status: current?.status,
+    loaded: current?.data !== undefined || current?.error !== undefined,
+    reload,
+  };
+}
+
+const anyRunning = (builds: Build[]) => builds.some(buildRunning);
+
+/**
+ * Recent builds, newest first, polled faster while one runs. Lists carry no output. Servers from
+ * before build history answer 404, which reads as no builds.
+ */
+export function useBuilds(name?: string) {
+  const poll = usePoll<Build[]>(
+    name ? `${BUILDS}?name=${encodeURIComponent(name)}` : BUILDS,
+    8000,
+    anyRunning,
+  );
+  const missing = poll.status === 404;
+  return {
+    builds: missing ? [] : poll.data,
+    error: missing ? undefined : poll.error,
+    reload: poll.reload,
+  };
 }

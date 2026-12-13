@@ -22,6 +22,7 @@ import {
   ThreadId,
   ServerSettingsError,
   type ThreadToolOverrides,
+  TurnItemId,
   type McpServerProjectOverrides,
   missingWorkspaceMessage,
   type ServerSettings as ServerSettingsType,
@@ -58,6 +59,10 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import {
+  InjectedSecrets,
+  makeInjectedSecrets,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
@@ -750,6 +755,7 @@ function layerTest(input: {
   };
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
+  readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
 }) {
@@ -859,9 +865,10 @@ function layerTest(input: {
       Layer.provide(
         Layer.mergeAll(
           layerRegistry.pipe(Layer.provideMerge(McpProviderSessions.layer)),
-          CommandOutputHub.layer.pipe(
-            Layer.provide(Layer.merge(layerConfiguredEventSink, layerTestStores)),
-          ),
+          input.commandOutputLayer ??
+            CommandOutputHub.layer.pipe(
+              Layer.provide(Layer.merge(layerConfiguredEventSink, layerTestStores)),
+            ),
           layerConfiguredEventSink,
           IdAllocator.layer,
           layerProviderEventIngestorTest,
@@ -3547,6 +3554,66 @@ it.effect(
         ),
       );
     }),
+);
+
+it.effect("ProviderSessionManagerV2 redacts live command output split across chunks", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const appended = yield* Queue.unbounded<string>();
+    const secrets = makeInjectedSecrets();
+    secrets.put("instance", [
+      { name: "SHORT", value: "aaabbbccc" },
+      { name: "LONG", value: "aaabbbcccdddeeefff" },
+    ]);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-live-output");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const adapterEvents = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId))!;
+      const delta = (chunk: string) => ({
+        type: "command_output.delta" as const,
+        driver: CODEX_DRIVER,
+        threadId,
+        itemId: TurnItemId.make("item-provider-session-manager-live-output"),
+        chunk,
+      });
+      yield* Queue.offerAll(adapterEvents, [delta("x aaabbbccc"), delta("dddeeefff y aaabbbccc")]);
+      // The stream ends before the command settles, holding a tail that is a whole shorter value.
+      yield* Queue.end(adapterEvents);
+
+      const chunks = yield* Effect.all([
+        Queue.take(appended),
+        Queue.take(appended),
+        Queue.take(appended),
+      ]);
+      assert.deepEqual(chunks, ["x ", "[redacted LONG] y ", "[redacted SHORT]"]);
+    });
+
+    yield* effect.pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          commandOutputLayer: Layer.succeed(CommandOutputHub.CommandOutputHub, {
+            append: ({ chunk }) => Queue.offer(appended, chunk).pipe(Effect.asVoid),
+            finish: () => Effect.void,
+            subscribe: () => Stream.empty,
+          }),
+        }),
+      ),
+      Effect.provideService(InjectedSecrets, secrets),
+    );
+  }),
 );
 
 it.effect("ProviderSessionManagerV2 releases sessions when provider event streams fail", () =>

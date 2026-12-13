@@ -1,0 +1,621 @@
+/**
+ * The built-in `p0server` deploy provider: a p0server on another machine, such as a VPS, builds
+ * and runs the project. p0code packs the project folder and uploads it; p0server builds the
+ * image there, deploys it and serves it at https://<app>.<base domain>. Linking takes the one
+ * line `p0s connect` prints on the server: its address and an API token.
+ */
+import type { DeployAccountRef, DeploymentState } from "@t3tools/contracts";
+import {
+  checkDeployProvider,
+  type DeployProvider,
+  type DeployProviderStorage,
+  PluginError,
+} from "@t3tools/plugin-api";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+
+import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
+import { makeDockerfileFor } from "../dockerfile.ts";
+import { packContext } from "./pack.ts";
+
+export const P0SERVER_PROVIDER_ID = "p0server" as const;
+
+export const P0SERVER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
+  id: P0SERVER_PROVIDER_ID,
+  label: "Your server (p0server)",
+  icon: "server",
+  version: "1.0.0",
+  description:
+    "Build and run projects on your own server with p0server. Each app gets its own HTTPS address.",
+  supportedOperations: [
+    "link",
+    "unlink",
+    "status",
+    "list-projects",
+    "deploy",
+    "deployment-status",
+    "logs",
+    "rollback",
+    "list-domains",
+  ],
+  // Empty like Docker's: clients from before `docker-app` reject an overview that lists it.
+  supportedTargetKinds: [],
+  supportedSourceKinds: ["local-build"],
+};
+
+export const P0SERVER_LINK_HINT =
+  "On the server, run `sudo -u p0server p0s connect` and paste the line it prints.";
+
+const BUILT_IMAGE_PREFIX = "p0s-build/";
+const REQUEST_TIMEOUT = Duration.seconds(30);
+const UPLOAD_TIMEOUT = Duration.minutes(10);
+const LOG_LINES = 500;
+const APPS = "/api/deploy/docker/apps";
+const BUILDS = "/api/deploy/docker/builds";
+
+interface Connection {
+  readonly url: string;
+  readonly token: string;
+}
+
+const ConnectionJson = Schema.fromJsonString(
+  Schema.Struct({ url: Schema.String, token: Schema.String }),
+);
+const decodeConnection = Schema.decodeEffect(ConnectionJson);
+const encodeConnection = Schema.encodeEffect(ConnectionJson);
+
+/**
+ * `https://p0s.example.com/#token=…`, as `p0s connect` prints it, or the address and a token
+ * separated by a space. Plain http is only accepted for this machine.
+ */
+export const readConnectionLine = (text: string): Connection | { readonly problem: string } => {
+  const trimmed = text.trim();
+  if (trimmed === "") return { problem: P0SERVER_LINK_HINT };
+  const [address = "", spaced] = trimmed.split(/\s+/, 2);
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return {
+      problem: `That is not the line \`p0s connect\` prints: it starts with https:// and ends with #token=…. ${P0SERVER_LINK_HINT}`,
+    };
+  }
+  const token = spaced ?? new URLSearchParams(url.hash.slice(1)).get("token") ?? "";
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
+    return {
+      problem:
+        "p0server links over HTTPS only. Turn on TLS and an admin subdomain on the server (`p0s config set tls on`), then run `p0s connect` again.",
+    };
+  }
+  if (token === "") {
+    return { problem: "The line is missing its token (the #token=… part). Copy the whole line." };
+  }
+  return { url: url.origin, token };
+};
+
+const encodeEnvJson = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
+
+const AppView = Schema.Struct({
+  name: Schema.String,
+  image: Schema.String,
+  state: Schema.String,
+  health: Schema.String,
+  url: Schema.String,
+});
+type AppView = typeof AppView.Type;
+
+const AppList = Schema.Struct({
+  engine: Schema.Struct({
+    available: Schema.Boolean,
+    version: Schema.NullOr(Schema.String),
+    message: Schema.NullOr(Schema.String),
+  }),
+  apps: Schema.Array(AppView),
+});
+
+const BuildView = Schema.Struct({
+  image: Schema.String,
+  name: Schema.String,
+  state: Schema.Literals(["queued", "building", "deploying", "ready", "failed"]),
+  // Optional so a server that drops or renames it still reports the state.
+  output: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(Schema.String),
+});
+
+const LogView = Schema.Struct({ lines: Schema.Array(Schema.String) });
+
+type BuildView = typeof BuildView.Type;
+
+const ErrorBody = Schema.Struct({ message: Schema.String });
+
+/** p0server's messages are Go-style lowercase fragments; the UI shows sentences. */
+const sentence = (text: string): string => {
+  const trimmed = text.trim();
+  if (trimmed === "") return trimmed;
+  const capital = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return /[.!?:]$/.test(capital) ? capital : `${capital}.`;
+};
+
+const clip = (text: string, length: number): string =>
+  text.length > length ? `${text.slice(0, length - 1)}…` : text;
+
+/** Build output lines without BuildKit's `#5 0.300` step prefix. */
+const outputLines = (output: string | undefined): ReadonlyArray<string> =>
+  (output ?? "").split("\n").map((text) => text.replace(/^#\d+(?: \d+\.\d+)? ?/, "").trim());
+
+/** The newest non-empty line of the build output. */
+const lastOutputLine = (output: string | undefined): string | undefined => {
+  const line = outputLines(output).findLast(
+    (text) => text !== "" && text !== "DONE" && !/^DONE \d/.test(text),
+  );
+  return line === undefined ? undefined : clip(line, 160);
+};
+
+/** Docker's last `ERROR:` line, without its `failed to solve:` wrapping. */
+const dockerError = (text: string | undefined): string | undefined =>
+  outputLines(text)
+    .findLast((line) => line.startsWith("ERROR:"))
+    ?.replace(/^ERROR:\s*(failed to build:\s*)?(failed to solve:\s*)?/, "");
+
+const failedStep = (cause: string | undefined) =>
+  cause?.match(/process "\/bin\/sh -c (.*)" did not complete successfully: exit code: (\d+)/s);
+
+/**
+ * One line for a failed build: its first line and the command that failed, leaving the rest to
+ * the logs. Older servers put the build output in `error`; newer ones keep it in `output`.
+ */
+export const buildFailureMessage = (build: BuildView): string => {
+  // Newer servers point at the build output "below"; here that is the Logs button.
+  const head = (build.error?.split("\n", 1)[0] ?? "")
+    .trim()
+    .replace(/\s*Check the build output\b.*$/i, "")
+    .replace(/[.:]$/, "");
+  const cause = dockerError(build.error);
+  const step = failedStep(cause) ?? failedStep(dockerError(build.output));
+  const reason =
+    step?.[1] !== undefined && step[2] !== undefined
+      ? `\`${clip(step[1].replaceAll('\\"', '"'), 120)}\` exited with code ${step[2]}`
+      : cause === undefined || cause === head
+        ? undefined
+        : clip(cause, 200);
+  const title = head === "" ? "The build failed" : head;
+  const summary = reason === undefined ? title : `${title}: ${reason}`;
+  return `${sentence(summary)} Open Logs for the build output.`;
+};
+
+/** What a build is doing, while it has not gone live yet. */
+const buildProgress = (build: BuildView): string => {
+  switch (build.state) {
+    case "queued":
+      return "Uploaded. Waiting for the server's previous build to finish.";
+    case "building": {
+      const line = lastOutputLine(build.output);
+      return line === undefined ? "Building the image." : `Building: ${line}`;
+    }
+    default:
+      return "Built. Starting the app.";
+  }
+};
+
+/** The build output for the logs, with the failure reason once and only when it adds something. */
+export const buildLogLines = (build: BuildView): ReadonlyArray<string> => {
+  const output = (build.output ?? "").replace(/\n+$/, "");
+  const lines = output === "" ? [] : output.split("\n");
+  if (build.error === undefined) return lines;
+  const [head = "", ...rest] = build.error.split("\n");
+  const detail = rest.join("\n").trim();
+  const covered = detail === "" || output.includes(detail);
+  if (covered && output.includes(head.trim())) return lines;
+  return [...lines, ...(lines.length === 0 ? [] : [""]), head, ...(covered ? [] : rest)];
+};
+
+const appNameOf = (image: string): string | null => {
+  if (!image.startsWith(BUILT_IMAGE_PREFIX)) return null;
+  const name = image.slice(BUILT_IMAGE_PREFIX.length).split(":")[0] ?? "";
+  return /^[a-z0-9][a-z0-9-]{0,47}$/.test(name) ? name : null;
+};
+
+const stateOf = (app: AppView): DeploymentState => {
+  if (app.state === "running") {
+    return app.health === "starting" ? "building" : app.health === "unhealthy" ? "error" : "ready";
+  }
+  if (app.state === "created") return "building";
+  // Apps run with `--restart unless-stopped`: a crash shows as restarting, and only a deliberate
+  // stop leaves one exited.
+  return app.state === "exited" ? "canceled" : "error";
+};
+
+const appMessage = (app: AppView): string | undefined =>
+  app.state === "running"
+    ? app.health === "unhealthy"
+      ? "The app is running but failing its health check. Open Logs to see why."
+      : app.health === "starting"
+        ? "Waiting for the app's health check."
+        : undefined
+    : app.state === "created"
+      ? "Starting the app."
+      : app.state === "restarting"
+        ? "The app keeps crashing and restarting. Open Logs to see why it exits."
+        : app.state === "exited"
+          ? "The app is stopped. Start it from your server's panel."
+          : `The app is ${app.state}. Open Logs to see why.`;
+
+/** The system error code (`ECONNREFUSED`, `CERT_HAS_EXPIRED`, …) under a failed request. */
+const networkErrorCode = (error: unknown): string | undefined => {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && typeof current === "object" && current !== null; depth += 1) {
+    if ("code" in current && typeof current.code === "string") return current.code;
+    current =
+      "cause" in current && current.cause !== undefined
+        ? current.cause
+        : "reason" in current
+          ? current.reason
+          : undefined;
+  }
+  return undefined;
+};
+
+/** Why a request never got an answer, in terms of what to check. */
+export const unreachableMessage = (host: string, code: string | undefined): string => {
+  if (code !== undefined && /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|ERR_SSL/.test(code)) {
+    return `${host} answered, but its HTTPS certificate is not valid (${code}). Turn on TLS on the server (\`p0s config set tls on\`) so Caddy gets a real certificate, then run \`p0s connect\` again.`;
+  }
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") {
+    return `${host} does not resolve. Check the address, and that its DNS record points at the server.`;
+  }
+  if (code === "ECONNREFUSED") {
+    return `${host} refused the connection. Check that p0server and Caddy are running there (\`systemctl status p0server caddy\`).`;
+  }
+  return `Could not reach ${host}. Check the address, and that p0server is running there (\`systemctl status p0server\`).`;
+};
+
+/** Never carries the request: its headers hold the token. */
+class P0ServerHttpError extends Schema.TaggedError<P0ServerHttpError>()("P0ServerHttpError", {
+  status: Schema.Number,
+  message: Schema.String,
+}) {}
+
+export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider")(function* (
+  storage: DeployProviderStorage,
+) {
+  const http = yield* HttpClient.HttpClient;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dockerfileFor = makeDockerfileFor(fs, path);
+
+  const storageKey = (account: DeployAccountRef) => `${account.accountId}:connection`;
+
+  const readConnection = (account: DeployAccountRef) =>
+    storage
+      .get(storageKey(account))
+      .pipe(
+        Effect.flatMap((stored) =>
+          Option.isNone(stored)
+            ? Effect.fail(
+                new PluginError({ message: `This server is not linked. ${P0SERVER_LINK_HINT}` }),
+              )
+            : decodeConnection(stored.value).pipe(
+                Effect.mapError(
+                  () =>
+                    new PluginError({ message: `Link this server again. ${P0SERVER_LINK_HINT}` }),
+                ),
+              ),
+        ),
+      );
+
+  const call = Effect.fn("P0ServerDeployProvider.call")(function* <S extends Schema.Top>(
+    connection: Connection,
+    request: HttpClientRequest.HttpClientRequest,
+    schema: S,
+    timeout: Duration.Duration = REQUEST_TIMEOUT,
+  ) {
+    const response = yield* http
+      .execute(request.pipe(HttpClientRequest.bearerToken(connection.token)))
+      .pipe(
+        Effect.timeout(timeout),
+        Effect.mapError(
+          (error) =>
+            new P0ServerHttpError({
+              status: 0,
+              message:
+                error._tag === "TimeoutError"
+                  ? `${new URL(connection.url).host} did not answer in time. The server may be busy or the connection slow; try again.`
+                  : unreachableMessage(new URL(connection.url).host, networkErrorCode(error)),
+            }),
+        ),
+      );
+    if (response.status >= 400) {
+      const body = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(response).pipe(
+        Effect.option,
+      );
+      return yield* new P0ServerHttpError({
+        status: response.status,
+        message:
+          response.status === 401
+            ? `The server refused the token; it may have been revoked. ${P0SERVER_LINK_HINT}`
+            : Option.match(body, {
+                onNone: () =>
+                  response.status === 404 || response.status === 405
+                    ? `${new URL(connection.url).host} is not a p0server, or runs an older one. Check the address, or update p0server.`
+                    : response.status === 507
+                      ? "The server is out of disk space. Free some space on it, then deploy again."
+                      : response.status === 413
+                        ? "The project is too large for the server to take. Leave build outputs and dependency folders out with .dockerignore."
+                        : `The server answered ${response.status}.`,
+                onSome: (value) => sentence(value.message),
+              }),
+      });
+    }
+    return yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(
+      Effect.mapError(
+        () =>
+          new P0ServerHttpError({
+            status: response.status,
+            message: `${new URL(connection.url).host} did not answer like p0server. Check the address, or update p0server.`,
+          }),
+      ),
+    );
+  });
+
+  const toPluginError = (error: P0ServerHttpError | PluginError) =>
+    error._tag === "P0ServerHttpError" ? new PluginError({ message: error.message }) : error;
+
+  const get = <S extends Schema.Top>(connection: Connection, route: string, schema: S) =>
+    call(connection, HttpClientRequest.get(`${connection.url}${route}`), schema);
+
+  const listApps = (connection: Connection) => get(connection, APPS, AppList);
+
+  const appOf = (connection: Connection, name: string) =>
+    get(connection, `${APPS}/${name}`, Schema.Struct({ app: AppView })).pipe(
+      Effect.map((detail) => Option.some(detail.app)),
+      Effect.catchIf(
+        (error: P0ServerHttpError) => error.status === 404,
+        () => Effect.succeed(Option.none<AppView>()),
+      ),
+    );
+
+  const buildOf = (connection: Connection, image: string) =>
+    get(connection, `${BUILDS}?image=${encodeURIComponent(image)}`, BuildView).pipe(
+      Effect.asSome,
+      // A server without this build on record (older, or it has been pruned) leaves the app to say whether it went live.
+      Effect.catchIf(
+        (error: P0ServerHttpError) => error.status === 404,
+        () => Effect.succeed(Option.none<BuildView>()),
+      ),
+    );
+
+  const requireName = (id: string) =>
+    /^[a-z0-9][a-z0-9-]{0,47}$/.test(id)
+      ? Effect.succeed(id)
+      : Effect.fail(
+          new PluginError({
+            message: "App names use lowercase letters, digits and dashes (max 48).",
+          }),
+        );
+
+  const provider: DeployProvider = {
+    link: Effect.fn("P0ServerDeployProvider.link")(function* (input) {
+      const connection = readConnectionLine(input.token ?? "");
+      if ("problem" in connection) {
+        return yield* new PluginError({ message: connection.problem });
+      }
+      const list = yield* listApps(connection).pipe(Effect.mapError(toPluginError));
+      const encoded = yield* encodeConnection(connection).pipe(
+        Effect.mapError(() => new PluginError({ message: "Could not save the connection." })),
+      );
+      yield* storage.set(storageKey(input.account), encoded);
+      const host = new URL(connection.url).host;
+      return {
+        _tag: "linked" as const,
+        accountLabel: host,
+        ...(list.engine.available
+          ? {}
+          : {
+              warnings: [
+                {
+                  code: "docker-unavailable",
+                  message: list.engine.message ?? "Docker is not available on the server.",
+                },
+              ],
+            }),
+      };
+    }),
+    unlink: (account) => storage.remove(storageKey(account)),
+    status: (account) =>
+      readConnection(account).pipe(
+        Effect.flatMap((connection) =>
+          listApps(connection).pipe(
+            Effect.map((list) => ({
+              state: list.engine.available ? ("linked" as const) : ("error" as const),
+              accountLabel: new URL(connection.url).host,
+              message: list.engine.available
+                ? null
+                : (list.engine.message ?? "Docker is not available on the server."),
+            })),
+            Effect.catch((error) =>
+              Effect.succeed({
+                state: error.status === 401 ? ("expired" as const) : ("error" as const),
+                accountLabel: new URL(connection.url).host,
+                message: error.message,
+              }),
+            ),
+          ),
+        ),
+        Effect.orElseSucceed(() => ({
+          state: "unlinked" as const,
+          accountLabel: null,
+          message: null,
+        })),
+      ),
+    listProjects: (account) =>
+      readConnection(account).pipe(
+        Effect.flatMap((connection) => listApps(connection).pipe(Effect.mapError(toPluginError))),
+        Effect.map((list) =>
+          list.apps.map((app) => ({
+            id: app.name,
+            name: app.name,
+            kind: "docker-app" as const,
+            ...(app.url === "" ? {} : { url: app.url }),
+          })),
+        ),
+      ),
+    deploy: Effect.fn("P0ServerDeployProvider.deploy")(function* (input) {
+      const name = yield* requireName(input.target.id);
+      const context = input.source.directory ?? input.source.projectRoot;
+      if (input.source.kind !== "local-build" || context === undefined) {
+        return yield* new PluginError({
+          message: "p0server builds the project folder; choose Local build.",
+        });
+      }
+      const connection = yield* readConnection(input.account);
+      const dockerfile = yield* dockerfileFor(context);
+      const relativeDockerfile = path.relative(context, dockerfile).split(path.sep).join("/");
+      const archive = yield* Effect.tryPromise({
+        try: () => packContext(context, relativeDockerfile),
+        catch: (cause) =>
+          new PluginError({
+            message: cause instanceof Error ? cause.message : "Could not pack the project.",
+          }),
+      });
+      const env = input.envVars ?? {};
+      const envJson = yield* encodeEnvJson(env).pipe(
+        Effect.mapError(() => new PluginError({ message: "Could not encode the variables." })),
+      );
+      const query = new URLSearchParams({ name, dockerfile: relativeDockerfile });
+      const request = HttpClientRequest.post(`${connection.url}${BUILDS}?${query}`).pipe(
+        HttpClientRequest.bodyUint8Array(archive, "application/gzip"),
+        Object.keys(env).length === 0
+          ? (request) => request
+          : HttpClientRequest.setHeader("x-deploy-env", Buffer.from(envJson).toString("base64")),
+      );
+      const started = yield* call(connection, request, BuildView, UPLOAD_TIMEOUT).pipe(
+        Effect.mapError(toPluginError),
+      );
+      return { deploymentId: started.image };
+    }),
+    deploymentStatus: Effect.fn("P0ServerDeployProvider.deploymentStatus")(function* (input) {
+      const name = appNameOf(input.deploymentId);
+      if (name === null) {
+        return yield* new PluginError({ message: "Unknown p0server deployment." });
+      }
+      const connection = yield* readConnection(input.account);
+      const build = yield* buildOf(connection, input.deploymentId);
+      if (Option.isSome(build) && build.value.state !== "ready") {
+        if (build.value.state !== "failed") {
+          return {
+            deploymentId: input.deploymentId,
+            state: "building" as const,
+            message: buildProgress(build.value),
+          };
+        }
+        // A failed build never replaces the running app, so say the old one still answers.
+        const live = yield* appOf(connection, name).pipe(
+          Effect.orElseSucceed(() => Option.none<AppView>()),
+        );
+        const stillServing =
+          Option.isSome(live) &&
+          live.value.image !== input.deploymentId &&
+          live.value.state === "running";
+        return {
+          deploymentId: input.deploymentId,
+          state: "error" as const,
+          message: stillServing
+            ? `${buildFailureMessage(build.value)} The previous deploy is still live.`
+            : buildFailureMessage(build.value),
+        };
+      }
+      const app = yield* appOf(connection, name);
+      if (Option.isNone(app)) {
+        return {
+          deploymentId: input.deploymentId,
+          state: "canceled" as const,
+          message: "The app was removed from the server.",
+        };
+      }
+      if (app.value.image !== input.deploymentId) {
+        return {
+          deploymentId: input.deploymentId,
+          state: "canceled" as const,
+          message: "Another deploy or a rollback replaced this one.",
+        };
+      }
+      const message = appMessage(app.value);
+      return {
+        deploymentId: input.deploymentId,
+        state: stateOf(app.value),
+        ...(app.value.url === "" ? {} : { url: app.value.url }),
+        ...(message === undefined ? {} : { message }),
+      };
+    }, Effect.mapError(toPluginError)),
+    logs: (input) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const name = appNameOf(input.deploymentId);
+          if (name === null) {
+            return yield* new PluginError({ message: "Unknown p0server deployment." });
+          }
+          const connection = yield* readConnection(input.account);
+          const build = yield* buildOf(connection, input.deploymentId);
+          // Until it is live, the build output is what explains this deploy.
+          if (Option.isSome(build) && build.value.state !== "ready") {
+            return Stream.fromIterable(buildLogLines(build.value));
+          }
+          const logs = yield* get(connection, `${APPS}/${name}/logs?lines=${LOG_LINES}`, LogView);
+          return Stream.fromIterable(logs.lines);
+        }).pipe(Effect.mapError(toPluginError)),
+      ),
+    // p0server keeps one previous image per app, so Roll back always means "the one before".
+    rollback: Effect.fn("P0ServerDeployProvider.rollback")(function* (input) {
+      const name = yield* requireName(input.target.id);
+      const connection = yield* readConnection(input.account);
+      const app = yield* call(
+        connection,
+        HttpClientRequest.post(`${connection.url}${APPS}/${name}/actions`).pipe(
+          HttpClientRequest.bodyJsonUnsafe({ action: "rollback" }),
+        ),
+        AppView,
+        Duration.minutes(5),
+      ).pipe(
+        Effect.mapError((error) =>
+          error._tag === "P0ServerHttpError" && /no previous deployment/i.test(error.message)
+            ? new PluginError({
+                message: "There is no earlier deploy of this app to roll back to.",
+              })
+            : error._tag === "P0ServerHttpError" && error.status === 404
+              ? new PluginError({
+                  message: `The app "${name}" is not on your server anymore. Deploy it again.`,
+                })
+              : toPluginError(error),
+        ),
+      );
+      return { deploymentId: app.image, ...(app.url === "" ? {} : { url: app.url }) };
+    }),
+    listDomains: () => Effect.succeed([]),
+    setEnv: () =>
+      Effect.fail(
+        new PluginError({
+          message:
+            "Set this app's variables in your server's web panel, or pass them when deploying.",
+        }),
+      ),
+  };
+
+  return checkDeployProvider(
+    {
+      id: P0SERVER_PROVIDER_INFO.id,
+      label: P0SERVER_PROVIDER_INFO.label,
+      icon: P0SERVER_PROVIDER_INFO.icon,
+    },
+    provider,
+  );
+});

@@ -21,6 +21,8 @@ node apps/relay/src/cli.ts block docs-abcdef
 
 `user add` prompts twice for a hidden password (12 characters minimum); `P0_RELAY_USER_PASSWORD` supplies it for automation. `enroll` prints a one-time token valid for one hour. Pass it privately to the environment. These admin commands access the same SQLite file as `serve`; use `--state` consistently. The relay observes revocations from another process within one second and closes live tunnels. Passwords are stored as salted scrypt hashes and tokens are SHA-256 hashed at rest; the database contains public keys, never environment private keys.
 
+`node apps/relay/src/cli.ts doctor` checks DNS, ports 80/443 and the stored certificate and prints what to fix. `serve` refuses the `relay.example.com` placeholder, checks DNS before ordering, and retries a failed order with exponential backoff instead of exiting.
+
 Docker, from `apps/relay`. The default path pulls the image from GHCR and needs no checkout beyond
 the compose file; `compose.build.yml` builds it from source instead.
 

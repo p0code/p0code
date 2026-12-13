@@ -9,6 +9,7 @@ import {
   DeployError,
   DeployPendingApproval,
   DeployProjectMapping,
+  DeployProjectRollbackInput,
   DeployRecord,
   DeployStartInput,
   type DeploymentState,
@@ -27,10 +28,9 @@ export const MAX_APPROVALS_PER_PROJECT = 20;
 /** Deployments the overview lists across all projects. */
 const MAX_LISTED_RECORDS = 200;
 
-export interface HeldDeploy {
-  readonly approval: DeployPendingApproval;
-  readonly request: DeployStartInput;
-}
+export type HeldDeploy =
+  | { readonly approval: DeployPendingApproval; readonly request: DeployStartInput }
+  | { readonly approval: DeployPendingApproval; readonly rollback: DeployProjectRollbackInput };
 
 type Failing<A> = Effect.Effect<A, DeployError>;
 
@@ -56,6 +56,7 @@ export class DeployStore extends Context.Service<
     readonly setMapping: (mapping: DeployProjectMapping) => Failing<void>;
     readonly deleteMapping: (projectId: ProjectId) => Failing<void>;
     readonly insertRecord: (record: DeployRecord) => Failing<void>;
+    readonly getRecord: (accountId: string, deploymentId: string) => Failing<DeployRecord | null>;
     readonly updateRecord: (
       accountId: string,
       deploymentId: string,
@@ -82,13 +83,27 @@ const decodeMapping = Schema.decodeUnknownEffect(DeployProjectMapping);
 const decodeRecord = Schema.decodeUnknownEffect(DeployRecord);
 const ProfileIdsJson = Schema.fromJsonString(Schema.Array(AccountProfileId));
 const ApprovalJson = Schema.fromJsonString(DeployPendingApproval);
-const RequestJson = Schema.fromJsonString(DeployStartInput);
+/** Rolls back only when the stored row carries the rollback wrapper; legacy rows are a deploy. */
+const StoredRequest = Schema.Union([
+  Schema.Struct({
+    operation: Schema.Literal("rollback"),
+    input: DeployProjectRollbackInput,
+  }),
+  DeployStartInput,
+]);
+const RequestJson = Schema.fromJsonString(StoredRequest);
 const decodeProfileIds = Schema.decodeUnknownEffect(ProfileIdsJson);
 const encodeProfileIds = Schema.encodeEffect(ProfileIdsJson);
 const decodeApproval = Schema.decodeUnknownEffect(ApprovalJson);
 const encodeApproval = Schema.encodeEffect(ApprovalJson);
 const decodeRequest = Schema.decodeUnknownEffect(RequestJson);
 const encodeRequest = Schema.encodeEffect(RequestJson);
+const isRollbackRequest = Schema.is(
+  Schema.Struct({
+    operation: Schema.Literal("rollback"),
+    input: DeployProjectRollbackInput,
+  }),
+);
 
 interface AccountRow {
   readonly id: string;
@@ -175,7 +190,11 @@ const heldOf = (row: ApprovalRow) =>
   Effect.all({
     approval: decodeApproval(row.approval_json),
     request: decodeRequest(row.request_json),
-  });
+  }).pipe(
+    Effect.map(({ approval, request }): HeldDeploy =>
+      isRollbackRequest(request) ? { approval, rollback: request.input } : { approval, request },
+    ),
+  );
 
 /** Every store failure (SQL or a row that no longer decodes) is a `storage-failed` DeployError. */
 const stored = <A, E>(effect: Effect.Effect<A, E>): Failing<A> =>
@@ -301,14 +320,27 @@ const make = Effect.gen(function* () {
       `);
       },
     ),
+    getRecord: Effect.fn("DeployStore.getRecord")(function* (accountId, deploymentId) {
+      const rows = yield* stored(
+        sql<RecordRow>`SELECT * FROM deploy_records WHERE account_id = ${accountId} AND deployment_id = ${deploymentId}`,
+      );
+      return rows[0] === undefined ? null : yield* stored(recordOf(rows[0]));
+    }),
     listRecords: stored(
       sql<RecordRow>`
         SELECT * FROM deploy_records ORDER BY created_at DESC, rowid DESC LIMIT ${MAX_LISTED_RECORDS}
       `.pipe(Effect.flatMap((rows) => Effect.forEach(rows, recordOf))),
     ),
-    insertApproval: Effect.fn("DeployStore.insertApproval")(function* ({ approval, request }) {
+    insertApproval: Effect.fn("DeployStore.insertApproval")(function* (held) {
+      const approval = held.approval;
       const approvalJson = yield* stored(encodeApproval(approval));
-      const requestJson = yield* stored(encodeRequest(request));
+      const requestJson = yield* stored(
+        encodeRequest(
+          "rollback" in held
+            ? { operation: "rollback" as const, input: held.rollback }
+            : held.request,
+        ),
+      );
       yield* stored(
         sql.withTransaction(
           Effect.gen(function* () {

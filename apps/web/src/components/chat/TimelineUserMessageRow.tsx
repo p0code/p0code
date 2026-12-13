@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
   isThreadMoveMessage,
   type MessageId,
+  type OrchestrationV2TurnItem,
   type ScheduledTaskId,
   type ServerProviderSkill,
   ThreadId,
@@ -64,6 +65,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { useRetractSteer } from "./useRetractSteer";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
@@ -368,7 +370,8 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
       row.message.inputIntent === "promoted_queued_to_steer" ? (
         <UserMessageIntentMarker
           intent={row.message.inputIntent}
-          unread={row.projectedItem?.item.status === "pending"}
+          status={row.projectedItem?.item.status}
+          messageId={row.message.id}
         />
       ) : null}
       <div
@@ -490,7 +493,11 @@ export function FoldedMessageHeader(props: {
 
 function UserMessageProjectedStatus({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const status = row.projectedItem?.item.status;
+  // The steer marker already says an unread steer was dropped.
+  const steer =
+    row.message.inputIntent === "steer" || row.message.inputIntent === "promoted_queued_to_steer";
   if (
+    (steer && status === "cancelled") ||
     status === undefined ||
     status === "completed" ||
     status === "pending" ||
@@ -982,7 +989,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       !row.continuesSteer ? (
         <UserMessageIntentMarker
           intent={row.message.inputIntent}
-          unread={row.projectedItem?.item.status === "pending"}
+          status={row.projectedItem?.item.status}
+          messageId={row.message.id}
         />
       ) : null}
       {mediaAboveText ? (
@@ -1198,33 +1206,61 @@ const ACTIONS_REVEAL_CLASS_NAME =
 
 function UserMessageIntentMarker({
   intent,
-  unread,
+  status,
+  messageId,
 }: {
   readonly intent: "steer" | "promoted_queued_to_steer";
-  readonly unread: boolean;
+  readonly status: OrchestrationV2TurnItem["status"] | undefined;
+  readonly messageId: MessageId;
 }) {
   const gt = useGT();
+  const unread = status === "pending";
+  const dropped = status === "cancelled";
   return (
-    <SharedTooltipTrigger
-      render={
-        <div
-          className="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground"
-          data-user-message-intent={intent}
-        />
-      }
-      label={
-        unread
-          ? gt`Waiting for the agent to read this. It reads steers between steps, after a running command finishes.`
-          : intent === "promoted_queued_to_steer"
-            ? gt`Originally queued, then promoted to steer the active turn`
-            : gt`Steered the active turn`
-      }
+    <div className="flex items-center justify-end gap-2">
+      <SharedTooltipTrigger
+        render={
+          <div
+            className="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground"
+            data-user-message-intent={intent}
+          />
+        }
+        label={
+          unread
+            ? gt`Waiting for the agent to read this. It reads steers between steps, after a running command finishes.`
+            : dropped
+              ? gt`The agent never read this steer.`
+              : intent === "promoted_queued_to_steer"
+                ? gt`Originally queued, then promoted to steer the active turn`
+                : gt`Steered the active turn`
+        }
+      >
+        <Redo2Icon aria-hidden="true" className="size-3" />
+        {unread
+          ? gt`Steer · waiting to be read`
+          : dropped
+            ? gt`Steer · not read`
+            : gt({ context: "noun, a message that steers the running turn" })`Steer`}
+      </SharedTooltipTrigger>
+      {unread ? <RetractSteerButton messageId={messageId} /> : null}
+    </div>
+  );
+}
+
+function RetractSteerButton({ messageId }: { readonly messageId: MessageId }) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const { canRetract, retracting, retractSteer } = useRetractSteer(ctx.activeThreadEnvironmentId);
+  const threadRef = ctx.threadRef;
+  if (!canRetract || threadRef === null) return null;
+  return (
+    <InlineButton
+      tone="muted"
+      disabled={retracting}
+      onClick={() => void retractSteer(threadRef.threadId, messageId)}
     >
-      <Redo2Icon aria-hidden="true" className="size-3" />
-      {unread
-        ? gt`Steer · waiting to be read`
-        : gt({ context: "noun, a message that steers the running turn" })`Steer`}
-    </SharedTooltipTrigger>
+      {gt({ context: "button: withdraw a steer the agent has not read" })`Take back`}
+    </InlineButton>
   );
 }
 

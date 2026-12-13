@@ -19,6 +19,7 @@ import {
   PlusIcon,
   RocketIcon,
   ServerIcon,
+  BotIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { ProviderInstancesLayout, type ProviderInstanceListRow } from "./ProviderInstancesLayout";
@@ -56,7 +57,11 @@ function DeployProviderIcon({ id, icon }: { readonly id: string; readonly icon?:
     case "docker":
       return <ContainerIcon className="size-4" aria-hidden />;
     case "p0deploy":
+    case "p0server":
       return <ServerIcon className="size-4" aria-hidden />;
+    case "claude-artifacts":
+    case "chatgpt-sites":
+      return <BotIcon className="size-4" aria-hidden />;
     default:
       return icon && /^(https:|data:image\/)/.test(icon) ? (
         <img src={icon} alt="" className="size-4 object-contain" />
@@ -264,22 +269,26 @@ function AddDeployProviderDialog({
   const [busy, setBusy] = useState(false);
   const [linked, setLinked] = useState<{ readonly label: string } | null>(null);
   const provider = providers.find((candidate) => candidate.pluginId === id && candidate.running);
-  const option = (id: string, label: string, icon?: string | null, comingSoon = false) => ({
-    id,
-    label,
-    icon: <DeployProviderIcon id={id} icon={icon ?? null} />,
-    disabled:
-      comingSoon || !providers.some((provider) => provider.pluginId === id && provider.running),
-    badgeLabel: comingSoon ? gt`Coming soon` : undefined,
-  });
+  const option = (id: string, label: string, icon?: string | null) => {
+    const candidate = providers.find((entry) => entry.pluginId === id);
+    return {
+      id,
+      label,
+      icon: <DeployProviderIcon id={id} icon={icon ?? null} />,
+      disabled: candidate?.running !== true,
+      ...(candidate?.unavailableReason ? { hint: candidate.unavailableReason } : {}),
+    };
+  };
   const options = [
     option("vercel", "Vercel"),
     option("cloudflare", "Cloudflare"),
+    option("p0server", gt`Your server (p0server)`),
     option("docker", gt`Docker on this machine`),
-    option("p0deploy", gt`Remote server (SSH)`, null, true),
+    option("p0deploy", gt`Remote server (SSH)`),
     ...providers
       .filter(
-        (provider) => !["vercel", "cloudflare", "docker", "p0deploy"].includes(provider.pluginId),
+        (provider) =>
+          !["vercel", "cloudflare", "p0server", "docker", "p0deploy"].includes(provider.pluginId),
       )
       .map((provider) => option(provider.pluginId, provider.label, provider.icon)),
   ];
@@ -421,6 +430,10 @@ function DeployCredentialSignIn({
   const [failure, setFailure] = useState<string | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
 
+  // p0server has no sign-in page: linking always takes the line `p0s connect` prints.
+  const connectionLine = provider.pluginId === "p0server";
+  const withToken = advanced || connectionLine;
+
   const submit = async () => {
     setBusy(true);
     onBusyChange?.(true);
@@ -431,10 +444,11 @@ function DeployCredentialSignIn({
         pluginId: provider.pluginId,
         ...(account ? { accountId: account.id } : {}),
         ...(advanced && teamId.trim() ? { teamId: teamId.trim() } : {}),
-        ...(advanced && token.trim() ? { token: token.trim() } : {}),
+        ...(withToken && token.trim() ? { token: token.trim() } : {}),
       },
     });
-    setToken("");
+    // A refused connection line stays, so a typo can be fixed instead of pasted again.
+    if (!(connectionLine && result._tag === "Failure")) setToken("");
     setBusy(false);
     onBusyChange?.(false);
     if (result._tag === "Failure") {
@@ -454,19 +468,60 @@ function DeployCredentialSignIn({
 
   return (
     <ProviderAccountRow
-      description={advanced ? gt`Sign in with an access token.` : gt`Sign in on the deploy host.`}
+      description={
+        provider.linkHint ??
+        (advanced ? gt`Sign in with an access token.` : gt`Sign in on the deploy host.`)
+      }
       control={
         <Button
           size="sm"
           variant="outline"
-          disabled={!canLink || busy || (advanced && provider.cliAuth && !token.trim())}
+          disabled={
+            !canLink ||
+            busy ||
+            (advanced && provider.cliAuth && !token.trim()) ||
+            (connectionLine && !token.trim())
+          }
           onClick={() => void submit()}
         >
-          {advanced && token.trim() ? gt`Link with access token` : gt`Sign in`}
+          {connectionLine
+            ? busy
+              ? gt`Linking…`
+              : gt`Link`
+            : advanced && token.trim()
+              ? gt`Link with access token`
+              : provider.linkHint
+                ? gt`Link`
+                : gt`Sign in`}
         </Button>
       }
     >
-      {advanced ? (
+      {connectionLine ? (
+        <div className="py-2">
+          <Input
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            size="sm"
+            value={token}
+            disabled={!canLink || busy}
+            placeholder="https://p0s.example.com/#token=…"
+            aria-label={gt`Connection line from p0s connect`}
+            onChange={(event) => setToken(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                canLink &&
+                !busy &&
+                token.trim()
+              ) {
+                void submit();
+              }
+            }}
+          />
+        </div>
+      ) : advanced ? (
         <div className="grid gap-2 py-2 sm:grid-cols-2">
           <Input
             type="password"

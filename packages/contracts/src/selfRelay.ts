@@ -12,13 +12,14 @@ export const RelayPort = Schema.Struct({
 });
 export type RelayPort = typeof RelayPort.Type;
 export const SelfRelayStatus = Schema.Struct({
-  signupUrl: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   slug: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   linked: Schema.Boolean,
   connected: Schema.Boolean,
   relayUrl: Schema.NullOr(Schema.String),
   publicOrigin: Schema.NullOr(Schema.String),
   certificate: Schema.Literals(["unlinked", "pending", "ready", "error"]),
+  /** The tunnel or certificate failure a person can act on; null when both are healthy. */
+  problem: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   acmeAccountUri: Schema.NullOr(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),

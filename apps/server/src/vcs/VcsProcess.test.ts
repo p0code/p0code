@@ -447,6 +447,57 @@ describe("VcsProcess.run", () => {
     }).pipe(Effect.scoped, provideLive, Effect.provide(NodeServices.layer)),
   );
 
+  // ext:: runs a shell command, so a repository shipping permissive protocol config (and an ext
+  // remote) must not get code execution from a background fetch or a clone; local clones still work.
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "refuses ext transports even when repository config allows them, while local clones work",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vcs-ext-" });
+        const git = (cwd: string, args: readonly string[], allowNonZeroExit = false) =>
+          run({
+            operation: "test.transport-allowlist",
+            command: "git",
+            cwd,
+            args,
+            allowNonZeroExit,
+          });
+        const source = path.join(root, "source");
+        yield* fs.makeDirectory(source);
+        yield* git(source, ["init", "--quiet"]);
+        yield* git(source, ["config", "user.email", "test@example.com"]);
+        yield* git(source, ["config", "user.name", "Test"]);
+        yield* fs.writeFileString(path.join(source, "README.md"), "source\n");
+        yield* git(source, ["add", "."]);
+        yield* git(source, ["commit", "--quiet", "-m", "initial"]);
+
+        const marker = path.join(root, "ext-ran");
+        const script = path.join(root, "ext.sh");
+        yield* fs.writeFileString(script, `#!/bin/sh\ntouch "${marker}"\n`);
+        const extUrl = `ext::sh ${script}`;
+
+        const victim = path.join(root, "victim");
+        yield* fs.makeDirectory(victim);
+        yield* git(victim, ["init", "--quiet"]);
+        yield* git(victim, ["config", "protocol.ext.allow", "always"]);
+        yield* git(victim, ["config", "protocol.allow", "always"]);
+        yield* git(victim, ["remote", "add", "origin", extUrl]);
+        const fetch = yield* git(victim, ["fetch", "--quiet", "origin"], true);
+        expect(fetch.exitCode).not.toBe(0);
+        expect(fetch.stderr).toContain("transport 'ext' not allowed");
+        expect(yield* fs.exists(marker)).toBe(false);
+
+        const clone = yield* git(root, ["clone", "--quiet", "--", extUrl, "cloned"], true);
+        expect(clone.exitCode).not.toBe(0);
+        expect(yield* fs.exists(marker)).toBe(false);
+
+        yield* git(root, ["clone", "--quiet", "--", source, "copy"]);
+        expect(yield* fs.readFileString(path.join(root, "copy", "README.md"))).toBe("source\n");
+      }).pipe(Effect.scoped, provideLive, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("classifies authentication failures without retaining stderr", () =>
     Effect.gen(function* () {
       const secretStderr = "authentication failed for token super-secret-token";
