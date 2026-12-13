@@ -292,6 +292,48 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("link", { name: "Plugins" })).toBeVisible();
   });
 
+  it("uses plugin link fields without hiding the required URL behind Advanced", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("dokploy"),
+          label: "Dokploy",
+          icon: null,
+          running: true,
+          origin: "plugin",
+          link: {
+            accountIdLabel: "Dokploy URL",
+            accountIdPlaceholder: "https://dokploy.example.com",
+            tokenLabel: "API key",
+            hint: "Enter your Dokploy URL and API key.",
+          },
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("radio", { name: "Dokploy" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await expect.element(dialog.getByText("Enter your Dokploy URL and API key.")).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Link", exact: true })).toBeDisabled();
+    await userEvent.fill(dialog.getByLabelText("Dokploy URL"), "https://dokploy.example.com");
+    await userEvent.fill(dialog.getByLabelText("API key"), "fixture-key");
+    await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
+    await expect.element(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: {
+        pluginId: PluginId.make("dokploy"),
+        teamId: "https://dokploy.example.com",
+        token: "fixture-key",
+      },
+    });
+  });
+
   it("shows CLI sign-in and offers tokens only under Advanced", async () => {
     setup({
       ...EMPTY_OVERVIEW,

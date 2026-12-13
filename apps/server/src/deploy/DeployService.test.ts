@@ -88,7 +88,20 @@ const lastCall = (call: string) => calls.filter((entry) => entry.call === call).
  */
 const fakeProvider = defineDeployProvider({
   manifest: manifest("fake-deploy", ["deploy:provider", "network:outbound"]),
-  provider: { id: "fake", label: "Fake Cloud", icon: "cloud" },
+  provider: {
+    id: "fake",
+    label: "Fake Cloud",
+    icon: "cloud",
+    supportedOperations: ["link", "status"],
+    supportedSourceKinds: ["local-build"],
+    supportedTargetKinds: ["pages", "worker"],
+    link: {
+      accountIdLabel: "Server URL",
+      accountIdPlaceholder: "https://example.test",
+      tokenLabel: "API key",
+      hint: "Use a server key.",
+    },
+  },
   start: Effect.gen(function* () {
     const { storage } = yield* PluginContext;
     const tokenKey = (account: DeployAccountRef) => `token:${account.accountId}`;
@@ -421,6 +434,23 @@ describe("DeployService", () => {
   });
 
   it.layer(layerFor([fakeProvider, offProvider]))((it) => {
+    it.effect("carries plugin-supplied link fields and supported operations to clients", () =>
+      Effect.gen(function* () {
+        const deploy = yield* enable;
+        const summary = (yield* deploy.overview).providers.find(
+          (provider) => provider.pluginId === "fake-deploy",
+        );
+        assert.deepStrictEqual(summary?.link, {
+          accountIdLabel: "Server URL",
+          accountIdPlaceholder: "https://example.test",
+          tokenLabel: "API key",
+          hint: "Use a server key.",
+        });
+        assert.deepStrictEqual(summary?.supportedSourceKinds, ["local-build"]);
+        assert.deepStrictEqual(summary?.supportedTargetKinds, ["pages", "worker"]);
+        assert.deepStrictEqual(summary?.supportedOperations, ["link", "status"]);
+      }),
+    );
     it.effect("links several named accounts of one provider, each expiring on its own", () =>
       Effect.gen(function* () {
         const personal = yield* linkAccount({ label: "Personal" });

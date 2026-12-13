@@ -17,6 +17,10 @@ import {
 } from "@t3tools/contracts";
 import type {
   DataSnapshotManifest,
+  DeployProviderLinkFields,
+  DeployProviderOperation,
+  DeploySourceKind,
+  DeployTargetKind,
   HttpQuotaAccount,
   PendingRestore,
   EnvironmentId,
@@ -361,6 +365,10 @@ export interface DeployProviderDescriptor {
   readonly label: string;
   /** A lucide icon name or an `https:`/`data:` image URL. */
   readonly icon?: string;
+  readonly supportedOperations?: ReadonlyArray<DeployProviderOperation>;
+  readonly supportedTargetKinds?: ReadonlyArray<DeployTargetKind>;
+  readonly supportedSourceKinds?: ReadonlyArray<DeploySourceKind>;
+  readonly link?: DeployProviderLinkFields;
 }
 
 /** The provider as the host sees it once started: the same calls, checked at the boundary. */

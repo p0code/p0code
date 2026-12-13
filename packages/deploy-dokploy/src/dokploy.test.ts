@@ -1,0 +1,321 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { ProjectId } from "@t3tools/contracts";
+import { type DeployProviderStorage, PluginError } from "@t3tools/plugin-api";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import * as UrlParams from "effect/http/UrlParams";
+import { unzipSync } from "fflate";
+
+import { createDokployDeployProvider } from "./index.ts";
+import { packProject } from "./pack.ts";
+
+// API fixtures follow Dokploy commit 740b8c1. Exact router/schema source links are in docs/user/deploy-dokploy.md.
+const account = { accountId: "test-account", teamId: "https://dokploy.example.com" };
+const token = "test_dokploy_key_never_print_0123456789";
+const fixture = (
+  handler: (request: HttpClientRequest.HttpClientRequest) => Response | Promise<Response>,
+) => {
+  const requests: HttpClientRequest.HttpClientRequest[] = [];
+  const stored = new Map<string, string>();
+  const storage: DeployProviderStorage = {
+    get: (key) => Effect.sync(() => Option.fromUndefinedOr(stored.get(key))),
+    set: (key, value) =>
+      Effect.sync(() => {
+        stored.set(key, value);
+      }),
+    remove: (key) =>
+      Effect.sync(() => {
+        stored.delete(key);
+      }),
+  };
+  const client = HttpClient.make((request) =>
+    Effect.gen(function* () {
+      const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit);
+      assert.equal(Option.getOrUndefined(init)?.redirect, "manual");
+      assert.equal(request.headers["x-api-key"], token);
+      requests.push(request);
+      return yield* Effect.tryPromise({
+        try: async () => HttpClientResponse.fromWeb(request, await handler(request)),
+        catch: (cause) =>
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, cause }),
+          }),
+      });
+    }),
+  );
+  return {
+    storage,
+    stored,
+    requests,
+    layer: Layer.mergeAll(
+      NodeServices.layer,
+      NodeCrypto.layer,
+      Layer.succeed(HttpClient.HttpClient, client),
+    ),
+  };
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const body = (request: HttpClientRequest.HttpClientRequest): unknown =>
+  request.body._tag === "Uint8Array"
+    ? JSON.parse(new TextDecoder().decode(request.body.body))
+    : undefined;
+
+describe("Dokploy deploy provider", () => {
+  it.effect("validates URLs before sending a key and only stores validated credentials", () => {
+    const test = fixture(() => json([]));
+    return Effect.gen(function* () {
+      const provider = yield* createDokployDeployProvider({ storage: test.storage });
+      for (const url of [
+        "invalid",
+        "http://remote.example.com",
+        "https://user:pass@example.com",
+        "https://example.com/path",
+        "https://example.com/?key=secret",
+        "file:///tmp/test",
+      ]) {
+        const result = yield* provider
+          .link({ account: { ...account, teamId: url }, token })
+          .pipe(Effect.result);
+        assert.equal(result._tag, "Failure");
+      }
+      assert.equal(test.requests.length, 0);
+      assert.equal(test.stored.size, 0);
+      yield* provider.link({ account, token });
+      assert.equal((yield* provider.status(account)).state, "linked");
+      assert.equal(test.requests[0]?.url, "https://dokploy.example.com/api/project.all");
+      yield* provider.unlink(account);
+      assert.equal((yield* provider.status(account)).state, "unlinked");
+      yield* provider.link({ account: { ...account, teamId: "http://127.0.0.1:3000" }, token });
+      assert.equal(test.requests.at(-1)?.url, "http://127.0.0.1:3000/api/project.all");
+    }).pipe(Effect.provide(test.layer));
+  });
+
+  it.effect.each([
+    [401, { message: token }, "API key"],
+    [403, { message: token }, "permissions"],
+    [404, { message: token }, "compatible Dokploy"],
+    [302, { message: token }, "HTTP 302"],
+    [500, { message: token }, "HTTP 500"],
+    [200, { result: { data: [] } }, "unexpected response"],
+  ] as const)("refuses unsafe or incompatible link response %s", ([status, payload, message]) => {
+    const test = fixture(() => json(payload, status));
+    return Effect.gen(function* () {
+      const provider = yield* createDokployDeployProvider({ storage: test.storage });
+      const result = yield* provider.link({ account, token }).pipe(Effect.result);
+      assert.equal(result._tag, "Failure");
+      if (result._tag === "Failure") {
+        assert.include(result.failure.message, message);
+        assert.notInclude(JSON.stringify(result.failure), token);
+      }
+      assert.equal(test.stored.size, 0);
+    }).pipe(Effect.provide(test.layer));
+  });
+
+  it.effect("reports unreachable servers without reflecting transport errors", () => {
+    const test = fixture(() => {
+      throw new Error(token);
+    });
+    return Effect.gen(function* () {
+      const provider = yield* createDokployDeployProvider({ storage: test.storage });
+      const result = yield* provider.link({ account, token }).pipe(Effect.result);
+      assert.equal(result._tag, "Failure");
+      if (result._tag === "Failure") {
+        assert.include(result.failure.message, "unreachable");
+        assert.notInclude(JSON.stringify(result.failure), token);
+      }
+    }).pipe(Effect.provide(test.layer));
+  });
+
+  it.effect(
+    "uploads the working tree, reuses the application, and follows the exact deployment and its domain/logs",
+    () => {
+      let uploaded: string[] = [];
+      let deployments: { deploymentId: string; status: "running" | "done"; createdAt: string }[] = [
+        { deploymentId: "old", status: "done", createdAt: "2026-01-01T00:00:00Z" },
+      ];
+      let queued = false;
+      const createdNames: unknown[] = [];
+      const test = fixture(async (request) => {
+        switch (new URL(request.url).pathname) {
+          case "/api/project.all":
+            return json([]);
+          case "/api/project.create":
+            createdNames.push(body(request));
+            return json({
+              project: { projectId: "project-1", name: "site" },
+              environment: { environmentId: "production", name: "production" },
+            });
+          case "/api/application.create":
+            createdNames.push(body(request));
+            return json({ applicationId: "application-1", name: "site" });
+          case "/api/application.saveBuildType":
+            assert.deepEqual(body(request), {
+              applicationId: "application-1",
+              buildType: "dockerfile",
+              dockerfile: "Dockerfile",
+              dockerContextPath: ".",
+              dockerBuildStage: null,
+              herokuVersion: "24",
+              railpackVersion: "0.15.4",
+            });
+            return json(true);
+          case "/api/deployment.all":
+            assert.include(UrlParams.toString(request.urlParams), "applicationId=application-1");
+            return json(deployments);
+          case "/api/application.dropDeployment": {
+            assert.equal(request.body._tag, "FormData");
+            if (request.body._tag !== "FormData") throw new Error("Expected multipart upload");
+            assert.equal(request.body.formData.get("applicationId"), "application-1");
+            const file = request.body.formData.get("zip");
+            assert.instanceOf(file, Blob);
+            if (!(file instanceof Blob)) throw new Error("Expected ZIP");
+            uploaded = Object.keys(unzipSync(new Uint8Array(await file.arrayBuffer())));
+            queued = true;
+            return json(true);
+          }
+          case "/api/application.one":
+            return json({
+              applicationId: "application-1",
+              domains: [{ host: "site.example.com", https: true, path: "/" }],
+            });
+          case "/api/deployment.readLogs":
+            assert.include(UrlParams.toString(request.urlParams), "deploymentId=new");
+            return json(`Building\n${token}\nDone\n`);
+          default:
+            throw new Error(`Unexpected route ${request.url}`);
+        }
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        yield* fs.writeFileString(
+          path.join(root, "Dockerfile"),
+          "FROM scratch\nCOPY index.html /index.html\n",
+        );
+        yield* fs.writeFileString(path.join(root, "index.html"), "Hello Dokploy");
+        yield* fs.writeFileString(path.join(root, ".env.local"), "secret");
+        const provider = yield* createDokployDeployProvider({
+          storage: test.storage,
+          logsPollIntervalMs: 0,
+        });
+        assert.notInclude(provider.descriptor.supportedOperations ?? [], "rollback");
+        yield* provider.link({ account, token });
+        assert.equal((yield* provider.listProjects(account))[0]?.id, "p0code:create");
+        const input = {
+          account,
+          target: { kind: "docker-app" as const, id: "p0code:create" },
+          source: {
+            kind: "local-build" as const,
+            projectRoot: root,
+            projectId: ProjectId.make("p0-project"),
+          },
+          environment: "production" as const,
+        };
+        const deployed = yield* provider.deploy(input);
+        assert.equal(queued, true);
+        assert.deepEqual(uploaded.sort(), ["Dockerfile", "index.html"]);
+        assert.equal(deployed.url, "https://site.example.com/");
+        assert.equal(
+          (yield* provider.deploymentStatus({ account, deploymentId: deployed.deploymentId }))
+            .state,
+          "queued",
+        );
+        assert.equal((yield* provider.deploy(input).pipe(Effect.result))._tag, "Failure");
+        deployments.push({
+          deploymentId: "new",
+          status: "running",
+          createdAt: "2026-01-02T00:00:00Z",
+        });
+        assert.equal(
+          (yield* provider.deploymentStatus({ account, deploymentId: deployed.deploymentId }))
+            .state,
+          "building",
+        );
+        deployments = deployments.map((item) => ({ ...item, status: "done" }));
+        assert.equal(
+          (yield* provider.deploymentStatus({ account, deploymentId: deployed.deploymentId }))
+            .state,
+          "ready",
+        );
+        assert.deepEqual(
+          yield* provider
+            .logs({ account, deploymentId: deployed.deploymentId, follow: true })
+            .pipe(Stream.runCollect),
+          ["Building", "[redacted]", "Done"],
+        );
+        yield* provider.deploy(input);
+        assert.equal(createdNames.length, 2);
+        assert.deepEqual(
+          yield* provider.listDomains({
+            account,
+            target: { kind: "docker-app", id: "application-1" },
+          }),
+          [{ name: "site.example.com" }],
+        );
+        const crossAccount = yield* provider
+          .deploymentStatus({
+            account: { accountId: "different" },
+            deploymentId: deployed.deploymentId,
+          })
+          .pipe(Effect.result);
+        assert.equal(crossAccount._tag, "Failure");
+        assert.equal(
+          (yield* provider.rollback({ account, target: input.target }).pipe(Effect.result))._tag,
+          "Failure",
+        );
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    },
+  );
+
+  it.effect(
+    "honors dockerignore negations while never uploading secrets, dependencies or symlinks",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        for (const dir of [".git", "node_modules", "nested", "output"])
+          yield* fs.makeDirectory(path.join(root, dir));
+        for (const file of [
+          "Dockerfile",
+          ".env",
+          ".env.example",
+          ".git/config",
+          "node_modules/library.js",
+          "nested/.env.prod",
+          "output/drop.txt",
+          "output/keep.txt",
+        ])
+          yield* fs.writeFileString(path.join(root, file), "private-or-build");
+        yield* fs.symlink(path.join(root, ".env"), path.join(root, "innocent.txt"));
+        yield* fs.symlink(path.join(root, ".git"), path.join(root, "innocent-directory"));
+        yield* fs.writeFileString(
+          path.join(root, ".dockerignore"),
+          "output\n!output/keep.txt\n!**/.env*\n!.git/config\n!node_modules/library.js\n",
+        );
+        const archive = yield* packProject(root, root);
+        assert.deepEqual(Object.keys(unzipSync(archive.bytes)).sort(), [
+          ".dockerignore",
+          "Dockerfile",
+          "output/keep.txt",
+        ]);
+        const outside = yield* fs.makeTempDirectoryScoped();
+        const denied = yield* packProject(outside, root).pipe(Effect.result);
+        assert.equal(denied._tag, "Failure");
+        if (denied._tag === "Failure") assert.instanceOf(denied.failure, PluginError);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});

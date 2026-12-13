@@ -274,6 +274,14 @@ export const DeployProjectMapping = Schema.Struct({
 });
 export type DeployProjectMapping = typeof DeployProjectMapping.Type;
 
+export const DeployProviderLinkFields = Schema.Struct({
+  accountIdLabel: TrimmedNonEmptyString,
+  accountIdPlaceholder: TrimmedNonEmptyString,
+  tokenLabel: TrimmedNonEmptyString,
+  hint: TrimmedNonEmptyString,
+});
+export type DeployProviderLinkFields = typeof DeployProviderLinkFields.Type;
+
 export const DeployProviderSummary = Schema.Struct({
   pluginId: PluginId,
   label: TrimmedNonEmptyString,
@@ -290,6 +298,7 @@ export const DeployProviderSummary = Schema.Struct({
   unavailableReason: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   /** One line shown where a person links an account, instead of the generic sign-in copy. */
   linkHint: Schema.optionalKey(TrimmedNonEmptyString),
+  link: Schema.optionalKey(DeployProviderLinkFields),
   /** Operations the provider supports. */
   supportedOperations: Schema.optionalKey(Schema.Array(DeployProviderOperation)),
   cliAuth: Schema.optionalKey(Schema.Boolean),

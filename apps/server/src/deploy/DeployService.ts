@@ -329,8 +329,17 @@ const make = Effect.gen(function* () {
     origin: "plugin",
     version: entry.manifest.version,
     description: entry.manifest.description,
-    // The plugin API requires every operation.
-    supportedOperations: ALL_DEPLOY_PROVIDER_OPERATIONS,
+    supportedOperations:
+      entry.provider?.descriptor.supportedOperations ?? ALL_DEPLOY_PROVIDER_OPERATIONS,
+    ...(entry.provider?.descriptor.supportedTargetKinds === undefined
+      ? {}
+      : { supportedTargetKinds: entry.provider.descriptor.supportedTargetKinds }),
+    ...(entry.provider?.descriptor.supportedSourceKinds === undefined
+      ? {}
+      : { supportedSourceKinds: entry.provider.descriptor.supportedSourceKinds }),
+    ...(entry.provider?.descriptor.link === undefined
+      ? {}
+      : { link: entry.provider.descriptor.link }),
   });
 
   const summarizeAccount = (
