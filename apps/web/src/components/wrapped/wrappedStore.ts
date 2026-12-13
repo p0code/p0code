@@ -20,8 +20,7 @@ export function closeWrapped(): void {
   appAtomRegistry.set(wrappedRequestAtom, null);
 }
 
-/** The year the story looks back on: this one, or last year's during January. */
-/** January still looks back on last year. Clamped to the range the server accepts, for bad clocks. */
+/** This year, or last year's during January; clamped to the server's range in case the clock is off. */
 export function wrappedYearFor(now: Date): number {
   const year = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
   return Math.min(2100, Math.max(2020, year));
