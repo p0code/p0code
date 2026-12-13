@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -170,6 +171,8 @@ const make = Effect.gen(function* () {
   // Reads run here rather than in the request, so closing the dialog does not cancel a read the
   // next open (or another client) is waiting on.
   const readScope = yield* Scope.make();
+  // Each read walks the whole database and every repository, so different years or zones queue.
+  const readPermit = yield* Semaphore.make(1);
   yield* Effect.addFinalizer(() => Scope.close(readScope, Exit.void));
 
   const git = (cwd: string, args: ReadonlyArray<string>, timeout: Duration.Input) =>
@@ -544,9 +547,12 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.map(([database, git]): WrappedYear => ({ year: input.year, ...database, git })));
 
     const entry = { atMs: now, result: yield* Deferred.make<WrappedYear, WrappedReadError>() };
-    if (cache.size >= 8) cache.clear();
+    // Dropping the oldest key can only cost a repeat read, which the permit still serializes.
+    const oldest = cache.size >= 8 ? cache.keys().next().value : undefined;
+    if (oldest !== undefined) cache.delete(oldest);
     cache.set(key, entry);
     yield* read.pipe(
+      readPermit.withPermits(1),
       Effect.exit,
       Effect.flatMap((exit) => {
         if (Exit.isFailure(exit) && cache.get(key) === entry) cache.delete(key);

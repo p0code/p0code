@@ -20,6 +20,7 @@ import { useTheme } from "~/hooks/useTheme";
 import { writePngToClipboard } from "~/hooks/useCopyToClipboard";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { environmentCatalog } from "~/connection/catalog";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useEnvironmentQuery } from "~/state/query";
@@ -839,6 +840,7 @@ function Story({ year }: { readonly year: WrappedYear }) {
   const slides = wrappedSlides(year);
   const [index, setIndex] = useState(0);
   const [showNames, setShowNames] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
   const current = Math.min(index, slides.length - 1);
   const slide = slides[current]!;
   const go = (delta: number) =>
@@ -861,7 +863,12 @@ function Story({ year }: { readonly year: WrappedYear }) {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col outline-none" tabIndex={-1} onKeyDown={onKeyDown}>
+    <div
+      ref={containerRef}
+      className="flex min-h-0 flex-1 flex-col outline-none"
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+    >
       <div className="flex gap-1 px-5 pt-4 pe-14" aria-hidden>
         {slides.map((name, position) => (
           <div
@@ -905,13 +912,25 @@ function Story({ year }: { readonly year: WrappedYear }) {
         </Button>
         {current === slides.length - 1 ? (
           slides.length > 1 ? (
-            <Button variant="ghost" onClick={() => setIndex(0)}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setIndex(0);
+                containerRef.current?.focus();
+              }}
+            >
               <RotateCcwIcon />
               <T>Replay</T>
             </Button>
           ) : null
         ) : (
-          <DialogAction onClick={() => go(1)}>
+          <DialogAction
+            onClick={() => {
+              go(1);
+              // The last slide swaps this button for Replay; keep focus where the arrow keys work.
+              if (current + 1 === slides.length - 1) containerRef.current?.focus();
+            }}
+          >
             {current === 0 ? <T>Start</T> : <T>Next</T>}
             <ArrowRightIcon />
           </DialogAction>
@@ -984,11 +1003,15 @@ export function WrappedStory({
 }: {
   readonly fallbackEnvironmentId: EnvironmentId | null;
 }) {
+  const gt = useGT();
   const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  // A hosted client has no local server, so it reads from the first environment it knows.
+  // A hosted client has no local server, so it reads from the first usable connection.
   const environmentId =
-    localEnvironmentId ?? fallbackEnvironmentId ?? catalog.entries.keys().next().value ?? null;
+    localEnvironmentId ??
+    fallbackEnvironmentId ??
+    enabledEnvironmentIds(catalog).next().value ??
+    null;
   const [input] = useState(() => ({
     year: wrappedYearFor(new Date()),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -1002,14 +1025,16 @@ export function WrappedStory({
     <WrappedFrame year={input.year}>
       {data !== null ? (
         <WrappedYearStory year={data} />
-      ) : query.error !== null || environmentId === null ? (
+      ) : environmentId === null && catalog.isReady ? (
+        <div className="flex flex-1 items-center justify-center px-6 text-center">
+          <p className="font-medium">{gt`This environment is not connected.`}</p>
+        </div>
+      ) : query.error !== null ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <p className="font-medium">
             <T>Your year could not be read.</T>
           </p>
-          {query.error === null ? null : (
-            <p className="text-muted-foreground text-sm">{query.error}</p>
-          )}
+          <p className="text-muted-foreground text-sm">{query.error}</p>
           <Button variant="outline" onClick={() => query.refresh()}>
             <RotateCcwIcon />
             <T>Try again</T>

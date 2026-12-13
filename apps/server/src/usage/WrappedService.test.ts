@@ -163,7 +163,12 @@ it.layer(layer)("WrappedService", (it) => {
       yield* seed(repo);
 
       const service = yield* WrappedService.WrappedService;
-      const year = yield* service.readYear({ year: 2026, timeZone: "Asia/Taipei" });
+      const input = { year: 2026, timeZone: "Asia/Taipei" };
+      // Two opens at once share one read instead of each walking the database and git.
+      const [year, again] = yield* Effect.all([service.readYear(input), service.readYear(input)], {
+        concurrency: 2,
+      });
+      assert.strictEqual(again, year);
 
       assert.deepStrictEqual(
         { ...year.rhythm, promptsByHour: undefined, promptsByMonth: undefined },

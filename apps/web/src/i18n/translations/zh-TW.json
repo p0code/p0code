@@ -18980,8 +18980,7 @@
       "count",
       "plural",
       {
-        "one": [["count"], " day"],
-        "other": [["count"], " days"]
+        "other": [["count"], " 天"]
       }
     ]
   ],
