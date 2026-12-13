@@ -16,15 +16,22 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import type { sendComposerToBox } from "./sendComposerToBox";
 
-const boxesMock = vi.hoisted(() => ({ send: vi.fn<typeof sendComposerToBox>(), release: vi.fn() }));
+const boxesMock = vi.hoisted(() => ({
+  send: vi.fn<typeof sendComposerToBox>(),
+  release: vi.fn(),
+  nextAttempt: 0,
+}));
 vi.mock("../../lib/attachmentUploadQueue", () => ({ releaseDraftAttachments: boxesMock.release }));
 vi.mock("./sendComposerToBox", () => ({
   sendComposerToBox: boxesMock.send,
-  newBoxLaunchAttempt: () => ({
-    commandId: CommandId.make("fixture-command"),
-    threadId: ThreadId.make("fixture-thread"),
-    messageId: MessageId.make("fixture-message"),
-  }),
+  newBoxLaunchAttempt: () => {
+    const id = ++boxesMock.nextAttempt;
+    return {
+      commandId: CommandId.make(`fixture-command-${id}`),
+      threadId: ThreadId.make(`fixture-thread-${id}`),
+      messageId: MessageId.make(`fixture-message-${id}`),
+    };
+  },
 }));
 vi.mock("../../state/environments", () => ({
   useEnvironments: () => ({
@@ -39,6 +46,7 @@ vi.mock("../../state/session", () => ({
   useEnvironmentsWithScope: () => new Set(["local", "remote"]),
 }));
 vi.mock("../../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
+vi.mock("../../state/entities", () => ({ useProfileHiddenEnvironmentIds: () => new Set() }));
 
 vi.mock("~/hooks/useSettings", () => ({
   useEnvironmentIdentificationMode: () => "none",
@@ -54,6 +62,7 @@ import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerP
 function boxesSetup() {
   boxesMock.send.mockReset();
   boxesMock.release.mockReset();
+  boxesMock.nextAttempt = 0;
   const target = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("fixture"));
   useComposerDraftStore.getState().setPrompt(target, "Review the fixture project");
   return {
@@ -153,6 +162,86 @@ it("keeps a plain click sending normally and cancels a short press", async () =>
   expect(page.getByRole("dialog", { name: "Send to boxes" }).query()).toBeNull();
 });
 
+it("opens the collapsed mobile Send menu on touch hold and preserves its results when Stop replaces Send", async () => {
+  const props = boxesSetup();
+  boxesMock.send.mockResolvedValue({
+    threadId: ThreadId.make("collapsed-opened"),
+    project: "Fixture",
+    scratch: false,
+    model: "fixture-model",
+    provider: "Codex",
+    skippedAttachments: 0,
+  });
+  const view = (hasSendableContent: boolean) => (
+    <CollapsedComposerStopAction
+      canOperateThread
+      canInterrupt
+      runId="fixture-run"
+      hasSendableContent={hasSendableContent}
+      isEditingQueuedMessage={false}
+      onInterrupt={props.onInterrupt}
+      sendToBoxes={props.sendToBoxes}
+    >
+      <button type="button" onClick={props.onSubmitMessage} aria-label="Send message">
+        Send
+      </button>
+    </CollapsedComposerStopAction>
+  );
+  await using screen = await render(view(true));
+  using timers = fakeTimers();
+  const button = screen
+    .getByRole("button", { name: "Send message" })
+    .element() as HTMLButtonElement;
+  await act(() =>
+    button.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "touch" }),
+    ),
+  );
+  await act(() => vi.advanceTimersByTime(500));
+  await act(() => {
+    button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    button.click();
+  });
+  timers[Symbol.dispose]();
+  await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
+  expect(props.onSubmitMessage).not.toHaveBeenCalled();
+  await page.getByRole("button", { name: "Send to boxes", exact: true }).click();
+  await screen.rerender(view(false));
+  await expect.element(page.getByRole("link", { name: "Open thread" })).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Stop generation" })).toBeVisible();
+});
+
+it("retries a recorded rejection with fresh ids while retaining ids for an uncertain failure", async () => {
+  const props = boxesSetup();
+  boxesMock.send.mockRejectedValueOnce(new Error("Fixture launch rejected"));
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await page.getByRole("button", { name: "Send to boxes", exact: true }).click();
+  await expect.element(page.getByText("Fixture launch rejected")).toBeVisible();
+  const firstAttempt = boxesMock.send.mock.calls[0]![3];
+  boxesMock.send
+    .mockRejectedValueOnce({
+      _tag: "OrchestrationV2ThreadLaunchError",
+      cause: {
+        _tag: "ThreadLaunchError",
+        cause: { _tag: "OrchestratorCommandPreviouslyRejectedError" },
+      },
+    })
+    .mockResolvedValueOnce({
+      threadId: ThreadId.make("retry-opened"),
+      project: "Fixture",
+      scratch: false,
+      model: "fixture-model",
+      provider: "Codex",
+      skippedAttachments: 0,
+    });
+  await page.getByRole("button", { name: "Retry failed boxes" }).click();
+  await expect.element(page.getByRole("link", { name: "Open thread" })).toBeVisible();
+  expect(boxesMock.send.mock.calls[1]![3]).toBe(firstAttempt);
+  expect(boxesMock.send.mock.calls[2]![3].commandId).not.toBe(firstAttempt.commandId);
+});
+
 it("sends selected online boxes independently, clears once, and retries only the failed box", async () => {
   const props = boxesSetup();
   const file = {
@@ -208,6 +297,7 @@ it("sends selected online boxes independently, clears once, and retries only the
     .addFiles(props.sendToBoxes.draftTarget, [file], { appendReference: false });
   await act(() => remote.reject(new Error("Fixture box disconnected")));
   await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
+  expect(boxesMock.release).not.toHaveBeenCalled();
   expect(boxesMock.release.mock.calls.flat(2)).not.toContainEqual(
     expect.objectContaining({ id: file.id }),
   );

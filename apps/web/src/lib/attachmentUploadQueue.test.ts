@@ -1,4 +1,15 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  ProjectId,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ComposerContextId,
+  MessageId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -21,6 +32,11 @@ const mocks = vi.hoisted(() => ({
   runAtomCommand: vi.fn(),
   readEnvironmentScope: vi.fn(),
   readPreparedConnection: vi.fn(),
+  readEnvironment: vi.fn(),
+  readProjects: vi.fn(),
+  readProviders: vi.fn(),
+  openScratch: Symbol("open-scratch"),
+  startTurn: Symbol("start-turn"),
   // Verification and minting run as Effects; tests steer them with the settled results above.
   settledEffect: (
     Effect: typeof import("effect/Effect"),
@@ -43,6 +59,7 @@ vi.mock("@t3tools/client-runtime/state/runtime", async () => {
     awaitAtomResult: (...args: ReadonlyArray<unknown>) =>
       mocks.settledEffect(Effect, () => mocks.executeAtomQuery(...args)),
     runAtomCommand: mocks.runAtomCommand,
+    executeAtomQuery: mocks.executeAtomQuery,
     squashAtomCommandFailure: (result: { readonly error: unknown }) => result.error,
   };
 });
@@ -82,6 +99,22 @@ vi.mock("../state/session", () => ({
   readEnvironmentScope: mocks.readEnvironmentScope,
   readPreparedConnection: mocks.readPreparedConnection,
 }));
+vi.mock("../state/environments", () => ({
+  readEnvironment: mocks.readEnvironment,
+  readEnvironmentProviders: mocks.readProviders,
+}));
+vi.mock("../state/entities", () => ({ readProjects: mocks.readProjects }));
+vi.mock("../state/projects", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    projectEnvironment: { openScratch: mocks.openScratch },
+    profileHiddenProjectKeysAtom: Atom.make(new Set<string>()),
+  };
+});
+vi.mock("../state/threads", () => ({ threadEnvironment: { startTurn: mocks.startTurn } }));
+vi.mock("../state/peerLinks", () => ({
+  peerLinkEnvironment: { names: (query: unknown) => query },
+}));
 
 import {
   awaitAttachmentUploads,
@@ -94,6 +127,8 @@ import {
   startAttachmentUpload,
   useAttachmentUploadStore,
 } from "./attachmentUploadQueue";
+import { newBoxLaunchAttempt, sendComposerToBox } from "../components/chat/sendComposerToBox";
+import { collectInlineContextIds } from "./composerContextReferences";
 
 type ProgressListener = (event: {
   readonly lengthComputable: boolean;
@@ -103,6 +138,7 @@ type ProgressListener = (event: {
 
 class TestXmlHttpRequest {
   static requests: TestXmlHttpRequest[] = [];
+  static onSend: ((request: TestXmlHttpRequest) => void) | null = null;
 
   status = 0;
   timeout = 0;
@@ -135,7 +171,9 @@ class TestXmlHttpRequest {
     this.listeners.set(event, listener);
   }
 
-  send(): void {}
+  send(): void {
+    TestXmlHttpRequest.onSend?.(this);
+  }
 
   abort(): void {
     this.listeners.get("abort")?.();
@@ -202,6 +240,7 @@ describe("attachmentUploadQueue", () => {
     setConnected(firstEnvironment, true);
     setConnected(secondEnvironment, true);
     TestXmlHttpRequest.requests = [];
+    TestXmlHttpRequest.onSend = null;
     mocks.createAssetUrl.mockReset();
     mocks.createAssetUrl.mockImplementation((target: unknown) => target);
     mocks.executeAtomQuery.mockReset();
@@ -237,10 +276,250 @@ describe("attachmentUploadQueue", () => {
   });
 
   afterEach(() => {
+    TestXmlHttpRequest.onSend = null;
     for (const imageId of Object.keys(useAttachmentUploadStore.getState().uploadsByImageId)) {
       releaseAttachmentUpload(imageId);
     }
     vi.unstubAllGlobals();
+  });
+
+  it("keeps a restored source file after a failed box send and copies it independently to a scratch box", async () => {
+    const project = {
+      environmentId: firstEnvironment,
+      id: ProjectId.make("fixture-project"),
+      title: "Fixture",
+      workspaceRoot: "/fixture",
+      repositoryIdentity: null,
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const instanceId = ProviderInstanceId.make("codex");
+    const driver = ProviderDriverKind.make("codex");
+    const environment = {
+      connection: { phase: "connected" },
+      serverConfig: {
+        environment: {
+          capabilities: { attachmentUploads: true, fileAttachments: { maxUploadBytes: 1_000_000 } },
+        },
+        settings: DEFAULT_SERVER_SETTINGS,
+      },
+    };
+    mocks.readEnvironment.mockReturnValue(environment);
+    mocks.readProjects.mockReturnValue([project]);
+    mocks.readProviders.mockReturnValue([
+      {
+        instanceId,
+        driver,
+        enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        models: [
+          {
+            slug: "fixture-model",
+            name: "Fixture",
+            isCustom: false,
+            isDefault: true,
+            capabilities: null,
+          },
+        ],
+        slashCommands: [],
+        skills: [],
+      },
+    ]);
+    const defaultRun = mocks.runAtomCommand.getMockImplementation()!;
+    mocks.runAtomCommand.mockImplementation(
+      async (
+        registry: unknown,
+        command: unknown,
+        target: { environmentId: EnvironmentId; input: { name?: string } },
+      ) => {
+        if (command === mocks.openScratch)
+          return {
+            _tag: "Success",
+            value: {
+              ...project,
+              environmentId: secondEnvironment,
+              id: ProjectId.make("scratch"),
+              isScratch: true,
+            },
+          };
+        if (command === mocks.startTurn)
+          return target.environmentId === firstEnvironment
+            ? { _tag: "Failure", error: new Error("Fixture launch rejected") }
+            : { _tag: "Success", value: {} };
+        return defaultRun(registry, command, target);
+      },
+    );
+    mocks.executeAtomQuery.mockResolvedValue({
+      _tag: "Success",
+      value: { relativeUrl: "/fixture-source" },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))),
+    );
+    const draftTarget = DraftId.make("boxes-restored-file");
+    const file = {
+      ...makeFile("restored"),
+      file: null,
+      uploadedAttachmentId: "pending-source",
+      uploadEnvironmentId: firstEnvironment,
+    };
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(draftTarget, "Review this file");
+    store.addFiles(draftTarget, [file]);
+    const draft = store.getComposerDraft(draftTarget)!;
+    const input = {
+      environmentId: firstEnvironment,
+      projectId: project.id,
+      draftTarget,
+      modelSelection: { instanceId, model: "fixture-model" },
+      driver,
+      runtimeMode: "approval-required" as const,
+      onBusyChange: () => {},
+    };
+    try {
+      await expect(
+        sendComposerToBox(input, firstEnvironment, draft, newBoxLaunchAttempt()),
+      ).rejects.toThrow("Fixture launch rejected");
+      expect(store.getComposerDraft(draftTarget)?.files[0]?.uploadedAttachmentId).toBe(
+        "pending-source",
+      );
+      expect(
+        mocks.runAtomCommand.mock.calls.filter((call) => call[1] === mocks.removeUpload),
+      ).toEqual([]);
+      const sent = Promise.withResolvers<TestXmlHttpRequest>();
+      TestXmlHttpRequest.onSend = sent.resolve;
+      const sending = sendComposerToBox(input, secondEnvironment, draft, newBoxLaunchAttempt());
+      (await sent.promise).complete();
+      await expect(sending).resolves.toMatchObject({ scratch: true, skippedAttachments: 0 });
+      const deletes = mocks.runAtomCommand.mock.calls
+        .filter((call) => call[1] === mocks.removeUpload)
+        .map((call) => call[2].input.attachmentId);
+      expect(deletes).not.toContain("pending-source");
+      expect(deletes).toContain("pending-environment-2-restored.pdf");
+      environment.serverConfig.environment.capabilities.fileAttachments.maxUploadBytes = 2;
+      await expect(
+        sendComposerToBox(input, firstEnvironment, draft, newBoxLaunchAttempt()),
+      ).rejects.toThrow("Fixture launch rejected");
+      await expect(
+        sendComposerToBox(input, secondEnvironment, draft, newBoxLaunchAttempt()),
+      ).resolves.toMatchObject({ skippedAttachments: 1 });
+      expect(mocks.runAtomCommand).toHaveBeenLastCalledWith(
+        expect.anything(),
+        mocks.startTurn,
+        expect.objectContaining({
+          input: expect.objectContaining({
+            message: expect.objectContaining({ text: "Review this file", attachments: [] }),
+          }),
+        }),
+        expect.anything(),
+      );
+      environment.serverConfig.environment.capabilities.fileAttachments.maxUploadBytes =
+        PROVIDER_SEND_TURN_MAX_FILE_BYTES * 2;
+      await expect(
+        sendComposerToBox(
+          input,
+          secondEnvironment,
+          { ...draft, files: [{ ...file, sizeBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES + 1 }] },
+          newBoxLaunchAttempt(),
+        ),
+      ).resolves.toMatchObject({ skippedAttachments: 1 });
+      const claude = ProviderInstanceId.make("claudeAgent");
+      const claudeDriver = ProviderDriverKind.make("claudeAgent");
+      mocks.readProviders.mockReturnValue([
+        {
+          instanceId: claude,
+          driver: claudeDriver,
+          enabled: true,
+          installed: true,
+          status: "ready",
+          auth: { status: "authenticated" },
+          models: [
+            {
+              slug: "fixture-model",
+              name: "Fixture",
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "effort",
+                    label: "Effort",
+                    type: "select",
+                    currentValue: "medium",
+                    options: [
+                      { id: "medium", label: "Medium" },
+                      { id: "ultrathink", label: "Ultrathink" },
+                    ],
+                    promptInjectedValues: ["ultrathink"],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ]);
+      const replyTo = {
+        version: 1 as const,
+        kind: "response" as const,
+        contextId: ComposerContextId.make("response-fixture"),
+        label: "Reply",
+        itemId: TurnItemId.make("fixture-item"),
+        citation: {
+          version: 1 as const,
+          environmentId: secondEnvironment,
+          threadId: ThreadId.make("citation"),
+          messageId: MessageId.make("citation"),
+          text: "Fixture reply",
+          start: 0,
+          end: 13,
+          prefix: "",
+          suffix: "",
+        },
+      };
+      await sendComposerToBox(
+        {
+          ...input,
+          driver: claudeDriver,
+          modelSelection: { instanceId: claude, model: "fixture-model" },
+          promptEffort: "ultrathink",
+        },
+        secondEnvironment,
+        { ...draft, prompt: "Review this", files: [], replyTo },
+        newBoxLaunchAttempt(),
+      );
+      const launched = mocks.runAtomCommand.mock.calls.at(-1)![2] as {
+        input: { message: { text: string }; bootstrap: { createThread: { title: string } } };
+      };
+      expect(launched.input.message.text).toMatch(/^Ultrathink:\n/);
+      expect(collectInlineContextIds(launched.input.message.text)).toContain(replyTo.contextId);
+      expect(launched.input.bootstrap.createThread.title).not.toContain("t3-context");
+      const beforeStranded = mocks.runAtomCommand.mock.calls.length;
+      mocks.executeAtomQuery.mockResolvedValueOnce({ _tag: "Success", value: { links: [] } });
+      await expect(
+        sendComposerToBox(
+          input,
+          secondEnvironment,
+          {
+            ...draft,
+            files: [],
+            replyTo: {
+              ...replyTo,
+              citation: { ...replyTo.citation, environmentId: firstEnvironment },
+            },
+          },
+          newBoxLaunchAttempt(),
+        ),
+      ).rejects.toThrow("Attached thread is on another machine");
+      expect(mocks.runAtomCommand.mock.calls.length).toBe(beforeStranded + 1);
+    } finally {
+      store.clearComposerContent(draftTarget);
+    }
   });
 
   it("reuploads an expired image while retaining other ready images", async () => {

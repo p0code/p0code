@@ -13,11 +13,13 @@ import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useLinkedEnvironments } from "../../state/peerLinks";
+import { useProfileHiddenEnvironmentIds } from "../../state/entities";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { composerDraftContentChanged } from "./composerSend.logic";
+import { recordedBoxLaunchRejection } from "./sendComposerToBox.logic";
 import {
   newBoxLaunchAttempt,
   sendComposerToBox,
@@ -29,6 +31,50 @@ type BoxResult =
   | { readonly status: "sending" }
   | { readonly status: "opened"; readonly value: Awaited<ReturnType<typeof sendComposerToBox>> }
   | { readonly status: "failed"; readonly error: string };
+
+class BoxBatch {
+  readonly input: ComposerBoxesInput;
+  readonly draft: ComposerThreadDraftState;
+  private readonly attempts = new Map<EnvironmentId, BoxLaunchAttempt>();
+  private readonly succeeded = new Set<EnvironmentId>();
+  private cleared = false;
+  private released = false;
+
+  constructor(input: ComposerBoxesInput, draft: ComposerThreadDraftState) {
+    this.input = input;
+    this.draft = draft;
+  }
+
+  attemptFor(id: EnvironmentId, fresh = false): BoxLaunchAttempt {
+    const attempt = (!fresh && this.attempts.get(id)) || newBoxLaunchAttempt();
+    this.attempts.set(id, attempt);
+    return attempt;
+  }
+
+  accept(id: EnvironmentId) {
+    this.succeeded.add(id);
+  }
+  markCleared() {
+    this.cleared = true;
+  }
+  get finished() {
+    return [...this.attempts.keys()].every((id) => this.succeeded.has(id));
+  }
+
+  release() {
+    if (!this.cleared || this.released) return;
+    const current = useComposerDraftStore.getState().getComposerDraft(this.input.draftTarget);
+    const retained = new Set(
+      [...(current?.images ?? []), ...(current?.files ?? [])].map((attachment) => attachment.id),
+    );
+    releaseDraftAttachments(
+      [...this.draft.images, ...this.draft.files].filter(
+        (attachment) => !retained.has(attachment.id),
+      ),
+    );
+    this.released = true;
+  }
+}
 
 export function ComposerBoxesSend({
   input,
@@ -46,37 +92,41 @@ export function ComposerBoxesSend({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
   const sending = useRef(false);
-  const batch = useRef<{
-    input: ComposerBoxesInput;
-    draft: ComposerThreadDraftState;
-    attempts: Map<EnvironmentId, BoxLaunchAttempt>;
-  } | null>(null);
+  const mounted = useRef(true);
+  const batch = useRef<BoxBatch | null>(null);
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<EnvironmentId>>(
     new Set([input.environmentId]),
   );
   const [results, setResults] = useState<ReadonlyMap<EnvironmentId, BoxResult>>(new Map());
   const { environments } = useEnvironments();
+  const hiddenEnvironments = useProfileHiddenEnvironmentIds();
   const permitted = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
   const linked = useLinkedEnvironments(open ? input.environmentId : null);
   const boxes = new Map(
-    environments.map((environment) => [
-      environment.environmentId,
-      {
-        id: environment.environmentId,
-        label: environment.label,
-        online: environment.connection.phase === "connected",
-        reason:
-          environment.connection.phase !== "connected"
-            ? gt`Environment disconnected`
-            : !permitted.has(environment.environmentId)
-              ? gt`This connection cannot change threads or projects.`
-              : null,
-      },
-    ]),
+    environments
+      .filter(
+        (environment) =>
+          environment.environmentId === input.environmentId ||
+          !hiddenEnvironments.has(environment.environmentId),
+      )
+      .map((environment) => [
+        environment.environmentId,
+        {
+          id: environment.environmentId,
+          label: environment.label,
+          online: environment.connection.phase === "connected",
+          reason:
+            environment.connection.phase !== "connected"
+              ? gt`Environment disconnected`
+              : !permitted.has(environment.environmentId)
+                ? gt`This connection cannot change threads or projects.`
+                : null,
+        },
+      ]),
   );
   for (const [id, label] of linked) {
-    if (!boxes.has(id))
+    if (!boxes.has(id) && !hiddenEnvironments.has(id))
       boxes.set(id, {
         id,
         label,
@@ -90,13 +140,15 @@ export function ComposerBoxesSend({
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispose the physical long-press timer when this send control unmounts
-  useEffect(
-    () => () => {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispose the physical timer and batch-owned uploads when this control unmounts
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       if (timer.current !== null) clearTimeout(timer.current);
-    },
-    [],
-  );
+      if (!sending.current) batch.current?.release();
+    };
+  }, []);
   const show = () => {
     if (!enabled && results.size === 0) return;
     stopTimer();
@@ -107,6 +159,7 @@ export function ComposerBoxesSend({
       composerDraftHasUserContent(draft) &&
       composerDraftContentChanged(batch.current?.draft ?? null, draft)
     ) {
+      batch.current?.release();
       batch.current = null;
       setResults(new Map());
     }
@@ -118,11 +171,7 @@ export function ComposerBoxesSend({
     const draft =
       batch.current?.draft ?? useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
     if (!draft || !composerDraftHasUserContent(draft)) return;
-    const currentBatch = batch.current ?? {
-      input,
-      draft,
-      attempts: new Map<EnvironmentId, BoxLaunchAttempt>(),
-    };
+    const currentBatch = batch.current ?? new BoxBatch(input, draft);
     batch.current = currentBatch;
     const targets = eligible.filter(
       (box) => selected.has(box.id) && results.get(box.id)?.status !== "opened",
@@ -138,21 +187,26 @@ export function ComposerBoxesSend({
         ]),
     );
     let hadSuccess = false;
-    let cleared = false;
     await Promise.all(
       targets.map(async (box) => {
         let result: BoxResult;
         try {
-          const attempt = currentBatch.attempts.get(box.id) ?? newBoxLaunchAttempt();
-          currentBatch.attempts.set(box.id, attempt);
-          const value = await sendComposerToBox(currentBatch.input, box.id, draft, attempt);
+          let attempt = currentBatch.attemptFor(box.id);
+          const value = await sendComposerToBox(currentBatch.input, box.id, draft, attempt).catch(
+            (error: unknown) => {
+              if (!recordedBoxLaunchRejection(error)) throw error;
+              attempt = currentBatch.attemptFor(box.id, true);
+              return sendComposerToBox(currentBatch.input, box.id, draft, attempt);
+            },
+          );
           result = { status: "opened", value };
+          currentBatch.accept(box.id);
           if (!hadSuccess) {
             hadSuccess = true;
             const store = useComposerDraftStore.getState();
             if (!composerDraftContentChanged(draft, store.getComposerDraft(input.draftTarget))) {
               store.clearComposerContent(input.draftTarget);
-              cleared = true;
+              currentBatch.markCleared();
             }
           }
         } catch (error) {
@@ -164,16 +218,8 @@ export function ComposerBoxesSend({
         setResults((previous) => new Map(previous).set(box.id, result));
       }),
     );
-    if (cleared) {
-      const current = useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
-      const retained = new Set(
-        [...(current?.images ?? []), ...(current?.files ?? [])].map((attachment) => attachment.id),
-      );
-      releaseDraftAttachments(
-        [...draft.images, ...draft.files].filter((attachment) => !retained.has(attachment.id)),
-      );
-    }
     sending.current = false;
+    if (!mounted.current || currentBatch.finished) currentBatch.release();
     input.onBusyChange(false);
   };
   return (
@@ -233,7 +279,7 @@ export function ComposerBoxesSend({
               type="button"
               variant="ghost"
               size="xs"
-              disabled={busy}
+              disabled={busy || results.size > 0}
               onClick={() => setSelected(new Set(eligible.map((box) => box.id)))}
             >{gt`Select all online`}</Button>
           </div>
@@ -246,7 +292,7 @@ export function ComposerBoxesSend({
                     <Checkbox
                       aria-label={box.label}
                       checked={selected.has(box.id)}
-                      disabled={busy || box.reason !== null || result?.status === "opened"}
+                      disabled={busy || results.size > 0 || box.reason !== null}
                       onCheckedChange={(checked) =>
                         setSelected((previous) => {
                           const next = new Set(previous);

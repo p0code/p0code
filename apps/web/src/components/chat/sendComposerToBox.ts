@@ -16,6 +16,9 @@ import {
   type MessageId,
 } from "@t3tools/contracts";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
+import { createModelSelection } from "@t3tools/shared/model";
+import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { msg } from "gt-react";
 
 import type {
@@ -29,19 +32,35 @@ import {
   releaseAttachmentUpload,
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
-import { buildMessageContext, fileContextReference } from "../../lib/composerContextRecords";
-import { removeInlineContextReference } from "../../lib/composerContextReferences";
+import {
+  buildMessageContext,
+  fileContextReference,
+  responseContextReference,
+} from "../../lib/composerContextRecords";
+import {
+  collectInlineContextIds,
+  formatInlineContextReference,
+  removeInlineContextReference,
+} from "../../lib/composerContextReferences";
 import { newMessageId, newThreadId, randomUUID } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readProjects } from "../../state/entities";
 import { readEnvironment, readEnvironmentProviders } from "../../state/environments";
-import { projectEnvironment } from "../../state/projects";
+import { projectEnvironment, profileHiddenProjectKeysAtom } from "../../state/projects";
+import { peerLinkEnvironment } from "../../state/peerLinks";
 import { assetEnvironment } from "../../state/assets";
 import { threadEnvironment } from "../../state/threads";
 import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
-import { resolveFileAttachmentUrl, snapshotComposerSend } from "../ChatView.logic";
+import {
+  deriveComposerSendTitle,
+  formatOutgoingPrompt,
+  resolveFileAttachmentUrl,
+  snapshotComposerSend,
+} from "../ChatView.logic";
 import { prepareTurnAttachments } from "./chatViewSend";
 import { resolveCompatibleRuntimeMode } from "./runtimeModeConfig";
+import { fileFitsUploadLimit } from "./composerAttachmentFiles";
+import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
 
 export interface ComposerBoxesInput {
   readonly environmentId: EnvironmentId;
@@ -50,6 +69,7 @@ export interface ComposerBoxesInput {
   readonly modelSelection: ModelSelection;
   readonly driver: ProviderDriverKind;
   readonly runtimeMode: RuntimeMode;
+  readonly promptEffort?: string | null;
   readonly onBusyChange: (busy: boolean) => void;
 }
 
@@ -111,7 +131,12 @@ export async function sendComposerToBox(
     throw new Error(m(msg("Environment disconnected")));
   if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
     throw new Error(m(msg("This connection cannot change threads or projects.")));
-  const projects = readProjects();
+  const hiddenProjects = appAtomRegistry.get(profileHiddenProjectKeysAtom);
+  const projects = readProjects().filter(
+    (project) =>
+      (project.environmentId === input.environmentId && project.id === input.projectId) ||
+      !hiddenProjects.has(`${project.environmentId}:${project.id}`),
+  );
   const source = projects.find(
     (project) => project.environmentId === input.environmentId && project.id === input.projectId,
   );
@@ -126,23 +151,61 @@ export async function sendComposerToBox(
     if (result._tag !== "Success") throw squashAtomCommandFailure(result);
     project = result.value;
   }
-  const { selection, provider } = boxModel(
+  const { selection: selected, provider } = boxModel(
     input,
     project,
     readEnvironmentProviders(environmentId) ?? [],
     environment.serverConfig.settings,
   );
+  const prompt =
+    draft.replyTo && !collectInlineContextIds(draft.prompt).includes(draft.replyTo.contextId)
+      ? `${formatInlineContextReference(responseContextReference(draft.replyTo))} ${draft.prompt}`
+      : draft.prompt;
+  const foreignContext =
+    draft.threadContexts.some(
+      (record) =>
+        record.environmentId !== environmentId &&
+        collectInlineContextIds(prompt).includes(record.contextId),
+    ) ||
+    (draft.replyTo !== null && draft.replyTo.citation.environmentId !== environmentId);
+  if (foreignContext) {
+    const links = await executeAtomQuery(
+      appAtomRegistry,
+      peerLinkEnvironment.names({ environmentId, input: {} }),
+      { reportFailure: false, signal: AbortSignal.timeout(15_000) },
+    );
+    const linkedEnvironments = new Map(
+      links._tag === "Success"
+        ? links.value.links.map((link) => [link.environmentId, link.label] as const)
+        : [],
+    );
+    if (
+      threadContextsOutsideEnvironment({
+        text: prompt,
+        records: draft.threadContexts,
+        environmentId,
+        linkedEnvironments,
+      }).length > 0 ||
+      (draft.replyTo &&
+        draft.replyTo.citation.environmentId !== environmentId &&
+        !linkedEnvironments.has(draft.replyTo.citation.environmentId))
+    )
+      throw new Error(m(msg("Attached thread is on another machine")));
+  }
   const snapshot = snapshotComposerSend({
     ...draft,
+    prompt,
     sendableTerminalContexts: draft.terminalContexts,
   });
   const capabilities = environment.serverConfig.environment.capabilities;
+  const maxFileBytes = capabilities.fileAttachments
+    ? clampFileAttachmentUploadBytes(capabilities.fileAttachments.maxUploadBytes)
+    : null;
   const supported = snapshot.attachments.filter(
     (attachment) =>
       attachment.type === "image" ||
       (capabilities.attachmentUploads === true &&
-        capabilities.fileAttachments !== undefined &&
-        attachment.sizeBytes <= capabilities.fileAttachments.maxUploadBytes),
+        fileFitsUploadLimit(attachment, maxFileBytes, environmentId)),
   );
   const skipped = snapshot.attachments.filter((attachment) => !supported.includes(attachment));
   const messageText = skipped
@@ -159,23 +222,49 @@ export async function sendComposerToBox(
       m(msg("This box cannot accept the attached files. Add a prompt or choose another box.")),
     );
   // Each destination owns separate upload jobs; releasing one must not cancel another box's upload.
+  const isStoredHere = (attachment: (typeof supported)[number]) =>
+    attachment.type === "file" &&
+    attachment.uploadEnvironmentId === environmentId &&
+    attachment.uploadedAttachmentId !== undefined;
   const copies = await Promise.all(
-    supported.map(async (attachment) => ({
-      ...attachment,
-      id: randomUUID(),
-      file: attachment.type === "file" ? await attachmentFile(attachment) : attachment.file,
-    })),
+    supported
+      .filter((attachment) => !isStoredHere(attachment))
+      .map(async (attachment) => {
+        if (attachment.type === "image") return { ...attachment, id: randomUUID() };
+        return {
+          type: "file" as const,
+          id: randomUUID(),
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+          ...(attachment.source ? { source: attachment.source } : {}),
+          file: await attachmentFile(attachment),
+        };
+      }),
   );
   try {
     if (capabilities.attachmentUploads) {
       for (const image of copies) startAttachmentUpload({ environmentId, image });
       await awaitAttachmentUploads(copies.map((attachment) => attachment.id));
     }
-    const attachments = await prepareTurnAttachments({
+    const uploaded = await prepareTurnAttachments({
       environmentId,
       attachments: copies,
       usesAttachmentUploads: capabilities.attachmentUploads === true,
       draftTarget: input.draftTarget,
+    });
+    let uploadIndex = 0;
+    const attachments = supported.map((attachment) => {
+      if (attachment.type === "file" && isStoredHere(attachment))
+        return {
+          type: "file" as const,
+          id: attachment.uploadedAttachmentId!,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+          ...(attachment.source ? { source: attachment.source } : {}),
+        };
+      return uploaded[uploadIndex++]!;
     });
     const context = buildMessageContext({
       ...snapshot,
@@ -185,6 +274,18 @@ export async function sendComposerToBox(
       })),
     });
     const { threadId } = attempt;
+    const providerState = getComposerProviderState({
+      provider: provider.driver,
+      model: selected.model,
+      models: provider.models,
+      modelOptions: selected.options,
+      promptInjectionState: getComposerPromptInjectionState(messageText),
+    });
+    const selection = createModelSelection(
+      selected.instanceId,
+      selected.model,
+      providerState.modelOptionsForDispatch,
+    );
     const runtimeMode = resolveCompatibleRuntimeMode(
       input.runtimeMode,
       provider.supportedRuntimeModes,
@@ -200,7 +301,16 @@ export async function sendComposerToBox(
           message: {
             messageId: attempt.messageId,
             role: "user",
-            text: messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+            text: formatOutgoingPrompt({
+              provider: provider.driver,
+              model: selection.model,
+              models: provider.models,
+              effort:
+                provider.driver === input.driver && selection.model === input.modelSelection.model
+                  ? (input.promptEffort ?? providerState.promptEffort)
+                  : providerState.promptEffort,
+              text: messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+            }),
             attachments,
             ...(context ? { context } : {}),
           },
@@ -210,7 +320,7 @@ export async function sendComposerToBox(
           bootstrap: {
             createThread: {
               projectId: project.id,
-              title: snapshot.messageText.slice(0, 100) || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+              title: deriveComposerSendTitle({ ...snapshot, messageText, attachments: supported }),
               modelSelection: selection,
               runtimeMode,
               interactionMode: "default",

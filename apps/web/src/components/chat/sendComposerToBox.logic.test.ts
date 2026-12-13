@@ -72,6 +72,25 @@ describe("box destinations", () => {
         project(targetId, "different-folder", null),
       ]),
     ).toBeUndefined();
+    const subproject = (
+      environmentId: EnvironmentId,
+      id: string,
+      root: string,
+      relative: string,
+    ) => {
+      const entry = project(environmentId, id);
+      return {
+        ...entry,
+        workspaceRoot: `${root}${relative}`,
+        repositoryIdentity: { ...entry.repositoryIdentity!, rootPath: root },
+      };
+    };
+    const sourceWeb = subproject(sourceId, "source-web", "/source", "/apps/web");
+    const root = subproject(targetId, "root", "/target", "");
+    const web = subproject(targetId, "web", "/target", "/apps/web");
+    const other = subproject(targetId, "server", "/target", "/apps/server");
+    expect(boxProject(sourceWeb, targetId, [other, root, web])).toBe(web);
+    expect(boxProject(sourceWeb, targetId, [other, root])).toBe(root);
   });
 
   it("keeps a matching driver and model across different instance ids and falls back to the box default", () => {
@@ -111,5 +130,11 @@ describe("box destinations", () => {
     expect(() => boxModel(requested, target, [], settings)).toThrow(
       "No provider is available on this box.",
     );
+    expect(
+      boxModel(requested, target, [fallback], {
+        ...settings,
+        defaultModelSelection: { instanceId: fallback.instanceId, model: "removed-model" },
+      }).selection.model,
+    ).toBe("default-model");
   });
 });

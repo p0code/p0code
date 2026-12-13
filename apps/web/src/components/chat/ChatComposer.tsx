@@ -4366,6 +4366,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
+  const sendToBoxesInput =
+    !voiceInputActive &&
+    !messageHasPreparingImages &&
+    !composerSendHeld &&
+    !isEditingQueuedMessage &&
+    activePendingProgress === null
+      ? {
+          environmentId,
+          projectId: activeProjectId,
+          draftTarget: composerDraftTarget,
+          modelSelection: selectedModelSelection,
+          promptEffort: selectedPromptEffort,
+          driver: selectedProvider,
+          runtimeMode: compatibleRuntimeMode,
+          onBusyChange: setIsSendingToBoxes,
+        }
+      : undefined;
   const composerForm = (
     <>
       <form
@@ -4523,6 +4540,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   </button>
                   {collapsedComposerImagePreviews}
                   <CollapsedComposerStopAction
+                    sendToBoxes={sendToBoxesInput}
+                    sendToBoxesDisabled={collapsedComposerPrimaryActionDisabled || showResumeAction}
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
                     canOperateThread={canOperateThread}
                     canInterrupt={canInterrupt}
@@ -4537,6 +4556,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
                       disabled={collapsedComposerPrimaryActionDisabled}
                       aria-label={collapsedComposerPrimaryActionLabel}
+                      aria-keyshortcuts={
+                        sendToBoxesInput && !showResumeAction ? "Shift+F10" : undefined
+                      }
                       aria-busy={composerSendHeld || isSendBusy || undefined}
                       onPointerDown={(event) => event.preventDefault()}
                       onClick={(event) => {
@@ -4834,23 +4856,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {composerControls}
                     </div>
                     <ComposerFooterPrimaryActions
-                      sendToBoxes={
-                        !voiceInputActive &&
-                        !messageHasPreparingImages &&
-                        !composerSendHeld &&
-                        !isEditingQueuedMessage &&
-                        activePendingProgress === null
-                          ? {
-                              environmentId,
-                              projectId: activeProjectId,
-                              draftTarget: composerDraftTarget,
-                              modelSelection: selectedModelSelection,
-                              driver: selectedProvider,
-                              runtimeMode: compatibleRuntimeMode,
-                              onBusyChange: setIsSendingToBoxes,
-                            }
-                          : undefined
-                      }
+                      sendToBoxes={sendToBoxesInput}
                       // Stop state belongs to one thread; the composer stays mounted across threads.
                       key={`${environmentId}:${activeThreadId ?? "new"}`}
                       compact={isComposerPrimaryActionsCompact}

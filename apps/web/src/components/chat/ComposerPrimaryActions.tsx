@@ -201,6 +201,8 @@ export function CollapsedComposerStopAction({
   hasSendableContent,
   isEditingQueuedMessage,
   onInterrupt,
+  sendToBoxes,
+  sendToBoxesDisabled = false,
 }: {
   children: ReactNode;
   canOperateThread: boolean;
@@ -209,7 +211,10 @@ export function CollapsedComposerStopAction({
   hasSendableContent: boolean;
   isEditingQueuedMessage: boolean;
   onInterrupt: () => void;
+  sendToBoxes?: ComposerBoxesInput | undefined;
+  sendToBoxesDisabled?: boolean;
 }) {
+  const [boxesMenuOpen, setBoxesMenuOpen] = useState(false);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const guardLandedClick: MouseEventHandler = (event) => {
     if (stopPhase === "landed") event.stopPropagation();
@@ -217,12 +222,24 @@ export function CollapsedComposerStopAction({
   if (
     !(canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") ||
     hasSendableContent ||
-    isEditingQueuedMessage
+    isEditingQueuedMessage ||
+    boxesMenuOpen
   ) {
-    return (
+    const action = (
       <span className="contents" onClickCapture={guardLandedClick}>
         {children}
       </span>
+    );
+    return sendToBoxes && !isEditingQueuedMessage ? (
+      <ComposerBoxesSend
+        input={sendToBoxes}
+        enabled={canOperateThread && hasSendableContent && !sendToBoxesDisabled}
+        onOpenChange={setBoxesMenuOpen}
+      >
+        {action}
+      </ComposerBoxesSend>
+    ) : (
+      action
     );
   }
   return (
