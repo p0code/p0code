@@ -6,40 +6,107 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - the walk needs lstat-style entry types so symlinks are packed, not followed.
 import * as NodeFSP from "node:fs/promises";
 
-import ignore, { type Ignore } from "ignore";
 import * as Tar from "tar";
 
 /** Larger uploads are almost always a build output or dependency folder left in by mistake. */
 const MAX_CONTEXT_BYTES = 512 * 1024 * 1024;
 
-/**
- * A `.dockerignore` pattern in `ignore`'s (gitignore) terms. Docker anchors every pattern at the
- * folder root, where gitignore matches a bare name at any depth.
- */
-export const toGitignorePattern = (line: string): string | null => {
-  const trimmed = line.trim();
-  if (trimmed === "" || trimmed.startsWith("#")) return null;
-  const negated = trimmed.startsWith("!");
-  const pattern = (negated ? trimmed.slice(1) : trimmed).trim().replace(/^(\.\/|\/)+/, "");
-  if (pattern === "") return null;
-  const anchored = pattern.startsWith("**/") ? pattern : `/${pattern}`;
-  return negated ? `!${anchored}` : anchored;
+interface IgnoreRule {
+  readonly pattern: RegExp;
+  /** `!` rules bring back what earlier rules left out. */
+  readonly keep: boolean;
+  /** The rule's text before its first wildcard, to tell which folders it can reach into. */
+  readonly literal: string;
+}
+
+const escapeRegExp = (text: string): string => text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+
+/** A `.dockerignore` glob as a regular expression for a whole path, the way Docker reads it. */
+const globToRegExp = (glob: string): RegExp => {
+  let source = "";
+  for (let index = 0; index < glob.length; index += 1) {
+    const char = glob[index] ?? "";
+    if (char === "*" && glob[index + 1] === "*") {
+      index += 1;
+      if (glob[index + 1] === "/") {
+        index += 1;
+        source += "(?:.*/)?";
+      } else {
+        source += ".*";
+      }
+    } else if (char === "*") {
+      source += "[^/]*";
+    } else if (char === "?") {
+      source += "[^/]";
+    } else if (char === "[") {
+      const close = glob.indexOf("]", index + 1);
+      if (close === -1) {
+        source += "\\[";
+      } else {
+        const set = glob.slice(index + 1, close).replace(/^!/, "^");
+        source += `[${set}]`;
+        index = close;
+      }
+    } else if (char === "\\" && index + 1 < glob.length) {
+      index += 1;
+      source += escapeRegExp(glob[index] ?? "");
+    } else {
+      source += escapeRegExp(char);
+    }
+  }
+  return new RegExp(`^${source}$`);
 };
 
-const readIgnore = async (context: string, dockerfile: string): Promise<Ignore> => {
+/**
+ * One `.dockerignore` line as a rule. Docker anchors every pattern at the folder root, keeps `*`
+ * and `?` within one path segment, and lets `**` span any number.
+ */
+export const parseIgnoreLine = (line: string): IgnoreRule | null => {
+  const trimmed = line.trim();
+  if (trimmed === "" || trimmed.startsWith("#")) return null;
+  const keep = trimmed.startsWith("!");
+  const glob = (keep ? trimmed.slice(1) : trimmed)
+    .trim()
+    .replace(/^(\.\/|\/)+/, "")
+    .replace(/\/+$/, "");
+  if (glob === "" || glob === ".") return null;
+  return { pattern: globToRegExp(glob), keep, literal: glob.split(/[*?[\\]/, 1)[0] ?? "" };
+};
+
+/**
+ * Whether Docker leaves `path` out: the last rule that matches it or a folder it is in decides,
+ * so `*` followed by `!src` keeps only `src`.
+ */
+export const isIgnored = (rules: ReadonlyArray<IgnoreRule>, path: string): boolean => {
+  const segments = path.split("/");
+  const prefixes = segments.map((_, index) => segments.slice(0, index + 1).join("/"));
+  let ignored = false;
+  for (const rule of rules) {
+    if (rule.keep === ignored && prefixes.some((prefix) => rule.pattern.test(prefix))) {
+      ignored = !rule.keep;
+    }
+  }
+  return ignored;
+};
+
+const readIgnore = async (context: string, dockerfile: string): Promise<IgnoreRule[]> => {
   // BuildKit prefers `<Dockerfile>.dockerignore` beside the Dockerfile over the root one.
   for (const candidate of [`${dockerfile}.dockerignore`, ".dockerignore"]) {
     const text = await NodeFSP.readFile(`${context}/${candidate}`, "utf8").catch(() => null);
-    if (text !== null) {
-      return ignore().add(text.split(/\r?\n/).flatMap((line) => toGitignorePattern(line) ?? []));
-    }
+    if (text !== null) return text.split(/\r?\n/).flatMap((line) => parseIgnoreLine(line) ?? []);
   }
-  return ignore();
+  return [];
 };
 
 /** Paths under `context`, relative and with `/`, that the build should see. */
 export const contextFiles = async (context: string, dockerfile: string): Promise<string[]> => {
-  const ignored = await readIgnore(context, dockerfile);
+  const rules = await readIgnore(context, dockerfile);
+  const keeps = rules.filter((rule) => rule.keep);
+  // An ignored folder is skipped unless a `!` rule could bring back something inside it.
+  const mayKeepInside = (folder: string): boolean =>
+    keeps.some(
+      (rule) => `${folder}/`.startsWith(rule.literal) || rule.literal.startsWith(`${folder}/`),
+    );
   const files: string[] = [];
   const walk = async (relative: string): Promise<void> => {
     const entries = await NodeFSP.readdir(relative === "" ? context : `${context}/${relative}`, {
@@ -48,8 +115,8 @@ export const contextFiles = async (context: string, dockerfile: string): Promise
     for (const entry of entries) {
       const path = relative === "" ? entry.name : `${relative}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!ignored.ignores(`${path}/`)) await walk(path);
-      } else if ((entry.isFile() || entry.isSymbolicLink()) && !ignored.ignores(path)) {
+        if (!isIgnored(rules, path) || mayKeepInside(path)) await walk(path);
+      } else if ((entry.isFile() || entry.isSymbolicLink()) && !isIgnored(rules, path)) {
         files.push(path);
       }
     }

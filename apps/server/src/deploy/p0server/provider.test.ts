@@ -14,7 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import { contextFiles, packContext, toGitignorePattern } from "./pack.ts";
+import { contextFiles, isIgnored, packContext, parseIgnoreLine } from "./pack.ts";
 import { makeP0ServerDeployProvider, parseConnection } from "./provider.ts";
 
 const ACCOUNT = { accountId: "server-1" };
@@ -68,12 +68,24 @@ describe("parseConnection", () => {
 });
 
 describe("packing", () => {
-  it("anchors .dockerignore patterns at the root, as Docker does", () => {
-    assert.strictEqual(toGitignorePattern("node_modules"), "/node_modules");
-    assert.strictEqual(toGitignorePattern("./dist/"), "/dist/");
-    assert.strictEqual(toGitignorePattern("**/*.log"), "**/*.log");
-    assert.strictEqual(toGitignorePattern("!keep.txt"), "!/keep.txt");
-    assert.strictEqual(toGitignorePattern("# comment"), null);
+  it("reads .dockerignore the way Docker does", () => {
+    const ignored = (text: string, path: string) =>
+      isIgnored(
+        text.split("\n").flatMap((line) => parseIgnoreLine(line) ?? []),
+        path,
+      );
+    // Anchored at the root, unlike .gitignore.
+    assert.isTrue(ignored("node_modules", "node_modules/x/index.js"));
+    assert.isFalse(ignored("node_modules", "packages/a/node_modules/x.js"));
+    assert.isTrue(ignored("./dist/", "dist/app.js"));
+    assert.isTrue(ignored("**/*.log", "a/b/debug.log"));
+    assert.isFalse(ignored("*.md", "docs/readme.md"));
+    // The last matching rule wins, so `!` brings files back from an ignored folder.
+    assert.isFalse(ignored("*\n!src/**", "src/a/index.js"));
+    assert.isFalse(ignored("*\n!src", "src/index.js"));
+    assert.isTrue(ignored("*\n!src/**", "README.md"));
+    assert.isTrue(ignored("docs\n!docs/keep.md\ndocs/keep.md", "docs/keep.md"));
+    assert.isNull(parseIgnoreLine("# comment"));
   });
 
   it("leaves out ignored files but always keeps the Dockerfile", async () => {
@@ -97,6 +109,22 @@ describe("packing", () => {
       "src/index.js",
     ]);
     assert.deepStrictEqual(tarNames(await packContext(root, ".p0code/Dockerfile")), files);
+  });
+
+  it("walks into an ignored folder when a ! rule keeps something there", async () => {
+    const root = await tempProject({
+      Dockerfile: "FROM node",
+      ".env": "SECRET=1",
+      "src/index.js": "",
+      "src/lib/util.js": "",
+      "node_modules/x/index.js": "",
+      ".dockerignore": "*\n!src/**\n",
+    });
+    assert.deepStrictEqual(await contextFiles(root, "Dockerfile"), [
+      "Dockerfile",
+      "src/index.js",
+      "src/lib/util.js",
+    ]);
   });
 });
 

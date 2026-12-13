@@ -114,6 +114,15 @@ func TestBuildUpload(t *testing.T) {
 	if done := settle(started.Image); done.State != "failed" || !strings.Contains(done.Error, "missing script: build") {
 		t.Fatalf("failed build: %+v", done)
 	}
+	if err := s.store.access(func(st *state) error {
+		st.Apps = map[string]app{"blog": {Current: revision{Image: "ghcr.io/me/blog:1"}}}
+		return s.store.save(st)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := call("POST", "?name=blog", token, ""); rec.Code != 409 || !strings.Contains(rec.Body.String(), "ghcr.io/me/blog:1") {
+		t.Fatalf("taking over a registry app: %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestBuiltImagesSkipPullAndArePruned(t *testing.T) {
@@ -139,5 +148,13 @@ func TestBuiltImagesSkipPullAndArePruned(t *testing.T) {
 	service{docker: d}.pruneBuilds(context.Background(), "web", "p0s-build/web:3", "p0s-build/web:2")
 	if !slices.Contains(calls, "image rm -- p0s-build/web:1") || slices.Contains(calls, "image rm -- p0s-build/web:2") || slices.Contains(calls, "image rm -- p0s-build/web:3") {
 		t.Fatalf("prune: %v", calls)
+	}
+	// A build waiting to deploy keeps its image even when neither revision uses it yet.
+	calls = nil
+	b := newBuilds()
+	b.add(&buildView{Image: "p0s-build/web:1", Name: "web", State: "deploying"})
+	service{docker: d, builds: b}.pruneBuilds(context.Background(), "web", "p0s-build/web:3")
+	if slices.Contains(calls, "image rm -- p0s-build/web:1") || !slices.Contains(calls, "image rm -- p0s-build/web:2") {
+		t.Fatalf("prune with a build in flight: %v", calls)
 	}
 }

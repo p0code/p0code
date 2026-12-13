@@ -441,7 +441,8 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
     setEnv: () =>
       Effect.fail(
         new PluginError({
-          message: "p0server apps take their variables with each deploy; pass them when deploying.",
+          message:
+            "Set this app's variables in your server's web panel (they stay across deploys), or pass them when deploying.",
         }),
       ),
   };

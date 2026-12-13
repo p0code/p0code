@@ -140,7 +140,7 @@ func (s service) serve(args []string) error {
 	defer close(stop)
 	go s.reconcile(stop)
 	go s.metrics.run()
-	server := http.Server{Addr: s.listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 6 * time.Minute, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
+	server := http.Server{Addr: s.listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 6 * time.Minute, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 64 << 10}
 	return server.ListenAndServe()
 }
 

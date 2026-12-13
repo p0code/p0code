@@ -93,7 +93,23 @@ func runWithInput(ctx context.Context, input io.Reader, bin string, args ...stri
 func isBuiltImage(image string) bool { return strings.HasPrefix(image, builtImagePrefix) }
 
 func builtImageFor(name string, at time.Time) string {
-	return fmt.Sprintf("%s%s:%d", builtImagePrefix, name, at.UnixMilli())
+	return fmt.Sprintf("%s%s:%d", builtImagePrefix, name, at.UnixNano())
+}
+
+// Images of builds not yet finished, which pruning must leave for them to deploy.
+func (b *builds) unfinished(name string) []string {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var images []string
+	for _, v := range b.all {
+		if v.Name == name && v.State != "ready" && v.State != "failed" {
+			images = append(images, v.Image)
+		}
+	}
+	return images
 }
 
 func validDockerfile(path string) bool {
@@ -172,8 +188,20 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			apiError(w, 400, "invalid", err)
 			return
 		}
+		// An upload only replaces an app that uploads made, never one deployed from a registry
+		// image, so a project that happens to share its name cannot take that app over.
+		if st, err := s.store.read(); err != nil {
+			apiError(w, 500, "failed", err)
+			return
+		} else if a, ok := st.Apps[name]; ok && !isBuiltImage(a.Current.Image) {
+			apiError(w, 409, "invalid", fmt.Errorf("%s already runs %s on this server; deploy under another app name", name, a.Current.Image))
+			return
+		}
 		// The server-wide limits are sized for small JSON requests, not an upload.
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Minute))
+		// The write deadline too: the server's runs from the request start and would drop the reply.
+		uploadWindow := http.NewResponseController(w)
+		_ = uploadWindow.SetReadDeadline(time.Now().Add(10 * time.Minute))
+		_ = uploadWindow.SetWriteDeadline(time.Now().Add(11 * time.Minute))
 		upload, err := os.CreateTemp("", "p0s-context-*")
 		if err != nil {
 			apiError(w, 500, "failed", err)
@@ -283,6 +311,7 @@ func (s service) pruneBuilds(ctx context.Context, name string, keep ...string) {
 	if err != nil {
 		return
 	}
+	keep = append(keep, s.builds.unfinished(name)...)
 	for _, image := range strings.Fields(string(out)) {
 		if isBuiltImage(image) && !slices.Contains(keep, image) {
 			_, _ = s.docker.call(ctx, "image", "rm", "--", image)
