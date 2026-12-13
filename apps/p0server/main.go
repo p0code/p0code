@@ -59,10 +59,6 @@ func main() {
 }
 
 func cli(args []string) error {
-	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
-		fmt.Println("p0s", version)
-		return nil
-	}
 	dir := os.Getenv("P0S_DATA_DIR")
 	if dir == "" {
 		dir = "/var/lib/p0server"
@@ -85,8 +81,17 @@ func cli(args []string) error {
 		fmt.Print(cliHelp)
 		return nil
 	}
+	if len(rest) == 1 && (rest[0] == "--version" || rest[0] == "version") {
+		fmt.Println("p0s", version)
+		return nil
+	}
 	if dir == "" {
 		return errors.New("data directory cannot be empty")
+	}
+	if slices.Contains([]string{"serve", "pair", "connect", "token", "config"}, rest[0]) && !(len(rest) == 2 && (rest[1] == "--help" || rest[1] == "-h")) {
+		if err := checkDataOwner(dir, os.Geteuid()); err != nil {
+			return err
+		}
 	}
 	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS}
 	switch rest[0] {
@@ -102,6 +107,20 @@ func cli(args []string) error {
 		return s.configCLI(rest[1:])
 	}
 	return fmt.Errorf("unknown command %q; run p0s --help for available commands", rest[0])
+}
+
+func checkDataOwner(dir string, uid int) error {
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if int(info.Sys().(*syscall.Stat_t).Uid) != uid {
+		return fmt.Errorf("data directory %s belongs to another user; run as its owner (installed service: sudo -u p0server p0s <command>)", dir)
+	}
+	return nil
 }
 
 func (s service) serve(args []string) error {

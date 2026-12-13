@@ -52,7 +52,7 @@ Copy the matching binary plus `scripts/install.sh` and `scripts/p0server.service
 
 ## Upgrade and recover
 
-Rerun the one-line installer to upgrade to the latest stable release, or use `sudo sh p0s-install.sh --version TAG` to select a particular release. Reinstalling keeps your configuration, credentials, and apps. It briefly stops the panel, copies existing state, binary, unit, and Caddy files into a private directory under `/var/backups/p0server`, replaces the binary, and checks readiness. App containers keep running during the panel restart. If startup fails, it restores the old binary and unit when available and restarts a previously running service. It keeps the backup and reports where to find the logs.
+Rerun the one-line installer to upgrade to the latest stable release, or use `sudo sh p0s-install.sh --version TAG` to select a particular release. Reinstalling keeps your configuration, credentials, and apps. An automatic install refuses to downgrade a newer release; switching to an older version requires an explicit `--version TAG`. It briefly stops a running panel, copies existing state, binary, unit, and Caddy files into a private directory under `/var/backups/p0server`, replaces the binary, and checks readiness. App containers keep running during the panel restart. An intentionally stopped service stays stopped, and its boot setting is preserved. Startup gets up to 90 seconds to become ready, including deployment recovery. If startup fails, it restores the old binary and unit when available and restarts a previously running service. It keeps the backup and reports where to find the logs. A failed first install has no backup to restore: it stops and disables p0server so you can fix the issue and rerun the installer.
 
 Backups contain OAuth secrets and app environment values. Copy them off the VPS securely and remove older ones when you no longer need them. They do **not** include Docker images, volumes, container files, or Caddy certificates; back up persistent app data separately. Avoid changing configuration or deploying while an upgrade is running.
 
@@ -69,7 +69,7 @@ sudo -u p0server caddy validate --config /etc/caddy/Caddyfile --adapter caddyfil
 curl -fsS http://127.0.0.1:3780/login >/dev/null
 ```
 
-If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. For a permission error in the CLI, run it as `sudo -u p0server p0s …`, not as your login user. Run `p0s --help` or `p0s COMMAND --help` for usage.
+If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
 
 The unit restricts filesystem writes to its state directory, its Caddy snippet and private temporary files. Docker access still gives administrators effective root control of the VPS. Custom state or Caddy snippet paths also need a systemd override for `ReadWritePaths`; Caddy imports under home directories are hidden from the service.
 
