@@ -1,28 +1,49 @@
-import { KeyRound, Server } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import { useState } from "react";
 
 import { api, usePoll } from "../api";
-import { Button, ErrorNote, Field, inputClass, useAction } from "../ui";
+import { Button, CopyField, Field, inputClass, Logo, Note, useAction, usePageTitle } from "../ui";
 
-export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
+const PAIR_COMMAND = "sudo -u p0server p0s pair";
+
+export function LoginPage({
+  onSignedIn,
+  openedConnectLink,
+}: {
+  onSignedIn: () => void;
+  openedConnectLink: boolean;
+}) {
+  usePageTitle("Sign in");
   const methods = usePoll<{ oauth: "" | "github" | "oidc" }>("/api/auth/methods", 0);
   const [code, setCode] = useState("");
   const { busy, run } = useAction();
   const oauth = methods.data?.oauth;
-  const denied = new URLSearchParams(window.location.search).get("signin") === "denied";
+  const signin = new URLSearchParams(window.location.search).get("signin");
 
   return (
     <main className="grid min-h-screen place-items-center p-4">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-3">
-          <span className="grid size-12 place-items-center rounded-xl bg-accent text-white">
-            <Server className="size-6" />
-          </span>
-          <h1 className="text-xl font-semibold">Sign in to p0server</h1>
+        <div className="mb-6 flex flex-col items-center gap-3 text-center">
+          <Logo className="size-12" />
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight">Sign in to p0server</h1>
+            <p className="mt-1 text-muted">{window.location.host}</p>
+          </div>
         </div>
-        <ErrorNote
-          message={denied ? "That account is not an administrator of this server." : undefined}
-        />
+        {signin === "denied" || signin === "failed" ? (
+          <Note title="Sign-in didn't go through">
+            {signin === "failed"
+              ? "The sign-in provider couldn't finish signing you in. Try again in a moment."
+              : "Either that account isn't a panel administrator, or the sign-in provider stopped it. An administrator can add the account under Settings → Panel administrators."}{" "}
+            Meanwhile, sign in with a pair code: run{" "}
+            <code className="font-mono text-xs text-ink">{PAIR_COMMAND}</code> on the server.
+          </Note>
+        ) : null}
+        {openedConnectLink ? (
+          <Note tone="info" title="That link is for p0code">
+            It holds an API token. Paste it in p0code under Settings → Deploy → Add → Your server.
+          </Note>
+        ) : null}
         <div className="rounded-xl border border-line bg-panel p-5">
           {oauth ? (
             <>
@@ -46,26 +67,21 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
             onSubmit={(event) => {
               event.preventDefault();
               void run("login", async () => {
-                await api("/api/auth/login", { code });
+                await api("/api/auth/login", { code: code.trim() });
                 window.history.replaceState(null, "", "/");
                 onSignedIn();
               });
             }}
           >
-            <Field
-              label="Pair code"
-              hint={
-                <>
-                  Run <code className="font-mono">sudo -u p0server p0s pair</code> on the server.
-                </>
-              }
-            >
+            <Field label="Pair code">
               <input
-                className={`${inputClass} text-center font-mono tracking-widest uppercase`}
+                className={`${inputClass} h-10 text-center font-mono text-base tracking-widest uppercase`}
                 value={code}
-                onChange={(event) => setCode(event.target.value)}
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
                 placeholder="XXXX-XXXX-XXXX"
                 autoComplete="one-time-code"
+                autoCapitalize="characters"
+                spellCheck={false}
                 required
               />
             </Field>
@@ -78,6 +94,12 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
               Sign in
             </Button>
           </form>
+          <div className="mt-4 border-t border-line pt-4 text-xs text-muted">
+            <p className="mb-2">
+              Get a code by running this on the server. It works once, for 10 minutes.
+            </p>
+            <CopyField value={PAIR_COMMAND} label="Copy command" />
+          </div>
         </div>
       </div>
     </main>

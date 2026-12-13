@@ -1,17 +1,20 @@
-import { Copy } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useState } from "react";
 
 import { api, type Provider, type Session, usePoll } from "../api";
+import { ConnectSteps } from "../connect";
 import {
   Button,
   Card,
-  Empty,
+  CopyField,
   ErrorNote,
   Field,
   inputClass,
+  Loading,
   PageHeader,
   useAction,
   useFeedback,
+  usePageTitle,
 } from "../ui";
 
 const PATH = "/api/auth/provider";
@@ -24,15 +27,28 @@ const toList = (text: string) =>
     .filter(Boolean);
 
 export function SettingsPage({ session, onSaved }: { session: Session; onSaved: () => void }) {
+  usePageTitle("Settings");
   const { data, error, reload } = usePoll<Provider>(PATH, 0);
   return (
     <>
-      <PageHeader
-        title="Settings"
-        subtitle="One OAuth provider signs in both administrators and app visitors."
-      />
+      <PageHeader title="Settings" />
       <ErrorNote message={error} />
-      <McpCard url={session.mcpUrl} />
+      <div className="mb-4 grid items-start gap-4 lg:grid-cols-2">
+        <Card title="Connect p0code">
+          <div className="p-4">
+            <ConnectSteps />
+          </div>
+        </Card>
+        <div className="space-y-4">
+          <McpCard url={session.mcpUrl} />
+          <AccountCard who={session.who} />
+        </div>
+      </div>
+      <h2 className="mt-8 mb-1 text-base font-semibold">Sign-in</h2>
+      <p className="mb-4 text-muted">
+        One OAuth provider signs in both panel administrators and visitors of apps that require
+        sign-in.
+      </p>
       {data ? (
         <ProviderForm
           key={JSON.stringify(data)}
@@ -44,7 +60,7 @@ export function SettingsPage({ session, onSaved }: { session: Session; onSaved: 
         />
       ) : (
         <Card>
-          <Empty>Loading…</Empty>
+          <Loading />
         </Card>
       )}
     </>
@@ -52,31 +68,43 @@ export function SettingsPage({ session, onSaved }: { session: Session; onSaved: 
 }
 
 function McpCard({ url }: { url: string }) {
-  const { notify } = useFeedback();
   if (!url) return null;
   return (
     <Card title="MCP">
       <div className="space-y-3 p-4">
         <p className="text-muted">
-          Point any MCP client at this URL with a deploy token as its bearer token. The tools list,
-          deploy, inspect, read logs and control the same apps as this panel.
+          Any MCP client can deploy, inspect, read logs and control the same apps as this panel.
+          Authenticate with a token from{" "}
+          <code className="font-mono text-xs">sudo -u p0server p0s token create</code>.
         </p>
-        <Field label="Streamable HTTP URL" hint="Authenticate with a token from p0s token create.">
-          <div className="flex gap-2">
-            <input readOnly className={`${inputClass} font-mono text-xs`} value={url} />
-            <Button
-              aria-label="Copy MCP URL"
-              onClick={() =>
-                navigator.clipboard.writeText(url).then(
-                  () => notify("Copied."),
-                  () => notify("Could not copy.", "bad"),
-                )
-              }
-            >
-              <Copy className="size-3.5" />
-            </Button>
-          </div>
+        <Field label="Streamable HTTP URL">
+          <CopyField value={url} label="Copy MCP URL" />
         </Field>
+      </div>
+    </Card>
+  );
+}
+
+function AccountCard({ who }: { who: string }) {
+  const { busy, run } = useAction();
+  return (
+    <Card title="Your session">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <p className="min-w-0 text-muted">
+          Signed in with <span className="font-medium text-ink">{who}</span>
+        </p>
+        <Button
+          busy={busy === "logout"}
+          onClick={() =>
+            run("logout", async () => {
+              await api("/api/portal/logout", {});
+              window.dispatchEvent(new Event("signed-out"));
+            })
+          }
+        >
+          {busy === "logout" ? null : <LogOut className="size-3.5" />}
+          Sign out
+        </Button>
       </div>
     </Card>
   );
@@ -95,7 +123,7 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
     adminUsernames: toText(provider.admins.usernames),
   });
   const { busy, run } = useAction();
-  const { notify } = useFeedback();
+  const { confirm } = useFeedback();
   const set = (key: keyof typeof form) => (event: { target: { value: string } }) =>
     setForm({ ...form, [key]: event.target.value });
   const github = form.type === "github";
@@ -115,8 +143,17 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
   return (
     <form
       className="space-y-3"
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
+        if (provider.type && !form.type) {
+          const ok = await confirm({
+            title: "Turn off the sign-in provider?",
+            body: "Administrators can then sign in with pair codes only, and their provider sessions end.",
+            action: "Turn off",
+            danger: true,
+          });
+          if (!ok) return;
+        }
         void run(
           "save",
           async () => {
@@ -142,24 +179,7 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
       <Card title="Provider">
         <div className="space-y-3 p-4">
           <Field label="Callback URL" hint="Register this as the redirect URI with your provider.">
-            <div className="flex gap-2">
-              <input
-                readOnly
-                className={`${inputClass} font-mono text-xs`}
-                value={provider.redirectUri}
-              />
-              <Button
-                aria-label="Copy callback URL"
-                onClick={() =>
-                  navigator.clipboard.writeText(provider.redirectUri).then(
-                    () => notify("Copied."),
-                    () => notify("Could not copy.", "bad"),
-                  )
-                }
-              >
-                <Copy className="size-3.5" />
-              </Button>
-            </div>
+            <CopyField value={provider.redirectUri} label="Copy callback URL" />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Provider">

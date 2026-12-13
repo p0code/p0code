@@ -1,9 +1,14 @@
-import { ExternalLink, Lock, Plus } from "lucide-react";
+import { Box, ChevronRight, Lock, Plus } from "lucide-react";
 import { useState } from "react";
 
-import { api, APPS, type AppList, type Session, usePoll } from "../api";
-import { ago, parseEnv } from "../format";
+import { api, APPS, type AppList, type AppView, type Session, usePoll, useBuilds } from "../api";
+import { BuildList } from "../builds";
+import { ConnectSteps } from "../connect";
+import { imageLabel, parseEnv } from "../format";
 import {
+  Address,
+  Ago,
+  appState,
   Badge,
   Button,
   Card,
@@ -11,79 +16,66 @@ import {
   ErrorNote,
   Field,
   inputClass,
+  Loading,
   Modal,
+  Note,
   PageHeader,
   Status,
-  stateTone,
-  Table,
   useAction,
+  usePageTitle,
 } from "../ui";
 
 export function AppsPage({ session }: { session: Session }) {
+  usePageTitle("Apps");
   const { data, error, reload } = usePoll<AppList>(APPS);
+  const { builds } = useBuilds();
   const [deploying, setDeploying] = useState(false);
+  const engineDown = data && !data.engine.available;
 
   return (
     <>
-      <PageHeader title="Apps" subtitle="Containers deployed and routed by p0server.">
-        <Button variant="primary" onClick={() => setDeploying(true)}>
+      <PageHeader title="Apps" subtitle="What p0server runs, each at its own address.">
+        <Button variant="primary" disabled={engineDown} onClick={() => setDeploying(true)}>
           <Plus className="size-4" />
-          Deploy app
+          Deploy an image
         </Button>
       </PageHeader>
-      <ErrorNote message={error ?? data?.engine.message ?? undefined} />
+      <ErrorNote message={error} />
+      {engineDown ? (
+        <Note title="Docker isn't available">
+          {data.engine.message ?? "p0server can't reach Docker on this machine."}
+        </Note>
+      ) : null}
       <Card>
         {data?.apps.length ? (
-          <Table head={["Name", "Status", "Address", "Image", "Deployed"]}>
-            {data.apps.map((app) => (
-              <tr key={app.name} className="hover:bg-raised">
-                <td>
-                  <a href={`#/apps/${app.name}`} className="font-medium hover:underline">
-                    {app.name}
-                  </a>
-                </td>
-                <td>
-                  <Status tone={stateTone(app.state, app.health)}>
-                    {app.health === "unhealthy" ? "unhealthy" : app.state}
-                  </Status>
-                </td>
-                <td className="whitespace-nowrap">
-                  <span className="inline-flex items-center gap-2">
-                    {app.url ? (
-                      <a
-                        href={app.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-accent hover:underline"
-                      >
-                        {app.url.replace(/^https?:\/\//, "")}
-                        <ExternalLink className="size-3" />
-                      </a>
-                    ) : null}
-                    {app.requireSignIn ? (
-                      <Badge>
-                        <Lock className="mr-1 inline size-3" />
-                        Sign-in
-                      </Badge>
-                    ) : null}
-                  </span>
-                </td>
-                <td className="max-w-56 truncate font-mono text-xs">{app.image}</td>
-                <td className="whitespace-nowrap text-muted">{ago(app.deployedAt)}</td>
-              </tr>
-            ))}
-          </Table>
+          <AppRows apps={data.apps} />
+        ) : data ? (
+          <div className="px-4 py-8 sm:px-8">
+            <Empty icon={Box} title="No apps yet">
+              Deploy a project from p0code, or run a public image with “Deploy an image”.
+            </Empty>
+            <div className="mx-auto max-w-lg">
+              <ConnectSteps />
+            </div>
+          </div>
         ) : (
-          <Empty>{data ? "No apps yet. Deploy an image to get started." : "Loading…"}</Empty>
+          <Loading />
         )}
       </Card>
+      {builds?.length ? (
+        <Card title="Recent builds" className="mt-4">
+          <BuildList builds={builds.slice(0, 8)} showName />
+        </Card>
+      ) : null}
       {deploying ? (
         <DeployDialog
           session={session}
+          taken={data?.apps.map((app) => app.name) ?? []}
           onClose={() => setDeploying(false)}
-          onDone={() => {
+          onDone={(name) => {
             setDeploying(false);
             reload();
+            window.location.hash = `#/apps/${name}`;
           }}
         />
       ) : null}
@@ -91,45 +83,134 @@ export function AppsPage({ session }: { session: Session }) {
   );
 }
 
+/** Apps as rows: a table's columns on wide screens, stacked on a phone. */
+export function AppRows({ apps, compact }: { apps: AppView[]; compact?: boolean }) {
+  return (
+    <ul className="divide-y divide-line">
+      {!compact ? (
+        <li
+          aria-hidden="true"
+          className="hidden grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.4fr)_7rem_1rem] gap-4 px-4 py-2 text-xs font-medium text-muted md:grid"
+        >
+          <span>Name</span>
+          <span>Status</span>
+          <span>Running</span>
+          <span>Deployed</span>
+        </li>
+      ) : null}
+      {apps.map((app) => {
+        const state = appState(app);
+        const image = imageLabel(app.image);
+        return (
+          <li key={app.name} className="relative hover:bg-raised">
+            <div
+              className={
+                compact
+                  ? "flex items-center gap-3 px-4 py-3"
+                  : "grid gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.4fr)_7rem_1rem] md:items-center"
+              }
+            >
+              <div className="min-w-0 flex-1">
+                <a
+                  href={`#/apps/${app.name}`}
+                  className="font-medium after:absolute after:inset-0 hover:underline"
+                >
+                  {app.name}
+                </a>
+                <div className="relative z-10 flex min-w-0 items-center gap-2 text-[13px]">
+                  <Address url={app.url} />
+                  {app.requireSignIn ? (
+                    <Badge>
+                      <Lock className="size-3" />
+                      Sign-in
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
+              <div className={compact ? "shrink-0" : ""}>
+                <Status tone={state.tone}>{state.label}</Status>
+              </div>
+              {compact ? null : (
+                <>
+                  <div
+                    className={`min-w-0 truncate text-muted ${image.built ? "" : "font-mono text-xs"}`}
+                  >
+                    {image.built ? "Uploaded project" : image.text}
+                  </div>
+                  <div className="text-muted max-md:text-xs">
+                    <span className="md:hidden">Deployed </span>
+                    <Ago at={app.deployedAt} />
+                  </div>
+                  <ChevronRight className="hidden size-4 text-muted md:block" />
+                </>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function DeployDialog({
   session,
+  taken,
   onClose,
   onDone,
 }: {
   session: Session;
+  taken: string[];
   onClose: () => void;
-  onDone: () => void;
+  onDone: (name: string) => void;
 }) {
   const { busy, run } = useAction();
+  const [name, setName] = useState("");
+  const [envError, setEnvError] = useState<string>();
+  const nameTaken = taken.includes(name);
 
   return (
-    <Modal title="Deploy app" onClose={onClose}>
+    <Modal title="Deploy an image" onClose={onClose}>
       <form
-        className="space-y-3"
+        className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const text = (key: string) => String(form.get(key) ?? "").trim();
+          let env: Record<string, string> | undefined;
+          try {
+            const raw = String(form.get("env") ?? "");
+            env = raw.trim() ? parseEnv(raw) : undefined;
+            setEnvError(undefined);
+          } catch (error) {
+            setEnvError(error instanceof Error ? error.message : String(error));
+            return;
+          }
           void run(
             "deploy",
             async () => {
-              const env = String(form.get("env") ?? "");
               await api(APPS, {
                 name: text("name"),
                 source: { _tag: "image", image: text("image") },
                 ...(text("port") ? { port: Number(text("port")) } : {}),
                 ...(text("subdomain") ? { subdomain: text("subdomain") } : {}),
-                ...(env.trim() ? { env: parseEnv(env) } : {}),
+                ...(env ? { env } : {}),
                 ...(form.has("requireSignIn") ? { requireSignIn: true } : {}),
               });
-              onDone();
+              onDone(text("name"));
             },
-            "Deployed.",
+            `Deployed ${text("name")}.`,
           );
         }}
       >
+        <p className="text-muted">
+          Runs a public image from a registry. To deploy a project from source, use p0code.
+        </p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Name">
+          <Field
+            label="Name"
+            hint="Lowercase letters, digits and dashes."
+            error={nameTaken ? `${name} exists. Deploying replaces it.` : undefined}
+          >
             <input
               name="name"
               className={inputClass}
@@ -137,39 +218,76 @@ function DeployDialog({
               maxLength={48}
               pattern="[a-z0-9][a-z0-9\-]*"
               placeholder="my-app"
+              value={name}
+              onChange={(event) => setName(event.target.value.toLowerCase())}
+              autoComplete="off"
+              spellCheck={false}
             />
           </Field>
-          <Field label="Image">
-            <input name="image" className={inputClass} required placeholder="traefik/whoami" />
+          <Field label="Image" hint="From Docker Hub or any registry.">
+            <input
+              name="image"
+              className={inputClass}
+              required
+              placeholder="traefik/whoami:latest"
+              autoComplete="off"
+              spellCheck={false}
+            />
           </Field>
-          <Field label="Subdomain" hint={`.${session.baseDomain}`}>
-            <input name="subdomain" className={inputClass} placeholder="Same as the name" />
+          <Field label="Subdomain" hint={`${name || "name"}.${session.baseDomain} unless set`}>
+            <input
+              name="subdomain"
+              className={inputClass}
+              placeholder={name || "Same as the name"}
+              autoComplete="off"
+              spellCheck={false}
+            />
           </Field>
-          <Field label="Container port">
+          <Field label="Container port" hint="Found from the image when it exposes one.">
             <input
               name="port"
               type="number"
               min={1}
               max={65535}
               className={inputClass}
-              placeholder="From the image"
+              placeholder="e.g. 3000"
             />
           </Field>
         </div>
-        <Field label="Environment variables" hint="One KEY=value per line.">
-          <textarea name="env" rows={4} spellCheck={false} className={`${inputClass} font-mono`} />
+        <Field
+          label="Environment variables"
+          hint="One KEY=value per line. You can paste an .env file."
+          error={envError}
+        >
+          <textarea
+            name="env"
+            rows={4}
+            spellCheck={false}
+            placeholder={"DATABASE_URL=postgres://…\nNODE_ENV=production"}
+            aria-invalid={envError ? true : undefined}
+            className={`${inputClass} font-mono text-xs`}
+          />
         </Field>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" name="requireSignIn" disabled={!session.signInReady} />
-          Require sign-in
-          {session.signInReady ? null : (
-            <span className="text-xs text-muted">Set up a provider in Settings first.</span>
-          )}
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            name="requireSignIn"
+            className="mt-1"
+            disabled={!session.signInReady}
+          />
+          <span>
+            Require sign-in
+            <span className="block text-xs text-muted">
+              {session.signInReady
+                ? "Only the visitors listed in Settings can open it."
+                : "Set up a sign-in provider in Settings first."}
+            </span>
+          </span>
         </label>
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" busy={busy === "deploy"}>
-            Deploy
+            {busy === "deploy" ? "Deploying…" : "Deploy"}
           </Button>
         </div>
       </form>
