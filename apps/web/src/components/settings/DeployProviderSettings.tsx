@@ -447,7 +447,8 @@ function DeployCredentialSignIn({
         ...(withToken && token.trim() ? { token: token.trim() } : {}),
       },
     });
-    setToken("");
+    // A refused connection line stays, so a typo can be fixed instead of pasted again.
+    if (!(connectionLine && result._tag === "Failure")) setToken("");
     setBusy(false);
     onBusyChange?.(false);
     if (result._tag === "Failure") {
@@ -484,7 +485,9 @@ function DeployCredentialSignIn({
           onClick={() => void submit()}
         >
           {connectionLine
-            ? gt`Link`
+            ? busy
+              ? gt`Linking…`
+              : gt`Link`
             : advanced && token.trim()
               ? gt`Link with access token`
               : provider.linkHint
@@ -505,6 +508,9 @@ function DeployCredentialSignIn({
             placeholder="https://p0s.example.com/#token=…"
             aria-label={gt`Connection line from p0s connect`}
             onChange={(event) => setToken(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && canLink && !busy && token.trim()) void submit();
+            }}
           />
         </div>
       ) : advanced ? (

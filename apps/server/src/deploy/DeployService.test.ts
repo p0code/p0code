@@ -584,6 +584,12 @@ describe("DeployService", () => {
           account: { accountId, teamId: "team_m" },
           target: { kind: "worker", id: "api" },
         });
+        // What the rollback restored is now the project's newest deployment.
+        const newest = (yield* deploy.overview).deployments.find(
+          (entry) => entry.projectId === PROJECT,
+        );
+        assert.strictEqual(newest?.deploymentId, "dpl_previous");
+        assert.strictEqual(newest?.state, "queued");
         assert.deepStrictEqual(yield* deploy.domains(PROJECT), [
           { name: "acme.app", verified: true },
         ]);

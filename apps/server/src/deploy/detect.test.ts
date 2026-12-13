@@ -118,6 +118,68 @@ describe("detectProject", () => {
     ).pipe(Effect.runPromise);
   });
 
+  it("builds a Vite or Create React App site, then serves its output from nginx", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: { build: "vite build" },
+          devDependencies: { vite: "7.0.0" },
+        }),
+        "pnpm-lock.yaml": "",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.framework).toBe("static-build");
+          expect(detection?.generated).toContain("RUN pnpm build");
+          expect(detection?.generated).toContain(
+            "COPY --from=build /app/dist /usr/share/nginx/html",
+          );
+          expect(detection?.generated).toContain("try_files $uri $uri/ /index.html");
+        }),
+    ).pipe(Effect.runPromise);
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: { build: "react-scripts build" },
+          dependencies: { "react-scripts": "5.0.1" },
+        }),
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.generated).toContain("COPY --from=build /app/build ");
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("does not serve a server-rendered Vite framework as files", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: { build: "vite build" },
+          devDependencies: { vite: "7.0.0", "@sveltejs/kit": "2.0.0" },
+        }),
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          expect(yield* detectProject(directory)).toBeNull();
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("tells a Node app which port to listen on", async () => {
+    await withProject(
+      { "package.json": JSON.stringify({ scripts: { start: "node server.js" } }) },
+      (directory) =>
+        Effect.gen(function* () {
+          const generated = (yield* detectProject(directory))?.generated;
+          expect(generated).toContain("ENV PORT=3000");
+          expect(generated).toContain("EXPOSE 3000");
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
   it("asks for a Dockerfile when a Node app has neither a start script nor static files", async () => {
     await withProject(
       { "package.json": JSON.stringify({ scripts: { build: "tsc" } }) },

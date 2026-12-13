@@ -10332,12 +10332,15 @@
   "e54836c4be5ecbf3": "Déployer avec Docker",
   "7f41545dc72a20ff": "Journaux",
   "7193ce455921f6a8": "Revenir à la version précédente",
-  "5182c3fd42270af3": [
+  "6b18cff4bb5912ef": [
     "Envoie le projet sur ",
     { "i": 1, "v": "v" },
-    ", le construit là-bas et lui donne sa propre adresse HTTPS. Utilise le Dockerfile du projet, ou en écrit un pour Next.js, Node ou un dossier statique."
+    ", le construit là-bas et lui donne sa propre adresse HTTPS. Utilise le Dockerfile du projet, ou en écrit un pour Next.js, Node, Vite ou un dossier statique. Les fichiers .env, .git et node_modules restent sur cette machine."
   ],
-  "33e3a94bf32a3b45": "Compile le Dockerfile du projet ou en écrit un pour Next.js, Node ou un dossier statique.",
+  "2a10f96121b0344d": "Compile le Dockerfile du projet ou en écrit un pour Next.js, Node, Vite ou un dossier statique.",
+  "0a566c660b727057": "Lancement du déploiement…",
+  "3505277f779f597f": ["Empaquetage du projet et envoi vers ", ["server"], "…"],
+  "40b3c5b3ae683827": "Retour au déploiement précédent effectué.",
   "6cfcdea92cfd773f": "Gestion de versions",
   "913eaa8bec3d6292": "Pour saisir un bloc, appuie sur Espace ou Entrée. Déplace-le avec les flèches, dépose-le avec Espace ou Entrée, et annule avec Échap.",
   "aef65e1ba59f67a4": [["item"], " saisi."],

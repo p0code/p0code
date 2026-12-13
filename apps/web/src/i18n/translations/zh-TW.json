@@ -9968,12 +9968,15 @@
   "e54836c4be5ecbf3": "使用 Docker 部署",
   "7f41545dc72a20ff": "日誌",
   "7193ce455921f6a8": "回復版本",
-  "5182c3fd42270af3": [
+  "6b18cff4bb5912ef": [
     "將專案上傳到 ",
     { "i": 1, "v": "v" },
-    "，在那裡建置，並給它專屬的 HTTPS 網址。使用專案自己的 Dockerfile，或為 Next.js、Node 或靜態資料夾產生一個。"
+    "，在那裡建置，並給它專屬的 HTTPS 網址。使用專案自己的 Dockerfile，或為 Next.js、Node、Vite 或靜態資料夾產生一個。.env 檔案、.git 和 node_modules 會留在這台電腦上。"
   ],
-  "33e3a94bf32a3b45": "建置專案的 Dockerfile，若沒有則為 Next.js、Node 或靜態資料夾產生一個。",
+  "2a10f96121b0344d": "建置專案的 Dockerfile，若沒有則為 Next.js、Node、Vite 或靜態資料夾產生一個。",
+  "0a566c660b727057": "正在開始部署…",
+  "3505277f779f597f": ["正在打包專案並上傳到 ", ["server"], "…"],
+  "40b3c5b3ae683827": "已回復到上一次部署。",
   "6cfcdea92cfd773f": "版本控制",
   "913eaa8bec3d6292": "To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.",
   "aef65e1ba59f67a4": ["Picked up ", ["item"], "."],

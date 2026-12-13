@@ -27,7 +27,7 @@ export const makeDockerfileFor = (fs: FileSystem.FileSystem, path: Path.Path) =>
     );
     if (detection === null) {
       return yield* new PluginError({
-        message: `No Dockerfile in ${context}. Add one, or use a Next.js, Node (with a start script) or static folder that p0code can build.`,
+        message: `No Dockerfile in ${context}. Add one, or use a Next.js, Node (with a start script), Vite or Create React App project, or a static folder, which p0code can build.`,
       });
     }
     const dockerfile = path.join(context, detection.dockerfile);

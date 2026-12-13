@@ -74,19 +74,28 @@ const encodeConnection = Schema.encodeEffect(ConnectionJson);
  * `https://p0s.example.com/#token=…`, as `p0s connect` prints it, or the address and a token
  * separated by a space. Plain http is only accepted for this machine.
  */
-export const parseConnection = (text: string): Connection | null => {
+export const readConnectionLine = (text: string): Connection | { readonly problem: string } => {
   const trimmed = text.trim();
+  if (trimmed === "") return { problem: P0SERVER_LINK_HINT };
   const [address = "", spaced] = trimmed.split(/\s+/, 2);
   let url: URL;
   try {
     url = new URL(address);
   } catch {
-    return null;
+    return {
+      problem: `That is not the line \`p0s connect\` prints: it starts with https:// and ends with #token=…. ${P0SERVER_LINK_HINT}`,
+    };
   }
   const token = spaced ?? new URLSearchParams(url.hash.slice(1)).get("token") ?? "";
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (token === "" || (url.protocol !== "https:" && !(url.protocol === "http:" && local))) {
-    return null;
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
+    return {
+      problem:
+        "p0server links over HTTPS only. Turn on TLS and an admin subdomain on the server (`p0s config set tls on`), then run `p0s connect` again.",
+    };
+  }
+  if (token === "") {
+    return { problem: "The line is missing its token (the #token=… part). Copy the whole line." };
   }
   return { url: url.origin, token };
 };
@@ -117,14 +126,86 @@ const BuildView = Schema.Struct({
   image: Schema.String,
   name: Schema.String,
   state: Schema.Literals(["queued", "building", "deploying", "ready", "failed"]),
-  output: Schema.String,
+  // Optional so a server that drops or renames it still reports the state.
+  output: Schema.optionalKey(Schema.String),
   error: Schema.optionalKey(Schema.String),
   url: Schema.optionalKey(Schema.String),
 });
 
 const LogView = Schema.Struct({ lines: Schema.Array(Schema.String) });
 
+type BuildView = typeof BuildView.Type;
+
 const ErrorBody = Schema.Struct({ message: Schema.String });
+
+/** p0server's messages are Go-style lowercase fragments; the UI shows sentences. */
+const sentence = (text: string): string => {
+  const trimmed = text.trim();
+  if (trimmed === "") return trimmed;
+  const capital = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return /[.!?:]$/.test(capital) ? capital : `${capital}.`;
+};
+
+const clip = (text: string, length: number): string =>
+  text.length > length ? `${text.slice(0, length - 1)}…` : text;
+
+/** The newest non-empty line of the build output, without BuildKit's step prefix. */
+const lastOutputLine = (output: string | undefined): string | undefined => {
+  const line = output
+    ?.split("\n")
+    .map((text) => text.replace(/^#\d+(?: \d+\.\d+)? ?/, "").trim())
+    .findLast((text) => text !== "" && text !== "DONE" && !/^DONE \d/.test(text));
+  return line === undefined ? undefined : clip(line, 160);
+};
+
+/**
+ * One line for a failed build: older servers put the whole build output in `error`, so this
+ * keeps its first line and Docker's own `ERROR:` line, and leaves the rest to the logs.
+ */
+export const buildFailureMessage = (build: BuildView): string => {
+  const lines = (build.error ?? "").split("\n").map((line) => line.trim());
+  const head = (lines[0] ?? "").replace(/:$/, "");
+  const cause = lines
+    .findLast((line) => line.startsWith("ERROR:"))
+    ?.replace(/^ERROR:\s*(failed to build:\s*)?(failed to solve:\s*)?/, "");
+  const step = cause?.match(
+    /process "\/bin\/sh -c (.*)" did not complete successfully: exit code: (\d+)/s,
+  );
+  const reason =
+    step?.[1] !== undefined && step[2] !== undefined
+      ? `\`${clip(step[1].replaceAll('\\"', '"'), 120)}\` exited with code ${step[2]}`
+      : cause === undefined || cause === head
+        ? undefined
+        : clip(cause, 200);
+  const summary =
+    head === "" ? "The build failed" : reason === undefined ? head : `${head}: ${reason}`;
+  return `${sentence(summary)} Open Logs for the build output.`;
+};
+
+/** What a build is doing, while it has not gone live yet. */
+const buildProgress = (build: BuildView): string => {
+  switch (build.state) {
+    case "queued":
+      return "Uploaded. Waiting for the server's previous build to finish.";
+    case "building": {
+      const line = lastOutputLine(build.output);
+      return line === undefined ? "Building the image." : `Building: ${line}`;
+    }
+    default:
+      return "Built. Starting the app.";
+  }
+};
+
+/** The build output for the logs, with the failure reason once and only when it adds something. */
+export const buildLogLines = (build: BuildView): ReadonlyArray<string> => {
+  const output = (build.output ?? "").replace(/\n+$/, "");
+  const lines = output === "" ? [] : output.split("\n");
+  if (build.error === undefined) return lines;
+  const [head = "", ...rest] = build.error.split("\n");
+  const detail = rest.join("\n").trim();
+  const covered = detail === "" || output.includes(detail);
+  return [...lines, ...(lines.length === 0 ? [] : [""]), head, ...(covered ? [] : rest)];
+};
 
 const appNameOf = (image: string): string | null => {
   if (!image.startsWith(BUILT_IMAGE_PREFIX)) return null;
@@ -142,11 +223,15 @@ const stateOf = (app: AppView): DeploymentState => {
 const appMessage = (app: AppView): string | undefined =>
   app.state === "running"
     ? app.health === "unhealthy"
-      ? "The app is running but failing its health check."
-      : undefined
-    : app.state === "created" || app.state === "restarting"
-      ? undefined
-      : `The app is ${app.state}.`;
+      ? "The app is running but failing its health check. Open Logs to see why."
+      : app.health === "starting"
+        ? "Waiting for the app's health check."
+        : undefined
+    : app.state === "created"
+      ? "Starting the app."
+      : app.state === "restarting"
+        ? "The app keeps restarting. Open Logs to see why it exits."
+        : `The app is ${app.state}. Open Logs to see why.`;
 
 /** Never carries the request: its headers hold the token. */
 class P0ServerHttpError extends Schema.TaggedError<P0ServerHttpError>()("P0ServerHttpError", {
@@ -196,7 +281,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
           () =>
             new P0ServerHttpError({
               status: 0,
-              message: `Could not reach ${new URL(connection.url).host}.`,
+              message: `Could not reach ${new URL(connection.url).host}. Check the address, and that p0server is running there (\`systemctl status p0server\`).`,
             }),
         ),
       );
@@ -208,10 +293,13 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
         status: response.status,
         message:
           response.status === 401
-            ? `The server refused the token. ${P0SERVER_LINK_HINT}`
+            ? `The server refused the token; it may have been revoked. ${P0SERVER_LINK_HINT}`
             : Option.match(body, {
-                onNone: () => `The server answered ${response.status}.`,
-                onSome: (value) => value.message,
+                onNone: () =>
+                  response.status === 404 || response.status === 405
+                    ? `${new URL(connection.url).host} is not a p0server, or runs an older one. Check the address, or update p0server.`
+                    : `The server answered ${response.status}.`,
+                onSome: (value) => sentence(value.message),
               }),
       });
     }
@@ -220,7 +308,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
         () =>
           new P0ServerHttpError({
             status: response.status,
-            message: "The server's answer was not understood. Update p0server.",
+            message: `${new URL(connection.url).host} did not answer like p0server. Check the address, or update p0server.`,
           }),
       ),
     );
@@ -249,7 +337,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
       // p0server keeps builds in memory: after a restart the app says whether it went live.
       Effect.catchIf(
         (error: P0ServerHttpError) => error.status === 404,
-        () => Effect.succeed(Option.none<typeof BuildView.Type>()),
+        () => Effect.succeed(Option.none<BuildView>()),
       ),
     );
 
@@ -264,11 +352,9 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
 
   const provider: DeployProvider = {
     link: Effect.fn("P0ServerDeployProvider.link")(function* (input) {
-      const connection = parseConnection(input.token ?? "");
-      if (connection === null) {
-        return yield* new PluginError({
-          message: `Paste the line \`p0s connect\` prints, starting with https://. ${P0SERVER_LINK_HINT}`,
-        });
+      const connection = readConnectionLine(input.token ?? "");
+      if ("problem" in connection) {
+        return yield* new PluginError({ message: connection.problem });
       }
       const list = yield* listApps(connection).pipe(Effect.mapError(toPluginError));
       const encoded = yield* encodeConnection(connection).pipe(
@@ -372,13 +458,14 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
       const connection = yield* readConnection(input.account);
       const build = yield* buildOf(connection, input.deploymentId);
       if (Option.isSome(build) && build.value.state !== "ready") {
-        return build.value.state === "failed"
-          ? {
-              deploymentId: input.deploymentId,
-              state: "error" as const,
-              message: build.value.error ?? "The build failed.",
-            }
-          : { deploymentId: input.deploymentId, state: "building" as const };
+        return {
+          deploymentId: input.deploymentId,
+          state: build.value.state === "failed" ? ("error" as const) : ("building" as const),
+          message:
+            build.value.state === "failed"
+              ? buildFailureMessage(build.value)
+              : buildProgress(build.value),
+        };
       }
       const app = yield* appOf(connection, name);
       if (Option.isNone(app)) {
@@ -392,7 +479,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
         return {
           deploymentId: input.deploymentId,
           state: "canceled" as const,
-          message: "A newer deploy replaced this one.",
+          message: "Another deploy or a rollback replaced this one.",
         };
       }
       const message = appMessage(app.value);
@@ -414,10 +501,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
           const build = yield* buildOf(connection, input.deploymentId);
           // Until it is live, the build output is what explains this deploy.
           if (Option.isSome(build) && build.value.state !== "ready") {
-            const lines = build.value.output.split("\n");
-            return Stream.fromIterable(
-              build.value.error === undefined ? lines : [...lines, "", build.value.error],
-            );
+            return Stream.fromIterable(buildLogLines(build.value));
           }
           const logs = yield* get(connection, `${APPS}/${name}/logs?lines=${LOG_LINES}`, LogView);
           return Stream.fromIterable(logs.lines);
@@ -434,7 +518,16 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
         ),
         AppView,
         Duration.minutes(5),
-      ).pipe(Effect.mapError(toPluginError));
+      ).pipe(
+        Effect.mapError((error) =>
+          error._tag === "P0ServerHttpError" &&
+          (error.status === 404 || /no previous deployment/i.test(error.message))
+            ? new PluginError({
+                message: "There is no earlier deploy of this app to roll back to.",
+              })
+            : toPluginError(error),
+        ),
+      );
       return { deploymentId: app.image, ...(app.url === "" ? {} : { url: app.url }) };
     }),
     listDomains: () => Effect.succeed([]),

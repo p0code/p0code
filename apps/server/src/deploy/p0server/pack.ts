@@ -102,19 +102,38 @@ export const isIgnored = (rules: ReadonlyArray<IgnoreRule>, path: string): boole
   return ignored;
 };
 
-const readIgnore = async (context: string, dockerfile: string): Promise<IgnoreRule[]> => {
+/**
+ * Left out of every upload, ahead of the project's own rules, so a `!` line there can still
+ * bring one back. The upload leaves this machine, and a stray `.env` would end up in the image.
+ */
+const DEFAULT_UPLOAD_IGNORE = [
+  ".git",
+  "**/.env",
+  "**/.env.*",
+  "!**/.env.example",
+  "!**/.env.sample",
+  "**/node_modules",
+];
+
+/** The rules in order, and the project's own `!` rules, which may reach into ignored folders. */
+const readIgnore = async (context: string, dockerfile: string) => {
+  const parse = (lines: ReadonlyArray<string>) =>
+    lines.flatMap((line) => parseIgnoreLine(line) ?? []);
+  const defaults = parse(DEFAULT_UPLOAD_IGNORE);
   // BuildKit prefers `<Dockerfile>.dockerignore` beside the Dockerfile over the root one.
   for (const candidate of [`${dockerfile}.dockerignore`, ".dockerignore"]) {
     const text = await NodeFSP.readFile(`${context}/${candidate}`, "utf8").catch(() => null);
-    if (text !== null) return text.split(/\r?\n/).flatMap((line) => parseIgnoreLine(line) ?? []);
+    if (text !== null) {
+      const own = parse(text.split(/\r?\n/));
+      return { rules: [...defaults, ...own], keeps: own.filter((rule) => rule.keep) };
+    }
   }
-  return [];
+  return { rules: defaults, keeps: [] };
 };
 
 /** Paths under `context`, relative and with `/`, that the build should see. */
 export const contextFiles = async (context: string, dockerfile: string): Promise<string[]> => {
-  const rules = await readIgnore(context, dockerfile);
-  const keeps = rules.filter((rule) => rule.keep);
+  const { rules, keeps } = await readIgnore(context, dockerfile);
   // An ignored folder is skipped unless a `!` rule could bring back something inside it.
   const mayKeepInside = (folder: string): boolean =>
     keeps.some(

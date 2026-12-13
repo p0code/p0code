@@ -101,7 +101,13 @@ p0code can send a project folder to p0server, which builds it on the server and 
 2. In p0code, open **Settings → Deploy → Add**, choose **Your server (p0server)** and paste that line.
 3. In a thread, open the rocket menu and choose **Deploy to <your server>**. The app is named after the project. Agents can deploy with `deploy_project` too. A project without a deploy target goes to your server when it is the only one linked.
 
-p0code uses the project's Dockerfile. Without one, it writes `.p0code/Dockerfile` for Next.js, Node (with a `start` script) or a static folder. Files that `.dockerignore` excludes are never uploaded, and neither are `.git`, `.env` or `node_modules` when p0code wrote the Dockerfile. The upload is limited to 512 MB once packed. p0server builds one project at a time and keeps the current and previous images of each app, so **Roll back** works without a registry.
+The rocket menu follows the deploy: the upload, the wait for another build, the build step it is on, the app starting, then the live address. If the build fails, the menu says which command failed and opens the build log.
+
+p0code uses the project's Dockerfile. Without one, it writes `.p0code/Dockerfile` for Next.js, Node (with a `start` script, listening on `PORT`, which is 3000), a Vite or Create React App site (built, then served with routes falling back to `index.html`), or a static folder.
+
+The upload never includes `.git`, `.env` and `.env.*` files, or `node_modules` folders, wherever they are in the project. `.env.example` and `.env.sample` are included. To ship one of the others on purpose, bring it back with a `!` line in `.dockerignore`, such as `!.env.production`. Everything else `.dockerignore` excludes stays behind too. The upload is limited to 512 MB once packed.
+
+p0server builds one project at a time and keeps the current and previous images of each app, so **Roll back** works without a registry. It always returns to the deploy before the current one.
 
 Set an app's variables, such as `DATABASE_URL`, on its page in the web panel. They stay across deploys from p0code, unless a deploy passes its own variables (an agent can), which then replace the whole set. An upload never replaces an app deployed from a registry image: if the project's name is taken that way, p0server refuses the upload and you pick another app name.
 

@@ -10311,12 +10311,15 @@
   "e54836c4be5ecbf3": "Implantar com Docker",
   "7f41545dc72a20ff": "Logs",
   "7193ce455921f6a8": "Restaurar versão anterior",
-  "5182c3fd42270af3": [
+  "6b18cff4bb5912ef": [
     "Envia o projeto para ",
     { "i": 1, "v": "v" },
-    ", compila lá e dá a ele um endereço HTTPS próprio. Usa o Dockerfile do projeto ou cria um para Next.js, Node ou uma pasta estática."
+    ", compila lá e dá a ele um endereço HTTPS próprio. Usa o Dockerfile do projeto ou cria um para Next.js, Node, Vite ou uma pasta estática. Arquivos .env, .git e node_modules ficam nesta máquina."
   ],
-  "33e3a94bf32a3b45": "Compila o Dockerfile do projeto ou cria um para Next.js, Node ou uma pasta estática.",
+  "2a10f96121b0344d": "Compila o Dockerfile do projeto ou cria um para Next.js, Node, Vite ou uma pasta estática.",
+  "0a566c660b727057": "Iniciando o deploy…",
+  "3505277f779f597f": ["Empacotando o projeto e enviando para ", ["server"], "…"],
+  "40b3c5b3ae683827": "Voltou para o deploy anterior.",
   "6cfcdea92cfd773f": "Controle de versão",
   "913eaa8bec3d6292": "Para pegar um bloco, pressione Espaço ou Enter. Mova-o com as setas, solte-o com Espaço ou Enter e cancele com Esc.",
   "aef65e1ba59f67a4": [["item"], " selecionado."],

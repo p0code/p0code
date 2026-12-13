@@ -15,7 +15,12 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { contextFiles, isIgnored, packContext, parseIgnoreLine } from "./pack.ts";
-import { makeP0ServerDeployProvider, parseConnection } from "./provider.ts";
+import {
+  buildFailureMessage,
+  buildLogLines,
+  makeP0ServerDeployProvider,
+  readConnectionLine,
+} from "./provider.ts";
 
 const ACCOUNT = { accountId: "server-1" };
 const TOKEN = "p0s_token_abcdefghijklmnop";
@@ -47,23 +52,28 @@ const tarNames = (archive: Uint8Array): string[] => {
   return names;
 };
 
-describe("parseConnection", () => {
+describe("readConnectionLine", () => {
   it("reads the line p0s connect prints and the spaced form", () => {
-    assert.deepStrictEqual(parseConnection(` ${LINE} `), {
+    assert.deepStrictEqual(readConnectionLine(` ${LINE} `), {
       url: "https://p0s.example.com",
       token: TOKEN,
     });
-    assert.deepStrictEqual(parseConnection(`https://p0s.example.com ${TOKEN}`), {
+    assert.deepStrictEqual(readConnectionLine(`https://p0s.example.com ${TOKEN}`), {
       url: "https://p0s.example.com",
       token: TOKEN,
     });
+    assert.notProperty(readConnectionLine(`http://127.0.0.1:8080/#token=${TOKEN}`), "problem");
   });
 
-  it("refuses plain http off this machine, and a missing token", () => {
-    assert.strictEqual(parseConnection(`http://p0s.example.com/#token=${TOKEN}`), null);
-    assert.strictEqual(parseConnection("https://p0s.example.com"), null);
-    assert.strictEqual(parseConnection("not a url"), null);
-    assert.isNotNull(parseConnection(`http://127.0.0.1:8080/#token=${TOKEN}`));
+  it("says what is wrong with a line it refuses", () => {
+    const problem = (text: string) => {
+      const read = readConnectionLine(text);
+      return "problem" in read ? read.problem : null;
+    };
+    assert.include(problem(`http://p0s.example.com/#token=${TOKEN}`), "HTTPS only");
+    assert.include(problem("https://p0s.example.com"), "missing its token");
+    assert.include(problem("not a url"), "starts with https://");
+    assert.include(problem("  "), "p0s connect");
   });
 });
 
@@ -117,10 +127,33 @@ describe("packing", () => {
       ".dockerignore",
       ".p0code/Dockerfile",
       "package.json",
-      "packages/a/node_modules/kept.js",
       "src/index.js",
     ]);
     assert.deepStrictEqual(tarNames(await packContext(root, ".p0code/Dockerfile")), files);
+  });
+
+  it("never uploads secrets, Git or dependencies unless the ignore file asks for them", async () => {
+    const files = {
+      Dockerfile: "FROM node",
+      "index.js": "",
+      ".env": "SECRET=1",
+      ".env.production": "SECRET=2",
+      ".env.example": "SECRET=",
+      "apps/web/.env.local": "SECRET=3",
+      ".git/config": "",
+      "node_modules/x/index.js": "",
+      "apps/web/node_modules/y.js": "",
+    };
+    // No .dockerignore at all, as with a hand-written Dockerfile.
+    assert.deepStrictEqual(await contextFiles(await tempProject(files), "Dockerfile"), [
+      ".env.example",
+      "Dockerfile",
+      "index.js",
+    ]);
+    // A `!` line is how a project says it means to ship one.
+    const intended = await tempProject({ ...files, ".dockerignore": "!.env.production\n" });
+    assert.include(await contextFiles(intended, "Dockerfile"), ".env.production");
+    assert.notInclude(await contextFiles(intended, "Dockerfile"), ".env");
   });
 
   it("walks into an ignored folder when a ! rule keeps something there", async () => {
@@ -204,6 +237,41 @@ const fakeStorage = () => {
   return { storage, stored };
 };
 
+describe("build reports", () => {
+  const build = { image: "p0s-build/web:1", name: "web", state: "failed" as const };
+
+  it("sums up a failed build in a line, from older and newer servers alike", () => {
+    // Older servers put the end of the build output in `error`.
+    const dump = [
+      "docker build failed:",
+      "#5 [2/2] RUN npm run build",
+      "#5 0.300 error TS2304: Cannot find name 'foo'.",
+      'ERROR: failed to build: failed to solve: process "/bin/sh -c npm run build" did not complete successfully: exit code: 2',
+    ].join("\n");
+    assert.strictEqual(
+      buildFailureMessage({ ...build, error: dump }),
+      "Docker build failed: `npm run build` exited with code 2. Open Logs for the build output.",
+    );
+    assert.strictEqual(
+      buildFailureMessage({ ...build, error: "deploy failed: port 3000 is not listening" }),
+      "Deploy failed: port 3000 is not listening. Open Logs for the build output.",
+    );
+    assert.strictEqual(
+      buildFailureMessage(build),
+      "The build failed. Open Logs for the build output.",
+    );
+    // The dump repeats the output's end, so the logs keep only its first line.
+    const output = dump.split("\n").slice(1).join("\n");
+    assert.deepStrictEqual(buildLogLines({ ...build, output, error: dump }), [
+      ...output.split("\n"),
+      "",
+      "docker build failed:",
+    ]);
+    // A server without `output` still shows the reason.
+    assert.deepStrictEqual(buildLogLines({ ...build, error: "upload failed" }), ["upload failed"]);
+  });
+});
+
 describe("p0server provider", () => {
   it.effect("links, uploads the project, then follows the build to the live app", () => {
     const server = fakeServer();
@@ -241,7 +309,11 @@ describe("p0server provider", () => {
 
       const status = (deploymentId = "p0s-build/web:1") =>
         provider.deploymentStatus({ account: ACCOUNT, deploymentId });
-      assert.strictEqual((yield* status()).state, "building");
+      assert.deepStrictEqual(yield* status(), {
+        deploymentId: "p0s-build/web:1",
+        state: "building",
+        message: "Building: step 1",
+      });
       const buildLogs = yield* Stream.runCollect(
         provider.logs({ account: ACCOUNT, deploymentId: "p0s-build/web:1" }),
       );
@@ -257,8 +329,14 @@ describe("p0server provider", () => {
       assert.deepStrictEqual(yield* status(), {
         deploymentId: "p0s-build/web:1",
         state: "error",
-        message: "docker build failed",
+        message: "Docker build failed. Open Logs for the build output.",
       });
+      assert.deepStrictEqual(
+        yield* Stream.runCollect(
+          provider.logs({ account: ACCOUNT, deploymentId: "p0s-build/web:1" }),
+        ),
+        ["npm ERR!", "", "docker build failed"],
+      );
 
       server.setBuild({ image: "p0s-build/web:1", name: "web", state: "ready", output: "" });
       server.setApp({

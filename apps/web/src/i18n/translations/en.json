@@ -10133,12 +10133,15 @@
   "e54836c4be5ecbf3": "Deploy with Docker",
   "7f41545dc72a20ff": "Logs",
   "7193ce455921f6a8": "Roll back",
-  "5182c3fd42270af3": [
+  "6b18cff4bb5912ef": [
     "Uploads the project to ",
     { "i": 1, "v": "v" },
-    ", builds it there and gives it its own HTTPS address. Uses the project's Dockerfile, or writes one for Next.js, Node or a static folder."
+    ", builds it there and gives it its own HTTPS address. Uses the project's Dockerfile, or writes one for Next.js, Node, Vite or a static folder. .env files, .git and node_modules stay on this machine."
   ],
-  "33e3a94bf32a3b45": "Builds the project's Dockerfile, or writes one for Next.js, Node or a static folder.",
+  "2a10f96121b0344d": "Builds the project's Dockerfile, or writes one for Next.js, Node, Vite or a static folder.",
+  "0a566c660b727057": "Starting the deploy…",
+  "3505277f779f597f": ["Packing the project and uploading it to ", ["server"], "…"],
+  "40b3c5b3ae683827": "Rolled back to the previous deploy.",
   "6cfcdea92cfd773f": "Version Control",
   "913eaa8bec3d6292": "To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.",
   "aef65e1ba59f67a4": ["Picked up ", ["item"], "."],

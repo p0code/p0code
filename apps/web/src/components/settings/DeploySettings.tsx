@@ -661,8 +661,10 @@ function DeploymentRow({
   const url = status.data?.url ?? deployment.url;
   const supportsRollback =
     deployment.pluginId !== "claude-artifacts" && deployment.pluginId !== "chatgpt-sites";
-  // Docker keeps only the previous image, so it cannot restore a chosen deployment.
+  // Docker and p0server keep only the previous image, so they cannot restore a chosen deployment.
   const targetsDeployment = !["docker", "p0server"].includes(deployment.pluginId);
+  // Progress or the reason it failed, written by the provider in English.
+  const statusMessage = state === "ready" ? null : (status.data?.message ?? null);
 
   return (
     <SettingsRow
@@ -689,6 +691,7 @@ function DeploymentRow({
               <ExternalLinkIcon className="size-3" />
             </a>
           ) : null}
+          {statusMessage ? <span className="block">{statusMessage}</span> : null}
           {note ? <span className="block">{note}</span> : null}
           <DeployLogsSheet
             open={logsOpen}
@@ -717,13 +720,15 @@ function DeploymentRow({
                   },
                 });
                 setNote(
-                  result._tag === "Success"
-                    ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
-                    : failureText(result, gt`The request failed.`),
+                  result._tag === "Failure"
+                    ? failureText(result, gt`The request failed.`)
+                    : targetsDeployment
+                      ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
+                      : gt`Rolled back to the previous deploy.`,
                 );
               }}
             >
-              <T>Roll back to this</T>
+              {targetsDeployment ? <T>Roll back to this</T> : <T>Roll back</T>}
             </Button>
           ) : null}
         </div>

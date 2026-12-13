@@ -45,6 +45,39 @@ function stateLabel(gt: ReturnType<typeof useGT>, state: DeploymentState): strin
   }
 }
 
+/**
+ * The deployment's log, subscribed only while the popover shows it. The column is reversed so it
+ * opens scrolled to the newest lines, where a failed build says why.
+ */
+function DeployLog({
+  environmentId,
+  accountId,
+  deploymentId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly accountId: string;
+  readonly deploymentId: string;
+}) {
+  const gt = useGT();
+  const logs = useEnvironmentQuery(
+    deployEnvironment.logs({
+      environmentId,
+      input: { accountId, deploymentId, follow: true },
+    }),
+  );
+  const lines = logs.data ?? [];
+  return (
+    <div
+      data-testid="thread-deploy-log"
+      className="flex max-h-56 flex-col-reverse overflow-auto rounded-md bg-muted/40 p-2"
+    >
+      <pre className="font-mono text-2xs whitespace-pre-wrap">
+        {lines.length > 0 ? lines.join("\n") : (logs.error ?? gt`Waiting for log lines…`)}
+      </pre>
+    </div>
+  );
+}
+
 const failureText = (
   result: Parameters<typeof squashAtomCommandFailure>[0],
   fallback: string,
@@ -80,6 +113,7 @@ export function ThreadDeployButton({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [hiddenFailureLog, setHiddenFailureLog] = useState<string | null>(null);
 
   const summary = projectDeploySummary(overview, projectId);
   const latest = summary?.latestDeployment ?? null;
@@ -90,18 +124,6 @@ export function ThreadDeployButton({
           environmentId,
           input: { accountId: latest.accountId, deploymentId: latest.deploymentId },
         }),
-  );
-  const logs = useEnvironmentQuery(
-    logsOpen && latest !== null
-      ? deployEnvironment.logs({
-          environmentId,
-          input: {
-            accountId: latest.accountId,
-            deploymentId: latest.deploymentId,
-            follow: true,
-          },
-        })
-      : null,
   );
   const dockerProvider = overview?.providers.find(
     (provider) => provider.pluginId === "docker" && provider.running,
@@ -117,14 +139,27 @@ export function ThreadDeployButton({
 
   const state = status.data?.state ?? latest?.state ?? null;
   const url = status.data?.url ?? latest?.url ?? null;
+  // Progress while it builds, or why it failed; written by the provider, so it stays English.
+  const statusMessage = state === "ready" ? null : (status.data?.message ?? null);
+  // A failed deploy opens its log, since that is where the build says what went wrong.
+  const showLog =
+    latest !== null &&
+    (logsOpen || (state === "error" && hiddenFailureLog !== latest.deploymentId));
   const host = deployUrlHost(url);
   const supportsRollback = summary?.provider?.supportedOperations?.includes("rollback") ?? true;
   // Docker and p0server keep only the previous image, so they cannot restore a chosen deployment.
   const targetsDeployment = !["docker", "p0server"].includes(summary?.account?.pluginId ?? "");
 
+  const uploading = (server: string | null) =>
+    server === null
+      ? gt`Starting the deploy…`
+      : gt`Packing the project and uploading it to ${{ server }}…`;
+  const summaryServer = summary?.account?.pluginId === "p0server" ? summary.accountName : null;
+
   const runStart = async (accountId: string) => {
     setBusy(true);
-    setNote(null);
+    setLogsOpen(false);
+    setNote(uploading(summaryServer));
     const result = await start({
       environmentId,
       input: {
@@ -149,7 +184,7 @@ export function ThreadDeployButton({
 
   const runSetup = async (serverAccountId?: string) => {
     setBusy(true);
-    setNote(null);
+    setNote(uploading(serverAccountId === undefined ? null : serverName));
     const result = await setupDocker({
       environmentId,
       projectId,
@@ -214,6 +249,7 @@ export function ThreadDeployButton({
                   </>
                 )}
               </p>
+              {statusMessage ? <p className="text-foreground/80">{statusMessage}</p> : null}
               {url && host ? (
                 <a
                   href={url}
@@ -269,7 +305,19 @@ export function ThreadDeployButton({
               </>
             )}
             {latest ? (
-              <Button size="xs" variant="outline" onClick={() => setLogsOpen(!logsOpen)}>
+              <Button
+                size="xs"
+                variant="outline"
+                aria-pressed={showLog}
+                onClick={() => {
+                  if (showLog) {
+                    setLogsOpen(false);
+                    setHiddenFailureLog(latest.deploymentId);
+                  } else {
+                    setLogsOpen(true);
+                  }
+                }}
+              >
                 <T>Logs</T>
               </Button>
             ) : null}
@@ -290,9 +338,11 @@ export function ThreadDeployButton({
                   });
                   setBusy(false);
                   setNote(
-                    result._tag === "Success"
-                      ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
-                      : failureText(result, gt`The rollback did not start.`),
+                    result._tag === "Failure"
+                      ? failureText(result, gt`The rollback did not start.`)
+                      : targetsDeployment
+                        ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
+                        : gt`Rolled back to the previous deploy.`,
                   );
                 }}
               >
@@ -305,24 +355,25 @@ export function ThreadDeployButton({
               {note}
             </p>
           ) : null}
-          {logsOpen && latest ? (
-            <pre className="max-h-56 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-2xs whitespace-pre-wrap">
-              {(logs.data ?? []).length > 0
-                ? (logs.data ?? []).join("\n")
-                : (logs.error ?? gt`Waiting for log lines…`)}
-            </pre>
+          {showLog && latest ? (
+            <DeployLog
+              key={latest.deploymentId}
+              environmentId={environmentId}
+              accountId={latest.accountId}
+              deploymentId={latest.deploymentId}
+            />
           ) : null}
           {summary === null ? (
             <p className="text-xs text-muted-foreground">
               {serverAccount ? (
                 <T>
                   Uploads the project to <Var>{serverName}</Var>, builds it there and gives it its
-                  own HTTPS address. Uses the project's Dockerfile, or writes one for Next.js, Node
-                  or a static folder.
+                  own HTTPS address. Uses the project's Dockerfile, or writes one for Next.js, Node,
+                  Vite or a static folder. .env files, .git and node_modules stay on this machine.
                 </T>
               ) : (
                 <T>
-                  Builds the project's Dockerfile, or writes one for Next.js, Node or a static
+                  Builds the project's Dockerfile, or writes one for Next.js, Node, Vite or a static
                   folder.
                 </T>
               )}
