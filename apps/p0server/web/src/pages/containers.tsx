@@ -28,7 +28,7 @@ export function ContainersPage() {
   const { data, error, reload } = usePoll<Container[]>("/api/portal/containers", 8000);
   const apps = usePoll<AppList>(APPS, 8000);
   const [logsOf, setLogsOf] = useState<Container>();
-  // A deploy that fails after starting its replacement can leave that container behind.
+  // A replacement carries the app's label while it starts, and a failed deploy can leave it behind.
   const live = apps.data ? new Map(apps.data.apps.map((app) => [app.name, app.containerId])) : null;
   const leftOver = (c: Container) => !!c.app && !!live && live.get(c.app) !== c.id;
   const { busy, run } = useAction();
@@ -90,7 +90,7 @@ export function ContainersPage() {
                   </div>
                   {leftOver(c) ? (
                     <p className="mt-0.5 text-xs text-warn">
-                      Not live. Left from a deploy that didn&apos;t finish.
+                      Not live: a new version starting up, or one a failed deploy left behind.
                     </p>
                   ) : null}
                 </div>
