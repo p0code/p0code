@@ -106,8 +106,12 @@ func (d docker) call(ctx context.Context, args ...string) ([]byte, error) {
 			return out, errors.New("Docker is unavailable. Check that the Docker service is running on the server.")
 		case strings.Contains(message, "port is already allocated"), strings.Contains(message, "address already in use"):
 			return out, errors.New("The requested host port is already in use. Choose another host port or let Docker assign one.")
-		case strings.Contains(message, "pull access denied"), strings.Contains(message, "unauthorized"), strings.Contains(message, "manifest unknown"), strings.Contains(message, "not found"):
+		case strings.Contains(message, "pull access denied"), strings.Contains(message, "unauthorized"), strings.Contains(message, "manifest unknown"), strings.Contains(message, "no such image"):
 			return out, errors.New("Docker could not find or access the image. Check its name and tag and the server's registry login.")
+		case args[0] == "start":
+			tail := tailBuffer{limit: buildOutputTail}
+			tail.Write(out)
+			return out, &startupError{message: "The app could not start. Check that its Dockerfile CMD or ENTRYPOINT exists and is executable.", output: string(tail.data)}
 		case strings.Contains(message, "permission denied"):
 			return out, errors.New("Docker denied access. Check the p0server user's permission to use Docker.")
 		}
@@ -194,7 +198,7 @@ func (d docker) inspectImage(ctx context.Context, image string, r *revision) err
 			r.Port = ports[0]
 		}
 	}
-	if r.Port == 0 {
+	if r.Port == 0 && r.PortAutomatic {
 		return errors.New("The image does not declare an HTTP port. Add EXPOSE to the Dockerfile, set PORT, or provide the app's listening port when deploying.")
 	}
 	return nil
@@ -323,7 +327,7 @@ func (d docker) waitReady(ctx context.Context, name, id string, port int) error 
 	timedOut := func() error {
 		logs, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
-		message := fmt.Sprintf("The new app did not become ready on port %d within 60 seconds. Make it listen on 0.0.0.0:%d and align EXPOSE or the deploy port with its listening port. Check its startup logs and Docker HEALTHCHECK. Traffic was not switched.", port, port)
+		message := fmt.Sprintf("The new app did not become ready within 60 seconds. Check its Docker HEALTHCHECK and startup logs. Without a HEALTHCHECK, it must answer HTTP on 0.0.0.0:%d; align EXPOSE or the deploy port with its listening port. Traffic was not switched.", port)
 		if errors.Is(ctx.Err(), context.Canceled) {
 			message = "The deployment was canceled before the new app became ready. Traffic was not switched."
 		}
@@ -355,7 +359,7 @@ func (d docker) waitReady(ctx context.Context, name, id string, port int) error 
 			}
 			healthy = healthy && c.State.Health.Status == "healthy"
 		}
-		if healthy {
+		if healthy && port != 0 && c.State.Health == nil {
 			hostPort := c.port(port)
 			if hostPort == 0 {
 				return errors.New("Docker did not publish the app's HTTP port on loopback.")

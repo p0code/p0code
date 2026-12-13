@@ -185,6 +185,10 @@ func (s service) apply(ctx context.Context, st *state) error {
 	return s.applySnippet(ctx, st, s.snippet(ctx, st, ""))
 }
 
+type routeRestoreError struct{ error }
+
+func (e *routeRestoreError) Unwrap() error { return e.error }
+
 func (s service) applySnippet(ctx context.Context, st *state, snippet []byte) error {
 	if err := st.validateSignIn(); err != nil {
 		return err
@@ -199,7 +203,12 @@ func (s service) applySnippet(ctx context.Context, st *state, snippet []byte) er
 	}
 	defer cleanup()
 	// The service owns this file. It only needs read access to the containing directory.
-	restore := func(reload bool) error {
+	restore := func(reload bool) (err error) {
+		defer func() {
+			if reload && err != nil {
+				err = &routeRestoreError{err}
+			}
+		}()
 		if err := writeSnippet(st.Snippet, previous); err != nil {
 			return err
 		}
@@ -407,9 +416,6 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		}
 		repair, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		if created != "" {
-			err = errors.Join(err, s.docker.mutate(repair, "rm", created))
-		}
 		if exists {
 			st.Apps[name] = old
 			if changed {
@@ -422,9 +428,19 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		} else {
 			delete(st.Apps, name)
 		}
-		if quiesced || changed {
+		var restoreErr error
+		var uncertainRoutes *routeRestoreError
+		if quiesced || changed || errors.As(err, &uncertainRoutes) {
 			// Docker can assign another port when a container is restarted.
-			err = errors.Join(err, s.apply(repair, st))
+			restoreErr = s.apply(repair, st)
+			err = errors.Join(err, restoreErr)
+		}
+		if created != "" {
+			if restoreErr == nil {
+				err = errors.Join(err, s.docker.mutate(repair, "rm", created))
+			} else {
+				fmt.Fprintf(os.Stderr, "p0s: retained candidate %s for %s because previous routes could not be restored\n", created, name)
+			}
 		}
 	}()
 	if wasRunning && action != "start" && action != "replace" && old.Current.Port != 0 {

@@ -143,6 +143,8 @@ func TestRoutesAndRollback(t *testing.T) {
 	failAt := 1
 	reloads := 0
 	crashNew := false
+	legacyImage := false
+	startError := ""
 	candidateName := "two"
 	fake := func(_ context.Context, bin string, args ...string) ([]byte, error) {
 		if bin == "caddy" {
@@ -174,6 +176,9 @@ func TestRoutesAndRollback(t *testing.T) {
 		case "pull":
 			return nil, nil
 		case "image":
+			if legacyImage {
+				return fmt.Appendf(nil, `[{"Id":%q,"Config":{"ExposedPorts":{}}}]`, imageID), nil
+			}
 			return fmt.Appendf(nil, `[{"Id":%q,"Config":{"ExposedPorts":{"80/tcp":{}}}}]`, imageID), nil
 		case "create":
 			if crashNew {
@@ -188,9 +193,16 @@ func TestRoutesAndRollback(t *testing.T) {
 			if strings.Contains(strings.Join(args, " "), "private-value") {
 				t.Error("env leaked into argv")
 			}
-			statuses[newID] = "created"
-			return []byte(newID), nil
+			created := newID
+			if statuses[created] != "" {
+				created = oldID
+			}
+			statuses[created] = "created"
+			return []byte(created), nil
 		case "start":
+			if startError != "" {
+				return []byte(startError), errors.New("start failed")
+			}
 			statuses[id] = "running"
 			if crashNew && id == newID {
 				statuses[id] = "exited"
@@ -267,6 +279,36 @@ func TestRoutesAndRollback(t *testing.T) {
 	data, err = os.ReadFile(path)
 	if err != nil || !strings.Contains(string(data), "127.0.0.1:32001") {
 		t.Fatalf("crashed candidate removed old traffic: %s %v", data, err)
+	}
+
+	crashNew, legacyImage = false, true
+	legacy := st.Apps["one"]
+	legacy.Current = revision{Image: "p0s-build/one:legacy", ImageID: imageID}
+	st.Apps["one"] = legacy
+	if err := s.setEnv(ctx, &st, "one", map[string]string{"MODE": "worker"}); err != nil {
+		t.Fatalf("legacy portless env edit: %v", err)
+	}
+	if err := s.action(ctx, &st, "one", "rollback"); err != nil {
+		t.Fatalf("legacy portless rollback: %v", err)
+	}
+	if err := s.action(ctx, &st, "one", "redeploy"); err != nil {
+		t.Fatalf("legacy portless redeploy: %v", err)
+	}
+	if st.Apps["one"].Current.Port != 0 {
+		t.Fatal("legacy portless revision gained an HTTP port")
+	}
+
+	for _, message := range []string{`exec: "/missing": executable file not found in $PATH`, `exec: "/app": permission denied`} {
+		startError = message
+		before := st.Apps["one"].ID
+		err := s.setEnv(ctx, &st, "one", map[string]string{"MODE": "broken"})
+		var startup *startupError
+		if !errors.As(err, &startup) || !strings.Contains(startup.output, message) || !strings.Contains(startup.Error(), "CMD") {
+			t.Fatalf("CMD failure misreported: %v", err)
+		}
+		if st.Apps["one"].ID != before || statuses[before] != "running" {
+			t.Fatal("broken CMD replaced previous app")
+		}
 	}
 
 }

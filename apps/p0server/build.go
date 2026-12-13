@@ -656,6 +656,8 @@ func (s service) pruneBuilds(ctx context.Context, name string, keep ...string) {
 
 // The serve lock excludes another daemon while startup removes abandoned deploy artifacts.
 func (s service) recoverDeployments(ctx context.Context, st *state) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	if err := s.builds.initialize(s.store); err != nil {
 		return err
 	}
@@ -666,11 +668,28 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 	for _, entry := range entries {
 		if !entry.IsDir() && (strings.HasPrefix(entry.Name(), "p0s-context-") || strings.HasPrefix(entry.Name(), ".env-") || strings.HasPrefix(entry.Name(), ".p0server-")) {
 			if err := os.Remove(filepath.Join(s.store.dir, entry.Name())); err != nil {
-				return err
+				fmt.Fprintln(os.Stderr, "p0s: remove abandoned deploy file:", err)
 			}
 		}
 	}
+	if _, err := os.Stat(filepath.Join(s.store.dir, "state.json")); err != nil {
+		return err
+	}
+	if len(st.Apps) == 0 {
+		return nil
+	}
 	owner := deploymentOwner(s.store.dir)
+	knownApps := map[string]bool{}
+	for name, a := range st.Apps {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if _, err := s.docker.inspect(ctx, name, a.ID); err == nil {
+			knownApps[name] = true
+		} else {
+			fmt.Fprintln(os.Stderr, "p0s: skip cleanup for unverified app", name, err)
+		}
+	}
 	output, err := s.docker.call(ctx, "ps", "--all", "--no-trunc", "--quiet", "--filter", "label="+labelPrefix+"owner="+owner)
 	if err != nil {
 		return err
@@ -688,15 +707,25 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 		if keepContainers[id] || !containerIDPattern.MatchString(id) {
 			continue
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		c, err := s.docker.find(ctx, id)
 		if err != nil {
-			return err
-		}
-		if c.Config.Labels[labelPrefix+"owner"] != owner {
+			fmt.Fprintln(os.Stderr, "p0s: inspect abandoned container:", err)
 			continue
 		}
-		if err := s.docker.mutate(ctx, "rm", id); err != nil {
-			return err
+		name := c.Config.Labels[labelPrefix+"app"]
+		if c.Config.Labels[labelPrefix+"owner"] != owner || !knownApps[name] {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, c.Config.Labels[labelPrefix+"at"])
+		if err != nil || !at.Before(st.Apps[name].Current.At) {
+			continue
+		}
+		// Preserve anonymous volumes when recovering an orphan, rather than explicitly removing an app.
+		if _, err := s.docker.call(ctx, "rm", "--force", "--", id); err != nil {
+			fmt.Fprintln(os.Stderr, "p0s: remove abandoned container:", err)
 		}
 	}
 	images, err := s.docker.call(ctx, "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", "--filter", "label="+labelPrefix+"owner="+owner)
@@ -704,9 +733,13 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 		return err
 	}
 	for _, image := range strings.Fields(string(images)) {
-		if isBuiltImage(image) && !keepImages[image] {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		name, _, _ := strings.Cut(strings.TrimPrefix(image, builtImagePrefix), ":")
+		if isBuiltImage(image) && !keepImages[image] && knownApps[name] {
 			if _, err := s.docker.call(ctx, "image", "rm", "--", image); err != nil {
-				return err
+				fmt.Fprintln(os.Stderr, "p0s: remove abandoned image:", err)
 			}
 		}
 	}

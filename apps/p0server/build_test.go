@@ -443,32 +443,59 @@ func TestBuildPersistenceFailureAndCommittedRecovery(t *testing.T) {
 
 func TestRecoveryOnlyRemovesOwnedOrphans(t *testing.T) {
 	s := service{store: store{dir: t.TempDir()}, builds: newBuilds()}
-	live, orphan, foreign := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	live, orphan, foreign, unknown, newer, missing := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64), strings.Repeat("f", 64)
 	owner := deploymentOwner(s.store.dir)
-	st := state{Apps: map[string]app{"web": {ID: live, Current: revision{Image: "p0s-build/web:2"}, Previous: &revision{Image: "p0s-build/web:1"}}}}
+	now := time.Now().UTC()
+	st := state{Apps: map[string]app{"web": {ID: live, Current: revision{Image: "p0s-build/web:2", At: now}, Previous: &revision{Image: "p0s-build/web:1"}}}}
 	var removed []string
+	calls := 0
 	s.docker.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls++
 		switch args[0] {
 		case "ps":
-			return []byte(strings.Join([]string{live, orphan, foreign}, "\n")), nil
+			return []byte(strings.Join([]string{live, missing, orphan, foreign, unknown, newer}, "\n")), nil
 		case "container":
 			id := args[len(args)-1]
-			owned := owner
+			if id == missing {
+				return nil, errors.New("container disappeared")
+			}
+			owned, name, at := owner, "web", now.Add(-time.Minute)
 			if id == foreign {
 				owned = "another-server"
 			}
-			return fmt.Appendf(nil, `[{"Id":%q,"Config":{"Labels":{"dev.p0code.deploy.owner":%q}}}]`, id, owned), nil
+			if id == unknown {
+				name = "restored-backup-missing-app"
+			}
+			if id == newer {
+				at = now.Add(time.Minute)
+			}
+			return fmt.Appendf(nil, `[{"Id":%q,"Config":{"Labels":{"dev.p0code.deploy.owner":%q,"dev.p0code.deploy.app":%q,"dev.p0code.deploy.at":%q}}}]`, id, owned, name, at.Format(time.RFC3339Nano)), nil
 		case "rm":
+			if slices.Contains(args, "--volumes") {
+				t.Error("recovery discarded anonymous volumes")
+			}
 			removed = append(removed, args[len(args)-1])
 			return nil, nil
 		case "image":
 			if args[1] == "ls" {
-				return []byte("p0s-build/web:1\np0s-build/web:2\np0s-build/web:orphan\n"), nil
+				return []byte("p0s-build/web:1\np0s-build/web:2\np0s-build/web:orphan\np0s-build/restored-backup-missing-app:1\n"), nil
 			}
 			removed = append(removed, args[len(args)-1])
 			return nil, nil
 		}
 		return nil, fmt.Errorf("unexpected command %v", args)
+	}
+	if err := s.recoverDeployments(context.Background(), &st); !errors.Is(err, os.ErrNotExist) || calls != 0 {
+		t.Fatalf("missing state triggered cleanup: %v / %d calls", err, calls)
+	}
+	if err := s.store.save(&state{Apps: map[string]app{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recoverDeployments(context.Background(), &state{}); err != nil || calls != 0 {
+		t.Fatalf("empty state triggered cleanup: %v / %d calls", err, calls)
+	}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.recoverDeployments(context.Background(), &st); err != nil {
 		t.Fatal(err)
