@@ -107,7 +107,7 @@ export const isIgnored = (rules: ReadonlyArray<IgnoreRule>, path: string): boole
  * bring one back. The upload leaves this machine, and a stray `.env` would end up in the image.
  */
 const DEFAULT_UPLOAD_IGNORE = [
-  ".git",
+  "**/.git",
   "**/.env",
   "**/.env.*",
   "!**/.env.example",

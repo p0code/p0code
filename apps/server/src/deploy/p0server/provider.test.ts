@@ -154,6 +154,7 @@ describe("packing", () => {
       ".env.example": "SECRET=",
       "apps/web/.env.local": "SECRET=3",
       ".git/config": "",
+      "vendor/lib/.git/config": "[remote] url = https://token@example.com",
       "node_modules/x/index.js": "",
       "apps/web/node_modules/y.js": "",
     };
@@ -388,6 +389,26 @@ describe("p0server provider", () => {
         provider.logs({ account: ACCOUNT, deploymentId: "p0s-build/web:1" }),
       );
       assert.deepStrictEqual(appLogs, ["listening on 3000"]);
+      // A crash loop is a failure; a deliberate stop is not.
+      server.setApp({
+        name: "web",
+        image: "p0s-build/web:1",
+        state: "restarting",
+        health: "none",
+        url: "https://web.example.com",
+      });
+      assert.strictEqual((yield* status()).state, "error");
+      server.setApp({
+        name: "web",
+        image: "p0s-build/web:1",
+        state: "exited",
+        health: "none",
+        url: "https://web.example.com",
+      });
+      assert.include(yield* status(), {
+        state: "canceled",
+        message: "The app is stopped. Start it from your server's panel.",
+      });
       // A newer deploy took over, and an unknown build (server restarted) falls back to the app.
       assert.strictEqual((yield* status("p0s-build/web:0")).state, "canceled");
     }).pipe(Effect.provide(server.layer));

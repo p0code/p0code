@@ -221,9 +221,18 @@ export const detectProject = Effect.fn("detectProject")(function* (directory: st
     );
     const framework = dependencies.next === undefined ? "node" : "next";
     const hasBuildScript = packageJson.scripts?.build !== undefined;
+    const output = hasBuildScript ? staticOutputOf(dependencies) : null;
+    const startScript = packageJson.scripts?.start;
+    // A front end's own start script runs its dev server (`react-scripts start`, `vite`), so it
+    // is built and served as files; a start script that runs anything else is a real server.
+    const devServerStart =
+      startScript !== undefined && /^\s*(react-scripts start|vite)\b/.test(startScript);
     // Without a start script a Node image would build and then exit. A folder with a build script
     // needs a real server; one without may be a static site, served from the folder itself.
-    if (framework === "next" || packageJson.scripts?.start !== undefined) {
+    if (
+      framework === "next" ||
+      (startScript !== undefined && !(output !== null && devServerStart))
+    ) {
       const tools = toolchain(lockfiles);
       const start =
         packageJson.scripts?.start === undefined
@@ -244,7 +253,6 @@ export const detectProject = Effect.fn("detectProject")(function* (directory: st
         generatedDockerignore: generatedDockerignore(rootIgnore, false),
       } satisfies ProjectBuild;
     }
-    const output = hasBuildScript ? staticOutputOf(dependencies) : null;
     if (output !== null) {
       return {
         framework: "static-build",

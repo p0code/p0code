@@ -141,7 +141,7 @@ describe("detectProject", () => {
     await withProject(
       {
         "package.json": JSON.stringify({
-          scripts: { build: "react-scripts build" },
+          scripts: { start: "react-scripts start", build: "react-scripts build" },
           dependencies: { "react-scripts": "5.0.1" },
         }),
       },
@@ -149,6 +149,23 @@ describe("detectProject", () => {
         Effect.gen(function* () {
           const detection = yield* detectProject(directory);
           expect(detection?.generated).toContain("COPY --from=build /app/build ");
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("keeps a Vite project whose start script runs its own server", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: { build: "vite build", start: "node server.js" },
+          devDependencies: { vite: "7.0.0" },
+        }),
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.framework).toBe("node");
+          expect(detection?.generated).toContain('CMD ["npm", "run", "start"]');
         }),
     ).pipe(Effect.runPromise);
   });

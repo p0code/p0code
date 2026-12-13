@@ -509,7 +509,15 @@ function DeployCredentialSignIn({
             aria-label={gt`Connection line from p0s connect`}
             onChange={(event) => setToken(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && canLink && !busy && token.trim()) void submit();
+              if (
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                canLink &&
+                !busy &&
+                token.trim()
+              ) {
+                void submit();
+              }
             }}
           />
         </div>

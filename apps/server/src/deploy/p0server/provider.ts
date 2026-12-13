@@ -217,7 +217,10 @@ const stateOf = (app: AppView): DeploymentState => {
   if (app.state === "running") {
     return app.health === "starting" ? "building" : app.health === "unhealthy" ? "error" : "ready";
   }
-  return app.state === "created" || app.state === "restarting" ? "building" : "error";
+  if (app.state === "created") return "building";
+  // Apps run with `--restart unless-stopped`: a crash shows as restarting, and only a deliberate
+  // stop leaves one exited.
+  return app.state === "exited" ? "canceled" : "error";
 };
 
 const appMessage = (app: AppView): string | undefined =>
@@ -230,8 +233,10 @@ const appMessage = (app: AppView): string | undefined =>
     : app.state === "created"
       ? "Starting the app."
       : app.state === "restarting"
-        ? "The app keeps restarting. Open Logs to see why it exits."
-        : `The app is ${app.state}. Open Logs to see why.`;
+        ? "The app keeps crashing and restarting. Open Logs to see why it exits."
+        : app.state === "exited"
+          ? "The app is stopped. Start it from your server's panel."
+          : `The app is ${app.state}. Open Logs to see why.`;
 
 /** The system error code (`ECONNREFUSED`, `CERT_HAS_EXPIRED`, …) under a failed request. */
 const networkErrorCode = (error: unknown): string | undefined => {
