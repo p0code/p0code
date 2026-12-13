@@ -2428,6 +2428,13 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 5_000,
       idleTtlMs: 0,
     }),
+    // Mounted only while the year-in-review story is open; the server caches its git walk.
+    wrappedYear: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:wrapped-year",
+      tag: WS_METHODS.serverGetWrappedYear,
+      staleTimeMs: 60_000,
+      idleTtlMs: 0,
+    }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",
       tag: WS_METHODS.subscribeResourceTelemetry,

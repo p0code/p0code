@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect } from "react";
 
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
+import { wrappedRequestAtom } from "./wrapped/wrappedStore";
 
 const LazyCustomSnoozeDialog = lazy(() =>
   import("./CustomSnoozeDialog").then((module) => ({ default: module.CustomSnoozeDialog })),
@@ -11,6 +12,10 @@ const LazyUseInAnotherAppDialog = lazy(() =>
   import("./mcp/UseInAnotherAppDialog").then((module) => ({
     default: module.UseInAnotherAppDialog,
   })),
+);
+
+const LazyWrappedStory = lazy(() =>
+  import("./wrapped/WrappedStory").then((module) => ({ default: module.WrappedStory })),
 );
 
 export function CustomSnoozeDialogHost() {
@@ -32,6 +37,17 @@ export function UseInAnotherAppDialogHost() {
   return (
     <Suspense fallback={null}>
       <LazyUseInAnotherAppDialog requested={request.environmentId} />
+    </Suspense>
+  );
+}
+
+/** The year-in-review story; loaded only when someone opens it. */
+export function WrappedStoryHost() {
+  const request = useAtomValue(wrappedRequestAtom);
+  if (request === null) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyWrappedStory fallbackEnvironmentId={request.fallbackEnvironmentId} />
     </Suspense>
   );
 }
