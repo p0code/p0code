@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -33,39 +35,165 @@ const (
 
 var dockerfilePattern = regexp.MustCompile(`^[A-Za-z0-9._-][A-Za-z0-9._/-]{0,199}$`)
 
-// A build of an uploaded project, then the deploy of what it built. Kept in memory only: after
-// a restart the app itself says whether the image went live.
+// Output is a bounded UTF-8 log tail, shared by the deploy API and portal.
 type buildView struct {
-	Image  string    `json:"image"`
-	Name   string    `json:"name"`
-	State  string    `json:"state"` // queued, building, deploying, ready or failed
-	Output string    `json:"output"`
-	Error  string    `json:"error,omitempty"`
-	URL    string    `json:"url,omitempty"`
-	At     time.Time `json:"at"`
+	Image     string    `json:"image"`
+	Name      string    `json:"name"`
+	State     string    `json:"state"` // queued, building, deploying, ready or failed
+	Output    string    `json:"output"`
+	Error     string    `json:"error,omitempty"`
+	URL       string    `json:"url,omitempty"`
+	At        time.Time `json:"at"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	Truncated bool      `json:"truncated"`
 }
 
 type builds struct {
-	mu   sync.Mutex
-	all  []*buildView
-	slot chan struct{} // one build at a time, so two never fight over the CPU and memory
+	mu          sync.Mutex
+	all         []*buildView
+	dir         string
+	once        sync.Once
+	initErr     error
+	lastLogSave time.Time
+	slot        chan struct{}
 }
 
 func newBuilds() *builds { return &builds{slot: make(chan struct{}, 1)} }
 
-func (b *builds) add(v *buildView) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.all = append(b.all, v)
-	if len(b.all) > keptBuilds {
-		b.all = slices.Clone(b.all[len(b.all)-keptBuilds:])
-	}
+func (b *builds) initialize(st store) error {
+	b.once.Do(func() {
+		b.dir = st.dir
+		data, err := os.ReadFile(filepath.Join(st.dir, "builds.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if err != nil {
+			b.initErr = err
+			return
+		}
+		if err := json.Unmarshal(data, &b.all); err != nil {
+			b.initErr = err
+			return
+		}
+		current, err := st.read()
+		if err != nil {
+			b.initErr = err
+			return
+		}
+		for _, v := range b.all {
+			if v.State == "ready" || v.State == "failed" {
+				continue
+			}
+			if a, ok := current.Apps[v.Name]; ok && a.Current.Image == v.Image {
+				v.State, v.URL = "ready", current.Config.url(a.Subdomain)
+			} else {
+				v.State, v.Error = "failed", "The server restarted before this deployment finished. Deploy again to retry."
+			}
+			v.UpdatedAt = time.Now().UTC()
+		}
+		b.initErr = b.saveLocked()
+	})
+	return b.initErr
 }
 
-func (b *builds) update(v *buildView, change func(*buildView)) {
+func (b *builds) saveLocked() error {
+	if b.dir == "" {
+		return nil
+	}
+	data, err := json.Marshal(b.all)
+	if err != nil {
+		return err
+	}
+	if err := atomicWrite(filepath.Join(b.dir, "builds.json"), data, 0600); err != nil {
+		return storageError("save build history", err)
+	}
+	return nil
+}
+
+func (b *builds) add(v *buildView) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	active := 0
+	for _, existing := range b.all {
+		if existing.State != "ready" && existing.State != "failed" {
+			active++
+			if existing.Name == v.Name {
+				return fmt.Errorf("%w: %s already has a deployment in progress", errBuildBusy, v.Name)
+			}
+		}
+	}
+	if active >= 10 {
+		return fmt.Errorf("%w: the build queue is full; try again after a build finishes", errBuildBusy)
+	}
+	previous := slices.Clone(b.all)
+	b.all = append(b.all, v)
+	for len(b.all) > keptBuilds {
+		index := slices.IndexFunc(b.all, func(v *buildView) bool { return v.State == "ready" || v.State == "failed" })
+		if index < 0 {
+			break
+		}
+		b.all = slices.Delete(b.all, index, index+1)
+	}
+	if err := b.saveLocked(); err != nil {
+		b.all = previous
+		return err
+	}
+	return nil
+}
+
+func (b *builds) update(v *buildView, change func(*buildView)) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	change(v)
+	v.UpdatedAt = time.Now().UTC()
+	return b.saveLocked()
+}
+
+func (b *builds) list(name string) []buildView {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	result := []buildView{}
+	for i := len(b.all) - 1; i >= 0; i-- {
+		if name == "" || b.all[i].Name == name {
+			result = append(result, *b.all[i])
+		}
+	}
+	return result
+}
+
+var errBuildBusy = errors.New("deployment busy")
+
+type buildLogKey struct{}
+type buildLogWriter struct {
+	builds *builds
+	view   *buildView
+	cancel context.CancelFunc
+}
+
+func (w buildLogWriter) Write(p []byte) (int, error) {
+	b := w.builds
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	tail := tailBuffer{limit: buildOutputTail, data: []byte(w.view.Output), truncated: w.view.Truncated}
+	tail.Write(p)
+	w.view.Output, w.view.Truncated = strings.ToValidUTF8(string(tail.data), "�"), tail.truncated
+	w.view.UpdatedAt = time.Now().UTC()
+	// Keep disk writes bounded even for very noisy builds. Every state change flushes too.
+	if time.Since(b.lastLogSave) >= time.Second {
+		if err := b.saveLocked(); err != nil {
+			w.cancel()
+			return 0, err
+		}
+		b.lastLogSave = time.Now()
+	}
+	return len(p), nil
+}
+
+func storageError(operation string, err error) error {
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		return fmt.Errorf("%s: the server is out of disk space; free space and deploy again", operation)
+	}
+	return fmt.Errorf("%s: %w", operation, err)
 }
 
 func (b *builds) find(image string) (buildView, bool) {
@@ -85,7 +213,11 @@ func runWithInput(ctx context.Context, input io.Reader, bin string, args ...stri
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Stdin = input
 	out := tailBuffer{limit: buildOutputTail}
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var output io.Writer = &out
+	if live, ok := ctx.Value(buildLogKey{}).(io.Writer); ok {
+		output = io.MultiWriter(&out, live)
+	}
+	cmd.Stdout, cmd.Stderr = output, output
 	err := cmd.Run()
 	return out.data, err
 }
@@ -151,32 +283,44 @@ func envHeader(r *http.Request) (map[string]string, error) {
 
 // POST /api/deploy/docker/builds?name=web&dockerfile=Dockerfile with a tar (or tar.gz) build
 // context as the body starts a build that deploys the app when it succeeds. GET with ?image=
-// reports on it. Only API tokens may use these: the panel never uploads projects.
+// reports on it. The portal has a read-only mirror; only API tokens can upload projects.
 func (s service) registerBuild(mux *http.ServeMux) {
 	tokenOnly := func(w http.ResponseWriter, r *http.Request) bool {
 		valid, cookie := false, false
-		if err := s.store.access(func(st *state) error {
-			valid, cookie = authorized(r, st)
-			return nil
-		}); err != nil {
+		st, err := s.store.read()
+		if err != nil {
 			apiError(w, 500, "failed", err)
 			return false
 		}
+		valid, cookie = authorized(r, &st)
 		if !valid || cookie {
 			apiError(w, 401, "failed", errors.New("an API token is required"))
 			return false
 		}
 		return true
 	}
+	readBuilds := func(r *http.Request) (any, error) {
+		if image := r.URL.Query().Get("image"); image != "" {
+			if v, ok := s.builds.find(image); ok {
+				return v, nil
+			}
+			return nil, errMissing
+		}
+		return s.builds.list(r.URL.Query().Get("name")), nil
+	}
+	s.portalRoute(mux, "GET /api/portal/builds", func(_ context.Context, _ http.ResponseWriter, r *http.Request, _ state) (any, error) {
+		return readBuilds(r)
+	})
 	mux.HandleFunc("GET "+buildPath, func(w http.ResponseWriter, r *http.Request) {
 		if !tokenOnly(w, r) {
 			return
 		}
-		if v, ok := s.builds.find(r.URL.Query().Get("image")); ok {
-			respond(w, 200, v)
-		} else {
+		v, err := readBuilds(r)
+		if err != nil {
 			apiError(w, 404, "not-found", errors.New("build not found"))
+			return
 		}
+		respond(w, 200, v)
 	})
 	mux.HandleFunc("POST "+buildPath, func(w http.ResponseWriter, r *http.Request) {
 		if !tokenOnly(w, r) {
@@ -202,9 +346,9 @@ func (s service) registerBuild(mux *http.ServeMux) {
 		uploadWindow := http.NewResponseController(w)
 		_ = uploadWindow.SetReadDeadline(time.Now().Add(10 * time.Minute))
 		_ = uploadWindow.SetWriteDeadline(time.Now().Add(11 * time.Minute))
-		upload, err := os.CreateTemp("", "p0s-context-*")
+		upload, err := os.CreateTemp(s.store.dir, "p0s-context-*")
 		if err != nil {
-			apiError(w, 500, "failed", err)
+			apiError(w, 500, "failed", storageError("start upload", err))
 			return
 		}
 		_, err = io.Copy(upload, http.MaxBytesReader(w, r.Body, maxBuildContext))
@@ -217,7 +361,7 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			if errors.As(err, &tooLarge) {
 				apiError(w, 413, "invalid", errors.New("the project is larger than 2 GiB"))
 			} else {
-				apiError(w, 400, "failed", fmt.Errorf("upload failed: %w", err))
+				apiError(w, 400, "failed", storageError("upload failed", err))
 			}
 			return
 		}
@@ -234,9 +378,17 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			return
 		}
 		now := time.Now().UTC()
-		v := &buildView{Image: builtImageFor(name, now), Name: name, State: "queued", At: now}
+		v := &buildView{Image: builtImageFor(name, now), Name: name, State: "queued", At: now, UpdatedAt: now}
 		started := *v
-		s.builds.add(v)
+		if err := s.builds.add(v); err != nil {
+			os.Remove(upload.Name())
+			status := 500
+			if errors.Is(err, errBuildBusy) {
+				status = 409
+			}
+			apiError(w, status, "failed", err)
+			return
+		}
 		go s.runBuild(v, upload.Name(), dockerfile, env)
 		respond(w, 202, started)
 	})
@@ -245,30 +397,44 @@ func (s service) registerBuild(mux *http.ServeMux) {
 func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[string]string) {
 	defer os.Remove(contextFile)
 	fail := func(message string, output []byte) {
-		s.builds.update(v, func(v *buildView) {
+		err := s.builds.update(v, func(v *buildView) {
 			v.State, v.Error = "failed", message
 			if output != nil {
-				v.Output = lastLines(output, 200)
+				setBuildOutput(v, output)
 			}
 		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "p0s:", err)
+		}
 	}
 	s.builds.slot <- struct{}{}
 	defer func() { <-s.builds.slot }()
-	s.builds.update(v, func(v *buildView) { v.State = "building" })
+	if err := s.builds.update(v, func(v *buildView) { v.State = "building" }); err != nil {
+		fail(err.Error(), nil)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), buildTimeout)
 	defer cancel()
+	ctx = context.WithValue(ctx, buildLogKey{}, buildLogWriter{s.builds, v, cancel})
 	input, err := os.Open(contextFile)
 	if err != nil {
 		fail(err.Error(), nil)
 		return
 	}
-	out, err := s.docker.build(ctx, input, "docker", "build", "--tag", v.Image, "--file", dockerfile, "--label", labelPrefix+"built="+v.Name, "-")
+	out, err := s.docker.build(ctx, input, "docker", "build", "--progress=plain", "--tag", v.Image, "--file", dockerfile, "--label", labelPrefix+"built="+v.Name, "-")
 	input.Close()
 	if err != nil {
-		fail("docker build failed:\n"+lastLines(out, 40), out)
+		message := "The project could not be built. Check the build output below, fix the error and deploy again."
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			message = "The build exceeded the 30-minute limit. Check the build output and try again."
+		}
+		fail(message, out)
 		return
 	}
-	s.builds.update(v, func(v *buildView) { v.State, v.Output = "deploying", lastLines(out, 200) })
+	if err := s.builds.update(v, func(v *buildView) { v.State = "deploying"; setBuildOutput(v, out) }); err != nil {
+		fail(err.Error(), out)
+		return
+	}
 	url := ""
 	err = s.store.access(func(st *state) error {
 		// Again here: the panel may have deployed an image under this name during the build.
@@ -292,7 +458,16 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 	if s.awaitHTTPS != nil {
 		s.awaitHTTPS(url)
 	}
-	s.builds.update(v, func(v *buildView) { v.State, v.URL = "ready", url })
+	if err := s.builds.update(v, func(v *buildView) { v.State, v.URL = "ready", url }); err != nil {
+		fmt.Fprintln(os.Stderr, "p0s:", err)
+	}
+}
+
+func setBuildOutput(v *buildView, output []byte) {
+	tail := tailBuffer{limit: buildOutputTail}
+	tail.Write(output)
+	v.Output = strings.ToValidUTF8(string(tail.data), "�")
+	v.Truncated = v.Truncated || tail.truncated
 }
 
 // Waits up to 90 seconds for https://host to answer through this machine's Caddy with a valid

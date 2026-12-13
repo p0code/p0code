@@ -196,6 +196,7 @@ func (s service) handler() http.Handler {
 	if s.builds == nil {
 		s.builds = newBuilds()
 	}
+	buildErr := s.builds.initialize(s.store)
 	mux := http.NewServeMux()
 	limit := new(rateLimit)
 	s.registerSignIn(mux)
@@ -257,6 +258,10 @@ func (s service) handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		if buildErr != nil {
+			apiError(w, 500, "failed", fmt.Errorf("load build history: %w", buildErr))
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
 }

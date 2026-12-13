@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -115,7 +119,7 @@ func TestBuildUpload(t *testing.T) {
 	if json.Unmarshal(rec.Body.Bytes(), &started) != nil {
 		t.Fatal(rec.Body)
 	}
-	if done := settle(started.Image); done.State != "failed" || !strings.Contains(done.Error, "missing script: build") {
+	if done := settle(started.Image); done.State != "failed" || !strings.Contains(done.Output, "missing script: build") {
 		t.Fatalf("failed build: %+v", done)
 	}
 	if err := s.store.access(func(st *state) error {
@@ -180,4 +184,105 @@ func TestBuiltImagesSkipPullAndArePruned(t *testing.T) {
 	if slices.Contains(calls, "image rm -- p0s-build/web:1") || !slices.Contains(calls, "image rm -- p0s-build/web:2") {
 		t.Fatalf("prune with a build in flight: %v", calls)
 	}
+}
+
+func TestLiveBuildLogsAndRecovery(t *testing.T) {
+	st := store{dir: t.TempDir()}
+	var token, session string
+	if err := st.access(func(state *state) error {
+		state.Config = config{TLS: true, Admin: "admin", BaseDomain: "apps.example.com"}
+		_, token = issue(state, "client", false)
+		_, session = issue(state, "portal", true)
+		return st.save(state)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b := newBuilds()
+	s := service{store: st, builds: b}
+	handler := s.handler()
+	v := &buildView{Image: "p0s-build/web:1", Name: "web", State: "building", At: time.Now().UTC()}
+	if err := b.add(v); err != nil {
+		t.Fatal(err)
+	}
+	input, send := io.Pipe()
+	defer input.Close()
+	defer send.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wrote := make(chan struct{})
+	writer := signalBuildLog{writer: buildLogWriter{b, v, cancel}, wrote: wrote}
+	ctx = context.WithValue(ctx, buildLogKey{}, writer)
+	done := make(chan error, 1)
+	go func() {
+		_, err := runWithInput(ctx, input, "sh", "-c", "printf 'building now\\n'; cat >/dev/null")
+		done <- err
+	}()
+	<-wrote
+	// A deployment holds this lock while it starts a container. Log reads must still finish.
+	unlock, err := lockFile(filepath.Join(st.dir, "state.lock"), syscall.LOCK_EX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{buildPath + "?image=" + v.Image, "/api/portal/builds?image=" + v.Image, "/api/portal/builds?name=web"} {
+		req := httptest.NewRequest("GET", "https://admin.apps.example.com"+path, nil)
+		if strings.HasPrefix(path, buildPath) {
+			req.Header.Set("Authorization", "Bearer "+token)
+		} else {
+			req.AddCookie(&http.Cookie{Name: cookieName, Value: session})
+		}
+		reply := httptest.NewRecorder()
+		handler.ServeHTTP(reply, req)
+		if reply.Code != 200 || !strings.Contains(reply.Body.String(), "building now") {
+			t.Fatalf("%s: %d %s", path, reply.Code, reply.Body)
+		}
+	}
+	unlock()
+	send.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := b.add(&buildView{Image: "p0s-build/web:2", Name: "web", State: "queued"}); !errors.Is(err, errBuildBusy) {
+		t.Fatalf("concurrent deployment: %v", err)
+	}
+	restarted := newBuilds()
+	if err := restarted.initialize(st); err != nil {
+		t.Fatal(err)
+	}
+	restored, ok := restarted.find(v.Image)
+	if !ok || restored.State != "failed" || !strings.Contains(restored.Error, "restarted") || !strings.Contains(restored.Output, "building now") {
+		t.Fatalf("lost interrupted build: %+v", restored)
+	}
+	if err := b.update(v, func(v *buildView) { v.State, v.Error = "failed", "broken Dockerfile" }); err != nil {
+		t.Fatal(err)
+	}
+	finished := newBuilds()
+	if err := finished.initialize(st); err != nil {
+		t.Fatal(err)
+	}
+	restored, _ = finished.find(v.Image)
+	if restored.Error != "broken Dockerfile" {
+		t.Fatalf("lost failure: %+v", restored)
+	}
+	info, err := os.Stat(filepath.Join(st.dir, "builds.json"))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("log permissions: %v %v", info, err)
+	}
+	req := httptest.NewRequest("GET", "https://admin.apps.example.com/api/portal/builds", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	reply := httptest.NewRecorder()
+	handler.ServeHTTP(reply, req)
+	if reply.Code != 401 {
+		t.Fatalf("portal accepted deploy token: %d", reply.Code)
+	}
+}
+
+type signalBuildLog struct {
+	writer io.Writer
+	wrote  chan struct{}
+}
+
+func (w signalBuildLog) Write(p []byte) (int, error) {
+	n, err := w.writer.Write(p)
+	close(w.wrote)
+	return n, err
 }
