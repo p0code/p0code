@@ -27,32 +27,53 @@ main() {
   case "$version" in ''|*[!A-Za-z0-9._-]*) fail 'Invalid release tag.' ;; esac
   work=$(mktemp -d)
   backup=
-  was_active=false
+  restart_service=false
   had_service=false
   replaced=false
   probing=false
+  caddy_changed=false
+  created_snippet=false
   cleanup() {
     status=$?
     set +e
     trap - EXIT HUP INT TERM
     if [ "$probing" = true ]; then cp -p "$work/snippet" "$snippet"; fi
+    if [ "$status" -ne 0 ]; then
+      if [ "$replaced" = true ]; then
+        if [ "$had_service" = false ]; then
+          systemctl disable --now p0server.service || true
+        else
+          systemctl stop p0server.service || true
+        fi
+      fi
+      if [ "$created_snippet" = true ]; then rm -f "$snippet"; fi
+      if [ "$caddy_changed" = true ]; then
+        cp -p "$work/Caddyfile" /etc/caddy/Caddyfile
+        systemctl reload caddy || true
+      fi
+    fi
     if [ "$status" -ne 0 ] && [ -n "$backup" ]; then
-      if [ "$replaced" = true ] && [ -f "$backup/p0s" ]; then
-        install -m 0755 "$backup/p0s" /usr/local/bin/p0s.new && mv -f /usr/local/bin/p0s.new /usr/local/bin/p0s
-        if [ -f "$backup/p0server.service" ]; then cp -p "$backup/p0server.service" /etc/systemd/system/p0server.service; fi
+      if [ "$replaced" = true ]; then
+        if [ -f "$backup/p0s" ]; then
+          install -m 0755 "$backup/p0s" /usr/local/bin/p0s.new && mv -f /usr/local/bin/p0s.new /usr/local/bin/p0s
+        else
+          rm -f /usr/local/bin/p0s
+        fi
+        if [ -f "$backup/p0server.service" ]; then
+          cp -p "$backup/p0server.service" /etc/systemd/system/p0server.service
+        else
+          rm -f /etc/systemd/system/p0server.service
+        fi
         systemctl daemon-reload || true
       fi
-      if [ "$was_active" = true ]; then
+      if [ "$restart_service" = true ]; then
         systemctl restart p0server.service || true
-      elif [ "$replaced" = true ] && [ "$had_service" = false ]; then
-        systemctl disable --now p0server.service || true
-      elif [ "$replaced" = true ]; then
-        systemctl stop p0server.service || true
       fi
       echo "Install failed. Previous binary/unit restored when available. Backup kept at $backup; check journalctl -u p0server -n 80 --no-pager." >&2
     elif [ "$status" -ne 0 ] && [ "$replaced" = true ]; then
-      systemctl disable --now p0server.service || true
-      echo 'First install failed. p0server was stopped and disabled; no previous install was available to restore. Check journalctl -u p0server -n 80 --no-pager and rerun the installer after fixing the issue.' >&2
+      rm -f /usr/local/bin/p0s /etc/systemd/system/p0server.service
+      systemctl daemon-reload || true
+      echo 'First install failed. p0server was stopped and disabled, and the new binary/unit removed; no previous install was available to restore. Check journalctl -u p0server -n 80 --no-pager and rerun the installer after fixing the issue.' >&2
     fi
     rm -rf "$work"
     exit "$status"
@@ -111,6 +132,12 @@ main() {
   id p0server >/dev/null 2>&1 || useradd --system --gid p0server --home-dir /var/lib/p0server --shell /usr/sbin/nologin p0server
   getent group docker >/dev/null || fail 'Docker must provide a docker group with access to its socket.'
   usermod -aG docker p0server
+  for file in state.json state.lock serve.lock; do
+    path=/var/lib/p0server/$file
+    if [ -e "$path" ] && [ "$(stat -c %u "$path")" != "$(id -u p0server)" ]; then
+      fail "$path is owned by another user. Stop p0server, run sudo chown -R p0server:p0server /var/lib/p0server, then rerun this installer."
+    fi
+  done
   install -d -m 0700 -o p0server -g p0server /var/lib/p0server
   mkdir -p /etc/caddy/conf.d
   snippet=/etc/caddy/conf.d/p0server.caddy
@@ -118,11 +145,12 @@ main() {
   [ ! -e "$snippet" ] || [ -f "$snippet" ] || fail "Expected a regular Caddy snippet at $snippet"
 
   systemctl cat p0server.service >/dev/null 2>&1 && had_service=true
-  systemctl is-active --quiet p0server.service && was_active=true
-  if [ -e /usr/local/bin/p0s ] || [ -e /var/lib/p0server/state.json ]; then
+  previous_state=$(systemctl show p0server.service --property=ActiveState --value)
+  if [ "$previous_state" != inactive ]; then restart_service=true; fi
+  if [ "$had_service" = true ] || [ -e /usr/local/bin/p0s ] || [ -e /var/lib/p0server/state.json ]; then
     install -d -m 0700 /var/backups/p0server
     backup=$(mktemp -d /var/backups/p0server/"$(date -u +%Y%m%dT%H%M%SZ)".XXXXXX)
-    if [ "$was_active" = true ]; then systemctl stop p0server.service; fi
+    if [ "$restart_service" = true ]; then systemctl stop p0server.service; fi
     # CLI commands take this same lock; do not snapshot a half-finished change.
     (
       flock -x 8
@@ -133,18 +161,22 @@ main() {
     chown p0server:p0server /var/lib/p0server/state.lock
     echo "Backup: $backup (contains secrets; keep it private)."
   fi
+  if [ ! -e "$snippet" ]; then created_snippet=true; fi
   if [ ! -s "$snippet" ]; then printf '# Managed by p0server\n' > "$snippet"; fi
   chown p0server:p0server "$snippet"
   chmod 0644 "$snippet"
+  sed '/^# p0server installer probe begin$/,/^# p0server installer probe end$/d' "$snippet" > "$work/clean-snippet"
+  cat "$work/clean-snippet" > "$snippet"
   # Adapt a temporary marker so relative, nested and wildcard imports work too.
   cp -p "$snippet" "$work/snippet"
   probing=true
-  printf '\nhttp://p0server-import-check.invalid {\n respond "p0server-import-check"\n}\n' >> "$snippet"
+  printf '\n# p0server installer probe begin\nhttp://p0server-import-check.invalid {\n respond "p0server-import-check"\n}\n# p0server installer probe end\n' >> "$snippet"
   caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > "$work/adapted.json" || fail 'Caddyfile could not be adapted. Check its imports and existing site definitions.'
   cp -p "$work/snippet" "$snippet"
   probing=false
   cp -p /etc/caddy/Caddyfile "$work/Caddyfile"
   if ! grep -Fq '"p0server-import-check.invalid"' "$work/adapted.json"; then
+    caddy_changed=true
     printf '\nimport /etc/caddy/conf.d/*.caddy\n' >> /etc/caddy/Caddyfile
   fi
   if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; then
@@ -158,7 +190,7 @@ main() {
   install -m 0644 "$unit" /etc/systemd/system/p0server.service
   systemctl daemon-reload
   if [ "$had_service" = false ]; then systemctl enable p0server.service; fi
-  if [ "$had_service" = false ] || [ "$was_active" = true ]; then
+  if [ "$had_service" = false ] || [ "$restart_service" = true ]; then
     systemctl restart p0server.service || fail 'Could not start p0server. Check journalctl -u p0server -n 80 --no-pager.'
     if ! curl --fail --silent --connect-timeout 2 --max-time 5 --retry 90 --retry-max-time 90 --retry-connrefused --retry-delay 1 http://127.0.0.1:3780/login -o /dev/null; then
       fail 'p0server did not become ready within 90 seconds. Check journalctl -u p0server -n 80 --no-pager.'
@@ -166,7 +198,7 @@ main() {
   else
     echo 'p0server was stopped before the upgrade and has been left stopped. Start it when ready: sudo systemctl start p0server'
   fi
-  if [ -n "$backup" ]; then
+  if [ -n "$backup" ] && [ -f "$backup/state.json" ] && grep -Eq '"base-domain"[[:space:]]*:[[:space:]]*"[^"]+"' "$backup/state.json"; then
     echo 'p0server upgraded. Existing configuration, credentials and apps were kept.'
     echo 'Panel sign-in: sudo -u p0server p0s pair'
     echo 'Link p0code: sudo -u p0server p0s connect'
