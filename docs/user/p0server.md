@@ -4,35 +4,88 @@ p0server is a standalone deployment service for a Linux VPS. It runs prebuilt Do
 
 ## Install
 
-You need Docker and Caddy running under systemd. Point a wildcard DNS record such as `*.apps.example.com` at the VPS. Add this line to your main Caddyfile if it is missing.
+Use a fresh Ubuntu 24.04 VPS with systemd, an amd64 or arm64 CPU, and enough memory and disk for your app’s Docker builds. Point a wildcard DNS record such as `*.apps.example.com` at its public IP. Remove stale AAAA records if the VPS has no working IPv6. Allow inbound TCP 80 and 443 in both the host firewall and your cloud provider's firewall; keep port 3780 private.
 
-```caddyfile
-import /etc/caddy/conf.d/*.caddy
-```
-
-Caddy’s admin endpoint must be enabled and reachable locally. The `p0server` user needs to be able to read the main Caddyfile and any imports it uses. For public HTTPS, ensure Caddy can obtain certificates for the chosen hostnames.
-
-Build on a machine with Go 1.27.1 and the repo's Node and pnpm setup, after `pnpm install`. From the repo root, run the command for your VPS architecture.
+Install curl and CA certificates if your image does not include them:
 
 ```sh
-apps/p0server/scripts/build.sh arm64 /tmp/p0s-linux-arm64
-apps/p0server/scripts/build.sh amd64 /tmp/p0s-linux-amd64
+sudo apt-get update && sudo apt-get install -y curl ca-certificates
 ```
 
-On the VPS, with the matching binary and the repo checkout available, run the following. Substitute your domain and use the amd64 filename if applicable.
+The one-line installer selects your CPU architecture and verifies the release archive's SHA-256 before installing it:
 
 ```sh
-sudo apps/p0server/scripts/install.sh /tmp/p0s-linux-arm64
-sudo systemctl restart p0server
+curl -fsSL https://github.com/p0code/p0code/releases/latest/download/p0s-install.sh | sudo sh
+```
+
+The installer installs Docker and Caddy from Ubuntu's packages if missing, creates the service user and private state directory, adds the Caddy snippet import, and starts p0server at boot. On a box with an existing Caddyfile, it preserves your sites. Caddy's local admin endpoint must be enabled. The service user needs read access to the main Caddyfile and its imports.
+
+Release assets are named `p0s-linux-amd64.tar.gz` and `p0s-linux-arm64.tar.gz`, each with a `.sha256` file. Older p0code releases do not include p0server. If the latest stable release has no installer yet, download `p0s-install.sh` from a [release containing p0server assets](https://github.com/p0code/p0code/releases), then run `sudo sh p0s-install.sh --version TAG` with that release's full tag, including any nightly suffix. No Go, Node or repo checkout is needed on the VPS.
+
+Configure your domain, substituting your own for `apps.example.com`:
+
+```sh
 sudo -u p0server p0s config set base-domain apps.example.com
 sudo -u p0server p0s config set tls on
 sudo -u p0server p0s config set admin-subdomain deploy
 sudo -u p0server p0s pair
 ```
 
-Open the printed login URL and enter the code. The default code lifetime is ten minutes and each code works once. The browser session expires after 24 hours. The installer enables the service at boot and can be rerun for an upgrade. Restart the service after replacing the binary.
+Open the printed `https://deploy.apps.example.com/login` URL and enter the code. Keep the code private: it grants full administrator access, expires after ten minutes, and works once. The browser session lasts 24 hours. If DNS or HTTPS is not ready, fix it and run `p0s pair` again for a fresh code. If OAuth sign-in fails later, a new pairing code still lets the server owner in.
 
-The service listens on `127.0.0.1:3780`. It owns `/etc/caddy/conf.d/p0server.caddy` and asks Caddy to validate and reload the main Caddyfile when routes change. Changing the base domain updates every app address. To disable TLS, first clear the admin subdomain with `sudo -u p0server p0s config set admin-subdomain ''`.
+After signing in, run `sudo -u p0server p0s connect` to link p0code. Its secret line belongs in **Settings → Deploy → Add → Your server (p0server)**. Anyone holding it can control Docker on this VPS; save it only in trusted clients. Revoke a lost line with `p0s token list` and `p0s token revoke ID`, running both as the service user.
+
+The service listens on `127.0.0.1:3780`. It owns `/etc/caddy/conf.d/p0server.caddy` and validates and reloads the main Caddyfile when routes change. Changing the base domain updates every app address and ends browser sessions. To disable TLS, first clear the admin subdomain with `sudo -u p0server p0s config set admin-subdomain ''`.
+
+### Build from source
+
+On your build machine, install the repo's Vite+ setup and Go 1.27.1, then run from the repo root:
+
+```sh
+. ~/.config/vite-plus/env
+vp install
+apps/p0server/scripts/build.sh arm64 /tmp/p0s-linux-arm64
+# Or: apps/p0server/scripts/build.sh amd64 /tmp/p0s-linux-amd64
+```
+
+Copy the matching binary plus `scripts/install.sh` and `scripts/p0server.service` to the VPS, keeping the two scripts in the same directory. Run `sudo sh install.sh /path/to/p0s-linux-arm64` there. Local binary installs trust the binary you supply; release installs verify the archive checksum.
+
+## Upgrade and recover
+
+Rerun the one-line installer to upgrade to the latest stable release, or use `sudo sh p0s-install.sh --version TAG` to select a particular release. Reinstalling keeps your configuration, credentials, and apps. An automatic install refuses to downgrade a newer release; switching to an older version requires an explicit `--version TAG`. It briefly stops a running panel, copies existing state, binary, unit, and Caddy files into a private directory under `/var/backups/p0server`, and replaces the binary. Running or failed services restart and must become ready within 90 seconds, including deployment recovery. App containers keep running during the panel restart. Only a cleanly inactive service stays stopped, and its boot setting is preserved. If startup fails, the installer restores the old binary and unit when available, restores any Caddy import it changed, and restarts a previously running or failed service. It keeps the backup and reports where to find the logs. A failed first install has no backup to restore: it stops and disables p0server, removes the new binary/unit and any snippet it created, and restores the Caddy import it changed. Fix the reported issue and rerun the installer.
+
+Backups contain OAuth secrets and app environment values. Copy them off the VPS securely and remove older ones when you no longer need them. They do **not** include Docker images, volumes, container files, or Caddy certificates; back up persistent app data separately. Avoid changing configuration or deploying while an upgrade is running.
+
+For a manual rollback, stop p0server, restore `p0s` and `p0server.service` from the printed backup directory to `/usr/local/bin/p0s` and `/etc/systemd/system/p0server.service`, then run `sudo systemctl daemon-reload` and `sudo systemctl start p0server`. If you also need to restore state, copy `state.json` to `/var/lib/p0server/state.json` while the service is stopped, with owner `p0server:p0server` and mode `0600`. Review the saved Caddy files before restoring them and reload Caddy afterward. Restoring state does not roll back changes to Docker containers.
+
+## Check the service
+
+```sh
+sudo systemctl status p0server --no-pager
+sudo journalctl -u p0server -n 80 --no-pager
+sudo -u p0server p0s config get
+sudo -u p0server docker info
+sudo -u p0server caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+curl -fsS http://127.0.0.1:3780/login >/dev/null
+```
+
+If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
+
+The unit restricts filesystem writes to its state directory, its Caddy snippet and private temporary files. Docker access still gives administrators effective root control of the VPS. Custom state or Caddy snippet paths also need a systemd override for `ReadWritePaths`; Caddy imports under home directories are hidden from the service.
+
+## Uninstall
+
+Remove deployed apps in the panel first if you want their containers and routes removed. Stopping p0server alone leaves app containers running.
+
+```sh
+sudo systemctl disable --now p0server
+sudo rm /etc/systemd/system/p0server.service /usr/local/bin/p0s
+sudo systemctl daemon-reload
+sudo rm /etc/caddy/conf.d/p0server.caddy
+sudo systemctl reload caddy
+```
+
+This keeps your state and backups for recovery, and leaves Docker, Caddy and unrelated containers installed. To permanently discard credentials and deployment history, also remove `/var/lib/p0server` and `/var/backups/p0server`, then delete the `p0server` system user and group. Remove the Caddy import line only if no other snippets use it.
 
 ## Deploy and operate apps
 

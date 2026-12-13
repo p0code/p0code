@@ -1,6 +1,7 @@
 [Unit]
 Description=p0server Docker deploy service
-After=docker.service caddy.service
+After=network-online.target docker.service caddy.service
+Wants=network-online.target
 Requires=docker.service caddy.service
 
 [Service]
@@ -11,6 +12,19 @@ ExecStart=/usr/local/bin/p0s serve
 Restart=on-failure
 RestartSec=5s
 UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/p0server -/etc/caddy/conf.d/p0server.caddy
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target
