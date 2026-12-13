@@ -112,10 +112,10 @@ const nodeDockerfile = (input: {
 const generatedDockerignore = (rootIgnore: string | null, staticOnly: boolean): string =>
   [
     GENERATED_DOCKERIGNORE_HEADER,
-    ".git",
-    ".env",
-    ".env.*",
-    "node_modules",
+    "**/.git",
+    "**/.env",
+    "**/.env.*",
+    "**/node_modules",
     ".next",
     ".p0code",
     // A static nginx image serves the folder itself, so keep package metadata out of it. Static
@@ -221,12 +221,20 @@ export const detectProject = Effect.fn("detectProject")(function* (directory: st
     );
     const framework = dependencies.next === undefined ? "node" : "next";
     const hasBuildScript = packageJson.scripts?.build !== undefined;
-    const output = hasBuildScript ? staticOutputOf(dependencies) : null;
+    const candidate = hasBuildScript ? staticOutputOf(dependencies) : null;
+    // A library built with Vite has no page to serve; a site has its entry page in the source.
+    const output =
+      candidate !== null &&
+      (yield* exists(fs, at(candidate === "build" ? "public/index.html" : "index.html")))
+        ? candidate
+        : null;
     const startScript = packageJson.scripts?.start;
     // A front end's own start script runs its dev server (`react-scripts start`, `vite`), so it
     // is built and served as files; a start script that runs anything else is a real server.
     const devServerStart =
-      startScript !== undefined && /^\s*(react-scripts start|vite)\b/.test(startScript);
+      startScript !== undefined &&
+      (/\breact-scripts\b[^&|;]*\bstart\b/.test(startScript) ||
+        /(^|[\s;&|])vite(\s+(dev|serve|preview)\b|\s+-|\s*$)/.test(startScript));
     // Without a start script a Node image would build and then exit. A folder with a build script
     // needs a real server; one without may be a static site, served from the folder itself.
     if (

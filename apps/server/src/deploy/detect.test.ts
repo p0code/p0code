@@ -126,6 +126,7 @@ describe("detectProject", () => {
           devDependencies: { vite: "7.0.0" },
         }),
         "pnpm-lock.yaml": "",
+        "index.html": "<div id=app></div>",
       },
       (directory) =>
         Effect.gen(function* () {
@@ -141,9 +142,13 @@ describe("detectProject", () => {
     await withProject(
       {
         "package.json": JSON.stringify({
-          scripts: { start: "react-scripts start", build: "react-scripts build" },
+          scripts: {
+            start: "cross-env PORT=4000 react-scripts --openssl-legacy-provider start",
+            build: "react-scripts build",
+          },
           dependencies: { "react-scripts": "5.0.1" },
         }),
+        "public/index.html": "<div id=root></div>",
       },
       (directory) =>
         Effect.gen(function* () {
@@ -166,6 +171,22 @@ describe("detectProject", () => {
           const detection = yield* detectProject(directory);
           expect(detection?.framework).toBe("node");
           expect(detection?.generated).toContain('CMD ["npm", "run", "start"]');
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("does not serve a Vite library, which has no page, as a site", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: { build: "vite build" },
+          devDependencies: { vite: "7.0.0" },
+        }),
+        "src/index.ts": "export const x = 1;",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          expect(yield* detectProject(directory)).toBeNull();
         }),
     ).pipe(Effect.runPromise);
   });
