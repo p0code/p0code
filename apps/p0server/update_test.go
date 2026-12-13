@@ -1,0 +1,200 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func testUpdater(t *testing.T) *serverUpdater {
+	t.Helper()
+	base := t.TempDir()
+	u := &serverUpdater{dataDir: filepath.Join(base, "state"), statusDir: filepath.Join(base, "updater"), unitDir: filepath.Join(base, "units"), installer: filepath.Join(base, "install.sh"), version: "0.2.7-nightly.20261213.43"}
+	for _, dir := range []string{u.dataDir, u.statusDir, u.unitDir} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{u.installer, filepath.Join(u.unitDir, "p0server-update.path"), filepath.Join(u.unitDir, "p0server-update.service")} {
+		if err := os.WriteFile(path, nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return u
+}
+
+func TestServerUpdateAPI(t *testing.T) {
+	u := testUpdater(t)
+	s := service{store: store{dir: u.dataDir}, updater: u}
+	var token, session string
+	if err := s.store.access(func(st *state) error {
+		st.Config = config{BaseDomain: "example.com", TLS: true, Admin: "deploy"}
+		_, token = issue(st, "deploy", false)
+		_, session = issue(st, "panel", true)
+		return s.store.save(st)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	call := func(method, path, body, bearer string, cookie bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://deploy.example.com"+path, strings.NewReader(body))
+		if cookie {
+			r.AddCookie(&http.Cookie{Name: cookieName, Value: session})
+		} else if bearer != "" {
+			r.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	want := func(w *httptest.ResponseRecorder, code int) {
+		t.Helper()
+		if w.Code != code {
+			t.Fatalf("got %d, want %d: %s", w.Code, code, w.Body)
+		}
+		if code >= 400 {
+			var body struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Error == "" {
+				t.Fatalf("error contract: %s", w.Body)
+			}
+		}
+	}
+	for _, route := range []struct{ method, path string }{{"GET", "/api/deploy/server"}, {"POST", "/api/deploy/server/update"}} {
+		want(call(route.method, route.path, `{}`, "", false), 401)
+		want(call(route.method, route.path, `{}`, "", true), 401)
+		want(call(route.method, route.path, `{}`, session, false), 401)
+	}
+	get := call("GET", "/api/deploy/server", "", token, false)
+	want(get, 200)
+	var view struct {
+		Version   string        `json:"version"`
+		CanUpdate bool          `json:"canUpdate"`
+		Update    *serverUpdate `json:"update"`
+	}
+	if err := json.Unmarshal(get.Body.Bytes(), &view); err != nil || view.Version != u.version || !view.CanUpdate || view.Update != nil {
+		t.Fatalf("initial server: %s", get.Body)
+	}
+	for _, body := range []string{`{}`, `{"version":"v0.2.8"}`, `{"version":"0.2.8","command":"no"}`, `{"version":"0.2.8"} {}`, `{"version":"../release"}`} {
+		want(call("POST", "/api/deploy/server/update", body, token, false), 400)
+	}
+	want(call("POST", "/api/deploy/server/update", `{"version":"0.2.7-nightly.20261213.42"}`, token, false), 409)
+	want(call("POST", "/api/deploy/server/update", fmt.Sprintf(`{"version":%q}`, u.version), token, false), 200)
+	if err := os.Remove(filepath.Join(u.unitDir, "p0server-update.path")); err != nil {
+		t.Fatal(err)
+	}
+	want(call("POST", "/api/deploy/server/update", `{"version":"0.2.8"}`, token, false), 501)
+	get = call("GET", "/api/deploy/server", "", token, false)
+	if err := json.Unmarshal(get.Body.Bytes(), &view); err != nil || view.CanUpdate || view.Update != nil {
+		t.Fatalf("old install: %s", get.Body)
+	}
+	if err := os.WriteFile(filepath.Join(u.unitDir, "p0server-update.path"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	codes := make(chan int, 8)
+	for range 8 {
+		wg.Go(func() { codes <- call("POST", "/api/deploy/server/update", `{"version":"0.2.8"}`, token, false).Code })
+	}
+	wg.Wait()
+	close(codes)
+	accepted := 0
+	for code := range codes {
+		if code == 202 {
+			accepted++
+		} else if code != 409 {
+			t.Fatalf("concurrent update: %d", code)
+		}
+	}
+	if accepted != 1 {
+		t.Fatalf("accepted %d requests", accepted)
+	}
+	want(call("POST", "/api/deploy/server/update", fmt.Sprintf(`{"version":%q}`, u.version), token, false), 409)
+	if err := u.apply(func(target string, output io.Writer) error {
+		if target != "0.2.8" {
+			t.Fatalf("installer target: %s", target)
+		}
+		get := call("GET", "/api/deploy/server", "", token, false)
+		if err := json.Unmarshal(get.Body.Bytes(), &view); err != nil || view.Update.State != "running" {
+			t.Fatalf("running state: %s", get.Body)
+		}
+		want(call("POST", "/api/deploy/server/update", `{"version":"0.2.9"}`, token, false), 409)
+		_, _ = io.WriteString(output, "installer: previous binary restored\n")
+		return errors.New("readiness failed")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A fresh handler must see the last result even though the daemon restarted.
+	h = s.handler()
+	get = call("GET", "/api/deploy/server", "", token, false)
+	if err := json.Unmarshal(get.Body.Bytes(), &view); err != nil || view.Update.State != "failed" || view.Update.Error == "" || !strings.Contains(view.Update.Output, "previous binary restored") || view.Update.At.IsZero() {
+		t.Fatalf("persisted failure: %s", get.Body)
+	}
+	want(call("POST", "/api/deploy/server/update", `{"version":"0.2.8"}`, token, false), 202)
+	if err := u.apply(func(string, io.Writer) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	status, err := u.status()
+	if err != nil || status.State != "done" || status.Target != "0.2.8" {
+		t.Fatalf("done: %+v %v", status, err)
+	}
+	if _, err := os.Stat(filepath.Join(u.dataDir, updateRequestName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("request not cleared: %v", err)
+	}
+}
+
+func TestRootUpdaterRejectsUntrustedRequests(t *testing.T) {
+	for _, kind := range []string{"invalid version", "extra fields", "symlink", "downgrade"} {
+		t.Run(kind, func(t *testing.T) {
+			u := testUpdater(t)
+			request := filepath.Join(u.dataDir, updateRequestName)
+			data := `{"version":"v0.2.8"}`
+			switch kind {
+			case "extra fields":
+				data = `{"version":"0.2.8","installer":"other"}`
+			case "downgrade":
+				data = `{"version":"0.2.6"}`
+			case "symlink":
+				path := filepath.Join(u.dataDir, "other.json")
+				if err := os.WriteFile(path, []byte(`{"version":"0.2.8"}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path, request); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind != "symlink" {
+				if err := os.WriteFile(request, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := u.apply(func(string, io.Writer) error { t.Fatal("invalid request reached installer"); return nil }); err != nil {
+				t.Fatal(err)
+			}
+			status, err := u.status()
+			if err != nil || status.State != "failed" || status.Error == "" {
+				t.Fatalf("rejected status: %+v %v", status, err)
+			}
+			if _, err := os.Lstat(request); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("request not cleared: %v", err)
+			}
+		})
+	}
+}
+
+func TestUpdateReleaseOrdering(t *testing.T) {
+	for _, pair := range [][2]string{{"0.2.7-nightly.20261213.9", "0.2.7-nightly.20261213.43"}, {"0.2.7-nightly.20261213.43", "0.2.7"}, {"0.2.7", "0.2.8-nightly.1"}, {"0.9.0", "0.10.0"}, {"0.2.7-main.9", "0.2.7-nightly.1"}, {"0.2.7-alpha.1", "0.2.7-alpha.beta"}} {
+		if compareRelease(pair[0], pair[1]) >= 0 || compareRelease(pair[1], pair[0]) <= 0 || compareRelease(pair[0], pair[0]) != 0 {
+			t.Fatalf("ordering: %v", pair)
+		}
+	}
+}

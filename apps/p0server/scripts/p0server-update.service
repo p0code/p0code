@@ -1,0 +1,13 @@
+[Unit]
+Description=Install an official p0server release
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/p0s apply-update
+TimeoutStartSec=10min
+TimeoutStopSec=120s
+UMask=0022
+PrivateTmp=true
+ProtectHome=true

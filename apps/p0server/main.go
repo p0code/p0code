@@ -59,6 +59,9 @@ func main() {
 }
 
 func cli(args []string) error {
+	if len(args) == 1 && args[0] == "apply-update" {
+		return applyServerUpdate()
+	}
 	dir := os.Getenv("P0S_DATA_DIR")
 	if dir == "" {
 		dir = "/var/lib/p0server"

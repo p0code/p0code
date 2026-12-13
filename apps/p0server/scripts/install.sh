@@ -30,6 +30,8 @@ main() {
   restart_service=false
   had_service=false
   replaced=false
+  updater_replaced=false
+  had_updater=false
   probing=false
   caddy_changed=false
   created_snippet=false
@@ -75,6 +77,19 @@ main() {
       systemctl daemon-reload || true
       echo 'First install failed. p0server was stopped and disabled, and the new binary/unit removed; no previous install was available to restore. Check journalctl -u p0server -n 80 --no-pager and rerun the installer after fixing the issue.' >&2
     fi
+    if [ "$status" -ne 0 ] && [ "$updater_replaced" = true ]; then
+      systemctl disable --now p0server-update.path || true
+      for name in install.sh p0server-update.path p0server-update.service; do
+        if [ "$name" = install.sh ]; then destination=/usr/local/lib/p0server/$name; else destination=/etc/systemd/system/$name; fi
+        if [ -n "$backup" ] && [ -f "$backup/$name" ]; then
+          cp -p "$backup/$name" "$destination.new" && mv -f "$destination.new" "$destination"
+        else
+          rm -f "$destination"
+        fi
+      done
+      systemctl daemon-reload || true
+      if [ "$had_updater" = true ]; then systemctl enable --now p0server-update.path || true; fi
+    fi
     rm -rf "$work"
     exit "$status"
   }
@@ -82,7 +97,8 @@ main() {
   trap 'exit 130' INT
   trap 'exit 143' HUP TERM
   if [ -n "$binary" ]; then
-    unit=$(dirname "$(realpath "$0")")/p0server.service
+    assets=$(dirname "$(realpath "$0")")
+    unit=$assets/p0server.service
     [ -f "$unit" ] || fail 'Local installs need p0server.service beside install.sh.'
   else
     command -v curl >/dev/null || fail 'Install curl and ca-certificates first: apt-get update && apt-get install -y curl ca-certificates'
@@ -113,11 +129,16 @@ main() {
     done
     [ "$(awk -v name="$asset" 'NF == 2 && $2 == name && length($1) == 64 && $1 !~ /[^0-9a-f]/ {n++} END {print n+0}' "$work/$asset.sha256")" = 1 ] || fail 'Release checksum must name the downloaded archive.'
     (cd "$work" && sha256sum --check "$asset.sha256") || fail 'Checksum verification failed; nothing was installed.'
-    tar -xzf "$work/$asset" -C "$work" p0s p0server.service
+    tar -xzf "$work/$asset" -C "$work" p0s install.sh p0server.service p0server-update.path p0server-update.service
+    assets=$work
     binary=$work/p0s
     unit=$work/p0server.service
+    [ "$("$binary" --version)" = "p0s ${version#v}" ] || fail 'Release archive contains a different p0server version; nothing was installed.'
   fi
 
+  for name in install.sh p0server-update.path p0server-update.service; do
+    [ -f "$assets/$name" ] && [ ! -L "$assets/$name" ] || fail "Installer assets need $name beside install.sh."
+  done
   command -v curl >/dev/null || fail 'Install curl and ca-certificates first.'
   for dependency in docker caddy; do
     if ! command -v "$dependency" >/dev/null; then
@@ -144,6 +165,7 @@ main() {
   [ ! -L "$snippet" ] || fail "Expected a regular Caddy snippet at $snippet"
   [ ! -e "$snippet" ] || [ -f "$snippet" ] || fail "Expected a regular Caddy snippet at $snippet"
 
+  systemctl is-enabled --quiet p0server-update.path 2>/dev/null && had_updater=true
   systemctl cat p0server.service >/dev/null 2>&1 && had_service=true
   previous_state=$(systemctl show p0server.service --property=ActiveState --value)
   if [ "$previous_state" != inactive ]; then restart_service=true; fi
@@ -152,13 +174,14 @@ main() {
     backup=$(mktemp -d /var/backups/p0server/"$(date -u +%Y%m%dT%H%M%SZ)".XXXXXX)
     if [ "$restart_service" = true ]; then systemctl stop p0server.service; fi
     # CLI commands take this same lock; do not snapshot a half-finished change.
+    # Create as the service user and only open read-only as root: state paths are untrusted.
+    runuser -u p0server -- sh -c 'umask 077; : >> /var/lib/p0server/state.lock'
     (
       flock -x 8
-      for file in /var/lib/p0server/state.json /usr/local/bin/p0s /etc/systemd/system/p0server.service "$snippet" /etc/caddy/Caddyfile; do
+      for file in /var/lib/p0server/state.json /usr/local/bin/p0s /etc/systemd/system/p0server.service /usr/local/lib/p0server/install.sh /etc/systemd/system/p0server-update.path /etc/systemd/system/p0server-update.service "$snippet" /etc/caddy/Caddyfile; do
         if [ -f "$file" ]; then cp -p "$file" "$backup/$(basename "$file")"; fi
       done
-    ) 8>/var/lib/p0server/state.lock
-    chown p0server:p0server /var/lib/p0server/state.lock
+    ) 8</var/lib/p0server/state.lock
     echo "Backup: $backup (contains secrets; keep it private)."
   fi
   if [ ! -e "$snippet" ]; then created_snippet=true; fi
@@ -188,7 +211,16 @@ main() {
   install -m 0755 "$binary" /usr/local/bin/p0s.new
   mv -f /usr/local/bin/p0s.new /usr/local/bin/p0s
   install -m 0644 "$unit" /etc/systemd/system/p0server.service
+  install -d -m 0755 -o root -g root /usr/local/lib/p0server
+  install -d -m 2750 -o root -g p0server /var/lib/p0server-updater
+  updater_replaced=true
+  for name in install.sh p0server-update.path p0server-update.service; do
+    if [ "$name" = install.sh ]; then destination=/usr/local/lib/p0server/$name; else destination=/etc/systemd/system/$name; fi
+    install -m 0644 -o root -g root "$assets/$name" "$destination.new"
+    mv -f "$destination.new" "$destination"
+  done
   systemctl daemon-reload
+  systemctl enable --now p0server-update.path
   if [ "$had_service" = false ]; then systemctl enable p0server.service; fi
   if [ "$had_service" = false ] || [ "$restart_service" = true ]; then
     systemctl restart p0server.service || fail 'Could not start p0server. Check journalctl -u p0server -n 80 --no-pager.'
