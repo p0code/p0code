@@ -162,9 +162,20 @@ const staticBuildDockerfile = (input: {
  * that render on a server are left out: serving their build folder as files would not work.
  */
 const staticOutputOf = (dependencies: Readonly<Record<string, string>>): string | null => {
-  if (["@sveltejs/kit", "nuxt", "astro", "@remix-run/dev"].some((name) => name in dependencies)) {
-    return null;
-  }
+  const rendersOnServer = [
+    "@sveltejs/kit",
+    "nuxt",
+    "astro",
+    "@remix-run/dev",
+    "@solidjs/start",
+    "@tanstack/react-start",
+    "@tanstack/solid-start",
+    "@builder.io/qwik-city",
+    "@analogjs/platform",
+    "vinxi",
+    "waku",
+  ];
+  if (rendersOnServer.some((name) => name in dependencies)) return null;
   if ("react-scripts" in dependencies) return "build";
   if ("vite" in dependencies) return "dist";
   return null;

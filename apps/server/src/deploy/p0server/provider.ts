@@ -149,28 +149,39 @@ const sentence = (text: string): string => {
 const clip = (text: string, length: number): string =>
   text.length > length ? `${text.slice(0, length - 1)}…` : text;
 
-/** The newest non-empty line of the build output, without BuildKit's step prefix. */
+/** Build output lines without BuildKit's `#5 0.300` step prefix. */
+const outputLines = (output: string | undefined): ReadonlyArray<string> =>
+  (output ?? "").split("\n").map((text) => text.replace(/^#\d+(?: \d+\.\d+)? ?/, "").trim());
+
+/** The newest non-empty line of the build output. */
 const lastOutputLine = (output: string | undefined): string | undefined => {
-  const line = output
-    ?.split("\n")
-    .map((text) => text.replace(/^#\d+(?: \d+\.\d+)? ?/, "").trim())
-    .findLast((text) => text !== "" && text !== "DONE" && !/^DONE \d/.test(text));
+  const line = outputLines(output).findLast(
+    (text) => text !== "" && text !== "DONE" && !/^DONE \d/.test(text),
+  );
   return line === undefined ? undefined : clip(line, 160);
 };
 
-/**
- * One line for a failed build: older servers put the whole build output in `error`, so this
- * keeps its first line and Docker's own `ERROR:` line, and leaves the rest to the logs.
- */
-export const buildFailureMessage = (build: BuildView): string => {
-  const lines = (build.error ?? "").split("\n").map((line) => line.trim());
-  const head = (lines[0] ?? "").replace(/:$/, "");
-  const cause = lines
+/** Docker's last `ERROR:` line, without its `failed to solve:` wrapping. */
+const dockerError = (text: string | undefined): string | undefined =>
+  outputLines(text)
     .findLast((line) => line.startsWith("ERROR:"))
     ?.replace(/^ERROR:\s*(failed to build:\s*)?(failed to solve:\s*)?/, "");
-  const step = cause?.match(
-    /process "\/bin\/sh -c (.*)" did not complete successfully: exit code: (\d+)/s,
-  );
+
+const failedStep = (cause: string | undefined) =>
+  cause?.match(/process "\/bin\/sh -c (.*)" did not complete successfully: exit code: (\d+)/s);
+
+/**
+ * One line for a failed build: its first line and the command that failed, leaving the rest to
+ * the logs. Older servers put the build output in `error`; newer ones keep it in `output`.
+ */
+export const buildFailureMessage = (build: BuildView): string => {
+  // Newer servers point at the build output "below"; here that is the Logs button.
+  const head = (build.error?.split("\n", 1)[0] ?? "")
+    .trim()
+    .replace(/\s*Check the build output\b.*$/i, "")
+    .replace(/[.:]$/, "");
+  const cause = dockerError(build.error);
+  const step = failedStep(cause) ?? failedStep(dockerError(build.output));
   const reason =
     step?.[1] !== undefined && step[2] !== undefined
       ? `\`${clip(step[1].replaceAll('\\"', '"'), 120)}\` exited with code ${step[2]}`

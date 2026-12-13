@@ -49,15 +49,16 @@ keeps the patterns from your own root `.dockerignore`. It understands Next.js, N
 `start` script, Vite and Create React App sites (built, then served by nginx with routes falling
 back to `index.html`), plain static folders, and `yarn.lock` besides `bun.lock`, `pnpm-lock.yaml` and
 `package-lock.json`. A static folder is served as-is only when it has no build script; package
-files, `.npmrc`, lockfiles and `src` are left out of that image. Edit or delete the generated
+files, `.npmrc` and lockfiles are left out of that image. Edit or delete the generated
 Dockerfile whenever you like — a Dockerfile you wrote is always used instead. p0code never
 overwrites the generated Dockerfile, so delete it to get a fresh one on the next deploy. `.env`
 files at any depth stay out of the image, except `.env.example` and `.env.sample` in a project that
 builds; add a `!` line
 such as `!.env.production` to your `.dockerignore` to ship one on purpose.
 
-Roll back on the header button restores Docker's previous image. Providers that cannot target a
-specific deployment hide the button; providers that can, roll back to the shown deployment.
+Roll back on the header button restores Docker's previous image. Docker and p0server keep only the
+previous image, so their deploys offer **Roll back**; providers that can target a specific
+deployment offer **Roll back to this**.
 
 ## Remote servers over SSH
 

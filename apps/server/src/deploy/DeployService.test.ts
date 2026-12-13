@@ -589,7 +589,8 @@ describe("DeployService", () => {
           (entry) => entry.projectId === PROJECT,
         );
         assert.strictEqual(newest?.deploymentId, "dpl_previous");
-        assert.strictEqual(newest?.state, "queued");
+        // Recorded as the provider reports it, so a finished rollback is not left Queued.
+        assert.strictEqual(newest?.state, "ready");
         assert.deepStrictEqual(yield* deploy.domains(PROJECT), [
           { name: "acme.app", verified: true },
         ]);

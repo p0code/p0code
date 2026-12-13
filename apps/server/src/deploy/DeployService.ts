@@ -617,6 +617,13 @@ const make = Effect.gen(function* () {
     // The rollback already happened, so a failure to record it must not report it as failed.
     yield* Effect.gen(function* () {
       const previous = yield* store.getRecord(account.id, result.deploymentId);
+      // Some providers finish a rollback before answering; the overview should not say Queued.
+      const state = yield* provider
+        .deploymentStatus({ account: ref, deploymentId: result.deploymentId })
+        .pipe(
+          Effect.map((status) => status.state),
+          Effect.orElseSucceed(() => "queued" as const),
+        );
       yield* store.insertRecord({
         pluginId: account.pluginId,
         accountId: account.id,
@@ -628,7 +635,7 @@ const make = Effect.gen(function* () {
         environment: previous?.environment ?? mapping.defaultEnvironment,
         branch: previous?.branch ?? null,
         url: result.url ?? previous?.url ?? null,
-        state: "queued",
+        state,
         createdAt: DateTime.formatIso(yield* DateTime.now),
       });
     }).pipe(

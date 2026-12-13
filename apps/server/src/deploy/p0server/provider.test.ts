@@ -172,7 +172,7 @@ describe("packing", () => {
   });
 
   it.effect(
-    "keeps example env files with p0code's ignore file, without walking ignored folders",
+    "keeps example env files, also in folders the project ignores, without walking node_modules",
     () =>
       Effect.gen(function* () {
         const root = yield* Effect.promise(() =>
@@ -181,6 +181,8 @@ describe("packing", () => {
             "server.js": "",
             ".env": "SECRET=1",
             ".env.example": "SECRET=",
+            "fixtures/.env.example": "",
+            "fixtures/data.json": "",
             "node_modules/x/.env.example": "",
           }),
         );
@@ -190,7 +192,7 @@ describe("packing", () => {
           await NodeFSP.mkdir(NodePath.join(root, ".p0code"));
           await NodeFSP.writeFile(
             NodePath.join(root, ".p0code/Dockerfile.dockerignore"),
-            detection?.generatedDockerignore ?? "",
+            `${detection?.generatedDockerignore ?? ""}fixtures\n!**/.env.example\n`,
           );
           await NodeFSP.writeFile(
             NodePath.join(root, ".p0code/Dockerfile"),
@@ -207,6 +209,7 @@ describe("packing", () => {
         assert.deepStrictEqual(files, [
           ".env.example",
           ".p0code/Dockerfile",
+          "fixtures/.env.example",
           "package.json",
           "server.js",
         ]);
@@ -316,6 +319,27 @@ describe("build reports", () => {
     assert.strictEqual(
       buildFailureMessage({ ...build, error: dump }),
       "Docker build failed: `npm run build` exited with code 2. Open Logs for the build output.",
+    );
+    // Newer servers keep the output apart and point at it "below".
+    assert.strictEqual(
+      buildFailureMessage({
+        ...build,
+        error:
+          "The project could not be built. Check the build output below, fix the error and deploy again.",
+        output: [
+          "#5 [2/2] RUN npm run build",
+          '#5 ERROR: process "/bin/sh -c npm run build" did not complete successfully: exit code: 2',
+          "------",
+        ].join("\n"),
+      }),
+      "The project could not be built: `npm run build` exited with code 2. Open Logs for the build output.",
+    );
+    assert.strictEqual(
+      buildFailureMessage({
+        ...build,
+        error: "The build exceeded the 30-minute limit. Check the build output and try again.",
+      }),
+      "The build exceeded the 30-minute limit. Open Logs for the build output.",
     );
     assert.strictEqual(
       buildFailureMessage({ ...build, error: "deploy failed: port 3000 is not listening" }),
