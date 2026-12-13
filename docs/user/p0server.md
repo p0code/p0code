@@ -107,7 +107,7 @@ A new build only takes traffic once it is healthy. If it fails to build, crashes
 
 p0code uses the project's Dockerfile. Without one, it writes `.p0code/Dockerfile` for Next.js, Node (with a `start` script, listening on `PORT`, which is 3000), a Vite or Create React App site (built, then served with routes falling back to `index.html`), or a static folder.
 
-The upload never includes `.git`, `.env` and `.env.*` files, or `node_modules` folders, wherever they are in the project. `.env.example` and `.env.sample` are included. To ship one of the others on purpose, bring it back with a `!` line in `.dockerignore`, such as `!.env.production`. Everything else `.dockerignore` excludes stays behind too. The upload is limited to 512 MB once packed.
+The upload never includes `.git`, `.env` and `.env.*` files, or `node_modules` folders, wherever they are in the project. `.env.example` and `.env.sample` are included. To ship one of the others on purpose, bring it back with a `!` line in `.dockerignore`, such as `!.env.production`. Everything else `.dockerignore` excludes stays behind too. p0code limits the upload to 512 MB once packed, and sends its size, so the server sets aside only that much disk.
 
 p0server builds one project at a time and keeps the current and previous images of each app, so **Roll back** works without a registry. It always returns to the deploy before the current one.
 
@@ -115,7 +115,7 @@ Set an app's variables, such as `DATABASE_URL`, on its page in the web panel. Th
 
 Whoever holds the line `p0s connect` printed controls Docker on the server. To cut off a machine, run `p0s token list`, then `p0s token revoke <id>`.
 
-API: `POST /api/deploy/docker/builds?name=<app>&dockerfile=<path>` with a tar or tar.gz build context as the body, plus an optional `X-Deploy-Env` header holding base64 JSON variables. It answers 202 with an image name. Then `GET /api/deploy/docker/builds?image=<image>` reports `queued`, `building`, `deploying`, `ready` (with `url`) or `failed` (with `error` and the end of the build output). Only API tokens can use these routes.
+API: `POST /api/deploy/docker/builds?name=<app>&dockerfile=<path>` with a tar or tar.gz build context as the body, plus an optional `X-Deploy-Env` header holding base64 JSON variables. It answers 202 with an image name. The server takes at most 2 GiB. Before reading the body it sets aside disk for it plus a 256 MiB margin: the `Content-Length` when the request sends one, otherwise the full 2 GiB, so send the length when you can. Then `GET /api/deploy/docker/builds?image=<image>` reports `queued`, `building`, `deploying`, `ready` (with `url`) or `failed` (with `error` and the end of the build output). Only API tokens can use these routes.
 
 ## The web panel
 

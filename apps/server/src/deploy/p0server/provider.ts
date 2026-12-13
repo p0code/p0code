@@ -367,7 +367,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
   const buildOf = (connection: Connection, image: string) =>
     get(connection, `${BUILDS}?image=${encodeURIComponent(image)}`, BuildView).pipe(
       Effect.asSome,
-      // p0server keeps builds in memory: after a restart the app says whether it went live.
+      // A server without this build on record (older, or it has been pruned) leaves the app to say whether it went live.
       Effect.catchIf(
         (error: P0ServerHttpError) => error.status === 404,
         () => Effect.succeed(Option.none<BuildView>()),
