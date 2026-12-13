@@ -130,6 +130,22 @@ describe("Dokploy deploy provider", () => {
     }).pipe(Effect.provide(test.layer));
   });
 
+  it.effect("marks a revoked key expired and allows relinking without signing out", () => {
+    let revoked = false;
+    const test = fixture(() => (revoked ? json({ message: token }, 401) : json([])));
+    return Effect.gen(function* () {
+      const provider = yield* createDokployDeployProvider({ storage: test.storage });
+      yield* provider.link({ account, token });
+      revoked = true;
+      assert.equal((yield* provider.listProjects(account).pipe(Effect.result))._tag, "Failure");
+      assert.equal((yield* provider.status(account)).state, "expired");
+      revoked = false;
+      yield* provider.link({ account, token });
+      assert.equal((yield* provider.status(account)).state, "linked");
+      assert.equal((yield* provider.listProjects(account))[0]?.id, "p0code:create");
+    }).pipe(Effect.provide(test.layer));
+  });
+
   it.effect("reports unreachable servers without reflecting transport errors", () => {
     const test = fixture(() => {
       throw new Error(token);
@@ -398,6 +414,167 @@ describe("Dokploy deploy provider", () => {
           test.requests.some((request) => request.url.endsWith("saveBuildType")),
           false,
         );
+        yield* provider.unlink(account);
+        assert.equal(test.stored.size, 0);
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    },
+  );
+
+  it.effect(
+    "recovers auto-create initialization/deletion, isolates preview, and keeps real domain URLs",
+    () => {
+      let collision = true;
+      let projectCreated = false;
+      let applications: { applicationId: string; name: string }[] = [];
+      const createdNames: string[] = [];
+      let failBuild = true;
+      let uploadStatus = 400;
+      let livePath = "/api";
+      const test = fixture((request) => {
+        switch (new URL(request.url).pathname) {
+          case "/api/project.all":
+            return json(
+              collision
+                ? [{ projectId: "other", name: "site", environments: [] }]
+                : projectCreated
+                  ? [
+                      {
+                        projectId: "owned",
+                        name: "site",
+                        environments: [
+                          {
+                            environmentId: "staging",
+                            name: "staging",
+                            isDefault: false,
+                            applications: [],
+                          },
+                          {
+                            environmentId: "production",
+                            name: "production",
+                            isDefault: true,
+                            applications,
+                          },
+                        ],
+                      },
+                    ]
+                  : [],
+            );
+          case "/api/project.create":
+            projectCreated = true;
+            return json({
+              project: { projectId: "owned" },
+              environment: { environmentId: "production" },
+            });
+          case "/api/application.create": {
+            const data = body(request);
+            if (
+              !data ||
+              typeof data !== "object" ||
+              !("name" in data) ||
+              typeof data.name !== "string"
+            )
+              throw new Error("Missing app name");
+            assert.equal("environmentId" in data ? data.environmentId : undefined, "production");
+            createdNames.push(data.name);
+            const app = { applicationId: `app-${createdNames.length}`, name: data.name };
+            applications.push(app);
+            return json(app);
+          }
+          case "/api/application.saveBuildType":
+            if (failBuild) {
+              failBuild = false;
+              return json({}, 400);
+            }
+            return json(true);
+          case "/api/deployment.all":
+            return json([]);
+          case "/api/application.dropDeployment":
+            return json(uploadStatus === 200 ? true : {}, uploadStatus);
+          case "/api/application.one":
+            return json({
+              applicationId: "app",
+              domains: [
+                { host: "disabled.example.com", https: true, enabled: false },
+                { host: "*.example.com", https: true },
+                { host: "preview.example.com", https: true, domainType: "preview" },
+                {
+                  host: "site.example.com",
+                  https: false,
+                  path: livePath,
+                  enabled: true,
+                  domainType: "application",
+                },
+                {
+                  host: "site.example.com",
+                  https: false,
+                  path: "/second",
+                  enabled: true,
+                  domainType: "application",
+                },
+              ],
+            });
+          default:
+            throw new Error("Unexpected route");
+        }
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        yield* fs.makeDirectory(path.join(root, "bundle"));
+        yield* fs.writeFileString(path.join(root, "bundle", "index.html"), "test");
+        const provider = yield* createDokployDeployProvider({ storage: test.storage });
+        yield* provider.link({ account, token });
+        const input = {
+          account,
+          target: { kind: "docker-app" as const, id: "p0code:create" },
+          source: {
+            kind: "local-build" as const,
+            projectRoot: root,
+            directory: path.join(root, "bundle"),
+            projectName: "site",
+            projectId: ProjectId.make("original-project"),
+          },
+          environment: "preview" as const,
+        };
+        assert.equal((yield* provider.deploy(input).pipe(Effect.result))._tag, "Failure");
+        assert.equal(createdNames.length, 0);
+        collision = false;
+        assert.equal((yield* provider.deploy(input).pipe(Effect.result))._tag, "Failure");
+        assert.deepEqual(createdNames, ["site-preview"]);
+        assert.equal((yield* provider.deploy(input).pipe(Effect.result))._tag, "Failure");
+        assert.equal(createdNames.length, 1);
+        uploadStatus = 500;
+        const uncertain = yield* provider.deploy(input);
+        assert.equal(uncertain.url, "http://site.example.com/api");
+        assert.equal(
+          (yield* provider.deploymentStatus({ account, deploymentId: uncertain.deploymentId }))
+            .state,
+          "queued",
+        );
+        livePath = "/changed";
+        yield* TestClock.adjust("31 seconds");
+        assert.equal(
+          (yield* provider.deploymentStatus({ account, deploymentId: uncertain.deploymentId })).url,
+          "http://site.example.com/changed",
+        );
+        assert.deepEqual(
+          yield* provider.listDomains({
+            account,
+            target: input.target,
+            projectId: input.source.projectId,
+            environment: "production",
+          }),
+          [
+            { name: "site.example.com", url: "http://site.example.com/changed" },
+            { name: "site.example.com", url: "http://site.example.com/second" },
+          ],
+        );
+        applications = [];
+        uploadStatus = 200;
+        yield* provider.deploy(input);
+        yield* provider.deploy({ ...input, environment: "production" });
+        assert.deepEqual(createdNames, ["site-preview", "site-preview", "site"]);
         yield* provider.unlink(account);
         assert.equal(test.stored.size, 0);
       }).pipe(Effect.scoped, Effect.provide(test.layer));

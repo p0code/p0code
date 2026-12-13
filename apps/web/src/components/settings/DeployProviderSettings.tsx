@@ -697,7 +697,7 @@ function DeployAccountCard({
             ) : undefined
           }
         >
-          {account.teamId ? (
+          {account.teamId && !provider?.link ? (
             <p className="py-1 font-mono text-xs text-muted-foreground">
               {gt`Team: ${{ team: account.teamId }}`}
             </p>

@@ -735,20 +735,6 @@ const make = Effect.gen(function* () {
         if (account.pluginId !== input.pluginId) {
           return yield* fail("unknown-account", "This account belongs to another provider.");
         }
-        if (
-          (input.label !== undefined && input.label !== account.label) ||
-          (input.teamId !== undefined && input.teamId !== account.teamId)
-        ) {
-          yield* store.updateAccount(account.id, {
-            ...(input.label === undefined ? {} : { label: input.label }),
-            ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
-          });
-          account = {
-            ...account,
-            ...(input.label === undefined ? {} : { label: input.label }),
-            ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
-          };
-        }
       } else {
         const activeProfileId = yield* activeProfile;
         account = {
@@ -764,7 +750,10 @@ const make = Effect.gen(function* () {
       }
       const result = yield* provider
         .link({
-          account: refOf(account),
+          account: {
+            ...refOf(account),
+            ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
+          },
           ...(input.token === undefined ? {} : { token: input.token }),
         })
         .pipe(
@@ -772,8 +761,11 @@ const make = Effect.gen(function* () {
           // A new account the provider refused is not kept.
           Effect.tapError(() => (created ? store.deleteAccount(account.id) : Effect.void)),
         );
-      if (result._tag === "linked" && result.teamId !== undefined && account.teamId === null) {
-        yield* store.updateAccount(account.id, { teamId: result.teamId });
+      if (result._tag === "linked") {
+        yield* store.updateAccount(account.id, {
+          label: input.label ?? account.label,
+          teamId: result.teamId ?? input.teamId ?? account.teamId,
+        });
       }
       return { accountId: account.id, result };
     }),

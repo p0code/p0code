@@ -12,6 +12,11 @@ const MAX_FILES = 10_000;
 const isPluginError = Schema.is(PluginError);
 const privateNames = new Set([
   ".git",
+  ".git-credentials",
+  ".hg",
+  ".svn",
+  ".docker",
+  ".terraform",
   "node_modules",
   ".ssh",
   ".aws",
@@ -31,6 +36,8 @@ const privateNames = new Set([
   ".htpasswd",
   ".credentials",
   "credentials.json",
+  "credentials",
+  "auth.json",
 ]);
 const forbidden = (name: string) => {
   const lower = name.toLowerCase();
@@ -38,8 +45,8 @@ const forbidden = (name: string) => {
     privateNames.has(lower) ||
     lower.startsWith(".env") ||
     /^\.dev\.vars(?:\..+)?$/.test(lower) ||
-    /^id_(?:rsa|ed25519|ecdsa|dsa)(?:\..+)?$/.test(lower) ||
-    /\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$/.test(lower)
+    /(?:^|_)id_(?:rsa|ed25519|ecdsa|dsa)(?:[._].+)?$/.test(lower) ||
+    /\.(?:pem|key|p8|ppk|tfstate|p12|pfx|jks|keystore|kdbx)(?:\.backup)?$/.test(lower)
   );
 };
 
@@ -64,6 +71,7 @@ export const packProject = Effect.fn("Dokploy.packProject")(
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => line.startsWith("!"))
+      .filter((line) => line.includes("/") || line.includes("**") || !/^[*?\[]/.test(line.slice(1)))
       .map(
         (line) =>
           line

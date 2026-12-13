@@ -52,7 +52,11 @@ const descriptor: DeployProviderDescriptor = {
   },
 };
 
-const Credentials = Schema.Struct({ origin: Schema.String, key: Schema.String });
+const Credentials = Schema.Struct({
+  origin: Schema.String,
+  key: Schema.String,
+  expired: Schema.optionalKey(Schema.Boolean),
+});
 const Receipt = Schema.Struct({
   origin: Schema.String,
   applicationId: Schema.String,
@@ -61,6 +65,7 @@ const Receipt = Schema.Struct({
   submittedAt: Schema.Number,
   url: Schema.optionalKey(Schema.String),
   message: Schema.optionalKey(Schema.String),
+  urlCheckedAt: Schema.optionalKey(Schema.Number),
 });
 const AppMapping = Schema.Struct({ applicationId: Schema.String, initialized: Schema.Boolean });
 const OwnedProject = Schema.Struct({ projectId: Schema.String });
@@ -131,6 +136,11 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
     key: string,
     value: string,
   ) {
+    if (
+      key !== "credentials" &&
+      Option.isNone(yield* storage.get(storageKey(account, "credentials")))
+    )
+      return yield* new PluginError({ message: "This Dokploy account was unlinked." });
     const name = storageKey(account, key);
     const indexKey = storageKey(account, "key-index");
     const stored = yield* storage.get(indexKey);
@@ -151,12 +161,36 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
   }, storageLock.withPermit);
   const write = (account: DeployAccountRef, key: string, value: unknown) =>
     put(account, key, JSON.stringify(value));
+  const drop = Effect.fn("Dokploy.drop")(function* (account: DeployAccountRef, key: string) {
+    const name = storageKey(account, key);
+    const keys = (yield* read(account, "key-index", Schema.Array(Schema.String))) ?? [];
+    yield* storage.remove(name);
+    yield* storage.set(
+      storageKey(account, "key-index"),
+      yield* encodeKeyIndex(keys.filter((item) => item !== name)).pipe(
+        Effect.mapError(() => new PluginError({ message: "Could not encode Dokploy key index." })),
+      ),
+    );
+  }, storageLock.withPermit);
   const clientFor = Effect.fn("Dokploy.clientFor")(function* (account: DeployAccountRef) {
     const credentials = yield* read(account, "credentials", Credentials);
     if (!credentials)
       return yield* new PluginError({ message: "Link your Dokploy URL and API key first." });
+    if (credentials.expired)
+      return yield* new PluginError({
+        message: "Dokploy API key expired or was revoked. Relink this account with a new key.",
+      });
     const origin = yield* validateOrigin(credentials.origin);
-    return makeClient(http, origin, credentials.key);
+    return makeClient(
+      http,
+      origin,
+      credentials.key,
+      Effect.gen(function* () {
+        const current = yield* read(account, "credentials", Credentials);
+        if (current?.key === credentials.key && current.origin === origin)
+          yield* write(account, "credentials", { ...credentials, expired: true });
+      }),
+    );
   });
   const domains = Effect.fn("Dokploy.domains")(function* (
     account: DeployAccountRef,
@@ -207,17 +241,17 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
             .filter((item) => !receipt.previousIds.includes(item.deploymentId))
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
     const missing = receipt.deploymentId !== undefined && !deployment;
-    if (deployment && !receipt.deploymentId)
-      yield* write(account, `deployment:${id}`, {
-        ...receipt,
-        deploymentId: deployment.deploymentId,
-      });
+    const resolvedReceipt =
+      deployment && !receipt.deploymentId
+        ? { ...receipt, deploymentId: deployment.deploymentId }
+        : receipt;
+    if (resolvedReceipt !== receipt) yield* write(account, `deployment:${id}`, resolvedReceipt);
     if (deployment || expired || missing) {
       const pendingKey = storageKey(account, `pending:${client.origin}:${receipt.applicationId}`);
       const pending = yield* storage.get(pendingKey);
       if (Option.isSome(pending) && pending.value === id) yield* storage.remove(pendingKey);
     }
-    return { receipt, deployment, expired, missing };
+    return { receipt: resolvedReceipt, deployment, expired, missing };
   });
 
   const provider: DeployProvider = {
@@ -232,16 +266,27 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
       yield* write(input.account, "credentials", { origin, key });
       return { _tag: "linked", accountLabel: origin, teamId: origin, warnings };
     }),
-    unlink: Effect.fn("Dokploy.unlink")(function* (account) {
-      const keys = (yield* read(account, "key-index", Schema.Array(Schema.String))) ?? [];
-      for (const key of keys) yield* storage.remove(key);
-      yield* storage.remove(storageKey(account, "credentials"));
-      yield* storage.remove(storageKey(account, "key-index"));
-    }, storageLock.withPermit),
+    unlink: Effect.fn("Dokploy.unlink")(
+      function* (account) {
+        const keys = (yield* read(account, "key-index", Schema.Array(Schema.String))) ?? [];
+        for (const key of keys) yield* storage.remove(key);
+        yield* storage.remove(storageKey(account, "credentials"));
+        yield* storage.remove(storageKey(account, "key-index"));
+      },
+      storageLock.withPermit,
+      lock.withPermit,
+    ),
     status: Effect.fn("Dokploy.status")(function* (account) {
       const credentials = yield* read(account, "credentials", Credentials);
       return credentials
-        ? { state: "linked", accountLabel: credentials.origin, message: null, warnings }
+        ? {
+            state: credentials.expired ? "expired" : "linked",
+            accountLabel: credentials.origin,
+            message: credentials.expired
+              ? "Dokploy API key expired or was revoked. Relink this account with a new key."
+              : null,
+            warnings,
+          }
         : { state: "unlinked", accountLabel: null, message: null };
     }),
     listProjects: Effect.fn("Dokploy.listProjects")(function* (account) {
@@ -315,7 +360,7 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
             if (projects.some((item) => item.name === name))
               return yield* new PluginError({
                 message:
-                  "A Dokploy project with this name already exists. Select its application explicitly, or rename the local project.",
+                  "A Dokploy project with this name already exists. Select or create its application in Dokploy, then choose that application here; or rename the local project.",
               });
             const created = yield* client.createProject(name);
             environmentId = created.environment.environmentId;
@@ -359,20 +404,23 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
       yield* put(input.account, `pending:${client.origin}:${applicationId}`, deploymentId);
       const upload = yield* client.upload(applicationId, bundle.bytes).pipe(Effect.result);
       if (upload._tag === "Failure" && !isUncertainUpload(upload.failure.cause)) {
-        yield* storage.remove(pendingKey);
+        yield* drop(input.account, `pending:${client.origin}:${applicationId}`);
+        yield* drop(input.account, `deployment:${deploymentId}`);
         return yield* upload.failure;
       }
+      const queuedAt = yield* Clock.currentTimeMillis;
       const url = (yield* domains(input.account, applicationId).pipe(
         Effect.orElseSucceed(() => []),
       ))[0]?.url;
       yield* write(input.account, `deployment:${deploymentId}`, {
         ...receipt,
-        submittedAt: yield* Clock.currentTimeMillis,
+        submittedAt: queuedAt,
+        urlCheckedAt: yield* Clock.currentTimeMillis,
         ...(url ? { url } : {}),
         ...(upload._tag === "Failure"
           ? {
               message:
-                "Upload confirmation was lost. Checking Dokploy for a deployment; avoid retrying until the queue timeout.",
+                "Upload confirmation was lost. Checking Dokploy for ten minutes after the upload attempt; avoid retrying until then.",
             }
           : {}),
       });
@@ -383,7 +431,18 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
         input.account,
         input.deploymentId,
       );
-      const url = receipt.url;
+      let url = receipt.url;
+      const now = yield* Clock.currentTimeMillis;
+      if (!receipt.urlCheckedAt || now - receipt.urlCheckedAt >= 30_000) {
+        const fresh = yield* domains(input.account, receipt.applicationId).pipe(Effect.result);
+        if (fresh._tag === "Success") url = fresh.success[0]?.url;
+        const { url: _previousUrl, ...rest } = receipt;
+        yield* write(input.account, `deployment:${input.deploymentId}`, {
+          ...rest,
+          ...(url ? { url } : {}),
+          urlCheckedAt: now,
+        });
+      }
       const states = {
         running: "building",
         done: "ready",
@@ -397,7 +456,7 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
         ...(expired
           ? {
               message:
-                "Dokploy did not create a deployment record within ten minutes. Check Dokploy; you can deploy again.",
+                "Dokploy did not create a deployment record within ten minutes after upload. Check Dokploy; you can deploy again.",
             }
           : missing
             ? { message: "This deployment record was removed from Dokploy." }
@@ -450,11 +509,17 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
       if (target.id !== NewTarget) return yield* domains(account, target.id);
       if (!projectId) return [];
       const client = yield* clientFor(account);
-      const mapping = yield* read(
-        account,
-        `application:${client.origin}:${projectId}:${environment ?? "production"}`,
-        AppMapping,
-      );
+      const mapping =
+        (yield* read(
+          account,
+          `application:${client.origin}:${projectId}:${environment ?? "production"}`,
+          AppMapping,
+        )) ??
+        (yield* read(
+          account,
+          `application:${client.origin}:${projectId}:${environment === "preview" ? "production" : "preview"}`,
+          AppMapping,
+        ));
       return mapping ? yield* domains(account, mapping.applicationId) : [];
     }),
     rollback: unsupported,

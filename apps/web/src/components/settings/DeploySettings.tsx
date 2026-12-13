@@ -546,7 +546,7 @@ function ProjectDomains({
     <span className="mt-1 flex flex-wrap gap-1">
       {domains.map((domain) => (
         <a
-          key={domain.name}
+          key={JSON.stringify([domain.name, domain.url])}
           href={domain.url ?? `https://${domain.name}`}
           target="_blank"
           rel="noreferrer"

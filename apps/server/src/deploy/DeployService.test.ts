@@ -204,7 +204,11 @@ const fakeProvider = defineDeployProvider({
             Effect.as({
               _tag: "linked" as const,
               accountLabel: `team-${account.teamId ?? "personal"}`,
-              ...(account.teamId === undefined ? { teamId: "team_found" } : {}),
+              ...(token.endsWith("-canonical")
+                ? { teamId: "team_normalized" }
+                : account.teamId === undefined
+                  ? { teamId: "team_found" }
+                  : {}),
               ...(token.includes("noscope") ? { warnings: scopeWarning } : {}),
             }),
           );
@@ -585,6 +589,45 @@ describe("DeployService", () => {
       }),
     );
 
+    it.effect(
+      "changes relink metadata only after validation and prefers the normalized provider scope",
+      () =>
+        Effect.gen(function* () {
+          const linked = yield* linkAccount({ label: "Original", teamId: "original-team" });
+          const deploy = yield* DeployService;
+          yield* deploy.mapProject({ projectId: PROJECT, mapping: target(linked.accountId) });
+          const before = (yield* deploy.overview).accounts.find(
+            (item) => item.id === linked.accountId,
+          );
+          const failed = yield* deploy
+            .link({
+              pluginId: "fake-deploy",
+              accountId: linked.accountId,
+              teamId: "invalid-origin",
+              label: "Changed",
+              token: "bad-token",
+            })
+            .pipe(Effect.result);
+          assert.equal(failed._tag, "Failure");
+          assert.deepEqual(
+            (yield* deploy.overview).accounts.find((item) => item.id === linked.accountId),
+            before,
+          );
+          yield* deploy.link({
+            pluginId: "fake-deploy",
+            accountId: linked.accountId,
+            teamId: "raw-team",
+            token: `${TOKEN}-canonical`,
+          });
+          assert.equal(
+            (yield* deploy.overview).accounts.find((item) => item.id === linked.accountId)?.teamId,
+            "team_normalized",
+          );
+          assert.equal((yield* deploy.overview).mappings[PROJECT]?.accountId, linked.accountId);
+          yield* deploy.unlink(linked.accountId);
+        }),
+    );
+
     it.effect("keeps no new account the provider refused, and starts a pending sign-in", () =>
       Effect.gen(function* () {
         const deploy = yield* enable;
@@ -705,6 +748,12 @@ describe("DeployService", () => {
         assert.deepStrictEqual(yield* deploy.domains(PROJECT), [
           { name: "acme.app", verified: true },
         ]);
+        assert.deepStrictEqual(lastCall("listDomains"), {
+          account: { accountId, teamId: "team_m" },
+          target: { kind: "worker", id: "api" },
+          projectId: PROJECT,
+          environment: "production",
+        });
 
         // A deploy must name the account the project is mapped to.
         const other = yield* linkAccount({ label: "Other" });
