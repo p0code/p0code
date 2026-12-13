@@ -197,7 +197,10 @@ function DeployDialog({
                 ...(text("port") ? { port: Number(text("port")) } : {}),
                 ...(text("subdomain") ? { subdomain: text("subdomain") } : {}),
                 ...(env ? { env } : {}),
-                ...(session.signInReady ? { requireSignIn } : {}),
+                // Omitted unless chosen or known, so a replace never clears protection it couldn't see.
+                ...(session.signInReady && (signIn !== undefined || existing)
+                  ? { requireSignIn }
+                  : {}),
               });
               onDone(text("name"));
             },
