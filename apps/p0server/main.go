@@ -131,7 +131,13 @@ func (s service) serve(args []string) error {
 		st.Listen = s.listen
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		return s.apply(ctx, st)
+		if err := s.apply(ctx, st); err != nil {
+			return err
+		}
+		if err := s.recoverDeployments(context.Background(), st); err != nil {
+			fmt.Fprintln(os.Stderr, "p0s: recover deployments:", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return err

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +122,12 @@ func TestSubdomains(t *testing.T) {
 }
 
 func TestRoutesAndRollback(t *testing.T) {
+	ready := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer ready.Close()
+	readyPort := strings.TrimPrefix(ready.URL, "http://127.0.0.1:")
+	if _, err := strconv.Atoi(readyPort); err != nil {
+		t.Fatal(err)
+	}
 	const oldID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const newID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	const imageID = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
@@ -135,6 +142,10 @@ func TestRoutesAndRollback(t *testing.T) {
 	fail := "reload"
 	failAt := 1
 	reloads := 0
+	crashNew := false
+	legacyImage := false
+	startError := ""
+	candidateName := "two"
 	fake := func(_ context.Context, bin string, args ...string) ([]byte, error) {
 		if bin == "caddy" {
 			if args[0] == "adapt" {
@@ -158,24 +169,48 @@ func TestRoutesAndRollback(t *testing.T) {
 			name := "one"
 			port := "32001"
 			if id == newID {
-				name = "two"
-				port = "32002"
+				name = candidateName
+				port = readyPort
 			}
 			return fmt.Appendf(nil, `[{"Id":%q,"State":{"Status":%q},"Config":{"Labels":{"dev.p0code.deploy.app":%q}},"NetworkSettings":{"Ports":{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":%q}]}}}]`, id, statuses[id], name, port), nil
 		case "pull":
 			return nil, nil
 		case "image":
+			if legacyImage {
+				return fmt.Appendf(nil, `[{"Id":%q,"Config":{"ExposedPorts":{}}}]`, imageID), nil
+			}
 			return fmt.Appendf(nil, `[{"Id":%q,"Config":{"ExposedPorts":{"80/tcp":{}}}}]`, imageID), nil
 		case "create":
+			if crashNew {
+				if statuses[oldID] != "running" {
+					t.Error("old app stopped before candidate readiness")
+				}
+				data, _ := os.ReadFile(path)
+				if !strings.Contains(string(data), "127.0.0.1:32001") {
+					t.Error("old traffic removed before candidate readiness")
+				}
+			}
 			if strings.Contains(strings.Join(args, " "), "private-value") {
 				t.Error("env leaked into argv")
 			}
-			statuses[newID] = "created"
-			return []byte(newID), nil
+			created := newID
+			if statuses[created] != "" {
+				created = oldID
+			}
+			statuses[created] = "created"
+			return []byte(created), nil
 		case "start":
+			if startError != "" {
+				return []byte(startError), errors.New("start failed")
+			}
 			statuses[id] = "running"
+			if crashNew && id == newID {
+				statuses[id] = "exited"
+			}
 		case "stop":
 			statuses[id] = "exited"
+		case "logs":
+			return []byte("startup failed marker\n"), nil
 		case "rm":
 			delete(statuses, id)
 		default:
@@ -229,4 +264,64 @@ func TestRoutesAndRollback(t *testing.T) {
 	if route := string(s.snippet(ctx, &st, "")); !strings.Contains(route, "503") || strings.Contains(route, "reverse_proxy") {
 		t.Fatal(route)
 	}
+	if err := s.action(ctx, &st, "one", "start"); err != nil {
+		t.Fatal(err)
+	}
+	crashNew, candidateName = true, "one"
+	err = s.deploy(ctx, &st, deployInput{Name: "one", Source: source{Kind: "image", Image: "example/app:next"}})
+	var startup *startupError
+	if !errors.As(err, &startup) || !strings.Contains(startup.output, "startup failed marker") {
+		t.Fatalf("startup failure lost diagnostics: %v", err)
+	}
+	if statuses[oldID] != "running" || statuses[newID] != "" || st.Apps["one"].ID != oldID {
+		t.Fatalf("crashed candidate replaced old app: %v %+v", statuses, st.Apps["one"])
+	}
+	data, err = os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "127.0.0.1:32001") {
+		t.Fatalf("crashed candidate removed old traffic: %s %v", data, err)
+	}
+
+	crashNew, legacyImage = false, true
+	legacy := st.Apps["one"]
+	legacy.Current = revision{Image: "p0s-build/one:legacy", ImageID: imageID}
+	st.Apps["one"] = legacy
+	if err := s.setEnv(ctx, &st, "one", map[string]string{"MODE": "worker"}); err != nil {
+		t.Fatalf("legacy portless env edit: %v", err)
+	}
+	if err := s.action(ctx, &st, "one", "rollback"); err != nil {
+		t.Fatalf("legacy portless rollback: %v", err)
+	}
+	if err := s.action(ctx, &st, "one", "redeploy"); err != nil {
+		t.Fatalf("legacy portless redeploy: %v", err)
+	}
+	if st.Apps["one"].Current.Port != 0 {
+		t.Fatal("legacy portless revision gained an HTTP port")
+	}
+
+	for _, message := range []string{`exec: "/missing": executable file not found in $PATH`, `exec: "/app": permission denied`} {
+		startError = message
+		before := st.Apps["one"].ID
+		err := s.setEnv(ctx, &st, "one", map[string]string{"MODE": "broken"})
+		var startup *startupError
+		if !errors.As(err, &startup) || !strings.Contains(startup.output, message) || !strings.Contains(startup.Error(), "CMD") {
+			t.Fatalf("CMD failure misreported: %v", err)
+		}
+		if st.Apps["one"].ID != before || statuses[before] != "running" {
+			t.Fatal("broken CMD replaced previous app")
+		}
+	}
+
+	startError = "permission denied while trying to connect to the Docker daemon socket"
+	_, err = s.docker.call(ctx, "start", st.Apps["one"].ID)
+	var misclassified *startupError
+	if err == nil || errors.As(err, &misclassified) {
+		t.Fatalf("Docker permission failure blamed on CMD: %v", err)
+	}
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	_, err = s.docker.call(canceled, "start", st.Apps["one"].ID)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("startup cancellation lost: %v", err)
+	}
+
 }
