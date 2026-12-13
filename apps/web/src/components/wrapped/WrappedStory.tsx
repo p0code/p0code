@@ -23,6 +23,7 @@ import { cn } from "~/lib/utils";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { environmentCatalog } from "~/connection/catalog";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { expectsPrimaryEnvironment } from "~/state/shell";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { Button } from "../ui/button";
@@ -1025,7 +1026,7 @@ export function WrappedStory({
     <WrappedFrame year={input.year}>
       {data !== null ? (
         <WrappedYearStory year={data} />
-      ) : environmentId === null && catalog.isReady ? (
+      ) : environmentId === null && catalog.isReady && !expectsPrimaryEnvironment() ? (
         <div className="flex flex-1 items-center justify-center px-6 text-center">
           <p className="font-medium">{gt`This environment is not connected.`}</p>
         </div>

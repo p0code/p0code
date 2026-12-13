@@ -21,8 +21,10 @@ export function closeWrapped(): void {
 }
 
 /** The year the story looks back on: this one, or last year's during January. */
+/** January still looks back on last year. Clamped to the range the server accepts, for bad clocks. */
 export function wrappedYearFor(now: Date): number {
-  return now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+  const year = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+  return Math.min(2100, Math.max(2020, year));
 }
 
 export const wrappedNudgeKey = (year: number) => `p0code:wrapped-nudge-dismissed:${year}`;
