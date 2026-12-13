@@ -7,6 +7,7 @@ import {
 import {
   CommandId,
   AuthOrchestrationOperateScope,
+  clampManagedRuntimeMode,
   type EnvironmentId,
   type ModelSelection,
   type ProjectId,
@@ -31,7 +32,9 @@ import {
   awaitAttachmentUploads,
   releaseAttachmentUpload,
   startAttachmentUpload,
+  verifyStashedAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
+import { filterTerminalContextsWithText } from "../../lib/terminalContext";
 import {
   buildMessageContext,
   fileContextReference,
@@ -195,7 +198,7 @@ export async function sendComposerToBox(
   const snapshot = snapshotComposerSend({
     ...draft,
     prompt,
-    sendableTerminalContexts: draft.terminalContexts,
+    sendableTerminalContexts: filterTerminalContextsWithText(draft.terminalContexts),
   });
   const capabilities = environment.serverConfig.environment.capabilities;
   const maxFileBytes = capabilities.fileAttachments
@@ -226,9 +229,25 @@ export async function sendComposerToBox(
     attachment.type === "file" &&
     attachment.uploadEnvironmentId === environmentId &&
     attachment.uploadedAttachmentId !== undefined;
+  // A same-box upload can expire while the draft sits staged; a copy with the
+  // local file re-uploads instead of failing when the server claims the id.
+  const reusableStored = new Set<string>();
+  for (const attachment of supported) {
+    if (!isStoredHere(attachment) || attachment.type !== "file") continue;
+    const verification = await verifyStashedAttachmentUpload({
+      environmentId,
+      attachmentId: attachment.uploadedAttachmentId!,
+    }).catch(() => null);
+    if (verification?.status === "missing") {
+      if (!attachment.file)
+        throw new Error(m(msg("Uploaded attachment expired. Remove it and attach it again.")));
+    } else {
+      reusableStored.add(attachment.id);
+    }
+  }
   const copies = await Promise.all(
     supported
-      .filter((attachment) => !isStoredHere(attachment))
+      .filter((attachment) => !reusableStored.has(attachment.id))
       .map(async (attachment) => {
         if (attachment.type === "image") return { ...attachment, id: randomUUID() };
         return {
@@ -255,7 +274,7 @@ export async function sendComposerToBox(
     });
     let uploadIndex = 0;
     const attachments = supported.map((attachment) => {
-      if (attachment.type === "file" && isStoredHere(attachment))
+      if (attachment.type === "file" && reusableStored.has(attachment.id))
         return {
           type: "file" as const,
           id: attachment.uploadedAttachmentId!,
@@ -286,10 +305,16 @@ export async function sendComposerToBox(
       selected.model,
       providerState.modelOptionsForDispatch,
     );
-    const runtimeMode = resolveCompatibleRuntimeMode(
+    const compatibleRuntimeMode = resolveCompatibleRuntimeMode(
       input.runtimeMode,
       provider.supportedRuntimeModes,
-    ).mode;
+    );
+    const runtimeMode =
+      clampManagedRuntimeMode(
+        environment.serverConfig.managedPolicy,
+        compatibleRuntimeMode.mode,
+        compatibleRuntimeMode.modes,
+      ) ?? compatibleRuntimeMode.mode;
     const result = await runAtomCommand(
       appAtomRegistry,
       threadEnvironment.startTurn,

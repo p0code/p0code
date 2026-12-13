@@ -242,6 +242,82 @@ it("retries a recorded rejection with fresh ids while retaining ids for an uncer
   expect(boxesMock.send.mock.calls[2]![3].commandId).not.toBe(firstAttempt.commandId);
 });
 
+it("keeps failed results after closing the menu, retries with current settings, and revokes image previews", async () => {
+  const props = boxesSetup();
+  using revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  useComposerDraftStore.getState().addImages(props.sendToBoxes.draftTarget, [
+    {
+      type: "image" as const,
+      id: "fixture-image",
+      name: "fixture.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+      previewUrl: "blob:fixture-image",
+      file: new File(["fixture"], "fixture.png", { type: "image/png" }),
+    },
+  ]);
+  boxesMock.send.mockRejectedValueOnce(new Error("Fixture box disconnected"));
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await page.getByRole("button", { name: "Send to boxes", exact: true }).click();
+  await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
+  expect(revoke).not.toHaveBeenCalledWith("blob:fixture-image");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await screen.rerender(<ComposerPrimaryActions {...props} hasSendableContent={false} canResume />);
+  expect(page.getByRole("button", { name: "Resume thread" }).query()).toBeNull();
+  await act(() =>
+    screen
+      .getByRole("button", { name: "Submit message" })
+      .element()
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
+  const updated = {
+    ...props,
+    sendToBoxes: {
+      ...props.sendToBoxes,
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "updated-model",
+      },
+    },
+  };
+  await screen.rerender(<ComposerPrimaryActions {...updated} />);
+  boxesMock.send.mockResolvedValueOnce({
+    threadId: ThreadId.make("retry-opened"),
+    project: "Fixture",
+    scratch: false,
+    model: "updated-model",
+    provider: "Codex",
+    skippedAttachments: 0,
+  });
+  await page.getByRole("button", { name: "Retry failed boxes" }).click();
+  await expect.element(page.getByRole("link", { name: "Open thread" })).toBeVisible();
+  expect(boxesMock.send.mock.calls[1]![0].modelSelection.model).toBe("updated-model");
+  expect(revoke).toHaveBeenCalledWith("blob:fixture-image");
+});
+
+it("drops a stale batch when the menu opens for another draft", async () => {
+  const props = boxesSetup();
+  boxesMock.send.mockRejectedValueOnce(new Error("Fixture box disconnected"));
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await page.getByRole("button", { name: "Send to boxes", exact: true }).click();
+  await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  const otherTarget = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("other-fixture"));
+  await screen.rerender(
+    <ComposerPrimaryActions
+      {...props}
+      sendToBoxes={{ ...props.sendToBoxes, draftTarget: otherTarget }}
+    />,
+  );
+  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
+  expect(page.getByText("Fixture box disconnected").query()).toBeNull();
+  expect(page.getByRole("button", { name: "Retry failed boxes" }).query()).toBeNull();
+});
+
 it("sends selected online boxes independently, clears once, and retries only the failed box", async () => {
   const props = boxesSetup();
   const file = {

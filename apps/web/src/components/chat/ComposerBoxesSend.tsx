@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   composerDraftHasUserContent,
+  composerTargetKey,
   useComposerDraftStore,
   type ComposerThreadDraftState,
 } from "../../composerDraftStore";
@@ -33,7 +34,7 @@ type BoxResult =
   | { readonly status: "failed"; readonly error: string };
 
 class BoxBatch {
-  readonly input: ComposerBoxesInput;
+  input: ComposerBoxesInput;
   readonly draft: ComposerThreadDraftState;
   private readonly attempts = new Map<EnvironmentId, BoxLaunchAttempt>();
   private readonly succeeded = new Set<EnvironmentId>();
@@ -43,6 +44,11 @@ class BoxBatch {
   constructor(input: ComposerBoxesInput, draft: ComposerThreadDraftState) {
     this.input = input;
     this.draft = draft;
+  }
+
+  refreshInput(input: ComposerBoxesInput) {
+    if (composerTargetKey(this.input.draftTarget) === composerTargetKey(input.draftTarget))
+      this.input = input;
   }
 
   attemptFor(id: EnvironmentId, fresh = false): BoxLaunchAttempt {
@@ -67,11 +73,18 @@ class BoxBatch {
     const retained = new Set(
       [...(current?.images ?? []), ...(current?.files ?? [])].map((attachment) => attachment.id),
     );
-    releaseDraftAttachments(
-      [...this.draft.images, ...this.draft.files].filter(
-        (attachment) => !retained.has(attachment.id),
-      ),
+    const released = [...this.draft.images, ...this.draft.files].filter(
+      (attachment) => !retained.has(attachment.id),
     );
+    releaseDraftAttachments(released);
+    for (const previewUrl of new Set(
+      released.flatMap((attachment) =>
+        attachment.type === "image" && attachment.previewUrl.startsWith("blob:")
+          ? [attachment.previewUrl]
+          : [],
+      ),
+    ))
+      URL.revokeObjectURL(previewUrl);
     this.released = true;
   }
 }
@@ -81,11 +94,13 @@ export function ComposerBoxesSend({
   children,
   enabled,
   onOpenChange,
+  onPendingResultsChange,
 }: {
   readonly input: ComposerBoxesInput;
   readonly children: ReactNode;
   readonly enabled: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onPendingResultsChange?: (pending: boolean) => void;
 }) {
   const gt = useGT();
   const anchor = useRef<HTMLSpanElement>(null);
@@ -135,6 +150,11 @@ export function ComposerBoxesSend({
       });
   }
   const busy = [...results.values()].some((result) => result.status === "sending");
+  const hasFailedResults = [...results.values()].some((result) => result.status === "failed");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the wrapping primary action mounted while failed box results wait for retry, so closing the menu cannot discard them
+  useEffect(() => {
+    onPendingResultsChange?.(hasFailedResults);
+  }, [hasFailedResults, onPendingResultsChange]);
   const eligible = [...boxes.values()].filter((box) => box.reason === null);
   const stopTimer = () => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -147,34 +167,54 @@ export function ComposerBoxesSend({
       mounted.current = false;
       if (timer.current !== null) clearTimeout(timer.current);
       if (!sending.current) batch.current?.release();
+      onPendingResultsChange?.(false);
     };
-  }, []);
+  }, [onPendingResultsChange]);
   const show = () => {
     if (!enabled && results.size === 0) return;
     stopTimer();
     suppressClick.current = true;
     const draft = useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
+    const staleTarget =
+      batch.current !== null &&
+      composerTargetKey(batch.current.input.draftTarget) !== composerTargetKey(input.draftTarget);
     if (
       !sending.current &&
-      composerDraftHasUserContent(draft) &&
-      composerDraftContentChanged(batch.current?.draft ?? null, draft)
+      batch.current &&
+      (staleTarget ||
+        (composerDraftHasUserContent(draft) &&
+          composerDraftContentChanged(batch.current.draft, draft)))
     ) {
-      batch.current?.release();
+      batch.current.release();
       batch.current = null;
       setResults(new Map());
+      if (staleTarget) setSelected(new Set([input.environmentId]));
     }
     setOpen(true);
     onOpenChange(true);
   };
   const send = async () => {
     if (sending.current) return;
+    let existingBatch = batch.current;
+    let priorResults = results;
+    if (
+      existingBatch &&
+      composerTargetKey(existingBatch.input.draftTarget) !== composerTargetKey(input.draftTarget)
+    ) {
+      existingBatch.release();
+      existingBatch = null;
+      batch.current = null;
+      priorResults = new Map();
+      setResults(new Map());
+    }
     const draft =
-      batch.current?.draft ?? useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
+      existingBatch?.draft ?? useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
     if (!draft || !composerDraftHasUserContent(draft)) return;
-    const currentBatch = batch.current ?? new BoxBatch(input, draft);
+    const currentBatch = existingBatch ?? new BoxBatch(input, draft);
+    currentBatch.refreshInput(input);
     batch.current = currentBatch;
     const targets = eligible.filter(
-      (box) => selected.has(box.id) && results.get(box.id)?.status !== "opened",
+      (box) => selected.has(box.id) && priorResults.get(box.id)?.status !== "opened",
     );
     if (targets.length === 0) return;
     sending.current = true;
@@ -204,8 +244,13 @@ export function ComposerBoxesSend({
           if (!hadSuccess) {
             hadSuccess = true;
             const store = useComposerDraftStore.getState();
-            if (!composerDraftContentChanged(draft, store.getComposerDraft(input.draftTarget))) {
-              store.clearComposerContent(input.draftTarget);
+            if (
+              !composerDraftContentChanged(
+                draft,
+                store.getComposerDraft(currentBatch.input.draftTarget),
+              )
+            ) {
+              store.clearComposerContent(currentBatch.input.draftTarget);
               currentBatch.markCleared();
             }
           }
@@ -236,7 +281,10 @@ export function ComposerBoxesSend({
         onPointerDownCapture={(event) => {
           stopTimer();
           suppressClick.current = false;
-          if (event.button !== 0 || (event.target as HTMLElement).closest("button")?.disabled)
+          if (
+            event.button !== 0 ||
+            ((event.target as HTMLElement).closest("button")?.disabled && results.size === 0)
+          )
             return;
           timer.current = setTimeout(show, 500);
         }}

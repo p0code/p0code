@@ -215,6 +215,7 @@ export function CollapsedComposerStopAction({
   sendToBoxesDisabled?: boolean;
 }) {
   const [boxesMenuOpen, setBoxesMenuOpen] = useState(false);
+  const [boxesPendingResults, setBoxesPendingResults] = useState(false);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const guardLandedClick: MouseEventHandler = (event) => {
     if (stopPhase === "landed") event.stopPropagation();
@@ -223,7 +224,8 @@ export function CollapsedComposerStopAction({
     !(canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") ||
     hasSendableContent ||
     isEditingQueuedMessage ||
-    boxesMenuOpen
+    boxesMenuOpen ||
+    boxesPendingResults
   ) {
     const action = (
       <span className="contents" onClickCapture={guardLandedClick}>
@@ -235,6 +237,7 @@ export function CollapsedComposerStopAction({
         input={sendToBoxes}
         enabled={canOperateThread && hasSendableContent && !sendToBoxesDisabled}
         onOpenChange={setBoxesMenuOpen}
+        onPendingResultsChange={setBoxesPendingResults}
       >
         {action}
       </ComposerBoxesSend>
@@ -295,6 +298,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const m = useMessages();
   const formattingLocale = useFormattingLocale();
   const [boxesMenuOpen, setBoxesMenuOpen] = useState(false);
+  const [boxesPendingResults, setBoxesPendingResults] = useState(false);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const pointerFocusProps = preserveComposerFocusOnPointerDown
     ? { onPointerDown: preventPointerFocus }
@@ -405,7 +409,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     !hasSendableContent &&
     !isEditingQueuedMessage &&
     !isSendHeld &&
-    !boxesMenuOpen
+    !boxesMenuOpen &&
+    !boxesPendingResults
   ) {
     return (
       <>
@@ -415,7 +420,12 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     );
   }
 
-  const showResume = canResume && !hasSendableContent && !isEditingQueuedMessage && !boxesMenuOpen;
+  const showResume =
+    canResume &&
+    !hasSendableContent &&
+    !isEditingQueuedMessage &&
+    !boxesMenuOpen &&
+    !boxesPendingResults;
 
   const compactTokens =
     compactBeforeSendTokens !== null && !showResume && !isEditingQueuedMessage
@@ -537,6 +547,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       <ComposerBoxesSend
         input={sendToBoxes}
         onOpenChange={setBoxesMenuOpen}
+        onPendingResultsChange={setBoxesPendingResults}
         enabled={
           !isBusyOrHeld && !isSendDisabled && !isEnvironmentUnavailable && hasSendableContent
         }

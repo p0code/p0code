@@ -136,5 +136,8 @@ describe("box destinations", () => {
         defaultModelSelection: { instanceId: fallback.instanceId, model: "removed-model" },
       }).selection.model,
     ).toBe("default-model");
+    expect(() => boxModel(requested, target, [{ ...fallback, models: [] }], settings)).toThrow(
+      "No provider is available on this box.",
+    );
   });
 });

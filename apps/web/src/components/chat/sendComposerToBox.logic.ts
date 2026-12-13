@@ -62,6 +62,7 @@ export function boxModel(
   const usable = providers.filter(
     (provider) =>
       provider.installed &&
+      provider.models.length > 0 &&
       provider.status !== "error" &&
       provider.auth.status !== "unauthenticated" &&
       provider.availability !== "unavailable" &&
