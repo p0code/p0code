@@ -1,7 +1,7 @@
 import { Boxes, ScrollText } from "lucide-react";
 import { useState } from "react";
 
-import { api, type Container, type Logs, usePoll } from "../api";
+import { api, APPS, type AppList, type Container, type Logs, usePoll } from "../api";
 import { bytes, imageLabel, percent } from "../format";
 import {
   Badge,
@@ -26,7 +26,11 @@ const PAST: Record<string, string> = { start: "Started", stop: "Stopped", restar
 export function ContainersPage() {
   usePageTitle("Containers");
   const { data, error, reload } = usePoll<Container[]>("/api/portal/containers", 8000);
+  const apps = usePoll<AppList>(APPS, 8000);
   const [logsOf, setLogsOf] = useState<Container>();
+  // A deploy that fails after starting its replacement can leave that container behind.
+  const live = apps.data ? new Map(apps.data.apps.map((app) => [app.name, app.containerId])) : null;
+  const leftOver = (c: Container) => !!c.app && !!live && live.get(c.app) !== c.id;
   const { busy, run } = useAction();
   const { confirm } = useFeedback();
 
@@ -79,9 +83,16 @@ export function ContainersPage() {
                 key={c.id}
                 className="grid gap-x-4 gap-y-1.5 px-4 py-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.3fr)_4.5rem_5rem_minmax(12rem,auto)] lg:items-center"
               >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-medium">{c.name}</span>
-                  {c.app ? <Badge>app: {c.app}</Badge> : null}
+                <div className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-medium">{c.name}</span>
+                    {c.app ? <Badge>app: {c.app}</Badge> : null}
+                  </div>
+                  {leftOver(c) ? (
+                    <p className="mt-0.5 text-xs text-warn">
+                      Not live. Left from a deploy that didn&apos;t finish.
+                    </p>
+                  ) : null}
                 </div>
                 <div className="min-w-0 truncate">
                   <Status tone={stateTone(c.state)}>{c.status}</Status>
