@@ -27,7 +27,9 @@ const NAV: { path: string; label: string; icon: LucideIcon }[] = [
   { path: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
-const readRoute = () => window.location.hash.replace(/^#\/?/, "");
+// A `#token=` connect link is stripped from the address bar, so it routes to Overview.
+const readRoute = () =>
+  window.location.hash.startsWith("#token=") ? "" : window.location.hash.replace(/^#\/?/, "");
 
 function useHashRoute() {
   const [route, setRoute] = useState(readRoute);
@@ -55,7 +57,7 @@ function takeConnectLink(): boolean {
 export function App() {
   // undefined while checking, null when signed out.
   const [session, setSession] = useState<Session | null>();
-  const [openedConnectLink] = useState(takeConnectLink);
+  const [openedConnectLink, setOpenedConnectLink] = useState(takeConnectLink);
 
   const load = useCallback(() => {
     api<Session>("/api/portal/session").then(setSession, () => setSession(null));
@@ -64,8 +66,16 @@ export function App() {
   useEffect(() => {
     load();
     const signedOut = () => setSession(null);
+    // The link can also be pasted into a tab that already has the panel open.
+    const connectLink = () => {
+      if (takeConnectLink()) setOpenedConnectLink(true);
+    };
     window.addEventListener("signed-out", signedOut);
-    return () => window.removeEventListener("signed-out", signedOut);
+    window.addEventListener("hashchange", connectLink);
+    return () => {
+      window.removeEventListener("signed-out", signedOut);
+      window.removeEventListener("hashchange", connectLink);
+    };
   }, [load]);
 
   return (
@@ -73,7 +83,12 @@ export function App() {
       {session === undefined ? null : session === null ? (
         <LoginPage onSignedIn={load} openedConnectLink={openedConnectLink} />
       ) : (
-        <Shell session={session} reloadSession={load} openedConnectLink={openedConnectLink} />
+        <Shell
+          session={session}
+          reloadSession={load}
+          connectNote={openedConnectLink}
+          onDismissConnectNote={() => setOpenedConnectLink(false)}
+        />
       )}
     </FeedbackProvider>
   );
@@ -82,16 +97,17 @@ export function App() {
 function Shell({
   session,
   reloadSession,
-  openedConnectLink,
+  connectNote,
+  onDismissConnectNote,
 }: {
   session: Session;
   reloadSession: () => void;
-  openedConnectLink: boolean;
+  connectNote: boolean;
+  onDismissConnectNote: () => void;
 }) {
   const route = useHashRoute();
   const [section = "", name, tab] = route.split("/");
   const { busy, run } = useAction();
-  const [connectNote, setConnectNote] = useState(openedConnectLink);
 
   const signOut = () =>
     run("logout", async () => {
@@ -164,7 +180,7 @@ function Shell({
             tone="info"
             title="That link is for p0code, not your browser"
             action={
-              <Button variant="ghost" onClick={() => setConnectNote(false)}>
+              <Button variant="ghost" onClick={onDismissConnectNote}>
                 Got it
               </Button>
             }

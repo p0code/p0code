@@ -76,16 +76,23 @@ export function BuildList({ builds, showName }: { builds: Build[]; showName?: bo
   );
 }
 
+const stamp = (build: Build) => Date.parse(build.updatedAt ?? build.at) || 0;
+
 /** Lists carry no output; the open build's log comes from `?image=`, polled while it runs. */
 function BuildDialog({ build: listed, onClose }: { build: Build; onClose: () => void }) {
-  const running = buildRunning(listed);
+  // Every 2s while it runs; a finished build is re-read now and then in case it was retried.
   const full = usePoll<Build>(
     `${BUILDS}?image=${encodeURIComponent(listed.image)}`,
-    running ? 2000 : 0,
+    30_000,
+    buildRunning,
   );
-  // State comes from the list, which is polled too; the output from this build's own answer.
-  const build = full.data
-    ? { ...listed, output: full.data.output, truncated: full.data.truncated ?? false }
+  // The list and this build's own answer are polled separately; take whichever is newer, since
+  // the build may have dropped out of the list. Only this answer carries output.
+  const detail = full.data;
+  const build = detail
+    ? stamp(detail) >= stamp(listed)
+      ? detail
+      : { ...listed, output: detail.output, truncated: detail.truncated ?? false }
     : listed;
   return (
     <Modal title={`Build of ${build.name}`} onClose={onClose} wide>

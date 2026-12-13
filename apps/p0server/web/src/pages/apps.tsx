@@ -70,7 +70,7 @@ export function AppsPage({ session }: { session: Session }) {
       {deploying ? (
         <DeployDialog
           session={session}
-          taken={data?.apps.map((app) => app.name) ?? []}
+          apps={data?.apps ?? []}
           onClose={() => setDeploying(false)}
           onDone={(name) => {
             setDeploying(false);
@@ -154,19 +154,22 @@ export function AppRows({ apps, compact }: { apps: AppView[]; compact?: boolean 
 
 function DeployDialog({
   session,
-  taken,
+  apps,
   onClose,
   onDone,
 }: {
   session: Session;
-  taken: string[];
+  apps: AppView[];
   onClose: () => void;
   onDone: (name: string) => void;
 }) {
   const { busy, run } = useAction();
   const [name, setName] = useState("");
   const [envError, setEnvError] = useState<string>();
-  const nameTaken = taken.includes(name);
+  // Replacing an app keeps its subdomain and sign-in unless changed, so show what it keeps.
+  const existing = apps.find((app) => app.name === name);
+  const [signIn, setSignIn] = useState<boolean>();
+  const requireSignIn = signIn ?? existing?.requireSignIn ?? false;
 
   return (
     <Modal title="Deploy an image" onClose={onClose}>
@@ -194,7 +197,7 @@ function DeployDialog({
                 ...(text("port") ? { port: Number(text("port")) } : {}),
                 ...(text("subdomain") ? { subdomain: text("subdomain") } : {}),
                 ...(env ? { env } : {}),
-                ...(form.has("requireSignIn") ? { requireSignIn: true } : {}),
+                ...(session.signInReady ? { requireSignIn } : {}),
               });
               onDone(text("name"));
             },
@@ -209,7 +212,7 @@ function DeployDialog({
           <Field
             label="Name"
             hint="Lowercase letters, digits and dashes."
-            error={nameTaken ? `${name} exists. Deploying replaces it.` : undefined}
+            error={existing ? `${name} exists. Deploying replaces it.` : undefined}
           >
             <input
               name="name"
@@ -234,11 +237,18 @@ function DeployDialog({
               spellCheck={false}
             />
           </Field>
-          <Field label="Subdomain" hint={`${name || "name"}.${session.baseDomain} unless set`}>
+          <Field
+            label="Subdomain"
+            hint={
+              existing
+                ? `Keeps ${existing.subdomain}.${session.baseDomain} unless set`
+                : `${name || "name"}.${session.baseDomain} unless set`
+            }
+          >
             <input
               name="subdomain"
               className={inputClass}
-              placeholder={name || "Same as the name"}
+              placeholder={existing?.subdomain ?? (name || "Same as the name")}
               autoComplete="off"
               spellCheck={false}
             />
@@ -273,6 +283,8 @@ function DeployDialog({
             type="checkbox"
             name="requireSignIn"
             className="mt-1"
+            checked={requireSignIn}
+            onChange={(event) => setSignIn(event.target.checked)}
             disabled={!session.signInReady}
           />
           <span>
