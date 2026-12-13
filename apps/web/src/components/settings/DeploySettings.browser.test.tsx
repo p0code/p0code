@@ -155,6 +155,8 @@ vi.mock("../../state/deploy", async () => {
 
 vi.mock("../../state/query", () => ({
   useEnvironmentQueryRefresh: () => ({ refresh: () => {}, isPending: () => false }),
+  useEnvironmentQueryRefreshIfShown: () => (atom: { readonly __query?: string }) =>
+    mocks.refreshCalls.push(`${atom.__query}-if-shown`),
   useEnvironmentQuery: (atom: { readonly __query?: string } | null) => {
     if (atom?.__query === "overview") {
       return {
@@ -451,6 +453,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(signIn);
     await expect.element(dialog.getByText("Signed in as acme-team")).toBeVisible();
     expect(mocks.refreshCalls).toContain("overview");
+    expect(mocks.refreshCalls).toContain("overview-if-shown");
 
     mocks.overview = { ...overview, accounts: [{ ...OVERVIEW.accounts[0]!, auth: "cli" }] };
     await screen.rerender(<DeploySettingsPanel preselect={{}} />);

@@ -598,14 +598,17 @@ const make = Effect.gen(function* () {
         (candidate.teamId === account.teamId ||
           (builtinFor(account.pluginId)?.agentDriver !== undefined && candidate.teamId === null)),
     );
-    for (const candidate of candidates) {
-      const current = yield* provider.status(refOf(candidate)).pipe(
-        Effect.timeout("10 seconds"),
-        Effect.catchCause(() => Effect.succeed(null)),
-      );
-      if (current?.identity === status.identity) return candidate;
-    }
-    return null;
+    const matches = yield* Effect.forEach(
+      candidates,
+      (candidate) =>
+        provider.status(refOf(candidate)).pipe(
+          Effect.timeout("10 seconds"),
+          Effect.catchCause(() => Effect.succeed(null)),
+          Effect.map((current) => (current?.identity === status.identity ? candidate : null)),
+        ),
+      { concurrency: 4 },
+    );
+    return matches.find((candidate) => candidate !== null) ?? null;
   });
 
   const requireCli = Effect.fn("DeployService.requireCli")(function* (pluginId: string) {
@@ -906,6 +909,14 @@ const make = Effect.gen(function* () {
           if (input.token !== undefined) {
             yield* provider.link({ account: refOf(twin), token: input.token }).pipe(
               Effect.mapError(providerFailed(input.token)),
+              Effect.flatMap((refreshed) =>
+                refreshed._tag === "linked"
+                  ? Effect.void
+                  : fail(
+                      "provider-failed",
+                      "This account needs additional sign-in. Reconnect it from its existing account in Deploy settings.",
+                    ),
+              ),
               Effect.tapError(() =>
                 provider
                   .unlink(refOf(account))

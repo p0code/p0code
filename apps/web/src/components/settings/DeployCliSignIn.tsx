@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { isWebUrl } from "../../browser/webUrl";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { deployEnvironment } from "../../state/deploy";
-import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../../state/query";
+import { useEnvironmentQuery, useEnvironmentQueryRefreshIfShown } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { ProviderAccountRow } from "./ProviderSettingsControls";
@@ -33,6 +33,7 @@ export function DeployCliSignIn({
   readonly provider: DeployProviderSummary;
 }) {
   const gt = useGT();
+  const refreshIfShown = useEnvironmentQueryRefreshIfShown();
   const pluginId = provider.pluginId;
   const canLogin = useAtomValue(
     deployEnvironment.cliLoginPermissions.permissionAtom(environmentId),
@@ -64,9 +65,6 @@ export function DeployCliSignIn({
   const { refresh: refreshOverview } = useEnvironmentQuery(
     deployEnvironment.overview({ environmentId, input: {} }),
   );
-  const { refresh: refreshOtherProfiles } = useEnvironmentQueryRefresh(
-    deployEnvironment.overview({ environmentId, input: { includeOtherProfiles: true } }),
-  );
   const linked = login.data?.state === "linked" ? login.data : null;
   const active = attemptId !== null && !login.error && linked === null;
   const finish = useStableCallback(
@@ -79,9 +77,11 @@ export function DeployCliSignIn({
   useEffect(() => {
     if (linked === null) return;
     refreshOverview();
-    refreshOtherProfiles();
+    refreshIfShown(
+      deployEnvironment.overview({ environmentId, input: { includeOtherProfiles: true } }),
+    );
     finish(linked.accountId, linked.accountLabel, linked.existing);
-  }, [linked, finish, refreshOverview, refreshOtherProfiles]);
+  }, [linked, finish, refreshOverview, refreshIfShown, environmentId]);
 
   const signIn = () => {
     setLinkFailed(false);

@@ -205,11 +205,19 @@ const fakeProvider = defineDeployProvider({
           if (!token.startsWith("tok-")) {
             return Effect.fail(new PluginError({ message: `Token ${token} was rejected.` }));
           }
-          return Effect.all([
-            storage.set(tokenKey(account), token),
-            storage.remove(`expired:${account.accountId}`),
-          ]).pipe(
-            Effect.as({
+          return Effect.gen(function* () {
+            // Re-signing in an account that already holds a token can stall or fail.
+            if (Option.isSome(yield* storage.get(tokenKey(account)))) {
+              if (token.includes("refresh-pending")) {
+                return { _tag: "pending" as const, authorizeUrl: "https://example.test/oauth" };
+              }
+              if (token.includes("refresh-failed")) {
+                return yield* new PluginError({ message: "Could not renew this sign-in." });
+              }
+            }
+            yield* storage.set(tokenKey(account), token);
+            yield* storage.remove(`expired:${account.accountId}`);
+            return {
               _tag: "linked" as const,
               accountLabel: `team-${account.teamId ?? "personal"}`,
               ...(token.endsWith("-canonical")
@@ -218,8 +226,8 @@ const fakeProvider = defineDeployProvider({
                   ? { teamId: "team_found" }
                   : {}),
               ...(token.includes("noscope") ? { warnings: scopeWarning } : {}),
-            }),
-          );
+            };
+          });
         },
         unlink: (account) => storage.remove(tokenKey(account)),
         status: (account) =>
@@ -682,6 +690,25 @@ describe("DeployService", () => {
           assert.isTrue(
             concurrent.every((result) => result.accountId === first.accountId && result.existing),
           );
+          const countBeforeFailures = (yield* deploy.overview).accounts.length;
+          for (const suffix of ["refresh-failed", "refresh-pending"]) {
+            assert.strictEqual(
+              yield* reasonOf(
+                deploy.link({
+                  pluginId: "fake-deploy",
+                  teamId: "team_refresh",
+                  token: TOKEN + "-identity-" + suffix,
+                }),
+              ),
+              "provider-failed",
+            );
+            assert.strictEqual((yield* deploy.overview).accounts.length, countBeforeFailures);
+            assert.isFalse(
+              [...storageByPlugin.get("fake-deploy")!.values()].some((value) =>
+                value.includes(suffix),
+              ),
+            );
+          }
           const overview = yield* deploy.overview;
           assert.strictEqual(
             overview.accounts.filter((a) => a.teamId === "team_refresh").length,

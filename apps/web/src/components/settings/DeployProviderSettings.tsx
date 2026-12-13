@@ -172,7 +172,7 @@ export function DeployProviderSettings({
         toolbar={
           <div className="flex flex-wrap items-center gap-2 px-3 text-xs text-muted-foreground sm:px-4">
             <span>
-              {showAll || !profile
+              {(showAll && allQuery.data !== null) || !profile
                 ? gt`Showing all accounts.`
                 : gt`Current profile: ${{ profile: profile.name }}. Includes accounts used in all profiles.`}
             </span>
