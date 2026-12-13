@@ -59,14 +59,29 @@ export function PluginInstaller({
       ? serverEnvironment.pluginsShopList({ environmentId, input: { installedOnly: true } })
       : null,
   );
-  const catalogUpdateAvailable = (id: string) =>
-    shopState.data?.entries.some((state) => state.entry.id === id && state.updateAvailable) ??
-    false;
+  /**
+   * Hide Update only when the catalog positively says there is nothing newer to install. While the
+   * catalog is loading or unreachable, keep the button: the server still checks before installing.
+   */
+  const catalogHasNothingNewer = (record: PluginInstallRecord) => {
+    const state = shopState.data?.entries.find((item) => item.entry.id === record.id);
+    if (state === undefined) return false;
+    const selected = state.selectedVersion?.version;
+    // A staged or rolled-back release is already on disk; Update would only fail.
+    return (
+      !state.updateAvailable ||
+      selected === undefined ||
+      record.versions.some((version) => version.version === selected)
+    );
+  };
   const install = useAtomCommand(serverEnvironment.pluginsInstall, { reportFailure: false });
   const setEnabled = useAtomCommand(serverEnvironment.pluginsSetEnabled, { reportFailure: false });
   const update = useAtomCommand(serverEnvironment.pluginsUpdate, { reportFailure: false });
   const shopUpdate = useAtomCommand(serverEnvironment.pluginsShopUpdate, { reportFailure: false });
   const consent = useAtomCommand(serverEnvironment.pluginsConsent, { reportFailure: false });
+  const refreshCatalog = useAtomCommand(serverEnvironment.pluginsShopRefresh, {
+    reportFailure: false,
+  });
   const rollback = useAtomCommand(serverEnvironment.pluginsRollback, { reportFailure: false });
   const remove = useAtomCommand(serverEnvironment.pluginsRemove, { reportFailure: false });
   const [mode, setMode] = useState<"closed" | "github" | "local">("closed");
@@ -282,7 +297,14 @@ export function PluginInstaller({
               size="sm"
               variant="ghost"
               disabled={busy || !allowed}
-              onClick={() => void refresh()}
+              onClick={async () => {
+                setBusy(true);
+                // Re-fetch the catalog too, so a release published in the last few minutes shows.
+                // A failed fetch keeps Update visible, so it needs no message here.
+                await refreshCatalog({ environmentId, input: {} });
+                refresh();
+                setBusy(false);
+              }}
             >
               <T>Refresh plugins</T>
             </Button>
@@ -347,7 +369,7 @@ export function PluginInstaller({
                       </div>
                     ) : null}
                     <div className="flex flex-wrap gap-2">
-                      {origin?.kind === "catalog" && !catalogUpdateAvailable(record.id) ? null : (
+                      {origin?.kind === "catalog" && catalogHasNothingNewer(record) ? null : (
                         <Button
                           size="sm"
                           variant="outline"
