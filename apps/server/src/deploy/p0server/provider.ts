@@ -665,6 +665,8 @@ type ServerView = typeof ServerView.Type;
 export const P0SERVER_REINSTALL_HINT = "Re-run the installer once to enable updates from p0code.";
 
 const bare = (version: string) => version.trim().replace(/^v/, "");
+const retryableUpdateStatus = (status: number) =>
+  status === 0 || status === 408 || status === 425 || status === 429 || status >= 500;
 
 /** What a linked p0server says about its own release; it never fails for an unreachable box. */
 export interface P0ServerHostStatus {
@@ -719,12 +721,17 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
     const connection = yield* readConnection(account);
     const host = new URL(connection.url).host;
     return yield* view(connection, STATUS_TIMEOUT).pipe(
-      Effect.map((answer): P0ServerHostStatus => ({
-        host,
-        version: bare(answer.version),
-        canUpdate: answer.canUpdate,
-        ...(answer.update === undefined ? {} : { update: answer.update }),
-      })),
+      Effect.map((answer): P0ServerHostStatus => {
+        const { output: _output, ...attempt } = answer.update ?? {};
+        return {
+          host,
+          version: bare(answer.version),
+          canUpdate: answer.canUpdate,
+          ...(answer.update === undefined
+            ? {}
+            : { update: { ...attempt, state: answer.update.state } }),
+        };
+      }),
       Effect.catch((error) =>
         // A p0server from before self-update has no such route; the installer brings both.
         Effect.succeed<P0ServerHostStatus>(
@@ -740,6 +747,7 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
   const waitFor = Effect.fn("P0ServerUpdates.waitFor")(function* (
     connection: Connection,
     target: string,
+    conflict?: string,
   ) {
     const host = new URL(connection.url).host;
     const deadline = (yield* Clock.currentTimeMillis) + UPDATE_DEADLINE_MINUTES * 60_000;
@@ -752,12 +760,15 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
           if ("failed" in settled) return yield* new PluginError({ message: settled.failed });
           return;
         }
-      } else if (answer.failure.status >= 400 && answer.failure.status < 500) {
+        if (conflict !== undefined && bare(answer.success.update?.target ?? "") !== target) {
+          return yield* new PluginError({ message: conflict });
+        }
+      } else if (!retryableUpdateStatus(answer.failure.status) && answer.failure.status >= 400) {
         return yield* new PluginError({ message: answer.failure.message });
       }
       if ((yield* Clock.currentTimeMillis) >= deadline) {
         return yield* new PluginError({
-          message: `${host} did not come back on ${target} within ${UPDATE_DEADLINE_MINUTES} minutes. Check \`journalctl -u p0server\` there.`,
+          message: `${host} did not come back on ${target} within ${UPDATE_DEADLINE_MINUTES} minutes. It may still be updating. Check \`journalctl -u p0server\` there.`,
         });
       }
     }
@@ -783,15 +794,13 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
         Effect.gen(function* () {
           if (error.status === 404 || error.status === 405 || error.status === 501) {
             return yield* new PluginError({
-              message:
-                error.status === 501
-                  ? `${error.message} ${P0SERVER_REINSTALL_HINT}`
-                  : P0SERVER_REINSTALL_HINT,
+              message: P0SERVER_REINSTALL_HINT,
             });
           }
           // Another client started this same update; follow it instead of failing.
           if (error.status === 409) {
             const now = yield* view(connection, STATUS_TIMEOUT).pipe(Effect.option);
+            if (Option.isNone(now)) return { conflict: error.message };
             const ongoing = Option.isSome(now) ? now.value.update : undefined;
             if (
               ongoing !== undefined &&
@@ -802,12 +811,16 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
               return "started" as const;
             }
           }
+          // A restart can consume the accepted response; observe the result without repeating POST.
+          if (retryableUpdateStatus(error.status) || error.status === 200 || error.status === 202) {
+            return "started" as const;
+          }
           return yield* new PluginError({ message: error.message });
         }),
       ),
     );
     if (started === "current") return { status: "current" as const, version: target };
-    yield* waitFor(connection, target);
+    yield* waitFor(connection, target, typeof started === "object" ? started.conflict : undefined);
     return { status: "updated" as const, version: target };
   });
 

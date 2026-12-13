@@ -19,7 +19,12 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
-import type { RestartingMachine, UpdateEverythingRow } from "./updateEverything.logic";
+import {
+  deployServerKey,
+  isSkippedUpdateRow,
+  type RestartingMachine,
+  type UpdateEverythingRow,
+} from "./updateEverything.logic";
 
 const isRunning = (status: string) =>
   status === "preparing" || status === "starting" || status === "running";
@@ -58,6 +63,7 @@ interface UpdateEverythingDialogProps {
   readonly disabledReason?: string | null;
   /** The confirmed work is starting; it cannot be cancelled from here. */
   readonly busy?: boolean;
+  readonly confirmDisabled?: boolean;
   /** Machines are still looking for provider updates, so more rows can appear. */
   readonly checking?: boolean;
 }
@@ -108,6 +114,7 @@ function UpdateEverythingDialogContent({
   notes = [],
   disabledReason = null,
   busy = false,
+  confirmDisabled = false,
   checking = false,
 }: UpdateEverythingDialogContentProps) {
   const gt = useGT();
@@ -148,7 +155,7 @@ function UpdateEverythingDialogContent({
             (updateCount === 0
               ? checking
                 ? gt`Checking for updates…`
-                : rows.some((row) => row.skipped !== null)
+                : rows.some(isSkippedUpdateRow)
                   ? gt`Nothing to update`
                   : gt`Up to date`
               : gt`${plural(
@@ -265,7 +272,10 @@ function UpdateEverythingDialogContent({
                 </p>
                 <ul>
                   {deployServers.map((host) => (
-                    <li key={host.host} className="border-b border-border/50 py-2 last:border-b-0">
+                    <li
+                      key={deployServerKey(host)}
+                      className="border-b border-border/50 py-2 last:border-b-0"
+                    >
                       <p className="truncate text-sm">{host.host}</p>
                       <p className="flex flex-wrap items-baseline gap-x-1 font-mono text-xs text-muted-foreground">
                         <span>{host.version ?? gt`Unknown`}</span>
@@ -353,7 +363,7 @@ function UpdateEverythingDialogContent({
           <T>Cancel</T>
         </AlertDialogClose>
         <Button
-          disabled={disabledReason !== null || busy || hasNothingToUpdate}
+          disabled={disabledReason !== null || busy || confirmDisabled || hasNothingToUpdate}
           onClick={onConfirm}
         >
           {confirmLabel ?? gt({ context: "verb, confirms the update" })`Update`}

@@ -1,4 +1,8 @@
-import { EnvironmentId, type ServerSelfUpdateCapability } from "@t3tools/contracts";
+import {
+  DeployAccountId,
+  EnvironmentId,
+  type ServerSelfUpdateCapability,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -7,6 +11,9 @@ import {
   collectServerUpdateTargets,
   describeUpdateEverything,
   describeUpdateCapsule,
+  describeDeployServer,
+  deduplicateDeployServers,
+  isSkippedUpdateRow,
   resolveFleetTargetVersion,
   resolveRestoredRetry,
   runUpdateEverything,
@@ -15,6 +22,61 @@ import {
   type UpdateEverythingMachine,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
+
+describe("linked deploy servers", () => {
+  const host = (
+    host: string,
+    environment: string,
+    version: string | null,
+    canUpdate = true,
+    problem?: string,
+  ) =>
+    describeDeployServer(
+      {
+        accountId: DeployAccountId.make(environment),
+        label: host,
+        host,
+        version,
+        canUpdate,
+        ...(problem === undefined ? {} : { problem }),
+      },
+      EnvironmentId.make(environment),
+      "0.2.8",
+      true,
+    );
+
+  it("updates local build versions and treats current hosts as current instead of unavailable", () => {
+    expect(host("dev.example.com", "one", "dev").skipped).toBeNull();
+    expect(host("newer.example.com", "one", "0.2.9").skipped).toBe("already on a newer version");
+    const current = host("current.example.com", "one", "0.2.8");
+    expect(current.skipped).toBe("Up to date");
+    expect(
+      isSkippedUpdateRow({
+        environmentId: current.environmentId,
+        label: current.host,
+        app: null,
+        providers: [],
+        skipped: current.skipped,
+        deployServer: current,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps distinct loopback boxes while preferring reachable and permitted links to a shared remote box", () => {
+    const localA = host("127.0.0.1:3780", "one", "0.2.7");
+    const localB = host("127.0.0.1:3780", "two", "0.2.7");
+    const unreachable = host("remote.example.com", "one", null, false, "offline");
+    const current = host("remote.example.com", "two", "0.2.8");
+    expect(deduplicateDeployServers([localA, localB, unreachable, current])).toEqual([
+      localA,
+      localB,
+      current,
+    ]);
+    const denied = { ...host("remote.example.com", "one", "0.2.7"), skipped: "no permission" };
+    const allowed = host("remote.example.com", "two", "0.2.7");
+    expect(deduplicateDeployServers([denied, allowed])).toEqual([allowed]);
+  });
+});
 
 function machine(
   id: string,

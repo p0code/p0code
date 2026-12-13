@@ -1,6 +1,6 @@
 import { createDeployEnvironmentAtoms } from "@t3tools/client-runtime/state/deploy";
 import { EnvironmentId, type DeployOverview } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useServerConfigs } from "./entities";
@@ -17,6 +17,14 @@ const activeProfileAtom = Atom.family((environmentId: EnvironmentId) =>
 export const deployEnvironment = createDeployEnvironmentAtoms(connectionAtomRuntime, {
   overviewRefreshTrigger: (environmentId) => activeProfileAtom(environmentId),
 });
+
+export function refreshDeployServerHosts(registry: AtomRegistry.AtomRegistry, key: string): void {
+  for (const id of key.split("\n").filter(Boolean)) {
+    registry.refresh(
+      deployEnvironment.serverHosts({ environmentId: EnvironmentId.make(id), input: {} }),
+    );
+  }
+}
 
 export const deployServerHostsAtom = Atom.family((key: string) =>
   Atom.make((get) =>

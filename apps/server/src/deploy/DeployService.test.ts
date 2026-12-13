@@ -1638,6 +1638,18 @@ describe("DeployService", () => {
           yield* reasonOf(deploy.updateServerHost({ accountId: off.accountId, version: "0.2.8" })),
           "account-disabled",
         );
+        yield* deploy.updateAccount({ accountId: box.accountId, profileIds: [WORK] });
+        yield* setActiveProfile(HOME);
+        assert.deepStrictEqual(yield* deploy.serverHosts, []);
+        assert.strictEqual(
+          yield* reasonOf(deploy.updateServerHost({ accountId: box.accountId, version: "0.2.8" })),
+          "not-in-profile",
+        );
+        yield* setActiveProfile(WORK);
+        assert.deepStrictEqual(
+          (yield* deploy.serverHosts).map((host) => host.accountId),
+          [box.accountId],
+        );
       }),
     );
   });

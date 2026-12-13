@@ -48,6 +48,7 @@ vi.mock("./useUpdateEverything", async () => {
       useSyncExternalStore(mocks.subscribe, () => mocks.version);
       return {
         hasUpdates: mocks.hasUpdates,
+        refreshDeployServers: vi.fn(),
         summary: "Update everything",
         version: localUpdateVersion,
         providerCount: 0,
@@ -146,17 +147,20 @@ describe("SidebarUpdatePill update everything", () => {
         deployServer,
       });
     }
-    await using _screen = await render(
+    const dialog = (currentRows = rows, loading = false) => (
       <UpdateEverythingDialog
         open
         onOpenChange={() => {}}
         version={targetVersion}
         providerCount={0}
-        rows={rows}
+        rows={currentRows}
         restarts={[]}
         onConfirm={() => {}}
-      />,
+        checking={loading}
+        confirmDisabled={loading}
+      />
     );
+    await using screen = await render(dialog());
     await expect.element(page.getByRole("heading", { name: "Update 2 machines?" })).toBeVisible();
     await expect
       .element(page.getByRole("region", { name: "Deploy servers" }))
@@ -166,6 +170,11 @@ describe("SidebarUpdatePill update everything", () => {
     await expect.element(page.getByText(/Could not reach offline.example.com/)).toBeVisible();
     await expect.element(page.getByText("restarts last")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeEnabled();
+    await screen.rerender(dialog(rows, true));
+    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
+    await screen.rerender(dialog(rows.filter((row) => row.deployServer?.current === true)));
+    await expect.element(page.getByRole("heading", { name: "Up to date" })).toBeVisible();
   });
 
   it("checks this app too when it has no update on offer", async () => {

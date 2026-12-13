@@ -547,6 +547,7 @@ const fakeUpdatingServer = () => {
     canUpdate: boolean;
     routes: boolean;
     stallBody: boolean;
+    losePostResponse: boolean;
     update: Record<string, string> | undefined;
     /** Polls the restart takes; Infinity never comes back. */
     restartPolls: number;
@@ -556,6 +557,7 @@ const fakeUpdatingServer = () => {
     canUpdate: true,
     routes: true,
     stallBody: false,
+    losePostResponse: false,
     update: undefined,
     restartPolls: 2,
     failWith: null,
@@ -632,6 +634,11 @@ const fakeUpdatingServer = () => {
           return reply(200, { state: "done", target: body.version });
         state.update = { state: "pending", target: body.version };
         down = Number.isFinite(state.restartPolls) ? state.restartPolls : Number.MAX_SAFE_INTEGER;
+        if (state.losePostResponse) {
+          return yield* new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, description: "ECONNRESET" }),
+          });
+        }
         return reply(202, { state: "pending", target: body.version });
       }
       return reply(404, { error: "not found" });
@@ -664,9 +671,10 @@ describe("p0server self-update", () => {
     return yield* makeP0ServerUpdates(storage);
   });
 
-  it.effect("rides out the restart and reports the new version", () => {
+  it.effect("rides out a lost POST response and restart, then reports the new version", () => {
     const server = fakeUpdatingServer();
     server.state.restartPolls = 4;
+    server.state.losePostResponse = true;
     return Effect.gen(function* () {
       const updates = yield* linked;
       assert.deepStrictEqual(yield* updates.status(ACCOUNT), {
@@ -697,6 +705,7 @@ describe("p0server self-update", () => {
         error.message,
         "Release v0.2.7-nightly.20261214.44 has no p0s-linux-arm64.tar.gz.\ndownload: 404 Not Found",
       );
+      assert.isUndefined((yield* updates.status(ACCOUNT)).update?.output);
     }).pipe(Effect.provide(server.layer));
   });
 

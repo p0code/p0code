@@ -11,7 +11,8 @@ import {
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
-import { compareSemverVersions } from "@t3tools/shared/semver";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -544,6 +545,7 @@ export interface DeployServerTarget extends DeployServerHost {
   readonly environmentId: EnvironmentId;
   readonly targetVersion: string;
   readonly skipped: string | null;
+  readonly current: boolean;
 }
 
 export const updateRunMachineKey = (machine: UpdateRunMachine) =>
@@ -566,11 +568,46 @@ export function describeDeployServer(
         ? resolve(msg("no permission"))
         : !host.canUpdate
           ? resolve(msg("Re-run the installer once to enable updates from p0code."))
-          : host.version !== null && compareSemverVersions(host.version, targetVersion) > 0
-            ? resolve(msg("already on a newer version"))
-            : null);
-  return { ...host, environmentId, targetVersion, skipped };
+          : !/^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$/.test(targetVersion) ||
+              targetVersion.length > 128
+            ? resolve(msg("needs a manual update"))
+            : host.version !== null &&
+                parseSemver(host.version) !== null &&
+                compareSemverVersions(host.version, targetVersion) > 0
+              ? resolve(msg("already on a newer version"))
+              : null);
+  return {
+    ...host,
+    environmentId,
+    targetVersion,
+    skipped,
+    current: host.problem === undefined && host.version === targetVersion,
+  };
 }
+
+export const deployServerKey = (host: DeployServerTarget) =>
+  isLocalLoopbackHost(new URL(`http://${host.host}`).hostname)
+    ? `${host.environmentId}:${host.host}`
+    : host.host;
+
+export function deduplicateDeployServers(hosts: ReadonlyArray<DeployServerTarget>) {
+  const unique = new Map<string, DeployServerTarget>();
+  for (const host of hosts) {
+    const key = deployServerKey(host);
+    const existing = unique.get(key);
+    if (
+      existing === undefined ||
+      (existing.skipped !== null &&
+        (host.skipped === null || (existing.problem !== undefined && host.problem === undefined)))
+    ) {
+      unique.set(key, host);
+    }
+  }
+  return Array.from(unique.values());
+}
+
+export const isSkippedUpdateRow = (row: UpdateEverythingRow) =>
+  row.skipped !== null && row.deployServer?.current !== true;
 
 export interface UpdateEverythingRun {
   /** Track switches retry through their planner, which re-checks each database. */

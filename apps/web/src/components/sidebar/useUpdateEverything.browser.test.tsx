@@ -53,6 +53,7 @@ vi.mock("~/state/use-atom-command", () => ({
     command === "deploy-update" ? mocks.updateDeploy : mocks.atoms.command,
 }));
 vi.mock("~/state/deploy", () => ({
+  refreshDeployServerHosts: vi.fn(),
   deployServerHostsAtom: () => mocks.atoms.deployHosts,
   deployEnvironment: { updateServerHost: "deploy-update" },
 }));

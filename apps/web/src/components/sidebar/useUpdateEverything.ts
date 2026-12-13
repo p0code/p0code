@@ -1,7 +1,8 @@
 import { msg, useMessages } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { useContext } from "react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
@@ -13,7 +14,7 @@ import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { useEnvironments } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
-import { deployEnvironment, deployServerHostsAtom } from "~/state/deploy";
+import { deployEnvironment, deployServerHostsAtom, refreshDeployServerHosts } from "~/state/deploy";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { npmReleaseAtom, npmReleaseFailureMessage } from "~/state/npmRelease";
@@ -33,6 +34,7 @@ import {
   collectUpdateEverythingResult,
   describeUpdateEverything,
   describeDeployServer,
+  deduplicateDeployServers,
   resolveFleetTargetVersion,
   runUpdateEverything,
   shouldLookUpNewestRelease,
@@ -65,6 +67,27 @@ export function isHostedByThisApp(
 export type ReportLocalUpdateError = (title: string, description: string) => void;
 
 const noRegistryLookupAtom = Atom.make(AsyncResult.initial<null>());
+
+function deployServerEnvironmentIds(
+  environments: ReturnType<typeof useEnvironments>["environments"],
+) {
+  return environmentIdsKey(
+    environments
+      .filter(
+        (environment) =>
+          environment.connection.phase === "connected" &&
+          environment.serverConfig?.environment.capabilities.deployServerUpdates === true,
+      )
+      .map((environment) => environment.environmentId),
+  );
+}
+
+export function useCheckDeployServerUpdates() {
+  const { environments } = useEnvironments();
+  const registry = useContext(RegistryContext);
+  const key = deployServerEnvironmentIds(environments);
+  return () => refreshDeployServerHosts(registry, key);
+}
 
 /**
  * `channelSwitch` makes the run move the fleet to that release's track instead of updating it.
@@ -114,37 +137,22 @@ export function useUpdateEverything(
     followsNewestRelease ? registryVersion : null,
   );
   const newestOnTrack = resolveFleetTargetVersion(APP_VERSION, registryVersion);
-  const deployHosts = useAtomValue(
-    deployServerHostsAtom(
-      environmentIdsKey(
-        environments
-          .filter(
-            (environment) =>
-              environment.connection.phase === "connected" &&
-              environment.serverConfig?.environment.capabilities.deployServerUpdates === true,
-          )
-          .map((environment) => environment.environmentId),
+  const deployEnvironmentIds = deployServerEnvironmentIds(environments);
+  const atomRegistry = useContext(RegistryContext);
+  const deployHosts = useAtomValue(deployServerHostsAtom(deployEnvironmentIds));
+  const deployServers = deduplicateDeployServers(
+    deployHosts.flatMap(({ environmentId, canUpdate, result }) =>
+      AsyncResult.getOrElse(result, () => []).map((host) =>
+        describeDeployServer(
+          host,
+          environmentId,
+          channelSwitch?.version ?? targetVersion,
+          canUpdate,
+          resolve,
+        ),
       ),
     ),
   );
-  const deployServersByHost = new Map<string, DeployServerTarget>();
-  for (const { environmentId, canUpdate, result } of deployHosts) {
-    for (const host of AsyncResult.getOrElse(result, () => [])) {
-      const target = describeDeployServer(
-        host,
-        environmentId,
-        channelSwitch?.version ?? targetVersion,
-        canUpdate,
-        resolve,
-      );
-      const existing = deployServersByHost.get(host.host);
-      // Several environments can link the same box; prefer a connection allowed to update it.
-      if (existing === undefined || (existing.skipped !== null && target.skipped === null)) {
-        deployServersByHost.set(host.host, target);
-      }
-    }
-  }
-  const deployServers = Array.from(deployServersByHost.values());
   const checkingDeployServers = deployHosts.some(({ result }) => result.waiting);
   const notices = [
     ...deployHosts.flatMap(({ environmentId, result }) =>
@@ -205,6 +213,7 @@ export function useUpdateEverything(
       providers.machines.length > 0 ||
       deployServers.some((host) => host.skipped === null),
     checkingDeployServers,
+    refreshDeployServers: () => refreshDeployServerHosts(atomRegistry, deployEnvironmentIds),
     machines,
     ...view,
     notices,
@@ -310,7 +319,19 @@ export function useUpdateEverything(
                 );
               }),
             );
-            setUpdateEverythingRun((run) => run && { ...run, phase: "providers" });
+            const providersStartedAt = Date.now();
+            setUpdateEverythingRun(
+              (run) =>
+                run && {
+                  ...run,
+                  phase: "providers",
+                  machines: run.machines.map((machine) =>
+                    machine.updatesProviders
+                      ? { ...machine, startedAt: providersStartedAt }
+                      : machine,
+                  ),
+                },
+            );
           },
           updateProviders: async () => {
             const runs = await providers.updateAll({ quiet: true });
