@@ -23,6 +23,7 @@ import {
   getArm64IntelBuildWarningDescription,
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateDisabledReason,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
   getDesktopUpdateInstallConfirmationMessage,
@@ -451,8 +452,12 @@ function SidebarUpdateControl() {
     />
   );
 
+  // A null state still shows the button: the window can check before the first state read.
+  const canShowIdleDesktopUpdate =
+    isElectron && getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
+
   let control: ReactNode = null;
-  if (isElectron || runsEverything || isRunningEverything) {
+  if (canShowIdleDesktopUpdate || showUpdateDetails || showCheckIcon) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}
