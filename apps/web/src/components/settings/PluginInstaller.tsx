@@ -64,7 +64,9 @@ export function PluginInstaller({
    * catalog is loading or unreachable, keep the button: the server still checks before installing.
    */
   const catalogHasNothingNewer = (record: PluginInstallRecord) => {
-    const state = shopState.data?.entries.find((item) => item.entry.id === record.id);
+    // A stale or failed fetch may predate the newest release, so it can't rule an update out.
+    if (!shopState.data || shopState.data.stale || shopState.data.error !== null) return false;
+    const state = shopState.data.entries.find((item) => item.entry.id === record.id);
     if (state === undefined) return false;
     const selected = state.selectedVersion?.version;
     // A staged or rolled-back release is already on disk; Update would only fail.
@@ -298,11 +300,12 @@ export function PluginInstaller({
               variant="ghost"
               disabled={busy || !allowed}
               onClick={async () => {
-                setBusy(true);
-                // Re-fetch the catalog too, so a release published in the last few minutes shows.
-                // A failed fetch keeps Update visible, so it needs no message here.
-                await refreshCatalog({ environmentId, input: {} });
                 refresh();
+                // Re-fetch the catalog too, so a release published in the last few minutes shows.
+                // A failed fetch marks the catalog stale, which keeps Update visible.
+                setBusy(true);
+                await refreshCatalog({ environmentId, input: {} });
+                shopState.refresh();
                 setBusy(false);
               }}
             >

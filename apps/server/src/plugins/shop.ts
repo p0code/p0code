@@ -167,6 +167,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
       readonly id: string;
       readonly activeVersion: string | null;
       readonly stagedVersion: string | null;
+      readonly versions: ReadonlyArray<{ readonly version: string }>;
     }>,
     reservedIds: ReadonlySet<string>,
   ) => {
@@ -190,10 +191,13 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
         installedVersion,
         installed: record !== undefined && installedVersion !== null,
         active: record !== undefined && record.activeVersion === selected?.version,
+        // A release already on disk (staged, or kept after a rollback) is not an update: installing
+        // it again fails, so offering it would only lead to an error.
         updateAvailable:
           selected !== null &&
           installedVersion !== null &&
-          comparePluginVersions(selected.version, installedVersion) > 0,
+          comparePluginVersions(selected.version, installedVersion) > 0 &&
+          !(record?.versions.some((version) => version.version === selected.version) ?? false),
         compatible: selected !== null,
       });
     }
@@ -206,6 +210,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
         readonly id: string;
         readonly activeVersion: string | null;
         readonly stagedVersion: string | null;
+        readonly versions: ReadonlyArray<{ readonly version: string }>;
       }>;
       readonly reservedIds: ReadonlySet<string>;
     },

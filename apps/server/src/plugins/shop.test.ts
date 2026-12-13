@@ -341,6 +341,11 @@ describe("plugin shop", () => {
         assert.equal(updated.entries[0]?.updateAvailable, true);
         const staged = yield* shop.update({ id: one.id });
         assert.equal(staged.record.stagedVersion, "2.0.0");
+        assert.equal(
+          (yield* shop.list({ installedOnly: true })).entries[0]?.updateAvailable,
+          false,
+          "a staged release is not offered as an update again",
+        );
         assert.include(
           (yield* shop.update({ id: one.id }).pipe(Effect.flip)).message,
           "already installed",

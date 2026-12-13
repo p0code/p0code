@@ -17,7 +17,9 @@ const state = vi.hoisted(() => ({
     installations: [],
     stagedManifests: [],
   } as typeof PluginsInstalledList.Type,
-  shop: { entries: [] } as {
+  shop: { entries: [], stale: false, error: null } as {
+    stale: boolean;
+    error: string | null;
     entries: {
       entry: { id: string };
       updateAvailable: boolean;
@@ -120,7 +122,7 @@ function stage() {
 }
 function reset() {
   state.data = { snapshot: { plugins: [] }, installations: [], stagedManifests: [] };
-  state.shop = { entries: [] };
+  state.shop = { entries: [], stale: false, error: null };
   state.commands = {
     pluginsInstall: vi.fn(async () => stage()),
     pluginsUpdate: vi.fn(async () => stage()),
@@ -401,6 +403,8 @@ it("hides Update on a catalog plugin the catalog says is up to date", async () =
   reset();
   state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
   state.shop = {
+    stale: false,
+    error: null,
     entries: [
       { entry: { id: "fixture" }, updateAvailable: false, selectedVersion: { version: "1.0.0" } },
     ],
@@ -416,6 +420,8 @@ it("hides Update when the newer catalog release is already staged", async () => 
   reset();
   state.data = { ...state.data, installations: [catalogRecord(["1.0.0", "1.1.0"], "1.1.0")] };
   state.shop = {
+    stale: false,
+    error: null,
     entries: [
       { entry: { id: "fixture" }, updateAvailable: true, selectedVersion: { version: "1.1.0" } },
     ],
@@ -440,6 +446,8 @@ it("offers and runs Update when the catalog has a newer release", async () => {
   reset();
   state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
   state.shop = {
+    stale: false,
+    error: null,
     entries: [
       { entry: { id: "fixture" }, updateAvailable: true, selectedVersion: { version: "1.1.0" } },
     ],
@@ -464,4 +472,20 @@ it("re-fetches the catalog when you refresh plugins", async () => {
     environmentId: "local",
     input: {},
   });
+});
+
+it("keeps Update when the catalog answer is stale from a failed fetch", async () => {
+  reset();
+  state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
+  state.shop = {
+    stale: true,
+    error: "Could not reach the plugin catalog.",
+    entries: [
+      { entry: { id: "fixture" }, updateAvailable: false, selectedVersion: { version: "1.0.0" } },
+    ],
+  };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
 });
