@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vite-plus/test";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  SourceControlProviderKind,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { boxModel, boxProject } from "./sendComposerToBox.logic";
+
+const sourceId = EnvironmentId.make("source");
+const targetId = EnvironmentId.make("target");
+function project(
+  environmentId: EnvironmentId,
+  id: string,
+  remote: string | null = "github.com/fixture/repo",
+): EnvironmentProject {
+  return {
+    environmentId,
+    id: ProjectId.make(id),
+    title: "Fixture",
+    workspaceRoot: `/${id}`,
+    repositoryIdentity: remote
+      ? {
+          canonicalKey: remote,
+          locator: {
+            source: "git-remote",
+            remoteName: "origin",
+            remoteUrl: `https://${remote}.git`,
+          },
+          provider: SourceControlProviderKind.make("github"),
+          owner: "fixture",
+          name: "repo",
+          displayName: "fixture/repo",
+        }
+      : null,
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+function provider(instanceId: string, driver: string, model: string): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make(instanceId),
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: [{ slug: model, name: model, isDefault: true, isCustom: false, capabilities: null }],
+    slashCommands: [],
+    skills: [],
+  };
+}
+
+describe("box destinations", () => {
+  it("matches repository identity across different paths and uses scratch for unrelated projects", () => {
+    const source = project(sourceId, "source-project");
+    const target = project(targetId, "target-project");
+    const unrelated = project(targetId, "same-title", "github.com/fixture/other");
+    expect(boxProject(source, targetId, [source, unrelated, target])).toBe(target);
+    expect(boxProject(source, targetId, [source, unrelated])).toBeUndefined();
+    expect(boxProject({ ...source, isScratch: true }, targetId, [target])).toBeUndefined();
+    expect(
+      boxProject(project(sourceId, "folder", null), targetId, [
+        project(targetId, "different-folder", null),
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("keeps a matching driver and model across different instance ids and falls back to the box default", () => {
+    const target = project(targetId, "target-project");
+    const requested = {
+      driver: ProviderDriverKind.make("codex"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("source-account"),
+        model: "same-model",
+      },
+    };
+    const matching = provider("target-account", "codex", "same-model");
+    const fallback = provider("fallback", "claudeAgent", "default-model");
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: {
+        [matching.instanceId]: { driver: matching.driver, enabled: true },
+        [fallback.instanceId]: { driver: fallback.driver, enabled: true },
+      },
+      defaultModelSelection: { instanceId: fallback.instanceId, model: "default-model" },
+    };
+    expect(boxModel(requested, target, [fallback, matching], settings).selection).toEqual({
+      instanceId: matching.instanceId,
+      model: "same-model",
+    });
+    expect(boxModel(requested, target, [fallback], settings).selection).toEqual(
+      settings.defaultModelSelection,
+    );
+    expect(
+      boxModel(
+        requested,
+        target,
+        [fallback, { ...matching, auth: { status: "unauthenticated" } }],
+        settings,
+      ).selection,
+    ).toEqual(settings.defaultModelSelection);
+    expect(() => boxModel(requested, target, [], settings)).toThrow(
+      "No provider is available on this box.",
+    );
+  });
+});

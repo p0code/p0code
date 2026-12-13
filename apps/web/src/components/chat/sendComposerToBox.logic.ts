@@ -1,0 +1,80 @@
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { deriveLogicalProjectKeyFromSettings } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  resolveProjectProviderInstanceEnabled,
+  type EnvironmentId,
+  type ServerProvider,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { msg } from "gt-react";
+import { m } from "../../i18n/messages";
+import { resolveProjectDefaultProviderModelSelection } from "../../providerInstances";
+import type { ComposerBoxesInput } from "./sendComposerToBox";
+
+export function boxProject(
+  source: EnvironmentProject | undefined,
+  environmentId: EnvironmentId,
+  projects: ReadonlyArray<EnvironmentProject>,
+) {
+  if (!source || source.isScratch) return undefined;
+  const grouping = {
+    sidebarProjectGroupingMode: "repository" as const,
+    sidebarProjectGroupingOverrides: {},
+  };
+  const key = deriveLogicalProjectKeyFromSettings(source, grouping);
+  return projects.find(
+    (project) =>
+      project.environmentId === environmentId &&
+      !project.isScratch &&
+      (project.id === source.id || deriveLogicalProjectKeyFromSettings(project, grouping) === key),
+  );
+}
+
+export function boxModel(
+  input: Pick<ComposerBoxesInput, "modelSelection" | "driver">,
+  project: EnvironmentProject,
+  providers: ReadonlyArray<ServerProvider>,
+  settings: ServerSettings,
+) {
+  const usable = providers.filter(
+    (provider) =>
+      provider.installed &&
+      provider.status !== "error" &&
+      provider.auth.status !== "unauthenticated" &&
+      provider.availability !== "unavailable" &&
+      resolveProjectProviderInstanceEnabled(settings, project.id, provider.instanceId),
+  );
+  const matching =
+    usable.find(
+      (provider) =>
+        provider.driver === input.driver &&
+        provider.models.some(
+          (model) =>
+            model.slug === input.modelSelection.model ||
+            model.aliases?.includes(input.modelSelection.model),
+        ) &&
+        provider.instanceId === input.modelSelection.instanceId,
+    ) ??
+    usable.find(
+      (provider) =>
+        provider.driver === input.driver &&
+        provider.models.some(
+          (model) =>
+            model.slug === input.modelSelection.model ||
+            model.aliases?.includes(input.modelSelection.model),
+        ),
+    );
+  const preferred = resolveProjectSettings(settings, project.id, project).settings
+    .defaultModelSelection;
+  const fallback =
+    preferred && usable.some((provider) => provider.instanceId === preferred.instanceId)
+      ? preferred
+      : resolveProjectDefaultProviderModelSelection(usable, settings, project.id);
+  const selection = matching
+    ? { ...input.modelSelection, instanceId: matching.instanceId }
+    : fallback;
+  const provider = usable.find((entry) => entry.instanceId === selection?.instanceId);
+  if (!selection || !provider) throw new Error(m(msg("No provider is available on this box.")));
+  return { selection, provider };
+}

@@ -701,7 +701,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectSelectionRequired,
     phase,
     canInterrupt,
-    isSendBusy,
+    isSendBusy: isOrdinarySendBusy,
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
@@ -770,6 +770,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
   } = props;
+  const [isSendingToBoxes, setIsSendingToBoxes] = useState(false);
+  const isSendBusy = isOrdinarySendBusy || isSendingToBoxes;
   const {
     activePendingProgress: incomingPendingProgress,
     activePendingResolvedAnswers,
@@ -2627,6 +2629,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
     },
   ) => {
+    if (isSendingToBoxes) {
+      event?.preventDefault();
+      return false;
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -4828,6 +4834,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {composerControls}
                     </div>
                     <ComposerFooterPrimaryActions
+                      sendToBoxes={
+                        !voiceInputActive &&
+                        !messageHasPreparingImages &&
+                        !composerSendHeld &&
+                        !isEditingQueuedMessage &&
+                        activePendingProgress === null
+                          ? {
+                              environmentId,
+                              projectId: activeProjectId,
+                              draftTarget: composerDraftTarget,
+                              modelSelection: selectedModelSelection,
+                              driver: selectedProvider,
+                              runtimeMode: compatibleRuntimeMode,
+                              onBusyChange: setIsSendingToBoxes,
+                            }
+                          : undefined
+                      }
                       // Stop state belongs to one thread; the composer stays mounted across threads.
                       key={`${environmentId}:${activeThreadId ?? "new"}`}
                       compact={isComposerPrimaryActionsCompact}

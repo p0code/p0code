@@ -3,6 +3,42 @@ import "~/index.css";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../../test/render";
+import { page } from "vite-plus/test/browser";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import type { sendComposerToBox } from "./sendComposerToBox";
+
+const boxesMock = vi.hoisted(() => ({ send: vi.fn<typeof sendComposerToBox>() }));
+vi.mock("../../lib/attachmentUploadQueue", () => ({ releaseDraftAttachments: vi.fn() }));
+vi.mock("./sendComposerToBox", () => ({
+  sendComposerToBox: boxesMock.send,
+  newBoxLaunchAttempt: () => ({
+    commandId: CommandId.make("fixture-command"),
+    threadId: ThreadId.make("fixture-thread"),
+    messageId: MessageId.make("fixture-message"),
+  }),
+}));
+vi.mock("../../state/environments", () => ({
+  useEnvironments: () => ({
+    environments: [
+      { environmentId: "local", label: "Studio laptop", connection: { phase: "connected" } },
+      { environmentId: "remote", label: "Build box", connection: { phase: "connected" } },
+      { environmentId: "offline", label: "Travel laptop", connection: { phase: "offline" } },
+    ],
+  }),
+}));
+vi.mock("../../state/session", () => ({
+  useEnvironmentsWithScope: () => new Set(["local", "remote"]),
+}));
+vi.mock("../../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
 
 vi.mock("~/hooks/useSettings", () => ({
   useEnvironmentIdentificationMode: () => "none",
@@ -14,6 +50,172 @@ vi.mock("../SidebarStageBackdrop", () => ({
 }));
 
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
+
+function boxesSetup() {
+  boxesMock.send.mockReset();
+  const target = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("fixture"));
+  useComposerDraftStore.getState().setPrompt(target, "Review the fixture project");
+  return {
+    ...setup(),
+    isRunning: false,
+    canInterrupt: false,
+    hasSendableContent: true,
+    sendToBoxes: {
+      environmentId: EnvironmentId.make("local"),
+      projectId: null,
+      draftTarget: target,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "fixture-model" },
+      driver: ProviderDriverKind.make("codex"),
+      runtimeMode: "approval-required" as const,
+      onBusyChange: vi.fn(),
+    },
+  };
+}
+
+it.each(["hold", "touch", "right-click", "keyboard"] as const)(
+  "opens Send to boxes with %s without submitting",
+  async (gesture) => {
+    const props = boxesSetup();
+    const submitted = vi.fn();
+    await using screen = await render(
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submitted();
+        }}
+      >
+        <ComposerPrimaryActions {...props} />
+      </form>,
+    );
+    using _timers = fakeTimers();
+    const button = screen.getByRole("button", { name: "Submit message" }).element();
+    if (gesture === "hold" || gesture === "touch") {
+      await act(() =>
+        button.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            button: 0,
+            pointerType: gesture === "touch" ? "touch" : "mouse",
+          }),
+        ),
+      );
+      await act(() => vi.advanceTimersByTime(500));
+      await act(() => {
+        button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+        (button as HTMLButtonElement).click();
+      });
+    } else if (gesture === "right-click") {
+      await act(() =>
+        button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+      );
+    } else {
+      await act(() =>
+        button.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            bubbles: true,
+            cancelable: true,
+            key: "F10",
+            shiftKey: true,
+          }),
+        ),
+      );
+    }
+    await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
+    await expect.element(page.getByRole("checkbox", { name: "Studio laptop" })).toBeChecked();
+    await expect.element(page.getByRole("checkbox", { name: "Travel laptop" })).toBeDisabled();
+    expect(submitted).not.toHaveBeenCalled();
+    expect(props.onSubmitMessage).not.toHaveBeenCalled();
+    expect(boxesMock.send).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps a plain click sending normally and cancels a short press", async () => {
+  const props = boxesSetup();
+  const submitted = vi.fn();
+  await using screen = await render(
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        submitted();
+      }}
+    >
+      <ComposerPrimaryActions {...props} />
+    </form>,
+  );
+  using _timers = fakeTimers();
+  const button = screen
+    .getByRole("button", { name: "Submit message" })
+    .element() as HTMLButtonElement;
+  await act(() => {
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    button.click();
+  });
+  await act(() => vi.advanceTimersByTime(500));
+  expect(props.onSubmitMessage).toHaveBeenCalledOnce();
+  expect(submitted).toHaveBeenCalledOnce();
+  expect(page.getByRole("dialog", { name: "Send to boxes" }).query()).toBeNull();
+});
+
+it("sends selected online boxes independently, clears once, and retries only the failed box", async () => {
+  const props = boxesSetup();
+  const local = Promise.withResolvers<Awaited<ReturnType<typeof sendComposerToBox>>>();
+  const remote = Promise.withResolvers<Awaited<ReturnType<typeof sendComposerToBox>>>();
+  boxesMock.send.mockImplementation((_input, id) =>
+    id === "local" ? local.promise : remote.promise,
+  );
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  await act(() =>
+    screen
+      .getByRole("button", { name: "Submit message" })
+      .element()
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  await page.getByRole("checkbox", { name: "Build box" }).click();
+  await page.getByRole("checkbox", { name: "Build box" }).click();
+  await expect.element(page.getByRole("checkbox", { name: "Build box" })).not.toBeChecked();
+  await page.getByRole("button", { name: "Select all online" }).click();
+  await page.getByRole("button", { name: "Send to boxes", exact: true }).click();
+  expect(boxesMock.send.mock.calls.map((call) => call[1])).toEqual(["local", "remote"]);
+  await act(() =>
+    local.resolve({
+      threadId: ThreadId.make("opened-local"),
+      project: "Fixture project",
+      scratch: false,
+      model: "fixture-model",
+      provider: "Codex",
+      skippedAttachments: 0,
+    }),
+  );
+  await expect.element(page.getByRole("link", { name: "Open thread" })).toBeVisible();
+  await screen.rerender(<ComposerPrimaryActions {...props} hasSendableContent={false} canResume />);
+  await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
+  expect(
+    useComposerDraftStore.getState().getComposerDraft(props.sendToBoxes.draftTarget)?.prompt ?? "",
+  ).toBe("");
+  useComposerDraftStore
+    .getState()
+    .setPrompt(props.sendToBoxes.draftTarget, "Keep this newer prompt");
+  await act(() => remote.reject(new Error("Fixture box disconnected")));
+  await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
+  expect(
+    useComposerDraftStore.getState().getComposerDraft(props.sendToBoxes.draftTarget)?.prompt,
+  ).toBe("Keep this newer prompt");
+  const firstAttempt = boxesMock.send.mock.calls[1]![3];
+  boxesMock.send.mockResolvedValue({
+    threadId: firstAttempt.threadId,
+    project: "No project",
+    scratch: true,
+    model: "default-model",
+    provider: "Replay",
+    skippedAttachments: 1,
+  });
+  await page.getByRole("button", { name: "Retry failed boxes" }).click();
+  expect(boxesMock.send).toHaveBeenCalledTimes(3);
+  expect(boxesMock.send.mock.calls[2]![3]).toBe(firstAttempt);
+  await expect.element(page.getByText("Scratch thread", { exact: false })).toBeVisible();
+  expect(page.getByRole("link", { name: "Open thread" }).elements()).toHaveLength(2);
+});
 
 function setup() {
   return {

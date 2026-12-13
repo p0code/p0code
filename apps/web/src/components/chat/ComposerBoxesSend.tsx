@@ -1,0 +1,333 @@
+import { Link } from "@tanstack/react-router";
+import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { CheckIcon, CircleIcon, XIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import {
+  composerDraftHasUserContent,
+  useComposerDraftStore,
+  type ComposerThreadDraftState,
+} from "../../composerDraftStore";
+import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
+import { useEnvironments } from "../../state/environments";
+import { useEnvironmentsWithScope } from "../../state/session";
+import { useLinkedEnvironments } from "../../state/peerLinks";
+import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
+import { Spinner } from "../ui/spinner";
+import { composerDraftContentChanged } from "./composerSend.logic";
+import {
+  newBoxLaunchAttempt,
+  sendComposerToBox,
+  type BoxLaunchAttempt,
+  type ComposerBoxesInput,
+} from "./sendComposerToBox";
+
+type BoxResult =
+  | { readonly status: "sending" }
+  | { readonly status: "opened"; readonly value: Awaited<ReturnType<typeof sendComposerToBox>> }
+  | { readonly status: "failed"; readonly error: string };
+
+export function ComposerBoxesSend({
+  input,
+  children,
+  enabled,
+  onOpenChange,
+}: {
+  readonly input: ComposerBoxesInput;
+  readonly children: ReactNode;
+  readonly enabled: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const gt = useGT();
+  const anchor = useRef<HTMLSpanElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressClick = useRef(false);
+  const sending = useRef(false);
+  const batch = useRef<{
+    input: ComposerBoxesInput;
+    draft: ComposerThreadDraftState;
+    attempts: Map<EnvironmentId, BoxLaunchAttempt>;
+  } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<EnvironmentId>>(
+    new Set([input.environmentId]),
+  );
+  const [results, setResults] = useState<ReadonlyMap<EnvironmentId, BoxResult>>(new Map());
+  const { environments } = useEnvironments();
+  const permitted = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
+  const linked = useLinkedEnvironments(open ? input.environmentId : null);
+  const boxes = new Map(
+    environments.map((environment) => [
+      environment.environmentId,
+      {
+        id: environment.environmentId,
+        label: environment.label,
+        online: environment.connection.phase === "connected",
+        reason:
+          environment.connection.phase !== "connected"
+            ? gt`Environment disconnected`
+            : !permitted.has(environment.environmentId)
+              ? gt`This connection cannot change threads or projects.`
+              : null,
+      },
+    ]),
+  );
+  for (const [id, label] of linked) {
+    if (!boxes.has(id))
+      boxes.set(id, {
+        id,
+        label,
+        online: false,
+        reason: gt`Connect to this box in Settings first.`,
+      });
+  }
+  const busy = [...results.values()].some((result) => result.status === "sending");
+  const eligible = [...boxes.values()].filter((box) => box.reason === null);
+  const stopTimer = () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispose the physical long-press timer when this send control unmounts
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const show = () => {
+    if (!enabled && results.size === 0) return;
+    stopTimer();
+    suppressClick.current = true;
+    const draft = useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
+    if (
+      !sending.current &&
+      composerDraftHasUserContent(draft) &&
+      composerDraftContentChanged(batch.current?.draft ?? null, draft)
+    ) {
+      batch.current = null;
+      setResults(new Map());
+    }
+    setOpen(true);
+    onOpenChange(true);
+  };
+  const send = async () => {
+    if (sending.current) return;
+    const draft =
+      batch.current?.draft ?? useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
+    if (!draft || !composerDraftHasUserContent(draft)) return;
+    const currentBatch = batch.current ?? {
+      input,
+      draft,
+      attempts: new Map<EnvironmentId, BoxLaunchAttempt>(),
+    };
+    batch.current = currentBatch;
+    const targets = eligible.filter(
+      (box) => selected.has(box.id) && results.get(box.id)?.status !== "opened",
+    );
+    if (targets.length === 0) return;
+    sending.current = true;
+    input.onBusyChange(true);
+    setResults(
+      (previous) =>
+        new Map([
+          ...previous,
+          ...targets.map((box) => [box.id, { status: "sending" } as const] as const),
+        ]),
+    );
+    let hadSuccess = false;
+    let cleared = false;
+    await Promise.all(
+      targets.map(async (box) => {
+        let result: BoxResult;
+        try {
+          const attempt = currentBatch.attempts.get(box.id) ?? newBoxLaunchAttempt();
+          currentBatch.attempts.set(box.id, attempt);
+          const value = await sendComposerToBox(currentBatch.input, box.id, draft, attempt);
+          result = { status: "opened", value };
+          if (!hadSuccess) {
+            hadSuccess = true;
+            const store = useComposerDraftStore.getState();
+            if (!composerDraftContentChanged(draft, store.getComposerDraft(input.draftTarget))) {
+              store.clearComposerContent(input.draftTarget);
+              cleared = true;
+            }
+          }
+        } catch (error) {
+          result = {
+            status: "failed",
+            error: error instanceof Error ? error.message : gt`Failed to send message.`,
+          };
+        }
+        setResults((previous) => new Map(previous).set(box.id, result));
+      }),
+    );
+    if (cleared) releaseDraftAttachments([...draft.images, ...draft.files]);
+    sending.current = false;
+    input.onBusyChange(false);
+  };
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        onOpenChange(next);
+      }}
+    >
+      <span
+        ref={anchor}
+        className="inline-flex touch-manipulation select-none"
+        onPointerDownCapture={(event) => {
+          stopTimer();
+          suppressClick.current = false;
+          if (event.button !== 0 || (event.target as HTMLElement).closest("button")?.disabled)
+            return;
+          timer.current = setTimeout(show, 500);
+        }}
+        onPointerUpCapture={stopTimer}
+        onPointerCancel={stopTimer}
+        onPointerLeave={stopTimer}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          show();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+            event.preventDefault();
+            event.stopPropagation();
+            show();
+          } else suppressClick.current = false;
+        }}
+        onClickCapture={(event) => {
+          if (suppressClick.current) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
+        {children}
+      </span>
+      <PopoverPopup
+        anchor={anchor}
+        width="md"
+        side="top"
+        align="end"
+        touchBackdrop
+        aria-label={gt`Send to boxes`}
+      >
+        <div className="grid gap-3 px-4">
+          <PopoverTitle>{gt`Send to boxes`}</PopoverTitle>
+          <p className="text-muted-foreground text-xs">{gt`Open a new thread on each selected box.`}</p>
+          <div className="flex justify-start">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={busy}
+              onClick={() => setSelected(new Set(eligible.map((box) => box.id)))}
+            >{gt`Select all online`}</Button>
+          </div>
+          <div className="grid max-h-72 gap-3 overflow-y-auto">
+            {[...boxes.values()].map((box) => {
+              const result = results.get(box.id);
+              return (
+                <div key={box.id} className="grid gap-1">
+                  <label className="flex items-start gap-2 text-sm">
+                    <Checkbox
+                      aria-label={box.label}
+                      checked={selected.has(box.id)}
+                      disabled={busy || box.reason !== null || result?.status === "opened"}
+                      onCheckedChange={(checked) =>
+                        setSelected((previous) => {
+                          const next = new Set(previous);
+                          if (checked) next.add(box.id);
+                          else next.delete(box.id);
+                          return next;
+                        })
+                      }
+                    />
+                    <span className="grid min-w-0 flex-1 gap-0.5">
+                      <span className="break-words font-medium">{box.label}</span>
+                      <span className="text-muted-foreground text-xs">
+                        {box.reason ?? gt`Online`}
+                      </span>
+                    </span>
+                    <CircleIcon
+                      className={
+                        box.online
+                          ? "size-2.5 shrink-0 fill-success text-success"
+                          : "size-2.5 shrink-0 fill-muted-foreground text-muted-foreground"
+                      }
+                      aria-hidden="true"
+                    />
+                  </label>
+                  {result ? (
+                    <div className="ml-6 min-w-0 break-words text-xs" aria-live="polite">
+                      {result.status === "sending" ? (
+                        <span className="flex items-center gap-1.5">
+                          <Spinner size="xs" />
+                          {gt`Sending message`}
+                        </span>
+                      ) : result.status === "failed" ? (
+                        <span className="flex gap-1.5 text-destructive">
+                          <XIcon className="size-3 shrink-0" />
+                          {result.error}
+                        </span>
+                      ) : (
+                        <div className="grid gap-1">
+                          <Link
+                            to="/$environmentId/$threadId"
+                            params={{ environmentId: box.id, threadId: result.value.threadId }}
+                            className="flex items-center gap-1.5 text-primary underline"
+                          >
+                            <CheckIcon className="size-3" />
+                            {gt`Open thread`}
+                          </Link>
+                          <span className="text-muted-foreground">
+                            {result.value.scratch ? gt`Scratch thread` : result.value.project} ·{" "}
+                            {result.value.provider} · {result.value.model}
+                          </span>
+                          {result.value.skippedAttachments > 0 ? (
+                            <span className="text-muted-foreground">{gt`Some attachments could not be sent to this box.`}</span>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setOpen(false);
+                onOpenChange(false);
+              }}
+            >{gt`Close`}</Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={
+                busy ||
+                !eligible.some(
+                  (box) => selected.has(box.id) && results.get(box.id)?.status !== "opened",
+                )
+              }
+              onClick={() => void send()}
+            >
+              {[...results.values()].some((result) => result.status === "failed")
+                ? gt`Retry failed boxes`
+                : gt`Send to boxes`}
+            </Button>
+          </div>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
