@@ -327,7 +327,11 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
                 onNone: () =>
                   response.status === 404 || response.status === 405
                     ? `${new URL(connection.url).host} is not a p0server, or runs an older one. Check the address, or update p0server.`
-                    : `The server answered ${response.status}.`,
+                    : response.status === 507
+                      ? "The server is out of disk space. Free some space on it, then deploy again."
+                      : response.status === 413
+                        ? "The project is too large for the server to take. Leave build outputs and dependency folders out with .dockerignore."
+                        : `The server answered ${response.status}.`,
                 onSome: (value) => sentence(value.message),
               }),
       });

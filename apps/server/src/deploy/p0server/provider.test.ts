@@ -195,6 +195,7 @@ const fakeServer = () => {
     output: "step 1",
   };
   let app = { name: "web", image: "p0s-build/web:1", state: "running", health: "none", url: "" };
+  let uploadFailure: { status: number; body: unknown } | null = null;
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
       const url = new URL(request.url);
@@ -221,11 +222,17 @@ const fakeServer = () => {
         });
       }
       if (url.pathname === "/api/deploy/docker/builds") {
+        if (request.method === "POST" && uploadFailure !== null) {
+          return reply(uploadFailure.status, uploadFailure.body);
+        }
         return request.method === "POST"
           ? reply(202, { ...build, state: "queued" })
           : reply(200, build);
       }
-      if (url.pathname === "/api/deploy/docker/apps/web") return reply(200, { app });
+      // Newer servers add the app's history; older clients must not mind.
+      if (url.pathname === "/api/deploy/docker/apps/web") {
+        return reply(200, { app, history: [{ action: "deploy", image: app.image, at: "" }] });
+      }
       if (url.pathname === "/api/deploy/docker/apps/web/logs") {
         return reply(200, { lines: ["listening on 3000"], truncated: false });
       }
@@ -237,6 +244,7 @@ const fakeServer = () => {
     requests,
     setBuild: (next: Record<string, unknown>) => void (build = next),
     setApp: (next: typeof app) => void (app = next),
+    failUpload: (status: number, body: unknown) => void (uploadFailure = { status, body }),
   };
 };
 
@@ -382,6 +390,33 @@ describe("p0server provider", () => {
       assert.deepStrictEqual(appLogs, ["listening on 3000"]);
       // A newer deploy took over, and an unknown build (server restarted) falls back to the app.
       assert.strictEqual((yield* status("p0s-build/web:0")).state, "canceled");
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("passes on why the server refused an upload", () => {
+    const server = fakeServer();
+    const { storage } = fakeStorage();
+    return Effect.gen(function* () {
+      const provider = yield* makeP0ServerDeployProvider(storage);
+      yield* provider.link({ account: ACCOUNT, token: LINE });
+      const root = yield* Effect.promise(() => tempProject({ Dockerfile: "FROM nginx" }));
+      const deploy = provider
+        .deploy({
+          account: ACCOUNT,
+          target: { kind: "docker-app", id: "web" },
+          source: { kind: "local-build", projectRoot: root },
+          environment: "production",
+        })
+        .pipe(Effect.flip);
+      server.failUpload(507, {
+        message: "start upload: the server is out of disk space; free space and deploy again",
+      });
+      assert.strictEqual(
+        (yield* deploy).message,
+        "Start upload: the server is out of disk space; free space and deploy again.",
+      );
+      server.failUpload(507, "");
+      assert.include((yield* deploy).message, "out of disk space");
     }).pipe(Effect.provide(server.layer));
   });
 
