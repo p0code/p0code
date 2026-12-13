@@ -28,7 +28,7 @@ import {
   usePoll,
   useBuilds,
 } from "../api";
-import { BuildList } from "../builds";
+import { BuildList, headline } from "../builds";
 import { bytes, envKeyProblem, imageLabel, parseEnv, percent, splitLogLine } from "../format";
 import {
   Address,
@@ -247,8 +247,7 @@ export function AppDetailPage({
             )
           }
         >
-          {firstSentence(failedDeploy(builds, app)?.error) ??
-            "The build or its first start failed."}{" "}
+          {failedHeadline(failedDeploy(builds, app)) ?? "The build or its first start failed."}{" "}
           {app.state === "running" ? "The previous version is still live." : null}
         </Note>
       ) : null}
@@ -336,8 +335,8 @@ function failedDeploy(builds: Build[] | undefined, app: AppView): Build | undefi
     : undefined;
 }
 
-const firstSentence = (text: string | undefined) =>
-  text?.split("\n")[0]?.replace(/(\.)\s.*$/, "$1");
+const failedHeadline = (build: Build | undefined) =>
+  build?.error ? headline(build.error) : undefined;
 
 function BackLink() {
   return (

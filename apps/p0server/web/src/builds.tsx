@@ -25,8 +25,12 @@ function took(build: Build): string | null {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-/** The first line of a failure, which is the part worth reading in a list. */
-const headline = (error: string) => error.split("\n")[0]!.replace(/:$/, "");
+/** The first sentence of a failure, which is the part worth reading in a list. */
+export const headline = (error: string) =>
+  error
+    .split("\n")[0]!
+    .replace(/:$/, "")
+    .replace(/(\.)\s.*$/, "$1");
 
 /** Recent builds; each opens its output. `showName` for lists that mix apps. */
 export function BuildList({ builds, showName }: { builds: Build[]; showName?: boolean }) {
