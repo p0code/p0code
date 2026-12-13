@@ -164,7 +164,15 @@ export function ComposerBoxesSend({
         setResults((previous) => new Map(previous).set(box.id, result));
       }),
     );
-    if (cleared) releaseDraftAttachments([...draft.images, ...draft.files]);
+    if (cleared) {
+      const current = useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
+      const retained = new Set(
+        [...(current?.images ?? []), ...(current?.files ?? [])].map((attachment) => attachment.id),
+      );
+      releaseDraftAttachments(
+        [...draft.images, ...draft.files].filter((attachment) => !retained.has(attachment.id)),
+      );
+    }
     sending.current = false;
     input.onBusyChange(false);
   };

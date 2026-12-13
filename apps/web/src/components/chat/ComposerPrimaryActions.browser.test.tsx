@@ -3,7 +3,7 @@ import "~/index.css";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../../test/render";
-import { page } from "vite-plus/test/browser";
+import { commands, page, userEvent } from "vite-plus/test/browser";
 import {
   CommandId,
   EnvironmentId,
@@ -16,8 +16,8 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import type { sendComposerToBox } from "./sendComposerToBox";
 
-const boxesMock = vi.hoisted(() => ({ send: vi.fn<typeof sendComposerToBox>() }));
-vi.mock("../../lib/attachmentUploadQueue", () => ({ releaseDraftAttachments: vi.fn() }));
+const boxesMock = vi.hoisted(() => ({ send: vi.fn<typeof sendComposerToBox>(), release: vi.fn() }));
+vi.mock("../../lib/attachmentUploadQueue", () => ({ releaseDraftAttachments: boxesMock.release }));
 vi.mock("./sendComposerToBox", () => ({
   sendComposerToBox: boxesMock.send,
   newBoxLaunchAttempt: () => ({
@@ -53,6 +53,7 @@ import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerP
 
 function boxesSetup() {
   boxesMock.send.mockReset();
+  boxesMock.release.mockReset();
   const target = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("fixture"));
   useComposerDraftStore.getState().setPrompt(target, "Review the fixture project");
   return {
@@ -89,13 +90,18 @@ it.each(["hold", "touch", "right-click", "keyboard"] as const)(
     );
     using _timers = fakeTimers();
     const button = screen.getByRole("button", { name: "Submit message" }).element();
-    if (gesture === "hold" || gesture === "touch") {
+    if (gesture === "hold") {
+      await screen.getByRole("button", { name: "Submit message" }).hover();
+      await commands.pointerDown();
+      await act(() => vi.advanceTimersByTime(500));
+      await commands.pointerUp();
+    } else if (gesture === "touch") {
       await act(() =>
         button.dispatchEvent(
           new PointerEvent("pointerdown", {
             bubbles: true,
             button: 0,
-            pointerType: gesture === "touch" ? "touch" : "mouse",
+            pointerType: "touch",
           }),
         ),
       );
@@ -105,20 +111,10 @@ it.each(["hold", "touch", "right-click", "keyboard"] as const)(
         (button as HTMLButtonElement).click();
       });
     } else if (gesture === "right-click") {
-      await act(() =>
-        button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
-      );
+      await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
     } else {
-      await act(() =>
-        button.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            bubbles: true,
-            cancelable: true,
-            key: "F10",
-            shiftKey: true,
-          }),
-        ),
-      );
+      await act(() => (button as HTMLButtonElement).focus());
+      await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     }
     await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
     await expect.element(page.getByRole("checkbox", { name: "Studio laptop" })).toBeChecked();
@@ -159,6 +155,17 @@ it("keeps a plain click sending normally and cancels a short press", async () =>
 
 it("sends selected online boxes independently, clears once, and retries only the failed box", async () => {
   const props = boxesSetup();
+  const file = {
+    type: "file" as const,
+    id: "fixture-file",
+    name: "fixture.txt",
+    mimeType: "text/plain",
+    sizeBytes: 1,
+    file: null,
+  };
+  useComposerDraftStore
+    .getState()
+    .addFiles(props.sendToBoxes.draftTarget, [file], { appendReference: false });
   const local = Promise.withResolvers<Awaited<ReturnType<typeof sendComposerToBox>>>();
   const remote = Promise.withResolvers<Awaited<ReturnType<typeof sendComposerToBox>>>();
   boxesMock.send.mockImplementation((_input, id) =>
@@ -196,8 +203,14 @@ it("sends selected online boxes independently, clears once, and retries only the
   useComposerDraftStore
     .getState()
     .setPrompt(props.sendToBoxes.draftTarget, "Keep this newer prompt");
+  useComposerDraftStore
+    .getState()
+    .addFiles(props.sendToBoxes.draftTarget, [file], { appendReference: false });
   await act(() => remote.reject(new Error("Fixture box disconnected")));
   await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
+  expect(boxesMock.release.mock.calls.flat(2)).not.toContainEqual(
+    expect.objectContaining({ id: file.id }),
+  );
   expect(
     useComposerDraftStore.getState().getComposerDraft(props.sendToBoxes.draftTarget)?.prompt,
   ).toBe("Keep this newer prompt");

@@ -84,6 +84,7 @@ function attachmentFile(attachment: ComposerFileAttachment): Promise<File> {
       createAssetUrl: (query) =>
         executeAtomQuery(appAtomRegistry, assetEnvironment.createUrl(query), {
           reportFailure: false,
+          signal: AbortSignal.timeout(15_000),
         }),
     });
     const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
@@ -120,7 +121,7 @@ export async function sendComposerToBox(
       appAtomRegistry,
       projectEnvironment.openScratch,
       { environmentId, input: {} },
-      { reportFailure: false },
+      { reportFailure: false, signal: AbortSignal.timeout(15_000) },
     );
     if (result._tag !== "Success") throw squashAtomCommandFailure(result);
     project = result.value;
