@@ -56,11 +56,13 @@ type builds struct {
 	once        sync.Once
 	initErr     error
 	lastLogSave time.Time
-	uploads     map[string]int64
+	uploads     map[string]*uploadReservation
 	slot        chan struct{}
 }
 
-func newBuilds() *builds { return &builds{slot: make(chan struct{}, 1), uploads: map[string]int64{}} }
+func newBuilds() *builds {
+	return &builds{slot: make(chan struct{}, 1), uploads: map[string]*uploadReservation{}}
+}
 
 func (b *builds) path(image string) string {
 	return filepath.Join(b.dir, "builds", digest(image)+".json")
@@ -176,37 +178,42 @@ func (b *builds) availableLocked(name string) error {
 	return nil
 }
 
-func (b *builds) reserveUpload(name string, length int64) error {
+type uploadReservation struct{ bytes int64 }
+
+func (b *builds) reserveUpload(name string, length int64) (*uploadReservation, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := b.availableLocked(name); err != nil {
-		return err
+		return nil, err
 	}
 	if length < 0 {
 		length = maxBuildContext
 	}
 	if length > maxBuildContext {
-		return errUploadTooLarge
+		return nil, errUploadTooLarge
 	}
 	var disk syscall.Statfs_t
 	if err := syscall.Statfs(b.dir, &disk); err != nil {
-		return storageError("check upload space", err)
+		return nil, storageError("check upload space", err)
 	}
 	required := uint64(length) + (256 << 20)
 	for _, reserved := range b.uploads {
-		required += uint64(reserved)
+		required += uint64(reserved.bytes)
 	}
 	if uint64(disk.Bavail)*uint64(disk.Bsize) < required {
-		return storageError("start upload", syscall.ENOSPC)
+		return nil, storageError("start upload", syscall.ENOSPC)
 	}
-	b.uploads[name] = length
-	return nil
+	reservation := &uploadReservation{bytes: length}
+	b.uploads[name] = reservation
+	return reservation, nil
 }
 
-func (b *builds) releaseUpload(name string) {
+func (b *builds) releaseUpload(name string, reservation *uploadReservation) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	delete(b.uploads, name)
+	if b.uploads[name] == reservation {
+		delete(b.uploads, name)
+	}
 }
 
 var errUploadTooLarge = errors.New("the project is larger than 2 GiB")
@@ -281,9 +288,19 @@ func (w buildLogWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+type diskSpaceError struct {
+	operation string
+	cause     error
+}
+
+func (e *diskSpaceError) Error() string {
+	return e.operation + ": the server is out of disk space; free space and deploy again"
+}
+func (e *diskSpaceError) Unwrap() error { return e.cause }
+
 func storageError(operation string, err error) error {
 	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
-		return fmt.Errorf("%s: the server is out of disk space; free space and deploy again", operation)
+		return &diskSpaceError{operation: operation, cause: err}
 	}
 	return fmt.Errorf("%s: %w", operation, err)
 }
@@ -436,8 +453,12 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			apiError(w, 409, "invalid", err)
 			return
 		}
-		if err := s.builds.reserveUpload(name, r.ContentLength); err != nil {
-			status := http.StatusInsufficientStorage
+		reservation, err := s.builds.reserveUpload(name, r.ContentLength)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+				status = http.StatusInsufficientStorage
+			}
 			if errors.Is(err, errBuildBusy) {
 				status = http.StatusConflict
 			}
@@ -447,7 +468,7 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			apiError(w, status, "failed", err)
 			return
 		}
-		defer s.builds.releaseUpload(name)
+		defer s.builds.releaseUpload(name, reservation)
 		// The server-wide limits are sized for small JSON requests, not an upload.
 		// The write deadline too: the server's runs from the request start and would drop the reply.
 		uploadWindow := http.NewResponseController(w)

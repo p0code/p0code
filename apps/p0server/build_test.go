@@ -236,6 +236,12 @@ func TestLiveBuildLogsAndRecovery(t *testing.T) {
 		if reply.Code != 200 || (!strings.Contains(path, "?name=") && !strings.Contains(reply.Body.String(), "building now")) {
 			t.Fatalf("%s: %d %s", path, reply.Code, reply.Body)
 		}
+		if strings.Contains(path, "?name=") {
+			var summaries []buildView
+			if err := json.Unmarshal(reply.Body.Bytes(), &summaries); err != nil || len(summaries) != 1 || summaries[0].Output != "" {
+				t.Fatalf("history list included logs: %s %v", reply.Body, err)
+			}
+		}
 	}
 	unlock()
 	send.Close()
@@ -314,10 +320,13 @@ func TestBuildAdmissionAndDamagedHistory(t *testing.T) {
 			t.Fatalf("history disabled %s: %d %s", path, reply.Code, reply.Body)
 		}
 	}
+	reservations := []*uploadReservation{}
 	for i := range pendingBuilds {
-		if err := s.builds.reserveUpload(fmt.Sprintf("queued-%d", i), 1); err != nil {
+		reservation, err := s.builds.reserveUpload(fmt.Sprintf("queued-%d", i), 1)
+		if err != nil {
 			t.Fatal(err)
 		}
+		reservations = append(reservations, reservation)
 	}
 	body := &trackedBuildBody{}
 	request := httptest.NewRequest("POST", "http://127.0.0.1"+buildPath+"?name=extra", body)
@@ -327,7 +336,14 @@ func TestBuildAdmissionAndDamagedHistory(t *testing.T) {
 	if reply.Code != 409 || body.read {
 		t.Fatalf("full queue read rejected body: %d read=%v", reply.Code, body.read)
 	}
-	s.builds.releaseUpload("queued-0")
+	s.builds.releaseUpload("queued-0", reservations[0])
+	if _, err := s.builds.reserveUpload("queued-0", 1); err != nil {
+		t.Fatal(err)
+	}
+	s.builds.releaseUpload("queued-0", reservations[0])
+	if _, err := s.builds.reserveUpload("queued-0", 1); !errors.Is(err, errBuildBusy) {
+		t.Fatalf("stale release removed newer reservation: %v", err)
+	}
 	// An active upload reserves the name before its body starts streaming.
 	body = &trackedBuildBody{}
 	request = httptest.NewRequest("POST", "http://127.0.0.1"+buildPath+"?name=queued-1", body)
@@ -336,6 +352,19 @@ func TestBuildAdmissionAndDamagedHistory(t *testing.T) {
 	handler.ServeHTTP(reply, request)
 	if reply.Code != 409 || body.read {
 		t.Fatalf("duplicate read rejected body: %d read=%v", reply.Code, body.read)
+	}
+
+	for name, reservation := range s.builds.uploads {
+		s.builds.releaseUpload(name, reservation)
+	}
+	body = &trackedBuildBody{}
+	request = httptest.NewRequest("POST", "http://127.0.0.1"+buildPath+"?name=oversized", body)
+	request.ContentLength = maxBuildContext + 1
+	request.Header.Set("Authorization", "Bearer "+token)
+	reply = httptest.NewRecorder()
+	handler.ServeHTTP(reply, request)
+	if reply.Code != 413 || body.read {
+		t.Fatalf("oversized request read body: %d read=%v", reply.Code, body.read)
 	}
 }
 
