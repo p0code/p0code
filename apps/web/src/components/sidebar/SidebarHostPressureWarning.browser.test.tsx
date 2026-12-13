@@ -1,6 +1,7 @@
 import { CALM_HOST_PRESSURE, EnvironmentId, type HostPressure, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import "@fontsource-variable/inter";
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
@@ -99,10 +100,13 @@ describe("SidebarHostPressureWarning", () => {
   it("fits the whole title in a narrow sidebar", async () => {
     setup({ remoteTasker4: { disk: "severe" } });
     await using screen = await render(
-      <div style={{ width: 240 }}>
+      // Inter, the font the app ships for machines without the Apple system font, so the width
+      // checked is the same everywhere instead of whatever the test machine falls back to.
+      <div style={{ width: 240, fontFamily: '"Inter Variable"' }}>
         <SidebarHostPressureWarning />
       </div>,
     );
+    expect(await document.fonts.load('12px "Inter Variable"')).not.toHaveLength(0);
     const title = screen.container.querySelector<HTMLElement>("[data-host-pressure] span")!;
     expect(title.textContent).toBe("remoteTasker4 is almost out of disk space");
     expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
