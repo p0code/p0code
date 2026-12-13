@@ -117,9 +117,10 @@ export function DeployProviderSettings({
   );
   const otherAccounts = overview.otherProfileAccounts ?? [];
   const allAccounts = [...overview.accounts, ...otherAccounts];
-  const shownAccounts = showAll
-    ? [...overview.accounts, ...(allQuery.data?.otherProfileAccounts ?? [])]
-    : overview.accounts;
+  const shownAccounts =
+    showAll && allQuery.data !== null
+      ? [...allQuery.data.accounts, ...(allQuery.data.otherProfileAccounts ?? [])]
+      : overview.accounts;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = shownAccounts.find((account) => account.id === selectedId) ?? shownAccounts[0];
   const rows: ProviderInstanceListRow[] = shownAccounts.map((account) => {
