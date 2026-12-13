@@ -26,13 +26,16 @@ const state = vi.hoisted(() => ({
       selectedVersion: { version: string } | null;
     }[];
   },
+  shopQueryError: null as string | null,
+  queryRefresh: vi.fn(),
   commands: {} as Record<string, ReturnType<typeof vi.fn>>,
   pickFolder: vi.fn(async () => "/fixture/dist"),
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (query: string | null) => ({
     data: query === "shop" ? state.shop : state.data,
-    refresh: vi.fn(),
+    error: query === "shop" ? state.shopQueryError : null,
+    refresh: state.queryRefresh,
   }),
 }));
 vi.mock("../../state/server", async () => {
@@ -123,6 +126,8 @@ function stage() {
 function reset() {
   state.data = { snapshot: { plugins: [] }, installations: [], stagedManifests: [] };
   state.shop = { entries: [], stale: false, error: null };
+  state.shopQueryError = null;
+  state.queryRefresh = vi.fn();
   state.commands = {
     pluginsInstall: vi.fn(async () => stage()),
     pluginsUpdate: vi.fn(async () => stage()),
@@ -472,6 +477,11 @@ it("re-fetches the catalog when you refresh plugins", async () => {
     environmentId: "local",
     input: {},
   });
+  // Both lists re-read after the forced catalog fetch, so the new answer shows.
+  await expect.poll(() => state.queryRefresh.mock.calls.length).toBeGreaterThanOrEqual(3);
+  expect(state.commands.pluginsShopRefresh?.mock.invocationCallOrder[0]).toBeLessThan(
+    state.queryRefresh.mock.invocationCallOrder.at(-1) ?? 0,
+  );
 });
 
 it("keeps Update when the catalog answer is stale from a failed fetch", async () => {
@@ -479,11 +489,28 @@ it("keeps Update when the catalog answer is stale from a failed fetch", async ()
   state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
   state.shop = {
     stale: true,
-    error: "Could not reach the plugin catalog.",
+    error: null,
     entries: [
       { entry: { id: "fixture" }, updateAvailable: false, selectedVersion: { version: "1.0.0" } },
     ],
   };
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+});
+
+it("keeps Update when the catalog query failed but still holds an older answer", async () => {
+  reset();
+  state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
+  state.shop = {
+    stale: false,
+    error: null,
+    entries: [
+      { entry: { id: "fixture" }, updateAvailable: false, selectedVersion: { version: "1.0.0" } },
+    ],
+  };
+  state.shopQueryError = "The server connection dropped.";
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );

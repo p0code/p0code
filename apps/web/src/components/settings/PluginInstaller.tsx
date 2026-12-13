@@ -64,8 +64,15 @@ export function PluginInstaller({
    * catalog is loading or unreachable, keep the button: the server still checks before installing.
    */
   const catalogHasNothingNewer = (record: PluginInstallRecord) => {
-    // A stale or failed fetch may predate the newest release, so it can't rule an update out.
-    if (!shopState.data || shopState.data.stale || shopState.data.error !== null) return false;
+    // A stale or failed fetch may predate the newest release, so it can't rule an update out. A failed
+    // query keeps its last data, so check the query's own error too.
+    if (
+      !shopState.data ||
+      shopState.error !== null ||
+      shopState.data.stale ||
+      shopState.data.error !== null
+    )
+      return false;
     const state = shopState.data.entries.find((item) => item.entry.id === record.id);
     if (state === undefined) return false;
     const selected = state.selectedVersion?.version;

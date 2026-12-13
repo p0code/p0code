@@ -379,6 +379,12 @@ describe("plugin shop", () => {
         assert.equal(stale.entries.length, 1);
         assert.equal(stale.stale, true);
         assert.include(stale.error ?? "", "could not be reached");
+        // The cache is still young, but the failed refresh must not read as fresh.
+        assert.equal((yield* shop.list({})).stale, true);
+        offline = false;
+        const fresh = yield* shop.refresh();
+        assert.equal(fresh.stale, false);
+        assert.equal(fresh.error, null);
       }),
     );
     it.effect("hides and refuses reserved built-in deploy provider ids from the shop", () =>
