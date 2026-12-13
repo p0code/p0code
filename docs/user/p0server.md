@@ -48,15 +48,25 @@ apps/p0server/scripts/build.sh arm64 /tmp/p0s-linux-arm64
 # Or: apps/p0server/scripts/build.sh amd64 /tmp/p0s-linux-amd64
 ```
 
-Copy the matching binary plus `scripts/install.sh` and `scripts/p0server.service` to the VPS, keeping the two scripts in the same directory. Run `sudo sh install.sh /path/to/p0s-linux-arm64` there. Local binary installs trust the binary you supply; release installs verify the archive checksum.
+Copy the matching binary plus `scripts/install.sh`, `scripts/p0server.service`, `scripts/p0server-update.path` and `scripts/p0server-update.service` to the VPS, keeping the installer and units in the same directory. Run `sudo sh install.sh /path/to/p0s-linux-arm64` there. Local binary installs trust the binary you supply; release installs verify the archive checksum.
 
 ## Upgrade and recover
 
-Rerun the one-line installer to upgrade to the latest stable release, or use `sudo sh p0s-install.sh --version TAG` to select a particular release. Reinstalling keeps your configuration, credentials, and apps. An automatic install refuses to downgrade a newer release; switching to an older version requires an explicit `--version TAG`. It briefly stops a running panel, copies existing state, binary, unit, and Caddy files into a private directory under `/var/backups/p0server`, and replaces the binary. Running or failed services restart and must become ready within 90 seconds, including deployment recovery. App containers keep running during the panel restart. Only a cleanly inactive service stays stopped, and its boot setting is preserved. If startup fails, the installer restores the old binary and unit when available, restores any Caddy import it changed, and restarts a previously running or failed service. It keeps the backup and reports where to find the logs. A failed first install has no backup to restore: it stops and disables p0server, removes the new binary/unit and any snippet it created, and restores the Caddy import it changed. Fix the reported issue and rerun the installer.
+Rerun the one-line installer to upgrade to the latest stable release, or use `sudo sh p0s-install.sh --version TAG` to select a particular release. Reinstalling keeps your configuration, credentials, and apps. An automatic install refuses to downgrade a newer release; switching to an older version requires an explicit `--version TAG`. It briefly stops a running panel, copies existing state, binary, unit, and Caddy files into a private directory under `/var/backups/p0server`, and replaces the binary. Running or failed services restart and must become ready within 90 seconds, including deployment recovery. App containers keep running during the panel restart. Only a cleanly inactive service stays stopped, and its boot setting is preserved. If startup fails, the installer restores the old binary and unit when available, restores any Caddy import it changed, and restarts a previously running or failed service. It keeps the backup and reports where to find the logs. Selecting a release from before remote updates were supported disables the updater; rerun an installer from a newer release to enable it again. A failed first install has no backup to restore: it stops and disables p0server, removes the new binary/unit and any snippet it created, and restores the Caddy import it changed. Fix the reported issue and rerun the installer.
 
 Backups contain OAuth secrets and app environment values. Copy them off the VPS securely and remove older ones when you no longer need them. They do **not** include Docker images, volumes, container files, or Caddy certificates; back up persistent app data separately. Avoid changing configuration or deploying while an upgrade is running.
 
 For a manual rollback, stop p0server, restore `p0s` and `p0server.service` from the printed backup directory to `/usr/local/bin/p0s` and `/etc/systemd/system/p0server.service`, then run `sudo systemctl daemon-reload` and `sudo systemctl start p0server`. If you also need to restore state, copy `state.json` to `/var/lib/p0server/state.json` while the service is stopped, with owner `p0server:p0server` and mode `0600`. Review the saved Caddy files before restoring them and reload Caddy afterward. Restoring state does not roll back changes to Docker containers.
+
+### Updating from p0code
+
+Linked **Your server (p0server)** targets appear in p0code's **Update N machines** dialog. Select a server to install the same release as p0code. The panel briefly disconnects while it restarts; app containers keep running. p0code waits for it to come back and reports the result. Updates from this dialog refuse downgrades.
+
+Older boxes need one manual installer run to enable this feature. Download `p0s-install.sh` from a [release containing the updater](https://github.com/p0code/p0code/releases), then run `sudo sh p0s-install.sh --version TAG`, replacing `TAG` with that release's full tag. This preserves existing configuration, tokens and apps. Afterward updates can start from p0code.
+
+Remote updates require the installed systemd service and its default state directory; foreground servers and disabled update watchers do not offer this feature. The installer enables `p0server-update.path`, which hands release requests to a root systemd service. The panel itself stays unprivileged. The updater only installs official p0code releases with verified checksums. Its last result and the end of its log survive panel restarts. If installation fails, the installer restores the previous binary when available and p0code shows the failure. For details, run `sudo journalctl -u p0server-update -n 80 --no-pager`; the last result is also in `/var/lib/p0server-updater/status.json`. To disable remote updates, run `sudo systemctl disable --now p0server-update.path` and remove `/etc/systemd/system/p0server-update.path` and `/etc/systemd/system/p0server-update.service`, then `sudo systemctl daemon-reload`. Rerunning the installer enables updates again.
+
+Downloads have time limits, and an interrupted updater records failure and clears its request through a systemd cleanup step. If the machine loses power during installation or the panel does not recover, check `sudo systemctl status p0server p0server-update.path --no-pager` and the updater journal, then rerun the installer from a working release. If a storage fault prevents the updater from saving its result, repair the storage first and rerun the installer. A corrupt or interrupted last result can be retried from p0code once the service is healthy.
 
 ## Check the service
 
@@ -78,14 +88,17 @@ The unit restricts filesystem writes to its state directory, its Caddy snippet a
 Remove deployed apps in the panel first if you want their containers and routes removed. Stopping p0server alone leaves app containers running.
 
 ```sh
+sudo systemctl disable --now p0server-update.path
+sudo systemctl stop p0server-update.service
 sudo systemctl disable --now p0server
-sudo rm /etc/systemd/system/p0server.service /usr/local/bin/p0s
+sudo rm /etc/systemd/system/p0server.service /etc/systemd/system/p0server-update.service /etc/systemd/system/p0server-update.path /usr/local/bin/p0s
+sudo rm -r /usr/local/lib/p0server
 sudo systemctl daemon-reload
 sudo rm /etc/caddy/conf.d/p0server.caddy
 sudo systemctl reload caddy
 ```
 
-This keeps your state and backups for recovery, and leaves Docker, Caddy and unrelated containers installed. To permanently discard credentials and deployment history, also remove `/var/lib/p0server` and `/var/backups/p0server`, then delete the `p0server` system user and group. Remove the Caddy import line only if no other snippets use it.
+This keeps your state and backups for recovery, and leaves Docker, Caddy and unrelated containers installed. To permanently discard credentials and deployment history, also remove `/var/lib/p0server`, `/var/lib/p0server-updater` and `/var/backups/p0server`, then delete the `p0server` system user and group. Remove the Caddy import line only if no other snippets use it.
 
 ## Deploy and operate apps
 

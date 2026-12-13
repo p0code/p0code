@@ -59,6 +59,14 @@ func main() {
 }
 
 func cli(args []string) error {
+	if len(args) == 1 {
+		switch args[0] {
+		case "apply-update":
+			return applyServerUpdate()
+		case "finish-update":
+			return finishServerUpdate()
+		}
+	}
 	dir := os.Getenv("P0S_DATA_DIR")
 	if dir == "" {
 		dir = "/var/lib/p0server"
@@ -82,7 +90,7 @@ func cli(args []string) error {
 		return nil
 	}
 	if len(rest) == 1 && (rest[0] == "--version" || rest[0] == "version") {
-		fmt.Println("p0s", version)
+		fmt.Println("p0s", strings.TrimPrefix(version, "v"))
 		return nil
 	}
 	if dir == "" {
