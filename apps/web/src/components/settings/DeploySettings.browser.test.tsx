@@ -284,8 +284,11 @@ describe("DeploySettingsPanel", () => {
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await expect.element(dialog.getByRole("radio", { name: "Vercel" })).toBeDisabled();
     await expect.element(dialog.getByRole("radio", { name: "Cloudflare" })).toBeDisabled();
+    expect(dialog.getByRole("radio", { name: "Docker on this machine" }).elements()).toHaveLength(
+      0,
+    );
     await expect
-      .element(dialog.getByRole("radio", { name: "Docker on this machine" }))
+      .element(dialog.getByRole("radio", { name: "Your server (p0server)" }))
       .toBeDisabled();
     await expect.element(dialog.getByRole("radio", { name: "Remote server (SSH)" })).toBeDisabled();
     await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
@@ -498,7 +501,7 @@ describe("DeploySettingsPanel", () => {
     await expect.element(page.getByText("Sign-in expired")).toBeVisible();
     await expect.element(page.getByText("Token lacks the domains scope.")).toBeVisible();
     await expect
-      .element(page.getByText("Showing accounts in profile Work and untagged accounts."))
+      .element(page.getByText("Current profile: Work. Includes accounts used in all profiles."))
       .toBeVisible();
 
     const enable = page.getByRole("switch", { name: "Enable Business-A" });
@@ -508,7 +511,7 @@ describe("DeploySettingsPanel", () => {
       input: { accountId: "acc-biz", enabled: false },
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Home", exact: true }).first());
+    await userEvent.click(page.getByRole("checkbox", { name: "Home", exact: true }));
     expect(mocks.commandCalls).toContainEqual({
       name: "updateAccount",
       input: { accountId: "acc-biz", profileIds: [WORK, HOME] },
@@ -529,7 +532,7 @@ describe("DeploySettingsPanel", () => {
     await screen.rerender(<DeploySettingsPanel preselect={{}} />);
     expect(enable.elements()).toHaveLength(0);
     await expect
-      .element(page.getByText("Showing accounts in profile Home and untagged accounts."))
+      .element(page.getByText("Current profile: Home. Includes accounts used in all profiles."))
       .toBeVisible();
   });
 

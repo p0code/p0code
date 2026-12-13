@@ -88,13 +88,16 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
 
-  const requireAgent = Effect.fn("AgentPublishProvider.requireAgent")(function* () {
+  const requireAgent = Effect.fn("AgentPublishProvider.requireAgent")(function* (
+    instanceId?: string,
+  ) {
     const providers = yield* registry.getProviders;
     const now = yield* DateTime.now;
     const choice = pickPublishAgent({
       spec,
       providers,
       now: DateTime.toEpochMillis(now),
+      instanceId,
     });
     if (!choice.ok) return yield* new PluginError({ message: choice.reason });
     return choice.agent;
@@ -127,19 +130,21 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
   });
 
   const provider: DeployProvider = {
-    link: () =>
-      requireAgent().pipe(
+    link: ({ account }) =>
+      requireAgent(account.teamId).pipe(
         Effect.map((agent) => ({
           _tag: "linked" as const,
           accountLabel: agent.provider.displayName ?? spec.providerName,
+          teamId: agent.provider.instanceId,
         })),
       ),
     unlink: () => Effect.void,
-    status: () =>
-      requireAgent().pipe(
+    status: (account) =>
+      requireAgent(account.teamId).pipe(
         Effect.map((agent) => ({
           state: "linked" as const,
           accountLabel: agent.provider.displayName ?? spec.providerName,
+          identity: agent.provider.instanceId,
           message: null,
         })),
         Effect.catch((error) =>
@@ -170,7 +175,7 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
           message: "This deploy did not name a project folder to build.",
         });
       }
-      const agent = yield* requireAgent();
+      const agent = yield* requireAgent(input.account.teamId);
       const name = path.basename(directory);
       const launched = yield* launches
         .launch({

@@ -23,7 +23,12 @@ export function DeployCliSignIn({
 }: {
   readonly accountId?: string;
   readonly environmentId: EnvironmentId;
-  readonly onLinked?: (accountId: string, accountLabel?: string) => void;
+  readonly onLinked?: (
+    accountId: string,
+    accountLabel?: string,
+    warnings?: undefined,
+    existing?: boolean,
+  ) => void;
   readonly onActiveChange?: (active: boolean) => void;
   readonly provider: DeployProviderSummary;
 }) {
@@ -61,15 +66,17 @@ export function DeployCliSignIn({
   );
   const linked = login.data?.state === "linked" ? login.data : null;
   const active = attemptId !== null && !login.error && linked === null;
-  const finish = useStableCallback((accountId: string, accountLabel?: string) => {
-    onActiveChange?.(false);
-    onLinked?.(accountId, accountLabel);
-  });
+  const finish = useStableCallback(
+    (accountId: string, accountLabel?: string, existing?: boolean) => {
+      onActiveChange?.(false);
+      onLinked?.(accountId, accountLabel, undefined, existing);
+    },
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile the account list after the host's sign-in stream completes.
   useEffect(() => {
     if (linked === null) return;
     refreshOverview();
-    finish(linked.accountId, linked.accountLabel);
+    finish(linked.accountId, linked.accountLabel, linked.existing);
   }, [linked, finish, refreshOverview]);
 
   const signIn = () => {
@@ -97,7 +104,7 @@ export function DeployCliSignIn({
     });
     setLinking(false);
     if (result._tag === "Success" && result.value.result._tag === "linked") {
-      finish(result.value.accountId, result.value.result.accountLabel);
+      finish(result.value.accountId, result.value.result.accountLabel, result.value.existing);
     } else {
       onActiveChange?.(false);
       setLinkFailed(true);

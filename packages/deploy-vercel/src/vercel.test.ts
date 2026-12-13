@@ -400,6 +400,7 @@ describe("auth: link, status, unlink, 401 expiry, and secret redaction", () => {
         assert.deepStrictEqual(after, {
           state: "linked",
           accountLabel: "ada-dev",
+          identity: "user_123",
           message: null,
           warnings: [],
         });
@@ -465,6 +466,7 @@ describe("auth: link, status, unlink, 401 expiry, and secret redaction", () => {
         assert.deepStrictEqual(status, {
           state: "expired",
           accountLabel: "ada-dev",
+          identity: "user_123",
           message: EXPIRED_TOKEN_MESSAGE,
         });
 
@@ -533,6 +535,7 @@ describe("projects, deployments, logs stream, rollback, domains, setEnv, and tea
         assert.deepStrictEqual(status, {
           state: "linked",
           accountLabel: "ada-dev",
+          identity: "team_acme",
           message: null,
           warnings: [
             {

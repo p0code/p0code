@@ -316,7 +316,15 @@ function ProjectRow({
   const [dockerNote, setDockerNote] = useState<string | null>(null);
   const target = deployTargetFor(overview, projectId);
   const dockerProvider = overview.providers.find(
-    (provider) => provider.pluginId === "docker" && provider.running,
+    (provider) =>
+      provider.pluginId === "docker" &&
+      provider.running &&
+      overview.accounts.some(
+        (account) =>
+          account.pluginId === "docker" &&
+          account.enabled !== false &&
+          account.status.state === "linked",
+      ),
   );
   const readyAccounts = overview.accounts.filter((account) => {
     const provider =

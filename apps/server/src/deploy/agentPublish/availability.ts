@@ -1,7 +1,8 @@
 /**
  * The two AI-hosted page providers. They publish a project's static output by starting an agent
  * on the matching provider in a thread of its own and asking it for the public URL, so there is
- * nothing to sign in to here: the provider instance is the credential.
+ * nothing to sign in to here: the provider instance is the credential. A linked account names its
+ * instance in `teamId`; accounts linked before that use the first instance that can take it.
  */
 import { ProviderDriverKind, type ServerProvider, isProviderAvailable } from "@t3tools/contracts";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
@@ -26,9 +27,10 @@ export const AGENT_PUBLISH_PROVIDERS: ReadonlyArray<AgentPublishSpec> = [
   {
     id: "claude-artifacts",
     label: "Claude Artifacts",
-    icon: "sparkles",
+    icon: "claude",
     description: "Publishes a static site through a Claude agent and records its URL.",
-    linkHint: "Uses your configured Claude account; static sites only.",
+    linkHint:
+      "Pick the Claude account that publishes. It hosts plain web pages only, such as a built React or Vite site: no server code or database.",
     driver: ProviderDriverKind.make("claudeAgent"),
     providerName: "Claude",
     publish: "publish it with your Artifacts publishing tool",
@@ -36,9 +38,10 @@ export const AGENT_PUBLISH_PROVIDERS: ReadonlyArray<AgentPublishSpec> = [
   {
     id: "chatgpt-sites",
     label: "ChatGPT sites",
-    icon: "sparkles",
+    icon: "openai",
     description: "Publishes a static site through a Codex agent and records its URL.",
-    linkHint: "Uses your configured Codex (ChatGPT) account; static sites only.",
+    linkHint:
+      "Pick the Codex (ChatGPT) account that publishes. It hosts plain web pages only, such as a built React or Vite site: no server code or database.",
     driver: ProviderDriverKind.make("codex"),
     providerName: "Codex",
     publish: "publish it as a ChatGPT site with your publishing tool",
@@ -54,59 +57,86 @@ export type PublishAgentChoice =
   | { readonly ok: true; readonly agent: PublishAgent }
   | { readonly ok: false; readonly reason: string };
 
+const instanceName = (spec: AgentPublishSpec, provider: ServerProvider): string =>
+  provider.displayName ?? spec.providerName;
+
+/** Why this instance cannot take a publish now, or the agent it would run. */
+const checkInstance = (
+  spec: AgentPublishSpec,
+  provider: ServerProvider,
+  now: number,
+): PublishAgentChoice => {
+  const name = instanceName(spec, provider);
+  if (!provider.enabled) {
+    return { ok: false, reason: `Turn on ${name} in Settings → Providers.` };
+  }
+  if (!provider.installed) {
+    return { ok: false, reason: `Install ${name} in Settings → Providers.` };
+  }
+  if (!isProviderAvailable(provider) || provider.auth.status !== "authenticated") {
+    return {
+      ok: false,
+      reason: `${name} is set up but not signed in. Sign in under Settings → Providers.`,
+    };
+  }
+  const window = exhaustedUsageWindow(provider, now);
+  if (window !== undefined) {
+    const reset = window.resetsAt;
+    return {
+      ok: false,
+      reason: reset
+        ? `${name} has reached its usage limit. It refills at ${reset}.`
+        : `${name} has reached its usage limit.`,
+    };
+  }
+  const model = provider.models.find((candidate) => candidate.isDefault) ?? provider.models[0];
+  if (model === undefined) {
+    return { ok: false, reason: `${name} has no model to publish with.` };
+  }
+  return { ok: true, agent: { provider, model: model.slug } };
+};
+
 /**
- * Picks the account a publish would run on: the first configured instance of `spec.driver` whose
- * usage windows are not exhausted. The reason names the next step, not just the failure.
+ * Picks the account a publish runs on: `instanceId` when the linked account names one, otherwise
+ * the first configured instance of `spec.driver` that can take it. The reason names the next
+ * step, not just the failure.
  */
 export const pickPublishAgent = (input: {
   readonly spec: AgentPublishSpec;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly now: number;
+  readonly instanceId?: string | undefined;
 }): PublishAgentChoice => {
-  const { spec, providers, now } = input;
+  const { spec, providers, now, instanceId } = input;
   const candidates = providers.filter((provider) => provider.driver === spec.driver);
+  if (instanceId !== undefined) {
+    const pinned = candidates.find((provider) => provider.instanceId === instanceId);
+    return pinned === undefined
+      ? {
+          ok: false,
+          reason: `The ${spec.providerName} account this was linked with is no longer set up. Sign out and add ${spec.label} again with another account.`,
+        }
+      : checkInstance(spec, pinned, now);
+  }
   if (candidates.length === 0) {
     return {
       ok: false,
       reason: `No ${spec.providerName} provider is set up. Add one in Settings → Providers.`,
     };
   }
-  const enabled = candidates.filter((provider) => provider.enabled);
-  if (enabled.length === 0) {
-    return {
-      ok: false,
-      reason: `Turn on ${spec.providerName} in Settings → Providers.`,
-    };
+  if (!candidates.some((provider) => provider.enabled)) {
+    return { ok: false, reason: `Turn on ${spec.providerName} in Settings → Providers.` };
   }
-  const installed = enabled.filter((provider) => provider.installed);
-  if (installed.length === 0) {
-    return {
-      ok: false,
-      reason: `Install ${spec.providerName} in Settings → Providers.`,
-    };
+  if (!candidates.some((provider) => provider.enabled && provider.installed)) {
+    return { ok: false, reason: `Install ${spec.providerName} in Settings → Providers.` };
   }
   let exhausted: string | null = null;
-  for (const provider of installed) {
-    if (!isProviderAvailable(provider)) {
-      continue;
-    }
-    if (provider.auth.status !== "authenticated") {
-      continue;
-    }
-    const window = exhaustedUsageWindow(provider, now);
-    if (window !== undefined) {
-      // Another instance may still have room; remember why this one cannot take the publish.
-      const reset = window.resetsAt;
-      exhausted ??= reset
-        ? `${spec.providerName} has reached its usage limit. It refills at ${reset}.`
-        : `${spec.providerName} has reached its usage limit.`;
-      continue;
-    }
-    const model = provider.models.find((candidate) => candidate.isDefault) ?? provider.models[0];
-    if (model === undefined) {
-      continue;
-    }
-    return { ok: true, agent: { provider, model: model.slug } };
+  for (const provider of candidates) {
+    if (!provider.enabled || !provider.installed) continue;
+    const choice = checkInstance(spec, provider, now);
+    if (choice.ok) return choice;
+    // Another instance may still have room; remember why this one cannot take the publish.
+    if (choice.reason.includes("usage limit")) exhausted ??= choice.reason;
   }
   return {
     ok: false,

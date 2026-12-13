@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { AccountProfileId } from "./accountProfile.ts";
 import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { PluginId } from "./plugins.ts";
+import { ProviderDriverKind } from "./providerInstance.ts";
 
 /**
  * Deploys run through built-in deploy providers (such as Vercel and Cloudflare) or third-party
@@ -116,6 +117,8 @@ export type DeployLinkState = typeof DeployLinkState.Type;
 export const DeployProviderStatus = Schema.Struct({
   state: DeployLinkState,
   accountLabel: Schema.NullOr(Schema.String),
+  /** Stable provider identity, independent of display names; scoped further by the account's team. */
+  identity: Schema.optionalKey(TrimmedNonEmptyString),
   /** The provider's own line about the account, e.g. why it is in error. */
   message: Schema.NullOr(Schema.String),
   warnings: Schema.optionalKey(Schema.Array(DeployWarning)),
@@ -310,6 +313,15 @@ export const DeployProviderSummary = Schema.Struct({
   supportedTargetKinds: Schema.optionalKey(Schema.Array(DeployTargetKind)),
   /** Source kinds this provider accepts (e.g. `git`, `local-build`). */
   supportedSourceKinds: Schema.optionalKey(Schema.Array(DeploySourceKind)),
+  /**
+   * Publishes through an agent of this driver. Linking names one provider instance of it as
+   * `teamId`, and the account's publishes run there.
+   */
+  agentDriver: Schema.optionalKey(ProviderDriverKind),
+  /** Linked accounts keep working, but no new account can be linked. */
+  retired: Schema.optionalKey(Schema.Boolean),
+  /** At most one account per environment, e.g. one that only uses this machine's own setup. */
+  singleAccount: Schema.optionalKey(Schema.Boolean),
 });
 export type DeployProviderSummary = typeof DeployProviderSummary.Type;
 
@@ -366,6 +378,8 @@ export const DeployOverview = Schema.Struct({
   /** Recent deployments, newest first, kept across restarts and capped per project. */
   deployments: Schema.Array(DeployRecord),
   approvals: Schema.Array(DeployPendingApproval),
+  /** Accounts only other profiles show, so the person can see why they are missing and move them. */
+  otherProfileAccounts: Schema.optionalKey(Schema.Array(DeployAccountSummary)),
 });
 export type DeployOverview = typeof DeployOverview.Type;
 
@@ -400,6 +414,7 @@ export const DeployCliLoginEvent = Schema.Union([
     state: Schema.Literal("linked"),
     accountId: DeployAccountId,
     accountLabel: Schema.optionalKey(TrimmedNonEmptyString),
+    existing: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type DeployCliLoginEvent = typeof DeployCliLoginEvent.Type;
@@ -420,6 +435,8 @@ export type DeployLinkRpcInput = typeof DeployLinkRpcInput.Type;
 export const DeployLinkRpcResult = Schema.Struct({
   accountId: DeployAccountId,
   result: DeployLinkResult,
+  /** The account was already linked, so its sign-in was refreshed instead of adding another. */
+  existing: Schema.optionalKey(Schema.Boolean),
 });
 export type DeployLinkRpcResult = typeof DeployLinkRpcResult.Type;
 

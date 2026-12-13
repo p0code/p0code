@@ -247,6 +247,7 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
       return {
         state: "linked",
         accountLabel: account.accountLabel,
+        identity: account.userId,
         message: null,
         warnings: teamWarnings(teamId),
       } satisfies DeployProviderStatus;
@@ -256,6 +257,7 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
       return {
         state: "expired",
         accountLabel: account.accountLabel,
+        identity: account.userId,
         message: EXPIRED_TOKEN_MESSAGE,
       } satisfies DeployProviderStatus;
     }

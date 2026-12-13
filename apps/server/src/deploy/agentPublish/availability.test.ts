@@ -57,6 +57,28 @@ describe("pickPublishAgent", () => {
     if (choice.ok) expect(choice.agent.model).toBe("claude-opus-5-5");
   });
 
+  it("keeps publishing pinned to the chosen instance, including when it becomes unavailable", () => {
+    const pinned = provider({
+      instanceId: ProviderInstanceId.make("claude_school"),
+      displayName: "School",
+    });
+    const input = {
+      spec: claudeArtifacts,
+      providers: [provider(), pinned],
+      now,
+      instanceId: pinned.instanceId,
+    };
+    const chosen = pickPublishAgent(input);
+    expect(chosen.ok && chosen.agent.provider.instanceId).toBe(pinned.instanceId);
+    const unavailable = pickPublishAgent({
+      ...input,
+      providers: [provider(), { ...pinned, enabled: false }],
+    });
+    expect(unavailable).toEqual({ ok: false, reason: "Turn on School in Settings → Providers." });
+    const removed = pickPublishAgent({ ...input, providers: [provider()] });
+    expect(removed.ok).toBe(false);
+  });
+
   it("says how to add a provider when none is set up", () => {
     const choice = pickPublishAgent({ spec: claudeArtifacts, providers: [], now });
     expect(choice).toEqual({

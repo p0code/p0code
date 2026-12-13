@@ -126,7 +126,15 @@ export function ThreadDeployButton({
         }),
   );
   const dockerProvider = overview?.providers.find(
-    (provider) => provider.pluginId === "docker" && provider.running,
+    (provider) =>
+      provider.pluginId === "docker" &&
+      provider.running &&
+      overview.accounts.some(
+        (account) =>
+          account.pluginId === "docker" &&
+          account.enabled !== false &&
+          account.status.state === "linked",
+      ),
   );
   const serverAccount = overview === null ? undefined : linkedServerAccount(overview);
   if (

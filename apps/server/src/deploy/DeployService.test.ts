@@ -228,6 +228,7 @@ const fakeProvider = defineDeployProvider({
             return {
               state: "linked" as const,
               accountLabel: `team-${account.teamId ?? "personal"}`,
+              ...(token.value.includes("-identity") ? { identity: "fixture-user" } : {}),
               message: null,
               ...(token.value.includes("noscope") ? { warnings: scopeWarning } : {}),
             };
@@ -631,6 +632,60 @@ describe("DeployService", () => {
           );
           assert.equal((yield* deploy.overview).mappings[PROJECT]?.accountId, linked.accountId);
           yield* deploy.unlink(linked.accountId);
+        }),
+    );
+
+    it.effect(
+      "refreshes the same identity and team without replacing its mappings or other accounts",
+      () =>
+        Effect.gen(function* () {
+          const first = yield* linkAccount({
+            teamId: "team_refresh",
+            label: "Keep my name",
+            token: TOKEN + "-identity",
+          });
+          const other = yield* linkAccount({ teamId: "team_other" });
+          const deploy = yield* DeployService;
+          yield* deploy.mapProject({ projectId: PROJECT, mapping: target(first.accountId) });
+          yield* deploy.start({
+            projectId: PROJECT,
+            accountId: first.accountId,
+            sourceKind: "git",
+          });
+          const refreshed = yield* linkAccount({
+            teamId: "team_refresh",
+            token: TOKEN + "-identity-new",
+          });
+          assert.strictEqual(refreshed.accountId, first.accountId);
+          assert.isTrue(refreshed.existing);
+          const overview = yield* deploy.overview;
+          assert.strictEqual(
+            overview.accounts.filter((a) => a.teamId === "team_refresh").length,
+            1,
+          );
+          assert.strictEqual(
+            overview.accounts.find((a) => a.id === first.accountId)?.label,
+            "Keep my name",
+          );
+          assert.strictEqual(overview.mappings[PROJECT]?.accountId, first.accountId);
+          assert.isTrue(
+            overview.deployments.some((record) => record.accountId === first.accountId),
+          );
+          assert.strictEqual(
+            storageByPlugin.get("fake-deploy")?.get(`token:${first.accountId}`),
+            TOKEN + "-identity-new",
+          );
+          yield* deploy.unlink(other.accountId);
+          assert.strictEqual(
+            (yield* deploy.overview).mappings[PROJECT]?.accountId,
+            first.accountId,
+          );
+          assert.isTrue(
+            (yield* deploy.overview).deployments.some(
+              (record) => record.accountId === first.accountId,
+            ),
+          );
+          yield* deploy.unlink(first.accountId);
         }),
     );
 
@@ -1120,7 +1175,7 @@ describe("DeployService", () => {
         const work = yield* linkAccount({ label: "Business-B" });
         const deploy = yield* DeployService;
         yield* deploy.updateAccount({ accountId: work.accountId, profileIds: [WORK] });
-        const everywhere = yield* linkAccount({ label: "Shared" });
+        const everywhere = yield* linkAccount({ label: "Shared", teamId: "team_shared" });
         yield* deploy.mapProject({ projectId: PROJECT, mapping: target(work.accountId) });
         yield* deploy.mapProject({
           projectId: OTHER_PROJECT,
@@ -1166,14 +1221,12 @@ describe("DeployService", () => {
           deploy.setEnv({ projectId: PROJECT, environment: "preview", vars: {} }),
           deploy.mapProject({ projectId: PROJECT, mapping: null }),
           deploy.mapProject({ projectId: OTHER_PROJECT, mapping: target(work.accountId) }),
-          deploy.updateAccount({ accountId: work.accountId, profileIds: [] }),
-          deploy.unlink(work.accountId),
         ]) {
           assert.strictEqual(yield* reasonOf(effect), "not-in-profile");
         }
 
         // A new account made while Home is active lands in Home.
-        const home = yield* linkAccount({ label: "Personal" });
+        const home = yield* linkAccount({ label: "Personal", teamId: "team_home" });
         assert.deepStrictEqual(
           (yield* deploy.overview).accounts.find((a) => a.id === home.accountId)?.profileIds,
           [HOME],
@@ -1184,6 +1237,17 @@ describe("DeployService", () => {
         assert.isNotNull(
           yield* deploy.decideApproval({ approvalId: held.approval.id, approve: true }),
         );
+        yield* setActiveProfile(HOME);
+        assert.deepStrictEqual(
+          (yield* deploy.overview).otherProfileAccounts?.map((a) => a.id),
+          [work.accountId],
+        );
+        yield* deploy.updateAccount({ accountId: work.accountId, profileIds: [] });
+        assert.include(
+          (yield* deploy.overview).accounts.map((a) => a.id),
+          work.accountId,
+        );
+        yield* deploy.unlink(work.accountId);
         yield* setActiveProfile(null);
       }),
     );
@@ -1491,6 +1555,7 @@ describe("DeployService", () => {
         assert.deepStrictEqual(account?.status, {
           state: "linked",
           accountLabel: "acme",
+          identity: "u_1",
           message: null,
           warnings: [],
         });

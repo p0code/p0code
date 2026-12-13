@@ -16398,13 +16398,11 @@
   "73bcdc43b7e33b6f": "Use this account",
   "0efcac64ea1b8025": "Driftsättningsleverantörer",
   "2d2b164fe3b49ff5": "Lägg till driftsättningsleverantör",
-  "f68a4232cf416ed5": ["Visar konton i profilen ", ["profile"], " samt otaggade konton."],
   "5c6b0245a18298b6": "Deploy accounts",
   "941005cd2459399e": "Deploy account settings",
   "eebaa791695c4650": "Inga konton länkade ännu.",
   "46d65943e4f39c17": ["Aktivera ", ["provider"]],
   "28e21551d0158c4d": "Din server (p0server)",
-  "09a922dccc933864": "Docker på den här datorn",
   "ca7881751a9ba6b3": "Fjärrserver (SSH)",
   "2e6737f15255448b": ["Add an account on ", ["environment"], "."],
   "a475b46e9f3f144e": "Hide advanced options",
@@ -23468,5 +23466,22 @@
   "f48403772783d7d2": "Kör installationsprogrammet en gång till för att aktivera uppdateringar från p0code.",
   "c6d5c80075f04606": "har redan en nyare version",
   "ec67769eee85a073": "uppdaterar distributionsserver",
-  "8d3523b4fafff051": "Distributionsservrar"
+  "8d3523b4fafff051": "Distributionsservrar",
+  "653022eb1d2e0d7f": "Visar alla konton.",
+  "23007d473d285a71": [
+    "Aktuell profil: ",
+    ["profile"],
+    ". Inkluderar konton som används i alla profiler."
+  ],
+  "14363a71e09b0479": ["Konton i andra profiler: ", ["count"], "."],
+  "432ea2e3c48b3726": "Visa aktuell profil",
+  "f71a40c5705d617d": "Lägg till ett annat konto",
+  "205bb7d225712243": "Välj kontot som publicerar. Stöder vanliga webbsidor, till exempel en byggd React- eller Vite-webbplats, utan serverkod eller databas.",
+  "9b5f32e6a9547723": "Publiceringskonto",
+  "2bc1cf9f1ad4414d": "Aktivera och logga in på detta konto i Inställningar → Leverantörer.",
+  "401e9f9bcde6bae8": "Använd detta konto i",
+  "5f0731db69078940": "Redan länkat; inloggningen har uppdaterats.",
+  "ea558d82a7071482": "Lägg först till ett konto i Inställningar → Leverantörer.",
+  "65983914c5cdc9ae": "Endast dessa profiler",
+  "dfbb357eee2b11aa": "Välj minst en profil eller välj Alla profiler."
 }
