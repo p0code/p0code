@@ -149,6 +149,8 @@ export function useUpdateEverything(
           channelSwitch?.version ?? targetVersion,
           canUpdate,
           resolve,
+          machines.find((machine) => machine.environmentId === environmentId)?.serverConfig
+            ?.managedPolicy,
         ),
       ),
     ),

@@ -554,6 +554,7 @@ export const DeployErrorReason = Schema.Literals([
   "outside-project",
   "unknown-approval",
   "approval-required",
+  "managed-policy",
   "provider-failed",
   "storage-failed",
 ]);

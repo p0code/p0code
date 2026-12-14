@@ -62,6 +62,44 @@ describe("linked deploy servers", () => {
     ).toBe(false);
   });
 
+  it("skips deploy servers the environment's managed policy forbids updating", () => {
+    const box = {
+      accountId: DeployAccountId.make("managed"),
+      label: "managed.example.com",
+      host: "managed.example.com",
+      version: "0.2.7",
+      canUpdate: true,
+    };
+    const environment = EnvironmentId.make("one");
+    const off = describeDeployServer(box, environment, "0.2.8", true, undefined, {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: { updates: { mode: "off" } },
+    });
+    expect(off.skipped).toBe("Acme manages p0code updates.");
+    const nightly = describeDeployServer(
+      box,
+      environment,
+      "0.2.8-nightly.20261214.44",
+      true,
+      undefined,
+      {
+        organization: "Acme",
+        lockedSettings: [],
+        limits: { updates: { mode: "auto", allowNightly: false } },
+      },
+    );
+    expect(nightly.skipped).toBe(
+      "Acme manages p0code updates. Only stable releases can be installed.",
+    );
+    const stable = describeDeployServer(box, environment, "0.2.8", true, undefined, {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: { updates: { mode: "auto", allowNightly: false } },
+    });
+    expect(stable.skipped).toBeNull();
+  });
+
   it("keeps distinct loopback boxes while preferring reachable and permitted links to a shared remote box", () => {
     const localA = host("127.0.0.1:3780", "one", "0.2.7");
     const localB = host("127.0.0.1:3780", "two", "0.2.7");

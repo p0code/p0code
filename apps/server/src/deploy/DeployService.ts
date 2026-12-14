@@ -39,6 +39,8 @@ import {
   type DeployUpdateAccountInput,
   type DeploymentStatus,
   isDeployAccountInProfile,
+  managedNightlyDeniedMessage,
+  managedUpdatesMessage,
   type ProjectId,
   resolveActiveAccountProfile,
   type RuntimeMode,
@@ -58,6 +60,7 @@ import * as Stream from "effect/Stream";
 import * as Digest from "effect/crypto/Digest";
 
 import * as P0Deploy from "@t3tools/p0deploy";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { PluginHost } from "../plugins/PluginHost.ts";
 import { ProjectService } from "../project/ProjectService.ts";
@@ -986,6 +989,16 @@ const make = Effect.gen(function* () {
           "This deploy account cannot be updated from p0code.",
         );
       }
+      // A managed policy that stops p0code updates stops its deploy servers too.
+      const policy = settings.managedPolicy;
+      const refusal =
+        policy?.limits?.updates?.mode === "off"
+          ? managedUpdatesMessage(policy.organization)
+          : policy?.limits?.updates?.allowNightly === false &&
+              cliReleaseChannelOf(input.version) !== "stable"
+            ? managedNightlyDeniedMessage(policy.organization)
+            : undefined;
+      if (refusal !== undefined) return yield* fail("managed-policy", refusal);
       const result = yield* updates
         .update(ref, input.version)
         .pipe(Effect.mapError(providerFailed()));

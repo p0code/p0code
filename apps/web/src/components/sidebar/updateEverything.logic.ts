@@ -7,6 +7,7 @@ import {
   type DesktopUpdateChannel,
   type DeployServerHost,
   type EnvironmentId,
+  type ManagedPolicySummary,
   type ServerConfig,
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
@@ -559,23 +560,32 @@ export function describeDeployServer(
   targetVersion: string,
   canUpdate: boolean,
   resolve: MessageResolver = m,
+  managedPolicy?: ManagedPolicySummary,
 ): DeployServerTarget {
+  const managedDenial =
+    managedUpdatesDenial(managedPolicy, resolve) ??
+    (managedPolicy?.limits?.updates?.allowNightly === false &&
+    cliReleaseChannelOf(targetVersion) !== "stable"
+      ? resolve(managedNightlyDeniedMessage(managedPolicy.organization))
+      : undefined);
   const skipped =
     host.problem ??
     (host.version === targetVersion
       ? resolve(msg("Up to date"))
-      : !canUpdate
-        ? resolve(msg("no permission"))
-        : !host.canUpdate
-          ? resolve(msg("Re-run the installer once to enable updates from p0code."))
-          : !/^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$/.test(targetVersion) ||
-              targetVersion.length > 128
-            ? resolve(msg("needs a manual update"))
-            : host.version !== null &&
-                parseSemver(host.version) !== null &&
-                compareSemverVersions(host.version, targetVersion) > 0
-              ? resolve(msg("already on a newer version"))
-              : null);
+      : managedDenial !== undefined
+        ? managedDenial
+        : !canUpdate
+          ? resolve(msg("no permission"))
+          : !host.canUpdate
+            ? resolve(msg("Re-run the installer once to enable updates from p0code."))
+            : !/^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$/.test(targetVersion) ||
+                targetVersion.length > 128
+              ? resolve(msg("needs a manual update"))
+              : host.version !== null &&
+                  parseSemver(host.version) !== null &&
+                  compareSemverVersions(host.version, targetVersion) > 0
+                ? resolve(msg("already on a newer version"))
+                : null);
   return {
     ...host,
     environmentId,

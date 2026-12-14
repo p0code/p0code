@@ -14,6 +14,7 @@ import {
   AuthSettingsWriteScope,
   type DeployAccountRef,
   type DeployMappingTarget,
+  type ManagedPolicySummary,
   type PluginManifest,
   ProjectId,
   type RuntimeMode,
@@ -423,6 +424,7 @@ const layerDb = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.la
 const layerFor = (
   plugins: ReadonlyArray<typeof fakeProvider>,
   builtins: Layer.Layer<BuiltinDeployProviders> = Layer.succeed(BuiltinDeployProviders, []),
+  managedPolicy?: ManagedPolicySummary,
 ) =>
   deployLayer.pipe(
     Layer.provideMerge(builtins),
@@ -437,12 +439,15 @@ const layerFor = (
     Layer.provideMerge(layerDb),
     Layer.provideMerge(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
     Layer.provideMerge(
-      ServerSettings.ServerSettingsService.layerTest({
-        accountProfiles: [
-          { id: WORK, name: "Work" },
-          { id: HOME, name: "Home" },
-        ],
-      }),
+      ServerSettings.ServerSettingsService.layerTest(
+        {
+          accountProfiles: [
+            { id: WORK, name: "Work" },
+            { id: HOME, name: "Home" },
+          ],
+        },
+        managedPolicy,
+      ),
     ),
   );
 
@@ -1649,6 +1654,58 @@ describe("DeployService", () => {
         assert.deepStrictEqual(
           (yield* deploy.serverHosts).map((host) => host.accountId),
           [box.accountId],
+        );
+      }),
+    );
+  });
+
+  it.layer(
+    layerFor([], Layer.succeed(BuiltinDeployProviders, [selfUpdatingBuiltin]), {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: { updates: { mode: "off" } },
+    }),
+  )((it) => {
+    it.effect("a managed policy that stops updates stops deploy server updates too", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const box = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN });
+        const before = updateCalls.length;
+        const refused = yield* deploy
+          .updateServerHost({ accountId: box.accountId, version: "0.2.8" })
+          .pipe(Effect.flip);
+        assert.deepStrictEqual(
+          [refused.reason, refused.message],
+          ["managed-policy", "Acme manages p0code updates."],
+        );
+        assert.strictEqual(updateCalls.length, before);
+      }),
+    );
+  });
+
+  it.layer(
+    layerFor([], Layer.succeed(BuiltinDeployProviders, [selfUpdatingBuiltin]), {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: { updates: { mode: "auto", allowNightly: false } },
+    }),
+  )((it) => {
+    it.effect("a managed policy without nightly refuses nightly deploy updates only", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const box = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN });
+        const before = updateCalls.length;
+        const refused = yield* deploy
+          .updateServerHost({ accountId: box.accountId, version: "0.2.8-nightly.20261214.44" })
+          .pipe(Effect.flip);
+        assert.deepStrictEqual(
+          [refused.reason, refused.message],
+          ["managed-policy", "Acme manages p0code updates. Only stable releases can be installed."],
+        );
+        assert.strictEqual(updateCalls.length, before);
+        assert.deepStrictEqual(
+          yield* deploy.updateServerHost({ accountId: box.accountId, version: "0.2.8" }),
+          { status: "updated", version: "0.2.8" },
         );
       }),
     );
