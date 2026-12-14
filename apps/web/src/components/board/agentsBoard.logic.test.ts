@@ -174,6 +174,13 @@ describe("deriveBoardThread columns", () => {
     });
     expect(derived.isWoke).toBe(true);
     expect(derived.column).toBe("needsYou");
+    expect(derived.wokeAt).toBe("2026-02-13T11:30:00.000Z");
+  });
+
+  it("exposes no wake stamp for a thread that is not woke", () => {
+    const unread = derive({ latestRun: completedRun(), lastVisitedAt: AFTER });
+    expect(unread.wokeAt).toBeNull();
+    expect(unread.thread.updatedAt).toBe(BEFORE);
   });
 
   it("reads the current background task as the activity line", () => {
@@ -239,7 +246,7 @@ describe("resolveBoardDropAction", () => {
       resolveBoardDropAction({
         target: "archive",
         column: "done",
-        isUnread: true,
+        canMarkRead: true,
         canArchive: true,
       }),
     ).toEqual({ kind: "archive" });
@@ -247,7 +254,7 @@ describe("resolveBoardDropAction", () => {
       resolveBoardDropAction({
         target: "archive",
         column: "working",
-        isUnread: false,
+        canMarkRead: false,
         canArchive: false,
       }),
     ).toEqual({ kind: "none" });
@@ -255,17 +262,27 @@ describe("resolveBoardDropAction", () => {
 
   it("marks read on Idle only for an unread thread", () => {
     expect(
-      resolveBoardDropAction({ target: "idle", column: "done", isUnread: true, canArchive: true }),
+      resolveBoardDropAction({
+        target: "idle",
+        column: "done",
+        canMarkRead: true,
+        canArchive: true,
+      }),
     ).toEqual({ kind: "markRead" });
     expect(
-      resolveBoardDropAction({ target: "idle", column: "idle", isUnread: false, canArchive: true }),
+      resolveBoardDropAction({
+        target: "idle",
+        column: "idle",
+        canMarkRead: false,
+        canArchive: true,
+      }),
     ).toEqual({ kind: "none" });
   });
 
   it("never forces a derived column on the other targets", () => {
     for (const target of ["needsYou", "working", "done"] as const) {
       expect(
-        resolveBoardDropAction({ target, column: "idle", isUnread: false, canArchive: true }),
+        resolveBoardDropAction({ target, column: "idle", canMarkRead: false, canArchive: true }),
       ).toEqual({ kind: "none" });
     }
   });
@@ -347,12 +364,45 @@ describe("filters and lanes", () => {
       id: ThreadId.make("child"),
       lineage: {
         parentThreadId: ThreadId.make("thread-1"),
-        relationshipToParent: "subagent",
+        relationshipToParent: "fork",
         rootThreadId: ThreadId.make("thread-1"),
       },
     });
-    const counts = boardChildCounts([thread(), child]);
+    const counts = boardChildCounts([thread(), child], NOW);
     expect(counts.get(`env-1:${ThreadId.make("thread-1")}`)).toBe(1);
+  });
+
+  it("does not count a child that is archived, settled or a departed copy", () => {
+    const child = (id: string, overrides: Record<string, unknown>) =>
+      thread({
+        id: ThreadId.make(id),
+        lineage: {
+          parentThreadId: ThreadId.make("thread-1"),
+          relationshipToParent: "fork",
+          rootThreadId: ThreadId.make("thread-1"),
+        },
+        ...overrides,
+      });
+    const counts = boardChildCounts(
+      [
+        thread(),
+        child("archived", { archivedAt: BEFORE }),
+        child("settled", { settledOverride: "settled" }),
+        child("departed", {
+          handoff: {
+            state: "departed" as const,
+            handoffId: "handoff-1",
+            environmentId: EnvironmentId.make("env-1"),
+            label: "copy",
+            threadId: ThreadId.make("continuation"),
+          },
+        }),
+        child("continuation", {}),
+        child("listed", {}),
+      ],
+      NOW,
+    );
+    expect(counts.get(`env-1:${ThreadId.make("thread-1")}`)).toBe(2);
   });
 });
 

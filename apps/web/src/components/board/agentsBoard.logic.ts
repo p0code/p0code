@@ -16,6 +16,8 @@ import {
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
+import { movedThreadCopyKeys } from "@t3tools/client-runtime/state/threads";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 
 /**
  * The board reads thread shells structurally, so its derivation and filters
@@ -72,6 +74,8 @@ export interface BoardThreadDerived<T extends BoardThreadInput = BoardThreadInpu
   readonly status: ThreadListStatus;
   readonly isUnread: boolean;
   readonly isWoke: boolean;
+  /** The shell-authored wake time to acknowledge, or null when the thread is not woke. */
+  readonly wokeAt: string | null;
 }
 
 export interface BoardDerivationContext {
@@ -152,7 +156,7 @@ export function deriveBoardThread<T extends BoardThreadInput>(
         : isUnread
           ? "done"
           : "idle";
-  return { thread, column, status, isUnread, isWoke };
+  return { thread, column, status, isUnread, isWoke, wokeAt };
 }
 
 /** Activity time descending, so the freshest work leads its column. */
@@ -292,15 +296,27 @@ export function groupBoardByProject<T extends BoardThreadInput>(
   return result;
 }
 
-/** Direct child threads per parent key (`environmentId:threadId`), subagents included. */
+/**
+ * Direct child threads per parent key, subagents included. Only children the
+ * lists still show count: archive, settle and a departed handoff copy whose
+ * continuation is listed each remove a child from every list.
+ */
 export function boardChildCounts(
-  threads: ReadonlyArray<BoardThreadInput>,
+  threads: ReadonlyArray<
+    BoardThreadInput & { readonly handoff?: EnvironmentThreadShell["handoff"] }
+  >,
+  now: string,
 ): ReadonlyMap<string, number> {
+  const movedCopies = movedThreadCopyKeys(threads);
   const counts = new Map<string, number>();
   for (const thread of threads) {
+    if (!isBoardThread(thread, now)) continue;
     const parentThreadId = thread.lineage.parentThreadId;
     if (parentThreadId === null) continue;
     const key = `${thread.environmentId}:${parentThreadId}`;
+    if (movedCopies.has(threadKey({ environmentId: thread.environmentId, threadId: thread.id }))) {
+      continue;
+    }
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
@@ -315,20 +331,21 @@ export type BoardDropAction =
 /**
  * A drop never forces a derived column: landing on Needs you, Working or
  * Done is a no-op and the card settles back. Only the two actions that
- * already exist map over: Idle marks the thread read, and the Archive zone
- * archives it when its runtime allows archiving.
+ * already exist map over: Idle marks the thread read (or acknowledges a wake),
+ * and the Archive zone archives it when its runtime allows archiving.
  */
 export function resolveBoardDropAction(input: {
   readonly target: BoardDropTarget;
   readonly column: BoardColumnId;
-  readonly isUnread: boolean;
+  /** True for an unseen run or an unacknowledged wake, so the drop has something to do. */
+  readonly canMarkRead: boolean;
   readonly canArchive: boolean;
 }): BoardDropAction {
   if (input.target === "archive") {
     return input.canArchive ? { kind: "archive" } : { kind: "none" };
   }
   if (input.target === "idle") {
-    return input.isUnread ? { kind: "markRead" } : { kind: "none" };
+    return input.canMarkRead ? { kind: "markRead" } : { kind: "none" };
   }
   return { kind: "none" };
 }

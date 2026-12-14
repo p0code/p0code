@@ -10,6 +10,8 @@ import {
 } from "@dnd-kit/core";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -37,6 +39,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import {
   readEnvironmentServerConfigLoaded,
   useAllEnvironmentShellsBootstrapped,
+  useDelegatedUnderParent,
   useProfileThreads,
   useProjects,
   useQuietThreadShells,
@@ -46,6 +49,8 @@ import { threadEnvironment } from "../../state/threads";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
+import { useClientSettings } from "../../hooks/useSettings";
+import { readLocalApi } from "../../localApi";
 import { RelativeTime } from "../RelativeTime";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -111,7 +116,9 @@ function useMarkThreadRead() {
   const markThreadVisited = useUiStateStore((state) => state.markThreadVisited);
   return (derived: BoardThreadDerived) => {
     const threadRef = threadRefOf(derived);
-    const visitedAt = new Date().toISOString();
+    // A visit is always the thread's own timestamp: the wake when there is one,
+    // otherwise the shell stamp the sidebar and palette send. Never the client clock.
+    const visitedAt = derived.wokeAt ?? derived.thread.updatedAt;
     if (readEnvironmentServerConfigLoaded(threadRef.environmentId)) {
       void visitThread({
         environmentId: threadRef.environmentId,
@@ -266,12 +273,16 @@ function BoardCard(props: {
       ref={setNodeRef}
       data-board-card={threadKeyOf(props.derived)}
       className={cn(
-        "flex flex-col gap-2 rounded-lg border border-border bg-card p-3 shadow-xs",
-        isDragging && "opacity-40",
+        "flex cursor-pointer flex-col gap-2 rounded-lg border border-border bg-card p-3 shadow-xs",
+        isDragging && "cursor-grabbing opacity-40",
       )}
       onPointerDown={(event) => {
         if (event.target instanceof HTMLElement && event.target.closest("button, a")) return;
         listeners?.onPointerDown?.(event);
+      }}
+      onClick={(event) => {
+        if (event.target instanceof HTMLElement && event.target.closest("button, a")) return;
+        props.onOpen(props.derived);
       }}
     >
       <div className="flex min-w-0 items-start gap-1.5">
@@ -307,7 +318,7 @@ function BoardCard(props: {
               <SquareIcon />
             </Button>
           ) : null}
-          {props.derived.isUnread ? (
+          {props.derived.isUnread || props.derived.isWoke ? (
             <Button
               size="icon-xs"
               variant="ghost-muted"
@@ -482,7 +493,11 @@ export function AgentsBoardPage() {
   const nowMinute = useNowMinute();
   const now = `${nowMinute}:00.000Z`;
   const localVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const shells = useProfileThreads(useQuietThreadShells());
+  const delegatedUnderParent = useDelegatedUnderParent();
+  const profileShells = useProfileThreads(useQuietThreadShells());
+  // The board lists the same threads the sidebar lists: a task that renders under
+  // its parent, a departed handoff copy and an archived thread stay out.
+  const shells = filterVisibleThreadListThreads(profileShells, { delegatedUnderParent });
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const projects = useProjects();
   const environments = useEnvironmentIdentities();
@@ -490,6 +505,7 @@ export function AgentsBoardPage() {
   const projectGroups = useSidebarProjectGroups();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
   const { archiveThread } = useThreadActions();
+  const confirmThreadArchive = useClientSettings((settings) => settings.confirmThreadArchive);
   const markRead = useMarkThreadRead();
   const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
@@ -510,7 +526,7 @@ export function AgentsBoardPage() {
         localVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
       ),
   }).derived;
-  const childCounts = boardChildCounts(shells);
+  const childCounts = boardChildCounts(profileShells, now);
 
   const logicalKeyByScopedKey = new Map<string, string>(
     projectGroups.flatMap((group) =>
@@ -605,12 +621,20 @@ export function AgentsBoardPage() {
     }
   };
 
-  const archiveDerived = (derivedEntry: BoardThreadDerived) => {
-    void archiveThread(threadRefOf(derivedEntry)).then((result) => {
-      if (result._tag === "Failure") {
-        toastManager.add({ type: "error", title: gt`Could not archive thread` });
+  const archiveDerived = async (derivedEntry: BoardThreadDerived) => {
+    if (confirmThreadArchive) {
+      const api = readLocalApi();
+      if (api !== undefined) {
+        const confirmed = await settlePromise(() =>
+          api.dialogs.confirm(gt`Archive thread "${{ title: derivedEntry.thread.title }}"?`),
+        );
+        if (confirmed._tag === "Failure" || !confirmed.value) return;
       }
-    });
+    }
+    const result = await archiveThread(threadRefOf(derivedEntry));
+    if (result._tag === "Failure") {
+      toastManager.add({ type: "error", title: gt`Could not archive thread` });
+    }
   };
 
   const onDragEnd = (event: DragEndEvent) => {
@@ -627,10 +651,10 @@ export function AgentsBoardPage() {
     const action = resolveBoardDropAction({
       target,
       column: dragged.column,
-      isUnread: dragged.isUnread,
+      canMarkRead: dragged.isUnread || dragged.isWoke,
       canArchive: boardCanArchive(dragged.thread),
     });
-    if (action.kind === "archive") archiveDerived(dragged);
+    if (action.kind === "archive") void archiveDerived(dragged);
     else if (action.kind === "markRead") markRead(dragged);
   };
 
