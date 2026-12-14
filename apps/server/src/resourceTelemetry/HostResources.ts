@@ -1106,12 +1106,18 @@ const make = Effect.fn("makeHostResources")(function* () {
     const now = yield* Clock.currentTimeMillis;
     const recent = (yield* Ref.get(lastSampleCpu)) ?? (yield* Ref.get(lastHostCpu));
     let previousCpu: CpuReading;
-    let cpu: CpuReading;
-    if (recent !== null && now - recent.at >= 200 && now - recent.at <= 10_000) {
+    let cpu = yield* readServerCpu(cgroup);
+    // A host-wide reading counts different CPUs or lacks cgroup usage, so it can't be a baseline.
+    if (
+      recent !== null &&
+      now - recent.at >= 200 &&
+      now - recent.at <= 10_000 &&
+      recent.count === cpu.count &&
+      (recent.usage === null) === (cpu.usage === null)
+    ) {
       previousCpu = recent;
-      cpu = yield* readServerCpu(cgroup);
     } else {
-      previousCpu = yield* readServerCpu(cgroup);
+      previousCpu = cpu;
       yield* Effect.sleep("200 millis");
       cpu = yield* readServerCpu(cgroup);
     }

@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   pullRequests: [] as unknown[],
   issues: [] as unknown[],
   configLoaded: true,
+  hasScratchRoot: true,
   hasServerThread: true,
   statusAtom: null as unknown,
   refsAtom: null as unknown,
@@ -126,7 +127,7 @@ vi.mock(import("~/state/server"), async (importOriginal) => {
         Atom.make(
           state.configLoaded
             ? {
-                scratchWorkspaceRoot: SCRATCH_ROOT,
+                ...(state.hasScratchRoot ? { scratchWorkspaceRoot: SCRATCH_ROOT } : {}),
                 environment: { capabilities: { pullRequests: true } },
               }
             : null,
@@ -214,12 +215,14 @@ function setup(input: {
   pullRequests?: ThreadPullRequestLink[];
   issues?: ThreadIssueLink[];
   configLoaded?: boolean;
+  hasScratchRoot?: boolean;
   hasServerThread?: boolean;
   repo?: { currentBranch: string; refs: readonly VcsRef[] };
   workingTree?: { insertions: number; deletions: number };
   draftId?: DraftId;
 }) {
   state.configLoaded = input.configLoaded ?? true;
+  state.hasScratchRoot = input.hasScratchRoot ?? true;
   state.workspaceRoot = input.workspaceRoot;
   state.folder = input.folder;
   state.pullRequests = input.pullRequests ?? [];
@@ -458,4 +461,21 @@ it("lists a linked issue when the project root is not a repository", async () =>
   await expect
     .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
     .toBeInTheDocument();
+});
+
+it("keeps git rows when the server has no scratch root", async () => {
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    hasScratchRoot: false,
+    repo: {
+      currentBranch: "feature",
+      refs: [{ name: "feature", current: true, isDefault: false, worktreePath: "/work/repo" }],
+    },
+    workingTree: { insertions: 1, deletions: 0 },
+  });
+
+  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+
+  await expect.element(page.getByRole("button", { name: /^Changes/ })).toBeInTheDocument();
 });

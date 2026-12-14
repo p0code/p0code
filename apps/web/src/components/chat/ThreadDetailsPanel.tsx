@@ -106,7 +106,9 @@ interface ThreadDetailsPanelProps extends Pick<
   taskList: TaskListPlan | null;
 }
 
-const selectScratchWorkspaceRoot = (config: ServerConfig | null) => config?.scratchWorkspaceRoot;
+// `undefined` until the config loads; `null` when the server has no scratch root.
+const selectScratchWorkspaceRoot = (config: ServerConfig | null) =>
+  config === null ? undefined : (config.scratchWorkspaceRoot ?? null);
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
