@@ -1,0 +1,74 @@
+package dev.p0code.connect
+
+import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+
+// Only the short-lived machine pairing code crosses the native boundary.
+// Each screen owns its own sign-in attempt, including the device authorization poll.
+class P0ConnectModule : Module() {
+    private class Attempt(val account: T3Account = T3Account()) {
+        var job: Job? = null
+        var challenge: DeviceCode? = null
+        var machines: List<T3Machine> = emptyList()
+    }
+
+    private val attempts = java.util.concurrent.ConcurrentHashMap<String, Attempt>()
+
+    private suspend fun <T> runStep(id: String, block: suspend (Attempt) -> T): T {
+        val attempt = checkNotNull(attempts[id])
+        attempt.job = currentCoroutineContext().job
+        check(attempts[id] === attempt)
+        return try {
+            block(attempt)
+        } finally {
+            attempt.job = null
+        }
+    }
+
+    override fun definition() = ModuleDefinition {
+        Name("P0Connect")
+
+        Function("start") {
+            val id = uuid()
+            attempts[id] = Attempt()
+            id
+        }
+        Function("cancel") { id: String ->
+            attempts.remove(id)?.job?.cancel()
+            Unit
+        }
+        OnDestroy {
+            attempts.values.forEach { it.job?.cancel() }
+            attempts.clear()
+        }
+        AsyncFunction("begin").Coroutine { id: String ->
+            runStep(id) { attempt ->
+                val challenge = attempt.account.begin()
+                attempt.challenge = challenge
+                mapOf("display" to challenge.display, "link" to challenge.link)
+            }
+        }
+        AsyncFunction("signIn").Coroutine { id: String ->
+            runStep(id) { attempt ->
+                val machines = attempt.account.signIn(checkNotNull(attempt.challenge))
+                attempt.machines = machines
+                machines.map { mapOf("id" to it.id, "label" to it.label, "origin" to it.origin) }
+            }
+        }
+        AsyncFunction("pair").Coroutine { id: String, machineId: String ->
+            runStep(id) { attempt ->
+                val machine = attempt.machines.single { it.id == machineId }
+                try {
+                    val pairing = attempt.account.pair(machine)
+                    mapOf("origin" to pairing.origin, "code" to pairing.token)
+                } catch (_: ApprovalPending) {
+                    null
+                }
+            }
+        }
+    }
+}

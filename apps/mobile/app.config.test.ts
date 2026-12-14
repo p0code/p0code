@@ -109,3 +109,19 @@ it("derives the keychain group from the effective bundle ID", async () => {
     "$(AppIdentifierPrefix)com.example.custom",
   ]);
 });
+
+it.each(["debug", "release"])("preserves the %s APK identity without changing iOS", async (apk) => {
+  const config = await loadConfig("production", { P0CODE_APK: apk, P0CODE_BUILD_NUMBER: "5" });
+  expect(config.android?.package).toBe(
+    apk === "debug" ? "dev.p0code.mobile.debug" : "dev.p0code.mobile",
+  );
+  expect(config.android?.versionCode).toBe(5);
+  expect(config.android?.allowBackup).toBe(false);
+  expect(config.ios?.bundleIdentifier).toBe("com.p0code.p0code");
+});
+
+it("rejects an invalid standalone APK version code", async () => {
+  await expect(loadConfig("production", { P0CODE_APK: "release" })).rejects.toThrow(
+    "P0CODE_BUILD_NUMBER",
+  );
+});

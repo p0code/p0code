@@ -93,8 +93,6 @@ relay.
 
 ## Mobile releases
 
-The app here is not the one that ships from the store, so nothing mobile runs on a
-push or a pull request: every mobile workflow is `workflow_dispatch` only, and the
-macOS mobile native lint in CI runs only when CI is dispatched.
+The release workflow builds the APK from the shared Expo project in `apps/mobile`. The production package uses the workflow run number as its Android version code. Store publishing stays separate.
 
 - **Store binaries:** this fork keeps the development and preview mobile tooling (preview builds, OTA updates and native client installs) but does not publish builds to the App Store, TestFlight or Google Play.

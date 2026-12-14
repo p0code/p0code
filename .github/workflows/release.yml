@@ -540,27 +540,30 @@ jobs:
     needs: [preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
       RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.preflight.outputs.ref }}
-          sparse-checkout: apps/android
+          submodules: true
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
+      - uses: ./.github/actions/setup-ci-deps
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
-          java-version: 17
-      - name: Build and test native client
-        working-directory: apps/android
+          java-version: 21
+      - name: Build and test the shared mobile client
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
-          ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease \
-            -PreleaseVersion="$RELEASE_VERSION" -PbuildNumber="$GITHUB_RUN_NUMBER"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          P0CODE_BUILD_NUMBER="$GITHUB_RUN_NUMBER" apps/mobile/scripts/build-apk.sh
       - name: Sign and verify APK
-        working-directory: apps/android
+        working-directory: apps/mobile
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -571,14 +574,14 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "${ANDROID_KEYSTORE_BASE64:?Missing Android release key}" | base64 --decode > "$key"
           apk="p0code-$RELEASE_VERSION.apk"
-          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           "$signer" sign --ks "$key" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --out "$apk" build/outputs/apk/release/p0code-release-unsigned.apk
+            --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
           "$signer" verify --verbose --print-certs "$apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-apk
-          path: apps/android/p0code-*.apk
+          path: apps/mobile/p0code-*.apk
           if-no-files-found: error
 
   build_p0server:

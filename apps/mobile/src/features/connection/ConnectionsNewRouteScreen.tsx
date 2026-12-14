@@ -1,3 +1,4 @@
+import { T3AccountPairing } from "./T3AccountPairing";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -179,8 +180,8 @@ function PairingForm({
     }
   };
 
-  const handleSubmit = async () => {
-    const pairingUrl = buildPairingUrl(hostInput, codeInput);
+  const handleSubmit = async (host = hostInput, code = codeInput) => {
+    const pairingUrl = buildPairingUrl(host, code);
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
@@ -286,9 +287,12 @@ function PairingForm({
               {pairingConnectionError ??
                 (linked
                   ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`p0 auth pairing create\`, and enter it here.`
-                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
+                  : gt`Enter a local address, tailnet address, or your machine’s public HTTPS address on a self-hosted relay.`)}
             </Text>
           </View>
+          {!routeFor && !scanComplete && hostInput.length === 0 && codeInput.length === 0 ? (
+            <T3AccountPairing disabled={connecting} onPair={handleSubmit} />
+          ) : null}
         </View>
       </ScrollView>
     </SettingsScreen>
