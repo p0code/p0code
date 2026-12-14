@@ -482,7 +482,7 @@ internal fun RelayScreen(vm: Workspace, modifier: Modifier) {
             NoticeCard("This sign-in can't manage the relay. Ask the host owner for relay management access.")
         } else {
             when {
-                vm.relayLoading && vm.relay == null -> Surface(
+                vm.relay == null && vm.relayNotice.isBlank() -> Surface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
@@ -495,22 +495,9 @@ internal fun RelayScreen(vm: Workspace, modifier: Modifier) {
                         Text("Reading relay status…")
                     }
                 }
-                vm.relay == null && vm.relayNotice.isNotBlank() -> {
+                vm.relay == null -> {
                     NoticeCard("Relay status is unavailable.")
                     TextButton(onClick = vm::refreshRelay) { Text("Try again") }
-                }
-                vm.relay == null -> Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        Text("Reading relay status…")
-                    }
                 }
                 vm.relay?.linked == true -> {
                     RelayStatusCard(vm, onUnlink = { confirmingUnlink = true })
@@ -520,7 +507,7 @@ internal fun RelayScreen(vm: Workspace, modifier: Modifier) {
                         relayUrl, { relayUrl = it },
                         token, { token = it },
                         valid = urlValid,
-                        enabled = urlValid && token.isNotBlank() && !vm.relayBusy,
+                        enabled = urlValid && token.isNotBlank() && !vm.relayBusy && !vm.relayLoading,
                         busy = vm.relayBusy,
                         link = { vm.linkRelay(relayUrl, token) },
                     )
@@ -604,7 +591,7 @@ private fun RelayStatusCard(vm: Workspace, onUnlink: () -> Unit) {
                     onClick = vm::refreshRelay,
                     enabled = !vm.relayLoading && !vm.relayBusy,
                 ) { Text(if (vm.relayLoading) "Refreshing…" else "Refresh") }
-                TextButton(onClick = onUnlink, enabled = !vm.relayBusy) {
+                TextButton(onClick = onUnlink, enabled = !vm.relayBusy && !vm.relayLoading) {
                     Text("Unlink relay", color = MaterialTheme.colorScheme.error)
                 }
             }

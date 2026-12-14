@@ -142,7 +142,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (_: Exception) {
                 connecting = false
-                error = "Could not pair. Check the address, approve the device on your host and try a fresh link."
+                error = "Could not link this machine. Check the address, approve the device on your host and try again."
             }
         }
     }
@@ -266,7 +266,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                             relayNotice = when (action) {
                                 "link" -> "Relay linked."
                                 "unlink" -> "Relay unlinked."
-                                else -> relay?.problem.orEmpty()
+                                else -> ""
                             }
                         } else {
                             relayDenied = requiresRelayScope(exit)
