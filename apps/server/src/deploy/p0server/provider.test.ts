@@ -788,6 +788,26 @@ describe("p0server self-update", () => {
     }).pipe(Effect.provide(server.layer));
   });
 
+  it.effect("fails at once when an unanswered POST never queued, despite a stale done", () =>
+    Effect.gen(function* () {
+      const stale = { state: "done", target: TARGET, at: "2026-12-01T12:00:00Z" };
+      for (const update of [undefined, stale]) {
+        const server = fakeUpdatingServer();
+        server.state.postStatus = 502;
+        server.state.update = update;
+        yield* Effect.gen(function* () {
+          const updates = yield* linked;
+          const error = yield* driven(updates.update(ACCOUNT, TARGET).pipe(Effect.flip), 1);
+          assert.strictEqual(
+            error.message,
+            "The update request did not reach p0s.example.com. Try again.",
+          );
+          assert.deepStrictEqual(server.posted, [{ version: TARGET }]);
+        }).pipe(Effect.provide(server.layer));
+      }
+    }),
+  );
+
   it.effect("gives up when the server does not come back in three minutes", () => {
     const server = fakeUpdatingServer();
     server.state.restartPolls = Number.POSITIVE_INFINITY;

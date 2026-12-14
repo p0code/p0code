@@ -651,7 +651,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
 const SERVER = "/api/deploy/server";
 const UPDATE_POLL_INTERVAL = Duration.seconds(3);
 const UPDATE_POLL_REQUEST_TIMEOUT = Duration.seconds(10);
-/** The installer waits 90s for readiness and then rolls back, so this covers download plus both. */
+/** The p0server contract's window. A slower install or rollback still settles; the next status refresh shows it. */
 const UPDATE_DEADLINE_MINUTES = 3;
 const STATUS_TIMEOUT = Duration.seconds(10);
 
@@ -686,14 +686,16 @@ export interface P0ServerUpdates {
   ) => Effect.Effect<DeployServerUpdateResult, PluginError>;
 }
 
-/** The update outcome a status answer settles, if it settles one. */
+/**
+ * The update outcome a status answer settles, if it settles one. Only the running version proves
+ * success: the status file outlives manual installs, so a `done` record can be stale.
+ */
 const settledUpdate = (
   view: ServerView,
   target: string,
 ): { readonly done: true } | { readonly failed: string } | null => {
   if (bare(view.version) === target) return { done: true };
   if (view.update === undefined || bare(view.update.target ?? "") !== target) return null;
-  if (view.update.state === "done") return { done: true };
   if (view.update.state === "failed") {
     return {
       failed: [
@@ -743,11 +745,15 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
     );
   });
 
-  /** Polls through the restart: no answer or a 5xx is the gap while the service comes back. */
+  /**
+   * Polls through the restart: no answer or a 5xx is the gap while the service comes back.
+   * `unconfirmed` is the error for a start the server never acknowledged: p0server queues a request
+   * before answering, so a live answer without a pending or running attempt means it never arrived.
+   */
   const waitFor = Effect.fn("P0ServerUpdates.waitFor")(function* (
     connection: Connection,
     target: string,
-    conflict?: string,
+    unconfirmed?: string,
   ) {
     const host = new URL(connection.url).host;
     const deadline = (yield* Clock.currentTimeMillis) + UPDATE_DEADLINE_MINUTES * 60_000;
@@ -771,8 +777,14 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
             message: `An update to ${ongoing.target} is already running.`,
           });
         }
-        if (conflict !== undefined && bare(answer.success.update?.target ?? "") !== target) {
-          return yield* new PluginError({ message: conflict });
+        if (
+          unconfirmed !== undefined &&
+          !(
+            (ongoing?.state === "pending" || ongoing?.state === "running") &&
+            bare(ongoing.target ?? "") === target
+          )
+        ) {
+          return yield* new PluginError({ message: unconfirmed });
         }
       } else if (!retryableUpdateStatus(answer.failure.status) && answer.failure.status >= 400) {
         return yield* new PluginError({ message: answer.failure.message });
@@ -811,12 +823,10 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
           // Another client started this same update; follow it instead of failing.
           if (error.status === 409) {
             const now = yield* view(connection, STATUS_TIMEOUT).pipe(Effect.option);
-            if (Option.isNone(now)) return { conflict: error.message };
-            const ongoing = Option.isSome(now) ? now.value.update : undefined;
+            if (Option.isNone(now)) return { unconfirmed: error.message };
+            const ongoing = now.value.update;
             if (
-              ongoing !== undefined &&
-              ongoing.state !== "failed" &&
-              ongoing.state !== "idle" &&
+              (ongoing?.state === "pending" || ongoing?.state === "running") &&
               bare(ongoing.target ?? "") === target
             ) {
               return "started" as const;
@@ -829,14 +839,20 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
             error.status === 200 ||
             error.status === 202
           ) {
-            return "started" as const;
+            return {
+              unconfirmed: `The update request did not reach ${new URL(connection.url).host}. Try again.`,
+            };
           }
           return yield* new PluginError({ message: error.message });
         }),
       ),
     );
     if (started === "current") return { status: "current" as const, version: target };
-    yield* waitFor(connection, target, typeof started === "object" ? started.conflict : undefined);
+    yield* waitFor(
+      connection,
+      target,
+      typeof started === "object" ? started.unconfirmed : undefined,
+    );
     return { status: "updated" as const, version: target };
   });
 
