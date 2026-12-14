@@ -349,8 +349,19 @@ it.effect("names the permission a restricted ElevenLabs key lacks, and an empty 
       expect(yield* play).toMatchObject({ reason: "rate-limit" });
       expect(yield* catalogError).toBe("ElevenLabs reached a usage limit. Try again later.");
 
-      answer({ detail: { code: "model_not_found", message: "No such model." } }, 404);
-      expect(yield* play).toMatchObject({ reason: "model-unavailable" });
+      for (const [status, detail] of [
+        [404, { code: "model_not_found" }],
+        [404, { status: "model_not_found" }],
+        [400, { code: "unsupported_model" }],
+        [403, { code: "model_access_denied" }],
+      ] as const) {
+        answer({ detail: { ...detail, message: "Model unavailable." } }, status);
+        const error = yield* play;
+        expect(error).toMatchObject({ reason: "model-unavailable" });
+        expect(error.message).toBe(
+          "Choose an available ElevenLabs speech model in Settings → Voice.",
+        );
+      }
 
       // Anything else keeps the reason of the status alone.
       for (const body of [

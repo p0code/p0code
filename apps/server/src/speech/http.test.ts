@@ -186,6 +186,21 @@ effectIt.effect.each([false, true])(
         });
         expect(body).not.toHaveProperty("cause");
         expect(JSON.stringify(body)).not.toContain("private provider diagnostic");
+
+        start.mockReturnValueOnce(
+          Effect.fail(
+            new SpeechSynthesisError({
+              provider: "elevenlabs",
+              reason: "model-unavailable",
+            }),
+          ),
+        );
+        const missingModel = yield* call(payload.text, "elevenlabs");
+        expect(missingModel.status).toBe(422);
+        expect(yield* Effect.promise(() => missingModel.json())).toMatchObject({
+          provider: "elevenlabs",
+          reason: "model-unavailable",
+        });
       } else {
         expect(synthesisModels).not.toHaveBeenCalled();
       }

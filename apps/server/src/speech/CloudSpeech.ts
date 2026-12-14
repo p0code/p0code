@@ -187,7 +187,14 @@ const readElevenLabsRefusal = Effect.fn("CloudSpeech.readElevenLabsRefusal")(
 const elevenLabsRefusalReason = (
   refusal: { code?: string; status?: string; message: string } | undefined,
 ) => {
-  if (refusal?.code === "model_not_found" || refusal?.status === "model_not_found")
+  if (
+    [refusal?.code, refusal?.status].some(
+      (code) =>
+        code === "model_not_found" ||
+        code === "unsupported_model" ||
+        code === "model_access_denied",
+    )
+  )
     return { reason: "model-unavailable" } as const;
   if (refusal?.status === "quota_exceeded") return { reason: "rate-limit" } as const;
   const permission =
