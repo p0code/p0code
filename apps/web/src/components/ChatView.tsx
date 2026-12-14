@@ -1983,6 +1983,9 @@ export default function ChatView(props: ChatViewProps) {
     panelAnimationDurationMs,
   );
   const turnDiffSummaries = useThreadCheckpointSummaries(routeThreadDetailRef);
+  // The revert dialog reads only checkpoints, which keep their identity through tool updates.
+  const checkpoints = serverProjection?.checkpoints;
+  const checkpointScopes = serverProjection?.checkpointScopes;
   const availableRevertTurnCounts = deriveAvailableRevertTurnCounts(serverProjection);
   // A paged history window cannot identify the first loaded run as the thread start.
   const threadStartCheckpointAvailable =
@@ -4821,7 +4824,7 @@ export default function ChatView(props: ChatViewProps) {
         threadKey={routeThreadKey}
         environmentId={environmentId}
         taskFolderPath={activeThreadWorktreePath}
-        projection={serverProjection}
+        projection={checkpoints && checkpointScopes ? { checkpoints, checkpointScopes } : null}
         worktreePath={activeThread?.worktreePath ?? null}
         onConfirm={onConfirmRevertStable}
       />
