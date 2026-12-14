@@ -169,16 +169,21 @@ effectIt.effect.each([false, true])(
         start.mockReturnValueOnce(
           Effect.fail(
             new SpeechSynthesisError({
-              provider: "xai",
-              reason: "unavailable",
+              provider: "elevenlabs",
+              reason: "rejected-key",
+              missingPermission: "text_to_speech",
               cause: new Error("private provider diagnostic"),
             }),
           ),
         );
-        const failure = yield* call(payload.text);
+        const failure = yield* call(payload.text, "elevenlabs");
         expect(failure.status).toBe(422);
         const body = yield* Effect.promise(() => failure.json());
-        expect(body).toMatchObject({ provider: "xai", reason: "unavailable" });
+        expect(body).toMatchObject({
+          provider: "elevenlabs",
+          reason: "rejected-key",
+          missingPermission: "text_to_speech",
+        });
         expect(body).not.toHaveProperty("cause");
         expect(JSON.stringify(body)).not.toContain("private provider diagnostic");
       } else {

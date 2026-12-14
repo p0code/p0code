@@ -1,4 +1,5 @@
 import {
+  CLOUD_SPEECH_APPLIES_SPEED,
   SPEECH_SYNTHESIS_MAX_TEXT,
   speechSpeedAppliedByProvider,
   type EnvironmentId,
@@ -373,7 +374,9 @@ export function createEnvironmentReadAloud(options: {
       );
       signal.throwIfAborted();
       // Audio a provider already sped up plays at 1×; later speed changes are relative to it.
-      const applied = catalog ? speechSpeedAppliedByProvider(catalog, model) : provider === "xai";
+      const applied = catalog
+        ? speechSpeedAppliedByProvider(catalog, model)
+        : provider !== "local" && CLOUD_SPEECH_APPLIES_SPEED[provider];
       const synthesizedSpeed = applied ? settings.speed : 1;
       return {
         url,

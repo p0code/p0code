@@ -127,14 +127,19 @@ const hosted = {
   provider: "openrouter" as const,
 };
 
-it("never opens private voice catalogs during warmup or playback and applies speed once", async () => {
+it("skips private and explicitly selected model catalogs and applies speed once", async () => {
   const paths: string[] = [];
   const speech = playback(async (url) => {
     paths.push(new URL(String(url)).pathname);
     return Response.json({ token: "stream" });
   });
-  for (const provider of ["xai", "elevenlabs"] as const) {
-    const settings = { ...hosted, provider, speed: 1.25 };
+  for (const provider of ["xai", "elevenlabs", "openrouter"] as const) {
+    const settings = {
+      ...hosted,
+      provider,
+      model: provider === "openrouter" ? "selected" : "",
+      speed: 1.25,
+    };
     speech.warm(settings);
     const audio = await speech.start("Hello", settings, new AbortController().signal, undefined);
     expect(audio.rate(1.25)).toBe(provider === "xai" ? 1 : 1.25);
@@ -142,6 +147,7 @@ it("never opens private voice catalogs during warmup or playback and applies spe
   expect(paths).toEqual([
     "/api/voice/synthesis/xai/stream",
     "/api/voice/synthesis/elevenlabs/stream",
+    "/api/voice/synthesis/openrouter/stream",
   ]);
 });
 

@@ -273,6 +273,16 @@ it.effect("lists ElevenLabs voices by name and sends its key only in its own hea
       const [chosenUrl, chosenInit] = upstream.mock.calls.at(-1)!;
       expect(String(chosenUrl)).toContain("/v1/text-to-speech/voice-123/stream/with-timestamps");
       expect(JSON.parse(String(chosenInit?.body)).model_id).toBe("eleven_v3");
+
+      upstream.mockImplementation(async (url) =>
+        String(url).includes("/v2/voices")
+          ? Response.json({ voices: [] })
+          : Response.json([{ model_id: "eleven_v3", name: "Eleven v3" }]),
+      );
+      expect(yield* service.synthesisModels("elevenlabs")).toMatchObject({
+        defaultModel: "",
+        models: [{ id: "eleven_v3" }],
+      });
     }).pipe(
       Effect.provide(
         CloudSpeech.layer.pipe(
@@ -338,6 +348,9 @@ it.effect("names the permission a restricted ElevenLabs key lacks, and an empty 
       answer(refusal("quota_exceeded", "This request exceeds your quota of 10000."));
       expect(yield* play).toMatchObject({ reason: "rate-limit" });
       expect(yield* catalogError).toBe("ElevenLabs reached a usage limit. Try again later.");
+
+      answer({ detail: { code: "model_not_found", message: "No such model." } }, 404);
+      expect(yield* play).toMatchObject({ reason: "model-unavailable" });
 
       // Anything else keeps the reason of the status alone.
       for (const body of [

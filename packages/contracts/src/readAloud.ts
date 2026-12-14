@@ -6,6 +6,13 @@ import { CloudSpeechProvider } from "./speech.ts";
 /** Hosted read-aloud APIs. OpenAI is left out: its speech models shut down on 6 January 2027. */
 export const CloudSpeechSynthesisProvider = Schema.Literals(["xai", "openrouter", "elevenlabs"]);
 export type CloudSpeechSynthesisProvider = typeof CloudSpeechSynthesisProvider.Type;
+/** Playback can skip the catalog for hosted models. Only xAI applies speed during synthesis. */
+export const CLOUD_SPEECH_APPLIES_SPEED = {
+  xai: true,
+  openrouter: false,
+  elevenlabs: false,
+} as const satisfies Record<CloudSpeechSynthesisProvider, boolean>;
+
 /** `local` runs a downloaded model on the selected environment; the rest are hosted APIs. */
 export const SpeechSynthesisProvider = Schema.Union([
   CloudSpeechSynthesisProvider,

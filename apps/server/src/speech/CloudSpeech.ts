@@ -1,4 +1,5 @@
 import {
+  CLOUD_SPEECH_APPLIES_SPEED,
   SpeechSynthesisError,
   type CloudSpeechSynthesisProvider,
   type SpeechSynthesisProvider,
@@ -154,7 +155,11 @@ const isApiKey = Schema.is(CloudSpeechApiKey);
 const decodeElevenLabsRefusal = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
-      detail: Schema.Struct({ status: Schema.optionalKey(Schema.String), message: Schema.String }),
+      detail: Schema.Struct({
+        code: Schema.optionalKey(Schema.String),
+        status: Schema.optionalKey(Schema.String),
+        message: Schema.String,
+      }),
     }),
   ),
 );
@@ -179,7 +184,11 @@ const readElevenLabsRefusal = Effect.fn("CloudSpeech.readElevenLabsRefusal")(
   Effect.orElseSucceed(() => undefined),
 );
 /** What an ElevenLabs refusal says beyond its HTTP status; any other refusal keeps the status's. */
-const elevenLabsRefusalReason = (refusal: { status?: string; message: string } | undefined) => {
+const elevenLabsRefusalReason = (
+  refusal: { code?: string; status?: string; message: string } | undefined,
+) => {
+  if (refusal?.code === "model_not_found" || refusal?.status === "model_not_found")
+    return { reason: "model-unavailable" } as const;
   if (refusal?.status === "quota_exceeded") return { reason: "rate-limit" } as const;
   const permission =
     refusal?.status === "missing_permissions"
@@ -546,7 +555,7 @@ export const layer = Layer.effect(
           apiKeyProvider: "xai",
           supportsModelSelection: true,
           supportsVoiceSelection: true,
-          speedAppliedByProvider: true,
+          speedAppliedByProvider: CLOUD_SPEECH_APPLIES_SPEED.xai,
         },
         models: loadSynthesisModels("xai"),
         request: (input) =>
@@ -571,7 +580,7 @@ export const layer = Layer.effect(
           apiKeyProvider: "openrouter",
           supportsModelSelection: true,
           supportsVoiceSelection: true,
-          speedAppliedByProvider: false,
+          speedAppliedByProvider: CLOUD_SPEECH_APPLIES_SPEED.openrouter,
         },
         models: openRouterSpeechModels,
         request: Effect.fn("CloudSpeech.openRouterSpeechRequest")(function* (
@@ -614,7 +623,7 @@ export const layer = Layer.effect(
           supportsModelSelection: true,
           supportsVoiceSelection: true,
           // Eleven v4 has no speed setting, so players speed up every model alike.
-          speedAppliedByProvider: false,
+          speedAppliedByProvider: CLOUD_SPEECH_APPLIES_SPEED.elevenlabs,
           wordTimings: "provider",
         },
         models: loadSynthesisModels("elevenlabs"),
@@ -656,10 +665,11 @@ export const layer = Layer.effect(
         Effect.map(({ models }) => ({
           ...backend.catalog,
           defaultModel:
-            provider === "openrouter" &&
-            models.some((model) => model.id === OPENROUTER_DEFAULT_SYNTHESIS_MODEL)
-              ? OPENROUTER_DEFAULT_SYNTHESIS_MODEL
-              : backend.catalog.defaultModel || models[0]?.id || "",
+            provider === "openrouter"
+              ? (models.find((model) => model.id === OPENROUTER_DEFAULT_SYNTHESIS_MODEL)?.id ??
+                models[0]?.id ??
+                "")
+              : (models.find((model) => model.id === backend.catalog.defaultModel)?.id ?? ""),
           models,
         })),
         Effect.catchTags({
