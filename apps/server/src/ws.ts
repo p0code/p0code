@@ -1226,6 +1226,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "deploy",
 ] as const;
 type SplitWsRpc = Extract<
   ServerWsRpc,
@@ -3853,6 +3854,8 @@ export const layerWsRpc = (
           authorizeDeploy([{ projectId }], deploy.domains(projectId)),
         [WS_METHODS.deploySetEnv]: (input) =>
           authorizeDeploy([{ projectId: input.projectId }], deploy.setEnv(input)),
+        [WS_METHODS.deployServerHosts]: () => deploy.serverHosts,
+        [WS_METHODS.deployUpdateServerHost]: (input) => deploy.updateServerHost(input),
         [WS_METHODS.dockerList]: () => docker.list,
         [WS_METHODS.dockerInspect]: ({ name }) => docker.inspect(name),
         [WS_METHODS.dockerLogs]: (input) => docker.logs(input),

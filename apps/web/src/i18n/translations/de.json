@@ -23646,5 +23646,11 @@
   ],
   "cefbd55aaeebb1ee": "Ein Jahresrückblick, lokal aus deinem p0code-Verlauf berechnet.",
   "5b20a928ed0332fb": "Dein Jahr konnte nicht gelesen werden.",
-  "cb8330edc3b19dd9": "Dein Jahr wird gezählt…"
+  "cb8330edc3b19dd9": "Dein Jahr wird gezählt…",
+  "7252047348c34515": "Deployment-Server",
+  "3621b68bdaed7854": "Übersprungen",
+  "f48403772783d7d2": "Führe das Installationsprogramm einmal erneut aus, um Updates über p0code zu aktivieren.",
+  "c6d5c80075f04606": "bereits auf einer neueren Version",
+  "ec67769eee85a073": "Deployment-Server wird aktualisiert",
+  "8d3523b4fafff051": "Deployment-Server"
 }

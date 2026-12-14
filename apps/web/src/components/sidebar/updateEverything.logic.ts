@@ -5,12 +5,15 @@ import {
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import {
   type DesktopUpdateChannel,
+  type DeployServerHost,
   type EnvironmentId,
+  type ManagedPolicySummary,
   type ServerConfig,
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
-import { compareSemverVersions } from "@t3tools/shared/semver";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -487,6 +490,7 @@ function trackSwitchMove(
 
 export interface UpdateEverythingSteps<Providers, Servers> {
   readonly downloadLocal?: () => Promise<boolean>;
+  readonly updateDeployServers?: () => Promise<void>;
   readonly updateProviders: () => Promise<Providers>;
   readonly stageServers?: () => ReadonlyMap<EnvironmentId, Promise<unknown>>;
   readonly updateServers: (
@@ -509,14 +513,15 @@ export async function runUpdateEverything<Providers, Servers>(
   );
   const [localReady, remote] = await Promise.all([
     steps.downloadLocal?.() ?? Promise.resolve(true),
-    steps
-      .updateProviders()
+    (steps.updateDeployServers?.() ?? Promise.resolve())
+      .then(() => steps.updateProviders())
       .then(async (providers) => ({ providers, servers: await steps.updateServers(staged) })),
   ]);
   return { localReady, ...remote };
 }
 
 export type UpdateRunMachineStatus =
+  | "deploy"
   | "providers"
   | "waiting"
   | "downloading"
@@ -534,13 +539,91 @@ export interface UpdateRunMachine {
   readonly result: "done" | "failed" | null;
   readonly failure: string | null;
   readonly providerFailure: string | null;
+  readonly deployServer?: DeployServerTarget;
 }
+
+export interface DeployServerTarget extends DeployServerHost {
+  readonly environmentId: EnvironmentId;
+  readonly targetVersion: string;
+  readonly skipped: string | null;
+  readonly current: boolean;
+}
+
+export const updateRunMachineKey = (machine: UpdateRunMachine) =>
+  machine.deployServer
+    ? `${machine.environmentId}:${machine.deployServer.accountId}`
+    : machine.environmentId;
+
+export function describeDeployServer(
+  host: DeployServerHost,
+  environmentId: EnvironmentId,
+  targetVersion: string,
+  canUpdate: boolean,
+  resolve: MessageResolver = m,
+  managedPolicy?: ManagedPolicySummary,
+): DeployServerTarget {
+  const managedDenial =
+    managedUpdatesDenial(managedPolicy, resolve) ??
+    (managedPolicy?.limits?.updates?.allowNightly === false &&
+    cliReleaseChannelOf(targetVersion) !== "stable"
+      ? resolve(managedNightlyDeniedMessage(managedPolicy.organization))
+      : undefined);
+  const skipped =
+    host.problem ??
+    (host.version === targetVersion
+      ? resolve(msg("Up to date"))
+      : managedDenial !== undefined
+        ? managedDenial
+        : !canUpdate
+          ? resolve(msg("no permission"))
+          : !host.canUpdate
+            ? resolve(msg("Re-run the installer once to enable updates from p0code."))
+            : !/^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$/.test(targetVersion) ||
+                targetVersion.length > 128
+              ? resolve(msg("needs a manual update"))
+              : host.version !== null &&
+                  parseSemver(host.version) !== null &&
+                  compareSemverVersions(host.version, targetVersion) > 0
+                ? resolve(msg("already on a newer version"))
+                : null);
+  return {
+    ...host,
+    environmentId,
+    targetVersion,
+    skipped,
+    current: host.problem === undefined && host.version === targetVersion,
+  };
+}
+
+export const deployServerKey = (host: DeployServerTarget) =>
+  isLocalLoopbackHost(new URL(`http://${host.host}`).hostname)
+    ? `${host.environmentId}:${host.host}`
+    : host.host;
+
+export function deduplicateDeployServers(hosts: ReadonlyArray<DeployServerTarget>) {
+  const unique = new Map<string, DeployServerTarget>();
+  for (const host of hosts) {
+    const key = deployServerKey(host);
+    const existing = unique.get(key);
+    if (
+      existing === undefined ||
+      (existing.skipped !== null &&
+        (host.skipped === null || (existing.problem !== undefined && host.problem === undefined)))
+    ) {
+      unique.set(key, host);
+    }
+  }
+  return Array.from(unique.values());
+}
+
+export const isSkippedUpdateRow = (row: UpdateEverythingRow) =>
+  row.skipped !== null && row.deployServer?.current !== true;
 
 export interface UpdateEverythingRun {
   /** Track switches retry through their planner, which re-checks each database. */
   readonly trackSwitch?: boolean;
   readonly localVersion: string | null;
-  readonly phase: "providers" | "servers" | "countdown" | "installing";
+  readonly phase: "deploy" | "providers" | "servers" | "countdown" | "installing";
   readonly restartAt: number | null;
   readonly machines: ReadonlyArray<UpdateRunMachine>;
 }
@@ -551,6 +634,7 @@ export function resolveUpdateRunMachineStatus(
   serverState: ServerUpdateState,
 ): UpdateRunMachineStatus {
   if (machine.result !== null) return machine.result;
+  if (machine.deployServer) return phase === "deploy" ? "deploy" : "waiting";
   if (machine.handedOffVersion !== null) return "restarting";
   if (phase === "providers" && machine.updatesProviders) return "providers";
   if (machine.server !== null && serverState.status === "running") {
@@ -707,6 +791,7 @@ export function describeUpdateCapsule(
 
 /** `msg()` strings: resolve them with `m` or `useMessages()` where they show. */
 export const RUN_STATUS_LABELS: Record<UpdateRunMachineStatus, string> = {
+  deploy: msg("updating deploy server"),
   providers: msg("updating providers"),
   waiting: msg("waiting"),
   downloading: msg("downloading"),
@@ -813,6 +898,7 @@ export interface UpdateEverythingPlan {
     readonly providers: ReadonlyArray<string>;
   }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
+  readonly deployServers?: ReadonlyArray<DeployServerTarget>;
 }
 
 export interface UpdateEverythingRow {
@@ -821,6 +907,7 @@ export interface UpdateEverythingRow {
   readonly app: "this-app" | "server" | "desktop-app" | null;
   readonly skipped: string | null;
   readonly providers: ReadonlyArray<string>;
+  readonly deployServer?: DeployServerTarget;
 }
 
 /** "Update this app, 2 servers, and 3 providers" as one sentence per combination; null when nothing. */
@@ -1012,7 +1099,9 @@ export function describeUpdateEverything(
       "update",
       {
         app: Boolean(plan.localVersion),
-        servers: plan.servers.length,
+        servers:
+          plan.servers.length +
+          (plan.deployServers?.filter((host) => host.skipped === null).length ?? 0),
         providers: providerCount,
       },
       resolve,
@@ -1060,8 +1149,19 @@ export function describeUpdateEverything(
     version:
       plan.localVersion ??
       plan.servers.find((server) => server.selfUpdate !== "desktop-managed")?.targetVersion ??
+      plan.deployServers?.find((host) => host.skipped === null)?.targetVersion ??
       null,
     providerCount,
-    rows: Array.from(rows.values()),
+    rows: [
+      ...Array.from(rows.values()),
+      ...(plan.deployServers ?? []).map((host) => ({
+        environmentId: host.environmentId,
+        label: host.host,
+        app: null,
+        providers: [],
+        skipped: host.skipped,
+        deployServer: host,
+      })),
+    ],
   };
 }

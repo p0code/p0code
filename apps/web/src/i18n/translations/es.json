@@ -23597,5 +23597,11 @@
   ],
   "cefbd55aaeebb1ee": "Un resumen del año calculado localmente a partir de tu historial de p0code.",
   "5b20a928ed0332fb": "No se pudo leer tu año.",
-  "cb8330edc3b19dd9": "Contando tu año…"
+  "cb8330edc3b19dd9": "Contando tu año…",
+  "7252047348c34515": "Servidor de despliegue",
+  "3621b68bdaed7854": "Omitido",
+  "f48403772783d7d2": "Vuelve a ejecutar el instalador una vez para habilitar las actualizaciones desde p0code.",
+  "c6d5c80075f04606": "ya tiene una versión más reciente",
+  "ec67769eee85a073": "actualizando el servidor de despliegue",
+  "8d3523b4fafff051": "Servidores de despliegue"
 }

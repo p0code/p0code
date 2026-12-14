@@ -105,7 +105,7 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
-import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
+import { isHostedByThisApp, useCheckDeployServerUpdates } from "../sidebar/useUpdateEverything";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
@@ -210,6 +210,7 @@ function AboutVersionSection() {
   // A second run would replace the first run's progress and local download.
   const updateRun = useUpdateEverythingRun();
   const checkProviderUpdates = useCheckProviderUpdates();
+  const checkDeployServers = useCheckDeployServerUpdates();
 
   const hasDesktopBridge = typeof window !== "undefined" && Boolean(window.desktopBridge);
   const selectedUpdateChannel = updateState?.channel ?? "latest";
@@ -312,6 +313,7 @@ function AboutVersionSection() {
 
     if (typeof bridge.checkForUpdate !== "function") return;
     void checkProviderUpdates();
+    checkDeployServers();
     void bridge
       .checkForUpdate()
       .then((result) => {
@@ -460,7 +462,10 @@ function AboutVersionSection() {
                   size="xs"
                   variant="link"
                   disabled={updateRun !== null}
-                  onClick={() => setSwitchChannel(selectedUpdateChannel)}
+                  onClick={() => {
+                    checkDeployServers();
+                    setSwitchChannel(selectedUpdateChannel);
+                  }}
                 >
                   <T>Review</T>
                 </Button>
@@ -475,6 +480,7 @@ function AboutVersionSection() {
               value={selectedUpdateChannel}
               onValueChange={(value) => {
                 if (value !== selectedUpdateChannel) {
+                  checkDeployServers();
                   setSwitchChannel(value as DesktopUpdateChannel);
                 }
               }}

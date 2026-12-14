@@ -1,4 +1,9 @@
-import { EnvironmentId, ServerNpmReleaseError } from "@t3tools/contracts";
+import {
+  DeployAccountId,
+  DeployError,
+  EnvironmentId,
+  ServerNpmReleaseError,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -7,7 +12,9 @@ import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { useUpdateEverything } from "./useUpdateEverything";
+import { setUpdateEverythingRun, useUpdateEverythingRun } from "./updateEverythingRun";
 
 const mocks = vi.hoisted(() => ({
   appVersion: "0.2.7-nightly.20261210.16",
@@ -15,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   managedPolicy: false,
   environments: [] as ReadonlyArray<unknown>,
   updateServer: vi.fn(),
+  updateDeploy: vi.fn(),
   atoms: {} as Record<string, unknown>,
 }));
 
@@ -41,7 +49,13 @@ vi.mock("~/state/npmRelease", async (importOriginal) => ({
   npmReleaseAtom: () => mocks.atoms.release,
 }));
 vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: () => mocks.atoms.command,
+  useAtomCommand: (command: unknown) =>
+    command === "deploy-update" ? mocks.updateDeploy : mocks.atoms.command,
+}));
+vi.mock("~/state/deploy", () => ({
+  refreshDeployServerHosts: vi.fn(),
+  deployServerHostsAtom: () => mocks.atoms.deployHosts,
+  deployEnvironment: { updateServerHost: "deploy-update" },
 }));
 vi.mock("../ProviderUpdatesAction", () => ({
   useProviderUpdates: () => ({ machines: [], updateAll: async () => [] }),
@@ -78,12 +92,14 @@ function environment(id: string, serverVersion: string) {
 
 function Probe({ localUpdateVersion }: { readonly localUpdateVersion: string | null }) {
   const everything = useUpdateEverything(localUpdateVersion, undefined, true);
+  const run = useUpdateEverythingRun();
   return (
     <div>
       <output data-testid="version">{everything.version ?? "none"}</output>
       <output data-testid="rows">
         {everything.rows.map((row) => `${row.label}:${row.app ?? "-"}`).join("|")}
       </output>
+      <output data-testid="run">{JSON.stringify(run)}</output>
       {everything.notices.map((notice) => (
         <p key={notice}>{notice}</p>
       ))}
@@ -95,6 +111,7 @@ function Probe({ localUpdateVersion }: { readonly localUpdateVersion: string | n
 }
 
 function setup() {
+  setUpdateEverythingRun(() => null);
   mocks.managedPolicy = false;
   mocks.environments = [
     environment("remoteTasker4", mocks.appVersion),
@@ -105,9 +122,65 @@ function setup() {
     AsyncResult.success({ version: mocks.newest, databaseMigration: 140 }),
   );
   mocks.atoms.command = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
+  mocks.atoms.deployHosts = Atom.make([]);
+  mocks.updateDeploy = vi.fn();
 }
 
 describe("useUpdateEverything from a browser client", () => {
+  it("finishes every deploy server before restarting a p0code server, even when one fails", async () => {
+    setup();
+    const environmentId = EnvironmentId.make("remoteTasker4");
+    mocks.atoms.deployHosts = Atom.make([
+      {
+        environmentId,
+        canUpdate: true,
+        result: AsyncResult.success([
+          {
+            accountId: DeployAccountId.make("good"),
+            label: "Good",
+            host: "good.example.com",
+            version: mocks.appVersion,
+            canUpdate: true,
+          },
+          {
+            accountId: DeployAccountId.make("bad"),
+            label: "Bad",
+            host: "bad.example.com",
+            version: mocks.appVersion,
+            canUpdate: true,
+          },
+        ]),
+      },
+    ]);
+    const gate = Promise.withResolvers<void>();
+    mocks.updateDeploy = vi.fn(async ({ input }: { input: { accountId: string } }) => {
+      await gate.promise;
+      return input.accountId === "bad"
+        ? {
+            _tag: "Failure",
+            cause: Cause.fail(
+              new DeployError({ reason: "provider-failed", message: "Release has no p0s assets." }),
+            ),
+          }
+        : { _tag: "Success", value: { status: "updated", version: mocks.newest } };
+    });
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <Probe localUpdateVersion={null} />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "run" }));
+    await vi.waitFor(() => expect(mocks.updateDeploy).toHaveBeenCalledTimes(2));
+    expect(mocks.updateServer).not.toHaveBeenCalled();
+    await expect.element(screen.getByTestId("run")).toMatchTextContent(/"phase":"deploy"/);
+    gate.resolve();
+    await vi.waitFor(() => expect(mocks.updateServer).toHaveBeenCalledTimes(2));
+    await expect
+      .element(screen.getByTestId("run"))
+      .toMatchTextContent(/Release has no p0s assets\./);
+    await expect.element(screen.getByTestId("run")).toMatchTextContent(/"result":"done"/);
+  });
+
   it("moves the fleet to the newest nightly while no app update is on offer", async () => {
     setup();
     await using screen = await render(<Probe localUpdateVersion={null} />);

@@ -1,11 +1,16 @@
-import { EnvironmentId, type ServerConfig, type ServerSelfUpdateOutcome } from "@t3tools/contracts";
+import {
+  DeployAccountId,
+  EnvironmentId,
+  type ServerConfig,
+  type ServerSelfUpdateOutcome,
+} from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { serverEnvironment } from "~/state/server";
 import { toastManager } from "../ui/toast";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
-import type { UpdateEverythingRun } from "./updateEverything.logic";
+import { describeDeployServer, type UpdateEverythingRun } from "./updateEverything.logic";
 import {
   retryFailedUpdateRunServers,
   setUpdateEverythingRun,
@@ -127,7 +132,7 @@ describe("startDesktopUpdateLaunchNotice", () => {
 });
 
 describe("retryFailedUpdateRunServers", () => {
-  it("settles a failed server that already restarted on the target and retries only the others", () => {
+  it("settles current servers and retries only failed p0code servers, preserving colocated deploy rows", async () => {
     const targetVersion = "9.9.9";
     const serverVersions = new Map([
       [EnvironmentId.make("already-updated"), targetVersion],
@@ -161,18 +166,36 @@ describe("retryFailedUpdateRunServers", () => {
       localVersion: null,
       phase: "servers",
       restartAt: null,
-      machines: [...serverVersions.keys()].map(failedMachine),
+      machines: [
+        ...[...serverVersions.keys()].map(failedMachine),
+        ...(["done", "failed"] as const).map((result) => ({
+          ...failedMachine(EnvironmentId.make("behind")),
+          server: null,
+          result,
+          deployServer: describeDeployServer(
+            {
+              accountId: DeployAccountId.make(result),
+              label: result,
+              host: `${result}.example.com`,
+              version: "9.9.8",
+              canUpdate: true,
+            },
+            EnvironmentId.make("behind"),
+            targetVersion,
+            true,
+          ),
+        })),
+      ],
     }));
-    const update = vi.fn(
-      (_target: ServerUpdateTarget) => new Promise<ServerUpdateOutcome>(() => {}),
-    );
+    const gate = Promise.withResolvers<ServerUpdateOutcome>();
+    const update = vi.fn((_target: ServerUpdateTarget) => gate.promise);
 
     retryFailedUpdateRunServers(update);
 
     let run: UpdateEverythingRun | null = null;
     setUpdateEverythingRun((current) => {
       run = current;
-      return null;
+      return current;
     });
     expect(update.mock.calls.map(([target]) => target.environmentId)).toEqual(["behind"]);
     expect(
@@ -184,6 +207,19 @@ describe("retryFailedUpdateRunServers", () => {
     ).toEqual([
       { environmentId: "already-updated", result: "done", retryable: false },
       { environmentId: "behind", result: null, retryable: true },
+      { environmentId: "behind", result: "done", retryable: false },
+      { environmentId: "behind", result: "failed", retryable: false },
     ]);
+    gate.resolve({ status: "updated" });
+    await gate.promise;
+    setUpdateEverythingRun((current) => {
+      expect(current?.machines.map((machine) => machine.result)).toEqual([
+        "done",
+        "done",
+        "done",
+        "failed",
+      ]);
+      return null;
+    });
   });
 });

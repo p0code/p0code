@@ -30,12 +30,17 @@ import {
   type DeployProviderSummary,
   type DeployRecord,
   type DeployResult,
+  type DeployServerHost,
+  type DeployServerUpdateInput,
+  type DeployServerUpdateResult,
   type DeploySetEnvInput,
   type DeployStartInput,
   type DeployStartResult,
   type DeployUpdateAccountInput,
   type DeploymentStatus,
   isDeployAccountInProfile,
+  managedNightlyDeniedMessage,
+  managedUpdatesMessage,
   type ProjectId,
   resolveActiveAccountProfile,
   type RuntimeMode,
@@ -55,6 +60,7 @@ import * as Stream from "effect/Stream";
 import * as Digest from "effect/crypto/Digest";
 
 import * as P0Deploy from "@t3tools/p0deploy";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { PluginHost } from "../plugins/PluginHost.ts";
 import { ProjectService } from "../project/ProjectService.ts";
@@ -116,6 +122,12 @@ export class DeployService extends Context.Service<
       projectId: ProjectId,
     ) => Effect.Effect<ReadonlyArray<DeployDomain>, DeployError>;
     readonly setEnv: (input: DeploySetEnvInput) => Effect.Effect<void, DeployError>;
+    /** Enabled deploy servers in the active profile that can follow p0code's release. */
+    readonly serverHosts: Effect.Effect<ReadonlyArray<DeployServerHost>, DeployError>;
+    /** Moves one deploy server to a p0code release and waits for it to come back. */
+    readonly updateServerHost: (
+      input: DeployServerUpdateInput,
+    ) => Effect.Effect<DeployServerUpdateResult, DeployError>;
     /** Whether any of these reaches the Docker provider, which needs `deploy:operate`. */
     readonly usesDocker: (...refs: ReadonlyArray<DeployRef>) => Effect.Effect<boolean, DeployError>;
     /** The project's folder on this server, when it knows it. */
@@ -942,6 +954,61 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(providerFailed()));
     }),
     projectRoot: workspace.projectRoot,
+    serverHosts: Effect.gen(function* () {
+      const activeProfileId = yield* activeProfile;
+      const accounts = (yield* store.listAccounts).filter(
+        (account) =>
+          account.enabled !== false &&
+          isDeployAccountInProfile(account, activeProfileId) &&
+          builtinFor(account.pluginId)?.serverUpdates !== undefined,
+      );
+      const hosts = yield* Effect.forEach(
+        accounts,
+        (account) =>
+          builtinFor(account.pluginId)!
+            .serverUpdates!.status(refOf(account))
+            .pipe(
+              Effect.map((status): DeployServerHost => ({
+                accountId: account.id,
+                label: account.label ?? status.host,
+                ...status,
+              })),
+              // An account whose credential is gone has nothing to update.
+              Effect.option,
+            ),
+        { concurrency: "unbounded" },
+      );
+      return hosts.flatMap((host) => (Option.isSome(host) ? [host.value] : []));
+    }),
+    updateServerHost: Effect.fn("DeployService.updateServerHost")(function* (input) {
+      const { account, ref } = yield* requireAccountProvider(input.accountId);
+      const updates = builtinFor(account.pluginId)?.serverUpdates;
+      if (updates === undefined) {
+        return yield* fail(
+          "unknown-provider",
+          "This deploy account cannot be updated from p0code.",
+        );
+      }
+      // A managed policy that stops p0code updates stops its deploy servers too.
+      const policy = settings.managedPolicy;
+      const refusal =
+        policy?.limits?.updates?.mode === "off"
+          ? managedUpdatesMessage(policy.organization)
+          : policy?.limits?.updates?.allowNightly === false &&
+              cliReleaseChannelOf(input.version) !== "stable"
+            ? managedNightlyDeniedMessage(policy.organization)
+            : undefined;
+      if (refusal !== undefined) return yield* fail("managed-policy", refusal);
+      const result = yield* updates
+        .update(ref, input.version)
+        .pipe(Effect.mapError(providerFailed()));
+      yield* Effect.logInfo("Deploy server updated", {
+        account: account.id,
+        version: result.version,
+        status: result.status,
+      });
+      return result;
+    }),
     usesDocker: Effect.fn("DeployService.usesDocker")(function* (...refs) {
       const accounts = yield* store.listAccounts;
       for (const ref of refs) {

@@ -130,6 +130,8 @@ Whoever holds the line `p0s connect` printed controls Docker on the server. To c
 
 API: `POST /api/deploy/docker/builds?name=<app>&dockerfile=<path>` with a tar or tar.gz build context as the body, plus an optional `X-Deploy-Env` header holding base64 JSON variables. It answers 202 with an image name. The server takes at most 2 GiB. Before reading the body it sets aside disk for it plus a 256 MiB margin: the `Content-Length` when the request sends one, otherwise the full 2 GiB, so send the length when you can. It answers 413 for a larger upload, 409 while that app already has an upload or deployment in progress, and 507 when the server lacks the disk space. Then `GET /api/deploy/docker/builds?image=<image>` reports `queued`, `building`, `deploying`, `ready` (with `url`) or `failed` (with `error`), with the newest 64 KiB of build output in `output` while it runs and after. Without `image`, it lists recent builds, newest first, filtered by `?name=` and without their output. Only API tokens can use these routes.
 
+p0code's **Update machines** dialog also keeps linked p0server deploy servers on the target p0code release. Each server shows its current and target versions and finishes before this app restarts. A failed or unreachable deploy server does not stop the other updates. On older installations, run the installer once from a release with updater support to enable this.
+
 ## The web panel
 
 - **Overview** charts CPU, memory and network for the last hour or day, and shows disk use and uptime. History is kept in memory, so restarting p0server starts the charts over.

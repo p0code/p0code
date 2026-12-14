@@ -45,6 +45,11 @@ export function createDeployEnvironmentAtoms<R, E>(
 ) {
   const commandScheduler = createAtomCommandScheduler();
   const overviewRefreshTrigger = options?.overviewRefreshTrigger;
+  const serverHosts = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:deploy:server-hosts",
+    tag: WS_METHODS.deployServerHosts,
+    refreshTrigger: ({ environmentId }) => overviewRefreshTrigger?.(environmentId),
+  });
   const overview = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:deploy:overview",
     tag: WS_METHODS.deployOverview,
@@ -55,9 +60,10 @@ export function createDeployEnvironmentAtoms<R, E>(
       target: { readonly environmentId: Parameters<typeof overview>[0]["environmentId"] },
       registry: { readonly refresh: (atom: Atom.Atom<unknown>) => void },
     ) =>
-      Effect.sync(() =>
-        registry.refresh(overview({ environmentId: target.environmentId, input: {} })),
-      ),
+      Effect.sync(() => {
+        registry.refresh(overview({ environmentId: target.environmentId, input: {} }));
+        registry.refresh(serverHosts({ environmentId: target.environmentId, input: {} }));
+      }),
   };
   const serialPerEnvironment = {
     mode: "serial" as const,
@@ -97,6 +103,13 @@ export function createDeployEnvironmentAtoms<R, E>(
     });
   return {
     overview,
+    serverHosts,
+    // Deploy boxes update independently; each box arbitrates concurrent requests with 409.
+    updateServerHost: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:deploy:update-server-host",
+      tag: WS_METHODS.deployUpdateServerHost,
+      onSettled: refreshOverview.onSettled,
+    }),
     cliStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:deploy:cli-status",
       tag: WS_METHODS.deployCliStatus,

@@ -7,12 +7,14 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   AccountProfileId,
+  AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   type DeployAccountRef,
   type DeployMappingTarget,
+  type ManagedPolicySummary,
   type PluginManifest,
   ProjectId,
   type RuntimeMode,
@@ -422,6 +424,7 @@ const layerDb = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.la
 const layerFor = (
   plugins: ReadonlyArray<typeof fakeProvider>,
   builtins: Layer.Layer<BuiltinDeployProviders> = Layer.succeed(BuiltinDeployProviders, []),
+  managedPolicy?: ManagedPolicySummary,
 ) =>
   deployLayer.pipe(
     Layer.provideMerge(builtins),
@@ -436,12 +439,15 @@ const layerFor = (
     Layer.provideMerge(layerDb),
     Layer.provideMerge(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
     Layer.provideMerge(
-      ServerSettings.ServerSettingsService.layerTest({
-        accountProfiles: [
-          { id: WORK, name: "Work" },
-          { id: HOME, name: "Home" },
-        ],
-      }),
+      ServerSettings.ServerSettingsService.layerTest(
+        {
+          accountProfiles: [
+            { id: WORK, name: "Work" },
+            { id: HOME, name: "Home" },
+          ],
+        },
+        managedPolicy,
+      ),
     ),
   );
 
@@ -1572,6 +1578,139 @@ describe("DeployService", () => {
     );
   });
 
+  /** A deploy server that follows p0code's release, keyed by the token it was linked with. */
+  const updateCalls: Array<string> = [];
+  const selfUpdatingBuiltin: BuiltinDeployProvider = {
+    ...shadowingBuiltin,
+    info: { ...shadowingBuiltin.info, id: "box-deploy", label: "Box" },
+    provider: checkDeployProvider(
+      { id: "box-deploy", label: "Box", icon: "server" },
+      {
+        ...offStub(),
+        link: (input) =>
+          Effect.succeed({ _tag: "linked" as const, accountLabel: input.token ?? "box" }),
+      },
+    ),
+    serverUpdates: {
+      status: (account) =>
+        account.accountId.endsWith("gone")
+          ? Effect.fail(new PluginError({ message: "This server is not linked." }))
+          : Effect.succeed({ host: "box.example.com", version: "0.2.7", canUpdate: true }),
+      update: (account, version) =>
+        Effect.suspend(() => {
+          updateCalls.push(`${account.accountId}:${version}`);
+          return version === "9.9.9"
+            ? Effect.fail(new PluginError({ message: "Release v9.9.9 has no p0s assets." }))
+            : Effect.succeed({ status: "updated" as const, version });
+        }),
+    },
+  };
+
+  it.layer(
+    layerFor([], Layer.succeed(BuiltinDeployProviders, [selfUpdatingBuiltin, shadowingBuiltin])),
+  )((it) => {
+    it.effect("lists enabled deploy servers and moves one to a release", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const box = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN, label: "VPS" });
+        const off = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN });
+        yield* deploy.updateAccount({ accountId: off.accountId, enabled: false });
+        // Other providers have nothing to update.
+        yield* deploy.link({ pluginId: "fake-deploy", token: TOKEN });
+
+        assert.deepStrictEqual(yield* deploy.serverHosts, [
+          {
+            accountId: box.accountId,
+            label: "VPS",
+            host: "box.example.com",
+            version: "0.2.7",
+            canUpdate: true,
+          },
+        ]);
+        assert.deepStrictEqual(
+          yield* deploy.updateServerHost({ accountId: box.accountId, version: "0.2.8" }),
+          { status: "updated", version: "0.2.8" },
+        );
+        assert.deepStrictEqual(updateCalls, [`${box.accountId}:0.2.8`]);
+        const failed = yield* deploy
+          .updateServerHost({ accountId: box.accountId, version: "9.9.9" })
+          .pipe(Effect.flip);
+        assert.deepStrictEqual(
+          [failed.reason, failed.message],
+          ["provider-failed", "Release v9.9.9 has no p0s assets."],
+        );
+        assert.strictEqual(
+          yield* reasonOf(deploy.updateServerHost({ accountId: off.accountId, version: "0.2.8" })),
+          "account-disabled",
+        );
+        yield* deploy.updateAccount({ accountId: box.accountId, profileIds: [WORK] });
+        yield* setActiveProfile(HOME);
+        assert.deepStrictEqual(yield* deploy.serverHosts, []);
+        assert.strictEqual(
+          yield* reasonOf(deploy.updateServerHost({ accountId: box.accountId, version: "0.2.8" })),
+          "not-in-profile",
+        );
+        yield* setActiveProfile(WORK);
+        assert.deepStrictEqual(
+          (yield* deploy.serverHosts).map((host) => host.accountId),
+          [box.accountId],
+        );
+      }),
+    );
+  });
+
+  it.layer(
+    layerFor([], Layer.succeed(BuiltinDeployProviders, [selfUpdatingBuiltin]), {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: { updates: { mode: "off" } },
+    }),
+  )((it) => {
+    it.effect("a managed policy that stops updates stops deploy server updates too", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const box = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN });
+        const before = updateCalls.length;
+        const refused = yield* deploy
+          .updateServerHost({ accountId: box.accountId, version: "0.2.8" })
+          .pipe(Effect.flip);
+        assert.deepStrictEqual(
+          [refused.reason, refused.message],
+          ["managed-policy", "Acme manages p0code updates."],
+        );
+        assert.strictEqual(updateCalls.length, before);
+      }),
+    );
+  });
+
+  it.layer(
+    layerFor([], Layer.succeed(BuiltinDeployProviders, [selfUpdatingBuiltin]), {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: { updates: { mode: "auto", allowNightly: false } },
+    }),
+  )((it) => {
+    it.effect("a managed policy without nightly refuses nightly deploy updates only", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const box = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN });
+        const before = updateCalls.length;
+        const refused = yield* deploy
+          .updateServerHost({ accountId: box.accountId, version: "0.2.8-nightly.20261214.44" })
+          .pipe(Effect.flip);
+        assert.deepStrictEqual(
+          [refused.reason, refused.message],
+          ["managed-policy", "Acme manages p0code updates. Only stable releases can be installed."],
+        );
+        assert.strictEqual(updateCalls.length, before);
+        assert.deepStrictEqual(
+          yield* deploy.updateServerHost({ accountId: box.accountId, version: "0.2.8" }),
+          { status: "updated", version: "0.2.8" },
+        );
+      }),
+    );
+  });
+
   it.layer(layerFor([], Layer.succeed(BuiltinDeployProviders, [p0deployBuiltin])))((it) => {
     it.effect("re-holds a p0deploy approval when its config changes before approval", () =>
       Effect.gen(function* () {
@@ -1777,9 +1916,14 @@ describe("DeployService", () => {
       WS_METHODS.deployStatus,
       WS_METHODS.deployLogs,
       WS_METHODS.deployDomains,
+      WS_METHODS.deployServerHosts,
     ]) {
       assert.deepStrictEqual(scopes(method), [AuthOrchestrationReadScope]);
     }
+    // Restarting a deploy server on a new release is maintenance, like a p0code server update.
+    assert.deepStrictEqual(scopes(WS_METHODS.deployUpdateServerHost), [
+      AuthEnvironmentMaintainScope,
+    ]);
     for (const method of [
       WS_METHODS.deployLink,
       WS_METHODS.deployUnlink,

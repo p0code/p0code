@@ -71,6 +71,9 @@ import {
   DeployProviderProject,
   DeployRecord,
   DeployResult,
+  DeployServerHost,
+  DeployServerUpdateInput,
+  DeployServerUpdateResult,
   DeploySetEnvInput,
   DeployStartInput,
   DeployStartResult,
@@ -900,6 +903,8 @@ export const WS_METHODS = {
   deployRollback: "deploy.rollback",
   deployDomains: "deploy.domains",
   deploySetEnv: "deploy.setEnv",
+  deployServerHosts: "deploy.serverHosts",
+  deployUpdateServerHost: "deploy.updateServerHost",
   dockerList: "docker.list",
   dockerInspect: "docker.inspect",
   dockerLogs: "docker.logs",
@@ -1889,6 +1894,18 @@ const WsDeployDomainsRpc = Rpc.make(WS_METHODS.deployDomains, {
 const WsDeploySetEnvRpc = Rpc.make(WS_METHODS.deploySetEnv, {
   payload: DeploySetEnvInput,
   success: Schema.Void,
+  error: DeployRpcError,
+});
+/** Linked deploy servers that can follow p0code's release, each asked for its version. */
+const WsDeployServerHostsRpc = Rpc.make(WS_METHODS.deployServerHosts, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(DeployServerHost),
+  error: DeployRpcError,
+});
+/** Moves one deploy server to a release and waits until it is back on it or failed. */
+const WsDeployUpdateServerHostRpc = Rpc.make(WS_METHODS.deployUpdateServerHost, {
+  payload: DeployServerUpdateInput,
+  success: DeployServerUpdateResult,
   error: DeployRpcError,
 });
 
@@ -3451,6 +3468,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeployRollbackRpc,
   WsDeployDomainsRpc,
   WsDeploySetEnvRpc,
+  WsDeployServerHostsRpc,
+  WsDeployUpdateServerHostRpc,
   WsDockerListRpc,
   WsDockerInspectRpc,
   WsDockerLogsRpc,

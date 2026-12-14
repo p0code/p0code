@@ -77,6 +77,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.deployDecideApproval]: AuthOrchestrationOperateScope,
   [WS_METHODS.deployRollback]: AuthOrchestrationOperateScope,
   [WS_METHODS.deploySetEnv]: AuthOrchestrationOperateScope,
+  // Restarts the deploy server on a new release, as updating a p0code server does.
+  [WS_METHODS.deployUpdateServerHost]: AuthEnvironmentMaintainScope,
   // Docker deploys run containers on this machine, so they have their own scope a narrow
   // token (CI, scripts) can hold without operating threads.
   [WS_METHODS.dockerDeploy]: AuthDeployOperateScope,

@@ -23327,5 +23327,11 @@
   ],
   "cefbd55aaeebb1ee": "A year-in-review computed locally from your p0code history.",
   "5b20a928ed0332fb": "Your year could not be read.",
-  "cb8330edc3b19dd9": "Counting up your year…"
+  "cb8330edc3b19dd9": "Counting up your year…",
+  "7252047348c34515": "Deploy server",
+  "3621b68bdaed7854": "Skipped",
+  "f48403772783d7d2": "Re-run the installer once to enable updates from p0code.",
+  "c6d5c80075f04606": "already on a newer version",
+  "ec67769eee85a073": "updating deploy server",
+  "8d3523b4fafff051": "Deploy servers"
 }

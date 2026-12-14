@@ -8,11 +8,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import type { DeployProviderStorage } from "@t3tools/plugin-api";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
 
 import { detectProject } from "../detect.ts";
 import { contextFiles, isIgnored, packContext, parseIgnoreLine } from "./pack.ts";
@@ -20,6 +24,7 @@ import {
   buildFailureMessage,
   buildLogLines,
   makeP0ServerDeployProvider,
+  makeP0ServerUpdates,
   readConnectionLine,
   unreachableMessage,
 } from "./provider.ts";
@@ -532,6 +537,368 @@ describe("p0server provider", () => {
       const status = yield* provider.status(ACCOUNT);
       assert.strictEqual(status.state, "expired");
       assert.strictEqual((yield* provider.status({ accountId: "other" })).state, "unlinked");
+    }).pipe(Effect.provide(server.layer));
+  });
+});
+
+/** A p0server that updates itself: it drops off for a few polls while it restarts. */
+const fakeUpdatingServer = () => {
+  const state: {
+    version: string;
+    canUpdate: boolean;
+    routes: boolean;
+    stallBody: boolean;
+    losePostResponse: boolean;
+    postStatus: number | undefined;
+    pollStatuses: number[];
+    stallPostBody: boolean;
+    update: Record<string, string> | undefined;
+    /** Polls the restart takes; Infinity never comes back. */
+    restartPolls: number;
+    failWith: string | null;
+    /** The new binary is already running when the attempt is recorded as failed. */
+    failsAfterInstall: boolean;
+  } = {
+    version: "0.2.7-nightly.20261213.43",
+    canUpdate: true,
+    routes: true,
+    stallBody: false,
+    losePostResponse: false,
+    postStatus: undefined,
+    pollStatuses: [],
+    stallPostBody: false,
+    update: undefined,
+    restartPolls: 2,
+    failWith: null,
+    failsAfterInstall: false,
+  };
+  let down = 0;
+  const posted: Array<unknown> = [];
+  const client = HttpClient.make((request) =>
+    Effect.gen(function* () {
+      const url = new URL(request.url);
+      const reply = (status: number, body: unknown) =>
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(
+            state.stallPostBody && request.method === "POST"
+              ? new ReadableStream()
+              : typeof body === "string"
+                ? body
+                : JSON.stringify(body),
+            {
+              status,
+              headers: { "content-type": "application/json" },
+            },
+          ),
+        );
+      if (request.headers.authorization !== `Bearer ${TOKEN}`) {
+        return reply(401, { error: "authentication required" });
+      }
+      if (!state.routes) return reply(404, "404 page not found");
+      if (url.pathname === "/api/deploy/server" && request.method === "GET") {
+        const pollStatus = state.pollStatuses.shift();
+        if (pollStatus !== undefined)
+          return reply(pollStatus, { error: "temporarily unavailable" });
+        if (state.stallBody) {
+          return HttpClientResponse.fromWeb(
+            request,
+            new Response(new ReadableStream(), {
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (down > 0) {
+          down -= 1;
+          // Caddy answers 502 while p0server is down; then the box drops connections entirely.
+          if (down % 2 === 0) return reply(502, "");
+          return yield* new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, description: "ECONNRESET" }),
+          });
+        }
+        if (state.update?.state === "pending" && Number.isFinite(state.restartPolls)) {
+          const target = state.update.target!;
+          if (state.failWith === null) {
+            state.version = target;
+            state.update = { state: "done", target, at: "2026-12-13T12:00:00Z" };
+          } else {
+            if (state.failsAfterInstall) state.version = target;
+            state.update = {
+              state: "failed",
+              target,
+              error: state.failWith,
+              output: "download: 404 Not Found",
+            };
+          }
+        }
+        return reply(200, {
+          version: state.version,
+          canUpdate: state.canUpdate,
+          ...(state.canUpdate && state.update !== undefined ? { update: state.update } : {}),
+        });
+      }
+      if (url.pathname === "/api/deploy/server/update" && request.method === "POST") {
+        const body =
+          request.body._tag === "Uint8Array"
+            ? (JSON.parse(new TextDecoder().decode(request.body.body)) as { version: string })
+            : { version: "" };
+        posted.push(body);
+        if (state.postStatus !== undefined)
+          return reply(state.postStatus, { error: `request rejected (${state.postStatus})` });
+        if (!state.canUpdate) {
+          return reply(501, { error: "this server was installed before it could update itself" });
+        }
+        if (state.update?.state === "pending" || state.update?.state === "running") {
+          if (state.losePostResponse) {
+            return yield* new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({ request, description: "ECONNRESET" }),
+            });
+          }
+          return reply(409, {
+            error: "an update to " + state.update.target + " is already running",
+          });
+        }
+        if (body.version === state.version)
+          return reply(200, { state: "done", target: body.version });
+        state.update = { state: "pending", target: body.version };
+        down = Number.isFinite(state.restartPolls) ? state.restartPolls : Number.MAX_SAFE_INTEGER;
+        if (state.losePostResponse) {
+          return yield* new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, description: "ECONNRESET" }),
+          });
+        }
+        return reply(202, { state: "pending", target: body.version });
+      }
+      return reply(404, { error: "not found" });
+    }),
+  );
+  return {
+    layer: Layer.mergeAll(NodeServices.layer, Layer.succeed(HttpClient.HttpClient, client)),
+    state,
+    posted,
+  };
+};
+
+describe("p0server self-update", () => {
+  const TARGET = "0.2.7-nightly.20261214.44";
+
+  /** Runs an update while the test clock moves through `polls` poll intervals. */
+  const driven = <A, E>(effect: Effect.Effect<A, E>, polls: number) =>
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(effect);
+      for (let poll = 0; poll < polls; poll += 1) yield* TestClock.adjust("3 seconds");
+      return yield* Fiber.join(fiber);
+    });
+
+  const linked = Effect.gen(function* () {
+    const { storage, stored } = fakeStorage();
+    stored.set(
+      `${ACCOUNT.accountId}:connection`,
+      JSON.stringify({ url: "https://p0s.example.com", token: TOKEN }),
+    );
+    return yield* makeP0ServerUpdates(storage);
+  });
+
+  it.effect("rides out a lost POST response and restart, then reports the new version", () => {
+    const server = fakeUpdatingServer();
+    server.state.restartPolls = 4;
+    server.state.losePostResponse = true;
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      assert.deepStrictEqual(yield* updates.status(ACCOUNT), {
+        host: "p0s.example.com",
+        version: "0.2.7-nightly.20261213.43",
+        canUpdate: true,
+      });
+      server.state.pollStatuses = [408, 425, 429];
+      const result = yield* driven(updates.update(ACCOUNT, `v${TARGET}`), 10);
+      assert.deepStrictEqual(result, { status: "updated", version: TARGET });
+      // The server gets the bare version; it maps it to the release tag itself.
+      assert.deepStrictEqual(server.posted, [{ version: TARGET }]);
+      assert.include(yield* updates.status(ACCOUNT), { version: TARGET });
+      // Asking again for the version it runs restarts nothing.
+      assert.deepStrictEqual(yield* updates.update(ACCOUNT, TARGET), {
+        status: "current",
+        version: TARGET,
+      });
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("fails explicit POST rejections without waiting for a restart or posting again", () =>
+    Effect.gen(function* () {
+      for (const status of [429, 500]) {
+        const server = fakeUpdatingServer();
+        server.state.postStatus = status;
+        yield* Effect.gen(function* () {
+          const updates = yield* linked;
+          const error = yield* updates.update(ACCOUNT, TARGET).pipe(Effect.flip);
+          assert.strictEqual(error.message, `Request rejected (${status}).`);
+          assert.deepStrictEqual(server.posted, [{ version: TARGET }]);
+          assert.isUndefined(server.state.update);
+        }).pipe(Effect.provide(server.layer));
+      }
+    }),
+  );
+
+  it.effect("bounds stalled POST success and error response bodies", () =>
+    Effect.gen(function* () {
+      for (const status of [200, 500]) {
+        const server = fakeUpdatingServer();
+        server.state.stallPostBody = true;
+        if (status === 200) server.state.version = TARGET;
+        else server.state.postStatus = status;
+        yield* Effect.gen(function* () {
+          const updates = yield* linked;
+          const result = yield* driven(Effect.result(updates.update(ACCOUNT, TARGET)), 12);
+          if (status === 200) {
+            assert.deepStrictEqual(result, Result.succeed({ status: "updated", version: TARGET }));
+          } else {
+            assert.isTrue(Result.isFailure(result));
+            if (Result.isFailure(result))
+              assert.strictEqual(result.failure.message, "The server answered 500.");
+          }
+          assert.deepStrictEqual(server.posted, [{ version: TARGET }]);
+        }).pipe(Effect.provide(server.layer));
+      }
+    }),
+  );
+
+  it.effect("passes on why the update failed after the server rolled back", () => {
+    const server = fakeUpdatingServer();
+    server.state.failWith = "release v0.2.7-nightly.20261214.44 has no p0s-linux-arm64.tar.gz";
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      const error = yield* driven(updates.update(ACCOUNT, TARGET), 4).pipe(Effect.flip);
+      assert.strictEqual(
+        error.message,
+        "Release v0.2.7-nightly.20261214.44 has no p0s-linux-arm64.tar.gz.\ndownload: 404 Not Found",
+      );
+      assert.isUndefined((yield* updates.status(ACCOUNT)).update?.output);
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("counts the update as done when the target runs despite a failed attempt", () => {
+    const server = fakeUpdatingServer();
+    server.state.failWith = "updater interrupted";
+    server.state.failsAfterInstall = true;
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      const result = yield* driven(updates.update(ACCOUNT, TARGET), 4);
+      assert.deepStrictEqual(result, { status: "updated", version: TARGET });
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("fails at once when an unanswered POST never queued, despite a stale done", () =>
+    Effect.gen(function* () {
+      const stale = { state: "done", target: TARGET, at: "2026-12-01T12:00:00Z" };
+      for (const update of [undefined, stale]) {
+        const server = fakeUpdatingServer();
+        server.state.postStatus = 502;
+        server.state.update = update;
+        yield* Effect.gen(function* () {
+          const updates = yield* linked;
+          const error = yield* driven(updates.update(ACCOUNT, TARGET).pipe(Effect.flip), 1);
+          assert.strictEqual(
+            error.message,
+            "The update request did not reach p0s.example.com. Try again.",
+          );
+          assert.deepStrictEqual(server.posted, [{ version: TARGET }]);
+        }).pipe(Effect.provide(server.layer));
+      }
+    }),
+  );
+
+  it.effect("gives up when the server does not come back in three minutes", () => {
+    const server = fakeUpdatingServer();
+    server.state.restartPolls = Number.POSITIVE_INFINITY;
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      const error = yield* driven(updates.update(ACCOUNT, TARGET), 61).pipe(Effect.flip);
+      assert.include(
+        error.message,
+        "did not come back on 0.2.7-nightly.20261214.44 within 3 minutes",
+      );
+      assert.include((yield* updates.status(ACCOUNT)).problem ?? "", "p0s.example.com");
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("keeps the update deadline when a poll returns headers but stalls its body", () => {
+    const server = fakeUpdatingServer();
+    server.state.stallBody = true;
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      const error = yield* driven(updates.update(ACCOUNT, TARGET), 65).pipe(Effect.flip);
+      assert.include(error.message, "within 3 minutes");
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("says to re-run the installer on a box that cannot update itself", () => {
+    const server = fakeUpdatingServer();
+    server.state.canUpdate = false;
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      assert.deepStrictEqual(yield* updates.status(ACCOUNT), {
+        host: "p0s.example.com",
+        version: "0.2.7-nightly.20261213.43",
+        canUpdate: false,
+      });
+      const error = yield* updates.update(ACCOUNT, TARGET).pipe(Effect.flip);
+      assert.include(error.message, "Re-run the installer once");
+      // A p0server from before self-update has no such routes at all.
+      server.state.routes = false;
+      assert.deepStrictEqual(yield* updates.status(ACCOUNT), {
+        host: "p0s.example.com",
+        version: null,
+        canUpdate: false,
+      });
+      assert.include(
+        (yield* updates.update(ACCOUNT, TARGET).pipe(Effect.flip)).message,
+        "Re-run the installer once",
+      );
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("follows the same update another client started, and refuses another", () => {
+    const server = fakeUpdatingServer();
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      server.state.update = { state: "running", target: "0.2.8" };
+      const refused = yield* updates.update(ACCOUNT, TARGET).pipe(Effect.flip);
+      assert.strictEqual(refused.message, "An update to 0.2.8 is already running.");
+
+      server.state.update = { state: "pending", target: TARGET };
+      server.state.pollStatuses = [502];
+      const joined = yield* driven(updates.update(ACCOUNT, TARGET), 2);
+      assert.deepStrictEqual(joined, { status: "updated", version: TARGET });
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect(
+    "counts a 409 as current when the other update finished before the follow-up read",
+    () => {
+      const server = fakeUpdatingServer();
+      server.state.postStatus = 409;
+      server.state.version = TARGET;
+      server.state.update = { state: "done", target: TARGET, at: "2026-12-14T12:00:00Z" };
+      return Effect.gen(function* () {
+        const updates = yield* linked;
+        assert.deepStrictEqual(yield* updates.update(ACCOUNT, TARGET), {
+          status: "current",
+          version: TARGET,
+        });
+      }).pipe(Effect.provide(server.layer));
+    },
+  );
+
+  it.effect("reports a different running target after losing a POST conflict response", () => {
+    const server = fakeUpdatingServer();
+    server.state.losePostResponse = true;
+    server.state.update = { state: "running", target: "0.2.8" };
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      const error = yield* driven(updates.update(ACCOUNT, TARGET).pipe(Effect.flip), 1);
+      assert.strictEqual(error.message, "An update to 0.2.8 is already running.");
+      assert.deepStrictEqual(server.posted, [{ version: TARGET }]);
     }).pipe(Effect.provide(server.layer));
   });
 });
