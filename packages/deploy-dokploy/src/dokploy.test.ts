@@ -510,6 +510,21 @@ describe("Dokploy deploy provider", () => {
       }).pipe(Effect.scoped, Effect.provide(test.layer));
     });
 
+    it.effect("gives an unpolled older upload its record even after the hour", () => {
+      const { state, test } = queueFixture();
+      return Effect.gen(function* () {
+        const { provider, input, status } = yield* setup(test);
+        const older = yield* provider.deploy(input);
+        yield* TestClock.adjust("11 minutes");
+        const newer = yield* provider.deploy(input);
+        yield* TestClock.adjust("50 minutes");
+        // Both jobs started while nobody was looking; the newer row is polled first.
+        state.records = [job(1, "done"), job(2)];
+        assert.equal((yield* status(newer.deploymentId)).state, "building");
+        assert.equal((yield* status(older.deploymentId)).state, "ready");
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    });
+
     it.effect("stops waiting after an hour and keeps the queue through a rejected upload", () => {
       const { state, test } = queueFixture();
       return Effect.gen(function* () {
