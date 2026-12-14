@@ -95,10 +95,10 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
     item.type === "subagent" ? [item] : [],
   );
   const liveAgents = useAtomValue(
-    environmentThreadDetails.threadAtom(
+    environmentThreadDetails.subagentsSourceAtom(
       scopeThreadRef(ctx.activeThreadEnvironmentId, row.projectedItem.item.threadId),
     ),
-    (thread) => thread?.projection.subagents,
+    (source) => source?.subagents,
   );
   const agents = members.map((item) => {
     const live = liveAgents?.find((agent) => agent.id === item.subagentId);

@@ -116,6 +116,24 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
       )) as never,
   };
 });
+vi.mock(import("~/state/server"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      configValueAtom: (() =>
+        Atom.make(
+          state.configLoaded
+            ? {
+                scratchWorkspaceRoot: SCRATCH_ROOT,
+                environment: { capabilities: { pullRequests: true } },
+              }
+            : null,
+        )) as never,
+    },
+  };
+});
 vi.mock(import("~/state/session"), async (importOriginal) => {
   const actual = await importOriginal();
   const session = Atom.make(

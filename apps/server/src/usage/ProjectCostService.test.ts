@@ -677,5 +677,55 @@ describe("ProjectCostService", () => {
           assert.closeTo(legacyOnly.totals.costUsd, 100 * 0.001, 1e-9);
         }).pipe(Effect.provide(layer)),
     );
+
+    it.effect("reuses cached rows across sort and pagination changes within the TTL", () =>
+      Effect.gen(function* () {
+        yield* seedThread("thread-a", PROJECT, "model-a", "Alpha");
+        yield* seedThread("thread-b", PROJECT, "model-b", "Beta");
+        yield* seedTurn("thread-a", usage({ inputTokens: 100 }), "2026-03-01T00:00:00Z");
+        yield* seedTurn("thread-b", usage({ inputTokens: 200 }), "2026-03-02T00:00:00Z");
+
+        const service = yield* ProjectCostService.ProjectCostService;
+        const callsBefore = priceCalls.length;
+        const byCostDesc = yield* service.readDetails({
+          ...input,
+          sort: "cost",
+          descending: true,
+          offset: 0,
+          limit: 1,
+        });
+        assert.deepEqual(
+          byCostDesc.rows.map((row) => row.threadId),
+          ["thread-b"],
+        );
+        assert.strictEqual(priceCalls.length, callsBefore + 1);
+
+        const nextPage = yield* service.readDetails({
+          ...input,
+          sort: "cost",
+          descending: true,
+          offset: 1,
+          limit: 1,
+        });
+        assert.deepEqual(
+          nextPage.rows.map((row) => row.threadId),
+          ["thread-a"],
+        );
+        assert.strictEqual(priceCalls.length, callsBefore + 1);
+
+        const byCostAsc = yield* service.readDetails({
+          ...input,
+          sort: "cost",
+          descending: false,
+          offset: 0,
+          limit: 2,
+        });
+        assert.deepEqual(
+          byCostAsc.rows.map((row) => row.threadId),
+          ["thread-a", "thread-b"],
+        );
+        assert.strictEqual(priceCalls.length, callsBefore + 1);
+      }).pipe(Effect.provide(layer)),
+    );
   });
 });

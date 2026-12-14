@@ -282,13 +282,28 @@ describe("timelineVisibleTurnItemsAtom", () => {
     const quietAtom = details.quietThreadAtom(ref);
     const timelineAtom = details.timelineVisibleTurnItemsAtom(ref);
     const textAtom = details.assistantMessageTextAtom(ref, assistant.id);
+    const queueWorkflowAtom = details.queueWorkflowAtom(ref);
+    const runStopAtom = details.runStopAtom(ref);
+    const queuedCountAtom = details.queuedCountAtom(ref);
+    const checkpointSummariesAtom = details.checkpointSummariesAtom(ref);
+    const pendingRequestsAtom = details.pendingRequestsAtom(ref);
     const registry = AtomRegistry.make();
     registry.mount(quietAtom);
     registry.mount(timelineAtom);
     registry.mount(textAtom);
+    registry.mount(queueWorkflowAtom);
+    registry.mount(runStopAtom);
+    registry.mount(queuedCountAtom);
+    registry.mount(checkpointSummariesAtom);
+    registry.mount(pendingRequestsAtom);
 
     const firstQuiet = registry.get(quietAtom);
     const firstTimeline = registry.get(timelineAtom);
+    const firstQueueWorkflow = registry.get(queueWorkflowAtom);
+    const firstRunStop = registry.get(runStopAtom);
+    const firstQueuedCount = registry.get(queuedCountAtom);
+    const firstCheckpoints = registry.get(checkpointSummariesAtom);
+    const firstPendingRequests = registry.get(pendingRequestsAtom);
     const mid = applyOrchestrationV2ThreadTextDelta(initial, {
       kind: "text-delta",
       sequence: 2,
@@ -306,6 +321,11 @@ describe("timelineVisibleTurnItemsAtom", () => {
     );
     expect(registry.get(quietAtom)).toBe(firstQuiet);
     expect(registry.get(timelineAtom)).toBe(firstTimeline);
+    expect(registry.get(queueWorkflowAtom)).toBe(firstQueueWorkflow);
+    expect(registry.get(runStopAtom)).toBe(firstRunStop);
+    expect(registry.get(queuedCountAtom)).toBe(firstQueuedCount);
+    expect(registry.get(checkpointSummariesAtom)).toBe(firstCheckpoints);
+    expect(registry.get(pendingRequestsAtom)).toBe(firstPendingRequests);
     expect(registry.get(textAtom)).toBe("Hello world");
 
     const done = applyOrchestrationV2ThreadTextDelta(mid, {

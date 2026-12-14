@@ -2615,15 +2615,21 @@ const make = Effect.gen(function* () {
     new StorageInspectionError({
       message: "Storage could not be fully inspected. Refresh and retry.",
     });
-  const protectsProject = Effect.fnUntraced(function* (file: string) {
-    for (const project of yield* projectStore.listShells()) {
-      const root = yield* fs
-        .realPath(project.workspaceRoot)
-        .pipe(Effect.orElseSucceed(() => path.resolve(project.workspaceRoot)));
-      if (pathKey(file) === pathKey(root) || inside(file, root) || inside(root, file)) return true;
-    }
-    return false;
+  const readProjectRoots = Effect.fnUntraced(function* () {
+    const projects = yield* projectStore.listShells();
+    return yield* Effect.forEach(
+      projects,
+      (project) =>
+        fs
+          .realPath(project.workspaceRoot)
+          .pipe(Effect.orElseSucceed(() => path.resolve(project.workspaceRoot))),
+      { concurrency: 8 },
+    );
   });
+  const isProtectedByRoots = (file: string, roots: ReadonlyArray<string>) => {
+    const key = pathKey(file);
+    return roots.some((root) => key === pathKey(root) || inside(file, root) || inside(root, file));
+  };
   const storageBusy = Effect.gen(function* () {
     const { threads } = yield* readThreads();
     const settings = yield* settingsService.getSettings;
@@ -2641,12 +2647,11 @@ const make = Effect.gen(function* () {
         try: () => planAgentPurge(config.baseDir, busy, storagePlatform),
         catch: inspectionFailure,
       });
-      const candidates = yield* Effect.filter(planned, (candidate) =>
-        protectsProject(candidate.file).pipe(
-          Effect.map((protectedPath) => !protectedPath),
-          Effect.orElseSucceed(() => false),
-        ),
-      );
+      const projectRoots = yield* readProjectRoots().pipe(Effect.orElseSucceed(() => null));
+      const candidates =
+        projectRoots === null
+          ? []
+          : planned.filter((candidate) => !isProtectedByRoots(candidate.file, projectRoots));
       const plan = NodeCrypto.randomUUID();
       previews.set(plan, candidates);
       if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!);
@@ -2667,11 +2672,14 @@ const make = Effect.gen(function* () {
             message: "Storage preview expired. Refresh and retry.",
           });
         previews.delete(id);
+        const projectRoots = yield* readProjectRoots().pipe(Effect.orElseSucceed(() => null));
         const run = Effect.runPromiseWith(yield* Effect.context<never>());
         const busy = (file: string) =>
           run(
             storageBusy.pipe(
-              Effect.flatMap((active) => (active ? Effect.succeed(true) : protectsProject(file))),
+              Effect.map((active) =>
+                active || projectRoots === null ? true : isProtectedByRoots(file, projectRoots),
+              ),
               Effect.orElseSucceed(() => true),
             ),
           );

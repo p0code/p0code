@@ -115,6 +115,7 @@ import {
   useDiffPanelStore,
 } from "~/diffPanelStore";
 import { useClientSettings } from "~/hooks/useSettings";
+import type { ServerConfig } from "@t3tools/contracts";
 import { serverEnvironment } from "~/state/server";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { threadEnvironment } from "~/state/threads";
@@ -1000,6 +1001,12 @@ export const GitActionsControl = memo(function GitActionsControl(props: GitActio
   return <CheckoutGitActionsControl key={checkoutKey} {...props} />;
 });
 
+const EMPTY_AVAILABLE_EDITORS: ServerConfig["availableEditors"] = [];
+const selectAvailableEditors = (config: ServerConfig | null) =>
+  config?.availableEditors ?? EMPTY_AVAILABLE_EDITORS;
+const selectOfferedSourceControlProviders = (config: ServerConfig | null) =>
+  config?.settings?.offeredSourceControlProviders;
+
 function CheckoutGitActionsControl({
   target,
   threadRef: activeThreadRef,
@@ -1024,11 +1031,15 @@ function CheckoutGitActionsControl({
     AuthSourceControlWriteScope,
   );
   const canOperateThread = useEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope);
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(activeEnvironmentId));
-  const openInPreferredEditor = useOpenInPreferredEditor(
-    activeEnvironmentId,
-    serverConfig?.availableEditors ?? [],
+  const availableEditors = useAtomValue(
+    serverEnvironment.configValueAtom(activeEnvironmentId),
+    selectAvailableEditors,
   );
+  const offeredSourceControlProviders = useAtomValue(
+    serverEnvironment.configValueAtom(activeEnvironmentId),
+    selectOfferedSourceControlProviders,
+  );
+  const openInPreferredEditor = useOpenInPreferredEditor(activeEnvironmentId, availableEditors);
   const threadToastData = activeThreadRef ? { threadRef: activeThreadRef } : undefined;
   const canCreateFeatureBranch = canWriteSourceControl && (branchFollower?.canFollow() ?? true);
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
@@ -2075,7 +2086,7 @@ function CheckoutGitActionsControl({
           environmentId={activeEnvironmentId}
           threadRef={activeThreadRef}
           gitCwd={gitCwd}
-          offeredProviders={serverConfig?.settings.offeredSourceControlProviders}
+          offeredProviders={offeredSourceControlProviders}
         />
       ) : null}
 

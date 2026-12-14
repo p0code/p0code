@@ -117,6 +117,21 @@ export function useSidebarThreadDeploySummary(
   return threadDeploySummary(overview, projectId, threadId);
 }
 
+/** Leaf badge so deploy overview updates only re-render the badge, not the whole thread row. */
+export function SidebarThreadDeployBadge(props: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly threadId: ThreadId;
+}) {
+  const summary = useSidebarThreadDeploySummary(
+    props.environmentId,
+    props.projectId,
+    props.threadId,
+  );
+  if (summary === null) return null;
+  return <SidebarThreadDeployChip environmentId={props.environmentId} summary={summary} />;
+}
+
 /** Chip on a sidebar thread row for the deployment that thread shipped. */
 export function SidebarThreadDeployChip(props: {
   readonly environmentId: EnvironmentId;

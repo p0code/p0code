@@ -128,6 +128,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
+import type { ServerConfig } from "@t3tools/contracts";
 import { serverEnvironment } from "../state/server";
 import { reviewEnvironment } from "../state/review";
 import { filesystemEnvironment } from "../state/filesystem";
@@ -274,6 +275,10 @@ interface DiffPanelProps {
   visible: boolean;
 }
 
+const EMPTY_AVAILABLE_EDITORS: ServerConfig["availableEditors"] = [];
+const selectAvailableEditors = (config: ServerConfig | null) =>
+  config?.availableEditors ?? EMPTY_AVAILABLE_EDITORS;
+
 export default function DiffPanel({
   mode = "inline",
   composerDraftTarget,
@@ -332,13 +337,14 @@ export default function DiffPanel({
       : null,
   );
   const activeCwd = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
-  const serverConfig = useAtomValue(
+  const availableEditors = useAtomValue(
     serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
+    selectAvailableEditors,
   );
   const onFileContextMenu = useFileContextMenuHandler(activeThread?.environmentId ?? null);
   const openInPreferredEditor = useOpenInPreferredEditor(
     activeThread?.environmentId ?? null,
-    serverConfig?.availableEditors ?? [],
+    availableEditors,
   );
   const getDiffFileContents = useAtomCommand(reviewEnvironment.diffFileContents);
   const atomRegistry = useContext(RegistryContext);

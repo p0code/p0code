@@ -15,7 +15,7 @@ import { environmentShell, environmentSnapshotAtom, expectsPrimaryEnvironment } 
 import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
 import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
-import { environmentServerConfigsAtom, serverEnvironment } from "./server";
+import { serverEnvironment } from "./server";
 import {
   effectiveAccountProfileSettings,
   isProjectInActiveAccountProfile,
@@ -28,10 +28,63 @@ import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 const sameKeys = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
   a.size === b.size && [...a].every((key) => b.has(key));
 
+const sameServerSettingsMap = (
+  a: ReadonlyMap<EnvironmentId, ServerSettings>,
+  b: ReadonlyMap<EnvironmentId, ServerSettings>,
+) => {
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) {
+    if (!b.has(key) || !Object.is(b.get(key), value)) return false;
+  }
+  return true;
+};
+
+const sameBooleanMap = (a: ReadonlyMap<string, boolean>, b: ReadonlyMap<string, boolean>) => {
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) {
+    if (b.get(key) !== value) return false;
+  }
+  return true;
+};
+
+const sameProfileFilteringSettings = (a: ProfileFilteringSettings, b: ProfileFilteringSettings) =>
+  a === b ||
+  (a.accountProfiles === b.accountProfiles &&
+    a.activeAccountProfileId === b.activeAccountProfileId &&
+    a.projectAccountProfileIds === b.projectAccountProfileIds &&
+    a.threadAccountProfileIds === b.threadAccountProfileIds);
+
+const sameProfileSettingsMap = (
+  a: ReadonlyMap<EnvironmentId, ProfileFilteringSettings>,
+  b: ReadonlyMap<EnvironmentId, ProfileFilteringSettings>,
+) => {
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) {
+    const other = b.get(key);
+    if (other === undefined || !sameProfileFilteringSettings(value, other)) return false;
+  }
+  return true;
+};
+
+// Reads per-environment settings rather than raw ServerConfig maps so host-pressure and
+// provider status ticks never wake profile-visibility consumers.
+const environmentServerSettingsAtom = Atom.make((get) => {
+  const next = new Map<EnvironmentId, ServerSettings>();
+  for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
+    if (!entry.enabled || entry.unsupportedReason !== undefined) continue;
+    const settings = get(serverEnvironment.settingsValueAtom(environmentId));
+    if (settings !== null) next.set(environmentId, settings);
+  }
+  return next;
+}).pipe(
+  Atom.withEquality(sameServerSettingsMap),
+  Atom.withLabel("web-environment-server-settings"),
+);
+
 const primaryAccountProfileSettingsAtom = Atom.make((get) => {
   const primaryId = get(primaryEnvironmentIdAtom);
   if (primaryId === null) return null;
-  const settings = get(environmentServerConfigsAtom).get(primaryId)?.settings;
+  const settings = get(serverEnvironment.settingsValueAtom(primaryId));
   return settings != null && settings.accountProfiles.length > 0 ? settings : null;
 }).pipe(Atom.withLabel("web-primary-account-profile-settings"));
 
@@ -43,12 +96,7 @@ export const primarySeparatingAccountProfileSettingsAtom = Atom.make((get) => {
 
 /** Machines the active account profile leaves out of lists and pickers. */
 export const profileHiddenEnvironmentIdsAtom = Atom.make((get) =>
-  profileHiddenEnvironmentIds(
-    new Map(
-      [...get(environmentServerConfigsAtom)].map(([id, config]) => [id, config.settings] as const),
-    ),
-    get(primaryEnvironmentIdAtom),
-  ),
+  profileHiddenEnvironmentIds(get(environmentServerSettingsAtom), get(primaryEnvironmentIdAtom)),
 ).pipe(Atom.withEquality(sameKeys), Atom.withLabel("web-profile-hidden-environment-ids"));
 
 export const environmentProjects = createEnvironmentProjectAtoms({
@@ -88,20 +136,23 @@ const profileProjectScratchByKeyAtom = Atom.make((get) => {
     map.set(`${project.environmentId}:${project.id}`, project.isScratch === true);
   }
   return map;
-}).pipe(Atom.withLabel("web-profile-project-scratch-by-key"));
+}).pipe(Atom.withEquality(sameBooleanMap), Atom.withLabel("web-profile-project-scratch-by-key"));
 
 /** Effective profile settings of each environment whose account profiles separate work. */
 export const profileSeparatingSettingsAtom = Atom.make((get) => {
   const primary = get(primaryAccountProfileSettingsAtom);
   const separating = new Map<EnvironmentId, ProfileFilteringSettings>();
-  for (const [environmentId, config] of get(environmentServerConfigsAtom)) {
-    const effective = effectiveAccountProfileSettings(config.settings, primary);
+  for (const [environmentId, settings] of get(environmentServerSettingsAtom)) {
+    const effective = effectiveAccountProfileSettings(settings, primary);
     if (effective !== undefined && effective.accountProfiles.length >= 2) {
       separating.set(environmentId, effective);
     }
   }
   return separating;
-}).pipe(Atom.withLabel("web-profile-separating-settings"));
+}).pipe(
+  Atom.withEquality(sameProfileSettingsMap),
+  Atom.withLabel("web-profile-separating-settings"),
+);
 
 export function resolveEffectiveProfileSettings(
   environmentId: EnvironmentId,
@@ -136,6 +187,13 @@ export interface ActiveProfileThreadVisibility {
   > | null;
 }
 
+const sameVisibility = (a: ActiveProfileThreadVisibility, b: ActiveProfileThreadVisibility) =>
+  a.hiddenEnvironments === b.hiddenEnvironments &&
+  a.hiddenProjectKeys === b.hiddenProjectKeys &&
+  a.projectScratchByKey === b.projectScratchByKey &&
+  a.separatingByEnvironment === b.separatingByEnvironment &&
+  a.primarySeparating === b.primarySeparating;
+
 /** Combined active-profile visibility state for thread filtering, counts, and notifications. */
 export const activeProfileThreadVisibilityAtom = Atom.make(
   (get): ActiveProfileThreadVisibility => ({
@@ -145,7 +203,7 @@ export const activeProfileThreadVisibilityAtom = Atom.make(
     separatingByEnvironment: get(profileSeparatingSettingsAtom),
     primarySeparating: get(primarySeparatingAccountProfileSettingsAtom),
   }),
-).pipe(Atom.withLabel("web-active-profile-thread-visibility"));
+).pipe(Atom.withEquality(sameVisibility), Atom.withLabel("web-active-profile-thread-visibility"));
 
 /** Whether a thread is visible under the active account profile. */
 export function isThreadVisibleInActiveProfile(
