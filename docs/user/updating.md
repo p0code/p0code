@@ -17,10 +17,12 @@ installation from the release page.
 
 ## Update everything at once
 
-Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, and the desktop app in one step.
+Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, linked deploy servers, and the desktop app in one step.
+
+Linked deploy servers (**Settings → Deploy → Your server**) move to the same release first. One that is skipped or fails is reported in the confirmation and does not stop the rest.
 
 While it runs, the button widens to show progress. It names a machine that is
-taking longer than usual, and offers **Retry** for a server that failed. Click
+taking longer than usual, and offers **Retry** for a p0code server that failed. Click
 it to see every machine. The desktop app restarts once each server has started
 its own restart, after a short countdown. Choose **Later** to keep working and
 restart from the update button when you are ready. A server still restarting
