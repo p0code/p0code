@@ -261,15 +261,12 @@ const make = Effect.gen(function* () {
       yield* stored(
         sql.withTransaction(
           Effect.gen(function* () {
-            // Projects the target already maps stay with it; their pending approvals from the
-            // source account are superseded and dropped with its leftover mappings below.
-            const superseded = yield* sql<{ readonly project_id: string }>`
-              SELECT project_id FROM deploy_project_mappings
-              WHERE account_id = ${fromId}
-                AND project_id IN (
-                  SELECT project_id FROM deploy_project_mappings WHERE account_id = ${toId}
-                )`;
-            const supersededProjects = new Set(superseded.map((row) => row.project_id));
+            // A project has one mapping row, so the target's own projects are exactly the ones an
+            // approval from the source account can no longer run against: approving it would use
+            // the target's current settings instead of the ones the card described.
+            const owned = yield* sql<{ readonly project_id: string }>`
+              SELECT project_id FROM deploy_project_mappings WHERE account_id = ${toId}`;
+            const targetProjects = new Set(owned.map((row) => row.project_id));
             yield* sql`
               UPDATE deploy_project_mappings SET account_id = ${toId}
               WHERE account_id = ${fromId}
@@ -301,7 +298,7 @@ const make = Effect.gen(function* () {
                 ),
               );
               if (held === null || held.approval.accountId !== fromId) continue;
-              if (supersededProjects.has(held.approval.projectId)) {
+              if (targetProjects.has(held.approval.projectId)) {
                 yield* sql`DELETE FROM deploy_approvals WHERE id = ${held.approval.id}`;
                 continue;
               }

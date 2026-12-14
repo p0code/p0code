@@ -859,6 +859,96 @@ describe("DeployService", () => {
       }),
     );
 
+    it.effect("drops a pending approval whose project the twin already deploys", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const first = yield* linkAccount({
+          teamId: "team_supersede_first",
+          token: TOKEN + "-identity",
+        });
+        const second = yield* linkAccount({
+          teamId: "team_supersede_second",
+          token: TOKEN + "-identity",
+        });
+        yield* deploy.mapProject({ projectId: PROJECT, mapping: target(second.accountId) });
+        const held = yield* deploy.start({
+          projectId: PROJECT,
+          accountId: second.accountId,
+          sourceKind: "git",
+          threadId: ASKING,
+        });
+        assert.strictEqual(held._tag, "approval-required");
+        if (held._tag !== "approval-required") return;
+        // The twin takes the project over while the approval is still pending.
+        yield* deploy.mapProject({ projectId: PROJECT, mapping: target(first.accountId) });
+        yield* deploy.link({
+          pluginId: "fake-deploy",
+          accountId: second.accountId,
+          teamId: "team_supersede_first",
+          token: TOKEN + "-identity-new",
+        });
+        const overview = yield* deploy.overview;
+        assert.isUndefined(overview.approvals.find((a) => a.id === held.approval.id));
+        assert.strictEqual(overview.mappings[PROJECT]?.accountId, first.accountId);
+        yield* deploy.unlink(first.accountId);
+      }),
+    );
+
+    it.effect("keeps a pending rollback working after its account merges into the twin", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const first = yield* linkAccount({
+          teamId: "team_rollback_first",
+          token: TOKEN + "-identity",
+        });
+        const second = yield* linkAccount({
+          teamId: "team_rollback_second",
+          token: TOKEN + "-identity",
+        });
+        yield* deploy.mapProject({ projectId: OTHER_PROJECT, mapping: target(second.accountId) });
+        const started = yield* deploy.start({
+          projectId: OTHER_PROJECT,
+          accountId: second.accountId,
+          sourceKind: "git",
+        });
+        assert.strictEqual(started._tag, "started");
+        if (started._tag !== "started") return;
+        const deploymentId = started.deployment.deploymentId;
+        assert.include(
+          yield* failureOf(
+            deploy.rollback({
+              projectId: OTHER_PROJECT,
+              deploymentId,
+              threadId: ASKING,
+            }),
+          ),
+          "waits for approval",
+        );
+        const held = (yield* deploy.overview).approvals[0];
+        assert.ok(held);
+        assert.strictEqual(held.operation, "rollback");
+
+        yield* deploy.link({
+          pluginId: "fake-deploy",
+          accountId: second.accountId,
+          teamId: "team_rollback_first",
+          token: TOKEN + "-identity-new",
+        });
+        // The rollback wrapper survives the move, so approving still rolls this deployment back.
+        const decided = yield* deploy.decideApproval({ approvalId: held.id, approve: true });
+        assert.strictEqual(
+          (decided as { deploymentId?: string } | null)?.deploymentId,
+          deploymentId,
+        );
+        assert.deepStrictEqual(
+          (lastCall("rollback") as { deploymentId?: string } | undefined)?.deploymentId,
+          deploymentId,
+        );
+        assert.deepStrictEqual((yield* deploy.overview).approvals, []);
+        yield* deploy.unlink(first.accountId);
+      }),
+    );
+
     it.effect("keeps an existing account when moving its sign-in onto the twin fails", () =>
       Effect.gen(function* () {
         const deploy = yield* DeployService;
@@ -1878,6 +1968,7 @@ describe("DeployService", () => {
           ]);
           assert.strictEqual(account.auth, "cli");
           yield* deploy.updateAccount({ accountId: account.id, profileIds: [WORK] });
+          yield* deploy.updateAccount({ accountId: account.id, enabled: false });
           yield* setActiveProfile(HOME);
           const reconnected = yield* deploy.link({
             pluginId: "fake-deploy",
@@ -1885,6 +1976,10 @@ describe("DeployService", () => {
             auth: "cli",
           });
           assert.strictEqual(reconnected.accountId, account.id);
+          assert.notStrictEqual(
+            (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.[0]?.enabled,
+            false,
+          );
           assert.deepStrictEqual(
             (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.[0]?.profileIds,
             [WORK],
