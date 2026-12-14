@@ -873,6 +873,23 @@ describe("p0server self-update", () => {
     }).pipe(Effect.provide(server.layer));
   });
 
+  it.effect(
+    "counts a 409 as current when the other update finished before the follow-up read",
+    () => {
+      const server = fakeUpdatingServer();
+      server.state.postStatus = 409;
+      server.state.version = TARGET;
+      server.state.update = { state: "done", target: TARGET, at: "2026-12-14T12:00:00Z" };
+      return Effect.gen(function* () {
+        const updates = yield* linked;
+        assert.deepStrictEqual(yield* updates.update(ACCOUNT, TARGET), {
+          status: "current",
+          version: TARGET,
+        });
+      }).pipe(Effect.provide(server.layer));
+    },
+  );
+
   it.effect("reports a different running target after losing a POST conflict response", () => {
     const server = fakeUpdatingServer();
     server.state.losePostResponse = true;

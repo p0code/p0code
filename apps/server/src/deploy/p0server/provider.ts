@@ -824,6 +824,8 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
           if (error.status === 409) {
             const now = yield* view(connection, STATUS_TIMEOUT).pipe(Effect.option);
             if (Option.isNone(now)) return { unconfirmed: error.message };
+            // The other update can finish between the 409 and this read.
+            if (bare(now.value.version) === target) return "current" as const;
             const ongoing = now.value.update;
             if (
               (ongoing?.state === "pending" || ongoing?.state === "running") &&
