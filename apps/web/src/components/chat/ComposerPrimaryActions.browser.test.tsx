@@ -560,8 +560,11 @@ it("restores partial results after remounting", async () => {
       }}
     />,
   );
-  await screen.rerender(<ComposerPrimaryActions {...props} />);
-  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await screen.rerender(
+    <ComposerPrimaryActions {...props} hasSendableContent={false} isRunning canInterrupt />,
+  );
+  expect(screen.getByRole("button", { name: "Stop generation" }).query()).not.toBeNull();
+  await screen.getByRole("button", { name: "Steer message" }).click({ button: "right" });
   await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
   await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
   await expect.element(page.getByRole("link", { name: "Open thread" })).toBeVisible();

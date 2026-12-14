@@ -18,6 +18,10 @@ export function composerDraftContentChanged(
     !sameIds(before.images, after.images) ||
     before.images.some((image, index) => image.file !== after.images[index]?.file) ||
     !sameIds(before.files, after.files) ||
+    !sameIds(before.persistedAttachments, after.persistedAttachments) ||
+    before.persistedAttachments.some(
+      (attachment, index) => attachment.dataUrl !== after.persistedAttachments[index]?.dataUrl,
+    ) ||
     before.terminalContexts !== after.terminalContexts ||
     before.previewAnnotations !== after.previewAnnotations ||
     before.reviewComments !== after.reviewComments ||

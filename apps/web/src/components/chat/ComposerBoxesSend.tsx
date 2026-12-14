@@ -356,15 +356,20 @@ export function ComposerBoxesSend({
     const draft = existingBatch?.draft ?? currentDraft;
     if (!draft || !composerDraftHasUserContent(draft)) return;
     const priorResults = existingBatch ? (state?.results ?? noResults) : noResults;
+    const retrying = [...priorResults.values()].some((result) => result.status === "failed");
     const targets = eligible.filter(
-      (box) => selected.has(box.id) && priorResults.get(box.id)?.status !== "opened",
+      (box) =>
+        selected.has(box.id) &&
+        (retrying
+          ? priorResults.get(box.id)?.status === "failed"
+          : priorResults.get(box.id)?.status !== "opened"),
     );
     if (targets.length === 0) return;
     const batch = existingBatch ?? new BoxBatch(input, draft);
     batch.refreshInput(input);
     setBoxSendState(key, {
       batch,
-      selected,
+      selected: new Set(targets.map((box) => box.id)),
       results: new Map([
         ...priorResults,
         ...targets.map((box) => [box.id, { status: "sending" } as const] as const),
@@ -404,7 +409,8 @@ export function ComposerBoxesSend({
         }
       }),
     );
-    if (batch.finished) batch.release();
+    if (batch.promptAfterClear) dropBoxBatch(key);
+    else if (batch.finished) batch.release();
   };
   return (
     <Popover

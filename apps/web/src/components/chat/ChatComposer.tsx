@@ -1534,14 +1534,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isEditingQueuedMessage &&
     !boxesResultsPending;
   const collapsedComposerPrimaryActionDisabled =
-    phase === "running" ||
     isSendBusy ||
     composerSendHeld ||
-    isSendDisabled ||
-    noProviderAvailable ||
-    projectSelectionRequired ||
-    environmentUnavailable !== null ||
-    (!hasMessageToSend && !showResumeAction && !boxesResultsPending);
+    (((!hasMessageToSend && !showResumeAction) ||
+      phase === "running" ||
+      isSendDisabled ||
+      noProviderAvailable ||
+      projectSelectionRequired ||
+      environmentUnavailable !== null) &&
+      !boxesResultsPending);
   const collapsedComposerPrimaryActionLabel = composerSendHeld
     ? gt`Sending when ready`
     : showResumeAction
@@ -4573,6 +4574,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       onClick={(event) => {
                         event.stopPropagation();
                         if (showResumeAction) onResume();
+                        else if (boxesResultsPending && !hasMessageToSend) return;
                         else if (props.resumeCompactionTokens !== null && !props.keepFullHistory)
                           expandMobileComposer();
                         else submitComposer();

@@ -62,6 +62,25 @@ it("detects draft edits during upload preparation without treating upload metada
       images: [{ ...image, file: new File(["after"], "a.png", { type: "image/png" }) }],
     }),
   ).toBe(true);
+  const persisted = {
+    id: "persisted",
+    name: "p.png",
+    mimeType: "image/png",
+    sizeBytes: 1,
+    dataUrl: "data:image/png;base64,before",
+  };
+  expect(composerDraftContentChanged(draft, { ...draft, persistedAttachments: [persisted] })).toBe(
+    true,
+  );
+  expect(
+    composerDraftContentChanged(
+      { ...draft, persistedAttachments: [persisted] },
+      {
+        ...draft,
+        persistedAttachments: [{ ...persisted, dataUrl: "data:image/png;base64,after" }],
+      },
+    ),
+  ).toBe(true);
 });
 
 describe("multipleModelSendBlock", () => {
