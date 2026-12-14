@@ -686,7 +686,6 @@ describe("ProjectCostService", () => {
         yield* seedTurn("thread-b", usage({ inputTokens: 200 }), "2026-03-02T00:00:00Z");
 
         const service = yield* ProjectCostService.ProjectCostService;
-        const callsBefore = priceCalls.length;
         const byCostDesc = yield* service.readDetails({
           ...input,
           sort: "cost",
@@ -698,7 +697,8 @@ describe("ProjectCostService", () => {
           byCostDesc.rows.map((row) => row.threadId),
           ["thread-b"],
         );
-        assert.strictEqual(priceCalls.length, callsBefore + 1);
+        // Within the TTL the scan is reused, so this later turn doesn't show yet.
+        yield* seedTurn("thread-a", usage({ inputTokens: 50 }), "2026-03-01T01:00:00Z");
 
         const nextPage = yield* service.readDetails({
           ...input,
@@ -711,7 +711,6 @@ describe("ProjectCostService", () => {
           nextPage.rows.map((row) => row.threadId),
           ["thread-a"],
         );
-        assert.strictEqual(priceCalls.length, callsBefore + 1);
 
         const byCostAsc = yield* service.readDetails({
           ...input,
@@ -724,7 +723,10 @@ describe("ProjectCostService", () => {
           byCostAsc.rows.map((row) => row.threadId),
           ["thread-a", "thread-b"],
         );
-        assert.strictEqual(priceCalls.length, callsBefore + 1);
+        assert.deepEqual(
+          byCostAsc.rows.map((row) => row.uncachedInputTokens),
+          [100, 200],
+        );
       }).pipe(Effect.provide(layer)),
     );
   });

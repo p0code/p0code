@@ -191,32 +191,49 @@ const make = Effect.gen(function* () {
     const entries = new Map<string, { readonly atMs: number; readonly value: A }>();
     const inFlight = new Map<string, Deferred.Deferred<A, E>>();
     return {
-      getOrCompute: (key, compute) =>
-        Effect.uninterruptibleMask((restore) =>
-          Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis;
-            const cached = entries.get(key);
-            if (cached !== undefined && now - cached.atMs < CACHE_TTL_MS) return cached.value;
-            const pending = inFlight.get(key);
-            if (pending !== undefined) return yield* restore(Deferred.await(pending));
-            const deferred = yield* Deferred.make<A, E>();
-            inFlight.set(key, deferred);
-            const exit = yield* Effect.exit(restore(compute()));
-            inFlight.delete(key);
-            if (Exit.isSuccess(exit)) {
-              if (entries.size >= CACHE_MAX_ENTRIES) entries.clear();
-              entries.set(key, { atMs: yield* Clock.currentTimeMillis, value: exit.value });
-            }
-            yield* Deferred.done(deferred, exit);
-            return yield* exit;
-          }),
-        ),
+      getOrCompute: Effect.fn("ProjectCostService.cachedRead")(function* (
+        key: string,
+        compute: () => Effect.Effect<A, E>,
+      ) {
+        const now = yield* Clock.currentTimeMillis;
+        const cached = entries.get(key);
+        if (cached !== undefined && now - cached.atMs < CACHE_TTL_MS) return cached.value;
+        const pending =
+          inFlight.get(key) ??
+          (yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const deferred = yield* Deferred.make<A, E>();
+              inFlight.set(key, deferred);
+              // The read gets its own lifetime: one caller giving up must not fail the others.
+              yield* compute().pipe(
+                Effect.exit,
+                Effect.flatMap((exit) =>
+                  Effect.gen(function* () {
+                    inFlight.delete(key);
+                    if (Exit.isSuccess(exit)) {
+                      if (entries.size >= CACHE_MAX_ENTRIES) entries.clear();
+                      entries.set(key, {
+                        atMs: yield* Clock.currentTimeMillis,
+                        value: exit.value,
+                      });
+                    }
+                    yield* Deferred.done(deferred, exit);
+                  }),
+                ),
+                Effect.forkDetach,
+              );
+              return deferred;
+            }),
+          ));
+        return yield* Deferred.await(pending);
+      }),
     };
   };
   const cache = makeTtlCache<ProjectCost, ProjectCostReadError>();
   const breakdownCache = makeTtlCache<CostBreakdown, CostBreakdownReadError>();
+  // Only the scan is cached; rows are priced on every read so a rate refresh shows at once.
   const detailsCache = makeTtlCache<
-    { readonly priced: ReadonlyArray<UsageDetailsRow>; readonly totals: UsageDetails["totals"] },
+    ReadonlyArray<Omit<UsageDetailsRow, "costUsd" | "unpricedRecords">>,
     UsageReadError
   >();
 
@@ -500,9 +517,8 @@ const make = Effect.gen(function* () {
       input.provider ?? "",
       input.model ?? "",
     ].join("\u0000");
-    const { priced: cachedPriced, totals } = yield* detailsCache.getOrCompute(detailsKey, () =>
-      Effect.gen(function* () {
-        const rows = yield* sql<Omit<UsageDetailsRow, "costUsd" | "unpricedRecords">>`
+    const rows = yield* detailsCache.getOrCompute(detailsKey, () =>
+      sql<Omit<UsageDetailsRow, "costUsd" | "unpricedRecords">>`
       SELECT day, threadId, title, projectId, project, provider, account, model,
         SUM(MAX(0, input - cached - created)) AS uncachedInputTokens,
         SUM(cached) AS cachedInputTokens, SUM(created) AS cacheCreationTokens,
@@ -536,49 +552,47 @@ const make = Effect.gen(function* () {
         AND input + output + cached + created > 0
       GROUP BY day, threadId, projectId, provider, account, model
     `.pipe(
-          Effect.mapError(
-            (cause) =>
-              new UsageReadError({
-                reason: "scanFailed",
-                detail: "Recorded usage could not be read.",
-                cause,
-              }),
-          ),
-        );
-        const costs = yield* usage.priceModelTotals(
-          rows.map((row) => ({ model: row.model, totals: row })),
-        );
-        const priced = rows.map((row, i) => ({
-          ...row,
-          costUsd: costs[i] ?? 0,
-          unpricedRecords: costs[i] == null ? row.records : 0,
-        }));
-        const totals: UsageDetails["totals"] = priced.reduce(
-          (sum, row) => ({
-            uncachedInputTokens: sum.uncachedInputTokens + row.uncachedInputTokens,
-            cachedInputTokens: sum.cachedInputTokens + row.cachedInputTokens,
-            cacheCreationTokens: sum.cacheCreationTokens + row.cacheCreationTokens,
-            outputTokens: sum.outputTokens + row.outputTokens,
-            reasoningTokens: sum.reasoningTokens + row.reasoningTokens,
-            records: sum.records + row.records,
-            costUsd: sum.costUsd + row.costUsd,
-            unpricedRecords: sum.unpricedRecords + row.unpricedRecords,
-          }),
-          {
-            uncachedInputTokens: 0,
-            cachedInputTokens: 0,
-            cacheCreationTokens: 0,
-            outputTokens: 0,
-            reasoningTokens: 0,
-            records: 0,
-            costUsd: 0,
-            unpricedRecords: 0,
-          },
-        );
-        return { priced, totals };
-      }),
+        Effect.mapError(
+          (cause) =>
+            new UsageReadError({
+              reason: "scanFailed",
+              detail: "Recorded usage could not be read.",
+              cause,
+            }),
+        ),
+      ),
     );
-    const priced = [...cachedPriced];
+    const costs = yield* usage.priceModelTotals(
+      rows.map((row) => ({ model: row.model, totals: row })),
+    );
+    const pricedRows = rows.map((row, i) => ({
+      ...row,
+      costUsd: costs[i] ?? 0,
+      unpricedRecords: costs[i] == null ? row.records : 0,
+    }));
+    const totals: UsageDetails["totals"] = pricedRows.reduce(
+      (sum, row) => ({
+        uncachedInputTokens: sum.uncachedInputTokens + row.uncachedInputTokens,
+        cachedInputTokens: sum.cachedInputTokens + row.cachedInputTokens,
+        cacheCreationTokens: sum.cacheCreationTokens + row.cacheCreationTokens,
+        outputTokens: sum.outputTokens + row.outputTokens,
+        reasoningTokens: sum.reasoningTokens + row.reasoningTokens,
+        records: sum.records + row.records,
+        costUsd: sum.costUsd + row.costUsd,
+        unpricedRecords: sum.unpricedRecords + row.unpricedRecords,
+      }),
+      {
+        uncachedInputTokens: 0,
+        cachedInputTokens: 0,
+        cacheCreationTokens: 0,
+        outputTokens: 0,
+        reasoningTokens: 0,
+        records: 0,
+        costUsd: 0,
+        unpricedRecords: 0,
+      },
+    );
+    const priced = [...pricedRows];
     const keys = {
       day: "day",
       title: "title",

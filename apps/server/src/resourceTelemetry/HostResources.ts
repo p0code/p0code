@@ -1104,10 +1104,11 @@ const make = Effect.fn("makeHostResources")(function* () {
   const sample = Effect.fn("HostResources.sample")(function* () {
     const cgroup = yield* serverCgroup;
     const now = yield* Clock.currentTimeMillis;
-    const recent = (yield* Ref.get(lastSampleCpu)) ?? (yield* Ref.get(lastHostCpu));
+    // Only its own readings: the pressure check can record os.cpus() milliseconds, not /proc ticks.
+    const recent = yield* Ref.get(lastSampleCpu);
     let previousCpu: CpuReading;
     let cpu = yield* readServerCpu(cgroup);
-    // A host-wide reading counts different CPUs or lacks cgroup usage, so it can't be a baseline.
+    // A reading from another cgroup setup counts different CPUs or lacks usage, so it can't be a baseline.
     if (
       recent !== null &&
       now - recent.at >= 200 &&

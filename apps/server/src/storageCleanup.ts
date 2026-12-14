@@ -2672,13 +2672,15 @@ const make = Effect.gen(function* () {
             message: "Storage preview expired. Refresh and retry.",
           });
         previews.delete(id);
-        const projectRoots = yield* readProjectRoots().pipe(Effect.orElseSucceed(() => null));
         const run = Effect.runPromiseWith(yield* Effect.context<never>());
+        // Re-read project roots at every check: a project added mid-purge must stay protected.
         const busy = (file: string) =>
           run(
             storageBusy.pipe(
-              Effect.map((active) =>
-                active || projectRoots === null ? true : isProtectedByRoots(file, projectRoots),
+              Effect.flatMap((active) =>
+                active
+                  ? Effect.succeed(true)
+                  : readProjectRoots().pipe(Effect.map((roots) => isProtectedByRoots(file, roots))),
               ),
               Effect.orElseSucceed(() => true),
             ),
