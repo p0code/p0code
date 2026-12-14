@@ -1,0 +1,84 @@
+package dev.p0code.mobile
+
+import com.nimbusds.jose.JWSObject
+import com.nimbusds.jose.crypto.ECDSAVerifier
+import kotlinx.coroutines.runBlocking
+import okhttp3.*
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class T3AccountTest {
+    @Test fun manualAddress() {
+        assertEquals("https://box.example:4433", manualPairing("box.example:4433/", "123").origin)
+        for (invalid in listOf("http://box.example", "box.example/path", "user@box.example", "box.example?token=x",
+            "box.example#token=x", "https://")) {
+            assertTrue(runCatching { manualPairing(invalid, "123") }.isFailure)
+        }
+        assertTrue(runCatching { manualPairing("box.example", " ") }.isFailure)
+    }
+
+    @Test fun rejectUntrustedSignInPages() = runBlocking {
+        for (target in listOf("https://t3.codes.example/", "http://app.t3.codes/", "https://user@app.t3.codes/")) {
+            val account = T3Account(OkHttpClient.Builder().addInterceptor { chain ->
+                val reply = json("user_code" to "display", "device_code" to "code",
+                    "verification_uri_complete" to target, "expires_in" to 60)
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK").body(reply.toString().toResponseBody()).build()
+            }.build())
+            assertTrue(runCatching { account.begin() }.exceptionOrNull() is IllegalArgumentException)
+        }
+    }
+
+    @Test fun accountPairing() = runBlocking {
+        val calls = mutableListOf<Request>()
+        var descriptor = "different"
+        val machine = json("environmentId" to "box", "label" to "Home",
+            "endpoint" to json("httpBaseUrl" to "https://box.example"))
+        val account = T3Account(OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            calls.add(req)
+            val body = when (req.url.host + req.url.encodedPath) {
+                "clerk.t3.codes/oauth/device_authorization" -> json("user_code" to "display", "device_code" to "code",
+                    "verification_uri" to "https://app.t3.codes/verify", "expires_in" to 60)
+                "clerk.t3.codes/oauth/token" -> json("access_token" to "account")
+                "relay.t3.codes/v1/environments" -> {
+                    assertEquals("Bearer account", req.header("Authorization"))
+                    json("environments" to org.json.JSONArray().put(machine))
+                }
+                "relay.t3.codes/v1/client/dpop-token" -> json("access_token" to "relay")
+                "relay.t3.codes/v1/environments/box/connect" -> machine.put("credential", "bootstrap")
+                "box.example/.well-known/t3/environment" -> json("environmentId" to descriptor)
+                "box.example/oauth/token" -> json("access_token" to "host", "token_type" to "DPoP")
+                "box.example/api/auth/pairing-token" -> {
+                    assertEquals("DPoP host", req.header("Authorization"))
+                    json("credential" to "pair")
+                }
+                else -> error("Unexpected request")
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toString().toResponseBody()).build()
+        }.build())
+        val challenge = account.begin()
+        val box = account.signIn(challenge).single()
+        assertTrue(runCatching { account.pair(box) }.isFailure)
+        assertEquals("/.well-known/t3/environment", calls.last().url.encodedPath)
+        descriptor = "box"
+        assertEquals("pair", account.pair(box).token)
+        val keys = calls.mapNotNull { req ->
+            if (req.url.host == "box.example") assertNotEquals("Bearer account", req.header("Authorization"))
+            val signed = req.header("DPoP") ?: return@mapNotNull null
+            val proof = JWSObject.parse(signed)
+            val key = proof.header.jwk.toECKey()
+            assertFalse(key.isPrivate)
+            assertTrue(proof.verify(ECDSAVerifier(key)))
+            val claims = JSONObject(proof.payload.toString())
+            assertEquals(req.url.toString(), claims.getString("htu"))
+            assertEquals(req.header("Authorization") != null, claims.has("ath"))
+            key.computeThumbprint()
+        }
+        assertEquals(6, keys.size)
+        assertEquals(1, keys.distinct().size)
+    }
+}

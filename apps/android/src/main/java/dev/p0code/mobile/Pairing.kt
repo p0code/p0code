@@ -35,14 +35,17 @@ fun parsePairing(text: String): Pairing {
     return Pairing(target.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().dropLast(1), token)
 }
 
-fun exchange(client: OkHttpClient, pairing: Pairing): String {
-    val body = FormBody.Builder()
+fun bootstrapForm(token: String): FormBody =
+    FormBody.Builder()
         .add("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange")
-        .add("subject_token", pairing.token)
+        .add("subject_token", token)
         .add("subject_token_type", "urn:t3:params:oauth:token-type:environment-bootstrap")
         .add("requested_token_type", "urn:ietf:params:oauth:token-type:access_token")
         .add("client_label", "p0code Android")
         .add("client_device_type", "mobile").add("client_os", "Android").build()
+
+fun exchange(client: OkHttpClient, pairing: Pairing): String {
+    val body = bootstrapForm(pairing.token)
     val request = Request.Builder().url(pairing.origin + "/oauth/token").post(body).build()
     return client.newCall(request).execute().use { response ->
         check(response.isSuccessful)
@@ -83,3 +86,16 @@ class Machines(context: Context) {
         return cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
     }
 }
+
+fun serverOrigin(address: String): String {
+    val input = address.trim().let { if ("://" in it) it else "https://$it" }
+    val uri = URI(input)
+    require(uri.rawUserInfo == null && uri.rawPath in listOf("", "/") &&
+        uri.rawQuery == null && uri.rawFragment == null && uri.host != null)
+    val url = input.toHttpUrl()
+    require(url.isHttps || url.host in listOf("localhost", "127.0.0.1"))
+    return url.toString().dropLast(1)
+}
+
+fun manualPairing(host: String, code: String) =
+    Pairing(serverOrigin(host), code.trim().also { require(it.isNotBlank()) })

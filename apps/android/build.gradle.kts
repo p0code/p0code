@@ -29,6 +29,7 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.4.0")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.nimbusds:nimbus-jose-jwt:10.5")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

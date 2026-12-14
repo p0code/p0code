@@ -4,7 +4,13 @@ This is the standalone Kotlin and Jetpack Compose Material 3 client. It installs
 
 ## Connect
 
-Open Sharing & access on the host. Scan its pairing QR or paste a one-time link. Check the destination before tapping Connect. Use HTTPS, including the HTTPS origin of a self-hosted relay. The only cleartext exception is device loopback for local testing. Plain LAN HTTP and untrusted certificates are unsupported.
+Start a draft on the home screen and link a server when you’re ready. Linking does not send your draft. Choose a saved server or one of the following options.
+
+- **Direct pairing** — Open Sharing & access on the host. Scan the QR code or paste its one-time link. Check the destination before connecting.
+- **Self-hosted relay** — Use the machine’s public HTTPS address (for example, `https://desk.relay.example`) and one-time pairing code, or scan its regular pairing QR. The relay’s admin address and registration token are for linking the host to the relay, not pairing a phone. See [remote access](../../docs/user/remote-access.md).
+- **Unofficial T3 Connect** — [Enable the bridge](../../docs/user/t3-connect-bridge.md) on your computer. Start T3 sign-in on the phone, confirm the code in a browser, return to the app and select a machine. If prompted, approve the phone on that machine and retry. The account token and signing key are temporary. Only the paired machine session is saved. This optional route uses Clerk and T3 services and can pass through Cloudflare. It does not provide end-to-end encryption.
+
+Use HTTPS. The only cleartext exception is device loopback for local testing. Plain LAN HTTP and untrusted certificates are unsupported.
 
 Paired machines use the host's bearer session over TLS. Android Keystore protects saved sessions. Forget removes the local copy. To revoke access use Sharing & access on the host. If a session expires, pair again.
 
