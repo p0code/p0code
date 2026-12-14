@@ -16,6 +16,7 @@ import {
 } from "@t3tools/shared/usageMerge";
 import {
   enumerateDays,
+  daysSpanYears,
   enumerateHourStarts,
   formatCount,
   formatPercent,
@@ -58,7 +59,7 @@ import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitsPooled";
-import type { UsageChartMetric } from "./usageChartData";
+import { usesWeeklyBars, type UsageChartMetric } from "./usageChartData";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 
 type UsageView = UsageChartMetric | "limits";
@@ -88,6 +89,11 @@ const WINDOW_OPTIONS = [
     value: 90,
     label: msg({ context: "short label for the past 90 days" })`90d`,
     accessibilityLabel: msg("Past 90 days"),
+  },
+  {
+    value: 365,
+    label: msg({ context: "short label for the past 365 days" })`365d`,
+    accessibilityLabel: msg("Past 365 days"),
   },
 ] as const;
 
@@ -403,9 +409,13 @@ function UsageScreen(props: {
                                     ? metric === "cost"
                                       ? gt`Hourly cost`
                                       : gt`Hourly processed tokens`
-                                    : metric === "cost"
-                                      ? gt`Daily cost`
-                                      : gt`Daily processed tokens`
+                                    : usesWeeklyBars(days.length)
+                                      ? metric === "cost"
+                                        ? gt`Weekly cost`
+                                        : gt`Weekly processed tokens`
+                                      : metric === "cost"
+                                        ? gt`Daily cost`
+                                        : gt`Daily processed tokens`
                                 }
                               />
                             </View>
@@ -535,12 +545,20 @@ function ChartCard(props: {
           <Text className="text-xs text-foreground-tertiary">
             {props.isPast24Hours
               ? usageAxisHourLabel(props.days[0] ?? "", locale, props.timeZone)
-              : usageAxisDayLabel(props.sinceDay, locale)}
+              : usageAxisDayLabel(
+                  props.sinceDay,
+                  locale,
+                  daysSpanYears(props.sinceDay, props.untilDay),
+                )}
           </Text>
           <Text className="text-xs text-foreground-tertiary">
             {props.isPast24Hours
               ? usageAxisHourLabel(props.days[props.days.length - 1] ?? "", locale, props.timeZone)
-              : usageAxisDayLabel(props.untilDay, locale)}
+              : usageAxisDayLabel(
+                  props.untilDay,
+                  locale,
+                  daysSpanYears(props.sinceDay, props.untilDay),
+                )}
           </Text>
         </View>
         <View className="flex-row flex-wrap items-center gap-x-4 gap-y-1">

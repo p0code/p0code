@@ -50,6 +50,7 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
+  daysSpanYears,
   enumerateDays,
   enumerateHourStarts,
   formatCount,
@@ -406,10 +407,11 @@ export function UsagePage() {
         (presentation.serverConfig?.providers ?? []).some(usesChatGptSharing),
     );
 
+  const windowSpansYears = daysSpanYears(shownWindow.sinceDay, shownWindow.untilDay);
   const windowLabel =
     shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
       ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
-      : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
+      : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale, windowSpansYears) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale, windowSpansYears) }}`;
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
   const metricOptionLabel = VIEW_OPTIONS.find((option) => option.value === metric)?.label;
   const topbarContent = (
@@ -1164,7 +1166,11 @@ function UsageOverview({
                               hour12,
                               locale,
                             )
-                          : formatDayShort(period.day, locale)}
+                          : formatDayShort(
+                              period.day,
+                              locale,
+                              daysSpanYears(shownWindow.sinceDay, shownWindow.untilDay),
+                            )}
                       </td>
                       {activeProviders.map((provider) => (
                         <td

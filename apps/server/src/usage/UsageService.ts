@@ -1400,6 +1400,7 @@ export const make = Effect.gen(function* () {
     readonly files: readonly ScannedFile[] | null;
     /** Every transcript path the walk listed, in walk order, whatever its mtime. */
     readonly walked?: readonly string[];
+    readonly reused?: true;
     readonly refreshing?: true;
   }
 
@@ -1424,7 +1425,7 @@ export const make = Effect.gen(function* () {
       return { ...identity, files: null } satisfies ScannedDir;
     }
     // scanSummary aggregates the saved files, as it does for a deleted directory.
-    if (fromMemory) return { ...identity, files: [] } satisfies ScannedDir;
+    if (fromMemory) return { ...identity, files: [], reused: true } satisfies ScannedDir;
     const { files, walked, failedPaths } = yield* Effect.promise(() =>
       listTranscriptFiles(dir, windowStartMs, fileName === undefined ? undefined : { fileName }),
     );
@@ -1564,6 +1565,7 @@ export const make = Effect.gen(function* () {
           (dir) => {
             const freshAt =
               !transcriptsFromMemory &&
+              windowStartMs >= retentionCutoffMs &&
               maxStaleMs !== undefined &&
               maxStaleMs > 0 &&
               !dirs.some(
@@ -1682,10 +1684,23 @@ export const make = Effect.gen(function* () {
       });
     }
 
+    const windowStartMs =
+      (hourlyWindow?.sinceTimeMs ?? DateTime.toEpochMillis(windowStart.value)) - MTIME_SLACK_MS;
+
+    const retentionCutoffMs =
+      settings.usageHistoryRetentionDays === "unlimited"
+        ? 0
+        : Math.max(0, startedAtMs - settings.usageHistoryRetentionDays * 24 * 60 * 60 * 1000);
+
     // On a restarted server before the large scan cache is parsed, answer a provisional daily
     // read straight from the persisted summary snapshot (validated against scan/rates cache stat)
     // and warm the raw caches in the background for the follow-up exact scan.
-    if (provisional && input.resolution !== "hour" && !scanCacheLoaded) {
+    if (
+      provisional &&
+      windowStartMs >= retentionCutoffMs &&
+      input.resolution !== "hour" &&
+      !scanCacheLoaded
+    ) {
       yield* ensurePersistedSummariesLoaded;
       const saved = persistedSummaries.get(persistedSummaryKey(input, settings))?.summary;
       if (saved !== undefined && persistedSummaryMeta !== null) {
@@ -1751,14 +1766,6 @@ export const make = Effect.gen(function* () {
       }
     }
 
-    const windowStartMs =
-      (hourlyWindow?.sinceTimeMs ?? DateTime.toEpochMillis(windowStart.value)) - MTIME_SLACK_MS;
-
-    const retentionCutoffMs =
-      settings.usageHistoryRetentionDays === "unlimited"
-        ? 0
-        : Math.max(0, startedAtMs - settings.usageHistoryRetentionDays * 24 * 60 * 60 * 1000);
-
     const inWindow = usageTimestampFilter({ ...input, ...hourlyWindow });
     const windowEndMs =
       hourlyWindow?.untilTimeMs ??
@@ -1778,8 +1785,11 @@ export const make = Effect.gen(function* () {
       );
       // A window no complete scan has read would show partial totals, so every directory must cover it.
       // Saved files are keyed by path, so two providers reading one directory keep only one parse.
+      // The persisted cache cannot distinguish old live files from expired deleted ones.
+      // Beyond retention, list paths again and reuse the parses of unchanged files.
       const fromMemory =
         provisional &&
+        windowStartMs >= retentionCutoffMs &&
         resolved.dirs.length > 0 &&
         new Set(resolved.dirs.map((source) => source.dir)).size === resolved.dirs.length &&
         resolved.dirs.every(
@@ -1838,7 +1848,10 @@ export const make = Effect.gen(function* () {
       readonly preFiltered: boolean;
     }
 
-    const filesByDir: DirFileEntry[][] = scannedDirs.map(({ provider, dir, files }) => {
+    const keepPaths = new Set<string>();
+    const filesByDir: DirFileEntry[][] = scannedDirs.map((scanned) => {
+      const { provider, dir, files, walked, reused } = scanned;
+      for (const filePath of walked ?? []) keepPaths.add(filePath);
       const retainedFiles: ScannedFile[] = [...(files ?? [])];
       if (transcriptFormats.has(provider)) {
         const livePaths = new Set(retainedFiles.map((file) => file.path));
@@ -1846,11 +1859,13 @@ export const make = Effect.gen(function* () {
         for (const [filePath, entry] of fileCache) {
           if (
             entry.provider !== provider ||
-            entry.mtimeMs < retainedSinceMs ||
+            (!reused && entry.mtimeMs < retainedSinceMs) ||
             livePaths.has(filePath) ||
             !isRetained(filePath)
           )
             continue;
+          if (reused && entry.mtimeMs < retentionCutoffMs) keepPaths.add(filePath);
+          if (entry.mtimeMs < retainedSinceMs) continue;
           retainedFiles.push({
             path: filePath,
             records:
@@ -2261,9 +2276,16 @@ export const make = Effect.gen(function* () {
       .withSettingsSnapshot((currentSettings) =>
         Effect.sync(() => {
           if (settings.usageHistoryRetentionDays === currentSettings.usageHistoryRetentionDays) {
+            // A narrow walk lists older files without reading them. A reused scan cannot
+            // establish deletion, so defer pruning its old files until the next walk.
+            const liveCutoffMs = startedAtMs - 365 * 86_400_000 - MTIME_SLACK_MS;
             let pruned = 0;
             for (const [filePath, entry] of fileCache) {
-              if (entry.mtimeMs < retentionCutoffMs && deleteFileCache(filePath)) {
+              if (
+                entry.mtimeMs < retentionCutoffMs &&
+                (entry.mtimeMs < liveCutoffMs || !keepPaths.has(filePath)) &&
+                deleteFileCache(filePath)
+              ) {
                 pruned += 1;
                 scanFileCacheVersion += 1;
               }
