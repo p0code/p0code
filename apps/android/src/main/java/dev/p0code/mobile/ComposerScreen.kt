@@ -1,8 +1,8 @@
 package dev.p0code.mobile
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -28,8 +28,6 @@ internal fun ComposerScreen(
     modifier: Modifier,
     onLink: () -> Unit,
     onAccount: () -> Unit,
-    onThreads: () -> Unit,
-    onOpenThread: (String) -> Unit,
 ) {
     // Pick the usual starting points without touching the prompt, and never send it.
     LaunchedEffect(vm.connected, vm.projects, vm.catalog) {
@@ -57,7 +55,6 @@ internal fun ComposerScreen(
         }
         vm.project = project
         vm.model = model
-        vm.creating = true
         vm.submit()
     }
 
@@ -105,7 +102,6 @@ internal fun ComposerScreen(
                 )
             }
         }
-        if (vm.threads.isNotEmpty()) RecentThreads(vm, onThreads, onOpenThread)
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -122,6 +118,7 @@ private fun PromptCard(vm: Workspace, send: () -> Unit) {
             OutlinedTextField(
                 value = vm.draft,
                 onValueChange = { vm.draft = it },
+                enabled = !vm.pending,
                 placeholder = {
                     Text(
                         if (vm.connected) "Ask your agent to build, fix or explain…"
@@ -227,55 +224,6 @@ private fun LinkCard(onLink: () -> Unit, onAccount: () -> Unit) {
                 Icon(Icons.Default.AccountCircle, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Sign in with T3 Connect (unofficial)")
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecentThreads(vm: Workspace, onThreads: () -> Unit, onOpenThread: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Recent threads",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onThreads) { Text("See all") }
-        }
-        vm.threads.take(3).forEach { row ->
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth().clickable { onOpenThread(row.id) },
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            row.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            row.preview.ifBlank { row.model }.ifBlank { row.status },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowForward,
-                        null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
     }

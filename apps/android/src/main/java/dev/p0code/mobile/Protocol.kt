@@ -18,7 +18,8 @@ fun uuid() = UUID.randomUUID().toString()
 data class Model(val instance: String, val slug: String, val label: String)
 data class Project(val id: String, val title: String)
 data class ThreadRow(val id: String, val project: String, val title: String, val status: String,
-                     val updated: String, val model: String, val preview: String)
+                     val updated: String, val model: String, val preview: String,
+                     val pinned: Boolean = false, val settled: Boolean = false, val needsInput: Boolean = false)
 data class Message(val id: String, val type: String, val text: String, val run: String,
                    val request: String = "", val decisions: List<String> = emptyList())
 
@@ -54,13 +55,15 @@ class Inbox {
         }
         threads[id] = ThreadRow(id, t.string("projectId"), t.string("title").ifBlank { "Untitled thread" },
             t.string("status"), t.string("updatedAt"), t.optJSONObject("modelSelection")?.string("model").orEmpty(),
-            t.optJSONObject("latestVisibleMessage")?.string("text").orEmpty().take(180))
+            t.optJSONObject("latestVisibleMessage")?.string("text").orEmpty().take(180),
+            !t.isNull("pinnedAt"), t.string("settledOverride") == "settled",
+            !t.isNull("pendingRuntimeRequest") || t.optBoolean("hasActionableProposedPlan"))
     }
 
     fun apply(item: JSONObject) {
         if (item.string("kind") == "snapshot") {
             val snapshot = item.getJSONObject("snapshot")
-            if (item.isNull("resolvedRoots")) {
+            if (item.isNull("resolvedRoots") && item.isNull("resolvedRepositoryIdentityRoots")) {
                 projects.clear()
                 threads.clear()
                 sequence = snapshot.optLong("snapshotSequence")
@@ -164,3 +167,11 @@ fun sendPayload(thread: String, text: String) = json(
     "text" to text, "attachments" to JSONArray(), "deliveryIntent" to "auto",
     "dispatchMode" to json("type" to "start_immediately")
 )
+
+val ThreadRow.section: String get() = when {
+    needsInput -> "Needs attention"
+    pinned -> "Pinned"
+    status in listOf("queued", "preparing", "starting", "running", "waiting") -> "Working"
+    settled -> "Settled"
+    else -> "Active"
+}

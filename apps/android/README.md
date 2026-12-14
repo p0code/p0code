@@ -14,7 +14,13 @@ Use HTTPS. The only cleartext exception is device loopback for local testing. Pl
 
 Paired machines use the host's bearer session over TLS. Android Keystore protects saved sessions. Forget removes the local copy. To revoke access use Sharing & access on the host. If a session expires, pair again.
 
-Choose a machine, search or filter threads, then open one to follow its transcript or send a message. New thread starts in the selected project root with approval-required mode. Check the provider account and model before sending. The client supports text and simple one-time approvals. For attachments, provider-specific requests, worktrees, terminal access, or older history outside the supplied snapshot, use the full client.
+## Threads
+
+When you reconnect, the app opens the thread list unless you have a new prompt ready. Tap the list icon in a chat or swipe from the left edge to search, filter by project, and open another thread. Wide screens keep the list beside the conversation. Tap **+** to start another thread.
+
+Open tabs keep receiving updates in the background. Closing a tab stops its live view on this phone. The thread and any running work stay on the server. The app remembers the open tab IDs for each paired server and reconnects to the last one on launch. Replies are kept in memory while switching tabs. Restarting the app clears unsent text.
+
+New thread starts in the selected project root with approval-required mode. Check the provider account and model before sending. The client supports text and simple one-time approvals. For attachments, provider-specific requests, worktrees, terminal access, or older history outside the supplied snapshot, use the full client.
 
 ## Build
 

@@ -36,18 +36,16 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     var projects by mutableStateOf(listOf<Project>())
     var threads by mutableStateOf(listOf<ThreadRow>())
     var catalog by mutableStateOf(listOf<Model>())
-    var thread by mutableStateOf("")
+    var openThreads by mutableStateOf(OpenThreads())
         private set
-    var messages by mutableStateOf(listOf<Message>())
-    var pending by mutableStateOf(false)
-    private var homeDraft by mutableStateOf("")
-    private var reply by mutableStateOf("")
+    val thread get() = openThreads.selected
+    val messages get() = openThreads.messages
+    val pending get() = openThreads.pending(thread)
     var draft: String
-        get() = if (thread.isEmpty()) homeDraft else reply
-        set(value) {
-            if (thread.isEmpty()) homeDraft = value else reply = value
-        }
-    var creating by mutableStateOf(false)
+        get() = openThreads.draft(thread)
+        set(value) = openThreads.edit(thread, value)
+    private val savedReplies = mutableMapOf<String, Map<String, String>>()
+    private val session = app.getSharedPreferences("workspace", 0)
     var project by mutableStateOf<Project?>(null)
     var model by mutableStateOf<Model?>(null)
 
@@ -72,44 +70,52 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private var socket: WebSocket? = null
     private var connection: Job? = null
     private var inbox = Inbox()
-    private var transcript = Transcript()
     private var nextId = 1
     private var shellId = -1
     private var configId = -1
-    private var transcriptId = -1
-    private var actionId = -1
     private var relayId = -1
-    private var action = ""
     private var relayAction = ""
     private var heartbeat: Job? = null
 
+    init {
+        session.getString("last", null)?.takeIf { it in saved }?.let { connect(it) }
+    }
+
     fun forget(host: String) {
+        if (session.getString("last", null) == host) session.edit().remove("last").apply()
+        clearTabs(host)
         machines.forget(host)
         saved = machines.list()
     }
 
+    private fun clearTabs(host: String) {
+        savedReplies.remove(host)
+        session.edit().remove("tabs:$host").apply()
+    }
+
+    private fun saveTabs() {
+        if (connected) session.edit().putString("tabs:$origin", JSONArray(openThreads.ids.toList()).toString()).apply()
+    }
+
     fun disconnect(keepDraft: Boolean = false) {
+        if (connected) savedReplies[origin] = openThreads.repliesForReconnect()
         connection?.cancel()
         heartbeat?.cancel()
         socket?.cancel()
         socket = null
         connected = false
         connecting = false
-        pending = false
-        thread = ""
+        if (!keepDraft) session.edit().remove("last").apply()
+        val home = if (keepDraft && origin.isEmpty()) openThreads.draft("") else ""
+        openThreads = OpenThreads().apply { edit("", home) }
         origin = ""
         error = ""
         projects = emptyList()
         threads = emptyList()
-        messages = emptyList()
         catalog = emptyList()
-        reply = ""
-        if (!keepDraft) homeDraft = ""
-        creating = false
         project = null
         model = null
         inbox = Inbox()
-        transcript = Transcript()
         machine = ""
         selfRelay = false
         relay = null
@@ -130,6 +136,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     if (pairing == null) machines.read(host) else exchange(http, pairing)
                 }
                 if (pairing != null) {
+                    clearTabs(host)
                     machines.save(host, token)
                     saved = machines.list()
                 }
@@ -151,43 +158,56 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         val id = nextId++
         val frame = json("_tag" to "Request", "id" to id, "tag" to method,
             "payload" to payload, "headers" to JSONArray())
-        if (socket?.send(frame.toString()) != true) lost()
+        if (socket?.send(frame.toString()) != true) { lost(); return -1 }
         return id
     }
 
+    private fun subscribe(id: String) = request("orchestration.subscribeThread",
+        json("threadId" to id, "requestCompletionMarker" to true))
+
+    private fun restoreTabs() {
+        val savedIds = JSONArray(session.getString("tabs:$origin", "[]"))
+        savedReplies.remove(origin)?.forEach { (key, text) ->
+            if (key in inbox.threads) openThreads.edit(key, text)
+        }
+        for (i in 0 until savedIds.length()) {
+            val target = savedIds.getString(i)
+            if (target in inbox.threads) openThreads.select(target, ::subscribe)
+            if (!connected) return
+        }
+        open("")
+        saveTabs()
+    }
+
     fun open(id: String) {
-        if (transcriptId >= 0) socket?.send(json("_tag" to "Interrupt", "requestId" to transcriptId,
-            "interruptors" to JSONArray()).toString())
-        thread = id
-        transcript = Transcript()
-        messages = emptyList()
-        reply = ""
-        creating = false
-        transcriptId = if (id.isEmpty()) -1 else request("orchestration.subscribeThread",
-            json("threadId" to id, "requestCompletionMarker" to true))
+        if (!connected) return
+        val previousCount = openThreads.ids.size
+        openThreads.select(id, ::subscribe)
+        if (previousCount != openThreads.ids.size) saveTabs()
+    }
+
+    fun closeTab(id: String) {
+        val stream = openThreads.close(id) ?: return
+        saveTabs()
+        socket?.send(json("_tag" to "Interrupt", "requestId" to stream, "interruptors" to JSONArray()).toString())
     }
 
     fun respond(message: Message, decision: String) {
-        if (pending || !connected || decision !in message.decisions) return
-        action = "respond"
-        pending = true
-        actionId = request("orchestration.dispatchCommand", json(
+        if (pending || !connected || decision !in message.decisions || message !in messages) return
+        val id = request("orchestration.dispatchCommand", json(
             "type" to "runtime-request.respond", "commandId" to uuid(),
             "threadId" to thread, "requestId" to message.request, "decision" to decision))
+        openThreads.track(id, "respond")
     }
 
     fun submit() {
         val text = draft.trim()
         if (text.isEmpty() || pending || !connected) return
-        val payload = if (creating) {
-            launchPayload(project?.id ?: return, model ?: return, text)
-        } else {
-            if (thread.isEmpty()) return
-            sendPayload(thread, text)
-        }
-        action = if (creating) "launchThread" else "dispatchCommand"
-        pending = true
-        actionId = request("orchestration.$action", payload)
+        val method = if (thread.isEmpty()) "launchThread" else "dispatchCommand"
+        val payload = if (thread.isEmpty()) launchPayload(project?.id ?: return, model ?: return, text)
+            else sendPayload(thread, text)
+        val id = request("orchestration.$method", payload)
+        openThreads.track(id, method)
     }
 
     fun refreshRelay() {
@@ -218,7 +238,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     private fun lost(reason: String = "Connection lost. Reconnect to refresh your threads.") {
-        val uncertain = pending
+        val uncertain = openThreads.busy()
         disconnect(keepDraft = true)
         error = if (uncertain) "Connection lost. Check the thread before sending again." else reason
     }
@@ -233,12 +253,14 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     projects = inbox.projects.values.sortedBy { it.title.lowercase() }
                     threads = inbox.threads.values.sortedByDescending { it.updated }
                     connecting = false
-                    connected = true
+                    if (!connected) {
+                        connected = true
+                        session.edit().putString("last", origin).apply()
+                        restoreTabs()
+                    }
+                    openThreads.ids.toList().filter { it !in inbox.threads }.forEach(::closeTab)
                     if (selfRelay && relay == null) refreshRelay()
-                } else if (id == transcriptId) {
-                    values.forEach(transcript::apply)
-                    messages = transcript.visible()
-                }
+                } else openThreads.receive(id, values)
                 socket?.send(json("_tag" to "Ack", "requestId" to id).toString())
             }
             "Exit" -> {
@@ -246,7 +268,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 val ok = exit.string("_tag") == "Success"
                 when (id) {
                     shellId -> lost("Cannot load this machine. Check access or pair again.")
-                    transcriptId -> { open(""); error = "This thread is unavailable." }
                     configId -> if (ok) {
                         val config = exit.getJSONObject("value")
                         catalog = models(config)
@@ -275,12 +296,18 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                             } else failureMessage(exit)
                         }
                     }
-                    actionId -> {
-                        pending = false
+                    else -> {
+                        openThreads.streamOwner(id)?.let { owner ->
+                            openThreads.close(owner)
+                            saveTabs()
+                            error = "This thread is unavailable."
+                        }
+                        val action = openThreads.finish(id, ok) ?: return
                         if (!ok) error = "Request declined. Check access and the selected model."
-                        else {
-                            if (action != "respond") draft = ""
-                            if (action == "launchThread") open(exit.getJSONObject("value").getString("threadId"))
+                        else if (action.kind == "launchThread") {
+                            val created = exit.getJSONObject("value").getString("threadId")
+                            if (thread.isEmpty()) open(created)
+                            else error = "New thread started. Open it from Threads."
                         }
                     }
                 }
