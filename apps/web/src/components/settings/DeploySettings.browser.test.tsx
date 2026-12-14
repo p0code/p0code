@@ -1,3 +1,5 @@
+import { RegistryContext } from "@effect/atom-react";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import {
   AccountProfileId,
   type DeployOverview,
@@ -15,7 +17,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { DeploySettingsPanel, ProjectDeploySettings, parseEnvLines } from "./DeploySettings";
 
 const ENV = EnvironmentId.make("local");
@@ -84,7 +86,6 @@ const mocks = vi.hoisted(() => ({
   overview: null as DeployOverview | null,
   overviewAll: null as DeployOverview | null,
   agentInstances: null as ReadonlyArray<ServerProvider> | null,
-  allowLink: true as boolean,
   cliStatus: null as DeployCliStatus | null,
   cliLogin: null as DeployCliLoginEvent | null,
   commandCalls: [] as Array<{ readonly name: string; readonly input: unknown }>,
@@ -130,13 +131,12 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../state/deploy", async () => {
-  const { Atom: ReactAtom } = await import("effect/reactivity");
-  const allow = ReactAtom.make(true);
-  const deny = ReactAtom.make(false);
+const allowLink = Atom.make(true);
+
+vi.mock("../../state/deploy", () => {
   const makeCommand = (name: string) => ({
     __name: name,
-    permissionAtom: () => (mocks.allowLink === false ? deny : allow),
+    permissionAtom: () => allowLink,
   });
   return {
     deployEnvironment: {
@@ -295,7 +295,6 @@ function setup(overview: DeployOverview = OVERVIEW, overviewAll: DeployOverview 
   mocks.overview = overview;
   mocks.overviewAll = overviewAll;
   mocks.agentInstances = null;
-  mocks.allowLink = true;
   mocks.cliStatus = null;
   mocks.cliLogin = null;
   mocks.commandCalls = [];
@@ -720,11 +719,13 @@ describe("DeploySettingsPanel", () => {
       name: "updateAccount",
       input: { accountId: "acc-old", profileIds: [HOME] },
     });
-    mocks.overview = { ...mocks.overview!, otherProfileAccounts: [OVERVIEW.accounts[0]!] };
+    mocks.overview = { ...mocks.overview!, otherProfileAccountCount: 1 };
+    mocks.overviewAll = { ...mocks.overview, otherProfileAccounts: [OVERVIEW.accounts[0]!] };
     await screen.rerender(<DeploySettingsPanel preselect={{}} />);
     await userEvent.click(page.getByRole("button", { name: "Show all", exact: true }));
     await expect.element(page.getByTestId("deploy-account-acc-biz")).toBeVisible();
-    mocks.overview = { ...mocks.overview!, otherProfileAccounts: [] };
+    mocks.overview = { ...mocks.overview, otherProfileAccountCount: 0 };
+    mocks.overviewAll = mocks.overview;
     await screen.rerender(<DeploySettingsPanel preselect={{}} />);
     await userEvent.click(page.getByRole("button", { name: "Show current profile", exact: true }));
     await expect
@@ -832,20 +833,36 @@ describe("DeploySettingsPanel", () => {
     });
   });
 
-  it("can leave Show all even after the manage permission goes away", async () => {
-    setup({
-      ...OVERVIEW,
-      otherProfileAccounts: [{ ...OVERVIEW.accounts[1]!, id: "acc-hidden", profileIds: [HOME] }],
+  it("hides other profiles as soon as the manage permission goes away", async () => {
+    const plain = { ...OVERVIEW, otherProfileAccountCount: 1 };
+    setup(plain, {
+      ...plain,
+      otherProfileAccounts: [
+        {
+          ...OVERVIEW.accounts[1]!,
+          id: "acc-hidden",
+          profileIds: [AccountProfileId.make("deleted")],
+        },
+      ],
     });
-    await using screen = await render(<DeploySettingsPanel preselect={{}} />, {
-      router: "/settings/deploy",
-    });
+    const registry = AtomRegistry.make();
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    await using _screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <DeploySettingsPanel preselect={{}} />
+      </RegistryContext.Provider>,
+      { router: "/settings/deploy" },
+    );
     await userEvent.click(page.getByRole("button", { name: "Show all", exact: true }));
-    await expect.element(page.getByTestId("deploy-account-acc-hidden")).toBeVisible();
+    await userEvent.click(page.getByTestId("deploy-account-acc-hidden"));
+    await expect.element(page.getByRole("radio", { name: "Only these profiles" })).toBeChecked();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Work", exact: true }))
+      .not.toBeChecked();
 
-    mocks.allowLink = false;
-    await screen.rerender(<DeploySettingsPanel preselect={{}} />);
-    await userEvent.click(page.getByRole("button", { name: "Show current profile", exact: true }));
+    await act(() => registry.set(allowLink, false));
+    expect(page.getByTestId("deploy-account-acc-hidden").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Show all", exact: true }).elements()).toHaveLength(0);
     await expect
       .element(page.getByText("Current profile: Work. Includes accounts used in all profiles."))
       .toBeVisible();

@@ -113,7 +113,8 @@ export function DeployProviderSettings({
   >({});
   const profile = profiles.find((candidate) => candidate.id === overview.activeProfileId);
 
-  const [showAll, setShowAll] = useState(false);
+  const [showAllRequested, setShowAll] = useState(false);
+  const showAll = canLink && showAllRequested;
   const allQuery = useEnvironmentQuery(
     showAll
       ? deployEnvironment.overview({ environmentId, input: { includeOtherProfiles: true } })
@@ -187,7 +188,7 @@ export function DeployProviderSettings({
                 {!showAll ? (
                   <span>{gt`Accounts in other profiles: ${{ count: otherAccountCount }}.`}</span>
                 ) : null}
-                {canLink || showAll ? (
+                {canLink ? (
                   <Button size="xs" variant="outline" onClick={() => setShowAll(!showAll)}>
                     {showAll ? gt`Show current profile` : gt`Show all`}
                   </Button>
@@ -544,8 +545,8 @@ function DeployAgentSignIn({
   const unavailableHint = (instance: (typeof instances)[number]): string => {
     if (!instance.enabled) return gt`Turn on in Settings → Providers.`;
     if (!instance.installed) return gt`Install in Settings → Providers.`;
-    if (!isProviderAvailable(instance) || instance.auth.status !== "authenticated")
-      return gt`Sign in in Settings → Providers.`;
+    if (!isProviderAvailable(instance)) return instance.unavailableReason ?? gt`Not available yet`;
+    if (instance.auth.status !== "authenticated") return gt`Sign in in Settings → Providers.`;
     if (instance.models.length === 0) return gt`No model available.`;
     if (exhaustedUsageWindow(instance, now) !== undefined) return gt`Usage limit reached.`;
     return gt`Not available yet`;
@@ -995,7 +996,7 @@ function DeployAccountCard({
             <div className="space-y-3 py-2">
               <RadioGroup
                 aria-label={gt`Use this account in`}
-                value={validProfileIds.length === 0 ? "all" : "selected"}
+                value={account.profileIds.length === 0 ? "all" : "selected"}
                 disabled={!canUpdate || busy}
                 onValueChange={(value) =>
                   void update({
@@ -1012,7 +1013,7 @@ function DeployAccountCard({
                   <T>Only these profiles</T>
                 </label>
               </RadioGroup>
-              {validProfileIds.length > 0 ? (
+              {account.profileIds.length > 0 ? (
                 <div className="space-y-2 pl-6">
                   {profiles.map((profile) => {
                     const checked = validProfileIds.includes(profile.id);

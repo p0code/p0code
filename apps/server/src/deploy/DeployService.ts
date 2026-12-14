@@ -571,18 +571,12 @@ const make = Effect.gen(function* () {
     return approval;
   });
 
-  const revealAccount = Effect.fn("DeployService.revealAccount")(function* (
+  const enableMatchingAccount = Effect.fn("DeployService.enableMatchingAccount")(function* (
     account: DeployAccount,
   ) {
-    const profileId = yield* activeProfile;
     const current = yield* requireAnyAccount(account.id);
-    const addProfile = !isDeployAccountInProfile(current, profileId) && profileId !== null;
-    // Signing in again to a disabled account means the user wants to deploy with it.
-    if (addProfile || current.enabled === false) {
-      yield* store.updateAccount(current.id, {
-        ...(addProfile ? { profileIds: [...current.profileIds, profileId] } : {}),
-        ...(current.enabled === false ? { enabled: true } : {}),
-      });
+    if (current.enabled === false && isDeployAccountInProfile(current, yield* activeProfile)) {
+      yield* store.updateAccount(current.id, { enabled: true });
     }
   });
 
@@ -655,7 +649,7 @@ const make = Effect.gen(function* () {
           ) ?? null)
         : null;
     if (twin !== null) {
-      yield* revealAccount(twin);
+      yield* enableMatchingAccount(twin);
       return {
         accountId: twin.id,
         existing: true,
@@ -859,7 +853,7 @@ const make = Effect.gen(function* () {
             const result = yield* provider
               .link({ account: refOf(existing) })
               .pipe(Effect.mapError(providerFailed()));
-            yield* revealAccount(existing);
+            if (result._tag === "linked") yield* enableMatchingAccount(existing);
             return { accountId: existing.id, result, existing: true };
           }
         }
@@ -953,7 +947,7 @@ const make = Effect.gen(function* () {
             ),
           );
           yield* store.deleteAccount(account.id);
-          yield* revealAccount(twin);
+          yield* enableMatchingAccount(twin);
           return { accountId: twin.id, result: returned, existing: true };
         }
       }

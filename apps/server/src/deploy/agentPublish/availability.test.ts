@@ -137,6 +137,21 @@ describe("pickPublishAgent", () => {
     if (!signedOut.ok) expect(signedOut.reason).toContain("not signed in");
   });
 
+  it("keeps the provider's actual failure for pinned and automatic selection", () => {
+    for (const instanceId of [undefined, "claudeAgent"]) {
+      const input = { spec: claudeArtifacts, now, instanceId };
+      const unavailable = provider({ availability: "unavailable", unavailableReason: "Offline" });
+      expect(pickPublishAgent({ ...input, providers: [unavailable] })).toMatchObject({
+        ok: false,
+        reason: "Claude: Offline",
+      });
+      expect(pickPublishAgent({ ...input, providers: [provider({ models: [] })] })).toMatchObject({
+        ok: false,
+        reason: "Claude has no model to publish with.",
+      });
+    }
+  });
+
   it("refuses an account whose usage window is exhausted, and says when it refills", () => {
     const resetsAt = "2026-12-11T10:00:00.000Z";
     const choice = pickPublishAgent({

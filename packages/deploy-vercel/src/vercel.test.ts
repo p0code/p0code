@@ -405,6 +405,9 @@ describe("auth: link, status, unlink, 401 expiry, and secret redaction", () => {
           warnings: [],
         });
         assert.isFalse(JSON.stringify(after).includes(TEST_TOKEN));
+        stored.delete("fixture-account:account");
+        assert.deepStrictEqual(yield* provider.status(TEST_ACCOUNT), after);
+        assert.strictEqual(http.requests.length, 2);
 
         yield* provider.unlink(TEST_ACCOUNT);
         assert.isUndefined(stored.get("fixture-account:token"));

@@ -122,7 +122,15 @@ const checkInstance = (
   if (!provider.installed) {
     return { ok: false, reason: `Install ${name} in Settings → Providers.` };
   }
-  if (!isProviderAvailable(provider) || provider.auth.status !== "authenticated") {
+  if (!isProviderAvailable(provider)) {
+    return {
+      ok: false,
+      reason: provider.unavailableReason
+        ? `${name}: ${provider.unavailableReason}`
+        : `${name} is unavailable. Check Settings → Providers.`,
+    };
+  }
+  if (provider.auth.status !== "authenticated") {
     return {
       ok: false,
       reason: `${name} is set up but not signed in. Sign in under Settings → Providers.`,
@@ -180,20 +188,15 @@ export const pickPublishAgent = (input: {
   if (!candidates.some((provider) => provider.enabled && provider.installed)) {
     return { ok: false, reason: `Install ${spec.providerName} in Settings → Providers.` };
   }
-  let exhausted: string | null = null;
+  let unavailable: PublishAgentChoice | undefined;
   for (const provider of candidates) {
     if (!provider.enabled || !provider.installed) continue;
     const choice = checkInstance(spec, provider, now, candidates);
     if (choice.ok) return choice;
     // Another instance may still have room; remember why this one cannot take the publish.
-    if (choice.kind === "usage-limit") exhausted ??= choice.reason;
+    if (unavailable === undefined || choice.kind === "usage-limit") unavailable = choice;
   }
-  return {
-    ok: false,
-    reason:
-      exhausted ??
-      `${spec.providerName} is set up but not signed in. Sign in under Settings → Providers.`,
-  };
+  return unavailable ?? { ok: false, reason: `${spec.providerName} is unavailable.` };
 };
 
 /** The availability line shown on the provider card; null means it can be used now. */

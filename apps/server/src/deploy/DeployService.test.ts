@@ -22,6 +22,7 @@ import {
   type RuntimeMode,
   ThreadId,
   WS_METHODS,
+  WsRpcGroup,
 } from "@t3tools/contracts";
 import {
   checkDeployProvider,
@@ -49,9 +50,10 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as RpcTest from "effect/rpc/RpcTest";
 import * as Stream from "effect/Stream";
 
-import { requiredScopesForRpcCall } from "../auth/RpcAuthorization.ts";
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { layer as providerRegistryLayer } from "../provider/testUtils/providerRegistryMock.ts";
@@ -990,6 +992,29 @@ describe("DeployService", () => {
       }),
     );
 
+    it.effect("only re-enables a matching sign-in in a profile that includes the account", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const store = yield* DeployStore.DeployStore;
+        const signIn = linkAccount({ teamId: "team_profiles", token: TOKEN + "-identity" });
+        yield* setActiveProfile(WORK);
+        const { accountId } = yield* signIn;
+        yield* deploy.updateAccount({ accountId, enabled: false });
+        yield* setActiveProfile(HOME);
+        assert.strictEqual((yield* signIn).accountId, accountId);
+        const hidden = yield* store.getAccount(accountId);
+        assert.isFalse(hidden?.enabled);
+        assert.deepStrictEqual(hidden?.profileIds, [WORK]);
+        yield* setActiveProfile(WORK);
+        assert.strictEqual((yield* signIn).accountId, accountId);
+        const visible = yield* store.getAccount(accountId);
+        assert.isTrue(visible?.enabled);
+        assert.deepStrictEqual(visible?.profileIds, [WORK]);
+        yield* deploy.unlink(accountId);
+        yield* setActiveProfile(null);
+      }),
+    );
+
     it.effect("re-enables a disabled account signed in again directly", () =>
       Effect.gen(function* () {
         const deploy = yield* DeployService;
@@ -1004,9 +1029,8 @@ describe("DeployService", () => {
           teamId: "team_reenable",
           token: TOKEN + "-identity-new",
         });
-        assert.notStrictEqual(
+        assert.isTrue(
           (yield* deploy.overview).accounts.find((a) => a.id === linked.accountId)?.enabled,
-          false,
         );
         yield* deploy.unlink(linked.accountId);
       }),
@@ -1538,7 +1562,36 @@ describe("DeployService", () => {
               (entry.input as DeployAccountRef).accountId === work.accountId,
           ).length;
         const beforeStatus = statusCount();
-        yield* deploy.overview;
+        const group = WsRpcGroup.omit(
+          ...[...WsRpcGroup.requests.keys()].filter(
+            (
+              tag,
+            ): tag is Exclude<
+              keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+              typeof WS_METHODS.deployOverview
+            > => tag !== WS_METHODS.deployOverview,
+          ),
+        );
+        const reader = yield* RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.merge(
+              group.toLayerHandler(WS_METHODS.deployOverview, (input) =>
+                input.includeOtherProfiles ? deploy.overviewWithOtherProfiles : deploy.overview,
+              ),
+              RpcAuthorization.layer([AuthOrchestrationReadScope]),
+            ),
+          ),
+        );
+        const read = yield* reader[WS_METHODS.deployOverview]({});
+        assert.isUndefined(read.otherProfileAccounts);
+        assert.strictEqual(read.otherProfileAccountCount, 1);
+        const denied = yield* reader[WS_METHODS.deployOverview]({
+          includeOtherProfiles: true,
+        }).pipe(Effect.flip);
+        assert.include(denied, {
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: AuthProvidersManageScope,
+        });
         assert.strictEqual(statusCount(), beforeStatus);
         assert.strictEqual(
           (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.find(
@@ -1970,23 +2023,25 @@ describe("DeployService", () => {
           yield* deploy.updateAccount({ accountId: account.id, profileIds: [WORK] });
           yield* deploy.updateAccount({ accountId: account.id, enabled: false });
           yield* setActiveProfile(HOME);
+          const duplicate = yield* deploy.link({ pluginId: "fake-deploy", auth: "cli" });
+          assert.strictEqual(duplicate.accountId, account.id);
+          assert.isTrue(duplicate.existing);
+          assert.isFalse(
+            (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.[0]?.enabled,
+          );
           const reconnected = yield* deploy.link({
             pluginId: "fake-deploy",
             accountId: account.id,
             auth: "cli",
           });
           assert.strictEqual(reconnected.accountId, account.id);
-          assert.notStrictEqual(
+          assert.isTrue(
             (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.[0]?.enabled,
-            false,
           );
           assert.deepStrictEqual(
             (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.[0]?.profileIds,
             [WORK],
           );
-          const duplicate = yield* deploy.link({ pluginId: "fake-deploy", auth: "cli" });
-          assert.strictEqual(duplicate.accountId, account.id);
-          assert.isTrue(duplicate.existing);
           yield* setActiveProfile(null);
           assert.notInclude(JSON.stringify({ account, events }), TOKEN);
         }),
@@ -2359,9 +2414,10 @@ describe("DeployService", () => {
           assert.strictEqual(reused.accountId, accountId);
           assert.isTrue(reused.existing);
           assert.deepStrictEqual(
-            (yield* deploy.overview).accounts.find((account) => account.id === accountId)
-              ?.profileIds,
-            [WORK, HOME],
+            (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.find(
+              (account) => account.id === accountId,
+            )?.profileIds,
+            [WORK],
           );
           yield* setActiveProfile(null);
           yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
@@ -2519,7 +2575,7 @@ describe("DeployService", () => {
 
   it("needs read for reads, providers:manage for accounts, settings:write to map, operate to deploy", () => {
     const scopes = (method: string, payload: unknown = {}) =>
-      requiredScopesForRpcCall(method, payload);
+      RpcAuthorization.requiredScopesForRpcCall(method, payload);
     for (const method of [
       WS_METHODS.deployOverview,
       WS_METHODS.deployListProjects,
