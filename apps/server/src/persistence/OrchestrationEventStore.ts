@@ -188,7 +188,8 @@ interface ApplicationEventRow {
 
 const decodeV2EventJson = Schema.decodeUnknownEffect(OrchestrationV2DomainEventJson);
 const encodeV2EventJson = Schema.encodeEffect(OrchestrationV2DomainEventJson);
-// decodeV2EventJson/encodeV2EventJson already validated the event; decoding it again here is hot.
+const decodeV2StoredEvent = Schema.decodeUnknownEffect(OrchestrationV2StoredEvent);
+// decodeV2EventJson already validated the event; decoding it again here is the hot cost in replay.
 const decodeV2StoredEventHeader = Schema.decodeUnknownEffect(
   OrchestrationV2StoredEvent.mapFields(({ event: _event, ...fields }) => fields),
 );
@@ -551,11 +552,12 @@ const makeEventStore = Effect.gen(function* () {
               if (oldest !== undefined) promptHints.delete(oldest);
             }
           }
-          const header = yield* decodeV2StoredEventHeader({
+          // An appended event is decoded in full: readers rely on the decoded form, not the input.
+          return yield* decodeV2StoredEvent({
             sequence: rows[0]?.sequence,
             commandId: input.commandId ?? null,
+            event,
           });
-          return { ...header, event };
         }),
       { concurrency: 1 },
     ).pipe(
