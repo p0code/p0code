@@ -439,15 +439,32 @@ export function readAloudText(markdown: string, skipCodeBlocks: boolean, words?:
   return readAloudSpeech(markdown, skipCodeBlocks, words).text;
 }
 
-/** Splits at sentence ends below `limit`; `start` is each piece's offset in `text`. */
-export function splitReadAloudSpans(text: string, limit = 3500) {
+function lastSentenceEnd(text: string, limit: number) {
+  // Keep one character of lookahead so a decimal point at the cut isn't a sentence end.
+  const window = text.slice(0, limit + 1);
+  const ends = window.matchAll(/[.!?؟۔](?=\s)|[。！？]["'”’）」』]?/gu);
+  let end = 0;
+  for (const match of ends) {
+    const at = match.index + match[0].length;
+    if (at <= limit) end = at;
+  }
+  return end;
+}
+
+/**
+ * Splits text into pieces of at most `limit` characters, at sentence ends where it can. With
+ * `firstLimit`, the first piece is only the opening sentences that fit it, so speech made piece by
+ * piece starts sooner; an opening sentence longer than that stays whole within `limit`.
+ */
+export function splitReadAloudSpans(text: string, limit = 3500, firstLimit = limit) {
   const spans: Array<{ readonly start: number; readonly text: string }> = [];
   let rest = text.trim();
   let offset = text.length - text.trimStart().length;
-  while (rest.length > limit) {
-    const part = rest.slice(0, limit);
-    const sentence = [...part.matchAll(/[.!?؟۔](?:\s|$)|[。！？]["'”’）」』]?/gu)].at(-1);
-    let at = sentence ? sentence.index + sentence[0].length : part.lastIndexOf(" ");
+  let opening =
+    firstLimit < limit && rest.length > firstLimit ? lastSentenceEnd(rest, firstLimit) : 0;
+  while (rest.length > limit || opening > 0) {
+    let at = opening || lastSentenceEnd(rest, limit) || rest.lastIndexOf(" ", limit);
+    opening = 0;
     if (at <= 0) at = limit;
     if (/[\uD800-\uDBFF]/.test(rest[at - 1] ?? "")) at--;
     spans.push({ start: offset, text: rest.slice(0, at).trim() });

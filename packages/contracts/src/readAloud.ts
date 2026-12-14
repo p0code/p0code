@@ -6,6 +6,13 @@ import { CloudSpeechProvider } from "./speech.ts";
 /** Hosted read-aloud APIs. OpenAI is left out: its speech models shut down on 6 January 2027. */
 export const CloudSpeechSynthesisProvider = Schema.Literals(["xai", "openrouter", "elevenlabs"]);
 export type CloudSpeechSynthesisProvider = typeof CloudSpeechSynthesisProvider.Type;
+/** Playback can skip the catalog for hosted models. Only xAI applies speed during synthesis. */
+export const CLOUD_SPEECH_APPLIES_SPEED = {
+  xai: true,
+  openrouter: false,
+  elevenlabs: false,
+} as const satisfies Record<CloudSpeechSynthesisProvider, boolean>;
+
 /** `local` runs a downloaded model on the selected environment; the rest are hosted APIs. */
 export const SpeechSynthesisProvider = Schema.Union([
   CloudSpeechSynthesisProvider,
@@ -218,11 +225,18 @@ export class SpeechSynthesisError extends Schema.TaggedError<SpeechSynthesisErro
       "model-unavailable",
       "missing-model",
     ]),
+    /**
+     * The permission ElevenLabs says a restricted key lacks, beside `rejected-key`. Not a reason of
+     * its own: clients from before it can't decode an unknown reason.
+     */
+    missingPermission: Schema.optionalKey(Schema.String),
   },
   { httpApiStatus: 422 },
 ) {
   override get message() {
     const name = READ_ALOUD_LABELS[this.provider];
+    if (this.reason === "rejected-key" && this.missingPermission)
+      return `The ${name} API key is missing the ${this.missingPermission} permission. Add it to the key in ${name}, or use a key without restrictions.`;
     switch (this.reason) {
       case "missing-key":
         return `Add your ${name} API key in Settings → Voice.`;
