@@ -2261,9 +2261,18 @@ export const make = Effect.gen(function* () {
       .withSettingsSnapshot((currentSettings) =>
         Effect.sync(() => {
           if (settings.usageHistoryRetentionDays === currentSettings.usageHistoryRetentionDays) {
+            // Retention keeps deleted transcripts; a file this scan just read is still on disk, and
+            // pruning it would re-parse it on every scan of a window longer than retention.
+            const readNow = new Set(
+              scannedDirs.flatMap((scanned) => scanned.files?.map((file) => file.path) ?? []),
+            );
             let pruned = 0;
             for (const [filePath, entry] of fileCache) {
-              if (entry.mtimeMs < retentionCutoffMs && deleteFileCache(filePath)) {
+              if (
+                entry.mtimeMs < retentionCutoffMs &&
+                !readNow.has(filePath) &&
+                deleteFileCache(filePath)
+              ) {
                 pruned += 1;
                 scanFileCacheVersion += 1;
               }

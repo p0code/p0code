@@ -89,7 +89,8 @@ describe("hourly usage formatting", () => {
 
 describe("day labels", () => {
   it("adds the year when a 365-day window crosses into a new year", () => {
-    const window = makeWindow(365, new Date("2026-12-14T12:00:00Z"));
+    // Local noon, so the window's days do not depend on the machine's time zone.
+    const window = makeWindow(365, new Date(2026, 11, 14, 12));
     expect(window).toMatchObject({ sinceDay: "2025-12-15", untilDay: "2026-12-14" });
     const withYear = daysSpanYears(window.sinceDay, window.untilDay);
     expect(withYear).toBe(true);

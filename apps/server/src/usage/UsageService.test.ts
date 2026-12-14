@@ -2522,6 +2522,39 @@ describe("UsageService", () => {
       }),
   );
 
+  it.effect("keeps live transcripts older than retention parsed for a longer window", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      const now = Date.parse("2026-08-02T12:00:00Z");
+      yield* TestClock.setTime(now);
+      const window = { ...WINDOW, sinceDay: UsageDay.make("2025-08-03") };
+      const writtenAt = now - 200 * 86400000;
+      yield* Effect.promise(async () => {
+        await NodeFSP.writeFile(
+          transcript,
+          claudeLine(0, 3).replace(
+            "2026-08-01T10:00:00Z",
+            DateTime.formatIso(DateTime.makeUnsafe(writtenAt)),
+          ),
+        );
+        await NodeFSP.utimes(transcript, writtenAt / 1000, writtenAt / 1000);
+      });
+      yield* Effect.gen(function* () {
+        const first = yield* UsageService.make;
+        assert.strictEqual(totalOutputTokens(yield* first.readSummary(window)), 3);
+        yield* first.awaitPersisted;
+        const open = vi.spyOn(NodeFSP, "open");
+        yield* Effect.addFinalizer(() => Effect.sync(() => open.mockRestore()));
+        open.mockClear();
+        const restarted = yield* UsageService.make;
+        assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(window)), 3);
+        assert.isFalse(open.mock.calls.some(([path]) => path === transcript));
+      }).pipe(
+        Effect.provide(layerService({ prefix: "usage-service-live-retention", home, settings })),
+      );
+    }),
+  );
+
   it.effect.each(["network", "http", "invalidJson", "empty"] as const)(
     "recovers pricing through the GitHub API after a %s failure",
     (failure) =>
