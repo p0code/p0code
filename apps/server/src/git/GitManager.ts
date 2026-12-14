@@ -741,7 +741,7 @@ function sanitizeCommitMessage(
       .trimEnd() || "Update project files";
   return {
     subject: safeSubject,
-    body: generated.body.trim(),
+    body: trimCommitBody(generated.body),
     ...(generated.branch !== undefined ? { branch: generated.branch } : {}),
   };
 }
@@ -771,8 +771,13 @@ function isCommitAction(
   return action === "commit" || action === "commit_push" || action === "commit_push_pr";
 }
 
-function formatCommitMessage(subject: string, body: string): string {
-  const trimmedBody = body.trim();
+function trimCommitBody(body: string): string {
+  // Drop blank lines around the body, but keep the first line's indentation (indented code).
+  return body.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+}
+
+export function formatCommitMessage(subject: string, body: string): string {
+  const trimmedBody = trimCommitBody(body);
   if (trimmedBody.length === 0) {
     return subject;
   }
@@ -793,11 +798,7 @@ function parseCustomCommitMessage(raw: string): { subject: string; body: string 
 
   return {
     subject,
-    // Drop blank lines around the body, but keep its first line's indentation (indented code).
-    body: rest
-      .join("\n")
-      .replace(/^(?:[ \t]*\n)+/, "")
-      .trimEnd(),
+    body: trimCommitBody(rest.join("\n")),
   };
 }
 

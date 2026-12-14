@@ -35,6 +35,7 @@ const NO_TERMINAL_LABELS: ReadonlyMap<string, string> = new Map();
 function DraftBlock(props: {
   routeDraftId?: string | null;
   terminalLabels?: ReadonlyMap<string, string>;
+  projectDisplayNameByKey?: ReadonlyMap<string, string>;
 }) {
   const routeDraftId = props.routeDraftId ?? null;
   const terminalLabels = props.terminalLabels ?? NO_TERMINAL_LABELS;
@@ -46,7 +47,7 @@ function DraftBlock(props: {
       terminalLabels={terminalLabels}
       jumpLabelByDraftId={null}
       projectByKey={new Map()}
-      projectDisplayNameByKey={new Map()}
+      projectDisplayNameByKey={props.projectDisplayNameByKey ?? new Map()}
       routeDraftId={routeDraftId}
       layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
       onNavigateToDraft={vi.fn()}

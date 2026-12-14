@@ -2280,14 +2280,21 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "indented\n");
       const { manager } = yield* makeManager();
 
+      const commitMessage = "Fix the parser\n\n    parse(input)\n    render(output)";
+      expect(
+        GitManager.formatCommitMessage(
+          "Fix the parser",
+          "\n    parse(input)\n    render(output)\n",
+        ),
+      ).toBe(commitMessage);
       yield* runStackedAction(manager, {
         cwd: repoDir,
         action: "commit",
-        commitMessage: "Fix the parser\n\n    parse(input)\n    render(output)",
+        commitMessage,
       });
 
       expect((yield* runGit(repoDir, ["log", "-1", "--pretty=%B"])).stdout.trimEnd()).toBe(
-        "Fix the parser\n\n    parse(input)\n    render(output)",
+        commitMessage,
       );
     }),
   );

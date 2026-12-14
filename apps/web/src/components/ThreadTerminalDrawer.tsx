@@ -38,6 +38,8 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { shallow } from "zustand/shallow";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -554,7 +556,9 @@ function TerminalSessionViewport({
   const canReadFilesystem = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   // The hovered candidate's readings, longest first.
   const [hoveredLink, setHoveredLink] = useState<ReadonlyArray<string> | null>(null);
-  const metadataThreadRef = useContext(FileMetadataThreadContext);
+  const metadataContext = useContext(FileMetadataThreadContext);
+  const metadataThreadId =
+    metadataContext?.environmentId === environmentId ? metadataContext.threadId : null;
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const hostname = serverConfig?.hostname;
   const readHostname = useEffectEvent(() => hostname);
@@ -564,7 +568,7 @@ function TerminalSessionViewport({
           environmentId,
           resolveTerminalLinkTarget(text, cwd, hostname),
           cwd,
-          metadataThreadRef,
+          metadataThreadId === null ? null : scopeThreadRef(environmentId, metadataThreadId),
         )
       : null,
   );
@@ -599,7 +603,7 @@ function TerminalSessionViewport({
       environmentId,
       resolveTerminalLinkTarget(text, cwd, hostname),
       cwd,
-      metadataThreadRef,
+      metadataContext,
     );
     if (!query) return false;
     const result = await executeAtomQuery(appAtomRegistry, query, { reportFailure: false });
@@ -779,8 +783,10 @@ function TerminalSessionViewport({
         canActivateLink: (text) => canActivateTerminalLink(text),
         validateLink: (text) => validateTerminalLink(text),
         linkFolder: cwd,
-        onLinkHover: (text, ...fallbacks) =>
-          setHoveredLink(text !== null && !isTerminalUrl(text) ? [text, ...fallbacks] : null),
+        onLinkHover: (text, ...fallbacks) => {
+          const next = text !== null && !isTerminalUrl(text) ? [text, ...fallbacks] : null;
+          setHoveredLink((previous) => (shallow(previous, next) ? previous : next));
+        },
         // Surface listeners start before WASM loading finishes and the terminal handler exists.
         onContextMenu: (event) => {
           if (terminalRef.current) void showTerminalContextMenu(event);
