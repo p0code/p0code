@@ -21,18 +21,32 @@ const STARVATION_MILLIS = 30_000;
 // Bounds snapshots held across stream queues; a full backlog makes streams wait to read more.
 const MAX_QUEUED = 4 * MAX_EVENTS;
 
-// Fast structural byte estimator for batch-budget accounting; avoids JSON.stringify on every delta.
+// JSON size of a string, never below what JSON.stringify writes: escapes grow quotes,
+// backslashes, control characters and lone surrogates.
+function jsonStringBytes(value: string): number {
+  let extra = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20) extra += 5;
+    else if (code === 0x22 || code === 0x5c) extra += 1;
+    else if (code >= 0xd800 && code <= 0xdfff) extra += 3;
+  }
+  return Buffer.byteLength(value) + 2 + extra;
+}
+
+// Fast structural byte estimate for batch-budget accounting; avoids JSON.stringify on every
+// delta and never undercounts, so a batch stays inside its byte budget.
 function estimateJsonBytes(value: unknown, depth = 0): number {
   if (value === null || value === undefined) return 4;
   switch (typeof value) {
     case "string":
-      return Buffer.byteLength(value) + 2;
+      return jsonStringBytes(value);
     case "number":
-      return 8;
+      return String(value).length;
     case "boolean":
       return value ? 4 : 5;
     case "object": {
-      if (depth >= 12) return 32;
+      if (depth >= 12) return Buffer.byteLength(JSON.stringify(value) ?? "null");
       if (Array.isArray(value)) {
         let total = 2;
         for (let i = 0; i < value.length; i += 1) {
@@ -50,7 +64,7 @@ function estimateJsonBytes(value: unknown, depth = 0): number {
         if (entry === undefined) continue;
         if (!first) total += 1;
         first = false;
-        total += Buffer.byteLength(key) + 3 + estimateJsonBytes(entry, depth + 1);
+        total += jsonStringBytes(key) + 1 + estimateJsonBytes(entry, depth + 1);
       }
       return total;
     }

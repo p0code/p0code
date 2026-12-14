@@ -52,9 +52,12 @@ function parseCpuList(list: string): ReadonlySet<number> | null {
   return cpus;
 }
 
+/** /proc/stat counts clock ticks and os.cpus() milliseconds, so two readings compare only within one. */
+type CpuSource = "proc" | "os";
+
 // os.cpus() compacts online CPUs, so its indices are not CPU ids; /proc/stat lines are keyed.
 function pinnedCpu(stat: string, allowed: ReadonlySet<number>) {
-  const cpu = { idle: 0, total: 0, count: 0 };
+  const cpu = { idle: 0, total: 0, count: 0, source: "proc" as CpuSource };
   for (const [, id, fields] of stat.matchAll(/^cpu(\d+) (.+)$/gm)) {
     if (!allowed.has(Number(id))) continue;
     const counters = (fields ?? "").trim().split(/\s+/).map(Number);
@@ -77,7 +80,7 @@ function readCpu() {
     }),
     { idle: 0, total: 0 },
   );
-  return { ...cpu, count: cpus.length };
+  return { ...cpu, count: cpus.length, source: "os" as CpuSource };
 }
 
 interface CpuLimit {
@@ -1114,6 +1117,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       now - recent.at >= 200 &&
       now - recent.at <= 10_000 &&
       recent.count === cpu.count &&
+      recent.source === cpu.source &&
       (recent.usage === null) === (cpu.usage === null)
     ) {
       previousCpu = recent;

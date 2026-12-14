@@ -6,7 +6,10 @@ import {
   UsageDay,
   type UsageTokenTotals,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -19,20 +22,26 @@ const RATE_PER_TOKEN: Readonly<Record<string, number>> = { "model-a": 0.001, "mo
 
 // Prices every token class at one flat rate, so a test reads its expected cost off the token sum.
 const priceCalls: Array<ReadonlyArray<{ readonly model: string; readonly tokens: number }>> = [];
+// Runs before each pricing call, so a test can hold a cost read open.
+let priceGate: Effect.Effect<void> = Effect.void;
 const fakeUsage = Layer.mock(UsageService.UsageService)({
   priceModelTotals: (inputs) =>
-    Effect.sync(() => {
-      const tokens = (totals: UsageTokenTotals) =>
-        totals.uncachedInputTokens +
-        totals.cachedInputTokens +
-        totals.cacheCreationTokens +
-        totals.outputTokens;
-      priceCalls.push(inputs.map(({ model, totals }) => ({ model, tokens: tokens(totals) })));
-      return inputs.map(({ model, totals }) => {
-        const rate = RATE_PER_TOKEN[model];
-        return rate === undefined ? null : tokens(totals) * rate;
-      });
-    }),
+    Effect.suspend(() => priceGate).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          const tokens = (totals: UsageTokenTotals) =>
+            totals.uncachedInputTokens +
+            totals.cachedInputTokens +
+            totals.cacheCreationTokens +
+            totals.outputTokens;
+          priceCalls.push(inputs.map(({ model, totals }) => ({ model, tokens: tokens(totals) })));
+          return inputs.map(({ model, totals }) => {
+            const rate = RATE_PER_TOKEN[model];
+            return rate === undefined ? null : tokens(totals) * rate;
+          });
+        }),
+      ),
+    ),
 });
 
 const layer = ProjectCostService.layer.pipe(
@@ -375,6 +384,38 @@ describe("ProjectCostService", () => {
       assert.strictEqual(priceCalls.length, calls + 2);
     }).pipe(Effect.provide(layer)),
   );
+  it.effect("keeps a shared read going when the caller that started it is interrupted", () =>
+    Effect.gen(function* () {
+      yield* seedThread("thread-1", PROJECT, "model-a");
+      yield* seedTurn("thread-1", usage({ inputTokens: 100, outputTokens: 0 }));
+      const service = yield* ProjectCostService.ProjectCostService;
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      priceGate = Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+      );
+
+      const first = yield* service.readProjectCost({ projectId: PROJECT }).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      // Started at once, so it joins the read already in flight rather than starting its own.
+      const second = yield* service
+        .readProjectCost({ projectId: PROJECT })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Fiber.interrupt(first);
+      priceGate = Effect.void;
+      yield* Deferred.succeed(release, undefined);
+
+      const exit = yield* Fiber.await(second);
+      assert.isTrue(Exit.isSuccess(exit), "the surviving reader must not inherit the interrupt");
+      const cost = yield* exit;
+      assert.closeTo(cost.project.costUsd, 100 * 0.001, 1e-9);
+      const calls = priceCalls.length;
+      const cached = yield* service.readProjectCost({ projectId: PROJECT });
+      assert.strictEqual(cached, cost);
+      assert.strictEqual(priceCalls.length, calls);
+    }).pipe(Effect.provide(layer)),
+  );
+
   describe("readCostBreakdown", () => {
     const seedSpend = Effect.gen(function* () {
       yield* seedThread("thread-1", PROJECT, "model-a", "Big refactor");
