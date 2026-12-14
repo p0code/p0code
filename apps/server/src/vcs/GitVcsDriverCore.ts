@@ -9612,6 +9612,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         "GitVcsDriver.refreshCheckedOutBranch.status",
         input.cwd,
         [
+          ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
           "status",
           "--porcelain",
           "--",
