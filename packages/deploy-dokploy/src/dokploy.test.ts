@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts";
 import { type DeployProviderStorage } from "@t3tools/plugin-api";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -419,6 +420,232 @@ describe("Dokploy deploy provider", () => {
       }).pipe(Effect.scoped, Effect.provide(test.layer));
     },
   );
+
+  describe("slow queues and pruned records", () => {
+    type Record = {
+      deploymentId: string;
+      status: "running" | "done" | "error" | "cancelled";
+      createdAt: string;
+    };
+    const queueFixture = () => {
+      const state = {
+        records: [] as Record[],
+        upload: "ok" as "ok" | "reject" | "lost",
+        // Hold the next upload / domain lookup until released, to land other calls in between.
+        hold: undefined as
+          | { route: string; entered: () => void; release: Promise<void> }
+          | undefined,
+      };
+      const test = fixture(async (request) => {
+        const route = new URL(request.url).pathname;
+        const hold = state.hold;
+        if (hold?.route === route) {
+          state.hold = undefined;
+          hold.entered();
+          await hold.release;
+        }
+        switch (route) {
+          case "/api/project.all":
+            return json([]);
+          case "/api/deployment.all":
+            return json(state.records);
+          case "/api/application.dropDeployment":
+            if (state.upload === "lost") throw new Error("connection reset");
+            return state.upload === "reject" ? json({}, 400) : json(true);
+          case "/api/application.one":
+            return json({
+              applicationId: "existing",
+              domains: [{ host: "site.example.com", https: true, path: "api" }],
+            });
+          default:
+            throw new Error("Unexpected route");
+        }
+      });
+      return { state, test };
+    };
+    const job = (n: number, status: Record["status"] = "running"): Record => ({
+      deploymentId: `job-${n}`,
+      status,
+      createdAt: `2026-12-14T00:0${n}:00Z`,
+    });
+    const setup = (test: ReturnType<typeof queueFixture>["test"]) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        yield* fs.writeFileString(path.join(root, "index.html"), "test");
+        const provider = yield* createDokployDeployProvider({ storage: test.storage });
+        yield* provider.link({ account, token });
+        const input = {
+          account,
+          target: { kind: "docker-app" as const, id: "existing" },
+          source: { kind: "local-build" as const, projectRoot: root },
+          environment: "production" as const,
+        };
+        const status = (deploymentId: string) =>
+          provider.deploymentStatus({ account, deploymentId });
+        return { provider, input, status };
+      });
+
+    it.effect("keeps a slow queue queued and gives records to uploads in order", () => {
+      const { state, test } = queueFixture();
+      return Effect.gen(function* () {
+        const { provider, input, status } = yield* setup(test);
+        const first = yield* provider.deploy(input);
+        // A stored path without its leading slash still makes a real URL.
+        assert.equal(first.url, "https://site.example.com/api");
+        yield* TestClock.adjust("10 minutes");
+        // Dokploy creates the record only when its worker starts the job; a busy queue is not a failure.
+        const stalled = yield* status(first.deploymentId);
+        assert.equal(stalled.state, "queued");
+        assert.include(stalled.message ?? "", "waiting behind other builds");
+        const second = yield* provider.deploy(input);
+        yield* TestClock.adjust("10 minutes");
+        const third = yield* provider.deploy(input);
+        // Only the oldest upload has started: the newer ones must not take its record.
+        state.records = [job(1)];
+        assert.equal((yield* status(third.deploymentId)).state, "queued");
+        assert.equal((yield* status(second.deploymentId)).state, "queued");
+        assert.equal((yield* status(first.deploymentId)).state, "building");
+        // Newest polled first, before the middle one has stored its record.
+        state.records = [job(1, "done"), job(2), job(3)];
+        assert.equal((yield* status(third.deploymentId)).state, "building");
+        state.records = [job(1, "done"), job(2, "error"), job(3, "done")];
+        assert.equal((yield* status(third.deploymentId)).state, "ready");
+        assert.equal((yield* status(second.deploymentId)).state, "error");
+        assert.equal((yield* status(first.deploymentId)).state, "ready");
+        // Dokploy prunes old records; a deploy already seen finishing keeps its outcome.
+        state.records = [job(3, "done")];
+        const pruned = yield* status(first.deploymentId);
+        assert.equal(pruned.state, "ready");
+        assert.equal(pruned.message, undefined);
+        assert.equal((yield* status(second.deploymentId)).state, "error");
+        yield* provider.unlink(account);
+        assert.equal(test.stored.size, 0);
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    });
+
+    it.effect("gives an unpolled older upload its record even after the hour", () => {
+      const { state, test } = queueFixture();
+      return Effect.gen(function* () {
+        const { provider, input, status } = yield* setup(test);
+        const older = yield* provider.deploy(input);
+        yield* TestClock.adjust("11 minutes");
+        const newer = yield* provider.deploy(input);
+        yield* TestClock.adjust("50 minutes");
+        // Both jobs started while nobody was looking; the newer row is polled first.
+        state.records = [job(1, "done"), job(2)];
+        assert.equal((yield* status(newer.deploymentId)).state, "building");
+        // Dokploy prunes the older record before its row is ever polled; its outcome was kept.
+        state.records = [job(2)];
+        assert.equal((yield* status(older.deploymentId)).state, "ready");
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    });
+
+    it.effect("doesn't give up on an upload that finishes just before the ten-minute mark", () => {
+      const { state, test } = queueFixture();
+      return Effect.gen(function* () {
+        const { provider, input, status } = yield* setup(test);
+        const earlier = yield* provider.deploy(input);
+        state.records = [job(1)];
+        assert.equal((yield* status(earlier.deploymentId)).state, "building");
+        const hold = (route: string) => {
+          let entered = () => {};
+          let release = () => {};
+          const reached = new Promise<void>((resolve) => (entered = resolve));
+          state.hold = {
+            route,
+            entered,
+            release: new Promise<void>((resolve) => (release = resolve)),
+          };
+          return { reached, release };
+        };
+        const upload = hold("/api/application.dropDeployment");
+        const sending = yield* provider.deploy(input).pipe(Effect.forkScoped);
+        yield* Effect.promise(() => upload.reached);
+        yield* TestClock.adjust("599 seconds");
+        const lookup = hold("/api/application.one");
+        upload.release();
+        yield* Effect.promise(() => lookup.reached);
+        yield* TestClock.adjust("2 seconds");
+        // Another row's poll matches records while the deploy is still looking up its URL.
+        yield* status(earlier.deploymentId);
+        lookup.release();
+        const later = yield* Fiber.join(sending);
+        const waiting = yield* status(later.deploymentId);
+        assert.equal(waiting.state, "queued");
+        assert.equal(waiting.message, undefined);
+        state.records = [job(1), job(2)];
+        assert.equal((yield* status(later.deploymentId)).state, "building");
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    });
+
+    it.effect("shows an upload the previous build already gave up on as an error", () => {
+      const { test } = queueFixture();
+      return Effect.gen(function* () {
+        const { status } = yield* setup(test);
+        // Stored by the build before waiting lists: no record, no outcome, no longer pending.
+        const digest = yield* Effect.promise(() =>
+          crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(JSON.stringify([account.accountId, "deployment:legacy"])),
+          ),
+        );
+        test.stored.set(
+          Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+          JSON.stringify({
+            origin: account.teamId,
+            applicationId: "existing",
+            previousIds: [],
+            submittedAt: 0,
+          }),
+        );
+        yield* TestClock.adjust("12 minutes");
+        const legacy = yield* status("legacy");
+        assert.equal(legacy.state, "error");
+        assert.include(legacy.message ?? "", "within ten minutes");
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    });
+
+    it.effect("stops waiting after an hour and keeps the queue through a rejected upload", () => {
+      const { state, test } = queueFixture();
+      return Effect.gen(function* () {
+        const { provider, input, status } = yield* setup(test);
+        const dropped = yield* provider.deploy(input);
+        yield* TestClock.adjust("10 minutes");
+        state.upload = "reject";
+        assert.equal((yield* provider.deploy(input).pipe(Effect.result))._tag, "Failure");
+        state.upload = "ok";
+        const next = yield* provider.deploy(input);
+        yield* TestClock.adjust("50 minutes");
+        // Dokploy never started the first upload; after an hour it stops holding a place in line.
+        const given = yield* status(dropped.deploymentId);
+        assert.equal(given.state, "error");
+        assert.include(given.message ?? "", "after an hour");
+        state.records = [job(1)];
+        assert.equal((yield* status(next.deploymentId)).state, "building");
+        assert.equal((yield* status(dropped.deploymentId)).state, "error");
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    });
+
+    it.effect("drops the lost-upload warning once the record appears and after pruning", () => {
+      const { state, test } = queueFixture();
+      return Effect.gen(function* () {
+        const { provider, input, status } = yield* setup(test);
+        state.upload = "lost";
+        const lost = yield* provider.deploy(input);
+        assert.include((yield* status(lost.deploymentId)).message ?? "", "confirmation was lost");
+        state.records = [job(1, "cancelled")];
+        const found = yield* status(lost.deploymentId);
+        assert.equal(found.state, "canceled");
+        assert.equal(found.message, undefined);
+        state.records = [];
+        const pruned = yield* status(lost.deploymentId);
+        assert.equal(pruned.state, "canceled");
+        assert.equal(pruned.message, undefined);
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    });
+  });
 
   it.effect(
     "recovers auto-create initialization/deletion, isolates preview, and keeps real domain URLs",
