@@ -124,6 +124,12 @@ export function useEnvironmentQueryIsNewer(
   );
 }
 
+/** Refreshes queries something else already shows, without mounting (and so fetching) them. */
+export function useEnvironmentQueryRefreshIfShown(): (atom: QueryResultAtom) => void {
+  const registry = useContext(RegistryContext);
+  return (atom) => registry.refresh(atom);
+}
+
 /** Returns refresh and call-time pending state without subscribing to it. */
 export function useEnvironmentQueryRefresh<A, E>(
   atom: Atom.Atom<AsyncResult.AsyncResult<A, E>> | null,

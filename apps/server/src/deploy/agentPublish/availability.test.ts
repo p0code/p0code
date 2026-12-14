@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { AGENT_PUBLISH_PROVIDERS, pickPublishAgent } from "./availability.ts";
+import { AGENT_PUBLISH_PROVIDERS, pickPublishAgent, publishInstanceName } from "./availability.ts";
 
 const checkedAt = "2026-12-10T10:00:00.000Z";
 const now = Date.parse(checkedAt);
@@ -57,6 +57,62 @@ describe("pickPublishAgent", () => {
     if (choice.ok) expect(choice.agent.model).toBe("claude-opus-5-5");
   });
 
+  it("keeps publishing pinned to the chosen instance, including when it becomes unavailable", () => {
+    const pinned = provider({
+      instanceId: ProviderInstanceId.make("claude_school"),
+      displayName: "School",
+    });
+    const input = {
+      spec: claudeArtifacts,
+      providers: [provider(), pinned],
+      now,
+      instanceId: pinned.instanceId,
+    };
+    const chosen = pickPublishAgent(input);
+    expect(chosen.ok && chosen.agent.provider.instanceId).toBe(pinned.instanceId);
+    const unavailable = pickPublishAgent({
+      ...input,
+      providers: [provider(), { ...pinned, enabled: false }],
+    });
+    expect(unavailable).toEqual({ ok: false, reason: "Turn on School in Settings → Providers." });
+    const removed = pickPublishAgent({ ...input, providers: [provider()] });
+    expect(removed.ok).toBe(false);
+  });
+
+  it("names unnamed instances distinctly so two publish accounts do not collide", () => {
+    const extra = provider({ instanceId: ProviderInstanceId.make("claudeAgent_denny") });
+    expect(publishInstanceName(claudeArtifacts, provider())).toBe("Claude");
+    expect(publishInstanceName(claudeArtifacts, extra)).toBe("Claude Agent Denny");
+    const choice = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [provider(), extra],
+      now,
+      instanceId: extra.instanceId,
+    });
+    expect(choice.ok).toBe(true);
+    const disabled = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [provider(), { ...extra, enabled: false }],
+      now,
+      instanceId: extra.instanceId,
+    });
+    expect(disabled).toEqual({
+      ok: false,
+      reason: "Turn on Claude Agent Denny in Settings → Providers.",
+    });
+  });
+
+  it("keeps same-named instances apart in stored labels", () => {
+    const a = provider({ displayName: "Work" });
+    const b = provider({
+      instanceId: ProviderInstanceId.make("claude_work"),
+      displayName: "Work",
+    });
+    expect(publishInstanceName(claudeArtifacts, a, [a, b])).toBe("Work (Claude Agent)");
+    expect(publishInstanceName(claudeArtifacts, b, [a, b])).toBe("Work (Claude Work)");
+    expect(publishInstanceName(claudeArtifacts, a)).toBe("Work");
+  });
+
   it("says how to add a provider when none is set up", () => {
     const choice = pickPublishAgent({ spec: claudeArtifacts, providers: [], now });
     expect(choice).toEqual({
@@ -79,6 +135,21 @@ describe("pickPublishAgent", () => {
     });
     expect(signedOut.ok).toBe(false);
     if (!signedOut.ok) expect(signedOut.reason).toContain("not signed in");
+  });
+
+  it("keeps the provider's actual failure for pinned and automatic selection", () => {
+    for (const instanceId of [undefined, "claudeAgent"]) {
+      const input = { spec: claudeArtifacts, now, instanceId };
+      const unavailable = provider({ availability: "unavailable", unavailableReason: "Offline" });
+      expect(pickPublishAgent({ ...input, providers: [unavailable] })).toMatchObject({
+        ok: false,
+        reason: "Claude: Offline",
+      });
+      expect(pickPublishAgent({ ...input, providers: [provider({ models: [] })] })).toMatchObject({
+        ok: false,
+        reason: "Claude has no model to publish with.",
+      });
+    }
   });
 
   it("refuses an account whose usage window is exhausted, and says when it refills", () => {

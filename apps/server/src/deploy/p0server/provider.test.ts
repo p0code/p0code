@@ -536,6 +536,7 @@ describe("p0server provider", () => {
       );
       const status = yield* provider.status(ACCOUNT);
       assert.strictEqual(status.state, "expired");
+      assert.strictEqual(status.identity, "https://p0s.example.com");
       assert.strictEqual((yield* provider.status({ accountId: "other" })).state, "unlinked");
     }).pipe(Effect.provide(server.layer));
   });

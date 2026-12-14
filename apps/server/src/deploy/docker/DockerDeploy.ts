@@ -174,7 +174,7 @@ const make = Effect.gen(function* () {
     if (!(yield* enabled)) {
       return yield* fail(
         "disabled",
-        "Docker deploys are off on this environment. Add Docker under Settings → Deploy to turn them on.",
+        "Local Docker deploys require an account linked before this target was retired. For a new container deploy, link Your server (p0server) under Settings → Deploy.",
       );
     }
   });
