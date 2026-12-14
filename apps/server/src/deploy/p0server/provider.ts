@@ -662,7 +662,7 @@ const ServerView = Schema.Struct({
 });
 type ServerView = typeof ServerView.Type;
 
-export const P0SERVER_REINSTALL_HINT = "Re-run the installer once to enable updates from p0code.";
+const P0SERVER_REINSTALL_HINT = "Re-run the installer once to enable updates from p0code.";
 
 const bare = (version: string) => version.trim().replace(/^v/, "");
 const retryableUpdateStatus = (status: number) =>
