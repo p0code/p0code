@@ -261,6 +261,15 @@ const make = Effect.gen(function* () {
       yield* stored(
         sql.withTransaction(
           Effect.gen(function* () {
+            // Projects the target already maps stay with it; their pending approvals from the
+            // source account are superseded and dropped with its leftover mappings below.
+            const superseded = yield* sql<{ readonly project_id: string }>`
+              SELECT project_id FROM deploy_project_mappings
+              WHERE account_id = ${fromId}
+                AND project_id IN (
+                  SELECT project_id FROM deploy_project_mappings WHERE account_id = ${toId}
+                )`;
+            const supersededProjects = new Set(superseded.map((row) => row.project_id));
             yield* sql`
               UPDATE deploy_project_mappings SET account_id = ${toId}
               WHERE account_id = ${fromId}
@@ -281,14 +290,35 @@ const make = Effect.gen(function* () {
               readonly request_json: string;
             }>`SELECT id, approval_json, request_json FROM deploy_approvals WHERE account_id = ${fromId}`;
             for (const row of rows) {
-              const held = yield* stored(heldOf(row));
-              if (held.approval.accountId !== fromId) continue;
+              const held = yield* stored(heldOf(row)).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning(
+                    "Skipping an unreadable deploy approval while merging accounts",
+                    {
+                      cause,
+                    },
+                  ).pipe(Effect.as(null)),
+                ),
+              );
+              if (held === null || held.approval.accountId !== fromId) continue;
+              if (supersededProjects.has(held.approval.projectId)) {
+                yield* sql`DELETE FROM deploy_approvals WHERE id = ${held.approval.id}`;
+                continue;
+              }
               const approvalJson = yield* stored(
                 encodeApproval({ ...held.approval, accountId: toId }),
               );
+              // The held request names its account too, and approving runs it as-is.
+              const request = yield* stored(
+                encodeRequest(
+                  "rollback" in held
+                    ? { operation: "rollback" as const, input: held.rollback }
+                    : { ...held.request, accountId: toId },
+                ),
+              );
               yield* sql`
                 UPDATE deploy_approvals
-                SET account_id = ${toId}, approval_json = ${approvalJson}
+                SET account_id = ${toId}, approval_json = ${approvalJson}, request_json = ${request}
                 WHERE id = ${held.approval.id}`;
             }
           }),

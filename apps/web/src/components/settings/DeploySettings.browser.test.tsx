@@ -83,6 +83,8 @@ vi.mock("../../localApi", async (importOriginal) => ({
 const mocks = vi.hoisted(() => ({
   overview: null as DeployOverview | null,
   overviewAll: null as DeployOverview | null,
+  agentInstances: null as ReadonlyArray<ServerProvider> | null,
+  allowLink: true as boolean,
   cliStatus: null as DeployCliStatus | null,
   cliLogin: null as DeployCliLoginEvent | null,
   commandCalls: [] as Array<{ readonly name: string; readonly input: unknown }>,
@@ -131,9 +133,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../state/deploy", async () => {
   const { Atom: ReactAtom } = await import("effect/reactivity");
   const allow = ReactAtom.make(true);
+  const deny = ReactAtom.make(false);
   const makeCommand = (name: string) => ({
     __name: name,
-    permissionAtom: () => allow,
+    permissionAtom: () => (mocks.allowLink === false ? deny : allow),
   });
   return {
     deployEnvironment: {
@@ -254,7 +257,7 @@ const agentInstance: ServerProvider = {
 
 vi.mock("../../state/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/environments")>()),
-  useEnvironmentProviders: () => new Map([[ENV, [agentInstance]]]),
+  useEnvironmentProviders: () => new Map([[ENV, mocks.agentInstances ?? [agentInstance]]]),
 }));
 
 vi.mock("../../state/entities", () => ({
@@ -291,6 +294,8 @@ vi.mock("../../hooks/useSettings", () => ({
 function setup(overview: DeployOverview = OVERVIEW, overviewAll: DeployOverview | null = null) {
   mocks.overview = overview;
   mocks.overviewAll = overviewAll;
+  mocks.agentInstances = null;
+  mocks.allowLink = true;
   mocks.cliStatus = null;
   mocks.cliLogin = null;
   mocks.commandCalls = [];
@@ -801,6 +806,15 @@ describe("DeploySettingsPanel", () => {
         },
       ],
     });
+    // A usable instance sorts first, so only pin preselection can pick inst-new here.
+    mocks.agentInstances = [
+      {
+        ...agentInstance,
+        instanceId: ProviderInstanceId.make("inst-first"),
+        displayName: "Claude (first account)",
+      },
+      agentInstance,
+    ];
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
@@ -816,6 +830,25 @@ describe("DeploySettingsPanel", () => {
         teamId: "inst-new",
       },
     });
+  });
+
+  it("can leave Show all even after the manage permission goes away", async () => {
+    setup({
+      ...OVERVIEW,
+      otherProfileAccounts: [{ ...OVERVIEW.accounts[1]!, id: "acc-hidden", profileIds: [HOME] }],
+    });
+    await using screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Show all", exact: true }));
+    await expect.element(page.getByTestId("deploy-account-acc-hidden")).toBeVisible();
+
+    mocks.allowLink = false;
+    await screen.rerender(<DeploySettingsPanel preselect={{}} />);
+    await userEvent.click(page.getByRole("button", { name: "Show current profile", exact: true }));
+    await expect
+      .element(page.getByText("Current profile: Work. Includes accounts used in all profiles."))
+      .toBeVisible();
   });
 
   it("offers the target picker in the selected project's Deploy dialog", async () => {

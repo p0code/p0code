@@ -679,6 +679,8 @@ const make = Effect.gen(function* () {
         profileIds: input.profileIds ?? (profile === null ? [] : [profile]),
         createdAt: DateTime.formatIso(yield* DateTime.now),
       });
+    } else if (existing.enabled === false) {
+      yield* store.updateAccount(accountId, { enabled: true });
     }
     return {
       accountId,
@@ -942,6 +944,7 @@ const make = Effect.gen(function* () {
             }
             returned = refreshed;
           }
+          if (!created) yield* store.repointAccount(account.id, twin.id);
           yield* provider.unlink(refOf(account)).pipe(
             Effect.catch(() =>
               Effect.logWarning("Could not clear a duplicate deploy account's storage", {
@@ -949,7 +952,6 @@ const make = Effect.gen(function* () {
               }),
             ),
           );
-          if (!created) yield* store.repointAccount(account.id, twin.id);
           yield* store.deleteAccount(account.id);
           yield* revealAccount(twin);
           return { accountId: twin.id, result: returned, existing: true };

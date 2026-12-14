@@ -811,6 +811,14 @@ describe("DeployService", () => {
           accountId: second.accountId,
           sourceKind: "git",
         });
+        const held = yield* deploy.start({
+          projectId: OTHER_PROJECT,
+          accountId: second.accountId,
+          sourceKind: "git",
+          threadId: ASKING,
+        });
+        assert.strictEqual(held._tag, "approval-required");
+        if (held._tag !== "approval-required") return;
         // Credential providers cannot undo the fresh sign-in, so the clicked account merges
         // into the account that already holds this identity, with the new token on it.
         const merged = yield* deploy.link({
@@ -835,7 +843,82 @@ describe("DeployService", () => {
             (record) => record.accountId === first.accountId && record.projectId === OTHER_PROJECT,
           ),
         );
+        // Its pending approval moved too, request included, and still approves onto the twin.
+        assert.strictEqual(
+          overview.approvals.find((approval) => approval.id === held.approval.id)?.accountId,
+          first.accountId,
+        );
+        const decided = yield* deploy.decideApproval({
+          approvalId: held.approval.id,
+          approve: true,
+        });
+        assert.isTrue(
+          typeof (decided as { deploymentId?: string } | null)?.deploymentId === "string",
+        );
         yield* deploy.unlink(first.accountId);
+      }),
+    );
+
+    it.effect("keeps an existing account when moving its sign-in onto the twin fails", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const first = yield* linkAccount({
+          teamId: "team_keep_first",
+          token: TOKEN + "-identity",
+        });
+        const second = yield* linkAccount({
+          teamId: "team_keep_second",
+          token: TOKEN + "-identity",
+        });
+        yield* deploy.mapProject({
+          projectId: OTHER_PROJECT,
+          mapping: target(second.accountId),
+        });
+        // The clicked account holds no token yet, so its own re-sign-in succeeds; the twin's
+        // re-sign-in with the same refresh-failing token is the one that fails.
+        storageByPlugin.get("fake-deploy")?.delete(`token:${second.accountId}`);
+        assert.strictEqual(
+          yield* reasonOf(
+            deploy.link({
+              pluginId: "fake-deploy",
+              accountId: second.accountId,
+              teamId: "team_keep_first",
+              token: TOKEN + "-identity-refresh-failed",
+            }),
+          ),
+          "provider-failed",
+        );
+        const overview = yield* deploy.overview;
+        assert.isTrue(overview.accounts.some((a) => a.id === second.accountId));
+        assert.strictEqual(overview.mappings[OTHER_PROJECT]?.accountId, second.accountId);
+        assert.strictEqual(
+          overview.accounts.find((a) => a.id === first.accountId)?.status.state,
+          "linked",
+        );
+        yield* deploy.unlink(first.accountId);
+        yield* deploy.unlink(second.accountId);
+      }),
+    );
+
+    it.effect("re-enables a disabled account signed in again directly", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const linked = yield* linkAccount({
+          teamId: "team_reenable",
+          token: TOKEN + "-identity",
+        });
+        yield* deploy.updateAccount({ accountId: linked.accountId, enabled: false });
+        yield* deploy.link({
+          pluginId: "fake-deploy",
+          accountId: linked.accountId,
+          teamId: "team_reenable",
+          token: TOKEN + "-identity-new",
+        });
+        assert.notStrictEqual(
+          (yield* deploy.overview).accounts.find((a) => a.id === linked.accountId)?.enabled,
+          false,
+        );
+        yield* deploy.unlink(linked.accountId);
       }),
     );
 
