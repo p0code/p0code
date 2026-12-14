@@ -106,9 +106,11 @@ export const primaryServerLegacyThreadMigrationAtom = Atom.make(
   },
 ).pipe(Atom.withLabel("web-primary-server-legacy-thread-migration"));
 
-export const primaryServerSettingsAtom = Atom.make(
-  (get): ServerSettings => get(primaryServerConfigAtom)?.settings ?? DEFAULT_SERVER_SETTINGS,
-).pipe(Atom.withLabel("web-primary-server-settings"));
+export const primaryServerSettingsAtom = Atom.make((get): ServerSettings => {
+  const environmentId = get(primaryEnvironmentIdAtom);
+  if (environmentId === null) return DEFAULT_SERVER_SETTINGS;
+  return get(serverEnvironment.settingsValueAtom(environmentId)) ?? DEFAULT_SERVER_SETTINGS;
+}).pipe(Atom.withLabel("web-primary-server-settings"));
 
 export const primaryServerProvidersAtom = Atom.make(
   (get): ReadonlyArray<ServerProvider> =>

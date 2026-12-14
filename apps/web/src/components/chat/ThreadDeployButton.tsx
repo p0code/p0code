@@ -117,13 +117,15 @@ export function ThreadDeployButton({
 
   const summary = projectDeploySummary(overview, projectId);
   const latest = summary?.latestDeployment ?? null;
+  const needsLiveStatus =
+    latest !== null && latest.state !== "ready" && latest.state !== "canceled";
   const status = useEnvironmentQuery(
-    latest === null
-      ? null
-      : deployEnvironment.deploymentStatus({
+    needsLiveStatus
+      ? deployEnvironment.deploymentStatus({
           environmentId,
           input: { accountId: latest.accountId, deploymentId: latest.deploymentId },
-        }),
+        })
+      : null,
   );
   const dockerProvider = overview?.providers.find(
     (provider) =>
