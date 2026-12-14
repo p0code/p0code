@@ -269,7 +269,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         : undefined;
       if (installRecord !== undefined) return Effect.succeed(installRecord);
       return path === "/missing/resources/package-type" && options.packageType !== undefined
-        ? Effect.succeed(options.packageType)
+        ? Effect.succeed(`${options.packageType}\n`)
         : Effect.fail(
             PlatformError.systemError({
               module: "FileSystem",

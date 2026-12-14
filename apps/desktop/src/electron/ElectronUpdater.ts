@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
-import { AppImageUpdater, autoUpdater, DebUpdater } from "electron-updater";
+import { AppImageUpdater, autoUpdater, DebUpdater, RpmUpdater } from "electron-updater";
 import * as Electron from "electron";
 import { MacGitHubUpdater } from "../updates/MacGitHubUpdater.ts";
 
@@ -41,7 +41,7 @@ const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
   };
 };
 
-interface DebUpdaterInternals {
+interface LinuxUpdaterInternals {
   readonly installerPath: string | null;
   readonly downloadedUpdateHelper: { readonly downloadedFileInfo: unknown } | null;
   quitAndInstallCalled: boolean;
@@ -52,27 +52,31 @@ interface DebUpdaterInternals {
     error: (message: string) => void;
   };
   hasCommand: (cmd: string) => boolean;
-  detectPackageManager: (pms: Array<string>) => string;
+  detectPackageManager: <T extends string>(pms: Array<T>) => T;
   runCommandWithSudoIfNeeded: (commandWithArgs: Array<string>) => string;
   spawnSyncLog: (cmd: string, args?: Array<string>, env?: object) => string;
   sanitizeEnvPath: (envPath: string) => string;
   doInstall: (options: { readonly isForceRunAfter: boolean }) => boolean;
 }
 
-// DebUpdater runs pkexec/sudo and dpkg through spawnSync, which freezes the main thread for the
+// LinuxUpdater runs pkexec/sudo and the installer through spawnSync, which freezes the main thread for the
 // whole polkit prompt and install. This resolves the exact command it would run (sudo choice,
 // quoting, PATH sanitizing) and runs it asynchronously instead.
-const runWithSudoInBackground = (updater: DebUpdaterInternals, commandWithArgs: Array<string>) => {
+const runWithSudoInBackground = (
+  updater: LinuxUpdaterInternals,
+  commandWithArgs: Array<string>,
+) => {
+  const spawnSyncLog = updater.spawnSyncLog;
   let resolved: { cmd: string; args: Array<string> } | undefined;
   updater.spawnSyncLog = function (cmd, args = [], env) {
-    if (cmd === "command") return DebUpdater.prototype["spawnSyncLog"].call(this, cmd, args, env);
+    if (cmd === "command") return spawnSyncLog.call(this, cmd, args, env);
     resolved = { cmd, args };
     return "";
   };
   try {
     updater.runCommandWithSudoIfNeeded(commandWithArgs);
   } finally {
-    delete (updater as Partial<DebUpdaterInternals>).spawnSyncLog;
+    delete (updater as Partial<LinuxUpdaterInternals>).spawnSyncLog;
   }
   const { cmd, args } = resolved!;
   updater._logger.info(`Executing: ${cmd} with args: ${args}`);
@@ -95,39 +99,51 @@ const runWithSudoInBackground = (updater: DebUpdaterInternals, commandWithArgs: 
   });
 };
 
-const installDebInBackground = async (
-  updater: DebUpdaterInternals,
+const installLinuxPackageInBackground = async (
+  packageUpdater: DebUpdater | RpmUpdater,
   isSilent: boolean,
   isForceRunAfter: boolean,
 ) => {
+  const updater = packageUpdater as unknown as LinuxUpdaterInternals;
   if (updater.quitAndInstallCalled) return;
   const installerPath = updater.installerPath;
   if (installerPath === null || updater.downloadedUpdateHelper?.downloadedFileInfo == null) {
     throw new Error("No update filepath provided, can't quit and install");
   }
-  if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
-    throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
-  }
-  // Only the first command is recorded: the runner never throws, so upstream's fallback never runs.
+  // The upstream runner is synchronous, so handle dpkg's failure asynchronously below.
   let install: Array<string> | undefined;
-  DebUpdater.installWithCommandRunner(
-    updater.detectPackageManager(["dpkg", "apt"]) as "dpkg" | "apt",
-    installerPath,
-    (commandWithArgs) => {
-      install ??= commandWithArgs;
-    },
-    updater._logger,
-  );
+  const recordInstall = (command: Array<string>) => {
+    install = command;
+  };
+  if (packageUpdater instanceof RpmUpdater) {
+    RpmUpdater.installWithCommandRunner(
+      updater.detectPackageManager(["zypper", "dnf", "yum", "rpm"]),
+      installerPath,
+      recordInstall,
+      updater._logger,
+    );
+  } else {
+    if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
+      throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
+    }
+    DebUpdater.installWithCommandRunner(
+      updater.detectPackageManager(["dpkg", "apt"]),
+      installerPath,
+      recordInstall,
+      updater._logger,
+    );
+  }
+  if (!install) throw new Error("No package install command provided");
   updater.quitAndInstallCalled = true;
   try {
-    await runWithSudoInBackground(updater, install!).catch((error) => {
-      if (install![0] !== "dpkg") throw error;
-      updater._logger.warn(String(error instanceof Error ? error.message : error));
-      updater._logger.warn(
-        "dpkg installation failed, trying to fix broken dependencies with apt-get",
-      );
-      return runWithSudoInBackground(updater, ["apt-get", "install", "-f", "-y"]);
-    });
+    await runWithSudoInBackground(updater, install);
+  } catch (error) {
+    if (install[0] !== "dpkg") throw error;
+    updater._logger.warn(String(error instanceof Error ? error.message : error));
+    updater._logger.warn(
+      "dpkg installation failed, trying to fix broken dependencies with apt-get",
+    );
+    await runWithSudoInBackground(updater, ["apt-get", "install", "-f", "-y"]);
   } finally {
     updater.quitAndInstallCalled = false;
   }
@@ -137,9 +153,9 @@ const installDebInBackground = async (
     return true;
   };
   try {
-    (updater as unknown as DebUpdater).quitAndInstall(isSilent, isForceRunAfter);
+    packageUpdater.quitAndInstall(isSilent, isForceRunAfter);
   } finally {
-    delete (updater as Partial<DebUpdaterInternals>).doInstall;
+    delete (updater as Partial<LinuxUpdaterInternals>).doInstall;
   }
 };
 
@@ -312,23 +328,12 @@ export const make = ElectronUpdater.of({
     return Effect.suspend(() => {
       const channel = autoUpdater.channel;
       if (autoUpdater instanceof AppImageUpdater) relaunchWithoutInheritedDescriptors(autoUpdater);
-      if (!useMacUpdater && autoUpdater instanceof DebUpdater) {
-        const updater = autoUpdater as unknown as DebUpdaterInternals;
-        return Effect.tryPromise({
-          try: () => installDebInBackground(updater, isSilent, isForceRunAfter),
-          catch: (cause) =>
-            new ElectronUpdaterQuitAndInstallError({
-              channel,
-              isSilent,
-              isForceRunAfter,
-              cause,
-            }),
-        });
-      }
       return Effect.tryPromise({
         try: async () => {
           if (useMacUpdater) await macUpdater!.quitAndInstall();
-          else autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+          else if (autoUpdater instanceof DebUpdater || autoUpdater instanceof RpmUpdater) {
+            await installLinuxPackageInBackground(autoUpdater, isSilent, isForceRunAfter);
+          } else autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
         },
         catch: (cause) =>
           new ElectronUpdaterQuitAndInstallError({
