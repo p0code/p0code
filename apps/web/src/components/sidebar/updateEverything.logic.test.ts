@@ -5,6 +5,8 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { m, type MessageResolver } from "~/i18n/messages";
+
 import {
   collectChannelSwitchTargets,
   localSwitchBlockReason,
@@ -77,12 +79,21 @@ describe("linked deploy servers", () => {
       limits: { updates: { mode: "off" } },
     });
     expect(off.skipped).toBe("Acme manages p0code updates.");
+    const hashes: unknown[] = [];
+    const tracking: MessageResolver = (message, values) => {
+      hashes.push(
+        typeof message === "object" && message !== null && "$_hash" in message
+          ? message.$_hash
+          : message,
+      );
+      return m(message, values);
+    };
     const nightly = describeDeployServer(
       box,
       environment,
       "0.2.8-nightly.20261214.44",
       true,
-      undefined,
+      tracking,
       {
         organization: "Acme",
         lockedSettings: [],
@@ -92,6 +103,8 @@ describe("linked deploy servers", () => {
     expect(nightly.skipped).toBe(
       "Acme manages p0code updates. Only stable releases can be installed.",
     );
+    // The catalog message, not pre-rendered English, reaches the active locale's resolver.
+    expect(hashes).toContain("b521138575c3f45f");
     const stable = describeDeployServer(box, environment, "0.2.8", true, undefined, {
       organization: "Acme",
       lockedSettings: [],

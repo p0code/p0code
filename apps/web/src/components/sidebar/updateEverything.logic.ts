@@ -566,7 +566,7 @@ export function describeDeployServer(
     managedUpdatesDenial(managedPolicy, resolve) ??
     (managedPolicy?.limits?.updates?.allowNightly === false &&
     cliReleaseChannelOf(targetVersion) !== "stable"
-      ? resolve(managedNightlyDeniedMessage(managedPolicy.organization))
+      ? managedNightlyDeniedMessage(managedPolicy.organization, resolve)
       : undefined);
   const skipped =
     host.problem ??
