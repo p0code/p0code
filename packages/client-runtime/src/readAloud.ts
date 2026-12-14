@@ -5,7 +5,6 @@ import {
   type ReadAloudSettings,
   type SpeechSynthesisCatalog,
   type SpeechSynthesisLevel,
-  type SpeechSynthesisProvider,
   type SpeechSynthesisTimings,
   type SpeechSynthesisWord,
 } from "@t3tools/contracts";
@@ -270,29 +269,54 @@ export function createEnvironmentReadAloud(options: {
   readonly now?: () => number;
 }) {
   const now = options.now ?? Date.now;
-  const catalogs = new Map<
-    string,
-    { readonly at: number; readonly catalog: Promise<SpeechSynthesisCatalog> }
+  // Only OpenRouter's catalog is public. Warming a private one can open a vault prompt.
+  const publicCatalogs = new WeakMap<
+    PreparedConnection,
+    {
+      readonly at: number;
+      readonly catalog: Promise<SpeechSynthesisCatalog>;
+      readonly controller: AbortController;
+    }
   >();
-  // Shared by readings and warmups; a failed or erroring catalog is asked for again next time.
-  const catalogFor = (
-    prepared: PreparedConnection,
-    environmentId: EnvironmentId,
-    provider: SpeechSynthesisProvider,
-  ) => {
-    const key = JSON.stringify([environmentId, provider]);
-    const cached = catalogs.get(key);
-    if (cached && now() - cached.at < CATALOG_TTL_MS) return cached.catalog;
-    const catalog = options.run(getSpeechSynthesisModels(prepared, provider));
-    const entry = { at: now(), catalog };
-    catalogs.set(key, entry);
+  const publicCatalog = async (prepared: PreparedConnection, signal?: AbortSignal) => {
+    let entry = publicCatalogs.get(prepared);
+    if (!entry || now() - entry.at >= CATALOG_TTL_MS) {
+      const controller = new AbortController();
+      const catalog = options.run(
+        getSpeechSynthesisModels(prepared, "openrouter"),
+        controller.signal,
+      );
+      entry = { at: now(), catalog, controller };
+      publicCatalogs.set(prepared, entry);
+    }
     const forget = () => {
-      if (catalogs.get(key) === entry) catalogs.delete(key);
+      if (publicCatalogs.get(prepared) === entry) publicCatalogs.delete(prepared);
     };
-    catalog.then((result) => {
-      if (result.error) forget();
-    }, forget);
-    return catalog;
+    const abort = () => {
+      forget();
+      entry.controller.abort();
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      const catalog = await entry.catalog;
+      if (catalog.error) forget();
+      return catalog;
+    } catch (error) {
+      forget();
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", abort);
+    }
+  };
+  // Installed models can change between reads. Share their catalog only within one reading.
+  const localCatalogs = new WeakMap<AbortSignal, Promise<SpeechSynthesisCatalog>>();
+  const localCatalog = (prepared: PreparedConnection, signal: AbortSignal) => {
+    let pending = localCatalogs.get(signal);
+    if (!pending) {
+      pending = options.run(getSpeechSynthesisModels(prepared, "local"), signal);
+      localCatalogs.set(signal, pending);
+    }
+    return pending;
   };
   const warmLocal = createReadAloudWarmup(async (environmentId, model) => {
     const prepared = options.connection(environmentId);
@@ -306,13 +330,13 @@ export function createEnvironmentReadAloud(options: {
     return prepared;
   };
   return {
-    /** Loads a local model, or fetches a hosted provider's catalog, before the first read. */
+    /** Loads a local model or the public catalog needed to choose a default model. */
     warm: (settings: ReadAloudSettings) => {
       const { provider, environmentId } = settings;
       if (provider === "local") return warmLocal(settings);
-      if (provider === "off" || provider === "system" || !environmentId) return;
+      if (provider !== "openrouter" || settings.model || !environmentId) return;
       const prepared = options.connection(environmentId);
-      if (prepared) void catalogFor(prepared, environmentId, provider).catch(() => {});
+      if (prepared) void publicCatalog(prepared).catch(() => {});
     },
     /** Starts speech for `text` from offset `from`; the player plays `url` at `rate(speed)`. */
     start: async (
@@ -325,10 +349,17 @@ export function createEnvironmentReadAloud(options: {
       if (provider === "off") throw new Error("Enable read aloud in Settings → Voice.");
       if (provider === "system") throw new Error("System voices are read on this device.");
       const prepared = connected(settings.environmentId);
-      const catalog = await catalogFor(prepared, settings.environmentId!, provider);
       signal.throwIfAborted();
-      if (catalog.error) throw new Error(catalog.error);
-      const model = settings.model || catalog.defaultModel;
+      // xAI and ElevenLabs accept an empty model and apply their defaults on the server.
+      const catalog =
+        provider === "local"
+          ? await localCatalog(prepared, signal)
+          : provider === "openrouter" && !settings.model
+            ? await publicCatalog(prepared, signal)
+            : undefined;
+      signal.throwIfAborted();
+      if (catalog?.error) throw new Error(catalog.error);
+      const model = settings.model || catalog?.defaultModel || "";
       const { url, token } = await options.run(
         startSpeechSynthesis(prepared, provider, {
           text,
@@ -342,7 +373,8 @@ export function createEnvironmentReadAloud(options: {
       );
       signal.throwIfAborted();
       // Audio a provider already sped up plays at 1×; later speed changes are relative to it.
-      const synthesizedSpeed = speechSpeedAppliedByProvider(catalog, model) ? settings.speed : 1;
+      const applied = catalog ? speechSpeedAppliedByProvider(catalog, model) : provider === "xai";
+      const synthesizedSpeed = applied ? settings.speed : 1;
       return {
         url,
         rate: (speed: number) => speed / synthesizedSpeed,

@@ -447,6 +447,8 @@ it("can stop the first piece at an early sentence end so playback starts sooner"
       .replaceAll(" ", ""),
   ).toBe(text.replaceAll(" ", ""));
   // No sentence end inside the first limit: nothing is cut early.
+  const decimal = `${"a".repeat(237)} 3.14 units.`;
+  expect(splitReadAloudSpans(decimal, 1000, 240)).toEqual([{ start: 0, text: decimal }]);
   const long = `${"a".repeat(300)}. Tail.`;
   expect(splitReadAloudSpans(long, 1000, 240).map((span) => span.text)).toEqual([long]);
 });

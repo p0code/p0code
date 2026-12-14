@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, type EnvironmentSpeechModel } from "@t3tools/contracts";
+import {
+  DEFAULT_READ_ALOUD_SETTINGS,
+  EMPTY_SPEECH_SYNTHESIS_CATALOG,
+  EnvironmentId,
+  type EnvironmentSpeechModel,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
@@ -8,6 +13,7 @@ import {
   PrimaryConnectionTarget,
   type PreparedConnection,
 } from "../connection/model.ts";
+import { createEnvironmentReadAloud } from "../readAloud.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import {
   finishOpenRouterSignIn,
@@ -104,6 +110,94 @@ const start = (response: Response) =>
     speed: 1,
     language: "en",
   }).pipe(Effect.provide(RpcHttp.layerRemoteHttpClient(() => Promise.resolve(response))));
+
+function playback(fetch: typeof globalThis.fetch, now?: () => number) {
+  const layer = RpcHttp.layerRemoteHttpClient(fetch);
+  return createEnvironmentReadAloud({
+    connection: () => SPEECH_PREPARED,
+    // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- The playback adapter needs a Promise runner that interrupts the HTTP effect on AbortSignal.
+    run: (effect, signal) => Effect.runPromise(effect.pipe(Effect.provide(layer)), { signal }),
+    ...(now ? { now } : {}),
+  });
+}
+
+const hosted = {
+  ...DEFAULT_READ_ALOUD_SETTINGS,
+  environmentId: SPEECH_PREPARED.environmentId,
+  provider: "openrouter" as const,
+};
+
+it("never opens private voice catalogs during warmup or playback and applies speed once", async () => {
+  const paths: string[] = [];
+  const speech = playback(async (url) => {
+    paths.push(new URL(String(url)).pathname);
+    return Response.json({ token: "stream" });
+  });
+  for (const provider of ["xai", "elevenlabs"] as const) {
+    const settings = { ...hosted, provider, speed: 1.25 };
+    speech.warm(settings);
+    const audio = await speech.start("Hello", settings, new AbortController().signal, undefined);
+    expect(audio.rate(1.25)).toBe(provider === "xai" ? 1 : 1.25);
+  }
+  expect(paths).toEqual([
+    "/api/voice/synthesis/xai/stream",
+    "/api/voice/synthesis/elevenlabs/stream",
+  ]);
+});
+
+it("shares a public catalog across warmup and reads, then evicts expired and failed entries", async () => {
+  let now = 0;
+  let catalogs = 0;
+  const first = Promise.withResolvers<Response>();
+  const models = { ...EMPTY_SPEECH_SYNTHESIS_CATALOG, defaultModel: "default" };
+  const speech = playback(
+    async (url, init) => {
+      if (String(url).endsWith("/models")) {
+        catalogs++;
+        if (catalogs === 1) return first.promise;
+        if (catalogs === 2) return Response.json({ ...models, error: "Unavailable" });
+        return Response.json(models);
+      }
+      expect(JSON.parse(String(init?.body))).toMatchObject({ model: "default" });
+      return Response.json({ token: "stream" });
+    },
+    () => now,
+  );
+  const read = () => speech.start("Hello", hosted, new AbortController().signal, undefined);
+  speech.warm(hosted);
+  const started = read();
+  first.resolve(Response.json(models));
+  await started;
+  await read();
+  expect(catalogs).toBe(1);
+  now += 10 * 60_000;
+  await expect(read()).rejects.toThrow("Unavailable");
+  await read();
+  expect(catalogs).toBe(3);
+});
+
+it("aborts a stalled catalog shared with warmup and lets the next read start immediately", async () => {
+  const entered = Promise.withResolvers<void>();
+  let catalogs = 0;
+  const speech = playback(async (url, init) => {
+    if (!String(url).endsWith("/models")) return Response.json({ token: "stream" });
+    if (++catalogs > 1)
+      return Response.json({ ...EMPTY_SPEECH_SYNTHESIS_CATALOG, defaultModel: "next" });
+    entered.resolve();
+    return new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+  });
+  speech.warm(hosted);
+  const controller = new AbortController();
+  const stopped = speech.start("Old", hosted, controller.signal, undefined);
+  await entered.promise;
+  controller.abort();
+  const next = speech.start("New", hosted, new AbortController().signal, undefined);
+  await expect(stopped).rejects.toBeDefined();
+  await next;
+  expect(catalogs).toBe(2);
+});
 
 describe("startSpeechSynthesis", () => {
   it.effect("returns the environment's stream URL and token for the started synthesis", () =>
