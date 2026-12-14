@@ -222,6 +222,19 @@ describe("deriveBoardThread columns", () => {
     expect(derived.wokeAt).toBe("2026-02-13T11:30:00.000Z");
   });
 
+  it("keeps the live line on a woke thread whose run is still going", () => {
+    const derived = derive({
+      snoozedAt: "2026-02-13T09:00:00.000Z",
+      snoozedUntil: "2026-02-13T11:30:00.000Z",
+      lastVisitedAt: "2026-02-13T08:00:00.000Z",
+      runtime: runningRuntime(),
+      latestRun: { ...completedRun(), status: "running" as const, completedAt: null },
+    });
+    expect(derived.isWoke).toBe(true);
+    expect(derived.column).toBe("needsYou");
+    expect(boardActivity(derived)).toEqual({ kind: "working" });
+  });
+
   it("exposes no wake stamp for a thread that is not woke", () => {
     const unread = derive({ latestRun: completedRun(), lastVisitedAt: AFTER });
     expect(unread.wokeAt).toBeNull();

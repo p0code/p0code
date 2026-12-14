@@ -627,8 +627,8 @@ export function AgentsBoardPage() {
     filters.environmentId !== null;
 
   const showEnvironment = environments.length > 1;
-  // Mouse and pen drag from the card body. A finger pan belongs to scrolling, so
-  // touch users act through the card's own buttons, which cover every drop.
+  // Dragging uses the pointer sensor; a finger pan belongs to scrolling, so touch
+  // users act through the card's own buttons, which cover every drop.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const openThread = (derivedEntry: BoardThreadDerived) => {

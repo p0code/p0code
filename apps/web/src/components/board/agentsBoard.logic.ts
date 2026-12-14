@@ -402,19 +402,6 @@ function truncateActivityText(text: string): string {
  */
 export function boardActivity(derived: BoardThreadDerived): BoardActivity {
   const { thread, status, isUnread, isWoke, isPlanReady } = derived;
-  // The column already decided whether the thread is at work, so the activity
-  // line follows it and can never contradict where the card sits.
-  if (derived.column === "working") {
-    if (status === "preparing") return { kind: "preparing" };
-    if (thread.blockedOnThreadWait === true) return { kind: "waitingOnThread" };
-    if (thread.goal?.status === "active") return { kind: "goal" };
-    const task = thread.pendingBackgroundTasks.at(-1);
-    const taskText = task?.description ?? task?.command;
-    if (taskText !== undefined && taskText.trim().length > 0) {
-      return { kind: "task", text: truncateActivityText(taskText) };
-    }
-    return { kind: "working" };
-  }
   switch (status) {
     case "approval":
       return { kind: "approval" };
@@ -426,18 +413,27 @@ export function boardActivity(derived: BoardThreadDerived): BoardActivity {
       return { kind: "failed" };
     case "limited":
       return { kind: "limited" };
-    case "preparing":
-    case "working":
-    case "waiting":
-    case "connecting":
-    case "reconnecting":
-    case "offline":
-      return isUnread ? { kind: "done" } : { kind: "idle" };
-    case "ready":
-      if (isWoke) return { kind: "woke" };
-      if (isPlanReady) return { kind: "planReady" };
-      return isUnread ? { kind: "done" } : { kind: "idle" };
+    default:
+      break;
   }
+  // The line follows the work, not the column: a wake can land on a thread whose
+  // run is still going, which sits in Needs you while it works.
+  if (isActivelyWorking(status, thread)) {
+    if (status === "preparing") return { kind: "preparing" };
+    if (thread.blockedOnThreadWait === true) return { kind: "waitingOnThread" };
+    if (thread.goal?.status === "active") return { kind: "goal" };
+    const task = thread.pendingBackgroundTasks.at(-1);
+    const taskText = task?.description ?? task?.command;
+    if (taskText !== undefined && taskText.trim().length > 0) {
+      return { kind: "task", text: truncateActivityText(taskText) };
+    }
+    return { kind: "working" };
+  }
+  if (status === "ready") {
+    if (isWoke) return { kind: "woke" };
+    if (isPlanReady) return { kind: "planReady" };
+  }
+  return isUnread ? { kind: "done" } : { kind: "idle" };
 }
 
 export function boardWorkingStartedAt(thread: BoardThreadInput): string | null {
