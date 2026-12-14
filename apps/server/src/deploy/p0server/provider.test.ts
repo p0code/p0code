@@ -556,6 +556,8 @@ const fakeUpdatingServer = () => {
     /** Polls the restart takes; Infinity never comes back. */
     restartPolls: number;
     failWith: string | null;
+    /** The new binary is already running when the attempt is recorded as failed. */
+    failsAfterInstall: boolean;
   } = {
     version: "0.2.7-nightly.20261213.43",
     canUpdate: true,
@@ -568,6 +570,7 @@ const fakeUpdatingServer = () => {
     update: undefined,
     restartPolls: 2,
     failWith: null,
+    failsAfterInstall: false,
   };
   let down = 0;
   const posted: Array<unknown> = [];
@@ -619,6 +622,7 @@ const fakeUpdatingServer = () => {
             state.version = target;
             state.update = { state: "done", target, at: "2026-12-13T12:00:00Z" };
           } else {
+            if (state.failsAfterInstall) state.version = target;
             state.update = {
               state: "failed",
               target,
@@ -770,6 +774,17 @@ describe("p0server self-update", () => {
         "Release v0.2.7-nightly.20261214.44 has no p0s-linux-arm64.tar.gz.\ndownload: 404 Not Found",
       );
       assert.isUndefined((yield* updates.status(ACCOUNT)).update?.output);
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("counts the update as done when the target runs despite a failed attempt", () => {
+    const server = fakeUpdatingServer();
+    server.state.failWith = "updater interrupted";
+    server.state.failsAfterInstall = true;
+    return Effect.gen(function* () {
+      const updates = yield* linked;
+      const result = yield* driven(updates.update(ACCOUNT, TARGET), 4);
+      assert.deepStrictEqual(result, { status: "updated", version: TARGET });
     }).pipe(Effect.provide(server.layer));
   });
 
