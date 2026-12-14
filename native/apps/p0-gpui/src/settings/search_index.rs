@@ -7,7 +7,7 @@ use super::search::SettingEntry;
 pub(super) const ENTRIES: &[SettingEntry] = &[
     SettingEntry { title: "Keep worktrees with local changes", path: "/settings/worktrees", terms: &["any local files uncommitted changes edited tracked files ignored env build output cleanup"], platform: "" },
     SettingEntry { title: "Delete now", path: "/settings/maintenance", terms: &["storage cleanup run now results report removed kept failed"], platform: "" },
-    SettingEntry { title: "Worktree cleanup", path: "/settings/worktrees", terms: &["Delete worktrees with deleted threads", "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom"], platform: "" },
+    SettingEntry { title: "Worktree cleanup", path: "/settings/worktrees", terms: &["Automatic worktree cleanup", "Delete worktrees with deleted threads", "Delete merged worktrees", "Delete inactive worktrees", "Delete settled worktrees", "Delete unchanged worktrees", "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom"], platform: "" },
     SettingEntry { title: "Worktree location", path: "/settings/worktrees", terms: &["worktree location folder directory path drive external disk"], platform: "" },
     SettingEntry { title: "Artifacts and logs", path: "/settings/maintenance", terms: &["disk storage delete old browser artifacts screenshots captures rotated logs cleanup retention"], platform: "" },
     SettingEntry { title: "Project defaults and overrides", path: "/settings/threads", terms: &["model workspace environments projects inheritance checkout"], platform: "" },
