@@ -2,7 +2,6 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  TouchSensor,
   closestCenter,
   useDraggable,
   useDroppable,
@@ -615,10 +614,9 @@ export function AgentsBoardPage() {
     filters.environmentId !== null;
 
   const showEnvironment = environments.length > 1;
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
-  );
+  // Pointer events carry touch too, as they do in the sidebar's drag; the card
+  // buttons stay the fallback for anything a drag cannot start.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const openThread = (derivedEntry: BoardThreadDerived) => {
     void navigate({

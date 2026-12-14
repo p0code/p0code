@@ -308,9 +308,10 @@ export function groupBoardByProject<T extends BoardThreadInput>(
 }
 
 /**
- * Direct child threads per parent key, subagents included. Only children the
- * lists still show count: archive, settle and a departed handoff copy whose
- * continuation is listed each remove a child from every list.
+ * Direct child threads per parent key. Only children the lists still show
+ * count: archive, settle and a departed handoff copy whose continuation is
+ * listed each remove a child from every list. Running subagents are the
+ * shell's own `runningSubagentCount`, not children here.
  */
 export function boardChildCounts(
   threads: ReadonlyArray<
