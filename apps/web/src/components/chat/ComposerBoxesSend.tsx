@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import { CheckIcon, CircleIcon, XIcon } from "lucide-react";
 import { useGT } from "gt-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import {
   composerDraftHasUserContent,
@@ -39,14 +39,64 @@ type BoxResult =
 // instead of creating a duplicate thread. Successful launches drop theirs.
 const uncertainBoxAttempts = new Map<string, BoxLaunchAttempt>();
 
+// Batch + results per draft target, so a partial failure stays visible and
+// retryable when this control remounts (surface switch, pending question).
+interface BoxSendState {
+  readonly batch: BoxBatch | null;
+  readonly results: ReadonlyMap<EnvironmentId, BoxResult>;
+  readonly selected: ReadonlySet<EnvironmentId>;
+}
+const noResults: ReadonlyMap<EnvironmentId, BoxResult> = new Map();
+const boxSendStates = new Map<string, BoxSendState>();
+const boxSendListeners = new Set<() => void>();
+
+function subscribeBoxSendStates(listener: () => void) {
+  boxSendListeners.add(listener);
+  return () => {
+    boxSendListeners.delete(listener);
+  };
+}
+
+function isSendingResults(results: ReadonlyMap<EnvironmentId, BoxResult>) {
+  return [...results.values()].some((result) => result.status === "sending");
+}
+
+function setBoxSendState(key: string, state: BoxSendState | null) {
+  boxSendStates.delete(key);
+  if (state && (state.batch !== null || state.results.size > 0)) boxSendStates.set(key, state);
+  for (const [oldKey, old] of boxSendStates) {
+    if (boxSendStates.size <= 8) break;
+    if (isSendingResults(old.results)) continue;
+    old.batch?.evictAttempts();
+    old.batch?.release();
+    boxSendStates.delete(oldKey);
+  }
+  for (const listener of boxSendListeners) listener();
+}
+
+function dropBoxBatch(key: string) {
+  const batch = boxSendStates.get(key)?.batch;
+  batch?.evictAttempts();
+  batch?.release();
+  setBoxSendState(key, null);
+}
+
 function boxBatchKey(input: ComposerBoxesInput, draft: ComposerThreadDraftState): string {
   const raw = [
     composerTargetKey(input.draftTarget),
     draft.prompt,
-    draft.images.map((image) => image.id).join(","),
+    draft.images
+      .map(
+        (image) => `${image.id}:${image.file.name}:${image.file.size}:${image.file.lastModified}`,
+      )
+      .join(","),
     draft.files.map((file) => file.id).join(","),
+    draft.persistedAttachments.map((attachment) => attachment.id).join(","),
     draft.terminalContexts.map((context) => context.id).join(","),
     draft.threadContexts.map((context) => context.contextId).join(","),
+    draft.environmentContexts.map((context) => context.contextId).join(","),
+    JSON.stringify(draft.previewAnnotations),
+    JSON.stringify(draft.reviewComments),
     draft.replyTo?.contextId ?? "",
   ].join("\u0000");
   let hash = 0x811c9dc5;
@@ -65,6 +115,10 @@ class BoxBatch {
   private readonly succeeded = new Set<EnvironmentId>();
   private cleared = false;
   private released = false;
+  // The next draft clear is this batch's own; any later clear means the user
+  // sent or deleted newer content, so a retry must not resurrect this prompt.
+  ignoreNextClear = false;
+  promptAfterClear = false;
 
   constructor(input: ComposerBoxesInput, draft: ComposerThreadDraftState) {
     this.input = input;
@@ -150,40 +204,30 @@ export function ComposerBoxesSend({
   const anchor = useRef<HTMLSpanElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
-  const sending = useRef(false);
-  const mounted = useRef(true);
-  const batch = useRef<BoxBatch | null>(null);
-  const [results, setResults] = useState<ReadonlyMap<EnvironmentId, BoxResult>>(new Map());
-  const promptAfterClear = useRef(false);
-  const ignoreClearTransition = useRef(false);
+  const { onBusyChange } = input;
+  const key = composerTargetKey(input.draftTarget);
+  const stored = useSyncExternalStore(subscribeBoxSendStates, () => boxSendStates.get(key));
+  const results = stored?.results ?? noResults;
+  const [selected, setSelected] = useState<ReadonlySet<EnvironmentId>>(
+    () => stored?.selected ?? new Set([input.environmentId]),
+  );
   const draftHasContent = useComposerDraftStore((store) =>
     composerDraftHasUserContent(store.getComposerDraft(input.draftTarget)),
   );
   const prevDraftHasContent = useRef(draftHasContent);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- latches when content typed after a box send cleared the draft is then sent or deleted, so a later retry cannot resurrect that prompt; the batch is dropped eagerly on that transition instead of lingering as pending results
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches the external draft store: once content typed after a box send cleared the draft is sent or deleted, the batch is dropped (or latched while still sending) so a retry cannot resurrect that prompt
   useEffect(() => {
     const wasHasContent = prevDraftHasContent.current;
     prevDraftHasContent.current = draftHasContent;
-    if (wasHasContent && !draftHasContent) {
-      if (ignoreClearTransition.current) {
-        ignoreClearTransition.current = false;
-      } else {
-        promptAfterClear.current = true;
-        const stale = sending.current ? null : batch.current;
-        if (stale) {
-          stale.evictAttempts();
-          stale.release();
-          batch.current = null;
-          promptAfterClear.current = false;
-          setResults(new Map());
-        }
-      }
-    }
-  }, [draftHasContent]);
+    const state = boxSendStates.get(key);
+    const batch = state?.batch;
+    if (!batch || wasHasContent === draftHasContent) return;
+    if (draftHasContent) batch.ignoreNextClear = false;
+    else if (batch.ignoreNextClear) batch.ignoreNextClear = false;
+    else if (isSendingResults(state.results)) batch.promptAfterClear = true;
+    else dropBoxBatch(key);
+  }, [draftHasContent, key]);
   const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<ReadonlySet<EnvironmentId>>(
-    new Set([input.environmentId]),
-  );
   const { environments } = useEnvironments();
   const hiddenEnvironments = useProfileHiddenEnvironmentIds();
   const permitted = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
@@ -219,147 +263,123 @@ export function ComposerBoxesSend({
         reason: gt`Connect to this box in Settings first.`,
       });
   }
-  const busy = [...results.values()].some((result) => result.status === "sending");
+  const busy = isSendingResults(results);
   const hasFailedResults = [...results.values()].some((result) => result.status === "failed");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the wrapping primary action mounted while box sends settle or failed results wait for retry, so closing the menu cannot discard them mid-flight
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors this thread's stored box-send state to the composer, which keeps the wrapping action mounted and blocks ordinary sends while boxes are sending
   useEffect(() => {
     onPendingResultsChange?.(hasFailedResults);
     onSendingResultsChange?.(busy);
-  }, [busy, hasFailedResults, onPendingResultsChange, onSendingResultsChange]);
+    onBusyChange(busy);
+  }, [busy, hasFailedResults, onBusyChange, onPendingResultsChange, onSendingResultsChange]);
   const eligible = [...boxes.values()].filter((box) => box.reason === null);
   const stopTimer = () => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispose the physical timer and batch-owned uploads when this control unmounts
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispose the physical timer and release the composer's flags when this control unmounts; the batch stays in the store for a remount
+  useEffect(
+    () => () => {
       if (timer.current !== null) clearTimeout(timer.current);
-      if (!sending.current) batch.current?.release();
+      onBusyChange(false);
       onOpenChange(false);
       onPendingResultsChange?.(false);
       onSendingResultsChange?.(false);
-    };
-  }, [onOpenChange, onPendingResultsChange, onSendingResultsChange]);
+    },
+    [onBusyChange, onOpenChange, onPendingResultsChange, onSendingResultsChange],
+  );
+  const close = () => {
+    suppressClick.current = false;
+    setOpen(false);
+    onOpenChange(false);
+  };
   const show = () => {
     if (!enabled && results.size === 0) return;
     stopTimer();
     suppressClick.current = true;
     const draft = useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
-    const staleTarget =
-      batch.current !== null &&
-      composerTargetKey(batch.current.input.draftTarget) !== composerTargetKey(input.draftTarget);
+    const batch = boxSendStates.get(key)?.batch;
     if (
-      !sending.current &&
-      batch.current &&
-      (staleTarget ||
-        (promptAfterClear.current && batch.current.isCleared) ||
+      !busy &&
+      batch &&
+      ((batch.promptAfterClear && batch.isCleared) ||
         (composerDraftHasUserContent(draft) &&
-          (composerDraftContentChanged(batch.current.draft, draft) || batch.current.finished)) ||
-        (!batch.current.isCleared && !composerDraftHasUserContent(draft) && results.size > 0))
-    ) {
-      batch.current.evictAttempts();
-      batch.current.release();
-      batch.current = null;
-      promptAfterClear.current = false;
-      setResults(new Map());
-      if (staleTarget) setSelected(new Set([input.environmentId]));
-    }
+          (composerDraftContentChanged(batch.draft, draft) || batch.finished)) ||
+        (!batch.isCleared && !composerDraftHasUserContent(draft) && results.size > 0))
+    )
+      dropBoxBatch(key);
     setOpen(true);
     onOpenChange(true);
   };
   const send = async () => {
-    if (sending.current) return;
-    let existingBatch = batch.current;
-    let priorResults = results;
-    if (
-      existingBatch &&
-      composerTargetKey(existingBatch.input.draftTarget) !== composerTargetKey(input.draftTarget)
-    ) {
-      existingBatch.evictAttempts();
-      existingBatch.release();
-      existingBatch = null;
-      batch.current = null;
-      priorResults = new Map();
-      setResults(new Map());
-    }
+    const state = boxSendStates.get(key);
+    if (state && isSendingResults(state.results)) return;
+    let existingBatch = state?.batch ?? null;
     const currentDraft = useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
     if (
       existingBatch &&
-      ((promptAfterClear.current && existingBatch.isCleared) ||
+      ((existingBatch.promptAfterClear && existingBatch.isCleared) ||
         (!existingBatch.isCleared && !composerDraftHasUserContent(currentDraft)))
     ) {
-      existingBatch.evictAttempts();
-      existingBatch.release();
+      dropBoxBatch(key);
       existingBatch = null;
-      batch.current = null;
-      promptAfterClear.current = false;
-      priorResults = new Map();
-      setResults(new Map());
     }
     const draft = existingBatch?.draft ?? currentDraft;
     if (!draft || !composerDraftHasUserContent(draft)) return;
-    const currentBatch = existingBatch ?? new BoxBatch(input, draft);
-    if (!existingBatch) promptAfterClear.current = false;
-    currentBatch.refreshInput(input);
-    batch.current = currentBatch;
+    const batch = existingBatch ?? new BoxBatch(input, draft);
+    batch.refreshInput(input);
+    const priorResults = existingBatch ? (state?.results ?? noResults) : noResults;
     const targets = eligible.filter(
       (box) => selected.has(box.id) && priorResults.get(box.id)?.status !== "opened",
     );
     if (targets.length === 0) return;
-    sending.current = true;
-    input.onBusyChange(true);
-    setResults(
-      (previous) =>
-        new Map([
-          ...previous,
-          ...targets.map((box) => [box.id, { status: "sending" } as const] as const),
-        ]),
-    );
+    setBoxSendState(key, {
+      batch,
+      selected,
+      results: new Map([
+        ...priorResults,
+        ...targets.map((box) => [box.id, { status: "sending" } as const] as const),
+      ]),
+    });
+    const settle = (id: EnvironmentId, result: BoxResult) => {
+      const current = boxSendStates.get(key);
+      if (current?.batch !== batch) return;
+      setBoxSendState(key, { ...current, results: new Map(current.results).set(id, result) });
+    };
     let hadSuccess = false;
     await Promise.all(
       targets.map(async (box) => {
-        let result: BoxResult;
         try {
-          let attempt = currentBatch.attemptFor(box.id);
-          const value = await sendComposerToBox(currentBatch.input, box.id, draft, attempt).catch(
+          let attempt = batch.attemptFor(box.id);
+          const value = await sendComposerToBox(batch.input, box.id, draft, attempt).catch(
             (error: unknown) => {
               if (!recordedBoxLaunchRejection(error)) throw error;
-              attempt = currentBatch.attemptFor(box.id, true);
-              return sendComposerToBox(currentBatch.input, box.id, draft, attempt);
+              attempt = batch.attemptFor(box.id, true);
+              return sendComposerToBox(batch.input, box.id, draft, attempt);
             },
           );
-          result = { status: "opened", value };
-          currentBatch.accept(box.id);
+          batch.accept(box.id);
           if (!hadSuccess) {
             hadSuccess = true;
             const store = useComposerDraftStore.getState();
             if (
-              !composerDraftContentChanged(
-                draft,
-                store.getComposerDraft(currentBatch.input.draftTarget),
-              )
+              !composerDraftContentChanged(draft, store.getComposerDraft(batch.input.draftTarget))
             ) {
-              ignoreClearTransition.current = true;
-              store.clearComposerContent(currentBatch.input.draftTarget);
-              currentBatch.markCleared();
-              promptAfterClear.current = false;
+              batch.ignoreNextClear = true;
+              batch.promptAfterClear = false;
+              batch.markCleared();
+              store.clearComposerContent(batch.input.draftTarget);
             }
           }
+          settle(box.id, { status: "opened", value });
         } catch (error) {
-          result = {
+          settle(box.id, {
             status: "failed",
             error: error instanceof Error ? error.message : gt`Failed to send message.`,
-          };
+          });
         }
-        setResults((previous) => new Map(previous).set(box.id, result));
       }),
     );
-    sending.current = false;
-    if (!mounted.current || currentBatch.finished) currentBatch.release();
-    input.onBusyChange(false);
+    if (batch.finished) batch.release();
   };
   return (
     <Popover
@@ -508,25 +528,12 @@ export function ComposerBoxesSend({
                 className="mr-auto"
                 disabled={busy}
                 onClick={() => {
-                  batch.current?.evictAttempts();
-                  batch.current?.release();
-                  batch.current = null;
-                  promptAfterClear.current = false;
-                  setResults(new Map());
-                  setOpen(false);
-                  onOpenChange(false);
+                  dropBoxBatch(key);
+                  close();
                 }}
               >{gt`Discard results`}</Button>
             ) : null}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setOpen(false);
-                onOpenChange(false);
-              }}
-            >{gt`Close`}</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={close}>{gt`Close`}</Button>
             <Button
               type="button"
               size="sm"

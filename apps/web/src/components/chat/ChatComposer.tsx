@@ -773,10 +773,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   } = props;
   const [isSendingToBoxes, setIsSendingToBoxes] = useState(false);
   const [boxesResultsPending, setBoxesResultsPending] = useState(false);
-  const handleSendingToBoxesChange = (busy: boolean) => {
+  const handleSendingToBoxesChange = useStableCallback((busy: boolean) => {
     setIsSendingToBoxes(busy);
     props.onSendingToBoxesChange?.(busy);
-  };
+  });
   const isSendBusy = isOrdinarySendBusy || isSendingToBoxes;
   const {
     activePendingProgress: incomingPendingProgress,
@@ -1539,7 +1539,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     noProviderAvailable ||
     projectSelectionRequired ||
     environmentUnavailable !== null ||
-    (!hasMessageToSend && !showResumeAction);
+    (!hasMessageToSend && !showResumeAction && !boxesResultsPending);
   const collapsedComposerPrimaryActionLabel = composerSendHeld
     ? gt`Sending when ready`
     : showResumeAction

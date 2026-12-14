@@ -53,14 +53,31 @@ export function boxProject(
   );
 }
 
+function modelEntryUsable(
+  provider: ServerProvider,
+  model: ServerProvider["models"][number],
+): boolean {
+  return (
+    model.subProvider === undefined ||
+    provider.subProviders === undefined ||
+    provider.subProviders.some(
+      (subProvider) =>
+        subProvider.name === model.subProvider && subProvider.unavailableReason === undefined,
+    )
+  );
+}
+
 function modelUsable(provider: ServerProvider, modelSlug: string | undefined): boolean {
   return provider.models.some(
     (model) =>
       (model.slug === modelSlug || model.aliases?.includes(modelSlug ?? "")) &&
-      (model.subProvider === undefined ||
-        provider.subProviders?.find((subProvider) => subProvider.name === model.subProvider)
-          ?.unavailableReason === undefined),
+      modelEntryUsable(provider, model),
   );
+}
+
+function firstUsableModel(provider: ServerProvider): string | undefined {
+  const usableModels = provider.models.filter((model) => modelEntryUsable(provider, model));
+  return (usableModels.find((model) => model.isDefault) ?? usableModels[0])?.slug;
 }
 
 /** Mirrors the picker-ready rules so a box send never picks a provider the picker would hide. */
@@ -94,7 +111,7 @@ function providerUsable(
     if (provider.modelsRetained === true) return true;
     return (
       provider.installed &&
-      provider.auth.status !== "unauthenticated" &&
+      provider.auth.status === "authenticated" &&
       !(provider.auth.credentialStatus === "expired" && provider.auth.canRenewCredential !== true)
     );
   }
@@ -133,8 +150,14 @@ export function boxModel(
     ? { ...input.modelSelection, instanceId: matching.instanceId }
     : fallback;
   const provider = usable.find((entry) => entry.instanceId === selection?.instanceId);
-  if (!selection || !provider) throw new Error(m(msg("No provider is available on this box.")));
-  return { selection, provider };
+  if (selection && provider && modelUsable(provider, selection.model))
+    return { selection, provider };
+  for (const candidate of usable) {
+    const model = firstUsableModel(candidate);
+    if (model !== undefined)
+      return { selection: { instanceId: candidate.instanceId, model }, provider: candidate };
+  }
+  throw new Error(m(msg("No provider is available on this box.")));
 }
 
 export function recordedBoxLaunchRejection(error: unknown): boolean {

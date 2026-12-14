@@ -59,11 +59,15 @@ vi.mock("../SidebarStageBackdrop", () => ({
 
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 
+let boxesFixture = 0;
 function boxesSetup() {
   boxesMock.send.mockReset();
   boxesMock.release.mockReset();
   boxesMock.nextAttempt = 0;
-  const target = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("fixture"));
+  const target = scopeThreadRef(
+    EnvironmentId.make("local"),
+    ThreadId.make(`fixture-${++boxesFixture}`),
+  );
   useComposerDraftStore.getState().setPrompt(target, "Review the fixture project");
   return {
     ...setup(),
@@ -400,9 +404,81 @@ it("reuses the uncertain launch attempt after remounting", async () => {
     provider: "Codex",
     skippedAttachments: 0,
   });
-  await page.getByRole("button", { name: "Send to boxes", exact: true }).click();
+  await page.getByRole("button", { name: "Retry failed boxes" }).click();
   await expect.element(page.getByRole("link", { name: "Open thread" })).toBeVisible();
   expect(boxesMock.send.mock.calls[1]![3]).toBe(firstAttempt);
+});
+
+it("tracks an in-flight box send across a remount and releases the busy flag", async () => {
+  const props = boxesSetup();
+  const onBusyChange = props.sendToBoxes.onBusyChange;
+  let fail!: (error: Error) => void;
+  boxesMock.send.mockReturnValueOnce(
+    new Promise((_resolve, reject) => {
+      fail = reject;
+    }),
+  );
+  const pendingAction = {
+    questionIndex: 0,
+    isLastQuestion: true,
+    canAdvance: true,
+    isResponding: false,
+    isComplete: true,
+  };
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await page.getByRole("button", { name: "Send to boxes", exact: true }).click();
+  await expect.element(page.getByText("Sending message")).toBeVisible();
+  expect(onBusyChange).toHaveBeenLastCalledWith(true);
+  await screen.rerender(<ComposerPrimaryActions {...props} pendingAction={pendingAction} />);
+  expect(onBusyChange).toHaveBeenLastCalledWith(false);
+  await screen.rerender(<ComposerPrimaryActions {...props} />);
+  expect(onBusyChange).toHaveBeenLastCalledWith(true);
+  await act(() => fail(new Error("Fixture box disconnected")));
+  expect(onBusyChange).toHaveBeenLastCalledWith(false);
+  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
+  await page.getByRole("button", { name: "Discard results" }).click();
+});
+
+it("restores partial results after remounting", async () => {
+  const props = boxesSetup();
+  boxesMock.send.mockImplementation((_input, id) =>
+    id === "local"
+      ? Promise.resolve({
+          threadId: ThreadId.make("restored-local"),
+          project: "Fixture project",
+          scratch: false,
+          model: "fixture-model",
+          provider: "Codex",
+          skippedAttachments: 0,
+        })
+      : Promise.reject(new Error("Fixture box disconnected")),
+  );
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await page.getByRole("button", { name: "Select all online" }).click();
+  await page.getByRole("button", { name: "Send to boxes", exact: true }).click();
+  await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "Open thread" })).toBeVisible();
+  await screen.rerender(
+    <ComposerPrimaryActions
+      {...props}
+      pendingAction={{
+        questionIndex: 0,
+        isLastQuestion: true,
+        canAdvance: true,
+        isResponding: false,
+        isComplete: true,
+      }}
+    />,
+  );
+  await screen.rerender(<ComposerPrimaryActions {...props} />);
+  await screen.getByRole("button", { name: "Submit message" }).click({ button: "right" });
+  await expect.element(page.getByRole("dialog", { name: "Send to boxes" })).toBeVisible();
+  await expect.element(page.getByText("Fixture box disconnected")).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "Open thread" })).toBeVisible();
+  await page.getByRole("button", { name: "Discard results" }).click();
 });
 
 it("sends selected online boxes independently, clears once, and retries only the failed box", async () => {

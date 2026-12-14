@@ -167,6 +167,28 @@ describe("box destinations", () => {
         settings,
       ).selection,
     ).toEqual(settings.defaultModelSelection);
+    expect(() =>
+      boxModel(
+        requested,
+        target,
+        [{ ...fallback, status: "warning", auth: { status: "unknown" } }],
+        settings,
+      ),
+    ).toThrow("No provider is available on this box.");
+    const subProviderProvider: ServerProvider = {
+      ...fallback,
+      subProviders: [{ name: "down", unavailableReason: "Fixture down" }, { name: "up" }],
+      models: [
+        { ...fallback.models[0]!, slug: "down-model", isDefault: true, subProvider: "down" },
+        { ...fallback.models[0]!, slug: "up-model", isDefault: false, subProvider: "up" },
+      ],
+    };
+    expect(
+      boxModel(requested, target, [subProviderProvider], {
+        ...settings,
+        defaultModelSelection: { instanceId: fallback.instanceId, model: "down-model" },
+      }).selection.model,
+    ).toBe("up-model");
   });
 
   it("recognizes a recorded rejection after a wire round trip drops its tag", () => {
