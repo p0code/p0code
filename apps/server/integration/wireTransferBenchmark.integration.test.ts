@@ -128,6 +128,7 @@ import { eventStreamResponse } from "../src/eventStreamResponse.ts";
 import * as GitWorkflowService from "../src/git/GitWorkflowService.ts";
 import * as GuestShareService from "../src/guest/GuestShareService.ts";
 import * as ServerHttp from "../src/http.ts";
+import * as CloudAgentService from "../src/cloudAgents/CloudAgentService.ts";
 import * as IssueService from "../src/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../src/issue/IssueTrackerConnections.ts";
 import * as Keybindings from "../src/keybindings.ts";
@@ -1378,6 +1379,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(AgentMcpServers.AgentMcpServers)({}),
         Layer.mock(ThreadIssueService.ThreadIssueService)({}),
         Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
+        Layer.mock(CloudAgentService.CloudAgentService)({}),
         Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
         Layer.mock(ReviewService.ReviewService)({
