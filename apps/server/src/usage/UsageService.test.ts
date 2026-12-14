@@ -2529,6 +2529,9 @@ describe("UsageService", () => {
       yield* TestClock.setTime(now);
       const window = { ...WINDOW, sinceDay: UsageDay.make("2025-08-03") };
       const writtenAt = now - 200 * 86400000;
+      yield* Effect.promise(() =>
+        NodeFSP.writeFile(`${transcript}-recent.jsonl`, claudeLine(1, 5)),
+      );
       yield* Effect.promise(async () => {
         await NodeFSP.writeFile(
           transcript,
@@ -2541,14 +2544,37 @@ describe("UsageService", () => {
       });
       yield* Effect.gen(function* () {
         const first = yield* UsageService.make;
-        assert.strictEqual(totalOutputTokens(yield* first.readSummary(window)), 3);
+        assert.strictEqual(totalOutputTokens(yield* first.readSummary(window)), 8);
         yield* first.awaitPersisted;
         const open = vi.spyOn(NodeFSP, "open");
         yield* Effect.addFinalizer(() => Effect.sync(() => open.mockRestore()));
         open.mockClear();
         const restarted = yield* UsageService.make;
-        assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(window)), 3);
+        const shorter = { ...window, sinceDay: UsageDay.make("2025-08-04") };
+        assert.strictEqual(
+          totalOutputTokens(yield* restarted.readSummary({ ...shorter, provisional: true })),
+          8,
+        );
+        assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(window)), 8);
+        assert.strictEqual(
+          totalOutputTokens(
+            yield* restarted.readSummary({
+              ...shorter,
+              sinceDay: UsageDay.make("2025-08-05"),
+              maxStaleMs: 60_000,
+            }),
+          ),
+          8,
+        );
+        assert.strictEqual(
+          totalOutputTokens(yield* restarted.readSummary({ ...WINDOW, provisional: true })),
+          5,
+        );
+        assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(WINDOW)), 5);
+        assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(window)), 8);
         assert.isFalse(open.mock.calls.some(([path]) => path === transcript));
+        yield* Effect.promise(() => NodeFSP.rm(transcript));
+        assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(window)), 5);
       }).pipe(
         Effect.provide(layerService({ prefix: "usage-service-live-retention", home, settings })),
       );

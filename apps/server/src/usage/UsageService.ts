@@ -1400,6 +1400,7 @@ export const make = Effect.gen(function* () {
     readonly files: readonly ScannedFile[] | null;
     /** Every transcript path the walk listed, in walk order, whatever its mtime. */
     readonly walked?: readonly string[];
+    readonly reused?: true;
     readonly refreshing?: true;
   }
 
@@ -1424,7 +1425,7 @@ export const make = Effect.gen(function* () {
       return { ...identity, files: null } satisfies ScannedDir;
     }
     // scanSummary aggregates the saved files, as it does for a deleted directory.
-    if (fromMemory) return { ...identity, files: [] } satisfies ScannedDir;
+    if (fromMemory) return { ...identity, files: [], reused: true } satisfies ScannedDir;
     const { files, walked, failedPaths } = yield* Effect.promise(() =>
       listTranscriptFiles(dir, windowStartMs, fileName === undefined ? undefined : { fileName }),
     );
@@ -1564,6 +1565,7 @@ export const make = Effect.gen(function* () {
           (dir) => {
             const freshAt =
               !transcriptsFromMemory &&
+              windowStartMs >= retentionCutoffMs &&
               maxStaleMs !== undefined &&
               maxStaleMs > 0 &&
               !dirs.some(
@@ -1778,8 +1780,11 @@ export const make = Effect.gen(function* () {
       );
       // A window no complete scan has read would show partial totals, so every directory must cover it.
       // Saved files are keyed by path, so two providers reading one directory keep only one parse.
+      // The persisted cache cannot distinguish old live files from expired deleted ones.
+      // Beyond retention, list paths again and reuse the parses of unchanged files.
       const fromMemory =
         provisional &&
+        windowStartMs >= retentionCutoffMs &&
         resolved.dirs.length > 0 &&
         new Set(resolved.dirs.map((source) => source.dir)).size === resolved.dirs.length &&
         resolved.dirs.every(
@@ -1838,7 +1843,10 @@ export const make = Effect.gen(function* () {
       readonly preFiltered: boolean;
     }
 
-    const filesByDir: DirFileEntry[][] = scannedDirs.map(({ provider, dir, files }) => {
+    const keepPaths = new Set<string>();
+    const filesByDir: DirFileEntry[][] = scannedDirs.map((scanned) => {
+      const { provider, dir, files, walked, reused } = scanned;
+      for (const filePath of walked ?? []) keepPaths.add(filePath);
       const retainedFiles: ScannedFile[] = [...(files ?? [])];
       if (transcriptFormats.has(provider)) {
         const livePaths = new Set(retainedFiles.map((file) => file.path));
@@ -1846,11 +1854,13 @@ export const make = Effect.gen(function* () {
         for (const [filePath, entry] of fileCache) {
           if (
             entry.provider !== provider ||
-            entry.mtimeMs < retainedSinceMs ||
+            (!reused && entry.mtimeMs < retainedSinceMs) ||
             livePaths.has(filePath) ||
             !isRetained(filePath)
           )
             continue;
+          if (reused && entry.mtimeMs < retentionCutoffMs) keepPaths.add(filePath);
+          if (entry.mtimeMs < retainedSinceMs) continue;
           retainedFiles.push({
             path: filePath,
             records:
@@ -2261,16 +2271,13 @@ export const make = Effect.gen(function* () {
       .withSettingsSnapshot((currentSettings) =>
         Effect.sync(() => {
           if (settings.usageHistoryRetentionDays === currentSettings.usageHistoryRetentionDays) {
-            // Retention keeps deleted transcripts; a file this scan just read is still on disk, and
-            // pruning it would re-parse it on every scan of a window longer than retention.
-            const readNow = new Set(
-              scannedDirs.flatMap((scanned) => scanned.files?.map((file) => file.path) ?? []),
-            );
+            // A narrow walk lists older files without reading them. A reused scan cannot
+            // establish deletion, so defer pruning its old files until the next walk.
             let pruned = 0;
             for (const [filePath, entry] of fileCache) {
               if (
                 entry.mtimeMs < retentionCutoffMs &&
-                !readNow.has(filePath) &&
+                !keepPaths.has(filePath) &&
                 deleteFileCache(filePath)
               ) {
                 pruned += 1;
