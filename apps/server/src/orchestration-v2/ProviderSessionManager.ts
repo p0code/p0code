@@ -286,6 +286,10 @@ export interface ProviderSessionManagerV2Shape {
     Option.Option<ProviderAdapter.ProviderAdapterV2SessionRuntime>,
     ProviderSessionManagerV2Error
   >;
+  readonly contextToolTokens: (
+    providerSessionId: ProviderSessionId,
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyMap<string, number> | undefined>;
   readonly isLive: (providerSessionId: ProviderSessionId) => Effect.Effect<boolean>;
   readonly close: (
     providerSessionId: ProviderSessionId,
@@ -3977,6 +3981,15 @@ export const layerWithOptions = (
               return exposedRuntime;
             }),
           ),
+        contextToolTokens: Effect.fn("ProviderSessionManager.contextToolTokens")(
+          function* (providerSessionId, threadId) {
+            const entry = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
+            const credential = entry?.mcpCredentialIdByThread.get(threadId);
+            if (!credential) return undefined;
+            const config = yield* mcpSessions.read(threadId);
+            return config?.providerSessionId === credential ? config.listedToolTokens : undefined;
+          },
+        ),
         isLive: (providerSessionId) =>
           Ref.get(sessions).pipe(
             Effect.map((current) => current.has(sessionKey(providerSessionId))),

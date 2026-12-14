@@ -39,7 +39,7 @@ export function ThreadDetailsContextBlock({
   const usageDisplayMode = useClientSettings((settings) => settings.usageDisplayMode);
   const [open, setOpen] = useState(false);
   // Counting costs the agent a round of token counts, so it waits until the block is opened.
-  const query = useContextBreakdown(open ? breakdownTarget : null);
+  const query = useContextBreakdown(open ? breakdownTarget : null, usage);
   const breakdown = open ? query.data : null;
   const threshold = usage.autoCompactThreshold ?? null;
   const expandable = breakdownTarget !== null || (threshold !== null && threshold > 0);

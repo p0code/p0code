@@ -21,13 +21,14 @@ export const ContextBreakdownTool = Schema.Struct({
   name: Schema.String,
   server: Schema.String,
   tokens: Schema.Number,
-  /** Loaded on demand, so it costs nothing until the agent asks for it. */
   estimated: Schema.optional(Schema.Boolean),
+  /** Loaded on demand, so it costs nothing until the agent asks for it. */
   deferred: Schema.Boolean,
 });
 export type ContextBreakdownTool = typeof ContextBreakdownTool.Type;
 
 export const ContextBreakdown = Schema.Struct({
+  estimated: Schema.optional(Schema.Boolean),
   /** Zero placeholders keep older readers compatible when only one count is known. */
   usageUnknown: Schema.optional(Schema.Boolean),
   totalTokens: Schema.Number,
@@ -37,6 +38,46 @@ export const ContextBreakdown = Schema.Struct({
   mcpTools: Schema.Array(ContextBreakdownTool),
 });
 export type ContextBreakdown = typeof ContextBreakdown.Type;
+
+/** Keep estimated rows in sync with live usage without recounting the agent's inputs. */
+export function estimatedContextRows(
+  totalTokens: number | undefined,
+  maxTokens: number,
+  instructionTokens: number,
+  tools: ReadonlyArray<ContextBreakdownTool>,
+): ContextBreakdown {
+  const categories: ContextBreakdownCategory[] = [];
+  let remaining = totalTokens;
+  const add = (id: string, name: string, tokens: number) => {
+    if (!tokens || (remaining !== undefined && tokens > remaining)) return false;
+    categories.push({ id, name, tokens, kind: "used", estimated: true });
+    if (remaining !== undefined) remaining -= tokens;
+    return true;
+  };
+  add("p0code_instructions", "p0code instructions", instructionTokens);
+  const includeTools = add(
+    "mcp_tools",
+    "MCP tools",
+    tools.reduce((sum, tool) => sum + tool.tokens, 0),
+  );
+  if (remaining !== undefined) add("messages", "Messages", remaining);
+  if (maxTokens && totalTokens !== undefined) {
+    categories.push({
+      id: "free_space",
+      name: "Free space",
+      kind: "free",
+      tokens: Math.max(0, maxTokens - totalTokens),
+    });
+  }
+  return {
+    estimated: true,
+    totalTokens: totalTokens ?? 0,
+    ...(totalTokens === undefined ? { usageUnknown: true } : {}),
+    maxTokens,
+    categories,
+    mcpTools: includeTools ? tools : [],
+  };
+}
 
 export const ContextBreakdownInput = Schema.Struct({ threadId: ThreadId });
 export type ContextBreakdownInput = typeof ContextBreakdownInput.Type;

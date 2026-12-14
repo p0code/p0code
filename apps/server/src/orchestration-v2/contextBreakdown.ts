@@ -1,10 +1,13 @@
-import type { ContextBreakdown, ContextBreakdownCategory } from "@t3tools/contracts";
+import {
+  type ContextBreakdown,
+  ContextBreakdownError,
+  estimatedContextRows,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { estimateTextTokens } from "@t3tools/provider-core/server/handoffBudget";
-import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import { contextWindowOverride } from "@t3tools/shared/modelFamily";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { activeContextUsageForProjection } from "./ProjectionStore.ts";
-import { ContextBreakdownError, type ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -20,16 +23,6 @@ export function estimateContextBreakdown(input: {
   const maxTokens = Math.max(0, input.maxTokens ?? 0);
   const totalTokens = input.usedTokens;
   if (totalTokens === undefined && !maxTokens) return undefined;
-  const categories: ContextBreakdownCategory[] = [];
-  let remaining = totalTokens;
-  const add = (id: string, name: string, tokens: number) => {
-    if (!tokens || (remaining !== undefined && tokens > remaining)) return false;
-    categories.push({ id, name, tokens, kind: "used", estimated: true });
-    if (remaining !== undefined) remaining -= tokens;
-    return true;
-  };
-  if (input.instructions)
-    add("system_prompt", "System prompt", estimateTextTokens(input.instructions));
   const tools = Array.from(input.tools ?? [], ([name, tokens]) => ({
     name,
     server: "t3-code",
@@ -37,27 +30,12 @@ export function estimateContextBreakdown(input: {
     deferred: false,
     estimated: true,
   }));
-  const includeTools = add(
-    "mcp_tools",
-    "MCP tools",
-    tools.reduce((sum, tool) => sum + tool.tokens, 0),
-  );
-  if (remaining !== undefined) add("messages", "Messages", remaining);
-  if (maxTokens && totalTokens !== undefined) {
-    categories.push({
-      id: "free_space",
-      name: "Free space",
-      kind: "free",
-      tokens: Math.max(0, maxTokens - totalTokens),
-    });
-  }
-  return {
-    totalTokens: totalTokens ?? 0,
-    ...(totalTokens === undefined ? { usageUnknown: true } : {}),
+  return estimatedContextRows(
+    totalTokens,
     maxTokens,
-    categories,
-    mcpTools: includeTools ? tools : [],
-  };
+    input.instructions ? estimateTextTokens(input.instructions) : 0,
+    tools,
+  );
 }
 
 /** What fills the context of the agent session a thread is running on right now. */
@@ -105,17 +83,17 @@ export const readContextBreakdown = Effect.fn("readContextBreakdown")(function* 
           Effect.orElseSucceed(() => undefined),
         );
     }
-    const sessions = yield* Effect.serviceOption(McpProviderSessions);
-    const session =
-      runtime && Option.isSome(sessions) ? yield* sessions.value.read(threadId) : undefined;
     const nativeId = providerThread?.nativeThreadRef?.nativeId;
     const result = estimateContextBreakdown({
       usedTokens: usage?.usedTokens,
       maxTokens,
       instructions: nativeId ? runtime?.contextInstructions?.(nativeId) : undefined,
       tools:
-        session?.providerInstanceId === providerThread?.providerInstanceId
-          ? session?.listedToolTokens
+        runtime && providerThread?.providerSessionId
+          ? yield* services.providerSessions.contextToolTokens(
+              providerThread.providerSessionId,
+              threadId,
+            )
           : undefined,
     });
     if (result) return result;

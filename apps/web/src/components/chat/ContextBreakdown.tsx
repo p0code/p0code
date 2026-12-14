@@ -1,3 +1,5 @@
+import { estimatedContextRows } from "@t3tools/contracts";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type {
   ContextBreakdown as ContextBreakdownData,
   ContextBreakdownCategory,
@@ -60,8 +62,9 @@ function rowsOf(data: ContextBreakdownData): ReadonlyArray<BreakdownRow> {
 /** Asks the agent what fills the thread's context. Counting costs it a round of token counts. */
 export function useContextBreakdown(
   target: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null,
+  usage?: ContextWindowSnapshot | null | undefined,
 ) {
-  return useEnvironmentQuery(
+  const query = useEnvironmentQuery(
     target === null
       ? null
       : serverEnvironment.threadContextBreakdown({
@@ -69,6 +72,18 @@ export function useContextBreakdown(
           input: { threadId: target.threadId },
         }),
   );
+  const data = query.data;
+  if (!usage || !data?.estimated) return query;
+  const instructions = data.categories.find((row) => row.id === "p0code_instructions");
+  return {
+    ...query,
+    data: estimatedContextRows(
+      usage.usedTokens,
+      usage.maxTokens ?? data.maxTokens,
+      instructions?.tokens ?? 0,
+      data.mcpTools,
+    ),
+  };
 }
 
 /**
@@ -79,10 +94,12 @@ export function ThreadDetailsContextBreakdown({
   environmentId,
   threadId,
   compact = false,
+  usage,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly compact?: boolean;
+  readonly usage?: ContextWindowSnapshot | null;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -103,23 +120,27 @@ export function ThreadDetailsContextBreakdown({
           {gt`What fills the context`}
           <ChevronDownIcon className={cn("size-3.5 transition-transform", open && "rotate-180")} />
         </button>
-        {open ? <BreakdownBody environmentId={environmentId} threadId={threadId} /> : null}
+        {open ? (
+          <BreakdownBody environmentId={environmentId} threadId={threadId} usage={usage} />
+        ) : null}
       </div>
     </ThreadDetailsSection>
   );
 }
 
 function BreakdownBody({
+  usage,
   environmentId,
   threadId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly usage: ContextWindowSnapshot | null | undefined;
 }) {
   const gt = useGT();
   const locale = useLocale();
   const [toolsOpen, setToolsOpen] = useState(false);
-  const query = useContextBreakdown({ environmentId, threadId });
+  const query = useContextBreakdown({ environmentId, threadId }, usage);
   const data = query.data;
   if (data === null) {
     return (
@@ -230,7 +251,7 @@ export function ContextBreakdownLegend({ data }: { readonly data: ContextBreakdo
   const rows = rowsOf(data);
   const labels: Record<string, string> = {
     messages: gt`Messages`,
-    system_prompt: gt`System prompt`,
+    p0code_instructions: gt`p0code instructions`,
     mcp_tools: gt`MCP tools`,
     free_space: gt`Free space`,
   };

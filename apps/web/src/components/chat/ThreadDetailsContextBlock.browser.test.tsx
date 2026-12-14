@@ -1,4 +1,5 @@
 import {
+  estimatedContextRows,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   ProjectId,
@@ -32,7 +33,7 @@ const breakdown: ContextBreakdown = {
   ],
 };
 
-const asked = vi.hoisted(() => ({ count: 0 }));
+const asked = vi.hoisted(() => ({ count: 0, data: null as ContextBreakdown | null }));
 
 vi.mock("~/state/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/state/server")>();
@@ -43,12 +44,13 @@ vi.mock("~/state/server", async (importOriginal) => {
       ...actual.serverEnvironment,
       threadContextBreakdown: () => {
         asked.count += 1;
-        return Atom.make(AsyncResult.success(breakdown));
+        return Atom.make(AsyncResult.success(asked.data ?? breakdown));
       },
     },
   };
 });
 
+import { ThreadDetailsContextBreakdown } from "./ContextBreakdown";
 import { ThreadDetailsContextBlock } from "./ThreadDetailsContextBlock";
 
 const usage: ContextWindowSnapshot = {
@@ -92,6 +94,38 @@ function usedModeSettings(): Disposable {
 }
 
 describe("ThreadDetailsContextBlock", () => {
+  it("keeps the expanded summary, remainder and free space live", async ({ onTestFinished }) => {
+    using _settings = usedModeSettings();
+    asked.data = estimatedContextRows(100_000, 400_000, 5_000, []);
+    onTestFinished(() => {
+      asked.data = null;
+    });
+    const block = (usedTokens: number) => (
+      <ThreadDetailsContextBlock usage={{ ...usage, usedTokens }} breakdownTarget={target} />
+    );
+    await using screen = await render(block(140_000));
+    await screen.getByRole("button", { name: "Context" }).click();
+    await expect.element(screen.getByText("≈135k")).toBeVisible();
+    await screen.rerender(block(180_000));
+    await expect.element(screen.getByText("45% used")).toBeVisible();
+    await expect.element(screen.getByText("≈175k")).toBeVisible();
+    await expect.element(screen.getByText("220k")).toBeVisible();
+  });
+
+  it.for([
+    { used: undefined, max: 400_000, summary: "? / 400k" },
+    { used: 120_000, max: 0, summary: "120k / ?" },
+  ])("shows only known counts for $summary", async ({ used, max, summary }, { onTestFinished }) => {
+    asked.data = estimatedContextRows(used, max, 0, []);
+    onTestFinished(() => {
+      asked.data = null;
+    });
+    await using screen = await render(<ThreadDetailsContextBreakdown {...target} />);
+    await screen.getByRole("button", { name: "What fills the context" }).click();
+    await expect.element(screen.getByText(summary)).toBeVisible();
+    await expect.element(screen.getByText("Free space")).not.toBeInTheDocument();
+  });
+
   it("shows the summary and bar alone when the agent has no breakdown", async () => {
     using _settings = usedModeSettings();
     await using screen = await render(

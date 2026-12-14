@@ -1996,6 +1996,11 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       ).toEqual({ tools: [{ name: "preview_open", description: "Opens a browser preview." }] });
       expect(yield* deferring.listed).toEqual(["delegate_task", "preview_open", "tool_search"]);
 
+      expect(Array.from(counts?.keys() ?? []).sort()).toEqual([
+        "delegate_task",
+        "preview_open",
+        "tool_search",
+      ]);
       // Proxy deferred mode (Antigravity): returns inputSchema, skips disabled tools and list_changed, keeps fixed list.
       const proxySearchRaw = yield* proxying.callRaw("tool_search", { query: "browser" });
       expect(proxySearchRaw).not.toContain("notifications/tools/list_changed");

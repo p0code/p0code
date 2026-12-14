@@ -66,6 +66,7 @@ export function ComposerUsageRing({
           <ThreadDetailsContextBreakdown
             environmentId={breakdownTarget.environmentId}
             threadId={breakdownTarget.threadId}
+            usage={usage.contextWindow}
             compact
           />
         ) : null}

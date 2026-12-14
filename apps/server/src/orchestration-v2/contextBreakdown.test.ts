@@ -49,6 +49,7 @@ const services = (
           }),
       },
       providerSessions: {
+        contextToolTokens: () => Effect.undefined,
         get: () => Effect.succeed(runtime === null ? Option.none() : Option.some(runtime)),
       },
     } as never,
@@ -67,7 +68,7 @@ describe("estimateContextBreakdown", () => {
     assert.deepStrictEqual(
       result?.categories.map((row) => [row.id, row.tokens, row.estimated]),
       [
-        ["system_prompt", 2, true],
+        ["p0code_instructions", 2, true],
         ["mcp_tools", 3, true],
         ["messages", 7, true],
         ["free_space", 8, undefined],
