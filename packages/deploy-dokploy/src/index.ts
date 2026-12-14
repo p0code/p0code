@@ -66,10 +66,10 @@ const Receipt = Schema.Struct({
   url: Schema.optionalKey(Schema.String),
   message: Schema.optionalKey(Schema.String),
   urlCheckedAt: Schema.optionalKey(Schema.Number),
-  // The upload's confirmation was lost, so Dokploy may never have received it.
+  // Not confirmed by Dokploy (still uploading, or the confirmation was lost), so it may never arrive.
   uncertain: Schema.optionalKey(Schema.Boolean),
-  // An older confirmed upload to the same application that was still waiting in Dokploy's queue.
-  behind: Schema.optionalKey(Schema.String),
+  // Older uploads to the same application that were still waiting for a record when this one was sent.
+  aheadIds: Schema.optionalKey(Schema.Array(Schema.String)),
   // Dokploy keeps only recent records; this keeps a finished deploy's outcome after its record is gone.
   finalState: Schema.optionalKey(Schema.Literals(["ready", "error", "canceled"])),
 });
@@ -79,6 +79,8 @@ const AppMapping = Schema.Struct({ applicationId: Schema.String, initialized: Sc
 const OwnedProject = Schema.Struct({ projectId: Schema.String });
 const NewTarget = "p0code:create";
 const QUEUE_TIMEOUT = 10 * 60 * 1000;
+// How long an upload Dokploy confirmed may wait behind other builds before p0code stops waiting.
+const QUEUE_LIMIT = 60 * 60 * 1000;
 const decodeKeyIndex = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeKeyIndex = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const isUncertainUpload = Schema.is(UploadUncertainError);
@@ -227,21 +229,18 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
       }
     });
   });
-  interface Resolved {
-    readonly receipt: Receipt;
-    readonly deployment: typeof Deployment.Type | undefined;
-    /** A lost upload that never produced a record: give up on it. */
-    readonly expired: boolean;
-    /** A confirmed upload still waiting in Dokploy's queue after the timeout. */
-    readonly stalled: boolean;
-    readonly missing: boolean;
-  }
-  const resolveDeployment: (
+  /**
+   * Dokploy creates a deployment record only when its worker starts the job, in upload order. A
+   * confirmed upload can wait behind other builds for a while; an unconfirmed one may never have
+   * arrived. Either is given up on once it has waited this long without a record.
+   */
+  const abandoned = (receipt: Receipt, now: number) =>
+    !receipt.deploymentId &&
+    now - receipt.submittedAt >= (receipt.uncertain ? QUEUE_TIMEOUT : QUEUE_LIMIT);
+  const resolveDeployment = Effect.fn("Dokploy.resolveDeployment")(function* (
     account: DeployAccountRef,
     id: string,
-  ) => Effect.Effect<Resolved, PluginError> = Effect.fn("Dokploy.resolveDeployment")(function* (
-    account: DeployAccountRef,
-    id: string,
+    known?: ReadonlyArray<typeof Deployment.Type>,
   ) {
     const receipt = yield* read(account, `deployment:${id}`, Receipt);
     if (!receipt)
@@ -252,33 +251,35 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
         message:
           "This deployment belongs to a different Dokploy server. Link its account to read it.",
       });
-    const deployments = yield* client.deployments(receipt.applicationId);
-    const waited =
-      !receipt.deploymentId &&
-      (yield* Clock.currentTimeMillis) - receipt.submittedAt >= QUEUE_TIMEOUT;
-    // Dokploy only creates the record when its worker starts the job, so a busy queue can take
-    // longer than the timeout. Only an upload Dokploy may never have received is given up on.
-    const expired = waited && receipt.uncertain === true;
-    // Dokploy starts jobs in queue order, so an older upload that was still waiting gets the
-    // first new record; resolve it first and skip its record.
-    const ahead =
-      receipt.behind && !receipt.deploymentId
-        ? yield* resolveDeployment(account, receipt.behind)
-        : undefined;
-    const deployment = receipt.deploymentId
-      ? deployments.find((item) => item.deploymentId === receipt.deploymentId)
-      : expired
-        ? undefined
-        : deployments
-            .filter(
-              (item) =>
-                !receipt.previousIds.includes(item.deploymentId) &&
-                item.deploymentId !== ahead?.receipt.deploymentId,
-            )
-            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+    const deployments = known ?? (yield* client.deployments(receipt.applicationId));
+    const now = yield* Clock.currentTimeMillis;
+    // Once reported as given up, an upload never claims a record that appears later.
+    const givenUp = !receipt.deploymentId && receipt.finalState === "error";
+    let deployment: typeof Deployment.Type | undefined;
+    if (receipt.deploymentId)
+      deployment = deployments.find((item) => item.deploymentId === receipt.deploymentId);
+    else if (!givenUp) {
+      // Uploads still waiting when this one was sent take the first new records, in order.
+      const ahead = yield* Effect.forEach(receipt.aheadIds ?? [], (aheadId) =>
+        read(account, `deployment:${aheadId}`, Receipt),
+      );
+      const claimed = ahead.flatMap((item) => (item?.deploymentId ? [item.deploymentId] : []));
+      const waiting = ahead.filter(
+        (item) => item !== undefined && !item.deploymentId && !abandoned(item, now),
+      ).length;
+      deployment = deployments
+        .filter(
+          (item) =>
+            !receipt.previousIds.includes(item.deploymentId) &&
+            !claimed.includes(item.deploymentId),
+        )
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[waiting];
+    }
+    const expired = givenUp || (!deployment && abandoned(receipt, now));
     const missing = receipt.deploymentId !== undefined && !deployment;
-    const finalState =
-      deployment?.status && deployment.status !== "running"
+    const finalState = expired
+      ? "error"
+      : deployment?.status && deployment.status !== "running"
         ? finalStates[deployment.status]
         : undefined;
     const resolvedReceipt: Receipt =
@@ -290,16 +291,12 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
           }
         : receipt;
     if (resolvedReceipt !== receipt) yield* write(account, `deployment:${id}`, resolvedReceipt);
-    if (deployment || expired || missing) {
-      const pendingKey = storageKey(account, `pending:${client.origin}:${receipt.applicationId}`);
-      const pending = yield* storage.get(pendingKey);
-      if (Option.isSome(pending) && pending.value === id) yield* storage.remove(pendingKey);
-    }
     return {
       receipt: resolvedReceipt,
       deployment,
       expired,
-      stalled: waited && !expired && !deployment,
+      stalled:
+        !resolvedReceipt.deploymentId && !expired && now - receipt.submittedAt >= QUEUE_TIMEOUT,
       missing,
     };
   });
@@ -421,25 +418,26 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
           yield* write(input.account, mappingKey, { applicationId, initialized: false });
         }
       }
-      const pendingKey = storageKey(input.account, `pending:${client.origin}:${applicationId}`);
-      const pending = yield* storage.get(pendingKey);
-      let behind: string | undefined;
-      if (Option.isSome(pending)) {
-        const receipt = yield* read(input.account, `deployment:${pending.value}`, Receipt);
-        const timedOut =
-          !receipt || (yield* Clock.currentTimeMillis) - receipt.submittedAt >= QUEUE_TIMEOUT;
-        const resolved = receipt
-          ? yield* resolveDeployment(input.account, pending.value)
-          : undefined;
-        if (!timedOut && !resolved?.deployment && !resolved?.missing)
+      const waitingKey = `waiting:${client.origin}:${applicationId}`;
+      const previous = yield* client.deployments(applicationId);
+      const now = yield* Clock.currentTimeMillis;
+      const aheadIds: string[] = [];
+      for (const waitingId of (yield* read(
+        input.account,
+        waitingKey,
+        Schema.Array(Schema.String),
+      )) ?? []) {
+        const resolved = yield* resolveDeployment(input.account, waitingId, previous).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (!resolved || resolved.deployment || resolved.missing || resolved.expired) continue;
+        if (now - resolved.receipt.submittedAt < QUEUE_TIMEOUT)
           return yield* new PluginError({
             message:
               "Dokploy is still queuing the previous upload. Wait until its deployment record appears before deploying again.",
           });
-        if (resolved?.stalled) behind = pending.value;
-        yield* storage.remove(pendingKey);
+        aheadIds.push(waitingId);
       }
-      const previous = yield* client.deployments(applicationId);
       const deploymentId = yield* random.uuidV4();
       if (initialize) {
         yield* client.buildType(applicationId, bundle.dockerfile);
@@ -451,13 +449,14 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
         applicationId,
         previousIds: previous.map((item) => item.deploymentId),
         submittedAt: yield* Clock.currentTimeMillis,
-        ...(behind ? { behind } : {}),
+        ...(aheadIds.length > 0 ? { aheadIds } : {}),
       };
-      yield* write(input.account, `deployment:${deploymentId}`, receipt);
-      yield* put(input.account, `pending:${client.origin}:${applicationId}`, deploymentId);
+      // Until Dokploy confirms the upload, treat it as possibly lost (also if p0code stops mid-upload).
+      yield* write(input.account, `deployment:${deploymentId}`, { ...receipt, uncertain: true });
+      yield* write(input.account, waitingKey, [...aheadIds, deploymentId]);
       const upload = yield* client.upload(applicationId, bundle.bytes).pipe(Effect.result);
       if (upload._tag === "Failure" && !isUncertainUpload(upload.failure.cause)) {
-        yield* drop(input.account, `pending:${client.origin}:${applicationId}`);
+        yield* write(input.account, waitingKey, aheadIds);
         yield* drop(input.account, `deployment:${deploymentId}`);
         return yield* upload.failure;
       }
@@ -490,7 +489,10 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
       if (!receipt.urlCheckedAt || now - receipt.urlCheckedAt >= 30_000) {
         const fresh = yield* domains(input.account, receipt.applicationId).pipe(Effect.result);
         if (fresh._tag === "Success") url = fresh.success[0]?.url;
-        const { url: _previousUrl, ...rest } = receipt;
+        // Re-read so a record or outcome stored meanwhile (by logs) isn't overwritten.
+        const latest =
+          (yield* read(input.account, `deployment:${input.deploymentId}`, Receipt)) ?? receipt;
+        const { url: _previousUrl, ...rest } = latest;
         yield* write(input.account, `deployment:${input.deploymentId}`, {
           ...rest,
           ...(url ? { url } : {}),
@@ -514,8 +516,9 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
               : "queued",
         ...(expired
           ? {
-              message:
-                "Dokploy did not create a deployment record within ten minutes after upload. Check Dokploy; you can deploy again.",
+              message: receipt.uncertain
+                ? "Dokploy did not create a deployment record within ten minutes after upload. Check Dokploy; you can deploy again."
+                : "Dokploy hasn't started this deployment after an hour, so p0code stopped waiting for it. Check Dokploy; you can deploy again.",
             }
           : missing && !receipt.finalState
             ? { message: "This deployment record was removed from Dokploy." }
@@ -524,7 +527,7 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
                   message:
                     "Dokploy hasn't started this deployment after ten minutes. It may be waiting behind other builds; check Dokploy.",
                 }
-              : receipt.message && !deployment
+              : receipt.message && !receipt.deploymentId
                 ? { message: receipt.message }
                 : {}),
         ...(url ? { url } : {}),
