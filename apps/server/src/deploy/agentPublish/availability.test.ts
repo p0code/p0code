@@ -102,6 +102,17 @@ describe("pickPublishAgent", () => {
     });
   });
 
+  it("keeps same-named instances apart in stored labels", () => {
+    const a = provider({ displayName: "Work" });
+    const b = provider({
+      instanceId: ProviderInstanceId.make("claude_work"),
+      displayName: "Work",
+    });
+    expect(publishInstanceName(claudeArtifacts, a, [a, b])).toBe("Work (Claude Agent)");
+    expect(publishInstanceName(claudeArtifacts, b, [a, b])).toBe("Work (Claude Work)");
+    expect(publishInstanceName(claudeArtifacts, a)).toBe("Work");
+  });
+
   it("says how to add a provider when none is set up", () => {
     const choice = pickPublishAgent({ spec: claudeArtifacts, providers: [], now });
     expect(choice).toEqual({

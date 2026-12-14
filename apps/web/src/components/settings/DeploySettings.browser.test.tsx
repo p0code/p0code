@@ -82,6 +82,7 @@ vi.mock("../../localApi", async (importOriginal) => ({
 
 const mocks = vi.hoisted(() => ({
   overview: null as DeployOverview | null,
+  overviewAll: null as DeployOverview | null,
   cliStatus: null as DeployCliStatus | null,
   cliLogin: null as DeployCliLoginEvent | null,
   commandCalls: [] as Array<{ readonly name: string; readonly input: unknown }>,
@@ -135,7 +136,10 @@ vi.mock("../../state/deploy", async () => {
   });
   return {
     deployEnvironment: {
-      overview: () => ({ __query: "overview" }),
+      overview: (arg?: { readonly input?: { readonly includeOtherProfiles?: boolean } }) => ({
+        __query: "overview",
+        includeOtherProfiles: arg?.input?.includeOtherProfiles === true,
+      }),
       providerProjects: () => ({ __query: "providerProjects" }),
       deploymentStatus: () => ({ __query: "deploymentStatus" }),
       domains: () => ({ __query: "domains" }),
@@ -160,10 +164,15 @@ vi.mock("../../state/query", () => ({
   useEnvironmentQueryRefresh: () => ({ refresh: () => {}, isPending: () => false }),
   useEnvironmentQueryRefreshIfShown: () => (atom: { readonly __query?: string }) =>
     mocks.refreshCalls.push(`${atom.__query}-if-shown`),
-  useEnvironmentQuery: (atom: { readonly __query?: string } | null) => {
+  useEnvironmentQuery: (
+    atom: { readonly __query?: string; readonly includeOtherProfiles?: boolean } | null,
+  ) => {
     if (atom?.__query === "overview") {
       return {
-        data: mocks.overview,
+        data:
+          atom.includeOtherProfiles === true
+            ? (mocks.overviewAll ?? mocks.overview)
+            : mocks.overview,
         error: null,
         isPending: false,
         isSuccess: true,
@@ -278,8 +287,9 @@ vi.mock("../../hooks/useSettings", () => ({
   PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE: "",
 }));
 
-function setup(overview: DeployOverview = OVERVIEW) {
+function setup(overview: DeployOverview = OVERVIEW, overviewAll: DeployOverview | null = null) {
   mocks.overview = overview;
+  mocks.overviewAll = overviewAll;
   mocks.cliStatus = null;
   mocks.cliLogin = null;
   mocks.commandCalls = [];
@@ -365,6 +375,35 @@ describe("DeploySettingsPanel", () => {
       .element(dialog.getByRole("radio", { name: /Remote server \(SSH\)/ }))
       .toBeDisabled();
     await expect.element(dialog.getByText("Already linked")).toBeVisible();
+  });
+
+  it("marks a provider linked only in another profile when Show all is on", async () => {
+    const plain: DeployOverview = {
+      ...EMPTY_OVERVIEW,
+      activeProfileId: WORK,
+      otherProfileAccountCount: 1,
+      providers: [
+        { pluginId: PluginId.make("vercel"), label: "Vercel", icon: null, running: true },
+        { pluginId: PluginId.make("cloudflare"), label: "Cloudflare", icon: null, running: true },
+      ],
+      accounts: [],
+    };
+    setup(plain, { ...plain, otherProfileAccounts: [OVERVIEW.accounts[0]!] });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Show all", exact: true }));
+    await expect.element(page.getByTestId("deploy-account-acc-biz")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    const radios = dialog.getByRole("radio").elements();
+    const indexOf = (text: string) =>
+      radios.findIndex((el) => (el.textContent ?? "").includes(text));
+    expect(indexOf("Cloudflare")).toBeLessThan(indexOf("Vercel"));
+    await expect.element(dialog.getByRole("radio", { name: /Vercel/ })).toBeEnabled();
+    await expect.element(dialog.getByText("Add another account")).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
   });
 
   it("uses plugin link fields without hiding the required URL behind Advanced", async () => {

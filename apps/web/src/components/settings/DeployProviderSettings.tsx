@@ -121,7 +121,6 @@ export function DeployProviderSettings({
   );
   const otherAccounts = overview.otherProfileAccounts ?? [];
   const otherAccountCount = overview.otherProfileAccountCount ?? otherAccounts.length;
-  const allAccounts = [...overview.accounts, ...otherAccounts];
   const shownAccounts =
     showAll && allQuery.data !== null
       ? [...allQuery.data.accounts, ...(allQuery.data.otherProfileAccounts ?? [])]
@@ -235,7 +234,7 @@ export function DeployProviderSettings({
           environmentId={environmentId}
           environmentLabel={environmentLabel}
           providers={overview.providers}
-          accounts={allAccounts}
+          accounts={shownAccounts}
           onClose={() => setAdding(false)}
           onLinked={(id, _label, warnings) => {
             if (warnings?.length) {

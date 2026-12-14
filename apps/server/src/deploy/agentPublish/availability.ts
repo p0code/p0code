@@ -75,7 +75,7 @@ const humanizeSlug = (slug: string): string =>
  * unnamed extra account reads as its humanized instance id ("Claude Denny") instead of colliding
  * with the default account's "Claude".
  */
-export const publishInstanceName = (spec: AgentPublishSpec, provider: ServerProvider): string => {
+const baseInstanceName = (spec: AgentPublishSpec, provider: ServerProvider): string => {
   const kindLabel = PROVIDER_DISPLAY_NAMES[provider.driver] ?? spec.providerName;
   const trimmed = provider.displayName?.trim();
   if (trimmed !== undefined && trimmed.length > 0 && trimmed !== kindLabel) return trimmed;
@@ -86,6 +86,26 @@ export const publishInstanceName = (spec: AgentPublishSpec, provider: ServerProv
   return trimmed !== undefined && trimmed.length > 0 ? trimmed : kindLabel;
 };
 
+/**
+ * With siblings, two instances the person gave the same name still read apart: the stored label
+ * gains the humanized instance id, as the picker badge does.
+ */
+export const publishInstanceName = (
+  spec: AgentPublishSpec,
+  provider: ServerProvider,
+  siblings?: ReadonlyArray<ServerProvider>,
+): string => {
+  const base = baseInstanceName(spec, provider);
+  if (siblings === undefined) return base;
+  const collisions = siblings.filter(
+    (candidate) =>
+      candidate.driver === provider.driver && baseInstanceName(spec, candidate) === base,
+  );
+  if (collisions.length <= 1) return base;
+  const suffix = humanizeSlug(provider.instanceId);
+  return `${base} (${suffix.length > 0 && suffix !== base ? suffix : provider.instanceId})`;
+};
+
 const instanceName = publishInstanceName;
 
 /** Why this instance cannot take a publish now, or the agent it would run. */
@@ -93,8 +113,9 @@ const checkInstance = (
   spec: AgentPublishSpec,
   provider: ServerProvider,
   now: number,
+  siblings?: ReadonlyArray<ServerProvider>,
 ): PublishAgentChoice => {
-  const name = instanceName(spec, provider);
+  const name = instanceName(spec, provider, siblings);
   if (!provider.enabled) {
     return { ok: false, reason: `Turn on ${name} in Settings → Providers.` };
   }
@@ -144,7 +165,7 @@ export const pickPublishAgent = (input: {
           ok: false,
           reason: `The ${spec.providerName} account this was linked with is no longer set up. Reconnect this deploy account in Deploy settings with another publishing account.`,
         }
-      : checkInstance(spec, pinned, now);
+      : checkInstance(spec, pinned, now, candidates);
   }
   if (candidates.length === 0) {
     return {
@@ -161,7 +182,7 @@ export const pickPublishAgent = (input: {
   let exhausted: string | null = null;
   for (const provider of candidates) {
     if (!provider.enabled || !provider.installed) continue;
-    const choice = checkInstance(spec, provider, now);
+    const choice = checkInstance(spec, provider, now, candidates);
     if (choice.ok) return choice;
     // Another instance may still have room; remember why this one cannot take the publish.
     if (choice.reason.includes("usage limit")) exhausted ??= choice.reason;

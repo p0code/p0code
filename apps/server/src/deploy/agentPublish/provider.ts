@@ -105,7 +105,10 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
       instanceId,
     });
     if (!choice.ok) return yield* new PluginError({ message: choice.reason });
-    return choice.agent;
+    return {
+      ...choice.agent,
+      name: publishInstanceName(spec, choice.agent.provider, providers),
+    };
   });
 
   const threadOf = Effect.fn("AgentPublishProvider.threadOf")(function* (deploymentId: string) {
@@ -139,7 +142,7 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
       requireAgent(account.teamId).pipe(
         Effect.map((agent) => ({
           _tag: "linked" as const,
-          accountLabel: publishInstanceName(spec, agent.provider),
+          accountLabel: agent.name,
           teamId: agent.provider.instanceId,
         })),
       ),
@@ -148,7 +151,7 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
       requireAgent(account.teamId).pipe(
         Effect.map((agent) => ({
           state: "linked" as const,
-          accountLabel: publishInstanceName(spec, agent.provider),
+          accountLabel: agent.name,
           identity: agent.provider.instanceId,
           message: null,
         })),

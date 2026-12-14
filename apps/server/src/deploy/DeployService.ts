@@ -886,6 +886,7 @@ const make = Effect.gen(function* () {
           // A new account the provider refused is not kept.
           Effect.tapError(() => (created ? store.deleteAccount(account.id) : Effect.void)),
         );
+      const previousTeamId = account.teamId;
       if (result._tag === "linked") {
         const label = input.label ?? account.label;
         const teamId = result.teamId ?? input.teamId ?? account.teamId;
@@ -893,8 +894,17 @@ const make = Effect.gen(function* () {
         account = { ...account, label, teamId };
       }
       // Every provider that reports an identity dedupes the same way; findTwin no-ops without one.
-      if (created && result._tag === "linked") {
+      if (result._tag === "linked") {
         const twin = yield* findTwin(provider, account);
+        if (twin !== null && !created) {
+          // Reconnecting onto another account's sign-in would leave two accounts on one identity.
+          // Keep the clicked account (and its mappings) intact and say so instead of merging it away.
+          yield* store.updateAccount(account.id, { teamId: previousTeamId });
+          return yield* fail(
+            "provider-failed",
+            "This sign-in is already linked as another deploy account. Reconnect that account instead, or remove it first.",
+          );
+        }
         if (twin !== null) {
           if (builtinFor(account.pluginId)?.agentDriver !== undefined && twin.teamId === null) {
             yield* store.updateAccount(twin.id, { teamId: account.teamId });

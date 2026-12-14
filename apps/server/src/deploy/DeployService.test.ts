@@ -790,6 +790,40 @@ describe("DeployService", () => {
       }),
     );
 
+    it.effect("refuses reconnecting an account onto another account's sign-in", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const store = yield* DeployStore.DeployStore;
+        const first = yield* linkAccount({
+          teamId: "team_first",
+          token: TOKEN + "-identity",
+        });
+        const second = yield* linkAccount({
+          teamId: "team_second",
+          token: TOKEN + "-identity",
+        });
+        assert.strictEqual(
+          yield* reasonOf(
+            deploy.link({
+              pluginId: "fake-deploy",
+              accountId: second.accountId,
+              teamId: "team_first",
+              token: TOKEN + "-identity-new",
+            }),
+          ),
+          "provider-failed",
+        );
+        // The clicked account keeps its own pin and sign-in; nothing was merged away.
+        assert.strictEqual((yield* store.getAccount(second.accountId))?.teamId, "team_second");
+        assert.strictEqual(
+          (yield* deploy.overview).accounts.find((a) => a.id === first.accountId)?.status.state,
+          "linked",
+        );
+        yield* deploy.unlink(first.accountId);
+        yield* deploy.unlink(second.accountId);
+      }),
+    );
+
     it.effect("keeps no new account the provider refused, and starts a pending sign-in", () =>
       Effect.gen(function* () {
         const deploy = yield* enable;
@@ -1524,7 +1558,8 @@ describe("DeployService", () => {
         ["personal", "school"].map((name) => ({
           instanceId: ProviderInstanceId.make(`claude_${name}`),
           driver: ProviderDriverKind.make("claudeAgent"),
-          displayName: name,
+          // Unnamed instances carry the driver name; labels must still tell them apart.
+          displayName: "Claude",
           enabled: true,
           installed: true,
           version: "1",
@@ -1586,8 +1621,21 @@ describe("DeployService", () => {
             (yield* deploy.overview).mappings[PROJECT]?.accountId,
             linked.accountId,
           );
+          assert.strictEqual(
+            linked.result._tag === "linked" ? linked.result.accountLabel : null,
+            "Claude Personal",
+          );
           const school = yield* deploy.link({ pluginId: publishSpec.id, teamId: "claude_school" });
           assert.notStrictEqual(school.accountId, linked.accountId);
+          assert.strictEqual(
+            school.result._tag === "linked" ? school.result.accountLabel : null,
+            "Claude School",
+          );
+          assert.strictEqual(
+            (yield* deploy.overview).accounts.find((a) => a.id === school.accountId)?.status
+              .accountLabel,
+            "Claude School",
+          );
           const builtin = (yield* BuiltinDeployProviders)[0]!;
           yield* Effect.exit(
             builtin.provider.deploy({
@@ -2271,6 +2319,14 @@ describe("DeployService", () => {
     ]) {
       assert.deepStrictEqual(scopes(method), [AuthOrchestrationReadScope]);
     }
+    // Listing other profiles' accounts with live status is account management, not a plain read.
+    assert.deepStrictEqual(scopes(WS_METHODS.deployOverview, { includeOtherProfiles: true }), [
+      AuthOrchestrationReadScope,
+      AuthProvidersManageScope,
+    ]);
+    assert.deepStrictEqual(scopes(WS_METHODS.deployOverview, { includeOtherProfiles: false }), [
+      AuthOrchestrationReadScope,
+    ]);
     // Restarting a deploy server on a new release is maintenance, like a p0code server update.
     assert.deepStrictEqual(scopes(WS_METHODS.deployUpdateServerHost), [
       AuthEnvironmentMaintainScope,
