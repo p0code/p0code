@@ -128,7 +128,12 @@ import {
   useAttachmentUploadStore,
 } from "./attachmentUploadQueue";
 import { newBoxLaunchAttempt, sendComposerToBox } from "../components/chat/sendComposerToBox";
-import { collectInlineContextIds } from "./composerContextReferences";
+import { collectInlineContextIds, formatInlineContextReference } from "./composerContextReferences";
+import {
+  environmentContextRecord,
+  environmentContextReference,
+  threadContextReference,
+} from "./composerContextRecords";
 
 type ProgressListener = (event: {
   readonly lengthComputable: boolean;
@@ -548,6 +553,111 @@ describe("attachmentUploadQueue", () => {
       expect(relaunched.input.message.attachments[0]?.id).toBe(
         "pending-environment-1-restored.pdf",
       );
+      // A verification that fails (rather than "missing") must not reuse the stored id either:
+      // without a local file it is a per-box error, with one the file is re-uploaded.
+      mocks.executeAtomQuery.mockResolvedValueOnce({
+        _tag: "Failure",
+        error: { _tag: "FixtureUnavailableError" },
+      });
+      await expect(
+        sendComposerToBox(input, firstEnvironment, draft, newBoxLaunchAttempt()),
+      ).rejects.toThrow(
+        "Uploaded attachment could not be verified. Retry when the server reconnects.",
+      );
+      mocks.executeAtomQuery.mockResolvedValueOnce({
+        _tag: "Failure",
+        error: { _tag: "FixtureUnavailableError" },
+      });
+      TestXmlHttpRequest.onSend = (request) => request.complete();
+      await expect(
+        sendComposerToBox(
+          input,
+          firstEnvironment,
+          { ...draft, files: [{ ...file, file: makeFile("restored").file }] },
+          newBoxLaunchAttempt(),
+        ),
+      ).rejects.toThrow("Fixture launch rejected");
+      TestXmlHttpRequest.onSend = null;
+      const reverified = mocks.runAtomCommand.mock.calls
+        .filter((call) => call[1] === mocks.startTurn)
+        .at(-1)![2] as {
+        input: { message: { attachments: ReadonlyArray<{ id: string }> } };
+      };
+      expect(reverified.input.message.attachments[0]?.id).toBe(
+        "pending-environment-1-restored.pdf",
+      );
+      // Only context records the prompt still links to travel to a box.
+      const keptThread = {
+        version: 1 as const,
+        kind: "thread" as const,
+        contextId: ComposerContextId.make("thread-kept"),
+        label: "Kept thread",
+        environmentId: secondEnvironment,
+        threadId: ThreadId.make("kept-thread"),
+        title: "Kept thread",
+      };
+      const staleThread = {
+        ...keptThread,
+        contextId: ComposerContextId.make("thread-stale"),
+        label: "Stale thread",
+        threadId: ThreadId.make("stale-thread"),
+        title: "Stale thread",
+      };
+      const keptEnvironment = environmentContextRecord(secondEnvironment, "Second box");
+      const staleEnvironment = environmentContextRecord(firstEnvironment, "First box");
+      await sendComposerToBox(
+        input,
+        secondEnvironment,
+        {
+          ...draft,
+          files: [],
+          prompt: `Review ${formatInlineContextReference(threadContextReference(keptThread))} on ${formatInlineContextReference(environmentContextReference(keptEnvironment))}`,
+          threadContexts: [keptThread, staleThread],
+          environmentContexts: [keptEnvironment, staleEnvironment],
+        },
+        newBoxLaunchAttempt(),
+      );
+      const contextLaunch = mocks.runAtomCommand.mock.calls
+        .filter((call) => call[1] === mocks.startTurn)
+        .at(-1)![2] as {
+        input: {
+          message: {
+            context?: {
+              records: ReadonlyArray<{ readonly kind: string; readonly contextId: string }>;
+            };
+          };
+        };
+      };
+      const sentRecords = contextLaunch.input.message.context?.records ?? [];
+      expect(
+        sentRecords.filter((record) => record.kind === "thread").map((r) => r.contextId),
+      ).toEqual([keptThread.contextId]);
+      expect(
+        sentRecords.filter((record) => record.kind === "environment").map((r) => r.contextId),
+      ).toEqual([keptEnvironment.contextId]);
+      // A referenced machine this box cannot reach is a per-box error, not a silent dead mention.
+      const foreignEnvironment = environmentContextRecord(firstEnvironment, "First box");
+      const startTurnsBefore = mocks.runAtomCommand.mock.calls.filter(
+        (call) => call[1] === mocks.startTurn,
+      ).length;
+      mocks.executeAtomQuery.mockResolvedValueOnce({ _tag: "Success", value: { links: [] } });
+      await expect(
+        sendComposerToBox(
+          input,
+          secondEnvironment,
+          {
+            ...draft,
+            files: [],
+            prompt: `Ask ${formatInlineContextReference(environmentContextReference(foreignEnvironment))}`,
+            threadContexts: [],
+            environmentContexts: [foreignEnvironment],
+          },
+          newBoxLaunchAttempt(),
+        ),
+      ).rejects.toThrow("Attached machine is not linked to this box.");
+      expect(
+        mocks.runAtomCommand.mock.calls.filter((call) => call[1] === mocks.startTurn).length,
+      ).toBe(startTurnsBefore);
       // The destination managed-policy ceiling clamps the runtime mode, and the
       // launch carries a title seed so the server generates a thread title.
       Object.assign(environment.serverConfig, {

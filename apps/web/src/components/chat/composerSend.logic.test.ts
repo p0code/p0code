@@ -3,7 +3,16 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
-import { composerDraftContentChanged, multipleModelSendBlock } from "./composerSend.logic";
+import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import {
+  environmentContextRecord,
+  environmentContextReference,
+} from "../../lib/composerContextRecords";
+import {
+  composerDraftContentChanged,
+  multipleModelSendBlock,
+  referencedEnvironmentContexts,
+} from "./composerSend.logic";
 
 const local = EnvironmentId.make("local");
 const localThread = threadContextRecord(scopeThreadRef(local, ThreadId.make("a")), "Local");
@@ -81,6 +90,17 @@ it("detects draft edits during upload preparation without treating upload metada
       },
     ),
   ).toBe(true);
+});
+
+it("keeps only the machine contexts the prompt still links to", () => {
+  const kept = environmentContextRecord(local, "Local");
+  const stale = environmentContextRecord(EnvironmentId.make("remote"), "Remote");
+  const prompt = `Ask ${formatInlineContextReference(environmentContextReference(kept))}`;
+  expect(referencedEnvironmentContexts({ prompt, environmentContexts: [kept, stale] })).toEqual([
+    kept,
+  ]);
+  expect(referencedEnvironmentContexts({ prompt: "Ask", environmentContexts: [kept] })).toEqual([]);
+  expect(referencedEnvironmentContexts({ prompt, environmentContexts: [] })).toEqual([]);
 });
 
 describe("multipleModelSendBlock", () => {

@@ -1,4 +1,8 @@
-import type { EnvironmentId, ThreadContextRecord } from "@t3tools/contracts";
+import type {
+  EnvironmentContextRecord,
+  EnvironmentId,
+  ThreadContextRecord,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "../../lib/composerContextReferences";
@@ -39,6 +43,16 @@ export function referencedThreadContexts(draft: {
   if (draft.threadContexts.length === 0) return [];
   const referenced = new Set(collectInlineContextIds(draft.prompt));
   return draft.threadContexts.filter((record) => referenced.has(record.contextId));
+}
+
+/** Attached machines the prompt still links to; replacing linked text leaves stale records. */
+export function referencedEnvironmentContexts(draft: {
+  readonly prompt: string;
+  readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+}): ReadonlyArray<EnvironmentContextRecord> {
+  if (draft.environmentContexts.length === 0) return [];
+  const referenced = new Set(collectInlineContextIds(draft.prompt));
+  return draft.environmentContexts.filter((record) => referenced.has(record.contextId));
 }
 
 /** Why a send waits for the user to pick a machine when no machine was chosen automatically. */

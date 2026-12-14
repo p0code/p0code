@@ -61,6 +61,7 @@ import {
   snapshotComposerSend,
 } from "../ChatView.logic";
 import { prepareTurnAttachments } from "./chatViewSend";
+import { referencedEnvironmentContexts, referencedThreadContexts } from "./composerSend.logic";
 import { resolveCompatibleRuntimeMode } from "./runtimeModeConfig";
 import { fileFitsUploadLimit } from "./composerAttachmentFiles";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
@@ -163,12 +164,16 @@ export async function sendComposerToBox(
     draft.replyTo && !collectInlineContextIds(draft.prompt).includes(draft.replyTo.contextId)
       ? `${formatInlineContextReference(responseContextReference(draft.replyTo))} ${draft.prompt}`
       : draft.prompt;
+  // Ordinary sends carry only the context records the prompt still links to;
+  // a stale record would reach this box as a dead reference.
+  const threadContexts = referencedThreadContexts({ prompt, threadContexts: draft.threadContexts });
+  const environmentContexts = referencedEnvironmentContexts({
+    prompt,
+    environmentContexts: draft.environmentContexts,
+  });
   const foreignContext =
-    draft.threadContexts.some(
-      (record) =>
-        record.environmentId !== environmentId &&
-        collectInlineContextIds(prompt).includes(record.contextId),
-    ) ||
+    threadContexts.some((record) => record.environmentId !== environmentId) ||
+    environmentContexts.some((record) => record.environmentId !== environmentId) ||
     (draft.replyTo !== null && draft.replyTo.citation.environmentId !== environmentId);
   if (foreignContext) {
     const links = await executeAtomQuery(
@@ -184,7 +189,7 @@ export async function sendComposerToBox(
     if (
       threadContextsOutsideEnvironment({
         text: prompt,
-        records: draft.threadContexts,
+        records: threadContexts,
         environmentId,
         linkedEnvironments,
       }).length > 0 ||
@@ -193,10 +198,19 @@ export async function sendComposerToBox(
         !linkedEnvironments.has(draft.replyTo.citation.environmentId))
     )
       throw new Error(m(msg("Attached thread is on another machine")));
+    if (
+      environmentContexts.some(
+        (record) =>
+          record.environmentId !== environmentId && !linkedEnvironments.has(record.environmentId),
+      )
+    )
+      throw new Error(m(msg("Attached machine is not linked to this box.")));
   }
   const snapshot = snapshotComposerSend({
     ...draft,
     prompt,
+    threadContexts,
+    environmentContexts,
     sendableTerminalContexts: filterTerminalContextsWithText(draft.terminalContexts),
   });
   const capabilities = environment.serverConfig.environment.capabilities;
@@ -230,18 +244,24 @@ export async function sendComposerToBox(
     attachment.uploadedAttachmentId !== undefined;
   // A same-box upload can expire while the draft sits staged; a copy with the
   // local file re-uploads instead of failing when the server claims the id.
+  // Only a verified upload is reused: an unverified id may already be gone.
   const reusableStored = new Set<string>();
   for (const attachment of supported) {
     if (!isStoredHere(attachment) || attachment.type !== "file") continue;
     const verification = await verifyStashedAttachmentUpload({
       environmentId,
       attachmentId: attachment.uploadedAttachmentId!,
-    }).catch(() => null);
-    if (verification?.status === "missing") {
-      if (!attachment.file)
-        throw new Error(m(msg("Uploaded attachment expired. Remove it and attach it again.")));
-    } else {
+    }).catch((error: unknown) => ({ status: "failed" as const, error }));
+    if (verification.status === "verified") {
       reusableStored.add(attachment.id);
+    } else if (!attachment.file) {
+      throw new Error(
+        m(
+          verification.status === "missing"
+            ? msg("Uploaded attachment expired. Remove it and attach it again.")
+            : msg("Uploaded attachment could not be verified. Retry when the server reconnects."),
+        ),
+      );
     }
   }
   const copies = await Promise.all(
