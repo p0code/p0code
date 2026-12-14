@@ -575,7 +575,6 @@ export interface ChatComposerProps {
     },
   ) => void;
   onResume: () => void;
-  onSendingToBoxesChange?: (busy: boolean) => void;
   onInterrupt: () => void;
   onSelectActivePendingUserInputOption: (questionId: string, optionValue: string) => boolean;
   onAdvanceActivePendingUserInput: () => void;
@@ -774,11 +773,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   } = props;
   const isSendingToBoxes = useBoxesSending(composerDraftTarget);
   const boxesResultsPending = useBoxesFailed(composerDraftTarget);
-  const { onSendingToBoxesChange } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ChatView gates preview-annotation sends on this composer's box-send state, which lives in an external store
-  useEffect(() => {
-    onSendingToBoxesChange?.(isSendingToBoxes);
-  }, [isSendingToBoxes, onSendingToBoxesChange]);
   const isSendBusy = isOrdinarySendBusy || isSendingToBoxes;
   const {
     activePendingProgress: incomingPendingProgress,
