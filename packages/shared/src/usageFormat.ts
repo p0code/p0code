@@ -157,7 +157,14 @@ export function formatPercent(share: number, digits = 1, locale?: string): strin
   return format(percent);
 }
 
-export function formatDayShort(day: string, locale?: string): string {
+/** True when the days fall in different years, so short day labels need the year to read in order. */
+export function daysSpanYears(firstDay: string | undefined, lastDay: string | undefined): boolean {
+  return (
+    firstDay !== undefined && lastDay !== undefined && firstDay.slice(0, 4) !== lastDay.slice(0, 4)
+  );
+}
+
+export function formatDayShort(day: string, locale?: string, withYear = false): string {
   const [year, month, dayOfMonth] = day.split("-").map((part) => Number(part));
   if (year === undefined || month === undefined || dayOfMonth === undefined) return day;
   const intlLocale = formatLocale(locale);
@@ -165,9 +172,12 @@ export function formatDayShort(day: string, locale?: string): string {
     const date = new Date(Date.UTC(year, month - 1, dayOfMonth));
     return Number.isNaN(date.getTime())
       ? day
-      : dateTimeFormatter(intlLocale, { timeZone: "UTC", month: "short", day: "numeric" }).format(
-          date,
-        );
+      : dateTimeFormatter(intlLocale, {
+          timeZone: "UTC",
+          month: "short",
+          day: "numeric",
+          ...(withYear ? { year: "numeric" } : {}),
+        }).format(date);
   }
   const MONTHS = [
     "Jan",
@@ -183,7 +193,8 @@ export function formatDayShort(day: string, locale?: string): string {
     "Nov",
     "Dec",
   ];
-  return `${MONTHS[month - 1] ?? ""} ${dayOfMonth}`;
+  const label = `${MONTHS[month - 1] ?? ""} ${dayOfMonth}`;
+  return withYear ? `${label}, ${year}` : label;
 }
 
 export function enumerateDays(sinceDay: string, untilDay: string): readonly string[] {

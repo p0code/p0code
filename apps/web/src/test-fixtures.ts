@@ -83,8 +83,8 @@ export function makeThreadFixture(overrides: ThreadFixtureOverrides = {}): Threa
     instanceId: providerInstanceId,
     model: "gpt-5.4",
   };
-  const createdAt = DateTime.makeUnsafe(DEFAULT_TIMESTAMP);
-  const updatedAt = DateTime.makeUnsafe(DEFAULT_TIMESTAMP);
+  const createdAt = DateTime.makeUnsafe(overrides.createdAt ?? DEFAULT_TIMESTAMP);
+  const updatedAt = DateTime.makeUnsafe(overrides.updatedAt ?? DEFAULT_TIMESTAMP);
   const archivedAt =
     overrides.archivedAt === null || overrides.archivedAt === undefined
       ? null

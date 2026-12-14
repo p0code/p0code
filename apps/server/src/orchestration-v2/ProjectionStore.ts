@@ -114,7 +114,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
-import { isSameOrInsideProjectPath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
@@ -612,8 +612,6 @@ export interface ShellSnapshotOptions {
    */
   readonly familyOf?: ThreadId;
   readonly worktreePath?: string;
-  /** Also the threads in folders inside `worktreePath`. */
-  readonly insideWorktreePath?: boolean;
   readonly threadIds?: ReadonlyArray<ThreadId>;
 }
 
@@ -2389,7 +2387,7 @@ function deriveShellContextUsage(input: {
   return undefined;
 }
 
-function activeContextUsageForProjection(
+export function activeContextUsageForProjection(
   projection: Pick<
     OrchestrationV2ThreadProjection,
     "thread" | "providerThreads" | "providerTurns" | "turnItems"
@@ -8656,7 +8654,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             const subagents = yield* enrichSubagentsContextUsage(projection.subagents);
             const rows = yield* sql<{ readonly snapshot_sequence: number | null }>`
             SELECT MAX(sequence) AS snapshot_sequence
-            FROM orchestration_events
+            FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
             WHERE application_event_version = 2
               AND aggregate_kind = 'thread'
               AND stream_id = ${threadId}
@@ -9590,7 +9588,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             const revisions = yield* sql<{
               sequence: number;
             }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-          FROM orchestration_events WHERE application_event_version = 2
+          FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
+          WHERE application_event_version = 2
           AND aggregate_kind = 'thread' AND stream_id = ${threadId}`;
             const snapshotSequence = revisions[0]?.sequence ?? 0;
             const latestStartedRunId =
@@ -10554,7 +10553,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   };
             const rows = yield* sql<{ readonly snapshot_sequence: number | null }>`
               SELECT MAX(sequence) AS snapshot_sequence
-              FROM orchestration_events
+              FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
               WHERE application_event_version = 2
                 AND aggregate_kind = 'thread'
                 AND stream_id = ${threadId}
@@ -10667,7 +10666,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         unsettledOnly = false,
         familyOf,
         worktreePath,
-        insideWorktreePath = false,
         threadIds,
         listedOnly = false,
         includeDeleted = false,
@@ -10844,12 +10842,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND plan.kind = 'proposed_plan'
                   AND plan.status = 'active'
               ) AS has_actionable_proposed_plan
-            FROM orchestration_v2_projection_threads t${
-              // Without statistics SQLite prefers scanning another index to this range.
-              worktreePath !== undefined && insideWorktreePath
-                ? sql` INDEXED BY orchestration_v2_projection_threads_worktree_path_key_idx`
-                : sql``
-            }
+            FROM orchestration_v2_projection_threads t
             LEFT JOIN orchestration_v2_projection_runs active ON active.run_id = (
               SELECT r.run_id
               FROM orchestration_v2_projection_runs r
@@ -10908,13 +10901,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : // Matches orchestration_v2_projection_threads_worktree_path_key_idx, so this never
                   // scans. SQLite lower() folds only ASCII: Windows paths differing only in the case
                   // of another letter are not found. readShellSnapshotRows keeps the exact comparison.
-                  insideWorktreePath
-                  ? // '0' follows '/', so the range holds the path and every key under it.
-                    sql` AND CASE WHEN json_valid(t.payload_json)
-                    THEN lower(rtrim(replace(trim(json_extract(t.payload_json, '$.worktreePath')), '\\', '/'), '/'))
-                  END BETWEEN lower(rtrim(replace(trim(${worktreePath}), '\\', '/'), '/'))
-                    AND lower(rtrim(replace(trim(${worktreePath}), '\\', '/'), '/')) || '0'`
-                  : sql` AND CASE WHEN json_valid(t.payload_json)
+                  sql` AND CASE WHEN json_valid(t.payload_json)
                     THEN lower(rtrim(replace(trim(json_extract(t.payload_json, '$.worktreePath')), '\\', '/'), '/'))
                   END = lower(rtrim(replace(trim(${worktreePath}), '\\', '/'), '/'))`
             }${threadIds === undefined ? sql`` : sql` AND t.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))`}
@@ -11874,9 +11861,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         (row) =>
           worktreePath === undefined ||
           (row.worktree_path !== null &&
-            (options?.insideWorktreePath === true
-              ? isSameOrInsideProjectPath(worktreePath, row.worktree_path)
-              : normalizeProjectPathForComparison(row.worktree_path) === worktreeKey)),
+            normalizeProjectPathForComparison(row.worktree_path) === worktreeKey),
       );
       const targetThreadIds = new Set(targetThreadRows.map((row) => ThreadId.make(row.thread_id)));
       const rowsByThreadId = new Map(
@@ -11923,7 +11908,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readForThreadIds(selectShellItemCounts),
         sql<{ readonly snapshot_sequence: number | null }>`
         SELECT MAX(sequence) AS snapshot_sequence
-        FROM orchestration_events
+        FROM orchestration_events INDEXED BY idx_orchestration_events_application_sequence
         WHERE application_event_version = 2
           AND aggregate_kind = 'thread'
       `,
@@ -12018,6 +12003,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.map(decodeShellSnapshot),
       );
 
+    // Migration 98 indexes these exact expressions, so the read takes them from the index instead
+    // of parsing every active thread's payload. Changing one here needs a matching index change.
+    const indexedField = (path: string, read: "json_extract" | "json_type" = "json_extract") =>
+      sql.literal(
+        `CASE WHEN json_valid(t.payload_json) THEN ${read}(t.payload_json, '${path}') END`,
+      );
+
     const getPullRequestSnapshot: ProjectionStoreV2Shape["getPullRequestSnapshot"] = Effect.fn(
       "ProjectionStore.getPullRequestSnapshot",
     )(function* ({ threadId, unsettledOnly = false }) {
@@ -12031,14 +12023,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               : sql` AND t.thread_id = ${threadId}`
           }${
             unsettledOnly
-              ? sql` AND json_extract(t.payload_json, '$.settledAt') IS NULL
-                AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'`
+              ? sql` AND ${indexedField("$.settledAt")} IS NULL
+                AND ${indexedField("$.settledOverride")} IS NOT 'settled'`
               : sql``
           }
           ORDER BY t.updated_at ASC, t.thread_id ASC
         `;
           const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
-          SELECT MAX(sequence) AS snapshot_sequence FROM orchestration_events
+          SELECT MAX(sequence) AS snapshot_sequence
+          FROM orchestration_events INDEXED BY idx_orchestration_events_application_sequence
           WHERE application_event_version = 2 AND aggregate_kind = 'thread'
         `;
           return { rows, sequenceRows };
@@ -12053,12 +12046,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return { snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0, threads };
     }, Effect.mapError(shellSnapshotReadError));
 
-    // Migration 98 indexes these exact expressions, so the read takes them from the index instead
-    // of parsing every active thread's payload. Changing one here needs a matching index change.
-    const indexedField = (path: string, read: "json_extract" | "json_type" = "json_extract") =>
-      sql.literal(
-        `CASE WHEN json_valid(t.payload_json) THEN ${read}(t.payload_json, '${path}') END`,
-      );
     // The planner otherwise scans the whole (thread_id, type, status) index for this list.
     const PENDING_ITEMS_INDEX = sql.literal(
       "INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx",
@@ -12533,9 +12520,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       };
     }, Effect.mapError(shellSnapshotReadError));
 
-    const getThreadShell: ProjectionStoreV2Shape["getThreadShell"] = (threadId) =>
-      sql
-        .withTransaction(
+    const getThreadShell: ProjectionStoreV2Shape["getThreadShell"] = Effect.fn(
+      "ProjectionStore.getThreadShell",
+    )(
+      function* (threadId) {
+        const snapshot = yield* sql.withTransaction(
           Effect.gen(function* () {
             const rowsByThreadId = new Map<ThreadId, ShellThreadRow>();
             const pending: Array<ThreadId> = [threadId];
@@ -12597,40 +12586,62 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               selectShellLatestTurnUsageRows(activeProviderThreadIds),
               selectShellLatestCompactionRows(threadIds),
             ]);
-            const { runsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+            return {
+              rowsByThreadId,
               runRows,
               itemCountRows,
-            });
-            const shellItemCountsByThreadId = shellItemCountMap(shellItemCountRows);
-            const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-              yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-            const { turnUsageByProviderThreadId, compactionsByThreadId } =
-              indexShellContextUsageRows({ turnUsageRows, compactionRows });
-
-            const states = yield* Effect.forEach([...rowsByThreadId.values()], (row) =>
-              shellThreadStateFromRow({
-                row,
-                runsByThreadId,
-                itemCountsByThreadId,
-                shellItemCountsByThreadId,
-                providerThreadsByThreadId,
-                pendingTurnItemsByThreadId,
-                turnUsageByProviderThreadId,
-                compactionsByThreadId,
-              }),
-            );
-            const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
-            const state = statesByThreadId.get(threadId);
-            if (state === undefined) {
-              return null;
-            }
-            return shellFromState({
-              state,
-              visibleItemCount: visibleItemCountForShell({ threadId, statesByThreadId }),
-            });
+              shellItemCountRows,
+              providerThreadRows,
+              pendingTurnItemRows,
+              turnUsageRows,
+              compactionRows,
+            };
           }),
-        )
-        .pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+        );
+        if (snapshot === null) {
+          return null;
+        }
+        // Decode outside the SQLite read transaction so Schema decoding does not hold the reader.
+        const { runsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+          runRows: snapshot.runRows,
+          itemCountRows: snapshot.itemCountRows,
+        });
+        const shellItemCountsByThreadId = shellItemCountMap(snapshot.shellItemCountRows);
+        const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+          yield* pendingBackgroundDataByThreadId({
+            providerThreadRows: snapshot.providerThreadRows,
+            pendingTurnItemRows: snapshot.pendingTurnItemRows,
+          });
+        const { turnUsageByProviderThreadId, compactionsByThreadId } = indexShellContextUsageRows({
+          turnUsageRows: snapshot.turnUsageRows,
+          compactionRows: snapshot.compactionRows,
+        });
+
+        const states = yield* Effect.forEach([...snapshot.rowsByThreadId.values()], (row) =>
+          shellThreadStateFromRow({
+            row,
+            runsByThreadId,
+            itemCountsByThreadId,
+            shellItemCountsByThreadId,
+            providerThreadsByThreadId,
+            pendingTurnItemsByThreadId,
+            turnUsageByProviderThreadId,
+            compactionsByThreadId,
+          }),
+        );
+        const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
+        const state = statesByThreadId.get(threadId);
+        if (state === undefined) {
+          return null;
+        }
+        return shellFromState({
+          state,
+          visibleItemCount: visibleItemCountForShell({ threadId, statesByThreadId }),
+        });
+      },
+      (effect, threadId) =>
+        effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
+    );
 
     const readOnReader =
       <Args extends ReadonlyArray<unknown>, A, E, R>(

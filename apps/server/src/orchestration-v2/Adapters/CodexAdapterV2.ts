@@ -9214,6 +9214,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             return withStartupPhase(session);
           },
           events: Stream.fromEffectRepeat(Queue.take(events)),
+          contextInstructions: (nativeId) => {
+            const entries = Ref.getUnsafe(additionalContextByThread).get(nativeId);
+            return (
+              entries &&
+              Object.values(entries)
+                .filter((entry) => entry.kind === "application")
+                .map((entry) => entry.value)
+                .join("\n")
+            );
+          },
           canReuseContextUsage: canReuseCodexContextUsage,
           normalizeThreadLoadModelSelection: normalizeCodexThreadLoadModelSelection,
           // Exec sessions, background terminals and subagents all live in the app-server process.

@@ -71,6 +71,9 @@ import {
   DeployProviderProject,
   DeployRecord,
   DeployResult,
+  DeployServerHost,
+  DeployServerUpdateInput,
+  DeployServerUpdateResult,
   DeploySetEnvInput,
   DeployStartInput,
   DeployStartResult,
@@ -558,6 +561,7 @@ import {
   UsageSummary,
   UsageSummaryInput,
 } from "./usage.ts";
+import { WrappedReadError, WrappedYear, WrappedYearInput } from "./wrapped.ts";
 import {
   StorageUsage,
   StorageInspectionError,
@@ -815,6 +819,7 @@ export const WS_METHODS = {
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetUsageDetails: "server.getUsageDetails",
   serverGetProjectCost: "server.getProjectCost",
+  serverGetWrappedYear: "server.getWrappedYear",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -898,6 +903,8 @@ export const WS_METHODS = {
   deployRollback: "deploy.rollback",
   deployDomains: "deploy.domains",
   deploySetEnv: "deploy.setEnv",
+  deployServerHosts: "deploy.serverHosts",
+  deployUpdateServerHost: "deploy.updateServerHost",
   dockerList: "docker.list",
   dockerInspect: "docker.inspect",
   dockerLogs: "docker.logs",
@@ -1575,6 +1582,12 @@ const WsServerGetProjectCostRpc = Rpc.make(WS_METHODS.serverGetProjectCost, {
   error: Schema.Union([EnvironmentAuthorizationError, ProjectCostReadError]),
 });
 
+const WsServerGetWrappedYearRpc = Rpc.make(WS_METHODS.serverGetWrappedYear, {
+  payload: WrappedYearInput,
+  success: WrappedYear,
+  error: Schema.Union([EnvironmentAuthorizationError, WrappedReadError]),
+});
+
 const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates, {
   payload: Schema.Struct({}),
   success: UsagePricing,
@@ -1810,7 +1823,7 @@ const WsDeployCliInstallRpc = Rpc.make(WS_METHODS.deployCliInstall, {
   error: DeployRpcError,
 });
 const WsDeployOverviewRpc = Rpc.make(WS_METHODS.deployOverview, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ includeOtherProfiles: Schema.optionalKey(Schema.Boolean) }),
   success: DeployOverview,
   error: DeployRpcError,
 });
@@ -1881,6 +1894,18 @@ const WsDeployDomainsRpc = Rpc.make(WS_METHODS.deployDomains, {
 const WsDeploySetEnvRpc = Rpc.make(WS_METHODS.deploySetEnv, {
   payload: DeploySetEnvInput,
   success: Schema.Void,
+  error: DeployRpcError,
+});
+/** Linked deploy servers that can follow p0code's release, each asked for its version. */
+const WsDeployServerHostsRpc = Rpc.make(WS_METHODS.deployServerHosts, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(DeployServerHost),
+  error: DeployRpcError,
+});
+/** Moves one deploy server to a release and waits until it is back on it or failed. */
+const WsDeployUpdateServerHostRpc = Rpc.make(WS_METHODS.deployUpdateServerHost, {
+  payload: DeployServerUpdateInput,
+  success: DeployServerUpdateResult,
   error: DeployRpcError,
 });
 
@@ -3364,6 +3389,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerGetUsageDetailsRpc,
   WsServerGetProjectCostRpc,
+  WsServerGetWrappedYearRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
@@ -3442,6 +3468,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeployRollbackRpc,
   WsDeployDomainsRpc,
   WsDeploySetEnvRpc,
+  WsDeployServerHostsRpc,
+  WsDeployUpdateServerHostRpc,
   WsDockerListRpc,
   WsDockerInspectRpc,
   WsDockerLogsRpc,

@@ -523,6 +523,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "filePicker.toggle": msg("File Picker: Toggle"),
   "projectSearch.toggle": msg("Project Search: Toggle"),
   "usage.open": msg("Usage: Toggle"),
+  "board.open": msg("Agents board: Toggle"),
   "theme.select": msg("Theme: Select"),
   "appearance.cycle": msg("Appearance: Cycle"),
   "accountProfile.cycle": msg("Account Profile: Cycle"),
@@ -567,6 +568,7 @@ const USAGE_COMMAND_LABELS: Record<
   "usage.period.week": msg("Usage: Period: 7 days"),
   "usage.period.month": msg("Usage: Period: 30 days"),
   "usage.period.quarter": msg("Usage: Period: 90 days"),
+  "usage.period.year": msg("Usage: Period: 365 days"),
 };
 
 const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {

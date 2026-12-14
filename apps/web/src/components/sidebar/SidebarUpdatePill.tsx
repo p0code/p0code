@@ -48,7 +48,11 @@ import {
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
-import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
+import {
+  isSkippedUpdateRow,
+  type UpdateEverythingRun,
+  type UpdateRunLocalState,
+} from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
   saveUpdateEverythingResult,
@@ -252,7 +256,9 @@ function SidebarUpdateControl() {
     runsEverything ||
     (localUpdateVersion !== null &&
       !isDownloading &&
-      everything.rows.some((row) => row.skipped !== null));
+      (everything.checkingDeployServers ||
+        everything.rows.some(isSkippedUpdateRow) ||
+        everything.notices.length > 0));
   const run = useUpdateEverythingRun();
   const isRunningEverything = run !== null;
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
@@ -334,6 +340,7 @@ function SidebarUpdateControl() {
         });
 
     if (confirmsEverything) {
+      everything.refreshDeployServers();
       setIsConfirmingEverything(true);
       // Machines that still cache an older latest version add their rows while the dialog is open.
       setProviderCheck("dialog");
@@ -392,6 +399,7 @@ function SidebarUpdateControl() {
       setCheckAnimationKey((key) => key + 1);
     }
     const appCheck = checkedForUpdate(bridge.checkForUpdate());
+    everything.refreshDeployServers();
     setProviderCheck("button");
     const providersChecked = checkProviderUpdates().finally(() => setProviderCheck(null));
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
@@ -447,7 +455,8 @@ function SidebarUpdateControl() {
       rows={everything.rows}
       notes={everything.notices}
       restarts={everything.restarts}
-      checking={providerCheck === "dialog"}
+      checking={providerCheck === "dialog" || everything.checkingDeployServers}
+      confirmDisabled={everything.checkingDeployServers}
       onConfirm={() => void runEverything()}
     />
   );

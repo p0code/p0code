@@ -11998,7 +11998,9 @@
   "ae0871f26313fba4": "30 d",
   "64b1023f84cd0e93": "Senaste 30 dagarna",
   "39c50a06a75ce971": "90 d",
+  "88f5a90ee18402dc": "365 d",
   "1517292c613e1db1": "Senaste 90 dagarna",
+  "38e43785d427ee9d": "Senaste 365 dagarna",
   "987fe73f83ddde4a": [["error"], " Visar sparade summor."],
   "8307e928c5f662f2": "Frånkopplad · visar sparad användning",
   "9fbfd08266c021d7": "Väntar på anslutning…",
@@ -12012,7 +12014,9 @@
   "f1c45cccbcfd7a51": "Kostnad per timme",
   "68fe54fc4a6d82fb": "Bearbetade token per timme",
   "49d64133cd934a93": "Kostnad per dag",
+  "561f1b7b065f92c9": "Kostnad per vecka",
   "0c581a229e4b9f18": "Bearbetade token per dag",
+  "7998f09c9d622805": "Bearbetade token per vecka",
   "7b93ae1a94cbf801": "Rå tokenkostnad",
   "1970dd579f8318a4": "Bearbetade token",
   "5adf08393a398d50": "* om det debiterades till fullt API-pris",
@@ -12720,5 +12724,6 @@
   "729aee320c60dae6": "Dölj alla",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "59b68434b5ee3609": "Agenttavla"
 }

@@ -95,6 +95,7 @@ func (st *state) available(label, name string) error {
 }
 
 type service struct {
+	updater *serverUpdater
 	store   store
 	docker  docker
 	listen  string

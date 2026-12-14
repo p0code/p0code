@@ -60,6 +60,7 @@ import {
   MAX_TOOL_OUTPUT_IMAGES,
 } from "@t3tools/shared/toolOutput";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+import { estimateTextTokens } from "@t3tools/provider-core/server/handoffBudget";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   CODEX_DIRECT_ONLY_T3_TOOL_SET,
@@ -183,6 +184,15 @@ type McpAuthMiddleware = (
   Types.unhandled,
   HttpServerRequest.HttpServerRequest
 >;
+
+// Visibility runs once per tool. Publish the complete listing together after the request.
+const pendingListings = new WeakMap<
+  McpInvocationContext.McpInvocationScope,
+  {
+    sizes: Map<string, number>;
+    listed: Map<string, number>;
+  }
+>();
 
 const normalizeMcpHttpResponse = (
   response: HttpServerResponse.HttpServerResponse,
@@ -454,7 +464,15 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const linkExpiresAt = admitted.client?.linkExpiresAt;
     return yield* httpEffect.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, admitted),
-      Effect.map(normalizeMcpHttpResponse),
+      Effect.map((response) => {
+        const listing = pendingListings.get(admitted);
+        const counts = admitted.thread?.listedToolTokens;
+        if (listing && counts && response.status === 200) {
+          counts.clear();
+          for (const [name, tokens] of listing.listed) counts.set(name, tokens);
+        }
+        return normalizeMcpHttpResponse(response);
+      }),
       Effect.map((response) => endWithSession(response, request, admitted.client)),
       Effect.map((response) =>
         linkExpiresAt === undefined
@@ -1622,11 +1640,27 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
     const exposure = yield* McpToolExposure.McpToolExposure;
+    const server = yield* McpServer.McpServer;
+    const sizes = new WeakMap<object, number>();
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
       const currentScope = Option.getOrUndefined(scope);
+      let listing = currentScope && pendingListings.get(currentScope);
+      if (currentScope?.thread?.listedToolTokens && !listing) {
+        const tokens = new Map<string, number>();
+        for (const { tool } of server.tools) {
+          const { name, description, inputSchema } = tool;
+          const size =
+            sizes.get(tool) ??
+            estimateTextTokens(encodeJsonText({ name, description, inputSchema }));
+          sizes.set(tool, size);
+          tokens.set(name, size);
+        }
+        listing = { sizes: tokens, listed: new Map() };
+        pendingListings.set(currentScope, listing);
+      }
       if (target === "convene_judges" && currentScope && isJudgeReviewer(currentScope))
         return false;
       const providerSessionId = currentScope?.thread?.providerSessionId;
@@ -1638,10 +1672,13 @@ const layerDeferredListing = McpServer.visibility(
         return false;
       }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
-      if (mode === undefined || providerSessionId === undefined) {
-        return target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL;
-      }
-      return exposure.isListed(providerSessionId, target, mode);
+      const listed =
+        mode === undefined || providerSessionId === undefined
+          ? target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL
+          : exposure.isListed(providerSessionId, target, mode);
+      const tokens = listing?.sizes.get(target);
+      if (listed && tokens !== undefined) listing?.listed.set(target, tokens);
+      return listed;
     });
   }),
   { global: true },

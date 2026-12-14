@@ -1,6 +1,6 @@
 {
   "name": "p0",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -43,6 +43,7 @@
     "@muse-code/sdk": "1.4.6",
     "@napi-rs/keyring": "^2.1.2",
     "@t3tools/deploy-cloudflare": "workspace:*",
+    "@t3tools/deploy-dokploy": "workspace:*",
     "@t3tools/deploy-vercel": "workspace:*",
     "@t3tools/issue-tracker-jira": "workspace:*",
     "@t3tools/issue-tracker-linear": "workspace:*",

@@ -131,6 +131,7 @@ import {
   composerStateAtPromptEnd,
   type ComposerSubmissionIntent,
   composerSubmissionIntentForKey,
+  enterFinishesDictation,
   type ComposerTrigger,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
@@ -278,6 +279,7 @@ import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
+import { useBoxesFailed, useBoxesSending } from "./ComposerBoxesSend";
 import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import {
@@ -701,7 +703,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectSelectionRequired,
     phase,
     canInterrupt,
-    isSendBusy,
+    isSendBusy: isOrdinarySendBusy,
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
@@ -770,6 +772,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
   } = props;
+  const isSendingToBoxes = useBoxesSending(composerDraftTarget);
+  const boxesResultsPending = useBoxesFailed(composerDraftTarget);
+  const isSendBusy = isOrdinarySendBusy || isSendingToBoxes;
   const {
     activePendingProgress: incomingPendingProgress,
     activePendingResolvedAnswers,
@@ -1305,7 +1310,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const [composerSubmissionError, setComposerSubmissionError] = useState<string | null>(null);
   const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
-  const [hasWrappedPrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
+  const shouldMeasureWrappedPrompt =
+    isMobileViewport &&
+    !forceExpandedOnMobile &&
+    !prompt.includes("\n") &&
+    pendingUserInputs.length === 0;
+  const [hasWrappedPrompt, observeWrappedPrompt] = useComposerMultilinePrompt(
+    shouldMeasureWrappedPrompt,
+  );
   const hasMultilinePrompt = prompt.includes("\n") || hasWrappedPrompt;
   // A pending question stays expanded: its card moves into the banner dock,
   // so collapsing would leave the surface empty and squashed beneath it.
@@ -1521,16 +1533,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canResume &&
     !composerDraftHasUserContent(composerDraft) &&
     !messageHasPreparingImages &&
-    !isEditingQueuedMessage;
+    !isEditingQueuedMessage &&
+    !boxesResultsPending;
   const collapsedComposerPrimaryActionDisabled =
-    phase === "running" ||
     isSendBusy ||
     composerSendHeld ||
-    isSendDisabled ||
-    noProviderAvailable ||
-    projectSelectionRequired ||
-    environmentUnavailable !== null ||
-    (!hasMessageToSend && !showResumeAction);
+    (((!hasMessageToSend && !showResumeAction) ||
+      phase === "running" ||
+      isSendDisabled ||
+      noProviderAvailable ||
+      projectSelectionRequired ||
+      environmentUnavailable !== null) &&
+      !boxesResultsPending);
   const collapsedComposerPrimaryActionLabel = composerSendHeld
     ? gt`Sending when ready`
     : showResumeAction
@@ -2627,6 +2641,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
     },
   ) => {
+    if (isSendingToBoxes) {
+      event?.preventDefault();
+      return false;
+    }
+    // Enter while recording finishes the transcript into the composer; a second Enter sends.
+    // The send button still finishes and sends in one step.
+    if (voiceInputActive && options?.fromShortcut && speechInput.state.phase === "recording") {
+      event?.preventDefault();
+      void speechInput.stop();
+      return false;
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -2787,6 +2812,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     enabled: voiceInputActive && !speechInput.preparing,
     formRef: composerFormRef,
     onKeyDown: (event) => {
+      if (
+        enterFinishesDictation({ event, phase: speechInput.state.phase, isSoftwareKeyboardOpen })
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        void speechInput.stop();
+        return;
+      }
       const intent = composerSubmissionIntentForKey({
         event,
         keybindings,
@@ -2809,6 +2842,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           activeTurnDefault: followUpBehavior,
         }),
         intent,
+        { fromShortcut: true },
       );
     },
   });
@@ -4360,6 +4394,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
+  const sendToBoxesInput =
+    !voiceInputActive &&
+    !messageHasPreparingImages &&
+    !composerSendHeld &&
+    !isEditingQueuedMessage &&
+    multipleModelSelections === null &&
+    activePendingProgress === null
+      ? {
+          environmentId,
+          projectId: activeProjectId,
+          draftTarget: composerDraftTarget,
+          modelSelection: selectedModelSelection,
+          promptEffort: selectedPromptEffort,
+          driver: selectedProvider,
+          runtimeMode: compatibleRuntimeMode,
+        }
+      : undefined;
   const composerForm = (
     <>
       <form
@@ -4517,6 +4568,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   </button>
                   {collapsedComposerImagePreviews}
                   <CollapsedComposerStopAction
+                    sendToBoxes={sendToBoxesInput}
+                    sendToBoxesDisabled={isSendBusy || composerSendHeld || showResumeAction}
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
                     canOperateThread={canOperateThread}
                     canInterrupt={canInterrupt}
@@ -4528,14 +4581,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     <button
                       type="button"
                       data-chat-composer-transition-actions="true"
-                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:pointer-events-none disabled:opacity-64"
                       disabled={collapsedComposerPrimaryActionDisabled}
                       aria-label={collapsedComposerPrimaryActionLabel}
+                      aria-keyshortcuts={
+                        sendToBoxesInput && !showResumeAction ? "Shift+F10" : undefined
+                      }
                       aria-busy={composerSendHeld || isSendBusy || undefined}
                       onPointerDown={(event) => event.preventDefault()}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (showResumeAction) onResume();
+                        else if (boxesResultsPending && !hasMessageToSend) return;
                         else if (props.resumeCompactionTokens !== null && !props.keepFullHistory)
                           expandMobileComposer();
                         else submitComposer();
@@ -4828,6 +4885,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {composerControls}
                     </div>
                     <ComposerFooterPrimaryActions
+                      sendToBoxes={sendToBoxesInput}
                       // Stop state belongs to one thread; the composer stays mounted across threads.
                       key={`${environmentId}:${activeThreadId ?? "new"}`}
                       compact={isComposerPrimaryActionsCompact}

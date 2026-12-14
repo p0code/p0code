@@ -578,9 +578,9 @@ jobs:
             stage="$RUNNER_TEMP/p0s-$arch"
             mkdir -p "$stage"
             P0S_VERSION="${{ needs.preflight.outputs.version }}" apps/p0server/scripts/build.sh "$arch" "$stage/p0s"
-            cp apps/p0server/scripts/{install.sh,p0server.service} "$stage/"
+            cp apps/p0server/scripts/{install.sh,p0server.service,p0server-update.path,p0server-update.service} "$stage/"
             archive="p0s-linux-$arch.tar.gz"
-            tar -czf "release-assets/$archive" -C "$stage" p0s install.sh p0server.service
+            tar -czf "release-assets/$archive" -C "$stage" p0s install.sh p0server.service p0server-update.path p0server-update.service
             (cd release-assets && sha256sum "$archive" > "$archive.sha256")
           done
           cp apps/p0server/scripts/install.sh release-assets/p0s-install.sh

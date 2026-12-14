@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { AccountProfileId } from "./accountProfile.ts";
 import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { PluginId } from "./plugins.ts";
+import { ProviderDriverKind } from "./providerInstance.ts";
 
 /**
  * Deploys run through built-in deploy providers (such as Vercel and Cloudflare) or third-party
@@ -116,6 +117,8 @@ export type DeployLinkState = typeof DeployLinkState.Type;
 export const DeployProviderStatus = Schema.Struct({
   state: DeployLinkState,
   accountLabel: Schema.NullOr(Schema.String),
+  /** Stable provider identity, independent of display names; scoped further by the account's team. */
+  identity: Schema.optionalKey(TrimmedNonEmptyString),
   /** The provider's own line about the account, e.g. why it is in error. */
   message: Schema.NullOr(Schema.String),
   warnings: Schema.optionalKey(Schema.Array(DeployWarning)),
@@ -141,6 +144,7 @@ export const DeploySource = Schema.Struct({
   projectId: Schema.optionalKey(ProjectId),
   /** Absolute: the project's (or the thread's worktree's) root on this machine. */
   projectRoot: Schema.optionalKey(TrimmedNonEmptyString),
+  projectName: Schema.optionalKey(TrimmedNonEmptyString),
   /** Absolute: where to build or upload from; the root, or a folder inside it. */
   directory: Schema.optionalKey(TrimmedNonEmptyString),
   /** Build-time variables. */
@@ -202,6 +206,8 @@ export type DeployLogsRequest = typeof DeployLogsRequest.Type;
 export const DeployTargetRequest = Schema.Struct({
   account: DeployAccountRef,
   target: DeployTarget,
+  projectId: Schema.optionalKey(ProjectId),
+  environment: Schema.optionalKey(DeployEnvironment),
 });
 export type DeployTargetRequest = typeof DeployTargetRequest.Type;
 
@@ -227,6 +233,7 @@ export type DeployProviderSetEnvInput = typeof DeployProviderSetEnvInput.Type;
 
 export const DeployDomain = Schema.Struct({
   name: TrimmedNonEmptyString,
+  url: Schema.optionalKey(Schema.String),
   verified: Schema.optionalKey(Schema.Boolean),
 });
 export type DeployDomain = typeof DeployDomain.Type;
@@ -274,6 +281,14 @@ export const DeployProjectMapping = Schema.Struct({
 });
 export type DeployProjectMapping = typeof DeployProjectMapping.Type;
 
+export const DeployProviderLinkFields = Schema.Struct({
+  accountIdLabel: TrimmedNonEmptyString,
+  accountIdPlaceholder: TrimmedNonEmptyString,
+  tokenLabel: TrimmedNonEmptyString,
+  hint: TrimmedNonEmptyString,
+});
+export type DeployProviderLinkFields = typeof DeployProviderLinkFields.Type;
+
 export const DeployProviderSummary = Schema.Struct({
   pluginId: PluginId,
   label: TrimmedNonEmptyString,
@@ -290,6 +305,7 @@ export const DeployProviderSummary = Schema.Struct({
   unavailableReason: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   /** One line shown where a person links an account, instead of the generic sign-in copy. */
   linkHint: Schema.optionalKey(TrimmedNonEmptyString),
+  link: Schema.optionalKey(DeployProviderLinkFields),
   /** Operations the provider supports. */
   supportedOperations: Schema.optionalKey(Schema.Array(DeployProviderOperation)),
   cliAuth: Schema.optionalKey(Schema.Boolean),
@@ -297,6 +313,15 @@ export const DeployProviderSummary = Schema.Struct({
   supportedTargetKinds: Schema.optionalKey(Schema.Array(DeployTargetKind)),
   /** Source kinds this provider accepts (e.g. `git`, `local-build`). */
   supportedSourceKinds: Schema.optionalKey(Schema.Array(DeploySourceKind)),
+  /**
+   * Publishes through an agent of this driver. Linking names one provider instance of it as
+   * `teamId`, and the account's publishes run there.
+   */
+  agentDriver: Schema.optionalKey(ProviderDriverKind),
+  /** Linked accounts keep working, but no new account can be linked. */
+  retired: Schema.optionalKey(Schema.Boolean),
+  /** At most one account per environment, e.g. one that only uses this machine's own setup. */
+  singleAccount: Schema.optionalKey(Schema.Boolean),
 });
 export type DeployProviderSummary = typeof DeployProviderSummary.Type;
 
@@ -353,6 +378,10 @@ export const DeployOverview = Schema.Struct({
   /** Recent deployments, newest first, kept across restarts and capped per project. */
   deployments: Schema.Array(DeployRecord),
   approvals: Schema.Array(DeployPendingApproval),
+  /** Other profiles' accounts with live status; sent only when includeOtherProfiles is asked for. */
+  otherProfileAccounts: Schema.optionalKey(Schema.Array(DeployAccountSummary)),
+  /** How many accounts other profiles use, so a plain overview can say accounts are hidden. */
+  otherProfileAccountCount: Schema.optionalKey(Schema.Int),
 });
 export type DeployOverview = typeof DeployOverview.Type;
 
@@ -387,6 +416,7 @@ export const DeployCliLoginEvent = Schema.Union([
     state: Schema.Literal("linked"),
     accountId: DeployAccountId,
     accountLabel: Schema.optionalKey(TrimmedNonEmptyString),
+    existing: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type DeployCliLoginEvent = typeof DeployCliLoginEvent.Type;
@@ -407,6 +437,8 @@ export type DeployLinkRpcInput = typeof DeployLinkRpcInput.Type;
 export const DeployLinkRpcResult = Schema.Struct({
   accountId: DeployAccountId,
   result: DeployLinkResult,
+  /** The account was already linked, so its sign-in was refreshed instead of adding another. */
+  existing: Schema.optionalKey(Schema.Boolean),
 });
 export type DeployLinkRpcResult = typeof DeployLinkRpcResult.Type;
 
@@ -489,6 +521,46 @@ export const DeploySetEnvInput = Schema.Struct({
 });
 export type DeploySetEnvInput = typeof DeploySetEnvInput.Type;
 
+/** The last or ongoing self-update a deploy server reports. */
+export const DeployServerUpdateAttempt = Schema.Struct({
+  state: Schema.Literals(["idle", "pending", "running", "failed", "done"]),
+  target: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+  output: Schema.optionalKey(Schema.String),
+  at: Schema.optionalKey(Schema.String),
+});
+export type DeployServerUpdateAttempt = typeof DeployServerUpdateAttempt.Type;
+
+/**
+ * A linked deploy server that p0code can keep on its own release (a p0server box). `version` is
+ * null when the server did not answer, and `problem` then says why.
+ */
+export const DeployServerHost = Schema.Struct({
+  accountId: DeployAccountId,
+  label: Schema.String,
+  host: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  /** False when the server was installed before it could update itself. */
+  canUpdate: Schema.Boolean,
+  update: Schema.optionalKey(DeployServerUpdateAttempt),
+  problem: Schema.optionalKey(Schema.String),
+});
+export type DeployServerHost = typeof DeployServerHost.Type;
+
+export const DeployServerUpdateInput = Schema.Struct({
+  accountId: DeployAccountId,
+  /** A p0code release version without the leading `v`. */
+  version: TrimmedNonEmptyString,
+});
+export type DeployServerUpdateInput = typeof DeployServerUpdateInput.Type;
+
+/** "current": the server already ran the version, so nothing restarted. */
+export const DeployServerUpdateResult = Schema.Struct({
+  status: Schema.Literals(["updated", "current"]),
+  version: Schema.String,
+});
+export type DeployServerUpdateResult = typeof DeployServerUpdateResult.Type;
+
 export const DeployErrorReason = Schema.Literals([
   "unknown-provider",
   "provider-off",
@@ -501,6 +573,7 @@ export const DeployErrorReason = Schema.Literals([
   "outside-project",
   "unknown-approval",
   "approval-required",
+  "managed-policy",
   "provider-failed",
   "storage-failed",
 ]);

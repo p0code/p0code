@@ -63,7 +63,7 @@ export function settleUpdateRunMachine(
   }: { readonly serverUpdated?: boolean; readonly providerFailure?: string | null } = {},
 ): void {
   updateRunMachines((machine) =>
-    machine.environmentId === environmentId
+    machine.environmentId === environmentId && machine.deployServer === undefined
       ? {
           ...machine,
           result: failure === null ? "done" : "failed",
@@ -91,6 +91,7 @@ export function retryFailedUpdateRunServers(
 ): void {
   const failed = (appAtomRegistry.get(updateEverythingRunAtom)?.machines ?? []).flatMap(
     (machine) => {
+      if (machine.deployServer !== undefined) return [];
       const target = machine.server ?? restored.get(machine.environmentId);
       const targetVersion = target === "current" ? machine.handedOffVersion : target?.targetVersion;
       return machine.result === "failed" && target !== undefined && targetVersion
@@ -122,7 +123,8 @@ export function retryFailedUpdateRunServers(
   const retried = new Map(pending.map(({ target }) => [target.environmentId, target]));
   const startedAt = Date.now();
   updateRunMachines((machine) => {
-    const target = retried.get(machine.environmentId);
+    const target =
+      machine.deployServer === undefined ? retried.get(machine.environmentId) : undefined;
     return target === undefined
       ? machine
       : {
@@ -233,7 +235,7 @@ const decodeSavedResult = Schema.decodeUnknownOption(Schema.fromJsonString(Saved
 export function saveUpdateEverythingResult(result: UpdateEverythingResult): void {
   const run = appAtomRegistry.get(updateEverythingRunAtom);
   const handedOff = (run?.machines ?? []).flatMap((machine): HandedOffServer[] => {
-    if (machine.result !== null) return [];
+    if (machine.result !== null || machine.deployServer !== undefined) return [];
     const state = appAtomRegistry.get(serverEnvironment.updateStateAtom(machine.environmentId));
     // Only the desktop-managed server's update state knows its own feed version.
     const targetVersion =

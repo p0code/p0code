@@ -286,6 +286,10 @@ export interface ProviderSessionManagerV2Shape {
     Option.Option<ProviderAdapter.ProviderAdapterV2SessionRuntime>,
     ProviderSessionManagerV2Error
   >;
+  readonly contextToolTokens: (
+    providerSessionId: ProviderSessionId,
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyMap<string, number> | undefined>;
   readonly isLive: (providerSessionId: ProviderSessionId) => Effect.Effect<boolean>;
   readonly close: (
     providerSessionId: ProviderSessionId,
@@ -426,8 +430,7 @@ function sessionScopedArtifactThreadId(
         ? event.node.threadId
         : undefined;
     case "turn_item.updated":
-      if (event.turnItem.type === "command_execution")
-        return event.sessionScoped === true ? event.turnItem.threadId : undefined;
+      if (event.sessionScoped === true) return event.turnItem.threadId;
       return event.turnItem.runId === null &&
         (event.turnItem.type === "approval_request" || event.turnItem.type === "user_input_request")
         ? event.turnItem.threadId
@@ -3590,8 +3593,7 @@ export const layerWithOptions = (
                       if (
                         current?.runtime !== entry.runtime ||
                         ((event.type === "provider_thread.updated" ||
-                          (event.type === "turn_item.updated" &&
-                            event.turnItem.type === "command_execution")) &&
+                          (event.type === "turn_item.updated" && event.sessionScoped === true)) &&
                           !current.attachedThreadIds.has(threadId))
                       )
                         return;
@@ -3977,6 +3979,15 @@ export const layerWithOptions = (
               return exposedRuntime;
             }),
           ),
+        contextToolTokens: Effect.fn("ProviderSessionManager.contextToolTokens")(
+          function* (providerSessionId, threadId) {
+            const entry = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
+            const credential = entry?.mcpCredentialIdByThread.get(threadId);
+            if (!credential) return undefined;
+            const config = yield* mcpSessions.read(threadId);
+            return config?.providerSessionId === credential ? config.listedToolTokens : undefined;
+          },
+        ),
         isLive: (providerSessionId) =>
           Ref.get(sessions).pipe(
             Effect.map((current) => current.has(sessionKey(providerSessionId))),

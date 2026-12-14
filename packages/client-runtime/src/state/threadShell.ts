@@ -339,6 +339,7 @@ export function sameQuietThread(
   after: OrchestrationV2ThreadShell,
   running: boolean,
 ): boolean {
+  if (before === after) return true;
   if (!running) {
     return sameData({ ...before, opens: after.opens }, after);
   }
@@ -647,7 +648,7 @@ export function createEnvironmentThreadShellAtoms(input: {
             get(input.connectionPhaseAtom(ref.environmentId)),
             get(remoteWorkAtom),
           );
-    }).pipe(Atom.withLabel(`environment-thread-shell:${key}`));
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-shell:${key}`));
   });
 
   // Keeps the previous shell while only recorded opens or (during a run) streaming
@@ -661,7 +662,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       }
       previous = next;
       return next;
-    }).pipe(Atom.withLabel(`environment-quiet-thread-shell:${key}`));
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-quiet-thread-shell:${key}`));
   });
 
   const hasChildThreadInputsAtom = Atom.make((get) => {
@@ -910,14 +911,20 @@ export function createEnvironmentThreadShellAtoms(input: {
   // Lists that arrange threads read this, so a running thread's streaming
   // ticks reach only what reads its live shell.
   let previousQuietThreadShells: ReadonlyArray<EnvironmentThreadShell> = [];
+  let previousQuietByKey = new Map<string, EnvironmentThreadShell>();
   const quietThreadShellsAtom = Atom.make((get) => {
+    const visible = get(visibleThreadShellsAtom);
     const next: EnvironmentThreadShell[] = [];
-    const hidden = get(hiddenThreadKeysAtom);
-    for (const ref of get(threadRefsAtom)) {
-      if (hidden.has(threadKey(ref))) continue;
-      const shell = get(quietThreadShellAtomFamily(threadKey(ref)));
-      if (shell !== null) next.push(shell);
+    const nextByKey = new Map<string, EnvironmentThreadShell>();
+    for (const shell of visible) {
+      const key = threadKey({ environmentId: shell.environmentId, threadId: shell.id });
+      const held = previousQuietByKey.get(key);
+      const resolved =
+        held !== undefined && (held === shell || sameQuietThreadShell(held, shell)) ? held : shell;
+      next.push(resolved);
+      nextByKey.set(key, resolved);
     }
+    previousQuietByKey = nextByKey;
     if (arrayElementsEqual(previousQuietThreadShells, next)) return previousQuietThreadShells;
     previousQuietThreadShells = next;
     return next;

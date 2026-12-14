@@ -1,5 +1,5 @@
 /**
- * Built-in deploy providers (Vercel, Cloudflare, Docker, p0server). Secrets live under `deploy-builtin:<id>:<key>`,
+ * Built-in deploy providers (Vercel, Cloudflare, p0server, SSH, agent publishing, retired Docker). Secrets live under `deploy-builtin:<id>:<key>`,
  * isolated from `plugin-<id>-*`. Reads perform a one-time read-through copy from legacy plugin
  * secrets without deleting them, so already-linked accounts keep working across upgrades.
  */
@@ -7,6 +7,7 @@ import {
   type DeployProviderOperation,
   type DeploySourceKind,
   type DeployTargetKind,
+  type ProviderDriverKind,
 } from "@t3tools/contracts";
 import {
   CLOUDFLARE_PROVIDER_INFO,
@@ -38,8 +39,10 @@ import { DOCKER_PROVIDER_INFO, makeDockerDeployProvider } from "./docker/provide
 import { makeP0DeployProvider, P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 import {
   makeP0ServerDeployProvider,
+  makeP0ServerUpdates,
   P0SERVER_LINK_HINT,
   P0SERVER_PROVIDER_INFO,
+  type P0ServerUpdates,
 } from "./p0server/provider.ts";
 
 export interface BuiltinDeployProviderInfo {
@@ -61,6 +64,14 @@ export interface BuiltinDeployProvider {
   readonly availability?: Effect.Effect<string | null>;
   /** A line shown where the account is linked, instead of the generic sign-in copy. */
   readonly linkHint?: string;
+  /** A deploy server that can move to p0code's release (p0server). */
+  readonly serverUpdates?: P0ServerUpdates;
+  /** Publishes through an agent of this driver; the linked account names the instance. */
+  readonly agentDriver?: ProviderDriverKind;
+  /** Kept so linked accounts still work; new accounts cannot be linked. */
+  readonly retired?: boolean;
+  /** One environment account, reused when linked again. */
+  readonly singleAccount?: boolean;
 }
 
 export class BuiltinDeployProviders extends Context.Service<
@@ -163,9 +174,9 @@ export const layer = Layer.effect(
     });
     const docker = yield* makeDockerDeployProvider;
     const p0deploy = yield* makeP0DeployProvider();
-    const p0server = yield* makeP0ServerDeployProvider(
-      secretStorage(secrets, P0SERVER_PROVIDER_INFO.id),
-    );
+    const p0serverStorage = secretStorage(secrets, P0SERVER_PROVIDER_INFO.id);
+    const p0server = yield* makeP0ServerDeployProvider(p0serverStorage);
+    const p0serverUpdates = yield* makeP0ServerUpdates(p0serverStorage);
     const registry = yield* ProviderRegistry.ProviderRegistry;
     // Availability is read at overview time: signing in or lifting a limit shows up without a restart.
     const agentPublish = yield* Effect.forEach(AGENT_PUBLISH_PROVIDERS, (spec) =>
@@ -178,19 +189,27 @@ export const layer = Layer.effect(
             Effect.orElseSucceed(() => null),
           ),
           linkHint: spec.linkHint,
+          agentDriver: spec.driver,
         };
       }),
     );
     return BuiltinDeployProviders.of([
       { info: VERCEL_PROVIDER_INFO, provider: vercel, cli: vercelCli },
       { info: CLOUDFLARE_PROVIDER_INFO, provider: cloudflare, cli: cloudflareCli },
-      { info: DOCKER_PROVIDER_INFO, provider: docker },
+      // Docker on this machine is no longer offered as a deploy target; deploy to p0server instead.
+      { info: DOCKER_PROVIDER_INFO, provider: docker, retired: true },
       {
         info: P0DEPLOY_PROVIDER_INFO,
         provider: p0deploy,
         linkHint: "Uses this machine's ssh setup and the project's p0deploy.json.",
+        singleAccount: true,
       },
-      { info: P0SERVER_PROVIDER_INFO, provider: p0server, linkHint: P0SERVER_LINK_HINT },
+      {
+        info: P0SERVER_PROVIDER_INFO,
+        provider: p0server,
+        linkHint: P0SERVER_LINK_HINT,
+        serverUpdates: p0serverUpdates,
+      },
       ...agentPublish,
     ]);
   }),

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for a p0server release update request
+
+[Path]
+PathExists=/var/lib/p0server/update-request.json
+Unit=p0server-update.service
+
+[Install]
+WantedBy=multi-user.target

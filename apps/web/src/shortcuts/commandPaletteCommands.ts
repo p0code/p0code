@@ -119,6 +119,17 @@ export function installCommandPaletteCommands(
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
         void router.navigate({ to: "/usage" });
       },
+      "board.open": (event) => {
+        consume(event);
+        if (event.repeat) return;
+        dispatchCommandPalette({ _tag: "SetOpen", open: false });
+        if (router.state.location.pathname === "/board") {
+          if (router.state.location.state.__TSR_index > 0) window.history.back();
+          else void router.navigate({ to: "/" });
+          return;
+        }
+        void router.navigate({ to: "/board" });
+      },
       "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),
       "projectSearch.toggle": toggleOverlay("projectSearch.toggle"),

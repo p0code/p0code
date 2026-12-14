@@ -26,15 +26,19 @@ export function UsageDailyChart({ days, daily, metric, height }: UsageDailyChart
           style={{ height: max === 0 ? 0 : (day.total / max) * height }}
           className="flex-1 flex-col-reverse overflow-hidden rounded-t-sm"
         >
-          {day.values.map((entry) => (
-            <View
-              key={entry.provider}
-              style={{
-                height: max === 0 ? 0 : (entry.value / max) * height,
-                backgroundColor: colors[entry.provider],
-              }}
-            />
-          ))}
+          {day.values.flatMap((entry) =>
+            entry.value === 0 ? (
+              []
+            ) : (
+              <View
+                key={entry.provider}
+                style={{
+                  height: max === 0 ? 0 : (entry.value / max) * height,
+                  backgroundColor: colors[entry.provider],
+                }}
+              />
+            ),
+          )}
         </View>
       ))}
     </View>

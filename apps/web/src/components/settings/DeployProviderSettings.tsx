@@ -1,14 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deployAccountDisplayName } from "@t3tools/client-runtime/state/deploy";
+import {
+  resolveProviderInstanceBadges,
+  resolveProviderInstanceDisplayName,
+} from "@t3tools/client-runtime/state/provider-instance-display";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
   AccountProfile,
+  AccountProfileId,
   DeployAccountSummary,
   DeployOverview,
   DeployProviderSummary,
   DeployWarning,
   EnvironmentId,
 } from "@t3tools/contracts";
+import { isProviderAvailable } from "@t3tools/contracts";
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
@@ -19,18 +26,22 @@ import {
   PlusIcon,
   RocketIcon,
   ServerIcon,
-  BotIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ProviderInstancesLayout, type ProviderInstanceListRow } from "./ProviderInstancesLayout";
 
 import { isWebUrl } from "../../browser/webUrl";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useNowMinute } from "../../hooks/useNowMinute";
+import { useEnvironmentQuery } from "../../state/query";
 import { ensureLocalApi } from "../../localApi";
 import { deployEnvironment } from "../../state/deploy";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { CloudflareIcon, VercelIcon } from "../Icons";
+import { ClaudeAI, OpenAI, CloudflareIcon, VercelIcon } from "../Icons";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Radio, RadioGroup } from "../ui/radio-group";
+import { useEnvironmentProviders } from "../../state/environments";
 import { Dialog } from "../ui/dialog";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
@@ -60,8 +71,9 @@ function DeployProviderIcon({ id, icon }: { readonly id: string; readonly icon?:
     case "p0server":
       return <ServerIcon className="size-4" aria-hidden />;
     case "claude-artifacts":
+      return <ClaudeAI className="size-4" aria-hidden />;
     case "chatgpt-sites":
-      return <BotIcon className="size-4" aria-hidden />;
+      return <OpenAI className="size-4" aria-hidden />;
     default:
       return icon && /^(https:|data:image\/)/.test(icon) ? (
         <img src={icon} alt="" className="size-4 object-contain" />
@@ -80,6 +92,7 @@ type OnLinked = (
   accountId: string,
   accountLabel?: string,
   warnings?: ReadonlyArray<DeployWarning>,
+  existing?: boolean,
 ) => void;
 
 export function DeployProviderSettings({
@@ -100,10 +113,22 @@ export function DeployProviderSettings({
   >({});
   const profile = profiles.find((candidate) => candidate.id === overview.activeProfileId);
 
+  const [showAllRequested, setShowAll] = useState(false);
+  const showAll = canLink && showAllRequested;
+  const allQuery = useEnvironmentQuery(
+    showAll
+      ? deployEnvironment.overview({ environmentId, input: { includeOtherProfiles: true } })
+      : null,
+  );
+  const otherAccounts = overview.otherProfileAccounts ?? [];
+  const otherAccountCount = overview.otherProfileAccountCount ?? otherAccounts.length;
+  const shownAccounts =
+    showAll && allQuery.data !== null
+      ? [...allQuery.data.accounts, ...(allQuery.data.otherProfileAccounts ?? [])]
+      : overview.accounts;
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected =
-    overview.accounts.find((account) => account.id === selectedId) ?? overview.accounts[0];
-  const rows: ProviderInstanceListRow[] = overview.accounts.map((account) => {
+  const selected = shownAccounts.find((account) => account.id === selectedId) ?? shownAccounts[0];
+  const rows: ProviderInstanceListRow[] = shownAccounts.map((account) => {
     const provider = overview.providers.find(
       (candidate) => candidate.pluginId === account.pluginId,
     );
@@ -150,11 +175,27 @@ export function DeployProviderSettings({
           ) : null
         }
         toolbar={
-          profile ? (
-            <p className="px-3 text-xs text-muted-foreground sm:px-4">
-              {gt`Showing accounts in profile ${{ profile: profile.name }} and untagged accounts.`}
-            </p>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2 px-3 text-xs text-muted-foreground sm:px-4">
+            <span>
+              {(showAll && allQuery.data !== null) || !profile
+                ? gt`Showing all accounts.`
+                : gt`Current profile: ${{ profile: profile.name }}. Includes accounts used in all profiles.`}
+            </span>
+            {showAll && allQuery.isPending ? <span role="status">{gt`Loading…`}</span> : null}
+            {showAll && allQuery.error ? <span role="alert">{allQuery.error}</span> : null}
+            {showAll || otherAccountCount > 0 ? (
+              <>
+                {!showAll ? (
+                  <span>{gt`Accounts in other profiles: ${{ count: otherAccountCount }}.`}</span>
+                ) : null}
+                {canLink ? (
+                  <Button size="xs" variant="outline" onClick={() => setShowAll(!showAll)}>
+                    {showAll ? gt`Show current profile` : gt`Show all`}
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         }
         groups={[{ id: "accounts", rows }]}
         selectedId={selected?.id ?? null}
@@ -169,6 +210,7 @@ export function DeployProviderSettings({
                 environmentId={environmentId}
                 account={selected}
                 profiles={profiles}
+                activeProfileId={overview.activeProfileId}
                 provider={overview.providers.find(
                   (provider) => provider.pluginId === selected.pluginId,
                 )}
@@ -179,7 +221,14 @@ export function DeployProviderSettings({
               ) : null}
             </>
           ) : (
-            <SettingsRow title={gt`Not set up`} description={gt`No accounts linked yet.`} />
+            <SettingsRow
+              title={gt`Not set up`}
+              description={
+                otherAccountCount > 0
+                  ? gt`No accounts in this profile.`
+                  : gt`No accounts linked yet.`
+              }
+            />
           )
         }
       />
@@ -188,6 +237,7 @@ export function DeployProviderSettings({
           environmentId={environmentId}
           environmentLabel={environmentLabel}
           providers={overview.providers}
+          accounts={shownAccounts}
           onClose={() => setAdding(false)}
           onLinked={(id, _label, warnings) => {
             if (warnings?.length) {
@@ -253,48 +303,66 @@ function AddDeployProviderDialog({
   environmentId,
   environmentLabel,
   providers,
+  accounts,
   onClose,
   onLinked,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly providers: DeployOverview["providers"];
+  readonly accounts: ReadonlyArray<DeployAccountSummary>;
   readonly onClose: () => void;
   readonly onLinked: OnLinked;
 }) {
   const gt = useGT();
   const [id, setId] = useState("");
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const [step, setStep] = useState(0);
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [linked, setLinked] = useState<{ readonly label: string } | null>(null);
+  const [linked, setLinked] = useState<{
+    readonly label: string;
+    readonly existing: boolean;
+  } | null>(null);
   const provider = providers.find((candidate) => candidate.pluginId === id && candidate.running);
   const option = (id: string, label: string, icon?: string | null) => {
     const candidate = providers.find((entry) => entry.pluginId === id);
+    const linked = accounts.some((account) => account.pluginId === id);
     return {
       id,
       label,
-      icon: <DeployProviderIcon id={id} icon={icon ?? null} />,
-      disabled: candidate?.running !== true,
-      ...(candidate?.unavailableReason ? { hint: candidate.unavailableReason } : {}),
+      icon: <DeployProviderIcon id={id} icon={icon ?? candidate?.icon ?? null} />,
+      disabled: candidate?.running !== true || (candidate?.singleAccount === true && linked),
+      ...(linked ? { badgeLabel: gt`Linked` } : {}),
+      hint:
+        candidate?.unavailableReason ??
+        (linked
+          ? candidate?.singleAccount
+            ? gt`Already linked`
+            : gt`Add another account`
+          : undefined),
     };
   };
   const options = [
     option("vercel", "Vercel"),
     option("cloudflare", "Cloudflare"),
     option("p0server", gt`Your server (p0server)`),
-    option("docker", gt`Docker on this machine`),
     option("p0deploy", gt`Remote server (SSH)`),
     ...providers
       .filter(
         (provider) =>
-          !["vercel", "cloudflare", "p0server", "docker", "p0deploy"].includes(provider.pluginId),
+          !["vercel", "cloudflare", "p0server", "docker", "p0deploy"].includes(provider.pluginId) &&
+          !provider.retired,
       )
       .map((provider) => option(provider.pluginId, provider.label, provider.icon)),
-  ];
-  const finishLink: OnLinked = (accountId, label, warnings) => {
-    setLinked({ label: label ?? provider?.label ?? id });
-    onLinked(accountId, label, warnings);
+  ].sort(
+    (a, b) =>
+      Number(accounts.some((account) => account.pluginId === a.id)) -
+      Number(accounts.some((account) => account.pluginId === b.id)),
+  );
+  const finishLink: OnLinked = (accountId, label, warnings, existing) => {
+    setLinked({ label: label ?? provider?.label ?? id, existing: existing === true });
+    onLinked(accountId, label, warnings, existing);
   };
 
   return (
@@ -305,7 +373,7 @@ function AddDeployProviderDialog({
         if (!open) onClose();
       }}
     >
-      <WizardPopup size="wide">
+      <WizardPopup size="wide" initialFocus={cancelButton}>
         <WizardHeader
           title={gt`Add deploy provider`}
           description={gt`Add an account on ${{ environment: environmentLabel }}.`}
@@ -339,11 +407,23 @@ function AddDeployProviderDialog({
           ) : linked ? (
             <SettingsGroup>
               <ProviderAccountRow description={gt`Signed in as ${{ account: linked.label }}`} />
+              {linked.existing ? (
+                <p className="px-4 py-2 text-sm text-muted-foreground">
+                  <T>Already linked; updated its sign-in.</T>
+                </p>
+              ) : null}
             </SettingsGroup>
           ) : provider ? (
             <div className="space-y-3">
               <SettingsGroup>
-                {provider.cliAuth && !advanced ? (
+                {provider.agentDriver ? (
+                  <DeployAgentSignIn
+                    environmentId={environmentId}
+                    provider={provider}
+                    onLinked={finishLink}
+                    onBusyChange={setBusy}
+                  />
+                ) : provider.cliAuth && !advanced ? (
                   <DeployCliSignIn
                     environmentId={environmentId}
                     provider={provider}
@@ -360,15 +440,17 @@ function AddDeployProviderDialog({
                   />
                 )}
               </SettingsGroup>
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                disabled={busy}
-                aria-expanded={advanced}
-                onClick={() => setAdvanced(!advanced)}
-              >
-                {advanced ? gt`Hide advanced options` : gt`Advanced`}
-              </Button>
+              {!provider.agentDriver ? (
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={busy}
+                  aria-expanded={advanced}
+                  onClick={() => setAdvanced(!advanced)}
+                >
+                  {advanced ? gt`Hide advanced options` : gt`Advanced`}
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </WizardPanel>
@@ -380,6 +462,7 @@ function AddDeployProviderDialog({
           ) : (
             <>
               <Button
+                ref={cancelButton}
                 size="sm"
                 variant={step === 0 ? "ghost-muted" : "outline"}
                 disabled={busy}
@@ -406,6 +489,132 @@ function AddDeployProviderDialog({
   );
 }
 
+function DeployAgentSignIn({
+  environmentId,
+  provider,
+  accountId,
+  currentInstanceId,
+  onLinked,
+  onBusyChange,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly provider: DeployProviderSummary;
+  readonly accountId?: DeployAccountSummary["id"];
+  /** The instance this account is pinned to when reconnecting; preselected, never silently swapped. */
+  readonly currentInstanceId?: string | null;
+  readonly onLinked: OnLinked;
+  readonly onBusyChange: (busy: boolean) => void;
+}) {
+  const gt = useGT();
+  const instances = (useEnvironmentProviders().get(environmentId) ?? []).filter(
+    (instance) => instance.driver === provider.agentDriver,
+  );
+  const now = Date.parse(`${useNowMinute()}:00Z`);
+  const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
+  const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const usable = instances.filter(
+    (instance) =>
+      instance.enabled &&
+      instance.installed &&
+      isProviderAvailable(instance) &&
+      instance.auth.status === "authenticated" &&
+      instance.models.length > 0 &&
+      exhaustedUsageWindow(instance, now) === undefined,
+  );
+  const instanceId =
+    selected ??
+    (currentInstanceId !== undefined
+      ? currentInstanceId !== null &&
+        instances.some((instance) => instance.instanceId === currentInstanceId)
+        ? currentInstanceId
+        : ""
+      : (usable[0]?.instanceId ?? instances[0]?.instanceId ?? ""));
+  const badges = resolveProviderInstanceBadges(instances);
+  const resolvedNames = instances.map((instance) => resolveProviderInstanceDisplayName(instance));
+  const nameCounts = new Map<string, number>();
+  for (const name of resolvedNames) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  const labelOf = (instance: (typeof instances)[number], index: number): string => {
+    const name = resolvedNames[index]!;
+    if ((nameCounts.get(name) ?? 0) <= 1) return name;
+    const badge = badges.get(instance.instanceId);
+    return badge === undefined ? name : `${name} (${badge})`;
+  };
+  const unavailableHint = (instance: (typeof instances)[number]): string => {
+    if (!instance.enabled) return gt`Turn on in Settings → Providers.`;
+    if (!instance.installed) return gt`Install in Settings → Providers.`;
+    if (!isProviderAvailable(instance)) return instance.unavailableReason ?? gt`Not available yet`;
+    if (instance.auth.status !== "authenticated") return gt`Sign in in Settings → Providers.`;
+    if (instance.models.length === 0) return gt`No model available.`;
+    if (exhaustedUsageWindow(instance, now) !== undefined) return gt`Usage limit reached.`;
+    return gt`Not available yet`;
+  };
+  return (
+    <ProviderAccountRow
+      description={gt`Choose the account that publishes. Supports plain web pages, such as a built React or Vite site, without server code or a database.`}
+    >
+      <div className="space-y-3 py-3">
+        <ProviderOptionGrid
+          aria-label={gt`Publishing account`}
+          value={instanceId}
+          onValueChange={setSelected}
+          disabled={!canLink || busy}
+          options={instances.map((instance, index) => ({
+            id: instance.instanceId,
+            label: labelOf(instance, index),
+            icon: <DeployProviderIcon id={provider.pluginId} />,
+            disabled: !usable.includes(instance),
+            ...(!usable.includes(instance) ? { hint: unavailableHint(instance) } : {}),
+          }))}
+        />
+        {instances.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            <T>Add an account in Settings → Providers first.</T>
+          </p>
+        ) : null}
+        <Button
+          size="sm"
+          disabled={
+            !canLink || busy || !usable.some((instance) => instance.instanceId === instanceId)
+          }
+          onClick={async () => {
+            setBusy(true);
+            onBusyChange(true);
+            setFailure(null);
+            const result = await link({
+              environmentId,
+              input: {
+                pluginId: provider.pluginId,
+                ...(accountId === undefined ? {} : { accountId }),
+                teamId: instanceId,
+              },
+            });
+            setBusy(false);
+            onBusyChange(false);
+            if (result._tag === "Failure") setFailure(failureText(result, gt`The request failed.`));
+            else if (result.value.result._tag === "linked")
+              onLinked(
+                result.value.accountId,
+                result.value.result.accountLabel,
+                result.value.result.warnings,
+                result.value.existing,
+              );
+          }}
+        >
+          {busy ? gt`Linking…` : gt`Link`}
+        </Button>
+        {failure ? (
+          <p role="alert" className="text-sm text-destructive">
+            {failure}
+          </p>
+        ) : null}
+      </div>
+    </ProviderAccountRow>
+  );
+}
+
 function DeployCredentialSignIn({
   environmentId,
   provider,
@@ -424,7 +633,7 @@ function DeployCredentialSignIn({
   const gt = useGT();
   const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
   const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
-  const [teamId, setTeamId] = useState("");
+  const [teamId, setTeamId] = useState(account?.teamId ?? "");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -432,7 +641,7 @@ function DeployCredentialSignIn({
 
   // p0server has no sign-in page: linking always takes the line `p0s connect` prints.
   const connectionLine = provider.pluginId === "p0server";
-  const withToken = advanced || connectionLine;
+  const withToken = advanced || connectionLine || provider.link !== undefined;
 
   const submit = async () => {
     setBusy(true);
@@ -443,7 +652,7 @@ function DeployCredentialSignIn({
       input: {
         pluginId: provider.pluginId,
         ...(account ? { accountId: account.id } : {}),
-        ...(advanced && teamId.trim() ? { teamId: teamId.trim() } : {}),
+        ...((advanced || provider.link) && teamId.trim() ? { teamId: teamId.trim() } : {}),
         ...(withToken && token.trim() ? { token: token.trim() } : {}),
       },
     });
@@ -462,6 +671,7 @@ function DeployCredentialSignIn({
         result.value.accountId,
         result.value.result.accountLabel,
         result.value.result.warnings,
+        result.value.existing,
       );
     }
   };
@@ -469,6 +679,7 @@ function DeployCredentialSignIn({
   return (
     <ProviderAccountRow
       description={
+        provider.link?.hint ??
         provider.linkHint ??
         (advanced ? gt`Sign in with an access token.` : gt`Sign in on the deploy host.`)
       }
@@ -480,7 +691,8 @@ function DeployCredentialSignIn({
             !canLink ||
             busy ||
             (advanced && provider.cliAuth && !token.trim()) ||
-            (connectionLine && !token.trim())
+            (connectionLine && !token.trim()) ||
+            (provider.link !== undefined && (!token.trim() || !teamId.trim()))
           }
           onClick={() => void submit()}
         >
@@ -490,7 +702,7 @@ function DeployCredentialSignIn({
               : gt`Link`
             : advanced && token.trim()
               ? gt`Link with access token`
-              : provider.linkHint
+              : provider.linkHint || provider.link
                 ? gt`Link`
                 : gt`Sign in`}
         </Button>
@@ -521,7 +733,7 @@ function DeployCredentialSignIn({
             }}
           />
         </div>
-      ) : advanced ? (
+      ) : advanced || provider.link ? (
         <div className="grid gap-2 py-2 sm:grid-cols-2">
           <Input
             type="password"
@@ -530,17 +742,21 @@ function DeployCredentialSignIn({
             size="sm"
             value={token}
             disabled={!canLink || busy}
-            placeholder={gt`Access token`}
-            aria-label={gt`${{ provider: provider.label }} access token`}
+            placeholder={provider.link?.tokenLabel ?? gt`Access token`}
+            aria-label={
+              provider.link?.tokenLabel ?? gt`${{ provider: provider.label }} access token`
+            }
             onChange={(event) => setToken(event.target.value)}
           />
-          {account === undefined ? (
+          {account === undefined || provider.link ? (
             <Input
               size="sm"
               value={teamId}
               disabled={!canLink || busy}
-              placeholder={gt`Team ID (optional)`}
-              aria-label={gt`${{ provider: provider.label }} team ID`}
+              placeholder={provider.link?.accountIdPlaceholder ?? gt`Team ID (optional)`}
+              aria-label={
+                provider.link?.accountIdLabel ?? gt`${{ provider: provider.label }} team ID`
+              }
               onChange={(event) => setTeamId(event.target.value)}
             />
           ) : null}
@@ -568,12 +784,14 @@ function DeployAccountCard({
   environmentId,
   account,
   profiles,
+  activeProfileId,
   provider,
   extraWarnings,
 }: {
   readonly environmentId: EnvironmentId;
   readonly account: DeployAccountSummary;
   readonly profiles: ReadonlyArray<AccountProfile>;
+  readonly activeProfileId: AccountProfileId | null;
   readonly provider: DeployProviderSummary | undefined;
   readonly extraWarnings: ReadonlyArray<DeployWarning>;
 }) {
@@ -586,6 +804,10 @@ function DeployAccountCard({
   const [relinking, setRelinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = deployAccountDisplayName(account);
+  const validProfileIds = account.profileIds.filter((id) =>
+    profiles.some((profile) => profile.id === id),
+  );
+  const defaultProfile = profiles.find((profile) => profile.id === activeProfileId) ?? profiles[0];
   const providerName = provider?.label ?? account.pluginId;
   const enabled = account.enabled !== false;
   const linked = account.status.state === "linked";
@@ -679,6 +901,15 @@ function DeployAccountCard({
               <Button size="sm" variant="outline" render={<Link to="/settings/plugins" />}>
                 <T>Open Plugins</T>
               </Button>
+            ) : !linked && provider?.agentDriver ? (
+              <Button
+                size="sm"
+                variant="outline"
+                aria-expanded={relinking}
+                onClick={() => setRelinking(!relinking)}
+              >
+                <T>Reconnect</T>
+              </Button>
             ) : !linked ? (
               <Button
                 size="sm"
@@ -691,7 +922,7 @@ function DeployAccountCard({
             ) : undefined
           }
         >
-          {account.teamId ? (
+          {account.teamId && !provider?.link && !provider?.agentDriver ? (
             <p className="py-1 font-mono text-xs text-muted-foreground">
               {gt`Team: ${{ team: account.teamId }}`}
             </p>
@@ -711,13 +942,28 @@ function DeployAccountCard({
           ) : null}
         </ProviderAccountRow>
       )}
-      {running && !linked && provider && account.auth !== "cli" && relinking ? (
+      {running &&
+      !linked &&
+      provider &&
+      !provider.agentDriver &&
+      account.auth !== "cli" &&
+      relinking ? (
         <DeployCredentialSignIn
           account={account}
           environmentId={environmentId}
           provider={provider}
           advanced
           onLinked={() => setRelinking(false)}
+        />
+      ) : null}
+      {running && !linked && provider?.agentDriver && relinking ? (
+        <DeployAgentSignIn
+          accountId={account.id}
+          currentInstanceId={account.teamId ?? null}
+          environmentId={environmentId}
+          provider={provider}
+          onLinked={() => setRelinking(false)}
+          onBusyChange={setBusy}
         />
       ) : null}
       <SettingsRow
@@ -745,39 +991,54 @@ function DeployAccountCard({
       />
       {profiles.length > 0 ? (
         <SettingsRow
-          title={gt`Account profiles`}
+          title={gt`Use this account in`}
           control={
-            <div className="flex flex-wrap gap-1">
-              <Button
-                size="xs"
-                variant={account.profileIds.length === 0 ? "secondary" : "outline"}
-                aria-pressed={account.profileIds.length === 0}
+            <div className="space-y-3 py-2">
+              <RadioGroup
+                aria-label={gt`Use this account in`}
+                value={account.profileIds.length === 0 ? "all" : "selected"}
                 disabled={!canUpdate || busy}
-                onClick={() => void update({ profileIds: [] })}
+                onValueChange={(value) =>
+                  void update({
+                    profileIds: value === "all" ? [] : defaultProfile ? [defaultProfile.id] : [],
+                  })
+                }
               >
-                <T>All profiles</T>
-              </Button>
-              {profiles.map((profile) => {
-                const tagged = account.profileIds.includes(profile.id);
-                return (
-                  <Button
-                    key={profile.id}
-                    size="xs"
-                    variant={tagged ? "secondary" : "outline"}
-                    aria-pressed={tagged}
-                    disabled={!canUpdate || busy}
-                    onClick={() =>
-                      void update({
-                        profileIds: tagged
-                          ? account.profileIds.filter((id) => id !== profile.id)
-                          : [...account.profileIds, profile.id],
-                      })
-                    }
-                  >
-                    {profile.name}
-                  </Button>
-                );
-              })}
+                <label className="flex items-center gap-2 text-sm">
+                  <Radio value="all" />
+                  <T>All profiles</T>
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <Radio value="selected" />
+                  <T>Only these profiles</T>
+                </label>
+              </RadioGroup>
+              {account.profileIds.length > 0 ? (
+                <div className="space-y-2 pl-6">
+                  {profiles.map((profile) => {
+                    const checked = validProfileIds.includes(profile.id);
+                    return (
+                      <label key={profile.id} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={checked}
+                          disabled={!canUpdate || busy || (checked && validProfileIds.length === 1)}
+                          onCheckedChange={(next) =>
+                            void update({
+                              profileIds: next
+                                ? [...validProfileIds, profile.id]
+                                : validProfileIds.filter((id) => id !== profile.id),
+                            })
+                          }
+                        />
+                        {profile.name}
+                      </label>
+                    );
+                  })}
+                  <p className="max-w-64 text-xs text-muted-foreground">
+                    <T>Keep at least one profile selected, or choose All profiles.</T>
+                  </p>
+                </div>
+              ) : null}
             </div>
           }
         />

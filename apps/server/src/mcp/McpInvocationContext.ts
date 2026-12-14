@@ -31,6 +31,7 @@ export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 export interface McpThreadCaller {
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
+  readonly listedToolTokens?: Map<string, number>;
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;

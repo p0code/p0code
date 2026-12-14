@@ -1,4 +1,5 @@
 import {
+  estimatedContextRows,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   ProjectId,
@@ -18,9 +19,9 @@ const breakdown: ContextBreakdown = {
   totalTokens: 147_500,
   maxTokens: 400_000,
   categories: [
-    { id: "messages", name: "Messages", tokens: 88_500, kind: "used" },
+    { id: "messages", name: "Messages", tokens: 88_500, estimated: true, kind: "used" },
     { id: "mcp_tools", name: "MCP tools", tokens: 20_900, kind: "used" },
-    { id: "system_prompt", name: "System prompt", tokens: 10_400, kind: "used" },
+    { id: "system_prompt", name: "SDK prompt", tokens: 10_400, kind: "used" },
     { id: "free_space", name: "Free space", tokens: 219_500, kind: "free" },
     { id: "autocompact_buffer", name: "Autocompact buffer", tokens: 33_000, kind: "buffer" },
     { id: "mcp_tools_deferred", name: "MCP tools (deferred)", tokens: 98_900, kind: "deferred" },
@@ -32,7 +33,7 @@ const breakdown: ContextBreakdown = {
   ],
 };
 
-const asked = vi.hoisted(() => ({ count: 0 }));
+const asked = vi.hoisted(() => ({ count: 0, data: null as ContextBreakdown | null }));
 
 vi.mock("~/state/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/state/server")>();
@@ -43,12 +44,13 @@ vi.mock("~/state/server", async (importOriginal) => {
       ...actual.serverEnvironment,
       threadContextBreakdown: () => {
         asked.count += 1;
-        return Atom.make(AsyncResult.success(breakdown));
+        return Atom.make(AsyncResult.success(asked.data ?? breakdown));
       },
     },
   };
 });
 
+import { ThreadDetailsContextBreakdown } from "./ContextBreakdown";
 import { ThreadDetailsContextBlock } from "./ThreadDetailsContextBlock";
 
 const usage: ContextWindowSnapshot = {
@@ -92,6 +94,44 @@ function usedModeSettings(): Disposable {
 }
 
 describe("ThreadDetailsContextBlock", () => {
+  it("keeps the expanded summary, remainder and free space live", async ({ onTestFinished }) => {
+    using _settings = usedModeSettings();
+    asked.data = estimatedContextRows(100, 400_000, 4_000, [
+      { name: "task_status", server: "t3-code", tokens: 1000, estimated: true, deferred: false },
+    ]);
+    onTestFinished(() => {
+      asked.data = null;
+    });
+    const block = (usedTokens: number) => (
+      <ThreadDetailsContextBlock usage={{ ...usage, usedTokens }} breakdownTarget={target} />
+    );
+    await using screen = await render(block(100));
+    await screen.getByRole("button", { name: "Context" }).click();
+    await expect.element(screen.getByText("≈100")).toBeVisible();
+    await screen.rerender(block(140_000));
+    await expect.element(screen.getByText("p0code instructions")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "MCP tools 1" })).toBeVisible();
+    await expect.element(screen.getByText("≈135k")).toBeVisible();
+    await screen.rerender(block(180_000));
+    await expect.element(screen.getByText("45% used")).toBeVisible();
+    await expect.element(screen.getByText("≈175k")).toBeVisible();
+    await expect.element(screen.getByText("220k")).toBeVisible();
+  });
+
+  it.for([
+    { used: undefined, max: 400_000, summary: "? / 400k" },
+    { used: 120_000, max: 0, summary: "120k / ?" },
+  ])("shows only known counts for $summary", async ({ used, max, summary }, { onTestFinished }) => {
+    asked.data = estimatedContextRows(used, max, 0, []);
+    onTestFinished(() => {
+      asked.data = null;
+    });
+    await using screen = await render(<ThreadDetailsContextBreakdown {...target} />);
+    await screen.getByRole("button", { name: "What fills the context" }).click();
+    await expect.element(screen.getByText(summary)).toBeVisible();
+    await expect.element(screen.getByText("Free space")).not.toBeInTheDocument();
+  });
+
   it("shows the summary and bar alone when the agent has no breakdown", async () => {
     using _settings = usedModeSettings();
     await using screen = await render(
@@ -129,6 +169,8 @@ describe("ThreadDetailsContextBlock", () => {
     await expect.element(screen.getByText("37% used")).toBeVisible();
     await expect.element(screen.getByText("148k / 400k")).toBeVisible();
     await expect.element(screen.getByText("Messages")).toBeVisible();
+    await expect.element(screen.getByRole("img", { name: "Estimated" })).toHaveTextContent("≈");
+    await expect.element(screen.getByText("System prompt")).toBeVisible();
     await expect.element(screen.getByText("22.1%")).toBeVisible();
     await expect.element(screen.getByText("Autocompact buffer")).toBeVisible();
     await expect.element(screen.getByText("Free space")).toBeVisible();

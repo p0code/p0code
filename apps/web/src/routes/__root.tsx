@@ -28,7 +28,11 @@ import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachine
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
-import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
+import {
+  CustomSnoozeDialogHost,
+  UseInAnotherAppDialogHost,
+  WrappedStoryHost,
+} from "../components/LazyRootDialogs";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
@@ -68,6 +72,7 @@ import { useClientSettings } from "../hooks/useSettings";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { configureClientTracing } from "../observability/clientTracing";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readProject } from "../state/entities";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
 import { useUiStateStore } from "../uiStateStore";
@@ -243,6 +248,7 @@ function RootRouteBranch() {
 
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
+      <WrappedStoryHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );
@@ -426,7 +432,6 @@ function EventRouter({
   const navigate = useNavigate();
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
-  const serverConfig = useAtomValue(primaryServerConfigAtom);
   const serverWelcome = useAtomValue(primaryServerWelcomeAtom);
   const readPathname = useEffectEvent(() => pathname);
   const handledBootstrapThreadIdRef = useRef<string | null>(null);
@@ -442,12 +447,13 @@ function EventRouter({
       const bootstrapProject = readProject(
         scopeProjectRef(payload.environment.environmentId, payload.bootstrapProjectId),
       );
+      const serverCwd = appAtomRegistry.get(primaryServerConfigAtom)?.cwd;
       const bootstrapProjectKey =
         (bootstrapProject
           ? deriveLogicalProjectKeyFromSettings(bootstrapProject, projectGroupingSettings)
           : null) ??
-        (serverConfig?.cwd
-          ? derivePhysicalProjectKeyFromPath(payload.environment.environmentId, serverConfig.cwd)
+        (serverCwd
+          ? derivePhysicalProjectKeyFromPath(payload.environment.environmentId, serverCwd)
           : null) ??
         scopedProjectKey(
           scopeProjectRef(payload.environment.environmentId, payload.bootstrapProjectId),

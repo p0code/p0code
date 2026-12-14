@@ -15,6 +15,7 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { chooseAudioDestination } from "~/speech/voiceConsent";
 import { getRouter } from "~/router";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
@@ -81,7 +82,22 @@ function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
   return { calls, release, [Symbol.dispose]: () => answer[Symbol.dispose]() };
 }
 
-// The socket is the only fake layer.
+vi.mock(import("~/speech/browserVoiceInput"), async (original) => ({
+  ...(await original()),
+  createBrowserVoiceInputPlatform: () => ({
+    recorder: {
+      uri: "blob:recording",
+      prepareToRecordAsync: async () => {},
+      record() {},
+      stop: async () => {},
+    },
+    transcriber: {
+      prepare: async () => ({ locale: "en", transcribe: async () => "Dictated message" }),
+    },
+    cancelRecording() {},
+    deleteRecording() {},
+  }),
+}));
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -434,6 +450,43 @@ it("a draft opened with a pull request chip starts with the caret after the chip
   await insertText("/");
   // Typed text belongs after the chip; before it, `/` touches the chip's link and reads as a path.
   await vi.waitFor(() => expect(editor.element().textContent?.trimEnd().endsWith("/")).toBe(true));
+});
+
+it.each(["Enter", "button"])("submits a recording with the %s path", async (path) => {
+  const thread = threadWithHistory("dictate-" + path, 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    cloudVoiceTranscription: true,
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  chooseAudioDestination({ kind: "cloud", provider: "xai", environmentId: ENVIRONMENT_ID });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: ["/" + ENVIRONMENT_ID + "/" + thread.id] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const editor = page.getByTestId("composer-editor");
+  const messages = () =>
+    dispatchedCommands().filter((command) => command.type === "message.dispatch");
+  await expect.element(editor).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
+  await expect.element(page.getByRole("button", { name: "Finish voice input" })).toBeVisible();
+  if (path === "Enter") {
+    await userEvent.keyboard("{Enter}");
+    await expect.element(editor).toHaveTextContent("Dictated message");
+    expect(messages()).toHaveLength(0);
+    await userEvent.keyboard("{Enter}");
+  } else {
+    await userEvent.click(page.getByRole("button", { name: "Submit message" }));
+  }
+  await vi.waitFor(() => expect(messages()).toHaveLength(1));
+  expect(messages()[0]?.text).toBe("Dictated message");
 });
 
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {

@@ -2207,7 +2207,10 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         textGeneration: {
           generateCommitMessage: (input) => {
             generatedPolicy = input.policy;
-            return Effect.succeed({ subject: "Implement stacked git actions", body: "" });
+            return Effect.succeed({
+              subject: "Implement stacked git actions",
+              body: "\n    git add -A\n    git commit\n",
+            });
           },
         },
       });
@@ -2233,10 +2236,10 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       });
       expect(result.toast.title).toMatch(/^Committed [0-9a-f]{7}$/);
       expect(
-        yield* runGit(repoDir, ["log", "-1", "--pretty=%s"]).pipe(
-          Effect.map((result) => result.stdout.trim()),
+        yield* runGit(repoDir, ["log", "-1", "--pretty=%B"]).pipe(
+          Effect.map((result) => result.stdout.trimEnd()),
         ),
-      ).toBe("Implement stacked git actions");
+      ).toBe("Implement stacked git actions\n\n    git add -A\n    git commit");
     }),
   );
 
@@ -2270,6 +2273,32 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       expect(
         events.flatMap((event) => (event.kind === "hook_output" ? [event.text] : [])),
       ).toContain("Lint passed");
+    }),
+  );
+
+  it.effect("keeps the indentation of a typed commit body's first line", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "indented\n");
+      const { manager } = yield* makeManager();
+
+      const commitMessage = "Fix the parser\n\n    parse(input)\n    render(output)";
+      expect(
+        GitManager.formatCommitMessage(
+          "Fix the parser",
+          "\n    parse(input)\n    render(output)\n",
+        ),
+      ).toBe(commitMessage);
+      yield* runStackedAction(manager, {
+        cwd: repoDir,
+        action: "commit",
+        commitMessage,
+      });
+
+      expect((yield* runGit(repoDir, ["log", "-1", "--pretty=%B"])).stdout.trimEnd()).toBe(
+        commitMessage,
+      );
     }),
   );
 

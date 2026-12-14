@@ -107,7 +107,7 @@ function SwitchPlan({
       savedChannel: updateState?.channel ?? null,
       switchesLocal,
       crossesLocal,
-      rows: everything.rows,
+      rows: everything.rows.filter((row) => row.deployServer?.current !== true),
       hasTargets: everything.hasUpdates,
     },
     m,
@@ -199,6 +199,7 @@ function SwitchPlan({
       providerCount={0}
       rows={everything.rows}
       notes={[
+        ...everything.notices,
         ...(idle.note === null ? [] : [idle.note]),
         ...(crossesLocal && updatesOff
           ? [gt`This app's updates are off here, so reinstall it yourself to switch.`]
@@ -210,6 +211,8 @@ function SwitchPlan({
       restarts={everything.restarts}
       confirmLabel={checking ? gt`Checking…` : gt`Switch to ${{ label }}`}
       busy={checking}
+      confirmDisabled={everything.checkingDeployServers}
+      checking={everything.checkingDeployServers}
       disabledReason={switchesLocal && localBlocked !== null ? localBlocked : idle.disabledReason}
       onConfirm={() => void run()}
     />

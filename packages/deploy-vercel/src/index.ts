@@ -223,6 +223,9 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
     return { token, ...(teamId !== undefined ? { teamId } : {}) };
   });
 
+  const lookupIdentity = (token: string, teamId?: string) =>
+    teamId ? client.getTeam(token, teamId) : client.getUser(token);
+
   const status: DeployProvider["status"] = Effect.fn("VercelDeployProvider.status")(function* (
     ref: DeployAccountRef,
   ) {
@@ -237,7 +240,11 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
     const teamId = ref.teamId ?? account?.teamId;
 
     if (token !== null && token.trim().length > 0) {
-      if (account === null) {
+      const identity =
+        account === null
+          ? yield* lookupIdentity(token, teamId).pipe(Effect.orElseSucceed(() => null))
+          : { id: account.userId, accountLabel: account.accountLabel };
+      if (identity === null) {
         return {
           state: "error",
           accountLabel: null,
@@ -246,7 +253,8 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
       }
       return {
         state: "linked",
-        accountLabel: account.accountLabel,
+        accountLabel: identity.accountLabel,
+        identity: identity.id,
         message: null,
         warnings: teamWarnings(teamId),
       } satisfies DeployProviderStatus;
@@ -256,6 +264,7 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
       return {
         state: "expired",
         accountLabel: account.accountLabel,
+        identity: account.userId,
         message: EXPIRED_TOKEN_MESSAGE,
       } satisfies DeployProviderStatus;
     }
@@ -277,9 +286,7 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
           "Provide a Vercel personal access token (create one at https://vercel.com/account/tokens).",
       });
     }
-    const user = yield* (
-      input.account.teamId ? client.getTeam(token, input.account.teamId) : client.getUser(token)
-    ).pipe(
+    const user = yield* lookupIdentity(token, input.account.teamId).pipe(
       Effect.catch((error) => {
         if (isAuthExpired(error)) {
           return Effect.fail(new PluginError({ message: EXPIRED_TOKEN_MESSAGE }));

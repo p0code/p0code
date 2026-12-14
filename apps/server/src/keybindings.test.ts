@@ -327,7 +327,15 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         const configState = yield* keybindings.loadConfigState;
         assert.deepEqual(
           configState.keybindings
-            .filter((entry) => entry.shortcut.key === "b" && entry.shortcut.shiftKey)
+            .filter(
+              ({ shortcut }) =>
+                shortcut.key === "b" &&
+                shortcut.modKey &&
+                shortcut.shiftKey &&
+                !shortcut.altKey &&
+                !shortcut.ctrlKey &&
+                !shortcut.metaKey,
+            )
             .map((entry) => entry.command),
           ["threadPanel.toggle", "script.custom-panel.run", "script.custom-composer.run"],
         );

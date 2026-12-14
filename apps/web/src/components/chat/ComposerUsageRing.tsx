@@ -6,7 +6,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
-import { contextBreakdownTarget, ThreadDetailsContextBreakdown } from "./ContextBreakdown";
+import { ThreadDetailsContextBreakdown } from "./ContextBreakdown";
 import { ContextUsageRing, contextUsageUsedPercent } from "./ContextUsageRing";
 import { resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 import {
@@ -40,7 +40,7 @@ export function ComposerUsageRing({
       Date.parse(`${nowMinute}:00Z`),
     ) !== null;
   if (usage.contextWindow === null && !hasLimits) return null;
-  const breakdownTarget = contextBreakdownTarget(usage);
+  const breakdownTarget = usage.costTarget;
   const displayPercent = used === null ? null : usageDisplayMode === "used" ? used : 100 - used;
   const label =
     displayPercent === null
@@ -66,6 +66,7 @@ export function ComposerUsageRing({
           <ThreadDetailsContextBreakdown
             environmentId={breakdownTarget.environmentId}
             threadId={breakdownTarget.threadId}
+            usage={usage.contextWindow}
             compact
           />
         ) : null}

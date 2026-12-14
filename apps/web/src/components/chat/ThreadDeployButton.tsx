@@ -117,16 +117,26 @@ export function ThreadDeployButton({
 
   const summary = projectDeploySummary(overview, projectId);
   const latest = summary?.latestDeployment ?? null;
+  const needsLiveStatus =
+    latest !== null && latest.state !== "ready" && latest.state !== "canceled";
   const status = useEnvironmentQuery(
-    latest === null
-      ? null
-      : deployEnvironment.deploymentStatus({
+    needsLiveStatus
+      ? deployEnvironment.deploymentStatus({
           environmentId,
           input: { accountId: latest.accountId, deploymentId: latest.deploymentId },
-        }),
+        })
+      : null,
   );
   const dockerProvider = overview?.providers.find(
-    (provider) => provider.pluginId === "docker" && provider.running,
+    (provider) =>
+      provider.pluginId === "docker" &&
+      provider.running &&
+      overview.accounts.some(
+        (account) =>
+          account.pluginId === "docker" &&
+          account.enabled !== false &&
+          account.status.state === "linked",
+      ),
   );
   const serverAccount = overview === null ? undefined : linkedServerAccount(overview);
   if (

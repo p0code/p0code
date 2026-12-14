@@ -234,6 +234,7 @@ describe("link, status, unlink", () => {
       ).start;
       const result = yield* provider.status(TEST_ACCOUNT);
       assert.strictEqual(result.state, "error");
+      assert.strictEqual(result.identity, TEST_ACCOUNT_ID);
       assertNoTokenLeak(result);
     }),
   );

@@ -13,6 +13,7 @@ import {
   composerSubmissionIntentForKey,
   composerStateAtPromptEnd,
   detectComposerTrigger,
+  enterFinishesDictation,
   expandCollapsedComposerCursor,
 } from "./composer-logic";
 import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
@@ -205,6 +206,42 @@ describe("composerSubmissionIntentForKey", () => {
         }),
       ).toBe(expected);
     }
+  });
+});
+
+describe("enterFinishesDictation", () => {
+  const enter = { key: "Enter", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+
+  it("finishes the recording on a plain Enter", () => {
+    expect(
+      enterFinishesDictation({ event: enter, phase: "recording", isSoftwareKeyboardOpen: false }),
+    ).toBe(true);
+  });
+
+  it.each(["transcribing", "post-processing", "idle"] as const)(
+    "lets Enter submit as usual while %s",
+    (phase) => {
+      expect(enterFinishesDictation({ event: enter, phase, isSoftwareKeyboardOpen: false })).toBe(
+        false,
+      );
+    },
+  );
+
+  it.each([
+    ["an IME confirmation", { keyCode: 229 }, false],
+    ["a composing key", { isComposing: true }, false],
+    ["a held key repeat", { repeat: true }, false],
+    ["Shift+Enter", { shiftKey: true }, false],
+    ["Alt+Enter", { altKey: true }, false],
+    ["the on-screen keyboard's Enter", {}, true],
+  ] as const)("leaves %s alone while recording", (_label, overrides, isSoftwareKeyboardOpen) => {
+    expect(
+      enterFinishesDictation({
+        event: { ...enter, ...overrides },
+        phase: "recording",
+        isSoftwareKeyboardOpen,
+      }),
+    ).toBe(false);
   });
 });
 

@@ -239,8 +239,8 @@ function ModelCard(props: ModelCardProps) {
             {model.supportsStreaming ? (
               <ModelBadge
                 icon={<AudioLinesIcon className="mr-1 size-3" />}
-                label={gt`Live preview`}
-                tooltip={gt`Shows words in your draft as you speak, before the recording finishes.`}
+                label={gt({ context: "speech model capability" })`Streaming`}
+                tooltip={gt`This model can transcribe speech while you record.`}
               />
             ) : null}
             {model.supportsTranslation ? (
@@ -856,7 +856,7 @@ function AdvancedSpeechSettings({
         title={gt`Streaming transcription`}
         description={
           supported.supportsStreaming
-            ? gt`Transcribe while recording. Turn off to transcribe after stopping, which may help when live transcription falls behind.`
+            ? gt`Transcribe while recording. Either way, the draft updates after you stop. Turn off to transcribe after stopping, which may help when transcription falls behind.`
             : gt`This model doesn’t support native streaming.`
         }
         control={
@@ -951,6 +951,36 @@ function AdvancedSpeechSettings({
   );
 }
 
+/** Holds the Models section's space while status loads, so the rows below it don't jump. */
+function SpeechModelsPlaceholder() {
+  const gt = useGT();
+  return (
+    <SettingsRow
+      title={gt`Models`}
+      status={
+        <div aria-hidden className="max-w-2xl space-y-1.5 py-0.5">
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-2/5" />
+        </div>
+      }
+    >
+      <div role="status" aria-label={gt`Loading…`}>
+        <div aria-hidden>
+          <Skeleton shape="card" className="mt-3 h-9 sm:h-8" />
+          <div className="mt-2 mb-2 h-96 divide-y divide-border/60 overflow-hidden rounded-lg border border-border/60">
+            {Array.from({ length: 5 }, (_, index) => (
+              <div key={index} className="space-y-2 px-3 py-3.5">
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="h-3 w-64" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </SettingsRow>
+  );
+}
+
 function SpeechModelBrowser(props: {
   prepared: PreparedConnection;
   catalog: VoiceModels;
@@ -963,7 +993,7 @@ function SpeechModelBrowser(props: {
   const locale = useLocale();
   const {
     prepared,
-    catalog: { status, models, run, controlsDisabled, canCancel, requestedDownload },
+    catalog: { status, loading, models, run, controlsDisabled, canCancel, requestedDownload },
   } = props;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SpeechModelSort>("recommended");
@@ -1003,7 +1033,7 @@ function SpeechModelBrowser(props: {
       ? [activeModel, ...sortedModels]
       : sortedModels;
 
-  if (!status) return null;
+  if (!status) return loading ? <SpeechModelsPlaceholder /> : null;
   if (!status.supported)
     return (
       <SettingsRow

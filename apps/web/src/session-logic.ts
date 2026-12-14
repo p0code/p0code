@@ -37,7 +37,11 @@ import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
-import type { ThreadRunSummary, ThreadRuntimeSummary } from "@t3tools/client-runtime/state/shell";
+import type {
+  EnvironmentThreadShell,
+  ThreadRunSummary,
+  ThreadRuntimeSummary,
+} from "@t3tools/client-runtime/state/shell";
 import { threadRuntimeHasInterruptibleRun } from "@t3tools/client-runtime/state/thread-execution";
 import {
   turnItemIsWithdrawnReply,
@@ -213,6 +217,25 @@ export function isLatestRunSettled(
   )
     return false;
   return runtime?.activeRunId !== latestRun.runId;
+}
+
+/** A settled run whose proposed plan awaits approval: the sidebar's Plan Ready row. */
+export function hasPlanReadyPrompt(
+  thread: Pick<
+    EnvironmentThreadShell,
+    | "hasPendingUserInput"
+    | "interactionMode"
+    | "hasActionableProposedPlan"
+    | "latestRun"
+    | "runtime"
+  >,
+): boolean {
+  return (
+    !thread.hasPendingUserInput &&
+    thread.interactionMode === "plan" &&
+    isLatestRunSettled(thread.latestRun, thread.runtime) &&
+    thread.hasActionableProposedPlan
+  );
 }
 
 export function deriveActiveWorkStartedAt(

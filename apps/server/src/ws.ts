@@ -312,6 +312,7 @@ import * as HostResources from "./resourceTelemetry/HostResources.ts";
 
 import * as ProjectCostService from "./usage/ProjectCostService.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as WrappedService from "./usage/WrappedService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -1225,6 +1226,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "deploy",
 ] as const;
 type SplitWsRpc = Extract<
   ServerWsRpc,
@@ -2023,6 +2025,7 @@ export const layerWsRpc = (
             );
       const usage = yield* UsageService.UsageService;
       const projectCost = yield* ProjectCostService.ProjectCostService;
+      const wrapped = yield* WrappedService.WrappedService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -2565,9 +2568,7 @@ export const layerWsRpc = (
       // Rows the shell can omit, read with the same snapshot sequence the shell uses.
       const readOmittableShellRows = Effect.fn("ws.orchestrationV2.readOmittableShellRows")(
         function* (
-          options:
-            | { readonly location: "active"; readonly familyOf: ThreadId }
-            | { readonly worktreePath: string; readonly insideWorktreePath: true },
+          options: { readonly location: "active"; readonly familyOf: ThreadId },
           message: string,
         ) {
           const { threads, snapshotSequence } = yield* loadShellSnapshotParts({
@@ -2816,12 +2817,16 @@ export const layerWsRpc = (
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: (input) =>
-          // Archived threads still own their checkout, and a thread in a folder inside the worktree
-          // loses its files with it, so both keep the worktree too.
-          readOmittableShellRows(
-            { worktreePath: input.worktreePath, insideWorktreePath: true },
-            "Failed to load the worktree's threads",
-          ).pipe(Effect.map(({ threads }) => ({ threadIds: threads.map((thread) => thread.id) }))),
+          taskFolders.worktreeThreadIds(input.worktreePath).pipe(
+            Effect.map((threadIds) => ({ threadIds })),
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2GetShellSnapshotError({
+                  message: "Failed to load the worktree's threads",
+                  cause,
+                }),
+            ),
+          ),
         [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) => {
           const pruneOffWindowMessages = input.acceptPrunedOffWindowMessages === true;
           const omitCheckpointFiles = input.omitCheckpointFiles === true;
@@ -3749,6 +3754,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverGetUsageDetails]: (input) => projectCost.readDetails(input),
         [WS_METHODS.serverGetProjectCost]: (input) => projectCost.readProjectCost(input),
+        [WS_METHODS.serverGetWrappedYear]: (input) => wrapped.readYear(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
@@ -3816,7 +3822,8 @@ export const layerWsRpc = (
         [WS_METHODS.t3ConnectInvoke]: (input) => t3Connect.invoke(input),
         [WS_METHODS.t3ConnectListDevices]: () => t3Connect.listDevices,
         [WS_METHODS.t3ConnectPair]: ({ environmentId }) => t3Connect.pair(environmentId),
-        [WS_METHODS.deployOverview]: () => deploy.overview,
+        [WS_METHODS.deployOverview]: (input) =>
+          input.includeOtherProfiles ? deploy.overviewWithOtherProfiles : deploy.overview,
         [WS_METHODS.deployLink]: (input) => deploy.link(input),
         [WS_METHODS.deployCliStatus]: ({ pluginId }) => deploy.cliStatus(pluginId),
         [WS_METHODS.deployCliLogin]: (input) => deploy.cliLogin(input),
@@ -3850,6 +3857,8 @@ export const layerWsRpc = (
           authorizeDeploy([{ projectId }], deploy.domains(projectId)),
         [WS_METHODS.deploySetEnv]: (input) =>
           authorizeDeploy([{ projectId: input.projectId }], deploy.setEnv(input)),
+        [WS_METHODS.deployServerHosts]: () => deploy.serverHosts,
+        [WS_METHODS.deployUpdateServerHost]: (input) => deploy.updateServerHost(input),
         [WS_METHODS.dockerList]: () => docker.list,
         [WS_METHODS.dockerInspect]: ({ name }) => docker.inspect(name),
         [WS_METHODS.dockerLogs]: (input) => docker.logs(input),

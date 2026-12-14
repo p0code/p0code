@@ -3,7 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import type { UsageSource } from "@t3tools/contracts";
 
 import {
+  daysSpanYears,
   formatCount,
+  formatDayShort,
   formatUsd,
   formatTokens,
   makeWindow,
@@ -82,5 +84,19 @@ describe("hourly usage formatting", () => {
       expect(formatTokens(999999)).toBe("1M");
       expect(formatTokens(0)).toBe("0");
     });
+  });
+});
+
+describe("day labels", () => {
+  it("adds the year when a 365-day window crosses into a new year", () => {
+    // Local noon, so the window's days do not depend on the machine's time zone.
+    const window = makeWindow(365, new Date(2026, 11, 14, 12));
+    expect(window).toMatchObject({ sinceDay: "2025-12-15", untilDay: "2026-12-14" });
+    const withYear = daysSpanYears(window.sinceDay, window.untilDay);
+    expect(withYear).toBe(true);
+    expect(formatDayShort(window.sinceDay, "en-US", withYear)).toBe("Dec 15, 2025");
+    expect(formatDayShort(window.untilDay, "de", withYear)).toBe("14. Dez. 2026");
+    expect(daysSpanYears("2026-09-16", "2026-12-14")).toBe(false);
+    expect(formatDayShort("2026-12-14", "en-US")).toBe("Dec 14");
   });
 });

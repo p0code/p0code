@@ -4,6 +4,7 @@ import type {
   ProjectId,
   ProjectScript,
   ResolvedKeybindingsConfig,
+  ServerConfig,
   ThreadId,
 } from "@t3tools/contracts";
 
@@ -25,7 +26,7 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
-import { contextBreakdownTarget } from "./ContextBreakdown";
+import { ThreadDetailsContextBreakdown } from "./ContextBreakdown";
 import { ThreadDetailsContextBlock } from "./ThreadDetailsContextBlock";
 import {
   ThreadDetailsCost,
@@ -42,8 +43,10 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
+import { useAtomValue } from "@effect/atom-react";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useProject, useServerConfigs } from "../../state/entities";
+import { useProject } from "../../state/entities";
+import { serverEnvironment } from "../../state/server";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
@@ -103,6 +106,10 @@ interface ThreadDetailsPanelProps extends Pick<
   taskList: TaskListPlan | null;
 }
 
+// `undefined` until the config loads; `null` when the server has no scratch root.
+const selectScratchWorkspaceRoot = (config: ServerConfig | null) =>
+  config === null ? undefined : (config.scratchWorkspaceRoot ?? null);
+
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
@@ -113,7 +120,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
-  const serverConfig = useServerConfigs().get(props.environmentId);
+  const scratchWorkspaceRoot = useAtomValue(
+    serverEnvironment.configValueAtom(props.environmentId),
+    selectScratchWorkspaceRoot,
+  );
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
   // A worktree thread reaches tracked repositories only through its own task folder.
   const taskFolderQuery = useEnvironmentQuery(
@@ -132,9 +142,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   // Until the config and project load, a No project thread looks like any other folder.
   const offersGit =
     props.gitCwd !== null &&
-    serverConfig !== undefined &&
+    scratchWorkspaceRoot !== undefined &&
     project !== null &&
-    !isScratchProject(project, serverConfig.scratchWorkspaceRoot);
+    !isScratchProject(project, scratchWorkspaceRoot);
   const branchToolbarProps = {
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
@@ -327,7 +337,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             visible.context && props.usage.contextWindow ? (
               <ThreadDetailsContextBlock
                 usage={props.usage.contextWindow}
-                breakdownTarget={contextBreakdownTarget(props.usage)}
+                breakdownTarget={props.usage.costTarget}
+              />
+            ) : visible.context && props.usage.costTarget ? (
+              <ThreadDetailsContextBreakdown
+                environmentId={props.usage.costTarget.environmentId}
+                threadId={props.usage.costTarget.threadId}
               />
             ) : null,
           machineLoad: visible.machineLoad ? (
