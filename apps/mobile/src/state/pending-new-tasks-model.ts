@@ -40,6 +40,7 @@ export interface PendingDraftTask {
   readonly createdAt: string;
   readonly draftKey: string;
   readonly draft: ComposerDraft;
+  readonly cancelDictation?: () => void;
 }
 
 function composerDraftHasUserContent(draft: ComposerDraft): boolean {
@@ -117,6 +118,12 @@ export function buildPendingNewTasks(
   input: {
     readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
     readonly drafts: Readonly<Record<string, ComposerDraft>>;
+    /** Dictation into an otherwise empty draft still lists it, titled with its status. */
+    readonly voice?: {
+      readonly ownerKey: string;
+      readonly status: string;
+      readonly cancel: () => void;
+    } | null;
     readonly sendGate: ThreadOutboxSendGate;
   },
   resolve: MessageResolver = m,
@@ -142,7 +149,12 @@ export function buildPendingNewTasks(
     });
   }
   for (const [draftKey, draft] of Object.entries(input.drafts)) {
-    if (!isNewTaskDraftKey(draftKey) || !draft.project || !composerDraftHasUserContent(draft)) {
+    const voice = input.voice?.ownerKey === draftKey ? input.voice : null;
+    if (
+      !isNewTaskDraftKey(draftKey) ||
+      !draft.project ||
+      (!voice && !composerDraftHasUserContent(draft))
+    ) {
       continue;
     }
     tasks.push({
@@ -152,7 +164,8 @@ export function buildPendingNewTasks(
       projectId: draft.project.projectId,
       projectTitle: undefined,
       projectCwd: undefined,
-      title: deriveUnsentThreadTitle(draft, resolve),
+      title: voice?.status ?? deriveUnsentThreadTitle(draft, resolve),
+      ...(voice ? { cancelDictation: voice.cancel } : {}),
       createdAt: draft.project.createdAt,
       draftKey,
       draft,

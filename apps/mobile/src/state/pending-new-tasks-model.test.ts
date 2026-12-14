@@ -122,4 +122,30 @@ describe("buildPendingNewTasks", () => {
       new Set(["syncing", "read-only", "retrying", "held", "offline", "sending"]),
     );
   });
+
+  it("lists an empty new-thread draft while voice input records into it", () => {
+    const draftKey = "new-task:empty";
+    const sendGate = {
+      connectedEnvironmentIds: new Set<EnvironmentId>(),
+      operableEnvironmentIds: new Set<EnvironmentId>(),
+      shellStatuses: new Map(),
+      retryingMessageIds: {},
+      heldMessageIds: {},
+    };
+    const drafts = { [draftKey]: { ...draft(), text: "" } };
+    expect(buildPendingNewTasks({ queuedMessages: [], drafts, sendGate })).toEqual([]);
+
+    let cancelled = 0;
+    const tasks = buildPendingNewTasks({
+      queuedMessages: [],
+      drafts,
+      voice: { ownerKey: draftKey, status: "Recording 0:03", cancel: () => cancelled++ },
+      sendGate,
+    });
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]?.title).toBe("Recording 0:03");
+    const task = tasks[0];
+    if (task?.kind === "draft") task.cancelDictation?.();
+    expect(cancelled).toBe(1);
+  });
 });
