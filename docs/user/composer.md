@@ -246,7 +246,10 @@ Earlier messages and diffs stay in the thread. Dismiss the notice above the
 composer to keep the current session instead.
 
 On web and desktop, the thread details card shows context usage under
-**Context window** once the provider reports usage. Hide it (or bring it back)
+**Context** once the provider reports usage. Expand it to see what fills the window.
+An ≈ marks an estimate. When the provider reports only a total, **Messages**
+includes everything left after accounting for known instructions and tools.
+Hide the block (or bring it back)
 from **Settings → Appearance → Thread details**, or right-click the card. The
 card also shows the machine's CPU, memory and disk use under **Machine load**
 while the machine is connected and its server can report them.

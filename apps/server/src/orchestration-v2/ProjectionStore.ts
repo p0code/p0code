@@ -2389,7 +2389,7 @@ function deriveShellContextUsage(input: {
   return undefined;
 }
 
-function activeContextUsageForProjection(
+export function activeContextUsageForProjection(
   projection: Pick<
     OrchestrationV2ThreadProjection,
     "thread" | "providerThreads" | "providerTurns" | "turnItems"

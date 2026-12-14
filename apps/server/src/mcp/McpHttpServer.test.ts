@@ -1781,6 +1781,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         environmentId,
         requestNamespace: token,
         thread: {
+          listedToolTokens: new Map(),
           threadId: ThreadId.make(`thread-${token}`),
           providerSessionId: token,
           providerInstanceId: ProviderInstanceId.make("copilot"),
@@ -1969,6 +1970,9 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const proxying = yield* session("proxyToken", "deferred-proxy");
       const other = yield* session("otherToken");
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
+      const counts = scopes.get("deferringToken")?.thread.listedToolTokens;
+      expect(Array.from(counts?.keys() ?? []).sort()).toEqual(["delegate_task", "tool_search"]);
+      expect(counts?.get("delegate_task")).toBeGreaterThan(0);
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
       expect(yield* other.listed).toEqual([
         "delegate_task",

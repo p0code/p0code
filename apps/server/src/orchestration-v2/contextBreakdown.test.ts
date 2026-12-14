@@ -7,11 +7,13 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { assert, describe, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { claudeContextBreakdown } from "./Adapters/ClaudeAdapterV2.ts";
-import { readContextBreakdown } from "./contextBreakdown.ts";
+import { parseSessionUpdateEvent } from "@t3tools/provider-acp/server/runtimeModel";
+import { estimateContextBreakdown, readContextBreakdown } from "./contextBreakdown.ts";
 
 const threadId = ThreadId.make("thread-1");
 const active = ProviderThreadId.make("provider-thread-active");
@@ -24,7 +26,10 @@ const breakdown: ContextBreakdown = {
   mcpTools: [],
 };
 
-const services = (runtime: Partial<ProviderAdapter.ProviderAdapterV2SessionRuntime> | null) => {
+const services = (
+  runtime: Partial<ProviderAdapter.ProviderAdapterV2SessionRuntime> | null,
+  contextUsage?: OrchestrationV2ProviderThread["contextUsage"],
+) => {
   return {
     services: {
       threadManagement: {
@@ -33,7 +38,13 @@ const services = (runtime: Partial<ProviderAdapter.ProviderAdapterV2SessionRunti
             thread: { activeProviderThreadId: active },
             providerThreads: [
               { id: ProviderThreadId.make("provider-thread-old"), providerSessionId: null },
-              { id: active, providerSessionId: sessionId },
+              {
+                id: active,
+                providerSessionId: sessionId,
+                updatedAt: DateTime.makeUnsafe(0),
+                contextUsage,
+                nativeThreadRef: { nativeId: "root" },
+              },
             ] as ReadonlyArray<Partial<OrchestrationV2ProviderThread>>,
           }),
       },
@@ -44,7 +55,72 @@ const services = (runtime: Partial<ProviderAdapter.ProviderAdapterV2SessionRunti
   };
 };
 
+describe("estimateContextBreakdown", () => {
+  it("allocates only known inputs within the reported total", () => {
+    const tools = new Map([["task_status", 3]]);
+    const result = estimateContextBreakdown({
+      usedTokens: 12,
+      maxTokens: 20,
+      instructions: "abcdefgh",
+      tools,
+    });
+    assert.deepStrictEqual(
+      result?.categories.map((row) => [row.id, row.tokens, row.estimated]),
+      [
+        ["system_prompt", 2, true],
+        ["mcp_tools", 3, true],
+        ["messages", 7, true],
+        ["free_space", 8, undefined],
+      ],
+    );
+    assert.strictEqual(result?.mcpTools[0]?.estimated, true);
+    const small = estimateContextBreakdown({ usedTokens: 1, tools });
+    assert.deepStrictEqual(
+      small?.categories.map((row) => [row.id, row.tokens]),
+      [["messages", 1]],
+    );
+    assert.deepStrictEqual(small?.mcpTools, []);
+    assert.strictEqual(estimateContextBreakdown({}), undefined);
+  });
+});
+
 describe("readContextBreakdown", () => {
+  it.effect.each([
+    { driver: "antigravity", used: 9000, size: 1048576 },
+    { driver: "acp", used: 2500, size: 10000 },
+  ])("uses $driver usage_update and the delivered instructions", ({ used, size }) =>
+    Effect.gen(function* () {
+      const [event] = parseSessionUpdateEvent({
+        sessionId: "root",
+        update: { sessionUpdate: "usage_update", used, size },
+      }).events;
+      if (event?._tag !== "UsageUpdated") return assert.fail("missing usage update");
+      const live = services(
+        { getModelContextWindow: () => 42, contextInstructions: (id) => id },
+        event.usage,
+      );
+      const result = yield* readContextBreakdown(live.services, threadId);
+      assert.strictEqual(result.maxTokens, size);
+      assert.deepStrictEqual(
+        result.categories.map((row) => row.tokens),
+        [1, used - 1, size - used],
+      );
+    }),
+  );
+
+  it.effect("uses the catalog when the window is absent without fabricating usage", () =>
+    Effect.gen(function* () {
+      const runtime = { getModelContextWindow: () => 8000 };
+      const onlyWindow = yield* readContextBreakdown(services(runtime).services, threadId);
+      assert.strictEqual(onlyWindow.usageUnknown, true);
+      assert.deepStrictEqual(onlyWindow.categories, []);
+      const partial = yield* readContextBreakdown(
+        services(runtime, { usedTokens: 3000 }).services,
+        threadId,
+      );
+      assert.strictEqual(partial.categories.at(-1)?.tokens, 5000);
+    }),
+  );
   it.effect("asks the session the thread is running on now", () =>
     Effect.gen(function* () {
       const asked: Array<string> = [];

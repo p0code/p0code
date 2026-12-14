@@ -60,6 +60,7 @@ import {
   MAX_TOOL_OUTPUT_IMAGES,
 } from "@t3tools/shared/toolOutput";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+import { estimateTextTokens } from "@t3tools/provider-core/server/handoffBudget";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   CODEX_DIRECT_ONLY_T3_TOOL_SET,
@@ -1622,11 +1623,19 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
     const exposure = yield* McpToolExposure.McpToolExposure;
+    const server = yield* McpServer.McpServer;
+    const seen = new WeakSet<McpInvocationContext.McpInvocationScope>();
+    const sizes = new Map<string, number>();
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
       const currentScope = Option.getOrUndefined(scope);
+      const counts = currentScope?.thread?.listedToolTokens;
+      if (counts && currentScope && !seen.has(currentScope)) {
+        seen.add(currentScope);
+        counts.clear();
+      }
       if (target === "convene_judges" && currentScope && isJudgeReviewer(currentScope))
         return false;
       const providerSessionId = currentScope?.thread?.providerSessionId;
@@ -1638,10 +1647,22 @@ const layerDeferredListing = McpServer.visibility(
         return false;
       }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
-      if (mode === undefined || providerSessionId === undefined) {
-        return target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL;
+      const listed =
+        mode === undefined || providerSessionId === undefined
+          ? target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL
+          : exposure.isListed(providerSessionId, target, mode);
+      if (listed && counts) {
+        if (sizes.size !== server.tools.length) {
+          sizes.clear();
+          for (const { tool } of server.tools) {
+            const { name, description, inputSchema } = tool;
+            sizes.set(name, estimateTextTokens(encodeJsonText({ name, description, inputSchema })));
+          }
+        }
+        const tokens = sizes.get(target);
+        if (tokens !== undefined) counts.set(target, tokens);
       }
-      return exposure.isListed(providerSessionId, target, mode);
+      return listed;
     });
   }),
   { global: true },

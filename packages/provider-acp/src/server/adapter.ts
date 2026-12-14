@@ -12716,6 +12716,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           get providerSession() {
             return providerSession;
           },
+          contextInstructions: (nativeId) => {
+            const state = Ref.getUnsafe(promptInstructionStates).get(nativeId);
+            return [
+              state && t3AcpPromptWithInstructions({ prompt: "", state }),
+              Ref.getUnsafe(promptRuntimeInstructions).get(nativeId),
+            ]
+              .filter(Boolean)
+              .join("\n");
+          },
           canResumeAfterRestart: canLoadSession || canResumeSession,
           events: Stream.fromEffectRepeat(Queue.take(events)),
           ...(flavor.getModelContextWindow === undefined

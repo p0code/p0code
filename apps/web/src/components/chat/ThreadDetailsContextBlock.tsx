@@ -23,7 +23,7 @@ import type { ThreadDetailsCostTarget } from "./ThreadDetailsUsage";
 
 /**
  * The thread's context window as a collapsible block: how full it is, and once opened, what fills
- * it. Only agents that report a breakdown get the legend; the rest show the summary and bar.
+ * it. The legend can include estimates when the agent only reports totals.
  */
 export function ThreadDetailsContextBlock({
   usage,
@@ -46,7 +46,7 @@ export function ThreadDetailsContextBlock({
 
   // The agent's own count, once there, so the summary agrees with the legend under it.
   const metrics = contextWindowDisplay(
-    breakdown
+    breakdown && !breakdown.usageUnknown
       ? { usedTokens: breakdown.totalTokens, maxTokens: breakdown.maxTokens }
       : { usedTokens: usage.usedTokens, maxTokens: usage.maxTokens },
     usageDisplayMode,

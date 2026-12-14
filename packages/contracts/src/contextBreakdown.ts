@@ -3,12 +3,13 @@ import * as Schema from "effect/Schema";
 import { ThreadId } from "./baseSchemas.ts";
 
 /**
- * What fills a thread's context window, row by row, as the agent itself counts it (Claude's
- * `/context`). Agents without such a report leave it unsupported.
+ * Native context reports take precedence. Otherwise the current meter is split
+ * into estimated categories using the inputs known to the provider session.
  */
 export const ContextBreakdownCategory = Schema.Struct({
   /** A stable row id when the agent gives one, such as `mcp_tools` or `free_space`. */
   id: Schema.optional(Schema.String),
+  estimated: Schema.optional(Schema.Boolean),
   name: Schema.String,
   tokens: Schema.Number,
   /** `used` fills the window, `free` is left, `buffer` is the compaction reserve, `deferred` sits outside it. */
@@ -21,12 +22,16 @@ export const ContextBreakdownTool = Schema.Struct({
   server: Schema.String,
   tokens: Schema.Number,
   /** Loaded on demand, so it costs nothing until the agent asks for it. */
+  estimated: Schema.optional(Schema.Boolean),
   deferred: Schema.Boolean,
 });
 export type ContextBreakdownTool = typeof ContextBreakdownTool.Type;
 
 export const ContextBreakdown = Schema.Struct({
+  /** Zero placeholders keep older readers compatible when only one count is known. */
+  usageUnknown: Schema.optional(Schema.Boolean),
   totalTokens: Schema.Number,
+  /** Zero when the window is unknown. */
   maxTokens: Schema.Number,
   categories: Schema.Array(ContextBreakdownCategory),
   mcpTools: Schema.Array(ContextBreakdownTool),
@@ -53,7 +58,7 @@ export class ContextBreakdownError extends Schema.TaggedError<ContextBreakdownEr
   override get message(): string {
     switch (this.reason) {
       case "provider-unsupported":
-        return "This thread's agent does not report what fills its context.";
+        return "Neither context usage nor a context window is available for this model.";
       case "session-stopped":
         return "The thread's agent is not running. Send a message to see its context.";
       case "request-failed":

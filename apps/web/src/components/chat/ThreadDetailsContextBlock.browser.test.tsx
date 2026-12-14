@@ -18,7 +18,7 @@ const breakdown: ContextBreakdown = {
   totalTokens: 147_500,
   maxTokens: 400_000,
   categories: [
-    { id: "messages", name: "Messages", tokens: 88_500, kind: "used" },
+    { id: "messages", name: "Messages", tokens: 88_500, estimated: true, kind: "used" },
     { id: "mcp_tools", name: "MCP tools", tokens: 20_900, kind: "used" },
     { id: "system_prompt", name: "System prompt", tokens: 10_400, kind: "used" },
     { id: "free_space", name: "Free space", tokens: 219_500, kind: "free" },
@@ -129,6 +129,7 @@ describe("ThreadDetailsContextBlock", () => {
     await expect.element(screen.getByText("37% used")).toBeVisible();
     await expect.element(screen.getByText("148k / 400k")).toBeVisible();
     await expect.element(screen.getByText("Messages")).toBeVisible();
+    await expect.element(screen.getByRole("img", { name: "Estimated" })).toHaveTextContent("≈");
     await expect.element(screen.getByText("22.1%")).toBeVisible();
     await expect.element(screen.getByText("Autocompact buffer")).toBeVisible();
     await expect.element(screen.getByText("Free space")).toBeVisible();

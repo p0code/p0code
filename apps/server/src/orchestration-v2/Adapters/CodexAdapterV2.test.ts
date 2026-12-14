@@ -1,3 +1,4 @@
+import { estimateContextBreakdown } from "../contextBreakdown.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import {
   makeProviderTextDeltaCoalescer,
@@ -111,6 +112,10 @@ describe("CodexAdapterV2 context usage", () => {
       "2026-08-29T00:00:00.000Z",
     );
 
+    assert.deepEqual(
+      estimateContextBreakdown(usage)?.categories.map((row) => row.tokens),
+      [50_000, 150_000],
+    );
     assert.deepEqual(usage, {
       usedTokens: 50_000,
       maxTokens: 200_000,
