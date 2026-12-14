@@ -29,6 +29,7 @@ import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
+import type { ServerConfig } from "@t3tools/contracts";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
@@ -704,19 +705,24 @@ function UltracodeControl(props: { traits: TraitsSelectionInput }) {
   );
 }
 
+const selectSupportsThreadLimitRecoveryPreference = (config: ServerConfig | null) =>
+  config?.environment.capabilities.threadLimitRecoveryPreference === true;
+
 /** Pre-arms this thread to resume on its own once a provider usage limit resets. */
 function AutoResumeAtLimitResetControl(props: { threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const thread = useThreadShell(props.threadRef);
-  const config = useAtomValue(serverEnvironment.configValueAtom(props.threadRef.environmentId));
+  const supportsThreadLimitRecoveryPreference = useAtomValue(
+    serverEnvironment.configValueAtom(props.threadRef.environmentId),
+    selectSupportsThreadLimitRecoveryPreference,
+  );
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.threadRef.environmentId));
   const canOperate = useEnvironmentScope(
     props.threadRef.environmentId,
     AuthOrchestrationOperateScope,
   );
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
-  if (thread === null || config?.environment.capabilities.threadLimitRecoveryPreference !== true)
-    return null;
+  if (thread === null || !supportsThreadLimitRecoveryPreference) return null;
   const on =
     thread.autoResumeAtLimitReset ??
     (isOpenEndedSnooze(thread.snoozedUntil)

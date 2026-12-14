@@ -167,7 +167,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
-import { SidebarThreadDeployChip, useSidebarThreadDeploySummary } from "./SidebarDeployIndicators";
+import { SidebarThreadDeployBadge } from "./SidebarDeployIndicators";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -1400,14 +1400,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       />
     </ThreadLinkBadge>
   ) : null;
-  const deploySummary = useSidebarThreadDeploySummary(
-    thread.environmentId,
-    thread.projectId,
-    thread.id,
-  );
-  const deployBadge = deploySummary ? (
-    <SidebarThreadDeployChip environmentId={thread.environmentId} summary={deploySummary} />
-  ) : null;
   const terminalStatusIcon = (
     <ThreadTerminalStatusButton
       threadRef={threadRef}
@@ -1950,7 +1942,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
-            {multiline ? null : deployBadge}
+            {multiline ? null : (
+              <SidebarThreadDeployBadge
+                environmentId={thread.environmentId}
+                projectId={thread.projectId}
+                threadId={thread.id}
+              />
+            )}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>

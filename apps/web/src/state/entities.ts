@@ -171,12 +171,19 @@ export function useVisibleThreadShells(enabled = true): ReadonlyArray<Environmen
   );
 }
 
+const EMPTY_PROFILE_VISIBILITY_ATOM = Atom.make(null).pipe(
+  Atom.withLabel("web-profile-thread-visibility:disabled"),
+);
+
 /** `threads` minus those the active account profile hides, by their project or their own filing. */
 export function useProfileThreads<
   T extends Pick<EnvironmentThreadShell, "environmentId" | "id" | "projectId">,
 >(threads: ReadonlyArray<T>): ReadonlyArray<T> {
-  const visibility = useAtomValue(activeProfileThreadVisibilityAtom);
+  const visibility = useAtomValue(
+    threads.length > 0 ? activeProfileThreadVisibilityAtom : EMPTY_PROFILE_VISIBILITY_ATOM,
+  );
   if (
+    visibility === null ||
     threads.length === 0 ||
     (visibility.separatingByEnvironment.size === 0 &&
       visibility.primarySeparating === null &&

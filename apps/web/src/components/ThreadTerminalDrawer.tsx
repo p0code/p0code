@@ -91,6 +91,7 @@ import { FileMetadataThreadContext } from "../hooks/FileMetadataThreadProvider";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { attachedTerminalSessionAtom } from "../state/terminalSessions";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import type { ServerConfig } from "@t3tools/contracts";
 import { serverEnvironment } from "../state/server";
 import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope } from "../state/session";
@@ -527,6 +528,11 @@ export function TerminalViewport(props: TerminalViewportProps) {
   return <TerminalSessionViewport key={sessionKey} {...props} />;
 }
 
+const EMPTY_AVAILABLE_EDITORS: ServerConfig["availableEditors"] = [];
+const selectServerHostname = (config: ServerConfig | null) => config?.hostname;
+const selectServerAvailableEditors = (config: ServerConfig | null) =>
+  config?.availableEditors ?? EMPTY_AVAILABLE_EDITORS;
+
 function TerminalSessionViewport({
   advancedTypography,
   threadRef,
@@ -559,8 +565,10 @@ function TerminalSessionViewport({
   const metadataContext = useContext(FileMetadataThreadContext);
   const metadataThreadId =
     metadataContext?.environmentId === environmentId ? metadataContext.threadId : null;
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const hostname = serverConfig?.hostname;
+  const hostname = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    selectServerHostname,
+  );
   const readHostname = useEffectEvent(() => hostname);
   const linkMetadataQueries = (hoveredLink ?? []).map((text) =>
     canOpenHostEditor && canReadFilesystem
@@ -603,7 +611,7 @@ function TerminalSessionViewport({
       environmentId,
       resolveTerminalLinkTarget(text, cwd, hostname),
       cwd,
-      metadataContext,
+      metadataThreadId === null ? null : scopeThreadRef(environmentId, metadataThreadId),
     );
     if (!query) return false;
     const result = await executeAtomQuery(appAtomRegistry, query, { reportFailure: false });
@@ -612,9 +620,13 @@ function TerminalSessionViewport({
       (result.value?.kind === "file" || result.value?.kind === "directory")
     );
   });
+  const availableEditors = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    selectServerAvailableEditors,
+  );
   const openInPreferredEditor = useOpenInPreferredEditor(
     environmentId,
-    serverConfig?.availableEditors ?? [],
+    availableEditors,
     worktreePath ?? cwd,
   );
   const openTerminalPath = useEffectEvent((target: string) => openInPreferredEditor(target));

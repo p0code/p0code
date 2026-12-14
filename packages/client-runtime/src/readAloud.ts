@@ -1,4 +1,5 @@
 import {
+  CLOUD_SPEECH_APPLIES_SPEED,
   SPEECH_SYNTHESIS_MAX_TEXT,
   speechSpeedAppliedByProvider,
   type EnvironmentId,
@@ -35,6 +36,8 @@ import { prepareReadAloudEmoji } from "./readAloudEmoji.ts";
 import { mFallback, msg, type M } from "gt-i18n";
 
 const WARM_INTERVAL_MS = 4 * 60_000;
+// A provider's models and defaults change rarely; reusing them lets speech start in one request.
+const CATALOG_TTL_MS = 10 * 60_000;
 
 /**
  * Asks an environment to load its local model before playback, at most once per interval for each
@@ -264,9 +267,63 @@ export type RunEnvironmentSpeech = <A, E>(
 export function createEnvironmentReadAloud(options: {
   readonly connection: (environmentId: EnvironmentId) => PreparedConnection | null;
   readonly run: RunEnvironmentSpeech;
+  readonly now?: () => number;
 }) {
-  // A reply read in chunks asks for the catalog once, keyed by the reading's signal.
-  const catalogs = new WeakMap<AbortSignal, Promise<SpeechSynthesisCatalog>>();
+  const now = options.now ?? Date.now;
+  // Only OpenRouter's catalog is public. Warming a private one can open a vault prompt.
+  const publicCatalogs = new WeakMap<
+    PreparedConnection,
+    {
+      readonly at: number;
+      readonly catalog: Promise<SpeechSynthesisCatalog>;
+      readonly controller: AbortController;
+    }
+  >();
+  const publicCatalog = async (prepared: PreparedConnection, signal?: AbortSignal) => {
+    let entry = publicCatalogs.get(prepared);
+    if (!entry || now() - entry.at >= CATALOG_TTL_MS) {
+      const controller = new AbortController();
+      const catalog = options.run(
+        getSpeechSynthesisModels(prepared, "openrouter"),
+        controller.signal,
+      );
+      entry = { at: now(), catalog, controller };
+      publicCatalogs.set(prepared, entry);
+    }
+    const forget = () => {
+      if (publicCatalogs.get(prepared) === entry) publicCatalogs.delete(prepared);
+    };
+    const abort = () => {
+      forget();
+      entry.controller.abort();
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      const catalog = await entry.catalog;
+      if (catalog.error) forget();
+      return catalog;
+    } catch (error) {
+      forget();
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", abort);
+    }
+  };
+  // Installed models can change between reads. Share their catalog only within one reading.
+  const localCatalogs = new WeakMap<AbortSignal, Promise<SpeechSynthesisCatalog>>();
+  const localCatalog = (prepared: PreparedConnection, signal: AbortSignal) => {
+    let pending = localCatalogs.get(signal);
+    if (!pending) {
+      pending = options.run(getSpeechSynthesisModels(prepared, "local"), signal);
+      localCatalogs.set(signal, pending);
+    }
+    return pending;
+  };
+  const warmLocal = createReadAloudWarmup(async (environmentId, model) => {
+    const prepared = options.connection(environmentId);
+    if (!prepared) throw new Error("The read-aloud environment is not connected.");
+    await options.run(prepareSpeechSynthesis(prepared, model));
+  });
   const connected = (environmentId: EnvironmentId | null) => {
     const prepared = environmentId ? options.connection(environmentId) : null;
     if (!prepared)
@@ -274,11 +331,14 @@ export function createEnvironmentReadAloud(options: {
     return prepared;
   };
   return {
-    warm: createReadAloudWarmup(async (environmentId, model) => {
+    /** Loads a local model or the public catalog needed to choose a default model. */
+    warm: (settings: ReadAloudSettings) => {
+      const { provider, environmentId } = settings;
+      if (provider === "local") return warmLocal(settings);
+      if (provider !== "openrouter" || settings.model || !environmentId) return;
       const prepared = options.connection(environmentId);
-      if (!prepared) throw new Error("The read-aloud environment is not connected.");
-      await options.run(prepareSpeechSynthesis(prepared, model));
-    }),
+      if (prepared) void publicCatalog(prepared).catch(() => {});
+    },
     /** Starts speech for `text` from offset `from`; the player plays `url` at `rate(speed)`. */
     start: async (
       text: string,
@@ -290,15 +350,17 @@ export function createEnvironmentReadAloud(options: {
       if (provider === "off") throw new Error("Enable read aloud in Settings → Voice.");
       if (provider === "system") throw new Error("System voices are read on this device.");
       const prepared = connected(settings.environmentId);
-      let pending = catalogs.get(signal);
-      if (!pending) {
-        pending = options.run(getSpeechSynthesisModels(prepared, provider), signal);
-        catalogs.set(signal, pending);
-      }
-      const catalog = await pending;
       signal.throwIfAborted();
-      if (catalog.error) throw new Error(catalog.error);
-      const model = settings.model || catalog.defaultModel;
+      // xAI and ElevenLabs accept an empty model and apply their defaults on the server.
+      const catalog =
+        provider === "local"
+          ? await localCatalog(prepared, signal)
+          : provider === "openrouter" && !settings.model
+            ? await publicCatalog(prepared, signal)
+            : undefined;
+      signal.throwIfAborted();
+      if (catalog?.error) throw new Error(catalog.error);
+      const model = settings.model || catalog?.defaultModel || "";
       const { url, token } = await options.run(
         startSpeechSynthesis(prepared, provider, {
           text,
@@ -312,7 +374,10 @@ export function createEnvironmentReadAloud(options: {
       );
       signal.throwIfAborted();
       // Audio a provider already sped up plays at 1×; later speed changes are relative to it.
-      const synthesizedSpeed = speechSpeedAppliedByProvider(catalog, model) ? settings.speed : 1;
+      const applied = catalog
+        ? speechSpeedAppliedByProvider(catalog, model)
+        : provider !== "local" && CLOUD_SPEECH_APPLIES_SPEED[provider];
+      const synthesizedSpeed = applied ? settings.speed : 1;
       return {
         url,
         rate: (speed: number) => speed / synthesizedSpeed,

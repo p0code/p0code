@@ -476,11 +476,9 @@ describe("MessagesTimeline work rows", () => {
           "## Follow-up\n**Result:** `#` starts a comment in <Config>",
         ),
       ];
-      using _threadAtom = vi.spyOn(environmentThreadDetails, "threadAtom").mockReturnValue(
-        Atom.make({
-          projection: { subagents: tasks, turnItems: [], visibleTurnItems: [] },
-        }) as never,
-      );
+      using _subagentsAtom = vi
+        .spyOn(environmentThreadDetails, "subagentsSourceAtom")
+        .mockReturnValue(Atom.make({ runs: [], subagents: tasks }) as never);
       const onOpenThread = vi.fn();
       await using screen = await renderTimeline(
         (source === "delegated" ? ["continued", "follow-up"] : [source]).map((id) =>
@@ -520,9 +518,9 @@ describe("MessagesTimeline work rows", () => {
 
   it("keeps a subagent group's disclosure per thread when a fork shares its rows", async () => {
     setup();
-    using _threadAtom = vi
-      .spyOn(environmentThreadDetails, "threadAtom")
-      .mockReturnValue(Atom.make({ projection: { subagents: [] } }) as never);
+    using _subagentsAtom = vi
+      .spyOn(environmentThreadDetails, "subagentsSourceAtom")
+      .mockReturnValue(Atom.make({ runs: [], subagents: [] }) as never);
     const subagent = (id: string) =>
       ({
         id,

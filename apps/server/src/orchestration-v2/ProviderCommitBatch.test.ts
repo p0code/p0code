@@ -169,6 +169,10 @@ it.effect("bounds transactions by count and bytes, including the final partial g
       {
         events: [event(0, "x".repeat(600_000)), event(1, "y".repeat(600_000)), event(2)],
       },
+      // Escapes double these in JSON, so two of them overflow one transaction.
+      {
+        events: [event(0, "\n".repeat(300_000)), event(1, "\n".repeat(300_000)), event(2)],
+      },
     ];
     for (const { events } of workloads) {
       const recorder = yield* recordBatches();

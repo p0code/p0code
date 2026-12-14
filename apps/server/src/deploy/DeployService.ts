@@ -344,6 +344,7 @@ const make = Effect.gen(function* () {
           supportedSourceKinds: info.supportedSourceKinds,
         } satisfies DeployProviderSummary;
       }),
+    { concurrency: "unbounded" },
   );
 
   const summarizePlugin = (
@@ -750,9 +751,10 @@ const make = Effect.gen(function* () {
   });
 
   const overview = Effect.fn("DeployService.overview")(function* (includeOtherProfiles: boolean) {
-    const activeProfileId = yield* activeProfile;
-    const entries = yield* pluginProviders;
-    const all = yield* store.listAccounts;
+    const [activeProfileId, entries, all] = yield* Effect.all(
+      [activeProfile, pluginProviders, store.listAccounts],
+      { concurrency: "unbounded" },
+    );
     const visible = all.filter((account) => isDeployAccountInProfile(account, activeProfileId));
     const summarize = (list: ReadonlyArray<DeployAccount>) =>
       Effect.forEach(
@@ -766,22 +768,30 @@ const make = Effect.gen(function* () {
     const hidden = all.filter((account) => !isDeployAccountInProfile(account, activeProfileId));
     // A plain overview only counts accounts other profiles use. Their identities and live status
     // ride along only when the caller asks to manage them (includeOtherProfiles).
-    const [accounts, otherProfileAccounts] = yield* Effect.all(
-      [summarize(visible), includeOtherProfiles ? summarize(hidden) : Effect.succeed([])],
-      { concurrency: "unbounded" },
-    );
+    const [accounts, otherProfileAccounts, builtinList, allMappings, allRecords, allApprovals] =
+      yield* Effect.all(
+        [
+          summarize(visible),
+          includeOtherProfiles ? summarize(hidden) : Effect.succeed([]),
+          builtinSummaries,
+          store.listMappings,
+          store.listRecords,
+          store.listApprovals,
+        ],
+        { concurrency: "unbounded" },
+      );
     const shown = new Set(visible.map((account) => account.id));
     const mappings: Record<string, DeployProjectMapping> = {};
-    for (const mapping of yield* store.listMappings) {
+    for (const mapping of allMappings) {
       if (shown.has(mapping.accountId)) mappings[mapping.projectId] = mapping;
     }
     return {
       activeProfileId,
-      providers: [...(yield* builtinSummaries), ...entries.map(summarizePlugin)],
+      providers: [...builtinList, ...entries.map(summarizePlugin)],
       accounts,
       mappings,
-      deployments: (yield* store.listRecords).filter((record) => shown.has(record.accountId)),
-      approvals: (yield* store.listApprovals).filter((approval) => shown.has(approval.accountId)),
+      deployments: allRecords.filter((record) => shown.has(record.accountId)),
+      approvals: allApprovals.filter((approval) => shown.has(approval.accountId)),
       ...(otherProfileAccounts.length === 0 ? {} : { otherProfileAccounts }),
       ...(hidden.length === 0 ? {} : { otherProfileAccountCount: hidden.length }),
     };

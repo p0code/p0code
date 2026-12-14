@@ -12,7 +12,9 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -182,10 +184,57 @@ export class ProjectCostService extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const usage = yield* UsageService.UsageService;
-  const cache = new Map<string, { readonly atMs: number; readonly cost: ProjectCost }>();
-  const breakdownCache = new Map<
-    string,
-    { readonly atMs: number; readonly breakdown: CostBreakdown }
+  interface CachedRead<A, E> {
+    readonly getOrCompute: (key: string, compute: () => Effect.Effect<A, E>) => Effect.Effect<A, E>;
+  }
+  const makeTtlCache = <A, E>(): CachedRead<A, E> => {
+    const entries = new Map<string, { readonly atMs: number; readonly value: A }>();
+    const inFlight = new Map<string, Deferred.Deferred<A, E>>();
+    return {
+      getOrCompute: Effect.fn("ProjectCostService.cachedRead")(function* (
+        key: string,
+        compute: () => Effect.Effect<A, E>,
+      ) {
+        const now = yield* Clock.currentTimeMillis;
+        const cached = entries.get(key);
+        if (cached !== undefined && now - cached.atMs < CACHE_TTL_MS) return cached.value;
+        const pending =
+          inFlight.get(key) ??
+          (yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const deferred = yield* Deferred.make<A, E>();
+              inFlight.set(key, deferred);
+              // The read gets its own lifetime: one caller giving up must not fail the others.
+              yield* compute().pipe(
+                Effect.exit,
+                Effect.flatMap((exit) =>
+                  Effect.gen(function* () {
+                    inFlight.delete(key);
+                    if (Exit.isSuccess(exit)) {
+                      if (entries.size >= CACHE_MAX_ENTRIES) entries.clear();
+                      entries.set(key, {
+                        atMs: yield* Clock.currentTimeMillis,
+                        value: exit.value,
+                      });
+                    }
+                    yield* Deferred.done(deferred, exit);
+                  }),
+                ),
+                Effect.forkDetach,
+              );
+              return deferred;
+            }),
+          ));
+        return yield* Deferred.await(pending);
+      }),
+    };
+  };
+  const cache = makeTtlCache<ProjectCost, ProjectCostReadError>();
+  const breakdownCache = makeTtlCache<CostBreakdown, CostBreakdownReadError>();
+  // Only the scan is cached; rows are priced on every read so a rate refresh shows at once.
+  const detailsCache = makeTtlCache<
+    ReadonlyArray<Omit<UsageDetailsRow, "costUsd" | "unpricedRecords">>,
+    UsageReadError
   >();
 
   // `family` is the thread, its subagents and side chats, plus each fork source's family with a
@@ -297,57 +346,55 @@ const make = Effect.gen(function* () {
     input: ProjectCostInput,
   ) {
     yield* Effect.annotateCurrentSpan({ projectId: input.projectId });
-    const now = yield* Clock.currentTimeMillis;
     const key = `${input.projectId}\0${input.threadId ?? ""}`;
-    const cached = cache.get(key);
-    if (cached !== undefined && now - cached.atMs < CACHE_TTL_MS) return cached.cost;
-
-    const rows = yield* readModelTokens(input).pipe(
-      Effect.mapError((cause) => new ProjectCostReadError({ projectId: input.projectId, cause })),
-    );
-    const named = rows.map((row) => ({ row, model: row.model ?? UNKNOWN_MODEL }));
-    const projectEntries = named.flatMap(({ row, model }) =>
-      hasTokens(projectTotals(row)) ? [{ model, totals: projectTotals(row) }] : [],
-    );
-    const entriesOf = (totalsOf: (row: ModelTokenRow) => UsageTokenTotals) =>
-      input.threadId === undefined
-        ? []
-        : named.flatMap(({ row, model }) =>
-            hasTokens(totalsOf(row)) ? [{ model, totals: totalsOf(row) }] : [],
+    return yield* cache.getOrCompute(key, () =>
+      Effect.gen(function* () {
+        const rows = yield* readModelTokens(input).pipe(
+          Effect.mapError(
+            (cause) => new ProjectCostReadError({ projectId: input.projectId, cause }),
+          ),
+        );
+        const named = rows.map((row) => ({ row, model: row.model ?? UNKNOWN_MODEL }));
+        const projectEntries = named.flatMap(({ row, model }) =>
+          hasTokens(projectTotals(row)) ? [{ model, totals: projectTotals(row) }] : [],
+        );
+        const entriesOf = (totalsOf: (row: ModelTokenRow) => UsageTokenTotals) =>
+          input.threadId === undefined
+            ? []
+            : named.flatMap(({ row, model }) =>
+                hasTokens(totalsOf(row)) ? [{ model, totals: totalsOf(row) }] : [],
+              );
+        const threadEntries = entriesOf(threadTotals);
+        const inheritedEntries = entriesOf(inheritedTotals);
+        const costs = yield* usage.priceModelTotals([
+          ...projectEntries,
+          ...threadEntries,
+          ...inheritedEntries,
+        ]);
+        const priced = (entries: typeof projectEntries, offset: number) =>
+          sumModelCosts(
+            entries.map((entry, index) => ({
+              model: entry.model,
+              costUsd: costs[offset + index] ?? null,
+            })),
           );
-    const threadEntries = entriesOf(threadTotals);
-    const inheritedEntries = entriesOf(inheritedTotals);
-    const costs = yield* usage.priceModelTotals([
-      ...projectEntries,
-      ...threadEntries,
-      ...inheritedEntries,
-    ]);
-    const priced = (entries: typeof projectEntries, offset: number) =>
-      sumModelCosts(
-        entries.map((entry, index) => ({
-          model: entry.model,
-          costUsd: costs[offset + index] ?? null,
-        })),
-      );
-    const inheritedCostUsd = priced(
-      inheritedEntries,
-      projectEntries.length + threadEntries.length,
-    ).costUsd;
-    const cost: ProjectCost = {
-      project: priced(projectEntries, 0),
-      ...(input.threadId === undefined
-        ? {}
-        : {
-            thread: {
-              ...priced(threadEntries, projectEntries.length),
-              ...(inheritedCostUsd > 0 ? { inheritedCostUsd } : {}),
-            },
-          }),
-    };
-
-    if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
-    cache.set(key, { atMs: now, cost });
-    return cost;
+        const inheritedCostUsd = priced(
+          inheritedEntries,
+          projectEntries.length + threadEntries.length,
+        ).costUsd;
+        return {
+          project: priced(projectEntries, 0),
+          ...(input.threadId === undefined
+            ? {}
+            : {
+                thread: {
+                  ...priced(threadEntries, projectEntries.length),
+                  ...(inheritedCostUsd > 0 ? { inheritedCostUsd } : {}),
+                },
+              }),
+        } satisfies ProjectCost;
+      }),
+    );
   });
 
   // The same turn and lineage rules as above, grouped per thread and model so one pass serves
@@ -393,56 +440,54 @@ const make = Effect.gen(function* () {
   const readCostBreakdown = Effect.fn("ProjectCostService.readCostBreakdown")(function* (
     input: CostBreakdownInput,
   ) {
-    const now = yield* Clock.currentTimeMillis;
-    const key = [input.projectId, input.threadId, input.since, input.until, input.top].join(" ");
-    const cached = breakdownCache.get(key);
-    if (cached !== undefined && now - cached.atMs < CACHE_TTL_MS) return cached.breakdown;
-
-    const rows = yield* readThreadModelTokens(input).pipe(
-      Effect.mapError((cause) => new CostBreakdownReadError({ cause })),
+    const key = [input.projectId, input.threadId, input.since, input.until, input.top].join(
+      "\u0000",
     );
-    const entries = rows.flatMap((row) => {
-      const totals = rowTotals(row);
-      return hasTokens(totals)
-        ? [{ row, model: row.model ?? UNKNOWN_MODEL, totals, tokens: tokensOf(totals) }]
-        : [];
-    });
-    const costs = yield* usage.priceModelTotals(
-      entries.map(({ model, totals }) => ({ model, totals })),
+    return yield* breakdownCache.getOrCompute(key, () =>
+      Effect.gen(function* () {
+        const rows = yield* readThreadModelTokens(input).pipe(
+          Effect.mapError((cause) => new CostBreakdownReadError({ cause })),
+        );
+        const entries = rows.flatMap((row) => {
+          const totals = rowTotals(row);
+          return hasTokens(totals)
+            ? [{ row, model: row.model ?? UNKNOWN_MODEL, totals, tokens: tokensOf(totals) }]
+            : [];
+        });
+        const costs = yield* usage.priceModelTotals(
+          entries.map(({ model, totals }) => ({ model, totals })),
+        );
+        const priced = entries.map((entry, index) => ({ ...entry, costUsd: costs[index] ?? null }));
+
+        const line = (items: ReadonlyArray<(typeof priced)[number]>): CostLine => ({
+          ...sumModelCosts(items),
+          ...items.reduce((sum, item) => addTokens(sum, item.tokens), NO_TOKENS),
+        });
+        const byThread = Map.groupBy(priced, ({ row }) => row.threadId);
+        const topThreads = [...byThread.values()]
+          .map((items) => ({
+            threadId: items[0]!.row.threadId,
+            projectId: items[0]!.row.projectId,
+            title: items[0]!.row.title,
+            ...line(items),
+          }))
+          .sort((a, b) => b.costUsd - a.costUsd)
+          .slice(0, input.top);
+        const byModel = [...Map.groupBy(priced, ({ model }) => model)].map(([model, items]) => ({
+          model,
+          costUsd: items.some((item) => item.costUsd === null)
+            ? null
+            : items.reduce((sum, item) => sum + (item.costUsd ?? 0), 0),
+          tokens: items.reduce((sum, item) => addTokens(sum, item.tokens), NO_TOKENS),
+        }));
+        return {
+          total: line(priced),
+          threadCount: byThread.size,
+          byModel: byModel.sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0)),
+          topThreads,
+        } satisfies CostBreakdown;
+      }),
     );
-    const priced = entries.map((entry, index) => ({ ...entry, costUsd: costs[index] ?? null }));
-
-    const line = (items: ReadonlyArray<(typeof priced)[number]>): CostLine => ({
-      ...sumModelCosts(items),
-      ...items.reduce((sum, item) => addTokens(sum, item.tokens), NO_TOKENS),
-    });
-    const byThread = Map.groupBy(priced, ({ row }) => row.threadId);
-    const topThreads = [...byThread.values()]
-      .map((items) => ({
-        threadId: items[0]!.row.threadId,
-        projectId: items[0]!.row.projectId,
-        title: items[0]!.row.title,
-        ...line(items),
-      }))
-      .sort((a, b) => b.costUsd - a.costUsd)
-      .slice(0, input.top);
-    const byModel = [...Map.groupBy(priced, ({ model }) => model)].map(([model, items]) => ({
-      model,
-      costUsd: items.some((item) => item.costUsd === null)
-        ? null
-        : items.reduce((sum, item) => sum + (item.costUsd ?? 0), 0),
-      tokens: items.reduce((sum, item) => addTokens(sum, item.tokens), NO_TOKENS),
-    }));
-    const breakdown: CostBreakdown = {
-      total: line(priced),
-      threadCount: byThread.size,
-      byModel: byModel.sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0)),
-      topThreads,
-    };
-
-    if (breakdownCache.size >= CACHE_MAX_ENTRIES) breakdownCache.clear();
-    breakdownCache.set(key, { atMs: now, breakdown });
-    return breakdown;
   });
 
   // Rows stay per thread, so scratch chats are never one synthetic project. A legacy scratch
@@ -464,7 +509,16 @@ const make = Effect.gen(function* () {
         detail: "Choose a date range of at most 367 days.",
       });
     }
-    const rows = yield* sql<Omit<UsageDetailsRow, "costUsd" | "unpricedRecords">>`
+    const detailsKey = [
+      input.sinceDay,
+      input.untilDay,
+      input.threadId ?? "",
+      input.project ?? "",
+      input.provider ?? "",
+      input.model ?? "",
+    ].join("\u0000");
+    const rows = yield* detailsCache.getOrCompute(detailsKey, () =>
+      sql<Omit<UsageDetailsRow, "costUsd" | "unpricedRecords">>`
       SELECT day, threadId, title, projectId, project, provider, account, model,
         SUM(MAX(0, input - cached - created)) AS uncachedInputTokens,
         SUM(cached) AS cachedInputTokens, SUM(created) AS cacheCreationTokens,
@@ -498,24 +552,25 @@ const make = Effect.gen(function* () {
         AND input + output + cached + created > 0
       GROUP BY day, threadId, projectId, provider, account, model
     `.pipe(
-      Effect.mapError(
-        (cause) =>
-          new UsageReadError({
-            reason: "scanFailed",
-            detail: "Recorded usage could not be read.",
-            cause,
-          }),
+        Effect.mapError(
+          (cause) =>
+            new UsageReadError({
+              reason: "scanFailed",
+              detail: "Recorded usage could not be read.",
+              cause,
+            }),
+        ),
       ),
     );
     const costs = yield* usage.priceModelTotals(
       rows.map((row) => ({ model: row.model, totals: row })),
     );
-    const priced = rows.map((row, i) => ({
+    const pricedRows = rows.map((row, i) => ({
       ...row,
       costUsd: costs[i] ?? 0,
       unpricedRecords: costs[i] == null ? row.records : 0,
     }));
-    const totals: UsageDetails["totals"] = priced.reduce(
+    const totals: UsageDetails["totals"] = pricedRows.reduce(
       (sum, row) => ({
         uncachedInputTokens: sum.uncachedInputTokens + row.uncachedInputTokens,
         cachedInputTokens: sum.cachedInputTokens + row.cachedInputTokens,
@@ -537,6 +592,7 @@ const make = Effect.gen(function* () {
         unpricedRecords: 0,
       },
     );
+    const priced = [...pricedRows];
     const keys = {
       day: "day",
       title: "title",
