@@ -767,20 +767,11 @@ const make = Effect.gen(function* () {
           ),
         { concurrency: "unbounded" },
       );
+    const hidden = all.filter((account) => !isDeployAccountInProfile(account, activeProfileId));
+    // A plain overview only counts accounts other profiles use. Their identities and live status
+    // ride along only when the caller asks to manage them (includeOtherProfiles).
     const [accounts, otherProfileAccounts] = yield* Effect.all(
-      [
-        summarize(visible),
-        Effect.forEach(
-          all.filter((account) => !isDeployAccountInProfile(account, activeProfileId)),
-          (account) =>
-            includeOtherProfiles
-              ? runningProvider(account.pluginId).pipe(
-                  Effect.flatMap((provider) => summarizeAccount(account, provider)),
-                )
-              : summarizeAccount(account, null),
-          { concurrency: "unbounded" },
-        ),
-      ],
+      [summarize(visible), includeOtherProfiles ? summarize(hidden) : Effect.succeed([])],
       { concurrency: "unbounded" },
     );
     const shown = new Set(visible.map((account) => account.id));
@@ -796,6 +787,7 @@ const make = Effect.gen(function* () {
       deployments: (yield* store.listRecords).filter((record) => shown.has(record.accountId)),
       approvals: (yield* store.listApprovals).filter((approval) => shown.has(approval.accountId)),
       ...(otherProfileAccounts.length === 0 ? {} : { otherProfileAccounts }),
+      ...(hidden.length === 0 ? {} : { otherProfileAccountCount: hidden.length }),
     };
   });
 
@@ -900,34 +892,36 @@ const make = Effect.gen(function* () {
         yield* store.updateAccount(account.id, { label, teamId });
         account = { ...account, label, teamId };
       }
-      if (
-        created &&
-        result._tag === "linked" &&
-        (input.token !== undefined || builtinFor(input.pluginId)?.agentDriver !== undefined)
-      ) {
+      // Every provider that reports an identity dedupes the same way; findTwin no-ops without one.
+      if (created && result._tag === "linked") {
         const twin = yield* findTwin(provider, account);
         if (twin !== null) {
           if (builtinFor(account.pluginId)?.agentDriver !== undefined && twin.teamId === null) {
             yield* store.updateAccount(twin.id, { teamId: account.teamId });
           }
           // Move the fresh sign-in onto the account already linked, then drop the new record.
+          let returned = result;
           if (input.token !== undefined) {
-            yield* provider.link({ account: refOf(twin), token: input.token }).pipe(
-              Effect.mapError(providerFailed(input.token)),
-              Effect.flatMap((refreshed) =>
-                refreshed._tag === "linked"
-                  ? Effect.void
-                  : fail(
-                      "provider-failed",
-                      "This account needs additional sign-in. Reconnect it from its existing account in Deploy settings.",
-                    ),
-              ),
-              Effect.tapError(() =>
-                provider
-                  .unlink(refOf(account))
-                  .pipe(Effect.ignore, Effect.andThen(store.deleteAccount(account.id))),
-              ),
-            );
+            const refreshed = yield* provider
+              .link({ account: refOf(twin), token: input.token })
+              .pipe(
+                Effect.mapError(providerFailed(input.token)),
+                Effect.tapError(() =>
+                  provider
+                    .unlink(refOf(account))
+                    .pipe(Effect.ignore, Effect.andThen(store.deleteAccount(account.id))),
+                ),
+              );
+            if (refreshed._tag !== "linked") {
+              yield* provider
+                .unlink(refOf(account))
+                .pipe(Effect.ignore, Effect.andThen(store.deleteAccount(account.id)));
+              return yield* fail(
+                "provider-failed",
+                "This account needs additional sign-in. Reconnect it from its existing account in Deploy settings.",
+              );
+            }
+            returned = refreshed;
           }
           yield* provider.unlink(refOf(account)).pipe(
             Effect.catch(() =>
@@ -938,7 +932,7 @@ const make = Effect.gen(function* () {
           );
           yield* store.deleteAccount(account.id);
           yield* revealAccount(twin);
-          return { accountId: twin.id, result, existing: true };
+          return { accountId: twin.id, result: returned, existing: true };
         }
       }
       return { accountId: account.id, result };

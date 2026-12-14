@@ -16569,7 +16569,7 @@
   "6e23fb975a38da26": "Target",
   "3523f13cff5c5356": "Implantações",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
-  "142c15c55fef3692": "Choose a deploy target for this project.",
+  "142c15c55fef3692": "Escolha um destino de implantação para este projeto.",
   "6309b0504d343814": "Aguardando aprovação nas configurações de Deploy.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Escolher destino",
@@ -23625,5 +23625,9 @@
   "ea558d82a7071482": "Primeiro adicione uma conta em Configurações → Provedores.",
   "65983914c5cdc9ae": "Somente estes perfis",
   "dfbb357eee2b11aa": "Selecione pelo menos um perfil ou escolha Todos os perfis.",
-  "f4641f247ac4401b": "Nenhuma conta neste perfil."
+  "f4641f247ac4401b": "Nenhuma conta neste perfil.",
+  "39f8d4f0f6e932d9": "Ative em Configurações → Provedores.",
+  "b9768b3987f0daf8": "Instale em Configurações → Provedores.",
+  "33204aaeaabf7514": "Entre em Configurações → Provedores.",
+  "638443cb71012406": "Nenhum modelo disponível."
 }

@@ -378,8 +378,10 @@ export const DeployOverview = Schema.Struct({
   /** Recent deployments, newest first, kept across restarts and capped per project. */
   deployments: Schema.Array(DeployRecord),
   approvals: Schema.Array(DeployPendingApproval),
-  /** Other profiles' account metadata; live status is checked only with includeOtherProfiles. */
+  /** Other profiles' accounts with live status; sent only when includeOtherProfiles is asked for. */
   otherProfileAccounts: Schema.optionalKey(Schema.Array(DeployAccountSummary)),
+  /** How many accounts other profiles use, so a plain overview can say accounts are hidden. */
+  otherProfileAccountCount: Schema.optionalKey(Schema.Int),
 });
 export type DeployOverview = typeof DeployOverview.Type;
 

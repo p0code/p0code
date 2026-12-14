@@ -23,7 +23,12 @@ import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
-import { type AgentPublishSpec, pickPublishAgent, publishAvailability } from "./availability.ts";
+import {
+  type AgentPublishSpec,
+  pickPublishAgent,
+  publishAvailability,
+  publishInstanceName,
+} from "./availability.ts";
 
 const PROJECT_ID = "default";
 const THREAD_PREFIX = "thread|";
@@ -134,7 +139,7 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
       requireAgent(account.teamId).pipe(
         Effect.map((agent) => ({
           _tag: "linked" as const,
-          accountLabel: agent.provider.displayName ?? spec.providerName,
+          accountLabel: publishInstanceName(spec, agent.provider),
           teamId: agent.provider.instanceId,
         })),
       ),
@@ -143,7 +148,7 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
       requireAgent(account.teamId).pipe(
         Effect.map((agent) => ({
           state: "linked" as const,
-          accountLabel: agent.provider.displayName ?? spec.providerName,
+          accountLabel: publishInstanceName(spec, agent.provider),
           identity: agent.provider.instanceId,
           message: null,
         })),

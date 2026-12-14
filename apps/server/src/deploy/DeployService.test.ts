@@ -745,6 +745,51 @@ describe("DeployService", () => {
         }),
     );
 
+    it.effect("removing one of two legacy duplicate accounts leaves the other untouched", () =>
+      Effect.gen(function* () {
+        const first = yield* linkAccount({
+          teamId: "team_dup",
+          label: "Original",
+          token: TOKEN + "-identity",
+        });
+        const deploy = yield* DeployService;
+        const store = yield* DeployStore.DeployStore;
+        // A duplicate linked before same-identity relinking refreshed instead of adding one.
+        yield* store.insertAccount({
+          id: "acc-duplicate",
+          pluginId: "fake-deploy",
+          label: "Duplicate",
+          teamId: "team_dup",
+          profileIds: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+        });
+        storageByPlugin.get("fake-deploy")?.set(`token:acc-duplicate`, TOKEN + "-identity");
+        yield* deploy.mapProject({ projectId: PROJECT, mapping: target(first.accountId) });
+        yield* deploy.start({
+          projectId: PROJECT,
+          accountId: first.accountId,
+          sourceKind: "git",
+        });
+
+        yield* deploy.unlink("acc-duplicate");
+
+        const overview = yield* deploy.overview;
+        assert.isUndefined(overview.accounts.find((a) => a.id === "acc-duplicate"));
+        assert.strictEqual(
+          overview.accounts.find((a) => a.id === first.accountId)?.status.state,
+          "linked",
+        );
+        assert.strictEqual(overview.mappings[PROJECT]?.accountId, first.accountId);
+        assert.isTrue(overview.deployments.some((record) => record.accountId === first.accountId));
+        assert.strictEqual(
+          storageByPlugin.get("fake-deploy")?.get(`token:${first.accountId}`),
+          TOKEN + "-identity",
+        );
+        assert.isUndefined(storageByPlugin.get("fake-deploy")?.get(`token:acc-duplicate`));
+        yield* deploy.unlink(first.accountId);
+      }),
+    );
+
     it.effect("keeps no new account the provider refused, and starts a pending sign-in", () =>
       Effect.gen(function* () {
         const deploy = yield* enable;
@@ -1317,10 +1362,9 @@ describe("DeployService", () => {
           yield* deploy.decideApproval({ approvalId: held.approval.id, approve: true }),
         );
         yield* setActiveProfile(HOME);
-        assert.deepStrictEqual(
-          (yield* deploy.overview).otherProfileAccounts?.map((a) => a.id),
-          [work.accountId],
-        );
+        const homeOverview = yield* deploy.overview;
+        assert.strictEqual(homeOverview.otherProfileAccountCount, 1);
+        assert.isUndefined(homeOverview.otherProfileAccounts);
         yield* deploy.updateAccount({ accountId: work.accountId, profileIds: [] });
         assert.include(
           (yield* deploy.overview).accounts.map((a) => a.id),

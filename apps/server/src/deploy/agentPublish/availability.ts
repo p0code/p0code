@@ -4,7 +4,13 @@
  * nothing to sign in to here: the provider instance is the credential. A linked account names its
  * instance in `teamId`; accounts linked before that use the first instance that can take it.
  */
-import { ProviderDriverKind, type ServerProvider, isProviderAvailable } from "@t3tools/contracts";
+import {
+  PROVIDER_DISPLAY_NAMES,
+  ProviderDriverKind,
+  defaultInstanceIdForDriver,
+  type ServerProvider,
+  isProviderAvailable,
+} from "@t3tools/contracts";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -57,8 +63,30 @@ export type PublishAgentChoice =
   | { readonly ok: true; readonly agent: PublishAgent }
   | { readonly ok: false; readonly reason: string };
 
-const instanceName = (spec: AgentPublishSpec, provider: ServerProvider): string =>
-  provider.displayName ?? spec.providerName;
+const humanizeSlug = (slug: string): string =>
+  slug
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+
+/**
+ * The name a publish account shows. Mirrors the client's provider-instance display names, so an
+ * unnamed extra account reads as its humanized instance id ("Claude Denny") instead of colliding
+ * with the default account's "Claude".
+ */
+export const publishInstanceName = (spec: AgentPublishSpec, provider: ServerProvider): string => {
+  const kindLabel = PROVIDER_DISPLAY_NAMES[provider.driver] ?? spec.providerName;
+  const trimmed = provider.displayName?.trim();
+  if (trimmed !== undefined && trimmed.length > 0 && trimmed !== kindLabel) return trimmed;
+  if (provider.instanceId !== defaultInstanceIdForDriver(provider.driver)) {
+    const humanized = humanizeSlug(provider.instanceId);
+    if (humanized.length > 0) return humanized;
+  }
+  return trimmed !== undefined && trimmed.length > 0 ? trimmed : kindLabel;
+};
+
+const instanceName = publishInstanceName;
 
 /** Why this instance cannot take a publish now, or the agent it would run. */
 const checkInstance = (
@@ -114,7 +142,7 @@ export const pickPublishAgent = (input: {
     return pinned === undefined
       ? {
           ok: false,
-          reason: `The ${spec.providerName} account this was linked with is no longer set up. Sign out and add ${spec.label} again with another account.`,
+          reason: `The ${spec.providerName} account this was linked with is no longer set up. Reconnect this deploy account in Deploy settings with another publishing account.`,
         }
       : checkInstance(spec, pinned, now);
   }

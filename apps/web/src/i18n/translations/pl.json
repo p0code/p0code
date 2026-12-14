@@ -17906,7 +17906,7 @@
   "6e23fb975a38da26": "Target",
   "3523f13cff5c5356": "Deployments",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
-  "142c15c55fef3692": "Choose a deploy target for this project.",
+  "142c15c55fef3692": "Wybierz cel wdrożenia dla tego projektu.",
   "6309b0504d343814": "Oczekuje na zatwierdzenie w ustawieniach Deploy.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Choose target",
@@ -25245,5 +25245,9 @@
   "ea558d82a7071482": "Najpierw dodaj konto w Ustawienia → Dostawcy.",
   "65983914c5cdc9ae": "Tylko te profile",
   "dfbb357eee2b11aa": "Wybierz co najmniej jeden profil lub opcję Wszystkie profile.",
-  "f4641f247ac4401b": "Brak kont w tym profilu."
+  "f4641f247ac4401b": "Brak kont w tym profilu.",
+  "39f8d4f0f6e932d9": "Włącz w Ustawienia → Dostawcy.",
+  "b9768b3987f0daf8": "Zainstaluj w Ustawienia → Dostawcy.",
+  "33204aaeaabf7514": "Zaloguj się w Ustawienia → Dostawcy.",
+  "638443cb71012406": "Brak dostępnego modelu."
 }

@@ -7,6 +7,9 @@ import {
   PluginId,
   ProjectId,
   ThreadId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -224,6 +227,26 @@ vi.mock("./SettingsScopeContext", () => ({
   useOptionalSettingsScope: () => null,
 }));
 
+const agentInstance: ServerProvider = {
+  instanceId: ProviderInstanceId.make("inst-new"),
+  driver: ProviderDriverKind.make("claudeAgent"),
+  displayName: "Claude (new account)",
+  enabled: true,
+  installed: true,
+  version: null,
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-11-27T00:00:00.000Z",
+  models: [{ slug: "claude-sonnet", name: "Claude Sonnet", isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+};
+
+vi.mock("../../state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/environments")>()),
+  useEnvironmentProviders: () => new Map([[ENV, [agentInstance]]]),
+}));
+
 vi.mock("../../state/entities", () => ({
   useProfileProjects: <T,>(projects: ReadonlyArray<T>) => projects,
   useProjects: () => [
@@ -296,6 +319,52 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("radio", { name: "Remote server (SSH)" })).toBeDisabled();
     await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
     await expect.element(dialog.getByRole("link", { name: "Plugins" })).toBeVisible();
+  });
+
+  it("does not preselect a linked provider, marks it Linked, and disables single-account ones", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      activeProfileId: WORK,
+      providers: [
+        { pluginId: PluginId.make("vercel"), label: "Vercel", icon: null, running: true },
+        { pluginId: PluginId.make("cloudflare"), label: "Cloudflare", icon: null, running: true },
+        {
+          pluginId: PluginId.make("p0deploy"),
+          label: "Remote server (SSH)",
+          icon: null,
+          running: true,
+          singleAccount: true,
+        },
+      ],
+      accounts: [
+        OVERVIEW.accounts[0]!,
+        {
+          ...OVERVIEW.accounts[0]!,
+          id: "acc-ssh",
+          pluginId: PluginId.make("p0deploy"),
+          label: "SSH servers",
+          teamId: null,
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
+    const radios = dialog.getByRole("radio").elements();
+    const indexOf = (text: string) =>
+      radios.findIndex((el) => (el.textContent ?? "").includes(text));
+    expect(indexOf("Cloudflare")).toBeGreaterThan(-1);
+    expect(indexOf("Cloudflare")).toBeLessThan(indexOf("Vercel"));
+    await expect.element(dialog.getByRole("radio", { name: /Vercel/ })).toBeEnabled();
+    await expect.element(dialog.getByText("Linked").first()).toBeVisible();
+    await expect.element(dialog.getByText("Add another account")).toBeVisible();
+    await expect
+      .element(dialog.getByRole("radio", { name: /Remote server \(SSH\)/ }))
+      .toBeDisabled();
+    await expect.element(dialog.getByText("Already linked")).toBeVisible();
   });
 
   it("uses plugin link fields without hiding the required URL behind Advanced", async () => {
@@ -553,6 +622,52 @@ describe("DeploySettingsPanel", () => {
     await expect
       .element(page.getByText("Current profile: Home. Includes accounts used in all profiles."))
       .toBeVisible();
+  });
+
+  it("re-pins a publishing account whose instance is gone without signing out", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      activeProfileId: WORK,
+      providers: [
+        {
+          pluginId: PluginId.make("claude-artifacts"),
+          label: "Claude Artifacts",
+          icon: null,
+          running: true,
+          agentDriver: ProviderDriverKind.make("claudeAgent"),
+        },
+      ],
+      accounts: [
+        {
+          id: "acc-artifacts",
+          pluginId: PluginId.make("claude-artifacts"),
+          label: "Site publisher",
+          teamId: "inst-old",
+          profileIds: [WORK],
+          createdAt: "2026-11-27T00:00:00.000Z",
+          status: {
+            state: "error",
+            accountLabel: null,
+            message:
+              "The Claude account this was linked with is no longer set up. Reconnect this deploy account in Deploy settings with another publishing account.",
+          },
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Reconnect", exact: true }));
+    await expect.element(page.getByRole("radio", { name: "Claude (new account)" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Link", exact: true }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: {
+        pluginId: PluginId.make("claude-artifacts"),
+        accountId: "acc-artifacts",
+        teamId: "inst-new",
+      },
+    });
   });
 
   it("offers the target picker in the selected project's Deploy dialog", async () => {

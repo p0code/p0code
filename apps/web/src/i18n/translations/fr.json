@@ -16595,7 +16595,7 @@
   "6e23fb975a38da26": "Target",
   "3523f13cff5c5356": "Déploiements",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
-  "142c15c55fef3692": "Choose a deploy target for this project.",
+  "142c15c55fef3692": "Choisissez une cible de déploiement pour ce projet.",
   "6309b0504d343814": "En attente d'approbation dans les réglages Deploy.",
   "144227b7fe93338e": "Deploy target",
   "3d21505dfa873c56": "Choisir une cible",
@@ -23713,5 +23713,9 @@
   "ea558d82a7071482": "Ajoutez d’abord un compte dans Paramètres → Fournisseurs.",
   "65983914c5cdc9ae": "Uniquement ces profils",
   "dfbb357eee2b11aa": "Sélectionnez au moins un profil ou choisissez Tous les profils.",
-  "f4641f247ac4401b": "Aucun compte dans ce profil."
+  "f4641f247ac4401b": "Aucun compte dans ce profil.",
+  "39f8d4f0f6e932d9": "Activez dans Réglages → Fournisseurs.",
+  "b9768b3987f0daf8": "Installez dans Réglages → Fournisseurs.",
+  "33204aaeaabf7514": "Connectez-vous dans Réglages → Fournisseurs.",
+  "638443cb71012406": "Aucun modèle disponible."
 }

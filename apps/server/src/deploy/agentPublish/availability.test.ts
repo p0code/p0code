@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { AGENT_PUBLISH_PROVIDERS, pickPublishAgent } from "./availability.ts";
+import { AGENT_PUBLISH_PROVIDERS, pickPublishAgent, publishInstanceName } from "./availability.ts";
 
 const checkedAt = "2026-12-10T10:00:00.000Z";
 const now = Date.parse(checkedAt);
@@ -77,6 +77,29 @@ describe("pickPublishAgent", () => {
     expect(unavailable).toEqual({ ok: false, reason: "Turn on School in Settings → Providers." });
     const removed = pickPublishAgent({ ...input, providers: [provider()] });
     expect(removed.ok).toBe(false);
+  });
+
+  it("names unnamed instances distinctly so two publish accounts do not collide", () => {
+    const extra = provider({ instanceId: ProviderInstanceId.make("claudeAgent_denny") });
+    expect(publishInstanceName(claudeArtifacts, provider())).toBe("Claude");
+    expect(publishInstanceName(claudeArtifacts, extra)).toBe("Claude Agent Denny");
+    const choice = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [provider(), extra],
+      now,
+      instanceId: extra.instanceId,
+    });
+    expect(choice.ok).toBe(true);
+    const disabled = pickPublishAgent({
+      spec: claudeArtifacts,
+      providers: [provider(), { ...extra, enabled: false }],
+      now,
+      instanceId: extra.instanceId,
+    });
+    expect(disabled).toEqual({
+      ok: false,
+      reason: "Turn on Claude Agent Denny in Settings → Providers.",
+    });
   });
 
   it("says how to add a provider when none is set up", () => {
