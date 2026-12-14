@@ -421,6 +421,72 @@ describe("Dokploy deploy provider", () => {
   );
 
   it.effect(
+    "keeps a slow queue queued, matches records in upload order and keeps finished outcomes",
+    () => {
+      let records: { deploymentId: string; status: "running" | "done"; createdAt: string }[] = [];
+      const test = fixture((request) => {
+        switch (new URL(request.url).pathname) {
+          case "/api/project.all":
+            return json([]);
+          case "/api/deployment.all":
+            return json(records);
+          case "/api/application.dropDeployment":
+            return json(true);
+          case "/api/application.one":
+            return json({
+              applicationId: "existing",
+              domains: [{ host: "site.example.com", https: true, path: "api" }],
+            });
+          default:
+            throw new Error("Unexpected route");
+        }
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        yield* fs.writeFileString(path.join(root, "index.html"), "test");
+        const provider = yield* createDokployDeployProvider({ storage: test.storage });
+        yield* provider.link({ account, token });
+        const input = {
+          account,
+          target: { kind: "docker-app" as const, id: "existing" },
+          source: { kind: "local-build" as const, projectRoot: root },
+          environment: "production" as const,
+        };
+        const status = (deploymentId: string) =>
+          provider.deploymentStatus({ account, deploymentId });
+        const first = yield* provider.deploy(input);
+        // A stored path without its leading slash still makes a real URL.
+        assert.equal(first.url, "https://site.example.com/api");
+        yield* TestClock.adjust("10 minutes");
+        // Dokploy creates the record only when its worker starts the job; a busy queue is not a failure.
+        const stalled = yield* status(first.deploymentId);
+        assert.equal(stalled.state, "queued");
+        assert.include(stalled.message ?? "", "waiting behind other builds");
+        const second = yield* provider.deploy(input);
+        records = [{ deploymentId: "job-1", status: "running", createdAt: "2026-12-14T00:00:00Z" }];
+        // The first new record belongs to the older upload, never to the newer one.
+        assert.equal((yield* status(second.deploymentId)).state, "queued");
+        assert.equal((yield* status(first.deploymentId)).state, "building");
+        records = [
+          { deploymentId: "job-1", status: "done", createdAt: "2026-12-14T00:00:00Z" },
+          { deploymentId: "job-2", status: "running", createdAt: "2026-12-14T00:01:00Z" },
+        ];
+        assert.equal((yield* status(second.deploymentId)).state, "building");
+        assert.equal((yield* status(first.deploymentId)).state, "ready");
+        // Dokploy prunes old records; a deploy already seen finishing keeps its outcome.
+        records = [{ deploymentId: "job-2", status: "running", createdAt: "2026-12-14T00:01:00Z" }];
+        const pruned = yield* status(first.deploymentId);
+        assert.equal(pruned.state, "ready");
+        assert.equal(pruned.message, undefined);
+        yield* provider.unlink(account);
+        assert.equal(test.stored.size, 0);
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    },
+  );
+
+  it.effect(
     "recovers auto-create initialization/deletion, isolates preview, and keeps real domain URLs",
     () => {
       let collision = true;
