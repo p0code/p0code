@@ -1,6 +1,6 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
-import { Profiler } from "react";
+import { Profiler, useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -8,6 +8,27 @@ import { formatAssistantCitationForComposer } from "../../composer-logic";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { SidebarDraftBlock, useSidebarDrafts } from "./SidebarDraftBlock";
 import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebarRowLayout";
+import type { VoiceInputSessionSnapshot } from "../../speech/voiceInputSession";
+
+const dictation = {
+  snapshot: null as VoiceInputSessionSnapshot | null,
+  listeners: new Set<() => void>(),
+  set(snapshot: VoiceInputSessionSnapshot | null) {
+    this.snapshot = snapshot;
+    for (const listener of this.listeners) listener();
+  },
+};
+vi.mock(import("../../speech/voiceInputSession"), async (original) => ({
+  ...(await original()),
+  useActiveDictation: () =>
+    useSyncExternalStore(
+      (listener) => {
+        dictation.listeners.add(listener);
+        return () => dictation.listeners.delete(listener);
+      },
+      () => dictation.snapshot,
+    ),
+}));
 
 const NO_TERMINAL_LABELS: ReadonlyMap<string, string> = new Map();
 
@@ -100,4 +121,64 @@ it("keeps draft previews current through edits, promotion and removal", async ()
   await expect.element(row).toHaveAccessibleName("Next draft preview, Unsent draft");
   await act(() => initial.clearDraftThread(nextDraftId));
   await expect.element(row).not.toBeInTheDocument();
+});
+
+it("lists an empty draft while voice input records into it", async () => {
+  const initial = useComposerDraftStore.getState();
+  using _store = {
+    [Symbol.dispose]: () => {
+      useComposerDraftStore.setState(initial, true);
+      dictation.set(null);
+    },
+  };
+  useComposerDraftStore.setState({
+    draftsByThreadKey: {},
+    draftThreadsByThreadKey: {},
+    logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+  });
+  const environmentId = EnvironmentId.make("voice-draft-environment");
+  const projectRef = scopeProjectRef(environmentId, ProjectId.make("voice-draft-project"));
+  const draftId = DraftId.make("voice-draft");
+  await act(() =>
+    initial.setProjectDraftThreadId(projectRef, draftId, { threadId: ThreadId.make("voice") }),
+  );
+  await using screen = await render(
+    <ul>
+      <DraftBlock routeDraftId={draftId} />
+    </ul>,
+  );
+  const row = screen.getByTestId("sidebar-draft-row");
+  await expect.element(row).not.toBeInTheDocument();
+
+  const target = {
+    ownerKey: draftId,
+    label: null,
+    persistent: true,
+    open: null,
+    readDraft: () => null,
+    commitDraft: () => {},
+    readContext: () => ({}) as never,
+  };
+  await act(() =>
+    dictation.set({
+      state: { phase: "recording", error: null, errorAction: null },
+      target,
+      recordingStartedAt: 0,
+    }),
+  );
+  await expect.element(row).toHaveAccessibleName("Recording, Unsent draft");
+
+  await act(() =>
+    dictation.set({
+      state: { phase: "transcribing", error: null, errorAction: null },
+      target,
+      recordingStartedAt: null,
+    }),
+  );
+  await expect.element(row).toHaveAccessibleName("Transcribing…, Unsent draft");
+
+  // The transcript lands, then dictation ends and the open draft's row refreshes once.
+  await act(() => initial.setPrompt(draftId, "Dictated words"));
+  await act(() => dictation.set(null));
+  await expect.element(row).toHaveAccessibleName("Dictated words, Unsent draft");
 });

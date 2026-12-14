@@ -56,6 +56,8 @@ export function usePendingTaskListActions(
             text: m(msg({ context: "verb, discards a draft" })`Discard`),
             style: "destructive",
             onPress: () => {
+              // A queued send can fire while the row is animating out.
+              pendingTask.cancelDictation?.();
               void withThreadDismissal(
                 pendingTask.key,
                 async () =>

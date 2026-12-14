@@ -5,6 +5,7 @@ import type {
   ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
+import type { VoiceInputPhase } from "@t3tools/client-runtime/voice-input";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,
@@ -62,6 +63,28 @@ export function composerRequiresModifier(
   return (
     sendShortcut === "mod-enter" ||
     (sendShortcut === "mod-enter-multiline" && /[\r\n]/.test(prompt))
+  );
+}
+
+/**
+ * Enter while recording only finishes dictation into the composer, whatever the send
+ * shortcut. Once recording stops, Enter submits as usual, queued behind the transcript.
+ */
+export function enterFinishesDictation(input: {
+  event: ShortcutEventLike & { isComposing?: boolean; keyCode?: number; repeat?: boolean };
+  phase: VoiceInputPhase;
+  isSoftwareKeyboardOpen: boolean;
+}): boolean {
+  const { event } = input;
+  return (
+    input.phase === "recording" &&
+    event.key === "Enter" &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.isComposing &&
+    event.keyCode !== 229 &&
+    !event.repeat &&
+    !input.isSoftwareKeyboardOpen
   );
 }
 

@@ -40,12 +40,27 @@ export function updateMicrophoneOrder(
   return next;
 }
 
-/** Remembers newly seen microphones and returns the device id to record from, empty for System default. */
+/**
+ * Remembers newly seen microphones and returns the device id to record from, empty for System
+ * default. When the saved order can't change the answer, it returns without waiting for discovery.
+ */
 export async function chooseRecordingMicrophone(): Promise<string> {
   // Rejects where the browser has no media devices, such as plain HTTP.
-  const devices = await listAudioInputs().catch(() => []);
-  return preferredMicrophoneId(
-    updateMicrophoneOrder((order) => rememberMicrophones(order, devices)),
-    devices,
-  );
+  const selection = listAudioInputs()
+    .catch(() => [])
+    .then((devices) =>
+      preferredMicrophoneId(
+        updateMicrophoneOrder((order) => rememberMicrophones(order, devices)),
+        devices,
+      ),
+    );
+  if (isClientSettingsHydrated()) {
+    const [first, second] = microphoneOrder(getClientSettings());
+    // Opening a missing named device already falls back to System default.
+    if (first && (first.kind === "default" || second?.kind === "default")) {
+      void selection.catch(() => {});
+      return first.kind === "device" ? first.deviceId : "";
+    }
+  }
+  return selection;
 }
