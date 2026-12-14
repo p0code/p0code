@@ -35,7 +35,7 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
-  it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
+  it.effect("updates Linux .deb and .rpm installs and leaves other non-AppImage installs off", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>
         Effect.scoped(
@@ -50,13 +50,17 @@ describe("DesktopUpdates", () => {
           }),
         ).pipe(Effect.provide(makeHarness({ platform: "linux", packageType }).layer));
 
-      const deb = yield* linuxState("deb\n");
-      assert.equal(deb.state.status, "idle");
-      assert.isTrue(deb.canInstallUpdates);
+      for (const packageType of ["deb", "rpm"]) {
+        const packaged = yield* linuxState(packageType);
+        assert.equal(packaged.state.status, "idle");
+        assert.isTrue(packaged.canInstallUpdates);
+      }
 
-      const unmarked = yield* linuxState(undefined);
-      assert.equal(unmarked.state.status, "disabled");
-      assert.isFalse(unmarked.canInstallUpdates);
+      for (const packageType of [undefined, "unknown"]) {
+        const unsupported = yield* linuxState(packageType);
+        assert.equal(unsupported.state.status, "disabled");
+        assert.isFalse(unsupported.canInstallUpdates);
+      }
     }),
   );
 
