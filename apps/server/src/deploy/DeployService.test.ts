@@ -802,6 +802,15 @@ describe("DeployService", () => {
           teamId: "team_second",
           token: TOKEN + "-identity",
         });
+        yield* deploy.mapProject({
+          projectId: OTHER_PROJECT,
+          mapping: target(second.accountId),
+        });
+        yield* deploy.start({
+          projectId: OTHER_PROJECT,
+          accountId: second.accountId,
+          sourceKind: "git",
+        });
         // Credential providers cannot undo the fresh sign-in, so the clicked account merges
         // into the account that already holds this identity, with the new token on it.
         const merged = yield* deploy.link({
@@ -818,6 +827,14 @@ describe("DeployService", () => {
           TOKEN + "-identity-new",
         );
         assert.isUndefined(storageByPlugin.get("fake-deploy")?.get(`token:${second.accountId}`));
+        // The clicked account's mapping and history move to the twin instead of vanishing.
+        const overview = yield* deploy.overview;
+        assert.strictEqual(overview.mappings[OTHER_PROJECT]?.accountId, first.accountId);
+        assert.isTrue(
+          overview.deployments.some(
+            (record) => record.accountId === first.accountId && record.projectId === OTHER_PROJECT,
+          ),
+        );
         yield* deploy.unlink(first.accountId);
       }),
     );
@@ -1623,7 +1640,11 @@ describe("DeployService", () => {
             linked.result._tag === "linked" ? linked.result.accountLabel : null,
             "Claude Personal",
           );
-          const school = yield* deploy.link({ pluginId: publishSpec.id, teamId: "claude_school" });
+          const school = yield* deploy.link({
+            pluginId: publishSpec.id,
+            teamId: "claude_school",
+            label: "School site",
+          });
           assert.notStrictEqual(school.accountId, linked.accountId);
           assert.strictEqual(
             school.result._tag === "linked" ? school.result.accountLabel : null,
@@ -1641,11 +1662,13 @@ describe("DeployService", () => {
                 pluginId: publishSpec.id,
                 accountId: school.accountId,
                 teamId: "claude_personal",
+                label: "Renamed",
               }),
             ),
             "provider-failed",
           );
           assert.strictEqual((yield* store.getAccount(school.accountId))?.teamId, "claude_school");
+          assert.strictEqual((yield* store.getAccount(school.accountId))?.label, "School site");
           const builtin = (yield* BuiltinDeployProviders)[0]!;
           yield* Effect.exit(
             builtin.provider.deploy({

@@ -187,7 +187,7 @@ export function DeployProviderSettings({
                 {!showAll ? (
                   <span>{gt`Accounts in other profiles: ${{ count: otherAccountCount }}.`}</span>
                 ) : null}
-                {canLink ? (
+                {canLink || showAll ? (
                   <Button size="xs" variant="outline" onClick={() => setShowAll(!showAll)}>
                     {showAll ? gt`Show current profile` : gt`Show all`}
                   </Button>

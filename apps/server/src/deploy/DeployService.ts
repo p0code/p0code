@@ -911,23 +911,30 @@ const make = Effect.gen(function* () {
           if (builtinFor(account.pluginId)?.agentDriver !== undefined && twin.teamId === null) {
             yield* store.updateAccount(twin.id, { teamId: account.teamId });
           }
-          // Move the fresh sign-in onto the account already linked, then drop the new record.
+          // Move the fresh sign-in onto the account already linked, then drop the duplicate.
+          // A just-created record has nothing to lose; an existing account keeps its record
+          // (and its fresh sign-in) when moving the sign-in onto the twin fails.
+          const dropClicked = created
+            ? provider
+                .unlink(refOf(account))
+                .pipe(Effect.ignore, Effect.andThen(store.deleteAccount(account.id)))
+            : Effect.void;
           let returned = result;
-          if (input.token !== undefined) {
+          if (
+            input.token !== undefined ||
+            builtinFor(account.pluginId)?.agentDriver === undefined
+          ) {
             const refreshed = yield* provider
-              .link({ account: refOf(twin), token: input.token })
+              .link({
+                account: refOf(twin),
+                ...(input.token === undefined ? {} : { token: input.token }),
+              })
               .pipe(
                 Effect.mapError(providerFailed(input.token)),
-                Effect.tapError(() =>
-                  provider
-                    .unlink(refOf(account))
-                    .pipe(Effect.ignore, Effect.andThen(store.deleteAccount(account.id))),
-                ),
+                Effect.tapError(() => dropClicked),
               );
             if (refreshed._tag !== "linked") {
-              yield* provider
-                .unlink(refOf(account))
-                .pipe(Effect.ignore, Effect.andThen(store.deleteAccount(account.id)));
+              yield* dropClicked;
               return yield* fail(
                 "provider-failed",
                 "This account needs additional sign-in. Reconnect it from its existing account in Deploy settings.",
@@ -942,10 +949,16 @@ const make = Effect.gen(function* () {
               }),
             ),
           );
+          if (!created) yield* store.repointAccount(account.id, twin.id);
           yield* store.deleteAccount(account.id);
           yield* revealAccount(twin);
           return { accountId: twin.id, result: returned, existing: true };
         }
+      }
+      // Signing in again re-enables the account, without re-tagging it into the active profile.
+      if (!created && result._tag === "linked") {
+        const current = yield* store.getAccount(account.id);
+        if (current?.enabled === false) yield* store.updateAccount(account.id, { enabled: true });
       }
       return { accountId: account.id, result };
     }, accountLinks.withPermit),

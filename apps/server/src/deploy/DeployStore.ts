@@ -51,6 +51,11 @@ export class DeployStore extends Context.Service<
     ) => Failing<void>;
     /** Removes the account with its mappings, deployments and approvals. */
     readonly deleteAccount: (id: string) => Failing<void>;
+    /**
+     * Moves mappings, deployment records and pending approvals from one account to another.
+     * Rows the target already has (same project or deployment) stay with the target.
+     */
+    readonly repointAccount: (fromId: string, toId: string) => Failing<void>;
     readonly listMappings: Failing<ReadonlyArray<DeployProjectMapping>>;
     readonly getMapping: (projectId: ProjectId) => Failing<DeployProjectMapping | null>;
     readonly setMapping: (mapping: DeployProjectMapping) => Failing<void>;
@@ -248,6 +253,44 @@ const make = Effect.gen(function* () {
             yield* sql`DELETE FROM deploy_records WHERE account_id = ${id}`;
             yield* sql`DELETE FROM deploy_approvals WHERE account_id = ${id}`;
             yield* sql`DELETE FROM deploy_accounts WHERE id = ${id}`;
+          }),
+        ),
+      );
+    }),
+    repointAccount: Effect.fn("DeployStore.repointAccount")(function* (fromId, toId) {
+      yield* stored(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`
+              UPDATE deploy_project_mappings SET account_id = ${toId}
+              WHERE account_id = ${fromId}
+                AND project_id NOT IN (
+                  SELECT project_id FROM deploy_project_mappings WHERE account_id = ${toId}
+                )`;
+            yield* sql`DELETE FROM deploy_project_mappings WHERE account_id = ${fromId}`;
+            yield* sql`
+              UPDATE deploy_records SET account_id = ${toId}
+              WHERE account_id = ${fromId}
+                AND deployment_id NOT IN (
+                  SELECT deployment_id FROM deploy_records WHERE account_id = ${toId}
+                )`;
+            yield* sql`DELETE FROM deploy_records WHERE account_id = ${fromId}`;
+            const rows = yield* sql<{
+              readonly id: string;
+              readonly approval_json: string;
+              readonly request_json: string;
+            }>`SELECT id, approval_json, request_json FROM deploy_approvals WHERE account_id = ${fromId}`;
+            for (const row of rows) {
+              const held = yield* stored(heldOf(row));
+              if (held.approval.accountId !== fromId) continue;
+              const approvalJson = yield* stored(
+                encodeApproval({ ...held.approval, accountId: toId }),
+              );
+              yield* sql`
+                UPDATE deploy_approvals
+                SET account_id = ${toId}, approval_json = ${approvalJson}
+                WHERE id = ${held.approval.id}`;
+            }
           }),
         ),
       );

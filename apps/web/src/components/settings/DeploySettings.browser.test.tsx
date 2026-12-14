@@ -776,6 +776,48 @@ describe("DeploySettingsPanel", () => {
     });
   });
 
+  it("preselects the pinned instance when reconnecting a publishing account", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      activeProfileId: WORK,
+      providers: [
+        {
+          pluginId: PluginId.make("claude-artifacts"),
+          label: "Claude Artifacts",
+          icon: null,
+          running: true,
+          agentDriver: ProviderDriverKind.make("claudeAgent"),
+        },
+      ],
+      accounts: [
+        {
+          id: "acc-artifacts",
+          pluginId: PluginId.make("claude-artifacts"),
+          label: "Site publisher",
+          teamId: "inst-new",
+          profileIds: [WORK],
+          createdAt: "2026-11-27T00:00:00.000Z",
+          status: { state: "expired", accountLabel: null, message: "Sign in again." },
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Reconnect", exact: true }));
+    await expect.element(page.getByRole("radio", { name: "Claude (new account)" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Link", exact: true })).toBeEnabled();
+    await userEvent.click(page.getByRole("button", { name: "Link", exact: true }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: {
+        pluginId: PluginId.make("claude-artifacts"),
+        accountId: "acc-artifacts",
+        teamId: "inst-new",
+      },
+    });
+  });
+
   it("offers the target picker in the selected project's Deploy dialog", async () => {
     setup({ ...OVERVIEW, mappings: {} });
     await using screen = await render(
