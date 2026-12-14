@@ -376,6 +376,7 @@ export const makeCloudflareProvider = Effect.fn("CloudflareProvider.make")(funct
     const expired = (message: string): DeployProviderStatus => ({
       state: "expired",
       accountLabel: meta.accountLabel,
+      identity: meta.accountId,
       message: `${message} ${LINK_AGAIN}`,
     });
 
@@ -395,6 +396,7 @@ export const makeCloudflareProvider = Effect.fn("CloudflareProvider.make")(funct
       return {
         state: "error",
         accountLabel: meta.accountLabel,
+        identity: meta.accountId,
         message: error.message,
       } satisfies DeployProviderStatus;
     }
@@ -404,6 +406,7 @@ export const makeCloudflareProvider = Effect.fn("CloudflareProvider.make")(funct
     return {
       state: "linked",
       accountLabel: meta.accountLabel,
+      identity: meta.accountId,
       message: null,
       warnings: yield* scopeWarnings(token, meta.accountId),
     } satisfies DeployProviderStatus;

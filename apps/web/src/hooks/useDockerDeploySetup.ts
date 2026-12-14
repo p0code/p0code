@@ -1,6 +1,8 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { DeployOverview, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { msg } from "gt-react";
 
+import { m } from "../i18n/messages";
 import { deployEnvironment } from "../state/deploy";
 import { useAtomCommand } from "../state/use-atom-command";
 
@@ -42,12 +44,10 @@ export function linkedServerAccount(overview: DeployOverview) {
 
 /**
  * The one-click path: map this project to an app named after it, then deploy the working tree.
- * With `server`, the app runs on that linked p0server; otherwise on this machine's Docker, linked
- * first when needed. Either way the project's Dockerfile is built, or one written for its
+ * With `server`, the app runs on that linked p0server; otherwise on this machine's previously linked Docker. Either way the project's Dockerfile is built, or one written for its
  * framework.
  */
 export function useDockerDeploySetup() {
-  const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
   const mapProject = useAtomCommand(deployEnvironment.mapProject, { reportFailure: false });
   const start = useAtomCommand(deployEnvironment.start, { reportFailure: false });
 
@@ -66,16 +66,9 @@ export function useDockerDeploySetup() {
         account.enabled !== false &&
         account.status.state === "linked",
     );
-    let accountId = input.serverAccountId ?? existing?.id;
+    const accountId = input.serverAccountId ?? existing?.id;
     if (accountId === undefined) {
-      const linked = await link({
-        environmentId: input.environmentId,
-        input: { pluginId: "docker" },
-      });
-      if (linked._tag === "Failure") {
-        return { _tag: "failed", message: failureText(linked, "Could not link Docker.") };
-      }
-      accountId = linked.value.accountId;
+      return { _tag: "failed", message: m(msg("Choose a deploy target for this project.")) };
     }
     const targetId = dockerAppNameFor(input.projectTitle, input.projectId, input.overview);
     const mapped = await mapProject({

@@ -404,6 +404,8 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
       storageLock.withPermit,
       lock.withPermit,
     ),
+    // No identity on purpose: the origin names a server, not a user, so re-linking the same
+    // server with a different API key must not merge into (and overwrite) the existing account.
     status: Effect.fn("Dokploy.status")(function* (account) {
       const credentials = yield* read(account, "credentials", Credentials);
       return credentials

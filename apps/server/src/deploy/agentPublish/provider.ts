@@ -23,7 +23,12 @@ import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
-import { type AgentPublishSpec, pickPublishAgent, publishAvailability } from "./availability.ts";
+import {
+  type AgentPublishSpec,
+  pickPublishAgent,
+  publishAvailability,
+  publishInstanceName,
+} from "./availability.ts";
 
 const PROJECT_ID = "default";
 const THREAD_PREFIX = "thread|";
@@ -88,16 +93,22 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
 
-  const requireAgent = Effect.fn("AgentPublishProvider.requireAgent")(function* () {
+  const requireAgent = Effect.fn("AgentPublishProvider.requireAgent")(function* (
+    instanceId?: string,
+  ) {
     const providers = yield* registry.getProviders;
     const now = yield* DateTime.now;
     const choice = pickPublishAgent({
       spec,
       providers,
       now: DateTime.toEpochMillis(now),
+      instanceId,
     });
     if (!choice.ok) return yield* new PluginError({ message: choice.reason });
-    return choice.agent;
+    return {
+      ...choice.agent,
+      name: publishInstanceName(spec, choice.agent.provider, providers),
+    };
   });
 
   const threadOf = Effect.fn("AgentPublishProvider.threadOf")(function* (deploymentId: string) {
@@ -127,25 +138,28 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
   });
 
   const provider: DeployProvider = {
-    link: () =>
-      requireAgent().pipe(
+    link: ({ account }) =>
+      requireAgent(account.teamId).pipe(
         Effect.map((agent) => ({
           _tag: "linked" as const,
-          accountLabel: agent.provider.displayName ?? spec.providerName,
+          accountLabel: agent.name,
+          teamId: agent.provider.instanceId,
         })),
       ),
     unlink: () => Effect.void,
-    status: () =>
-      requireAgent().pipe(
+    status: (account) =>
+      requireAgent(account.teamId).pipe(
         Effect.map((agent) => ({
           state: "linked" as const,
-          accountLabel: agent.provider.displayName ?? spec.providerName,
+          accountLabel: agent.name,
+          identity: agent.provider.instanceId,
           message: null,
         })),
         Effect.catch((error) =>
           Effect.succeed({
             state: "error" as const,
             accountLabel: null,
+            ...(account.teamId === undefined ? {} : { identity: account.teamId }),
             message: error.message,
           }),
         ),
@@ -170,7 +184,7 @@ export const makeAgentPublishProvider = Effect.fn("makeAgentPublishProvider")(fu
           message: "This deploy did not name a project folder to build.",
         });
       }
-      const agent = yield* requireAgent();
+      const agent = yield* requireAgent(input.account.teamId);
       const name = path.basename(directory);
       const launched = yield* launches
         .launch({

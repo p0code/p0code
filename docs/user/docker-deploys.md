@@ -4,15 +4,16 @@ Run apps as containers on an environment's own Docker Engine: from an image such
 by building a project's Dockerfile. You can manage them from **Settings → Deploy**, over the HTTP
 API, over a linked environment or relay connection, and from agents.
 
-## Turn it on
+## Choose a server
 
-1. Install Docker on the machine that runs the environment (Docker Desktop, Docker Engine, OrbStack,
-   or Colima). The server uses the `docker` CLI on its `PATH`, so `DOCKER_HOST` and Docker contexts
-   work as they do in your terminal.
-2. Open **Settings → Deploy**, choose **Add deploy provider**, then **Docker on this machine**.
+For a new container deploy, open **Settings → Deploy**, choose **Add deploy provider**, then
+**Your server (p0server)**. Paste the connection line from `p0s connect`. For servers you manage
+through SSH, choose **Remote server (SSH)** instead.
 
-Docker deploys stay off until you add Docker there, and switching the account off turns them off
-again. Each environment has its own Docker apps, so pick the environment first.
+**Docker on this machine** is no longer offered for new accounts. Accounts linked before this
+change remain available in Settings, along with their apps and deploy targets. Use the account's
+menu to sign out when you no longer need it. The local Docker API and agent tools remain available
+for environments with an existing Docker account.
 
 ## Deploy an app
 
@@ -37,9 +38,10 @@ Dockerfile when you deploy it, like any other deploy provider.
 
 A thread's header shows a rocket button once its project has a deploy target: it shows the newest
 deployment's state and URL, and offers **Deploy again**, **Logs** and **Roll back** without leaving
-the thread. Projects with no target yet offer **Deploy with Docker**, which links Docker, maps the
-project to an app named after it, and deploys the working tree. The same button is on the project's
-page under **Settings → Projects**.
+the thread. Projects with no target yet can deploy to a linked p0server. Environments with an
+existing local Docker account also offer **Deploy with Docker**, which maps the project to an app
+named after it and deploys the working tree. The same Docker shortcut is on the project's page
+under **Settings → Projects**.
 
 When a project has no Dockerfile, p0code writes `.p0code/Dockerfile` from what it finds and builds
 that, after checking that Docker is on and reachable. It also writes
@@ -83,7 +85,9 @@ button explains this instead of writing variables into the config.
 
 **Claude Artifacts** and **ChatGPT sites** publish a project's static output through an agent on
 that provider. They need a Claude or Codex account under **Settings → Providers**; when no account
-is set up, or its usage limit is reached, the provider is unavailable and says why. Linking one maps
+is set up, or its usage limit is reached, the provider is unavailable and says why. Choose the
+provider account by name when linking; each deploy account remembers that choice and publishes
+through it. You can link different provider accounts separately. Linking one maps
 **Published site** for a project, and deploying starts a thread that builds the static files,
 publishes them and returns the public URL to the deployment. These providers are static-only: there
 is no server, database or runtime process.

@@ -63,6 +63,9 @@ export function createDeployEnvironmentAtoms<R, E>(
       Effect.sync(() => {
         registry.refresh(overview({ environmentId: target.environmentId, input: {} }));
         registry.refresh(serverHosts({ environmentId: target.environmentId, input: {} }));
+        registry.refresh(
+          overview({ environmentId: target.environmentId, input: { includeOtherProfiles: true } }),
+        );
       }),
   };
   const serialPerEnvironment = {

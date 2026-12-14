@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { isWebUrl } from "../../browser/webUrl";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { deployEnvironment } from "../../state/deploy";
-import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentQuery, useEnvironmentQueryRefreshIfShown } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { ProviderAccountRow } from "./ProviderSettingsControls";
@@ -23,11 +23,17 @@ export function DeployCliSignIn({
 }: {
   readonly accountId?: string;
   readonly environmentId: EnvironmentId;
-  readonly onLinked?: (accountId: string, accountLabel?: string) => void;
+  readonly onLinked?: (
+    accountId: string,
+    accountLabel?: string,
+    warnings?: undefined,
+    existing?: boolean,
+  ) => void;
   readonly onActiveChange?: (active: boolean) => void;
   readonly provider: DeployProviderSummary;
 }) {
   const gt = useGT();
+  const refreshIfShown = useEnvironmentQueryRefreshIfShown();
   const pluginId = provider.pluginId;
   const canLogin = useAtomValue(
     deployEnvironment.cliLoginPermissions.permissionAtom(environmentId),
@@ -61,16 +67,21 @@ export function DeployCliSignIn({
   );
   const linked = login.data?.state === "linked" ? login.data : null;
   const active = attemptId !== null && !login.error && linked === null;
-  const finish = useStableCallback((accountId: string, accountLabel?: string) => {
-    onActiveChange?.(false);
-    onLinked?.(accountId, accountLabel);
-  });
+  const finish = useStableCallback(
+    (accountId: string, accountLabel?: string, existing?: boolean) => {
+      onActiveChange?.(false);
+      onLinked?.(accountId, accountLabel, undefined, existing);
+    },
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile the account list after the host's sign-in stream completes.
   useEffect(() => {
     if (linked === null) return;
     refreshOverview();
-    finish(linked.accountId, linked.accountLabel);
-  }, [linked, finish, refreshOverview]);
+    refreshIfShown(
+      deployEnvironment.overview({ environmentId, input: { includeOtherProfiles: true } }),
+    );
+    finish(linked.accountId, linked.accountLabel, linked.existing);
+  }, [linked, finish, refreshOverview, refreshIfShown, environmentId]);
 
   const signIn = () => {
     setLinkFailed(false);
@@ -97,7 +108,7 @@ export function DeployCliSignIn({
     });
     setLinking(false);
     if (result._tag === "Success" && result.value.result._tag === "linked") {
-      finish(result.value.accountId, result.value.result.accountLabel);
+      finish(result.value.accountId, result.value.result.accountLabel, result.value.existing);
     } else {
       onActiveChange?.(false);
       setLinkFailed(true);
