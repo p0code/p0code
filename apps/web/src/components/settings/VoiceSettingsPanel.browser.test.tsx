@@ -574,13 +574,21 @@ it("records from the first connected microphone in the saved order", async () =>
   await expect.poll(saved).toEqual(["Blue Yeti", "System default", "AirPods Pro"]);
   const row = (index: number) => list.getByRole("listitem").nth(index);
   await expect.element(row(0)).toHaveTextContent("1Blue YetiIn use");
-  expect(await chooseRecordingMicrophone()).toBe("yeti");
+  // With System default second, recording opens without waiting for device discovery.
+  const discovery = Promise.withResolvers<MediaDeviceInfo[]>();
+  devices.mockReturnValueOnce(discovery.promise);
+  try {
+    expect(await chooseRecordingMicrophone()).toBe("yeti");
+  } finally {
+    discovery.resolve([yeti, airpods]);
+  }
 
   devices.mockResolvedValue([airpods]);
   await userEvent.click(screen.getByRole("button", { name: "Refresh microphones" }));
   await expect.element(row(0)).toHaveTextContent("1Blue YetiNot connected");
   await expect.element(row(1)).toHaveTextContent("2System defaultIn use");
-  expect(await chooseRecordingMicrophone()).toBe("");
+  // Opening a disconnected named microphone falls back to System default.
+  expect(await chooseRecordingMicrophone()).toBe("yeti");
 
   await userEvent.click(screen.getByRole("button", { name: "Move AirPods Pro up" }));
   await userEvent.click(screen.getByRole("button", { name: "Move AirPods Pro up" }));

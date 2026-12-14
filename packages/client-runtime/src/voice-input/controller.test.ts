@@ -441,6 +441,58 @@ describe("VoiceInputController", () => {
     expect(harness.controller.currentState.error).toContain("draft changed");
   });
 
+  it("opens the microphone while a local model prepares, recording only once both are ready", async () => {
+    const model = deferred<PreparedVoiceTranscription>();
+    const configuring = deferred<void>();
+    const harness = createHarness({
+      configureRecording: async () => configuring.resolve(),
+      getTranscriber: () => ({ prepareAlongsideRecorder: true, prepare: () => model.promise }),
+    });
+    const starting = harness.controller.start();
+    await configuring.promise;
+    expect(harness.controller.currentState.phase).toBe("preparing");
+    model.resolve(preparedTranscription());
+    await starting;
+    expect(harness.controller.currentState.phase).toBe("recording");
+    await harness.controller.interruptRecording();
+  });
+
+  it("releases a late audio session after parallel model preparation fails", async () => {
+    const configuring = deferred<void>();
+    const configured = deferred<void>();
+    const model = deferred<PreparedVoiceTranscription>();
+    const aborted = deferred<void>();
+    const releaseRecording = vi.fn(async () => {});
+    const first = createHarness({
+      configureRecording: () => {
+        configuring.resolve();
+        return configured.promise;
+      },
+      releaseRecording,
+      getTranscriber: () => ({
+        prepareAlongsideRecorder: true,
+        prepare: ({ signal }) => {
+          signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+          return model.promise;
+        },
+      }),
+    });
+    const starting = first.controller.start();
+    await configuring.promise;
+    model.reject(new Error("Model unavailable"));
+    await aborted.promise;
+    expect(releaseRecording).not.toHaveBeenCalled();
+    configured.resolve();
+    await starting;
+    expect(first.controller.currentState.phase).toBe("error");
+    expect(first.recorder.prepareToRecordAsync).not.toHaveBeenCalled();
+    expect(releaseRecording).toHaveBeenCalledOnce();
+    const next = createHarness();
+    await next.controller.start();
+    expect(next.controller.currentState.phase).toBe("recording");
+    await next.controller.interruptRecording();
+  });
+
   it("discards recorder errors and audio interruptions without transcribing", async () => {
     const transcribe = vi.fn(async () => "ignored");
     const preparationEntered = deferred<AbortSignal>();
