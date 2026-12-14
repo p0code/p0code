@@ -178,6 +178,32 @@ describe("deriveBoardThread columns", () => {
     expect(boardActivity(derived)).toEqual({ kind: "planReady" });
   });
 
+  it("keeps a plan-ready thread with background work in Working, like the sidebar", () => {
+    const derived = derive({
+      runtime: {
+        status: "idle",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: null,
+        lastError: null,
+        updatedAt: BEFORE,
+      },
+      latestRun: completedRun(),
+      hasActionableProposedPlan: true,
+      interactionMode: "plan",
+      lastVisitedAt: AFTER,
+      pendingBackgroundTasks: [
+        { kind: "command", taskId: "task-1", command: "vp test run agentsBoard" },
+      ],
+    });
+    expect(derived.isPlanReady).toBe(false);
+    expect(derived.column).toBe("working");
+    expect(boardActivity(derived)).toEqual({
+      kind: "task",
+      text: "vp test run agentsBoard",
+    });
+  });
+
   it("keeps a running thread on an unreachable machine in Working", () => {
     const derived = derive({ runtime: runningRuntime(), connectionPhase: "offline" });
     expect(derived.status).toBe("offline");
@@ -211,6 +237,16 @@ describe("deriveBoardThread columns", () => {
     });
     const activity = boardActivity(derived);
     expect(activity).toEqual({ kind: "task", text: `${"a".repeat(88)}…` });
+  });
+
+  it("keeps background work in Working after the run settles", () => {
+    const derived = derive({
+      latestRun: completedRun(),
+      lastVisitedAt: AFTER,
+      pendingBackgroundTasks: [{ kind: "command", taskId: "task-1", command: "vp run build" }],
+    });
+    expect(derived.column).toBe("working");
+    expect(boardActivity(derived)).toEqual({ kind: "task", text: "vp run build" });
   });
 
   it("reads the current background task as the activity line", () => {

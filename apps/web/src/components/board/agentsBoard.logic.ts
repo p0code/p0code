@@ -17,7 +17,7 @@ import {
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
-import { isLatestRunSettled } from "../../session-logic";
+import { hasPlanReadyPrompt } from "../../session-logic";
 import { movedThreadCopyKeys } from "@t3tools/client-runtime/state/threads";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 
@@ -127,9 +127,12 @@ const WORKING_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
 
 function isActivelyWorking(
   status: ThreadListStatus,
-  thread: Pick<BoardThreadInput, "runtime">,
+  thread: Pick<BoardThreadInput, "runtime" | "pendingBackgroundTasks">,
 ): boolean {
   if (status === "preparing" || status === "working") return true;
+  // Background work is work: the sidebar's pill says Working while a task runs,
+  // even when the run itself has settled.
+  if (thread.pendingBackgroundTasks.length > 0) return true;
   return WORKING_STATUSES.has(status) && threadRuntimeIsActive(thread.runtime);
 }
 
@@ -153,12 +156,9 @@ export function deriveBoardThread<T extends BoardThreadInput>(
     latestRunCompletedAt: thread.latestRun?.completedAt ?? null,
   });
   // A settled run with a plan to approve has nothing running, so the row status
-  // says "ready"; the sidebar still shows Plan Ready and the board must too.
-  const isPlanReady =
-    !thread.hasPendingUserInput &&
-    thread.interactionMode === "plan" &&
-    isLatestRunSettled(thread.latestRun, thread.runtime) &&
-    thread.hasActionableProposedPlan;
+  // says "ready"; the sidebar still shows Plan Ready and the board must too. A
+  // pending background task outranks the plan there, so it does here as well.
+  const isPlanReady = thread.pendingBackgroundTasks.length === 0 && hasPlanReadyPrompt(thread);
   const column: BoardColumnId =
     NEEDS_YOU_STATUSES.has(status) || isWoke || isPlanReady
       ? "needsYou"
@@ -402,6 +402,19 @@ function truncateActivityText(text: string): string {
  */
 export function boardActivity(derived: BoardThreadDerived): BoardActivity {
   const { thread, status, isUnread, isWoke, isPlanReady } = derived;
+  // The column already decided whether the thread is at work, so the activity
+  // line follows it and can never contradict where the card sits.
+  if (derived.column === "working") {
+    if (status === "preparing") return { kind: "preparing" };
+    if (thread.blockedOnThreadWait === true) return { kind: "waitingOnThread" };
+    if (thread.goal?.status === "active") return { kind: "goal" };
+    const task = thread.pendingBackgroundTasks.at(-1);
+    const taskText = task?.description ?? task?.command;
+    if (taskText !== undefined && taskText.trim().length > 0) {
+      return { kind: "task", text: truncateActivityText(taskText) };
+    }
+    return { kind: "working" };
+  }
   switch (status) {
     case "approval":
       return { kind: "approval" };
@@ -414,22 +427,12 @@ export function boardActivity(derived: BoardThreadDerived): BoardActivity {
     case "limited":
       return { kind: "limited" };
     case "preparing":
-      return { kind: "preparing" };
     case "working":
     case "waiting":
     case "connecting":
     case "reconnecting":
-    case "offline": {
-      if (!isActivelyWorking(status, thread)) return isUnread ? { kind: "done" } : { kind: "idle" };
-      if (thread.blockedOnThreadWait === true) return { kind: "waitingOnThread" };
-      if (thread.goal?.status === "active") return { kind: "goal" };
-      const task = thread.pendingBackgroundTasks.at(-1);
-      const taskText = task?.description ?? task?.command;
-      if (taskText !== undefined && taskText.trim().length > 0) {
-        return { kind: "task", text: truncateActivityText(taskText) };
-      }
-      return { kind: "working" };
-    }
+    case "offline":
+      return isUnread ? { kind: "done" } : { kind: "idle" };
     case "ready":
       if (isWoke) return { kind: "woke" };
       if (isPlanReady) return { kind: "planReady" };

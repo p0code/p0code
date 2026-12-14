@@ -259,19 +259,24 @@ async function seedThreads() {
   await page.viewport(1280, 800);
 }
 
-/**
- * Presses the card's grip and drags to the middle of `target`. The last move uses viewport
- * coordinates because the archive zone is `pointer-events-none` and cannot be hovered.
- */
-async function dragCardTo(card: Locator, target: Element) {
-  const rect = target.getBoundingClientRect();
+/** Drags from the card body and releases over the given viewport point. */
+async function dragCardToPoint(card: Locator, point: { readonly x: number; readonly y: number }) {
   await userEvent.pointer([
     { target: card, coords: { x: 16, y: 18 } },
     { keys: "[MouseLeft>]" },
     { target: card, coords: { x: 60, y: 60 } },
-    { coords: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } },
+    { coords: point },
     { keys: "[/MouseLeft]" },
   ]);
+}
+
+/**
+ * Drags the card to the middle of `target`. The last move uses viewport coordinates because
+ * the archive zone is `pointer-events-none` and cannot be hovered.
+ */
+async function dragCardTo(card: Locator, target: Element) {
+  const rect = target.getBoundingClientRect();
+  await dragCardToPoint(card, { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
 }
 
 describe("AgentsBoardPage", () => {
@@ -428,6 +433,44 @@ describe("AgentsBoardPage", () => {
           input: { threadId: ThreadId.make("thread-done"), visitedAt: expect.any(String) },
         },
       ]);
+    } finally {
+      style.remove();
+    }
+  });
+
+  it("keeps a drop at the top of a long column on that column", async () => {
+    await seedThreads();
+    state.threads = [
+      ...state.threads,
+      ...Array.from({ length: 20 }, (_, index) =>
+        boardThread(`thread-idle-${index}`, `Idle idea ${index}`, {
+          latestRun: {
+            runId: RunId.make(`run-idle-${index}`),
+            status: "completed",
+            requestedAt: VISIT_BEFORE,
+            startedAt: VISIT_BEFORE,
+            completedAt: COMPLETED,
+            assistantMessageId: null,
+          },
+          lastVisitedAt: VISIT_AFTER,
+        }),
+      ),
+    ];
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    try {
+      await using screen = await render(<AgentsBoardPage />);
+      const card = page.elementLocator(
+        screen.container.querySelector('[data-board-card$="thread-done"]')!,
+      );
+      const idleColumn = screen.container.querySelector('section[aria-label="Idle"]')!;
+      await expect.element(card).toBeVisible();
+      const rect = idleColumn.getBoundingClientRect();
+      // A long column puts its centre far below the viewport, near the fixed archive pill.
+      await dragCardToPoint(card, { x: rect.left + rect.width / 2, y: rect.top + 24 });
+      await expect.poll(() => state.commands.length).toBe(1);
+      expect(state.archiveThread).not.toHaveBeenCalled();
     } finally {
       style.remove();
     }

@@ -2,7 +2,7 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  closestCenter,
+  pointerWithin,
   useDraggable,
   useDroppable,
   useSensor,
@@ -12,7 +12,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { isAtomCommandInterrupted, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -106,6 +106,19 @@ const COLUMN_DOT_CLASS: Record<BoardColumnId, string> = {
   done: "bg-success",
   idle: "bg-muted-foreground/40",
 };
+
+const ARCHIVE_DROP_ID = "archive-zone";
+
+/**
+ * Only the droppable under the pointer counts. Centre-distance collision picks the
+ * archive pill by proximity, because a tall column's centre sits far off screen.
+ */
+const boardCollisionDetection = pointerWithin;
+
+/** Clicks on the card's own buttons and links belong to those controls, not the drag. */
+function isCardActionTarget(event: { readonly target: EventTarget | null }): boolean {
+  return event.target instanceof HTMLElement && event.target.closest("button, a") !== null;
+}
 
 function threadRefOf(derived: BoardThreadDerived): ScopedThreadRef {
   return scopeThreadRef(derived.thread.environmentId, derived.thread.id);
@@ -284,11 +297,11 @@ function BoardCard(props: {
         isDragging && "cursor-grabbing opacity-40",
       )}
       onPointerDown={(event) => {
-        if (event.target instanceof HTMLElement && event.target.closest("button, a")) return;
+        if (isCardActionTarget(event)) return;
         listeners?.onPointerDown?.(event);
       }}
       onClick={(event) => {
-        if (event.target instanceof HTMLElement && event.target.closest("button, a")) return;
+        if (isCardActionTarget(event)) return;
         props.onOpen(props.derived);
       }}
     >
@@ -614,8 +627,8 @@ export function AgentsBoardPage() {
     filters.environmentId !== null;
 
   const showEnvironment = environments.length > 1;
-  // Pointer events carry touch too, as they do in the sidebar's drag; the card
-  // buttons stay the fallback for anything a drag cannot start.
+  // Mouse and pen drag from the card body. A finger pan belongs to scrolling, so
+  // touch users act through the card's own buttons, which cover every drop.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const openThread = (derivedEntry: BoardThreadDerived) => {
@@ -630,35 +643,40 @@ export function AgentsBoardPage() {
       environmentId: derivedEntry.thread.environmentId,
       input: { threadId: derivedEntry.thread.id },
     });
-    if (result._tag === "Failure") {
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({ type: "error", title: gt`Could not stop agent` });
     }
   };
 
   const archiveDerived = async (derivedEntry: BoardThreadDerived) => {
     if (confirmThreadArchive) {
+      // Without the local dialog there is nowhere to ask, so the board does not
+      // archive behind the setting; the sidebar's menu returns the same way.
       const api = readLocalApi();
-      if (api !== undefined) {
-        const confirmed = await settlePromise(() =>
-          api.dialogs.confirm(gt`Archive thread "${{ title: derivedEntry.thread.title }}"?`),
-        );
-        if (confirmed._tag === "Failure" || !confirmed.value) return;
-      }
+      if (api === undefined) return;
+      const confirmed = await settlePromise(() =>
+        api.dialogs.confirm(gt`Archive thread "${{ title: derivedEntry.thread.title }}"?`),
+      );
+      if (confirmed._tag === "Failure" || !confirmed.value) return;
     }
     const result = await archiveThread(threadRefOf(derivedEntry));
-    if (result._tag === "Failure") {
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({ type: "error", title: gt`Could not archive thread` });
     }
   };
 
   const onDragEnd = (event: DragEndEvent) => {
-    const dragged = activeDerived;
+    const activeId = String(event.active.id);
     setActiveDerived(null);
-    if (dragged === null || event.over === null) return;
+    if (event.over === null) return;
+    // The shell may have changed the thread while the drag was open, so the drop
+    // decides on the current derivation, not the one the drag started with.
+    const dragged = derived.find((entry) => threadKeyOf(entry) === activeId);
+    if (dragged === undefined) return;
     const overId = String(event.over.id);
     const target: BoardColumnId | "archive" | null = overId.startsWith("drop:")
       ? (overId.slice(overId.lastIndexOf(":") + 1) as BoardColumnId)
-      : overId === "archive-zone"
+      : overId === ARCHIVE_DROP_ID
         ? "archive"
         : null;
     if (target === null) return;
@@ -724,7 +742,7 @@ export function AgentsBoardPage() {
     >
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCenter}
+        collisionDetection={boardCollisionDetection}
         onDragStart={(event) => {
           const key = String(event.active.id);
           setActiveDerived(derived.find((entry) => threadKeyOf(entry) === key) ?? null);
@@ -898,7 +916,7 @@ export function AgentsBoardPage() {
 }
 
 function ArchiveDropZone(props: { readonly active: boolean }) {
-  const { setNodeRef, isOver } = useDroppable({ id: "archive-zone" });
+  const { setNodeRef, isOver } = useDroppable({ id: ARCHIVE_DROP_ID });
   return (
     <div
       ref={setNodeRef}
