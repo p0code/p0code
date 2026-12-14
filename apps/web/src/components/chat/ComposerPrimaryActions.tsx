@@ -21,7 +21,6 @@ import type { MessageResolver } from "~/i18n/messages";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useShortcutModifierState } from "../../shortcutModifierState";
-import { useStableCallback } from "../../hooks/useStableCallback";
 import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -31,7 +30,7 @@ import {
   alternateComposerDispatchAction,
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
-import { ComposerBoxesSend } from "./ComposerBoxesSend";
+import { ComposerBoxesSend, useBoxesFailed, useBoxesSending } from "./ComposerBoxesSend";
 import type { ComposerBoxesInput } from "./sendComposerToBox";
 
 interface PendingActionState {
@@ -69,7 +68,6 @@ interface ComposerPrimaryActionsProps {
   isEditingQueuedMessage?: boolean;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
   onResume?: () => void;
-  onBoxesPendingResultsChange?: ((pending: boolean) => void) | undefined;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   compactBeforeSendTokens?: number | null;
@@ -205,7 +203,6 @@ export function CollapsedComposerStopAction({
   onInterrupt,
   sendToBoxes,
   sendToBoxesDisabled = false,
-  onPendingResultsChange,
 }: {
   children: ReactNode;
   canOperateThread: boolean;
@@ -216,19 +213,14 @@ export function CollapsedComposerStopAction({
   onInterrupt: () => void;
   sendToBoxes?: ComposerBoxesInput | undefined;
   sendToBoxesDisabled?: boolean;
-  onPendingResultsChange?: (pending: boolean) => void;
 }) {
   const [boxesMenuOpen, setBoxesMenuOpen] = useState(false);
-  const [boxesSendingResults, setBoxesSendingResults] = useState(false);
-  const [boxesPendingResults, setBoxesPendingResults] = useState(false);
+  const boxesSendingResults = useBoxesSending(sendToBoxes?.draftTarget);
+  const boxesPendingResults = useBoxesFailed(sendToBoxes?.draftTarget);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const guardLandedClick: MouseEventHandler = (event) => {
     if (stopPhase === "landed") event.stopPropagation();
   };
-  const handlePendingResults = useStableCallback((pending: boolean) => {
-    setBoxesPendingResults(pending);
-    onPendingResultsChange?.(pending);
-  });
   if (
     !(canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") ||
     hasSendableContent ||
@@ -248,8 +240,6 @@ export function CollapsedComposerStopAction({
           input={sendToBoxes}
           enabled={hasSendableContent && !sendToBoxesDisabled}
           onOpenChange={setBoxesMenuOpen}
-          onPendingResultsChange={handlePendingResults}
-          onSendingResultsChange={setBoxesSendingResults}
         >
           {action}
         </ComposerBoxesSend>
@@ -320,7 +310,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   isEditingQueuedMessage = false,
   onSubmitMessage,
   onResume,
-  onBoxesPendingResultsChange,
   onPreviousPendingQuestion,
   onInterrupt,
   compactBeforeSendTokens = null,
@@ -332,12 +321,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const m = useMessages();
   const formattingLocale = useFormattingLocale();
   const [boxesMenuOpen, setBoxesMenuOpen] = useState(false);
-  const [boxesPendingResults, setBoxesPendingResults] = useState(false);
-  const [boxesSendingResults, setBoxesSendingResults] = useState(false);
-  const handleBoxesPendingResults = useStableCallback((pending: boolean) => {
-    setBoxesPendingResults(pending);
-    onBoxesPendingResultsChange?.(pending);
-  });
+  const boxesPendingResults = useBoxesFailed(sendToBoxes?.draftTarget);
+  const boxesSendingResults = useBoxesSending(sendToBoxes?.draftTarget);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const pointerFocusProps = preserveComposerFocusOnPointerDown
     ? { onPointerDown: preventPointerFocus }
@@ -592,8 +577,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       <ComposerBoxesSend
         input={sendToBoxes}
         onOpenChange={setBoxesMenuOpen}
-        onPendingResultsChange={handleBoxesPendingResults}
-        onSendingResultsChange={setBoxesSendingResults}
         enabled={!isBusyOrHeld && hasSendableContent}
       >
         {submitWithTooltip}

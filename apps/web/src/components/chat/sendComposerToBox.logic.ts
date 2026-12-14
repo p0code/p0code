@@ -138,14 +138,20 @@ export function boxModel(
     );
   const preferred = resolveProjectSettings(settings, project.id, project).settings
     .defaultModelSelection;
+  const preferredProvider = preferred
+    ? usable.find((provider) => provider.instanceId === preferred.instanceId)
+    : undefined;
+  // Stay on the destination's default provider when only its default model is unusable.
+  const preferredModel =
+    preferred && preferredProvider && !modelUsable(preferredProvider, preferred.model)
+      ? firstUsableModel(preferredProvider)
+      : undefined;
   const fallback =
-    preferred &&
-    usable.some(
-      (provider) =>
-        provider.instanceId === preferred.instanceId && modelUsable(provider, preferred.model),
-    )
+    preferred && preferredProvider && modelUsable(preferredProvider, preferred.model)
       ? preferred
-      : resolveProjectDefaultProviderModelSelection(usable, settings, project.id);
+      : preferredProvider && preferredModel !== undefined
+        ? { instanceId: preferredProvider.instanceId, model: preferredModel }
+        : resolveProjectDefaultProviderModelSelection(usable, settings, project.id);
   const selection = matching
     ? { ...input.modelSelection, instanceId: matching.instanceId }
     : fallback;

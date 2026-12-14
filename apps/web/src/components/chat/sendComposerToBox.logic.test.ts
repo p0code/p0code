@@ -189,6 +189,21 @@ describe("box destinations", () => {
         defaultModelSelection: { instanceId: fallback.instanceId, model: "down-model" },
       }).selection.model,
     ).toBe("up-model");
+    expect(
+      boxModel(
+        requested,
+        target,
+        [{ ...fallback, instanceId: ProviderInstanceId.make("listed-first") }, subProviderProvider],
+        {
+          ...settings,
+          providerInstances: {
+            ...settings.providerInstances,
+            [ProviderInstanceId.make("listed-first")]: { driver: fallback.driver, enabled: true },
+          },
+          defaultModelSelection: { instanceId: fallback.instanceId, model: "down-model" },
+        },
+      ).selection,
+    ).toEqual({ instanceId: fallback.instanceId, model: "up-model" });
   });
 
   it("recognizes a recorded rejection after a wire round trip drops its tag", () => {

@@ -73,7 +73,6 @@ export interface ComposerBoxesInput {
   readonly driver: ProviderDriverKind;
   readonly runtimeMode: RuntimeMode;
   readonly promptEffort?: string | null;
-  readonly onBusyChange: (busy: boolean) => void;
 }
 
 export interface BoxLaunchAttempt {

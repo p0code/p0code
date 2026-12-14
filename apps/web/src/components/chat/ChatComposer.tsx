@@ -278,6 +278,7 @@ import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
+import { useBoxesFailed, useBoxesSending } from "./ComposerBoxesSend";
 import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import {
@@ -771,12 +772,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
   } = props;
-  const [isSendingToBoxes, setIsSendingToBoxes] = useState(false);
-  const [boxesResultsPending, setBoxesResultsPending] = useState(false);
-  const handleSendingToBoxesChange = useStableCallback((busy: boolean) => {
-    setIsSendingToBoxes(busy);
-    props.onSendingToBoxesChange?.(busy);
-  });
+  const isSendingToBoxes = useBoxesSending(composerDraftTarget);
+  const boxesResultsPending = useBoxesFailed(composerDraftTarget);
+  const { onSendingToBoxesChange } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ChatView gates preview-annotation sends on this composer's box-send state, which lives in an external store
+  useEffect(() => {
+    onSendingToBoxesChange?.(isSendingToBoxes);
+  }, [isSendingToBoxes, onSendingToBoxesChange]);
   const isSendBusy = isOrdinarySendBusy || isSendingToBoxes;
   const {
     activePendingProgress: incomingPendingProgress,
@@ -4388,7 +4390,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           promptEffort: selectedPromptEffort,
           driver: selectedProvider,
           runtimeMode: compatibleRuntimeMode,
-          onBusyChange: handleSendingToBoxesChange,
         }
       : undefined;
   const composerForm = (
@@ -4549,7 +4550,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {collapsedComposerImagePreviews}
                   <CollapsedComposerStopAction
                     sendToBoxes={sendToBoxesInput}
-                    onPendingResultsChange={setBoxesResultsPending}
                     sendToBoxesDisabled={isSendBusy || composerSendHeld || showResumeAction}
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
                     canOperateThread={canOperateThread}
@@ -4887,7 +4887,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       isPreparingWorktree={isPreparingWorktree}
                       hasSendableContent={hasMessageToSend || voiceInputActive}
                       canResume={showResumeAction}
-                      onBoxesPendingResultsChange={setBoxesResultsPending}
                       preserveComposerFocusOnPointerDown={isMobileViewport}
                       isEditingQueuedMessage={isEditingQueuedMessage}
                       onSubmitMessage={handleSubmitMessageStable}
