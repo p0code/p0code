@@ -253,6 +253,10 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
     applicationId: string,
   ) {
     const client = yield* clientFor(account);
+    if (client.origin !== origin)
+      return yield* new PluginError({
+        message: "This account now points to a different Dokploy server. Link it again.",
+      });
     const deployments = yield* client.deployments(applicationId);
     const present = new Set(deployments.map((item) => item.deploymentId));
     const claimedKey = `claimed:${origin}:${applicationId}`;
@@ -326,7 +330,11 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
       });
     return yield* appLock(account, stored.origin, stored.applicationId).withPermit(
       Effect.gen(function* () {
-        const { deployments } = yield* settle(account, stored.origin, stored.applicationId);
+        const { deployments, waiting } = yield* settle(
+          account,
+          stored.origin,
+          stored.applicationId,
+        );
         let receipt = yield* storedReceipt(account, id);
         const deployment = receipt.deploymentId
           ? deployments.find((item) => item.deploymentId === receipt.deploymentId)
@@ -340,7 +348,10 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
           receipt = { ...receipt, finalState };
           yield* write(account, `deployment:${id}`, receipt);
         }
-        const expired = !receipt.deploymentId && receipt.finalState === "error";
+        // Every upload still waiting for a record is on the list (including one being sent), so one
+        // that isn't was given up on, also by the build before waiting lists.
+        const expired =
+          !receipt.deploymentId && (receipt.finalState === "error" || !waiting.includes(id));
         return {
           receipt,
           deployment,
@@ -360,10 +371,13 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
     id: string,
     change: (receipt: Receipt) => Receipt,
   ) {
-    const stored = yield* storedReceipt(account, id);
+    // A receipt removed meanwhile (the account was unlinked) has nothing left to change.
+    const stored = yield* read(account, `deployment:${id}`, Receipt);
+    if (!stored) return;
     yield* appLock(account, stored.origin, stored.applicationId).withPermit(
       Effect.gen(function* () {
-        yield* write(account, `deployment:${id}`, change(yield* storedReceipt(account, id)));
+        const latest = yield* read(account, `deployment:${id}`, Receipt);
+        if (latest) yield* write(account, `deployment:${id}`, change(latest));
       }),
     );
   });
@@ -505,8 +519,8 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
         if (mappingKey)
           yield* write(input.account, mappingKey, { applicationId, initialized: true });
       }
-      uploading.add(deploymentId);
       const upload = yield* Effect.gen(function* () {
+        uploading.add(deploymentId);
         // Until Dokploy confirms the upload, treat it as possibly lost (also if p0code stops mid-upload).
         yield* locked.withPermit(
           Effect.gen(function* () {
