@@ -16,6 +16,7 @@ import {
 } from "@t3tools/shared/usageMerge";
 import {
   enumerateDays,
+  daysSpanYears,
   enumerateHourStarts,
   formatCount,
   formatPercent,
@@ -540,12 +541,20 @@ function ChartCard(props: {
           <Text className="text-xs text-foreground-tertiary">
             {props.isPast24Hours
               ? usageAxisHourLabel(props.days[0] ?? "", locale, props.timeZone)
-              : usageAxisDayLabel(props.sinceDay, locale)}
+              : usageAxisDayLabel(
+                  props.sinceDay,
+                  locale,
+                  daysSpanYears(props.sinceDay, props.untilDay),
+                )}
           </Text>
           <Text className="text-xs text-foreground-tertiary">
             {props.isPast24Hours
               ? usageAxisHourLabel(props.days[props.days.length - 1] ?? "", locale, props.timeZone)
-              : usageAxisDayLabel(props.untilDay, locale)}
+              : usageAxisDayLabel(
+                  props.untilDay,
+                  locale,
+                  daysSpanYears(props.sinceDay, props.untilDay),
+                )}
           </Text>
         </View>
         <View className="flex-row flex-wrap items-center gap-x-4 gap-y-1">
