@@ -131,6 +131,7 @@ import {
   composerStateAtPromptEnd,
   type ComposerSubmissionIntent,
   composerSubmissionIntentForKey,
+  enterFinishesDictation,
   type ComposerTrigger,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
@@ -2643,6 +2644,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event?.preventDefault();
       return false;
     }
+    // Enter while recording finishes the transcript into the composer; a second Enter sends.
+    // The send button still finishes and sends in one step.
+    if (voiceInputActive && options?.fromShortcut && speechInput.state.phase === "recording") {
+      event?.preventDefault();
+      void speechInput.stop();
+      return false;
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -2803,6 +2811,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     enabled: voiceInputActive && !speechInput.preparing,
     formRef: composerFormRef,
     onKeyDown: (event) => {
+      if (
+        enterFinishesDictation({ event, phase: speechInput.state.phase, isSoftwareKeyboardOpen })
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        void speechInput.stop();
+        return;
+      }
       const intent = composerSubmissionIntentForKey({
         event,
         keybindings,
@@ -2825,6 +2841,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           activeTurnDefault: followUpBehavior,
         }),
         intent,
+        { fromShortcut: true },
       );
     },
   });
