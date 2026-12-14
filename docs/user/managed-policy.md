@@ -278,14 +278,16 @@ starts the binary you set.
 ### Updates
 
 - `mode`: `auto` keeps the normal update flow. `off` stops p0code from checking for updates, for
-  machines that get p0code through device management.
+  machines that get p0code through device management. It also stops p0code from updating linked
+  p0server deploy servers.
 - `feedUrl`: p0code updates from your own mirror instead of GitHub: the desktop app, `p0 update`,
   and updates started from another device. Publish only the versions you have approved, laid out
   as on a GitHub release. The release's update files (`latest.yml`, `latest-mac.yml`,
   `latest-linux.yml`, `latest-linux-arm64.yml`, and their `nightly` versions if you allow nightly)
   and the desktop installers they list go at the URL's root. The release's `p0-*` archives and
   `SHA256SUMS` go under `v<version>/`.
-- `allowNightly: false`: the nightly channel is unavailable.
+- `allowNightly: false`: the nightly channel is unavailable, including for linked p0server deploy
+  servers.
 
 ## What a policy does not cover
 
