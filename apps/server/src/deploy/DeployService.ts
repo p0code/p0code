@@ -329,8 +329,17 @@ const make = Effect.gen(function* () {
     origin: "plugin",
     version: entry.manifest.version,
     description: entry.manifest.description,
-    // The plugin API requires every operation.
-    supportedOperations: ALL_DEPLOY_PROVIDER_OPERATIONS,
+    supportedOperations:
+      entry.provider?.descriptor.supportedOperations ?? ALL_DEPLOY_PROVIDER_OPERATIONS,
+    ...(entry.provider?.descriptor.supportedTargetKinds === undefined
+      ? {}
+      : { supportedTargetKinds: entry.provider.descriptor.supportedTargetKinds }),
+    ...(entry.provider?.descriptor.supportedSourceKinds === undefined
+      ? {}
+      : { supportedSourceKinds: entry.provider.descriptor.supportedSourceKinds }),
+    ...(entry.provider?.descriptor.link === undefined
+      ? {}
+      : { link: entry.provider.descriptor.link }),
   });
 
   const summarizeAccount = (
@@ -373,6 +382,9 @@ const make = Effect.gen(function* () {
       );
     }
     const { projectRoot, directory } = resolvedSource ?? (yield* resolveSource(input, mapping));
+    const projectName = path.basename(
+      (yield* workspace.projectRoot(input.projectId)) ?? projectRoot,
+    );
     const environment = input.environment ?? mapping.defaultEnvironment;
     const result = yield* provider
       .deploy({
@@ -383,6 +395,7 @@ const make = Effect.gen(function* () {
           kind: input.sourceKind,
           projectId: input.projectId,
           projectRoot,
+          projectName,
           directory,
           ...(input.branch === undefined ? {} : { branch: input.branch }),
           ...(providerConfigHash === undefined ? {} : { providerConfigHash }),
@@ -722,20 +735,6 @@ const make = Effect.gen(function* () {
         if (account.pluginId !== input.pluginId) {
           return yield* fail("unknown-account", "This account belongs to another provider.");
         }
-        if (
-          (input.label !== undefined && input.label !== account.label) ||
-          (input.teamId !== undefined && input.teamId !== account.teamId)
-        ) {
-          yield* store.updateAccount(account.id, {
-            ...(input.label === undefined ? {} : { label: input.label }),
-            ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
-          });
-          account = {
-            ...account,
-            ...(input.label === undefined ? {} : { label: input.label }),
-            ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
-          };
-        }
       } else {
         const activeProfileId = yield* activeProfile;
         account = {
@@ -751,7 +750,10 @@ const make = Effect.gen(function* () {
       }
       const result = yield* provider
         .link({
-          account: refOf(account),
+          account: {
+            ...refOf(account),
+            ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
+          },
           ...(input.token === undefined ? {} : { token: input.token }),
         })
         .pipe(
@@ -759,8 +761,11 @@ const make = Effect.gen(function* () {
           // A new account the provider refused is not kept.
           Effect.tapError(() => (created ? store.deleteAccount(account.id) : Effect.void)),
         );
-      if (result._tag === "linked" && result.teamId !== undefined && account.teamId === null) {
-        yield* store.updateAccount(account.id, { teamId: result.teamId });
+      if (result._tag === "linked") {
+        yield* store.updateAccount(account.id, {
+          label: input.label ?? account.label,
+          teamId: result.teamId ?? input.teamId ?? account.teamId,
+        });
       }
       return { accountId: account.id, result };
     }),
@@ -928,7 +933,12 @@ const make = Effect.gen(function* () {
     domains: Effect.fn("DeployService.domains")(function* (projectId) {
       const { mapping, ref, provider } = yield* requireMapping(projectId, false);
       return yield* provider
-        .listDomains({ account: ref, target: { kind: mapping.targetKind, id: mapping.targetId } })
+        .listDomains({
+          account: ref,
+          target: { kind: mapping.targetKind, id: mapping.targetId },
+          projectId,
+          environment: mapping.defaultEnvironment,
+        })
         .pipe(Effect.mapError(providerFailed()));
     }),
     projectRoot: workspace.projectRoot,

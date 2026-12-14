@@ -1,0 +1,29 @@
+{
+  "name": "@t3tools/deploy-dokploy",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@balena/dockerignore": "1.0.2",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/plugin-api": "workspace:*",
+    "effect": "catalog:",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

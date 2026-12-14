@@ -27,6 +27,7 @@ import {
   type PluginServices,
   type StartedDeployProvider,
 } from "@t3tools/plugin-api";
+import { createDokployDeployProvider } from "@t3tools/deploy-dokploy";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -34,6 +35,10 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -66,6 +71,76 @@ import { DockerDeploy } from "./docker/DockerDeploy.ts";
 import { P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 
 const TOKEN = "tok-SECRET-4242";
+
+it.effect("Dokploy deploy metadata works with the host secret-store key restrictions", () =>
+  Effect.gen(function* () {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped();
+    yield* fs.writeFileString(path.join(root, "index.html"), "test");
+    const http = HttpClient.make((request) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(
+            JSON.stringify(
+              request.url.endsWith("application.dropDeployment")
+                ? true
+                : request.url.endsWith("application.one")
+                  ? { applicationId: "app", domains: [] }
+                  : [],
+            ),
+            { headers: { "content-type": "application/json" } },
+          ),
+        ),
+      ),
+    );
+    const provider = yield* createDokployDeployProvider({
+      storage: {
+        get: (key) =>
+          secrets.get(`plugin-dokploy-${key}`).pipe(
+            Effect.map(Option.map((bytes) => new TextDecoder().decode(bytes))),
+            Effect.mapError(() => new PluginError({ message: "Host storage read failed." })),
+          ),
+        set: (key, value) =>
+          secrets
+            .set(`plugin-dokploy-${key}`, new TextEncoder().encode(value))
+            .pipe(
+              Effect.mapError(() => new PluginError({ message: "Host storage write failed." })),
+            ),
+        remove: (key) =>
+          secrets
+            .remove(`plugin-dokploy-${key}`)
+            .pipe(
+              Effect.mapError(() => new PluginError({ message: "Host storage removal failed." })),
+            ),
+      },
+    }).pipe(Effect.provideService(HttpClient.HttpClient, http));
+    const account = { accountId: "host-storage-proof", teamId: "https://dokploy.example.test" };
+    yield* provider.link({ account, token: TOKEN });
+    const deployed = yield* provider.deploy({
+      account,
+      target: { kind: "docker-app", id: "app" },
+      source: { kind: "local-build", projectRoot: root },
+      environment: "production",
+    });
+    assert.equal(
+      (yield* provider.deploymentStatus({ account, deploymentId: deployed.deploymentId })).state,
+      "queued",
+    );
+    yield* provider.unlink(account);
+    assert.equal((yield* provider.status(account)).state, "unlinked");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      ServerSecretStore.layer.pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "dokploy-host-storage-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
 const manifest = (id: string, capabilities: PluginManifest["capabilities"]): PluginManifest => ({
   id,
   name: `${id} plugin`,
@@ -88,7 +163,20 @@ const lastCall = (call: string) => calls.filter((entry) => entry.call === call).
  */
 const fakeProvider = defineDeployProvider({
   manifest: manifest("fake-deploy", ["deploy:provider", "network:outbound"]),
-  provider: { id: "fake", label: "Fake Cloud", icon: "cloud" },
+  provider: {
+    id: "fake",
+    label: "Fake Cloud",
+    icon: "cloud",
+    supportedOperations: ["link", "status"],
+    supportedSourceKinds: ["local-build"],
+    supportedTargetKinds: ["pages", "worker"],
+    link: {
+      accountIdLabel: "Server URL",
+      accountIdPlaceholder: "https://example.test",
+      tokenLabel: "API key",
+      hint: "Use a server key.",
+    },
+  },
   start: Effect.gen(function* () {
     const { storage } = yield* PluginContext;
     const tokenKey = (account: DeployAccountRef) => `token:${account.accountId}`;
@@ -116,7 +204,11 @@ const fakeProvider = defineDeployProvider({
             Effect.as({
               _tag: "linked" as const,
               accountLabel: `team-${account.teamId ?? "personal"}`,
-              ...(account.teamId === undefined ? { teamId: "team_found" } : {}),
+              ...(token.endsWith("-canonical")
+                ? { teamId: "team_normalized" }
+                : account.teamId === undefined
+                  ? { teamId: "team_found" }
+                  : {}),
               ...(token.includes("noscope") ? { warnings: scopeWarning } : {}),
             }),
           );
@@ -421,6 +513,28 @@ describe("DeployService", () => {
   });
 
   it.layer(layerFor([fakeProvider, offProvider]))((it) => {
+    it.effect("carries plugin-supplied link fields and supported operations to clients", () =>
+      Effect.gen(function* () {
+        const deploy = yield* enable;
+        const summary = (yield* deploy.overview).providers.find(
+          (provider) => provider.pluginId === "fake-deploy",
+        );
+        assert.deepStrictEqual(summary?.link, {
+          accountIdLabel: "Server URL",
+          accountIdPlaceholder: "https://example.test",
+          tokenLabel: "API key",
+          hint: "Use a server key.",
+        });
+        assert.deepStrictEqual(summary?.supportedSourceKinds, ["local-build"]);
+        assert.deepStrictEqual(summary?.supportedTargetKinds, ["pages", "worker"]);
+        assert.deepStrictEqual(summary?.supportedOperations, ["link", "status"]);
+        const invalid = checkDeployProvider(
+          { id: "invalid", label: "Invalid", supportedOperations: ["invalid" as never] },
+          offStub(),
+        );
+        assert.deepStrictEqual(invalid.descriptor.supportedOperations, []);
+      }),
+    );
     it.effect("links several named accounts of one provider, each expiring on its own", () =>
       Effect.gen(function* () {
         const personal = yield* linkAccount({ label: "Personal" });
@@ -473,6 +587,45 @@ describe("DeployService", () => {
           "unknown-account",
         );
       }),
+    );
+
+    it.effect(
+      "changes relink metadata only after validation and prefers the normalized provider scope",
+      () =>
+        Effect.gen(function* () {
+          const linked = yield* linkAccount({ label: "Original", teamId: "original-team" });
+          const deploy = yield* DeployService;
+          yield* deploy.mapProject({ projectId: PROJECT, mapping: target(linked.accountId) });
+          const before = (yield* deploy.overview).accounts.find(
+            (item) => item.id === linked.accountId,
+          );
+          const failed = yield* deploy
+            .link({
+              pluginId: "fake-deploy",
+              accountId: linked.accountId,
+              teamId: "invalid-origin",
+              label: "Changed",
+              token: "bad-token",
+            })
+            .pipe(Effect.result);
+          assert.equal(failed._tag, "Failure");
+          assert.deepEqual(
+            (yield* deploy.overview).accounts.find((item) => item.id === linked.accountId),
+            before,
+          );
+          yield* deploy.link({
+            pluginId: "fake-deploy",
+            accountId: linked.accountId,
+            teamId: "raw-team",
+            token: `${TOKEN}-canonical`,
+          });
+          assert.equal(
+            (yield* deploy.overview).accounts.find((item) => item.id === linked.accountId)?.teamId,
+            "team_normalized",
+          );
+          assert.equal((yield* deploy.overview).mappings[PROJECT]?.accountId, linked.accountId);
+          yield* deploy.unlink(linked.accountId);
+        }),
     );
 
     it.effect("keeps no new account the provider refused, and starts a pending sign-in", () =>
@@ -558,6 +711,7 @@ describe("DeployService", () => {
             kind: "git",
             projectId: PROJECT,
             projectRoot: ROOT,
+            projectName: "acme",
             directory: ROOT,
             branch: "main",
           },
@@ -594,6 +748,12 @@ describe("DeployService", () => {
         assert.deepStrictEqual(yield* deploy.domains(PROJECT), [
           { name: "acme.app", verified: true },
         ]);
+        assert.deepStrictEqual(lastCall("listDomains"), {
+          account: { accountId, teamId: "team_m" },
+          target: { kind: "worker", id: "api" },
+          projectId: PROJECT,
+          environment: "production",
+        });
 
         // A deploy must name the account the project is mapped to.
         const other = yield* linkAccount({ label: "Other" });
@@ -653,6 +813,7 @@ describe("DeployService", () => {
           kind: "local-build",
           projectId: PROJECT,
           projectRoot: ROOT,
+          projectName: "acme",
           directory: `${ROOT}/apps/web`,
         });
         yield* deploy.start({
@@ -691,6 +852,7 @@ describe("DeployService", () => {
           kind: "local-build",
           projectId: PROJECT,
           projectRoot: "/work/acme-wt/feature",
+          projectName: "acme",
           directory: "/work/acme-wt/feature/apps/web",
         });
 
