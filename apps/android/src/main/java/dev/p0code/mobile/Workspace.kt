@@ -10,6 +10,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+data class RelayView(
+    val linked: Boolean = false,
+    val connected: Boolean = false,
+    val slug: String = "",
+    val relayUrl: String = "",
+    val publicOrigin: String = "",
+    val certificate: String = "unlinked",
+    val problem: String = "",
+)
+
 class Workspace(app: Application) : AndroidViewModel(app) {
     private val machines = Machines(app)
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -30,10 +40,34 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         private set
     var messages by mutableStateOf(listOf<Message>())
     var pending by mutableStateOf(false)
-    var draft by mutableStateOf("")
+    private var homeDraft by mutableStateOf("")
+    private var reply by mutableStateOf("")
+    var draft: String
+        get() = if (thread.isEmpty()) homeDraft else reply
+        set(value) {
+            if (thread.isEmpty()) homeDraft = value else reply = value
+        }
     var creating by mutableStateOf(false)
     var project by mutableStateOf<Project?>(null)
     var model by mutableStateOf<Model?>(null)
+
+    /** The host's own name from server.getConfig, once it arrives. */
+    var machine by mutableStateOf("")
+        private set
+    /** The host advertises `capabilities.selfRelay`. */
+    var selfRelay by mutableStateOf(false)
+        private set
+    var relay by mutableStateOf<RelayView?>(null)
+        private set
+    var relayLoading by mutableStateOf(false)
+        private set
+    var relayBusy by mutableStateOf(false)
+        private set
+    /** The host refused relay management because this session lacks relay:write. */
+    var relayDenied by mutableStateOf(false)
+        private set
+    var relayNotice by mutableStateOf("")
+        private set
 
     private var socket: WebSocket? = null
     private var connection: Job? = null
@@ -44,7 +78,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private var configId = -1
     private var transcriptId = -1
     private var actionId = -1
+    private var relayId = -1
     private var action = ""
+    private var relayAction = ""
     private var heartbeat: Job? = null
 
     fun forget(host: String) {
@@ -52,7 +88,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         saved = machines.list()
     }
 
-    fun disconnect() {
+    fun disconnect(keepDraft: Boolean = false) {
         connection?.cancel()
         heartbeat?.cancel()
         socket?.cancel()
@@ -67,16 +103,26 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         threads = emptyList()
         messages = emptyList()
         catalog = emptyList()
-        draft = ""
+        reply = ""
+        if (!keepDraft) homeDraft = ""
         creating = false
         project = null
         model = null
         inbox = Inbox()
         transcript = Transcript()
+        machine = ""
+        selfRelay = false
+        relay = null
+        relayLoading = false
+        relayBusy = false
+        relayDenied = false
+        relayNotice = ""
+        relayAction = ""
+        relayId = -1
     }
 
     fun connect(host: String, pairing: Pairing? = null) {
-        disconnect()
+        disconnect(keepDraft = true)
         connecting = true
         connection = viewModelScope.launch {
             try {
@@ -115,7 +161,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         thread = id
         transcript = Transcript()
         messages = emptyList()
-        draft = ""
+        reply = ""
         creating = false
         transcriptId = if (id.isEmpty()) -1 else request("orchestration.subscribeThread",
             json("threadId" to id, "requestCompletionMarker" to true))
@@ -133,16 +179,47 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun submit() {
         val text = draft.trim()
         if (text.isEmpty() || pending || !connected) return
-        val payload = if (creating) launchPayload(project?.id ?: return, model ?: return, text)
-            else sendPayload(thread, text)
+        val payload = if (creating) {
+            launchPayload(project?.id ?: return, model ?: return, text)
+        } else {
+            if (thread.isEmpty()) return
+            sendPayload(thread, text)
+        }
         action = if (creating) "launchThread" else "dispatchCommand"
         pending = true
         actionId = request("orchestration.$action", payload)
     }
 
+    fun refreshRelay() {
+        if (!connected || !selfRelay || relayLoading || relayBusy) return
+        relayLoading = true
+        relayAction = "status"
+        relayNotice = ""
+        relayId = request("relay.status")
+    }
+
+    fun linkRelay(relayUrl: String, token: String) {
+        if (!connected || !selfRelay || relayLoading || relayBusy) return
+        val url = relayUrl.trim()
+        val credential = token.trim()
+        if (url.isEmpty() || credential.isEmpty()) return
+        relayBusy = true
+        relayAction = "link"
+        relayNotice = ""
+        relayId = request("relay.link", json("relayUrl" to url, "token" to credential))
+    }
+
+    fun unlinkRelay() {
+        if (!connected || !selfRelay || relayLoading || relayBusy) return
+        relayBusy = true
+        relayAction = "unlink"
+        relayNotice = ""
+        relayId = request("relay.unlink")
+    }
+
     private fun lost(reason: String = "Connection lost. Reconnect to refresh your threads.") {
         val uncertain = pending
-        disconnect()
+        disconnect(keepDraft = true)
         error = if (uncertain) "Connection lost. Check the thread before sending again." else reason
     }
 
@@ -157,6 +234,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     threads = inbox.threads.values.sortedByDescending { it.updated }
                     connecting = false
                     connected = true
+                    if (selfRelay && relay == null) refreshRelay()
                 } else if (id == transcriptId) {
                     values.forEach(transcript::apply)
                     messages = transcript.visible()
@@ -169,7 +247,34 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 when (id) {
                     shellId -> lost("Cannot load this machine. Check access or pair again.")
                     transcriptId -> { open(""); error = "This thread is unavailable." }
-                    configId -> if (ok) catalog = models(exit.getJSONObject("value"))
+                    configId -> if (ok) {
+                        val config = exit.getJSONObject("value")
+                        catalog = models(config)
+                        val environment = config.optJSONObject("environment")
+                        machine = environment?.string("label").orEmpty()
+                        selfRelay = environment?.optJSONObject("capabilities")?.optBoolean("selfRelay") == true
+                        if (selfRelay) refreshRelay()
+                    }
+                    relayId -> {
+                        val action = relayAction
+                        relayAction = ""
+                        relayLoading = false
+                        relayBusy = false
+                        if (ok) {
+                            relay = relayResult(action, exit)
+                            relayDenied = false
+                            relayNotice = when (action) {
+                                "link" -> "Relay linked."
+                                "unlink" -> "Relay unlinked."
+                                else -> relay?.problem.orEmpty()
+                            }
+                        } else {
+                            relayDenied = requiresRelayScope(exit)
+                            relayNotice = if (relayDenied) {
+                                "This sign-in can't manage the relay. Pair again with full access."
+                            } else failureMessage(exit)
+                        }
+                    }
                     actionId -> {
                         pending = false
                         if (!ok) error = "Request declined. Check access and the selected model."
@@ -230,3 +335,33 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         http.connectionPool.evictAll()
     }
 }
+
+private fun relayView(value: JSONObject) = RelayView(
+    linked = value.optBoolean("linked"),
+    connected = value.optBoolean("connected"),
+    slug = value.string("slug"),
+    relayUrl = value.string("relayUrl"),
+    publicOrigin = value.string("publicOrigin"),
+    certificate = value.string("certificate").ifBlank { "unlinked" },
+    problem = value.string("problem"),
+)
+
+private fun causeErrors(exit: JSONObject): List<JSONObject> {
+    val cause = exit.optJSONArray("cause") ?: return emptyList()
+    return List(cause.length()) { index ->
+        cause.optJSONObject(index)?.optJSONObject("error")
+    }.filterNotNull()
+}
+
+private fun requiresRelayScope(exit: JSONObject) = causeErrors(exit).any {
+    it.string("_tag") == "EnvironmentAuthorizationError" || it.string("requiredScope").isNotEmpty()
+}
+
+private fun failureMessage(exit: JSONObject): String {
+    val message = causeErrors(exit).firstOrNull()?.string("message").orEmpty()
+    return message.ifBlank { "The host refused this request. Check access and try again." }
+}
+
+// relay.unlink has a void result. Only link and status return a SelfRelayStatus.
+internal fun relayResult(action: String, exit: JSONObject): RelayView =
+    if (action == "unlink") RelayView() else relayView(exit.getJSONObject("value"))
