@@ -1,4 +1,5 @@
 import { isListedThreadLineage } from "@t3tools/contracts";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import {
   resolveThreadWorkingStartedAt,
   threadRuntimeCanArchive,
@@ -16,6 +17,7 @@ import {
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
+import { isLatestRunSettled } from "../../session-logic";
 import { movedThreadCopyKeys } from "@t3tools/client-runtime/state/threads";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 
@@ -74,6 +76,8 @@ export interface BoardThreadDerived<T extends BoardThreadInput = BoardThreadInpu
   readonly status: ThreadListStatus;
   readonly isUnread: boolean;
   readonly isWoke: boolean;
+  /** A settled run whose plan awaits approval, which the sidebar shows as Plan Ready. */
+  readonly isPlanReady: boolean;
   /** The shell-authored wake time to acknowledge, or null when the thread is not woke. */
   readonly wokeAt: string | null;
 }
@@ -148,15 +152,22 @@ export function deriveBoardThread<T extends BoardThreadInput>(
     lastVisitedAt,
     latestRunCompletedAt: thread.latestRun?.completedAt ?? null,
   });
+  // A settled run with a plan to approve has nothing running, so the row status
+  // says "ready"; the sidebar still shows Plan Ready and the board must too.
+  const isPlanReady =
+    !thread.hasPendingUserInput &&
+    thread.interactionMode === "plan" &&
+    isLatestRunSettled(thread.latestRun, thread.runtime) &&
+    thread.hasActionableProposedPlan;
   const column: BoardColumnId =
-    NEEDS_YOU_STATUSES.has(status) || isWoke
+    NEEDS_YOU_STATUSES.has(status) || isWoke || isPlanReady
       ? "needsYou"
       : isActivelyWorking(status, thread)
         ? "working"
         : isUnread
           ? "done"
           : "idle";
-  return { thread, column, status, isUnread, isWoke, wokeAt };
+  return { thread, column, status, isUnread, isWoke, isPlanReady, wokeAt };
 }
 
 /** Activity time descending, so the freshest work leads its column. */
@@ -365,6 +376,7 @@ export type BoardActivity =
   | { readonly kind: "failed" }
   | { readonly kind: "limited" }
   | { readonly kind: "woke" }
+  | { readonly kind: "planReady" }
   | { readonly kind: "goal" }
   | { readonly kind: "waitingOnThread" }
   | { readonly kind: "task"; readonly text: string }
@@ -377,9 +389,10 @@ const MAX_ACTIVITY_TEXT_LENGTH = 90;
 
 function truncateActivityText(text: string): string {
   const trimmed = text.trim().replace(/\s+/g, " ");
-  return trimmed.length <= MAX_ACTIVITY_TEXT_LENGTH
-    ? trimmed
-    : `${trimmed.slice(0, MAX_ACTIVITY_TEXT_LENGTH - 1)}…`;
+  if (trimmed.length <= MAX_ACTIVITY_TEXT_LENGTH) return trimmed;
+  const limit = MAX_ACTIVITY_TEXT_LENGTH - 1;
+  const end = splitsSurrogatePair(trimmed, limit) ? limit - 1 : limit;
+  return `${trimmed.slice(0, end)}…`;
 }
 
 /**
@@ -387,7 +400,7 @@ function truncateActivityText(text: string): string {
  * never loads a thread's projection just to fill a card line.
  */
 export function boardActivity(derived: BoardThreadDerived): BoardActivity {
-  const { thread, status, isUnread, isWoke } = derived;
+  const { thread, status, isUnread, isWoke, isPlanReady } = derived;
   switch (status) {
     case "approval":
       return { kind: "approval" };
@@ -414,11 +427,11 @@ export function boardActivity(derived: BoardThreadDerived): BoardActivity {
       if (taskText !== undefined && taskText.trim().length > 0) {
         return { kind: "task", text: truncateActivityText(taskText) };
       }
-      if (status === "waiting") return { kind: "working" };
-      return { kind: status === "working" ? "working" : "preparing" };
+      return { kind: "working" };
     }
     case "ready":
       if (isWoke) return { kind: "woke" };
+      if (isPlanReady) return { kind: "planReady" };
       return isUnread ? { kind: "done" } : { kind: "idle" };
   }
 }
@@ -459,7 +472,12 @@ export function boardPullRequest(
       stateKnown: snapshot !== null,
     };
   }
-  const fallback = thread.linkedPullRequest ?? thread.branchPullRequest ?? null;
+  // With multiple links the server is the only source; a bare legacy link would
+  // badge a pull request the sidebar no longer shows for this thread.
+  const fallback =
+    (supportsMultiplePullRequests ? null : thread.linkedPullRequest) ??
+    thread.branchPullRequest ??
+    null;
   if (fallback === null) return null;
   return {
     number: fallback.number,

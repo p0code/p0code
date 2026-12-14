@@ -2,6 +2,8 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  TouchSensor,
+  closestCenter,
   useDraggable,
   useDroppable,
   useSensor,
@@ -30,9 +32,11 @@ import { msg, part, plural, T, useGT, useMessages, type Msg } from "gt-react";
 import { Fragment, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import { workspaceAreaProps } from "~/lib/workspaceFocus";
+import { isElectron } from "~/env";
 import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
 import { useThreadActions } from "../../hooks/useThreadActions";
-import { useNowMinute } from "../../hooks/useNowMinute";
+import { useSnoozeWakeClock } from "../Sidebar.logic";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -63,6 +67,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { SidebarInset } from "../ui/sidebar";
 import {
   applyBoardFilters,
   boardActivity,
@@ -179,6 +185,8 @@ function ActivityText(props: { readonly activity: BoardActivity }) {
       return <>{gt`Usage limit reached`}</>;
     case "woke":
       return <>{gt`Woke from snooze`}</>;
+    case "planReady":
+      return <>{gt`Plan Ready`}</>;
     case "goal":
       return <>{gt`Working on a goal`}</>;
     case "waitingOnThread":
@@ -490,8 +498,6 @@ export function AgentsBoardPage() {
   const [preferences, setPreferences] = useState<AgentsBoardPreferences>(
     readAgentsBoardPreferences,
   );
-  const nowMinute = useNowMinute();
-  const now = `${nowMinute}:00.000Z`;
   const localVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const delegatedUnderParent = useDelegatedUnderParent();
   const profileShells = useProfileThreads(useQuietThreadShells());
@@ -518,6 +524,9 @@ export function AgentsBoardPage() {
     saveAgentsBoardPreferences(next);
   };
 
+  // Snooze deadlines, not a ticking clock: the page re-renders when a wake
+  // comes due (and on shell pushes), so a settled board does no per-minute work.
+  const now = new Date(useSnoozeWakeClock(profileShells)).toISOString();
   const derived = buildBoardColumns(shells, {
     now,
     lastVisitedAtOf: (thread) =>
@@ -527,6 +536,12 @@ export function AgentsBoardPage() {
       ),
   }).derived;
   const childCounts = boardChildCounts(profileShells, now);
+  const projectByScopedKey = new Map<string, (typeof projects)[number]>(
+    projects.map((project) => [`${project.environmentId}:${project.id}`, project]),
+  );
+  const environmentLabelById = new Map(
+    environments.map((environment) => [environment.environmentId, environment.label] as const),
+  );
 
   const logicalKeyByScopedKey = new Map<string, string>(
     projectGroups.flatMap((group) =>
@@ -542,24 +557,9 @@ export function AgentsBoardPage() {
     const scopedKey = boardScopedProjectKey(derivedEntry.thread);
     const logicalKey = logicalKeyByScopedKey.get(scopedKey);
     if (logicalKey !== undefined) return projectLabelByKey.get(logicalKey) ?? null;
-    const project = projects.find(
-      (candidate) =>
-        candidate.environmentId === derivedEntry.thread.environmentId &&
-        candidate.id === derivedEntry.thread.projectId,
-    );
+    const project = projectByScopedKey.get(scopedKey);
     return project && !project.isScratch ? project.title : null;
   };
-
-  const filters = {
-    projectKey: preferences.projectKey,
-    providerInstanceId: preferences.providerInstanceId,
-    environmentId: preferences.environmentId,
-  };
-  const filtered = applyBoardFilters(derived, filters, logicalKeyByScopedKey);
-  const hasActiveFilters =
-    filters.projectKey !== null ||
-    filters.providerInstanceId !== null ||
-    filters.environmentId !== null;
 
   const buildOptions = (
     values: ReadonlyArray<{ readonly value: string; readonly label: string }>,
@@ -595,14 +595,30 @@ export function AgentsBoardPage() {
   const environmentOptions = buildOptions(
     derived.map((entry) => ({
       value: entry.thread.environmentId,
-      label:
-        environments.find((env) => env.environmentId === entry.thread.environmentId)?.label ??
-        entry.thread.environmentId,
+      label: environmentLabelById.get(entry.thread.environmentId) ?? entry.thread.environmentId,
     })),
   );
 
+  // A saved filter whose project, provider or environment has left the board
+  // must not hide every card: drop it here so the trigger and the cards agree.
+  const validFilter = (value: string | null, options: ReadonlyArray<BoardFilterOption>) =>
+    value !== null && options.some((option) => option.value === value) ? value : null;
+  const filters = {
+    projectKey: validFilter(preferences.projectKey, projectOptions),
+    providerInstanceId: validFilter(preferences.providerInstanceId, providerOptions),
+    environmentId: validFilter(preferences.environmentId, environmentOptions),
+  };
+  const filtered = applyBoardFilters(derived, filters, logicalKeyByScopedKey);
+  const hasActiveFilters =
+    filters.projectKey !== null ||
+    filters.providerInstanceId !== null ||
+    filters.environmentId !== null;
+
   const showEnvironment = environments.length > 1;
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
 
   const openThread = (derivedEntry: BoardThreadDerived) => {
     void navigate({
@@ -656,6 +672,12 @@ export function AgentsBoardPage() {
     });
     if (action.kind === "archive") void archiveDerived(dragged);
     else if (action.kind === "markRead") markRead(dragged);
+    else if (target === "archive") {
+      toastManager.add({
+        type: "error",
+        title: gt`Cannot archive while the provider is active.`,
+      });
+    }
   };
 
   const renderCard = (derivedEntry: BoardThreadDerived) => {
@@ -669,8 +691,7 @@ export function AgentsBoardPage() {
         projectLabel={projectLabelFor(derivedEntry)}
         environmentLabel={
           showEnvironment
-            ? (environments.find((env) => env.environmentId === derivedEntry.thread.environmentId)
-                ?.label ?? null)
+            ? (environmentLabelById.get(derivedEntry.thread.environmentId) ?? null)
             : null
         }
         machineKind={machinesById.get(derivedEntry.thread.environmentId) ?? "server"}
@@ -699,187 +720,195 @@ export function AgentsBoardPage() {
   const workingCount = filtered.filter((entry) => entry.column === "working").length;
 
   return (
-    <DndContext
-      sensors={sensors}
-      onDragStart={(event) => {
-        const key = String(event.active.id);
-        setActiveDerived(derived.find((entry) => threadKeyOf(entry) === key) ?? null);
-      }}
-      onDragEnd={onDragEnd}
-      onDragCancel={() => setActiveDerived(null)}
+    <SidebarInset
+      {...workspaceAreaProps("board", 1)}
+      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <div className="flex min-h-full flex-col">
-        <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-5 py-2">
-          <WorkspaceBreadcrumb ariaLabel={gt`Agents board breadcrumb`}>
-            <WorkspaceBreadcrumbItem>
-              <h1 className="flex items-center gap-1.5">
-                <SquareKanbanIcon className="size-4" aria-hidden />
-                <T>Agents board</T>
-              </h1>
-            </WorkspaceBreadcrumbItem>
-          </WorkspaceBreadcrumb>
-          <span className="ms-auto hidden text-xs text-muted-foreground sm:block">
-            {gt`${{ needsYou: needsYouCount }} ${plural(
-              { n: needsYouCount },
-              { one: "needs you", other: "need you" },
-            )} · ${{ working: workingCount }} working`}
-          </span>
-        </header>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragStart={(event) => {
+          const key = String(event.active.id);
+          setActiveDerived(derived.find((entry) => threadKeyOf(entry) === key) ?? null);
+        }}
+        onDragEnd={onDragEnd}
+        onDragCancel={() => setActiveDerived(null)}
+      >
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          <WorkspacePageHeader electron={isElectron} className="border-b">
+            <WorkspaceBreadcrumb ariaLabel={gt`Agents board breadcrumb`}>
+              <WorkspaceBreadcrumbItem current>
+                <h1 className="flex items-center gap-1.5">
+                  <SquareKanbanIcon className="size-4" aria-hidden />
+                  <T>Agents board</T>
+                </h1>
+              </WorkspaceBreadcrumbItem>
+            </WorkspaceBreadcrumb>
+            <span className="ms-auto hidden text-xs text-muted-foreground sm:block">
+              {gt`${{ needsYou: needsYouCount }} ${plural(
+                { n: needsYouCount },
+                { one: "needs you", other: "need you" },
+              )} · ${{ working: workingCount }} working`}
+            </span>
+          </WorkspacePageHeader>
 
-        <div className="flex flex-wrap items-center gap-2 px-5 pt-4">
-          <Button
-            size="sm"
-            variant={preferences.groupByProject ? "secondary" : "outline"}
-            aria-pressed={preferences.groupByProject}
-            onClick={() => updatePreferences({ groupByProject: !preferences.groupByProject })}
-          >
-            <T>Group by project</T>
-          </Button>
-          <BoardFilterSelect
-            label={gt`Project`}
-            allLabel={gt`All projects`}
-            value={filters.projectKey}
-            options={projectOptions}
-            onChange={(value) => updatePreferences({ projectKey: value })}
-          />
-          <BoardFilterSelect
-            label={gt`Provider`}
-            allLabel={gt`All providers`}
-            value={filters.providerInstanceId}
-            options={providerOptions}
-            onChange={(value) => updatePreferences({ providerInstanceId: value })}
-          />
-          <BoardFilterSelect
-            label={gt`Environment`}
-            allLabel={gt`All environments`}
-            value={filters.environmentId}
-            options={environmentOptions}
-            onChange={(value) => updatePreferences({ environmentId: value })}
-          />
-          {hasActiveFilters ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                updatePreferences({
-                  projectKey: null,
-                  providerInstanceId: null,
-                  environmentId: null,
-                })
-              }
-            >
-              <T>Clear filters</T>
-            </Button>
-          ) : null}
-          <span className="ms-auto text-xs text-muted-foreground tabular-nums">
-            {gt`${plural(
-              { count: filtered.length },
-              {
-                one: part`${{ count: filtered.length }} thread`,
-                other: part`${{ count: filtered.length }} threads`,
-              },
-            )}`}
-          </span>
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-6 px-5 pt-4 pb-24">
-          {!bootstrapped ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-hidden>
-              {BOARD_COLUMNS.map((columnId) => (
-                <Skeleton key={columnId} className="h-28 w-full" />
-              ))}
-            </div>
-          ) : derived.length === 0 ? (
-            <p className="py-12 text-center text-sm text-muted-foreground">
-              <T>No threads yet. Start a thread and it will show up here.</T>
-            </p>
-          ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 py-12 text-center">
-              <p className="text-sm text-muted-foreground">
-                <T>No threads match these filters.</T>
-              </p>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-none">
+            <div className="flex flex-wrap items-center gap-2 px-5 pt-4">
               <Button
                 size="sm"
-                variant="outline"
-                onClick={() =>
-                  updatePreferences({
-                    projectKey: null,
-                    providerInstanceId: null,
-                    environmentId: null,
-                  })
-                }
+                variant={preferences.groupByProject ? "secondary" : "outline"}
+                aria-pressed={preferences.groupByProject}
+                onClick={() => updatePreferences({ groupByProject: !preferences.groupByProject })}
               >
-                <T>Clear filters</T>
+                <T>Group by project</T>
               </Button>
+              <BoardFilterSelect
+                label={gt`Project`}
+                allLabel={gt`All projects`}
+                value={filters.projectKey}
+                options={projectOptions}
+                onChange={(value) => updatePreferences({ projectKey: value })}
+              />
+              <BoardFilterSelect
+                label={gt`Provider`}
+                allLabel={gt`All providers`}
+                value={filters.providerInstanceId}
+                options={providerOptions}
+                onChange={(value) => updatePreferences({ providerInstanceId: value })}
+              />
+              <BoardFilterSelect
+                label={gt`Environment`}
+                allLabel={gt`All environments`}
+                value={filters.environmentId}
+                options={environmentOptions}
+                onChange={(value) => updatePreferences({ environmentId: value })}
+              />
+              {hasActiveFilters ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    updatePreferences({
+                      projectKey: null,
+                      providerInstanceId: null,
+                      environmentId: null,
+                    })
+                  }
+                >
+                  <T>Clear filters</T>
+                </Button>
+              ) : null}
+              <span className="ms-auto text-xs text-muted-foreground tabular-nums">
+                {gt`${plural(
+                  { count: filtered.length },
+                  {
+                    one: part`${{ count: filtered.length }} thread`,
+                    other: part`${{ count: filtered.length }} threads`,
+                  },
+                )}`}
+              </span>
             </div>
-          ) : lanes !== null ? (
-            lanes.map((lane) => {
-              const label =
-                projectLabelByKey.get(lane.projectKey) ??
-                projects.find(
-                  (project) => `${project.environmentId}:${project.id}` === lane.projectKey,
-                )?.title ??
-                lane.projectKey;
-              const collapsed = collapsedLanes.has(lane.projectKey);
-              return (
-                <section key={lane.projectKey} aria-label={label}>
-                  <button
-                    type="button"
-                    aria-expanded={!collapsed}
-                    onClick={() => toggleLane(lane.projectKey)}
-                    className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                  >
-                    <ChevronDownIcon
-                      aria-hidden
-                      className={cn(
-                        "size-4 shrink-0 text-muted-foreground",
-                        collapsed && "-rotate-90",
-                      )}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{label}</span>
-                    <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                      {lane.count}
-                    </span>
-                  </button>
-                  {collapsed ? null : (
-                    <BoardColumnsRow
-                      laneKey={lane.projectKey}
-                      columns={lane.columns}
-                      renderCard={renderCard}
-                    />
-                  )}
-                </section>
-              );
-            })
-          ) : (
-            <BoardColumnsRow laneKey="all" columns={columns} renderCard={renderCard} />
-          )}
-        </div>
 
-        <ArchiveDropZone />
-      </div>
-      <DragOverlay>
-        {activeDerived === null ? null : (
-          <div className="flex items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-md">
-            <GripVerticalIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="max-w-64 truncate text-sm font-medium">
-              {activeDerived.thread.title}
-            </span>
+            <div className="flex min-h-0 flex-col gap-6 px-5 pt-4 pb-24">
+              {!bootstrapped ? (
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-hidden>
+                  {BOARD_COLUMNS.map((columnId) => (
+                    <Skeleton key={columnId} className="h-28 w-full" />
+                  ))}
+                </div>
+              ) : derived.length === 0 ? (
+                <p className="py-12 text-center text-sm text-muted-foreground">
+                  <T>No threads yet. Start a thread and it will show up here.</T>
+                </p>
+              ) : filtered.length === 0 ? (
+                <div className="flex flex-col items-center gap-3 py-12 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    <T>No threads match these filters.</T>
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      updatePreferences({
+                        projectKey: null,
+                        providerInstanceId: null,
+                        environmentId: null,
+                      })
+                    }
+                  >
+                    <T>Clear filters</T>
+                  </Button>
+                </div>
+              ) : lanes !== null ? (
+                lanes.map((lane) => {
+                  const label =
+                    projectLabelByKey.get(lane.projectKey) ??
+                    projectByScopedKey.get(lane.projectKey)?.title ??
+                    lane.projectKey;
+                  const collapsed = collapsedLanes.has(lane.projectKey);
+                  return (
+                    <section key={lane.projectKey} aria-label={label}>
+                      <button
+                        type="button"
+                        aria-expanded={!collapsed}
+                        onClick={() => toggleLane(lane.projectKey)}
+                        className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      >
+                        <ChevronDownIcon
+                          aria-hidden
+                          className={cn(
+                            "size-4 shrink-0 text-muted-foreground",
+                            collapsed && "-rotate-90",
+                          )}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                        <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                          {lane.count}
+                        </span>
+                      </button>
+                      {collapsed ? null : (
+                        <BoardColumnsRow
+                          laneKey={lane.projectKey}
+                          columns={lane.columns}
+                          renderCard={renderCard}
+                        />
+                      )}
+                    </section>
+                  );
+                })
+              ) : (
+                <BoardColumnsRow laneKey="all" columns={columns} renderCard={renderCard} />
+              )}
+            </div>
           </div>
-        )}
-      </DragOverlay>
-    </DndContext>
+
+          <ArchiveDropZone active={activeDerived !== null} />
+        </div>
+        <DragOverlay>
+          {activeDerived === null ? null : (
+            <div className="flex items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-md">
+              <GripVerticalIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="max-w-64 truncate text-sm font-medium">
+                {activeDerived.thread.title}
+              </span>
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
+    </SidebarInset>
   );
 }
 
-function ArchiveDropZone() {
+function ArchiveDropZone(props: { readonly active: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: "archive-zone" });
   return (
     <div
       ref={setNodeRef}
       data-board-archive-zone=""
+      aria-hidden={!props.active}
       className={cn(
         "pointer-events-none fixed inset-x-0 bottom-4 z-10 mx-auto flex w-fit items-center gap-2 rounded-full border border-dashed px-4 py-2 text-sm text-muted-foreground shadow-xs backdrop-blur",
+        props.active ? "opacity-100" : "opacity-0",
         isOver
           ? "border-destructive bg-destructive/10 text-destructive"
           : "border-border bg-background/80",

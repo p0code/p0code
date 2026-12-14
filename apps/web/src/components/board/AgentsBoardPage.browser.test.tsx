@@ -17,6 +17,9 @@ const state = vi.hoisted(() => ({
   projectId: "project-web",
   codexInstanceId: "codex",
   claudeInstanceId: "claude",
+  confirmThreadArchive: false,
+  confirmResult: true,
+  confirmCalls: 0,
 }));
 
 const environmentId = EnvironmentId.make(state.environmentId);
@@ -73,6 +76,32 @@ vi.mock(import("../../state/use-atom-command"), async (original) => {
   };
 });
 
+vi.mock(import("../../hooks/useSettings"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useClientSettings: ((selector?: (settings: { confirmThreadArchive: boolean }) => unknown) =>
+      selector
+        ? selector({ confirmThreadArchive: state.confirmThreadArchive })
+        : { confirmThreadArchive: state.confirmThreadArchive }) as never,
+  };
+});
+
+vi.mock(import("../../localApi"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    readLocalApi: (() => ({
+      dialogs: {
+        confirm: () => {
+          state.confirmCalls += 1;
+          return Promise.resolve(state.confirmResult);
+        },
+      },
+    })) as never,
+  };
+});
+
 vi.mock(import("../../hooks/useThreadActions"), async (original) => {
   const actual = await original();
   return {
@@ -106,14 +135,6 @@ vi.mock(import("../../hooks/useSupportsMultiplePullRequests"), async (original) 
   return {
     ...actual,
     useSupportsMultiplePullRequests: () => true,
-  };
-});
-
-vi.mock(import("../../hooks/useNowMinute"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    useNowMinute: () => new Date().toISOString().slice(0, 16),
   };
 });
 
@@ -209,12 +230,31 @@ function idleThread(): EnvironmentThreadShell {
   });
 }
 
+function wokeThread(): EnvironmentThreadShell {
+  return boardThread("thread-woke", "Check the wake", {
+    snoozedAt: "2026-02-13T09:00:00.000Z",
+    snoozedUntil: "2026-02-13T11:30:00.000Z",
+    lastVisitedAt: "2026-02-13T08:00:00.000Z",
+    latestRun: {
+      runId: RunId.make("run-woke"),
+      status: "completed",
+      requestedAt: "2026-02-13T07:00:00.000Z",
+      startedAt: "2026-02-13T07:00:00.000Z",
+      completedAt: "2026-02-13T07:00:00.000Z",
+      assistantMessageId: null,
+    },
+  });
+}
+
 /** Resets the board and gives the test a viewport wide enough for all four columns. */
 async function seedThreads() {
   state.threads = [approvalThread(), workingThread(), doneThread(), idleThread()];
   state.commands = [];
   state.archiveThread.mockClear();
   state.archiveThread.mockResolvedValue(AsyncResult.success(undefined));
+  state.confirmThreadArchive = false;
+  state.confirmResult = true;
+  state.confirmCalls = 0;
   localStorage.clear();
   await page.viewport(1280, 800);
 }
@@ -271,6 +311,44 @@ describe("AgentsBoardPage", () => {
       environmentId,
       threadId: ThreadId.make("thread-idle"),
     });
+  });
+
+  it("asks before archiving when the setting is on", async () => {
+    await seedThreads();
+    state.confirmThreadArchive = true;
+    state.confirmResult = false;
+    await using screen = await render(<AgentsBoardPage />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Archive Old idea" }));
+    await expect.poll(() => state.confirmCalls).toBe(1);
+    expect(state.archiveThread).not.toHaveBeenCalled();
+  });
+
+  it("archives after the archive confirmation", async () => {
+    await seedThreads();
+    state.confirmThreadArchive = true;
+    await using screen = await render(<AgentsBoardPage />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Archive Old idea" }));
+    await expect.poll(() => state.archiveThread.mock.calls.length).toBe(1);
+  });
+
+  it("clears a wake with the thread's own wake stamp", async () => {
+    await seedThreads();
+    state.threads = [wokeThread()];
+    await using screen = await render(<AgentsBoardPage />);
+
+    await expect.element(screen.getByRole("heading", { name: /Needs you/u })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Mark read Check the wake" }));
+    expect(state.commands).toEqual([
+      {
+        environmentId,
+        input: {
+          threadId: ThreadId.make("thread-woke"),
+          visitedAt: state.threads[0]!.snoozedUntil,
+        },
+      },
+    ]);
   });
 
   it("stops a working thread from its card", async () => {

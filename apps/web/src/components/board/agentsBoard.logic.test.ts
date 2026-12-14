@@ -166,6 +166,25 @@ describe("deriveBoardThread columns", () => {
     expect(seen.column).toBe("idle");
   });
 
+  it("puts a plan waiting for approval in Needs you", () => {
+    const derived = derive({
+      latestRun: completedRun(),
+      hasActionableProposedPlan: true,
+      interactionMode: "plan",
+      lastVisitedAt: AFTER,
+    });
+    expect(derived.isPlanReady).toBe(true);
+    expect(derived.column).toBe("needsYou");
+    expect(boardActivity(derived)).toEqual({ kind: "planReady" });
+  });
+
+  it("keeps a running thread on an unreachable machine in Working", () => {
+    const derived = derive({ runtime: runningRuntime(), connectionPhase: "offline" });
+    expect(derived.status).toBe("offline");
+    expect(derived.column).toBe("working");
+    expect(boardActivity(derived)).toEqual({ kind: "working" });
+  });
+
   it("puts a woke snoozed thread in Needs you", () => {
     const derived = derive({
       snoozedAt: "2026-02-13T09:00:00.000Z",
@@ -181,6 +200,17 @@ describe("deriveBoardThread columns", () => {
     const unread = derive({ latestRun: completedRun(), lastVisitedAt: AFTER });
     expect(unread.wokeAt).toBeNull();
     expect(unread.thread.updatedAt).toBe(BEFORE);
+  });
+
+  it("cuts a long activity line without splitting a surrogate pair", () => {
+    const derived = derive({
+      runtime: runningRuntime(),
+      pendingBackgroundTasks: [
+        { kind: "command", taskId: "task-1", command: `${"a".repeat(88)}😀b` },
+      ],
+    });
+    const activity = boardActivity(derived);
+    expect(activity).toEqual({ kind: "task", text: `${"a".repeat(88)}…` });
   });
 
   it("reads the current background task as the activity line", () => {
@@ -457,6 +487,7 @@ describe("boardPullRequest", () => {
       isDraft: false,
       stateKnown: false,
     });
+    expect(boardPullRequest(candidate, true)).toBeNull();
     expect(boardPullRequest(thread(), true)).toBeNull();
   });
 });
