@@ -67,17 +67,18 @@ it.each([
     selection: { start: 16, end: 16 },
     revision: 1,
   };
-  const record = vi.fn();
+  const configureRecording = vi.fn(async () => {});
+  const prepareToRecordAsync = vi.fn(async () => {});
   const controller = new VoiceInputController({
     recorder: {
       uri: "file:///acceptance.m4a",
-      prepareToRecordAsync: async () => {},
-      record,
+      prepareToRecordAsync,
+      record: () => {},
       stop: async () => {},
     },
     getTranscriber: () => transcriber,
     requestPermission: async () => ({ granted: true, canAskAgain: true }),
-    configureRecording: async () => {},
+    configureRecording,
     releaseRecording: async () => {},
     deleteRecording: () => {},
     readDraft: () => draft,
@@ -91,6 +92,6 @@ it.each([
   expect(commit).not.toHaveBeenCalled();
   expect(draft.text).toBe("Preserved draft.");
   expect(controller.currentState.error).toMatch(expected);
-  // The recorder prepares alongside the model, but recording never starts without it.
-  expect(record).toHaveBeenCalledTimes(phase === "preparation" ? 0 : 1);
+  expect(configureRecording).toHaveBeenCalledTimes(phase === "preparation" ? 0 : 1);
+  expect(prepareToRecordAsync).toHaveBeenCalledTimes(phase === "preparation" ? 0 : 1);
 });
