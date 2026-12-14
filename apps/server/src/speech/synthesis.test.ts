@@ -202,8 +202,8 @@ it.effect("lists ElevenLabs voices by name and sends its key only in its own hea
         : String(url).endsWith("/v1/models")
           ? Response.json([
               {
-                model_id: "eleven_multilingual_v2",
-                name: "Multilingual v2",
+                model_id: "eleven_v4_turbo",
+                name: "Eleven v4 Turbo",
                 can_do_text_to_speech: true,
               },
               {
@@ -241,13 +241,13 @@ it.effect("lists ElevenLabs voices by name and sends its key only in its own hea
       yield* service.setKey("elevenlabs", Redacted.make("speech-key"));
       expect(yield* service.synthesisModels("elevenlabs")).toMatchObject({
         apiKeyProvider: "elevenlabs",
-        defaultModel: "eleven_multilingual_v2",
+        defaultModel: "eleven_v4_turbo",
         speedAppliedByProvider: false,
         wordTimings: "provider",
         models: [
           {
-            id: "eleven_multilingual_v2",
-            name: "Multilingual v2",
+            id: "eleven_v4_turbo",
+            name: "Eleven v4 Turbo",
             voices: ["voice-123"],
             voiceNames: { "voice-123": "Rachel" },
           },
@@ -268,7 +268,7 @@ it.effect("lists ElevenLabs voices by name and sends its key only in its own hea
       );
       expect(JSON.parse(String(defaultInit?.body))).toEqual({
         text: "Read this reply.",
-        model_id: "eleven_multilingual_v2",
+        model_id: "eleven_v4_turbo",
       });
       const [chosenUrl, chosenInit] = upstream.mock.calls.at(-1)!;
       expect(String(chosenUrl)).toContain("/v1/text-to-speech/voice-123/stream/with-timestamps");
@@ -278,6 +278,87 @@ it.effect("lists ElevenLabs voices by name and sends its key only in its own hea
         CloudSpeech.layer.pipe(
           Layer.provide(NodeServices.layer),
           Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
+          Layer.provide(FetchHttpClient.layer),
+          Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+        ),
+      ),
+      Effect.provideService(FetchHttpClient.Fetch, upstream),
+    );
+  }),
+);
+
+it.effect("names the permission a restricted ElevenLabs key lacks, and an empty balance", () =>
+  Effect.gen(function* () {
+    // ElevenLabs' answers, verbatim but for the request id.
+    const refusal = (status: string, message: string) => ({
+      detail: { type: "authentication_error", code: "unauthorized", status, message },
+    });
+    const missing = (permission: string) =>
+      refusal(
+        "missing_permissions",
+        `The API key you used is missing the permission ${permission} to execute this operation.`,
+      );
+    let reply: () => Response = () => new Response(null, { status: 401 });
+    const upstream = vi.fn<typeof fetch>(async () => reply());
+    const answer = (body: unknown, status = 401) => {
+      reply = () =>
+        typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status });
+    };
+    yield* Effect.gen(function* () {
+      const service = yield* CloudSpeech.CloudSpeech;
+      const play = service
+        .stream("elevenlabs", {
+          text: "Read this.",
+          model: "",
+          voice: "",
+          speed: 1,
+          language: "en",
+        })
+        .pipe(Stream.runDrain, Effect.flip);
+      const catalogError = service
+        .synthesisModels("elevenlabs")
+        .pipe(Effect.map((catalog) => catalog.error));
+      yield* service.setKey("elevenlabs", Redacted.make("speech-key"));
+
+      answer(missing("voices_read"));
+      // Settings → Voice shows the catalog's error as it is.
+      expect(yield* catalogError).toBe(
+        "The ElevenLabs API key is missing the voices_read permission. Add it to the key in ElevenLabs, or use a key without restrictions.",
+      );
+      answer(missing("text_to_speech"));
+      const lacking = yield* play;
+      expect(lacking).toMatchObject({
+        reason: "rejected-key",
+        missingPermission: "text_to_speech",
+      });
+      expect(lacking.message).toBe(
+        "The ElevenLabs API key is missing the text_to_speech permission. Add it to the key in ElevenLabs, or use a key without restrictions.",
+      );
+
+      answer(refusal("quota_exceeded", "This request exceeds your quota of 10000."));
+      expect(yield* play).toMatchObject({ reason: "rate-limit" });
+      expect(yield* catalogError).toBe("ElevenLabs reached a usage limit. Try again later.");
+
+      // Anything else keeps the reason of the status alone.
+      for (const body of [
+        refusal("invalid_api_key", "Invalid API key"),
+        refusal("missing_permissions", "Permission denied."),
+        { error: "unauthorized" },
+        "Unauthorized",
+        "",
+      ]) {
+        answer(body);
+        const rejected = yield* play;
+        expect(rejected).not.toHaveProperty("missingPermission");
+        expect(rejected.message).toBe(
+          "ElevenLabs rejected the API key. Check its permissions and billing.",
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        CloudSpeech.layer.pipe(
+          Layer.provide(NodeServices.layer),
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           Layer.provide(FetchHttpClient.layer),
           Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
         ),
@@ -334,13 +415,16 @@ it.effect("places ElevenLabs word timings of later pieces after the earlier piec
       ),
       Effect.provideService(FetchHttpClient.Fetch, upstream),
     );
-    expect(upstream).toHaveBeenCalledTimes(2);
+    // The opening sentences go first on their own, so this text is three pieces, not two.
+    expect(upstream).toHaveBeenCalledTimes(3);
     expect(words.map((word) => text.slice(word.start, word.end))).toEqual(text.split(" "));
     const second = (JSON.parse(String(upstream.mock.calls[1]?.[1]?.body)) as { text: string }).text;
     const first = words.find((word) => word.start === text.indexOf(second));
     expect(first?.startSeconds).toBeCloseTo(pieceSeconds, 6);
+    const last = (JSON.parse(String(upstream.mock.calls.at(-1)?.[1]?.body)) as { text: string })
+      .text;
     expect(words.at(-1)?.startSeconds).toBeCloseTo(
-      pieceSeconds + (second.length - second.split(" ").at(-1)!.length) / 100,
+      2 * pieceSeconds + (last.length - last.split(" ").at(-1)!.length) / 100,
       6,
     );
   }),

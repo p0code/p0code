@@ -5,6 +5,7 @@ import {
   type ReadAloudSettings,
   type SpeechSynthesisCatalog,
   type SpeechSynthesisLevel,
+  type SpeechSynthesisProvider,
   type SpeechSynthesisTimings,
   type SpeechSynthesisWord,
 } from "@t3tools/contracts";
@@ -35,6 +36,8 @@ import { prepareReadAloudEmoji } from "./readAloudEmoji.ts";
 import { mFallback, msg, type M } from "gt-i18n";
 
 const WARM_INTERVAL_MS = 4 * 60_000;
+// A provider's models and defaults change rarely; reusing them lets speech start in one request.
+const CATALOG_TTL_MS = 10 * 60_000;
 
 /**
  * Asks an environment to load its local model before playback, at most once per interval for each
@@ -264,9 +267,38 @@ export type RunEnvironmentSpeech = <A, E>(
 export function createEnvironmentReadAloud(options: {
   readonly connection: (environmentId: EnvironmentId) => PreparedConnection | null;
   readonly run: RunEnvironmentSpeech;
+  readonly now?: () => number;
 }) {
-  // A reply read in chunks asks for the catalog once, keyed by the reading's signal.
-  const catalogs = new WeakMap<AbortSignal, Promise<SpeechSynthesisCatalog>>();
+  const now = options.now ?? Date.now;
+  const catalogs = new Map<
+    string,
+    { readonly at: number; readonly catalog: Promise<SpeechSynthesisCatalog> }
+  >();
+  // Shared by readings and warmups; a failed or erroring catalog is asked for again next time.
+  const catalogFor = (
+    prepared: PreparedConnection,
+    environmentId: EnvironmentId,
+    provider: SpeechSynthesisProvider,
+  ) => {
+    const key = JSON.stringify([environmentId, provider]);
+    const cached = catalogs.get(key);
+    if (cached && now() - cached.at < CATALOG_TTL_MS) return cached.catalog;
+    const catalog = options.run(getSpeechSynthesisModels(prepared, provider));
+    const entry = { at: now(), catalog };
+    catalogs.set(key, entry);
+    const forget = () => {
+      if (catalogs.get(key) === entry) catalogs.delete(key);
+    };
+    catalog.then((result) => {
+      if (result.error) forget();
+    }, forget);
+    return catalog;
+  };
+  const warmLocal = createReadAloudWarmup(async (environmentId, model) => {
+    const prepared = options.connection(environmentId);
+    if (!prepared) throw new Error("The read-aloud environment is not connected.");
+    await options.run(prepareSpeechSynthesis(prepared, model));
+  });
   const connected = (environmentId: EnvironmentId | null) => {
     const prepared = environmentId ? options.connection(environmentId) : null;
     if (!prepared)
@@ -274,11 +306,14 @@ export function createEnvironmentReadAloud(options: {
     return prepared;
   };
   return {
-    warm: createReadAloudWarmup(async (environmentId, model) => {
+    /** Loads a local model, or fetches a hosted provider's catalog, before the first read. */
+    warm: (settings: ReadAloudSettings) => {
+      const { provider, environmentId } = settings;
+      if (provider === "local") return warmLocal(settings);
+      if (provider === "off" || provider === "system" || !environmentId) return;
       const prepared = options.connection(environmentId);
-      if (!prepared) throw new Error("The read-aloud environment is not connected.");
-      await options.run(prepareSpeechSynthesis(prepared, model));
-    }),
+      if (prepared) void catalogFor(prepared, environmentId, provider).catch(() => {});
+    },
     /** Starts speech for `text` from offset `from`; the player plays `url` at `rate(speed)`. */
     start: async (
       text: string,
@@ -290,12 +325,7 @@ export function createEnvironmentReadAloud(options: {
       if (provider === "off") throw new Error("Enable read aloud in Settings → Voice.");
       if (provider === "system") throw new Error("System voices are read on this device.");
       const prepared = connected(settings.environmentId);
-      let pending = catalogs.get(signal);
-      if (!pending) {
-        pending = options.run(getSpeechSynthesisModels(prepared, provider), signal);
-        catalogs.set(signal, pending);
-      }
-      const catalog = await pending;
+      const catalog = await catalogFor(prepared, settings.environmentId!, provider);
       signal.throwIfAborted();
       if (catalog.error) throw new Error(catalog.error);
       const model = settings.model || catalog.defaultModel;

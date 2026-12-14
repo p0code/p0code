@@ -434,6 +434,23 @@ it("splits long replies without losing content or cutting surrogate pairs", () =
   expect(splitReadAloudText(ar, 30)).toEqual(["هل فشل الاختبار؟", "هل كان المنفذ مشغولا الآن؟"]);
 });
 
+it("can stop the first piece at an early sentence end so playback starts sooner", () => {
+  const text = "Short opening. " + "Second sentence is here. ".repeat(30);
+  const spans = splitReadAloudSpans(text, 1000, 240);
+  expect(spans[0]?.text.startsWith("Short opening.")).toBe(true);
+  expect(spans[0]?.text.length).toBeLessThanOrEqual(240);
+  expect(spans[0]?.text.endsWith(".")).toBe(true);
+  expect(
+    spans
+      .map((span) => span.text)
+      .join("")
+      .replaceAll(" ", ""),
+  ).toBe(text.replaceAll(" ", ""));
+  // No sentence end inside the first limit: nothing is cut early.
+  const long = `${"a".repeat(300)}. Tail.`;
+  expect(splitReadAloudSpans(long, 1000, 240).map((span) => span.text)).toEqual([long]);
+});
+
 it("picks speech up from the start of a word's sentence, unless that runs too long", () => {
   const text = "Done.\nReads the manifest first. Streams a terminal result.";
   expect(readAloudSentenceStart(text, text.indexOf("terminal"))).toBe(text.indexOf("Streams"));
