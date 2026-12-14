@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts";
 import { type DeployProviderStorage } from "@t3tools/plugin-api";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -427,9 +428,23 @@ describe("Dokploy deploy provider", () => {
       createdAt: string;
     };
     const queueFixture = () => {
-      const state = { records: [] as Record[], upload: "ok" as "ok" | "reject" | "lost" };
-      const test = fixture((request) => {
-        switch (new URL(request.url).pathname) {
+      const state = {
+        records: [] as Record[],
+        upload: "ok" as "ok" | "reject" | "lost",
+        // Hold the next upload / domain lookup until released, to land other calls in between.
+        hold: undefined as
+          | { route: string; entered: () => void; release: Promise<void> }
+          | undefined,
+      };
+      const test = fixture(async (request) => {
+        const route = new URL(request.url).pathname;
+        const hold = state.hold;
+        if (hold?.route === route) {
+          state.hold = undefined;
+          hold.entered();
+          await hold.release;
+        }
+        switch (route) {
           case "/api/project.all":
             return json([]);
           case "/api/deployment.all":
@@ -521,7 +536,47 @@ describe("Dokploy deploy provider", () => {
         // Both jobs started while nobody was looking; the newer row is polled first.
         state.records = [job(1, "done"), job(2)];
         assert.equal((yield* status(newer.deploymentId)).state, "building");
+        // Dokploy prunes the older record before its row is ever polled; its outcome was kept.
+        state.records = [job(2)];
         assert.equal((yield* status(older.deploymentId)).state, "ready");
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    });
+
+    it.effect("doesn't give up on an upload that finishes just before the ten-minute mark", () => {
+      const { state, test } = queueFixture();
+      return Effect.gen(function* () {
+        const { provider, input, status } = yield* setup(test);
+        const earlier = yield* provider.deploy(input);
+        state.records = [job(1)];
+        assert.equal((yield* status(earlier.deploymentId)).state, "building");
+        const hold = (route: string) => {
+          let entered = () => {};
+          let release = () => {};
+          const reached = new Promise<void>((resolve) => (entered = resolve));
+          state.hold = {
+            route,
+            entered,
+            release: new Promise<void>((resolve) => (release = resolve)),
+          };
+          return { reached, release };
+        };
+        const upload = hold("/api/application.dropDeployment");
+        const sending = yield* provider.deploy(input).pipe(Effect.forkScoped);
+        yield* Effect.promise(() => upload.reached);
+        yield* TestClock.adjust("599 seconds");
+        const lookup = hold("/api/application.one");
+        upload.release();
+        yield* Effect.promise(() => lookup.reached);
+        yield* TestClock.adjust("2 seconds");
+        // Another row's poll matches records while the deploy is still looking up its URL.
+        yield* status(earlier.deploymentId);
+        lookup.release();
+        const later = yield* Fiber.join(sending);
+        const waiting = yield* status(later.deploymentId);
+        assert.equal(waiting.state, "queued");
+        assert.equal(waiting.message, undefined);
+        state.records = [job(1), job(2)];
+        assert.equal((yield* status(later.deploymentId)).state, "building");
       }).pipe(Effect.scoped, Effect.provide(test.layer));
     });
 
