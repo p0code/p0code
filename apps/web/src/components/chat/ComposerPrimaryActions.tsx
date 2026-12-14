@@ -30,6 +30,8 @@ import {
   alternateComposerDispatchAction,
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
+import { ComposerBoxesSend, useBoxesFailed, useBoxesSending } from "./ComposerBoxesSend";
+import type { ComposerBoxesInput } from "./sendComposerToBox";
 
 interface PendingActionState {
   questionIndex: number;
@@ -40,6 +42,7 @@ interface PendingActionState {
 }
 
 interface ComposerPrimaryActionsProps {
+  sendToBoxes?: ComposerBoxesInput | undefined;
   /** Footer controls (dictation) that always sit right before the primary button. */
   children?: ReactNode;
   compact: boolean;
@@ -198,6 +201,8 @@ export function CollapsedComposerStopAction({
   hasSendableContent,
   isEditingQueuedMessage,
   onInterrupt,
+  sendToBoxes,
+  sendToBoxesDisabled = false,
 }: {
   children: ReactNode;
   canOperateThread: boolean;
@@ -206,7 +211,12 @@ export function CollapsedComposerStopAction({
   hasSendableContent: boolean;
   isEditingQueuedMessage: boolean;
   onInterrupt: () => void;
+  sendToBoxes?: ComposerBoxesInput | undefined;
+  sendToBoxesDisabled?: boolean;
 }) {
+  const [boxesMenuOpen, setBoxesMenuOpen] = useState(false);
+  const boxesSendingResults = useBoxesSending(sendToBoxes?.draftTarget);
+  const boxesPendingResults = useBoxesFailed(sendToBoxes?.draftTarget);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const guardLandedClick: MouseEventHandler = (event) => {
     if (stopPhase === "landed") event.stopPropagation();
@@ -214,12 +224,48 @@ export function CollapsedComposerStopAction({
   if (
     !(canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") ||
     hasSendableContent ||
-    isEditingQueuedMessage
+    isEditingQueuedMessage ||
+    boxesMenuOpen ||
+    boxesSendingResults ||
+    boxesPendingResults
   ) {
-    return (
+    const action = (
       <span className="contents" onClickCapture={guardLandedClick}>
         {children}
       </span>
+    );
+    const wrapped =
+      sendToBoxes && !isEditingQueuedMessage ? (
+        <ComposerBoxesSend
+          input={sendToBoxes}
+          enabled={hasSendableContent && !sendToBoxesDisabled}
+          onOpenChange={setBoxesMenuOpen}
+        >
+          {action}
+        </ComposerBoxesSend>
+      ) : (
+        action
+      );
+    return boxesPendingResults && canInterrupt ? (
+      <>
+        {wrapped}
+        <span
+          data-chat-composer-transition-actions="true"
+          data-chat-composer-collapsed-controls="true"
+          className="flex shrink-0"
+        >
+          <StopGenerationButton
+            stopPhase={stopPhase}
+            canOperateThread={canOperateThread}
+            insidePendingAction={false}
+            preserveComposerFocusOnPointerDown
+            onStopRequested={() => setStopPhase("pending")}
+            onInterrupt={onInterrupt}
+          />
+        </span>
+      </>
+    ) : (
+      wrapped
     );
   }
   return (
@@ -241,6 +287,7 @@ export function CollapsedComposerStopAction({
 }
 
 export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+  sendToBoxes,
   children,
   compact,
   canOperateThread,
@@ -273,6 +320,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const gt = useGT();
   const m = useMessages();
   const formattingLocale = useFormattingLocale();
+  const [boxesMenuOpen, setBoxesMenuOpen] = useState(false);
+  const boxesPendingResults = useBoxesFailed(sendToBoxes?.draftTarget);
+  const boxesSendingResults = useBoxesSending(sendToBoxes?.draftTarget);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const pointerFocusProps = preserveComposerFocusOnPointerDown
     ? { onPointerDown: preventPointerFocus }
@@ -309,7 +359,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const withStopButton = (action: ReactNode) => (
     <>
       {action}
-      {stopPhase === "pending" || stopPhase === "timedOut"
+      {stopPhase === "pending" || stopPhase === "timedOut" || (canInterrupt && boxesPendingResults)
         ? renderStopGenerationButton(false)
         : null}
     </>
@@ -382,7 +432,10 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     (canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") &&
     !hasSendableContent &&
     !isEditingQueuedMessage &&
-    !isSendHeld
+    !isSendHeld &&
+    !boxesMenuOpen &&
+    !boxesSendingResults &&
+    !boxesPendingResults
   ) {
     return (
       <>
@@ -392,7 +445,13 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     );
   }
 
-  const showResume = canResume && !hasSendableContent && !isEditingQueuedMessage;
+  const showResume =
+    canResume &&
+    !hasSendableContent &&
+    !isEditingQueuedMessage &&
+    !boxesMenuOpen &&
+    !boxesPendingResults &&
+    !boxesSendingResults;
 
   const compactTokens =
     compactBeforeSendTokens !== null && !showResume && !isEditingQueuedMessage
@@ -457,16 +516,21 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           return;
         }
         if (showResume) onResume?.();
+        else if (
+          boxesPendingResults &&
+          (!hasSendableContent || isSendDisabled || isEnvironmentUnavailable)
+        )
+          event.preventDefault();
         else onSubmitMessage?.(event);
       }}
       disabled={
         isBusyOrHeld ||
-        isSendDisabled ||
-        isEnvironmentUnavailable ||
-        (!hasSendableContent && !showResume)
+        (!boxesPendingResults && (isSendDisabled || isEnvironmentUnavailable)) ||
+        (!hasSendableContent && !showResume && !boxesPendingResults)
       }
       aria-label={submitStatus ?? submitLabel}
       aria-busy={isBusyOrHeld || undefined}
+      aria-keyshortcuts={sendToBoxes && !showResume ? "Shift+F10" : undefined}
     >
       {stageBackdropVariant ? (
         <span className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
@@ -497,12 +561,29 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     </button>
   );
 
-  const submit = (
+  const submitWithTooltip = (
     <Tooltip key="submit">
       <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
-      <TooltipPopup>{submitTooltip}</TooltipPopup>
+      <TooltipPopup>
+        <div>{submitTooltip}</div>
+        {sendToBoxes && !showResume && !isEditingQueuedMessage ? (
+          <div>{gt`Hold, right-click, or press Shift+F10 to send to boxes.`}</div>
+        ) : null}
+      </TooltipPopup>
     </Tooltip>
   );
+  const submit =
+    sendToBoxes && !showResume && !isEditingQueuedMessage ? (
+      <ComposerBoxesSend
+        input={sendToBoxes}
+        onOpenChange={setBoxesMenuOpen}
+        enabled={!isBusyOrHeld && hasSendableContent}
+      >
+        {submitWithTooltip}
+      </ComposerBoxesSend>
+    ) : (
+      submitWithTooltip
+    );
   if (compactTokens === null || hideCompactToggle) {
     return withStopButton(
       <>

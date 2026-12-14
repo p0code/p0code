@@ -192,6 +192,7 @@ export function ComposerPermissionsSection(props: {
 }
 
 export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(props: {
+  sendToBoxes?: import("./sendComposerToBox").ComposerBoxesInput | undefined;
   children?: React.ReactNode;
   compact: boolean;
   canOperateThread: boolean;
@@ -230,6 +231,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   return (
     <>
       <ComposerPrimaryActions
+        sendToBoxes={props.sendToBoxes}
         compact={props.compact}
         canOperateThread={props.canOperateThread}
         pendingAction={props.pendingAction}

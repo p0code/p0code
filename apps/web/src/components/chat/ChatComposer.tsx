@@ -278,6 +278,7 @@ import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
+import { useBoxesFailed, useBoxesSending } from "./ComposerBoxesSend";
 import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import {
@@ -574,6 +575,7 @@ export interface ChatComposerProps {
     },
   ) => void;
   onResume: () => void;
+  onSendingToBoxesChange?: (busy: boolean) => void;
   onInterrupt: () => void;
   onSelectActivePendingUserInputOption: (questionId: string, optionValue: string) => boolean;
   onAdvanceActivePendingUserInput: () => void;
@@ -701,7 +703,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectSelectionRequired,
     phase,
     canInterrupt,
-    isSendBusy,
+    isSendBusy: isOrdinarySendBusy,
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
@@ -770,6 +772,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
   } = props;
+  const isSendingToBoxes = useBoxesSending(composerDraftTarget);
+  const boxesResultsPending = useBoxesFailed(composerDraftTarget);
+  const { onSendingToBoxesChange } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ChatView gates preview-annotation sends on this composer's box-send state, which lives in an external store
+  useEffect(() => {
+    onSendingToBoxesChange?.(isSendingToBoxes);
+  }, [isSendingToBoxes, onSendingToBoxesChange]);
+  const isSendBusy = isOrdinarySendBusy || isSendingToBoxes;
   const {
     activePendingProgress: incomingPendingProgress,
     activePendingResolvedAnswers,
@@ -1521,16 +1531,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canResume &&
     !composerDraftHasUserContent(composerDraft) &&
     !messageHasPreparingImages &&
-    !isEditingQueuedMessage;
+    !isEditingQueuedMessage &&
+    !boxesResultsPending;
   const collapsedComposerPrimaryActionDisabled =
-    phase === "running" ||
     isSendBusy ||
     composerSendHeld ||
-    isSendDisabled ||
-    noProviderAvailable ||
-    projectSelectionRequired ||
-    environmentUnavailable !== null ||
-    (!hasMessageToSend && !showResumeAction);
+    (((!hasMessageToSend && !showResumeAction) ||
+      phase === "running" ||
+      isSendDisabled ||
+      noProviderAvailable ||
+      projectSelectionRequired ||
+      environmentUnavailable !== null) &&
+      !boxesResultsPending);
   const collapsedComposerPrimaryActionLabel = composerSendHeld
     ? gt`Sending when ready`
     : showResumeAction
@@ -2627,6 +2639,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
     },
   ) => {
+    if (isSendingToBoxes) {
+      event?.preventDefault();
+      return false;
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -4360,6 +4376,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
+  const sendToBoxesInput =
+    !voiceInputActive &&
+    !messageHasPreparingImages &&
+    !composerSendHeld &&
+    !isEditingQueuedMessage &&
+    multipleModelSelections === null &&
+    activePendingProgress === null
+      ? {
+          environmentId,
+          projectId: activeProjectId,
+          draftTarget: composerDraftTarget,
+          modelSelection: selectedModelSelection,
+          promptEffort: selectedPromptEffort,
+          driver: selectedProvider,
+          runtimeMode: compatibleRuntimeMode,
+        }
+      : undefined;
   const composerForm = (
     <>
       <form
@@ -4517,6 +4550,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   </button>
                   {collapsedComposerImagePreviews}
                   <CollapsedComposerStopAction
+                    sendToBoxes={sendToBoxesInput}
+                    sendToBoxesDisabled={isSendBusy || composerSendHeld || showResumeAction}
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
                     canOperateThread={canOperateThread}
                     canInterrupt={canInterrupt}
@@ -4528,14 +4563,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     <button
                       type="button"
                       data-chat-composer-transition-actions="true"
-                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:pointer-events-none disabled:opacity-64"
                       disabled={collapsedComposerPrimaryActionDisabled}
                       aria-label={collapsedComposerPrimaryActionLabel}
+                      aria-keyshortcuts={
+                        sendToBoxesInput && !showResumeAction ? "Shift+F10" : undefined
+                      }
                       aria-busy={composerSendHeld || isSendBusy || undefined}
                       onPointerDown={(event) => event.preventDefault()}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (showResumeAction) onResume();
+                        else if (boxesResultsPending && !hasMessageToSend) return;
                         else if (props.resumeCompactionTokens !== null && !props.keepFullHistory)
                           expandMobileComposer();
                         else submitComposer();
@@ -4828,6 +4867,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {composerControls}
                     </div>
                     <ComposerFooterPrimaryActions
+                      sendToBoxes={sendToBoxesInput}
                       // Stop state belongs to one thread; the composer stays mounted across threads.
                       key={`${environmentId}:${activeThreadId ?? "new"}`}
                       compact={isComposerPrimaryActionsCompact}
