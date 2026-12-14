@@ -790,7 +790,7 @@ describe("DeployService", () => {
       }),
     );
 
-    it.effect("refuses reconnecting an account onto another account's sign-in", () =>
+    it.effect("merges a reconnect onto another account's sign-in instead of duplicating it", () =>
       Effect.gen(function* () {
         const deploy = yield* DeployService;
         const store = yield* DeployStore.DeployStore;
@@ -802,25 +802,23 @@ describe("DeployService", () => {
           teamId: "team_second",
           token: TOKEN + "-identity",
         });
+        // Credential providers cannot undo the fresh sign-in, so the clicked account merges
+        // into the account that already holds this identity, with the new token on it.
+        const merged = yield* deploy.link({
+          pluginId: "fake-deploy",
+          accountId: second.accountId,
+          teamId: "team_first",
+          token: TOKEN + "-identity-new",
+        });
+        assert.strictEqual(merged.accountId, first.accountId);
+        assert.isTrue(merged.existing);
+        assert.isNull(yield* store.getAccount(second.accountId));
         assert.strictEqual(
-          yield* reasonOf(
-            deploy.link({
-              pluginId: "fake-deploy",
-              accountId: second.accountId,
-              teamId: "team_first",
-              token: TOKEN + "-identity-new",
-            }),
-          ),
-          "provider-failed",
+          storageByPlugin.get("fake-deploy")?.get(`token:${first.accountId}`),
+          TOKEN + "-identity-new",
         );
-        // The clicked account keeps its own pin and sign-in; nothing was merged away.
-        assert.strictEqual((yield* store.getAccount(second.accountId))?.teamId, "team_second");
-        assert.strictEqual(
-          (yield* deploy.overview).accounts.find((a) => a.id === first.accountId)?.status.state,
-          "linked",
-        );
+        assert.isUndefined(storageByPlugin.get("fake-deploy")?.get(`token:${second.accountId}`));
         yield* deploy.unlink(first.accountId);
-        yield* deploy.unlink(second.accountId);
       }),
     );
 
@@ -1636,6 +1634,18 @@ describe("DeployService", () => {
               .accountLabel,
             "Claude School",
           );
+          // Re-pinning School onto Personal's sign-in is refused whole: pin and label restored.
+          assert.strictEqual(
+            yield* reasonOf(
+              deploy.link({
+                pluginId: publishSpec.id,
+                accountId: school.accountId,
+                teamId: "claude_personal",
+              }),
+            ),
+            "provider-failed",
+          );
+          assert.strictEqual((yield* store.getAccount(school.accountId))?.teamId, "claude_school");
           const builtin = (yield* BuiltinDeployProviders)[0]!;
           yield* Effect.exit(
             builtin.provider.deploy({

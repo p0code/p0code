@@ -187,9 +187,11 @@ export function DeployProviderSettings({
                 {!showAll ? (
                   <span>{gt`Accounts in other profiles: ${{ count: otherAccountCount }}.`}</span>
                 ) : null}
-                <Button size="xs" variant="outline" onClick={() => setShowAll(!showAll)}>
-                  {showAll ? gt`Show current profile` : gt`Show all`}
-                </Button>
+                {canLink ? (
+                  <Button size="xs" variant="outline" onClick={() => setShowAll(!showAll)}>
+                    {showAll ? gt`Show current profile` : gt`Show all`}
+                  </Button>
+                ) : null}
               </>
             ) : null}
           </div>
@@ -490,12 +492,15 @@ function DeployAgentSignIn({
   environmentId,
   provider,
   accountId,
+  currentInstanceId,
   onLinked,
   onBusyChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly provider: DeployProviderSummary;
   readonly accountId?: DeployAccountSummary["id"];
+  /** The instance this account is pinned to when reconnecting; preselected, never silently swapped. */
+  readonly currentInstanceId?: string | null;
   readonly onLinked: OnLinked;
   readonly onBusyChange: (busy: boolean) => void;
 }) {
@@ -518,7 +523,14 @@ function DeployAgentSignIn({
       instance.models.length > 0 &&
       exhaustedUsageWindow(instance, now) === undefined,
   );
-  const instanceId = selected ?? usable[0]?.instanceId ?? instances[0]?.instanceId ?? "";
+  const instanceId =
+    selected ??
+    (currentInstanceId !== undefined
+      ? currentInstanceId !== null &&
+        instances.some((instance) => instance.instanceId === currentInstanceId)
+        ? currentInstanceId
+        : ""
+      : (usable[0]?.instanceId ?? instances[0]?.instanceId ?? ""));
   const badges = resolveProviderInstanceBadges(instances);
   const resolvedNames = instances.map((instance) => resolveProviderInstanceDisplayName(instance));
   const nameCounts = new Map<string, number>();
@@ -946,6 +958,7 @@ function DeployAccountCard({
       {running && !linked && provider?.agentDriver && relinking ? (
         <DeployAgentSignIn
           accountId={account.id}
+          currentInstanceId={account.teamId ?? null}
           environmentId={environmentId}
           provider={provider}
           onLinked={() => setRelinking(false)}

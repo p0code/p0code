@@ -886,6 +886,7 @@ const make = Effect.gen(function* () {
           // A new account the provider refused is not kept.
           Effect.tapError(() => (created ? store.deleteAccount(account.id) : Effect.void)),
         );
+      const previousLabel = account.label;
       const previousTeamId = account.teamId;
       if (result._tag === "linked") {
         const label = input.label ?? account.label;
@@ -896,10 +897,11 @@ const make = Effect.gen(function* () {
       // Every provider that reports an identity dedupes the same way; findTwin no-ops without one.
       if (result._tag === "linked") {
         const twin = yield* findTwin(provider, account);
-        if (twin !== null && !created) {
-          // Reconnecting onto another account's sign-in would leave two accounts on one identity.
-          // Keep the clicked account (and its mappings) intact and say so instead of merging it away.
-          yield* store.updateAccount(account.id, { teamId: previousTeamId });
+        if (twin !== null && !created && builtinFor(account.pluginId)?.agentDriver !== undefined) {
+          // Agent publishing stores nothing on link, so refusing is a clean undo: restore the
+          // clicked account's pin and label. Credential providers cannot undo (the fresh token
+          // already replaced the old one), so they merge onto the twin below instead.
+          yield* store.updateAccount(account.id, { label: previousLabel, teamId: previousTeamId });
           return yield* fail(
             "provider-failed",
             "This sign-in is already linked as another deploy account. Reconnect that account instead, or remove it first.",

@@ -61,7 +61,7 @@ export interface PublishAgent {
 
 export type PublishAgentChoice =
   | { readonly ok: true; readonly agent: PublishAgent }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: string; readonly kind?: "usage-limit" };
 
 const humanizeSlug = (slug: string): string =>
   slug
@@ -133,6 +133,7 @@ const checkInstance = (
     const reset = window.resetsAt;
     return {
       ok: false,
+      kind: "usage-limit",
       reason: reset
         ? `${name} has reached its usage limit. It refills at ${reset}.`
         : `${name} has reached its usage limit.`,
@@ -185,7 +186,7 @@ export const pickPublishAgent = (input: {
     const choice = checkInstance(spec, provider, now, candidates);
     if (choice.ok) return choice;
     // Another instance may still have room; remember why this one cannot take the publish.
-    if (choice.reason.includes("usage limit")) exhausted ??= choice.reason;
+    if (choice.kind === "usage-limit") exhausted ??= choice.reason;
   }
   return {
     ok: false,

@@ -101,6 +101,7 @@ const mocks = vi.hoisted(() => ({
         readonly _tag: "Success";
         readonly value: {
           readonly accountId: string;
+          readonly existing?: boolean;
           readonly result:
             | { readonly _tag: "linked"; readonly accountLabel: string }
             | { readonly _tag: "pending"; readonly authorizeUrl: string };
@@ -381,14 +382,33 @@ describe("DeploySettingsPanel", () => {
     const plain: DeployOverview = {
       ...EMPTY_OVERVIEW,
       activeProfileId: WORK,
-      otherProfileAccountCount: 1,
+      otherProfileAccountCount: 2,
       providers: [
         { pluginId: PluginId.make("vercel"), label: "Vercel", icon: null, running: true },
         { pluginId: PluginId.make("cloudflare"), label: "Cloudflare", icon: null, running: true },
+        {
+          pluginId: PluginId.make("p0deploy"),
+          label: "Remote server (SSH)",
+          icon: null,
+          running: true,
+          singleAccount: true,
+        },
       ],
       accounts: [],
     };
-    setup(plain, { ...plain, otherProfileAccounts: [OVERVIEW.accounts[0]!] });
+    setup(plain, {
+      ...plain,
+      otherProfileAccounts: [
+        OVERVIEW.accounts[0]!,
+        {
+          ...OVERVIEW.accounts[0]!,
+          id: "acc-ssh",
+          pluginId: PluginId.make("p0deploy"),
+          label: "SSH servers",
+          teamId: null,
+        },
+      ],
+    });
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
@@ -404,6 +424,10 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("radio", { name: /Vercel/ })).toBeEnabled();
     await expect.element(dialog.getByText("Add another account")).toBeVisible();
     await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
+    await expect
+      .element(dialog.getByRole("radio", { name: /Remote server \(SSH\)/ }))
+      .toBeDisabled();
+    await expect.element(dialog.getByText("Already linked")).toBeVisible();
   });
 
   it("uses plugin link fields without hiding the required URL behind Advanced", async () => {
@@ -446,6 +470,46 @@ describe("DeploySettingsPanel", () => {
         token: "fixture-key",
       },
     });
+  });
+
+  it("says the sign-in was updated when relinking refreshes an existing account", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("dokploy"),
+          label: "Dokploy",
+          icon: null,
+          running: true,
+          origin: "plugin",
+          link: {
+            accountIdLabel: "Dokploy URL",
+            accountIdPlaceholder: "https://dokploy.example.com",
+            tokenLabel: "API key",
+            hint: "Enter your Dokploy URL and API key.",
+          },
+        },
+      ],
+    });
+    mocks.linkResponse = {
+      _tag: "Success",
+      value: {
+        accountId: "acc-existing",
+        existing: true,
+        result: { _tag: "linked", accountLabel: "dokploy.example.com" },
+      },
+    };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("radio", { name: "Dokploy" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.fill(dialog.getByLabelText("Dokploy URL"), "https://dokploy.example.com");
+    await userEvent.fill(dialog.getByLabelText("API key"), "fixture-key");
+    await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
+    await expect.element(dialog.getByText("Already linked; updated its sign-in.")).toBeVisible();
   });
 
   it("prefills the Dokploy URL when relinking an expired account", async () => {
@@ -698,6 +762,9 @@ describe("DeploySettingsPanel", () => {
     });
     await userEvent.click(page.getByRole("button", { name: "Reconnect", exact: true }));
     await expect.element(page.getByRole("radio", { name: "Claude (new account)" })).toBeVisible();
+    // The old pin is gone, so nothing is preselected: picking is a deliberate click.
+    await expect.element(page.getByRole("button", { name: "Link", exact: true })).toBeDisabled();
+    await userEvent.click(page.getByRole("radio", { name: "Claude (new account)" }));
     await userEvent.click(page.getByRole("button", { name: "Link", exact: true }));
     expect(mocks.commandCalls).toContainEqual({
       name: "link",
