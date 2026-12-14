@@ -580,6 +580,33 @@ describe("Dokploy deploy provider", () => {
       }).pipe(Effect.scoped, Effect.provide(test.layer));
     });
 
+    it.effect("shows an upload the previous build already gave up on as an error", () => {
+      const { test } = queueFixture();
+      return Effect.gen(function* () {
+        const { status } = yield* setup(test);
+        // Stored by the build before waiting lists: no record, no outcome, no longer pending.
+        const digest = yield* Effect.promise(() =>
+          crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(JSON.stringify([account.accountId, "deployment:legacy"])),
+          ),
+        );
+        test.stored.set(
+          Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+          JSON.stringify({
+            origin: account.teamId,
+            applicationId: "existing",
+            previousIds: [],
+            submittedAt: 0,
+          }),
+        );
+        yield* TestClock.adjust("12 minutes");
+        const legacy = yield* status("legacy");
+        assert.equal(legacy.state, "error");
+        assert.include(legacy.message ?? "", "within ten minutes");
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    });
+
     it.effect("stops waiting after an hour and keeps the queue through a rejected upload", () => {
       const { state, test } = queueFixture();
       return Effect.gen(function* () {

@@ -625,9 +625,11 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
               : "queued",
         ...(expired
           ? {
-              message: receipt.uncertain
-                ? "Dokploy did not create a deployment record within ten minutes after upload. Check Dokploy; you can deploy again."
-                : "Dokploy hasn't started this deployment after an hour, so p0code stopped waiting for it. Check Dokploy; you can deploy again.",
+              // Only a confirmed upload this build gave up on waited an hour; older ones waited ten minutes.
+              message:
+                receipt.uncertain || receipt.finalState !== "error"
+                  ? "Dokploy did not create a deployment record within ten minutes after upload. Check Dokploy; you can deploy again."
+                  : "Dokploy hasn't started this deployment after an hour, so p0code stopped waiting for it. Check Dokploy; you can deploy again.",
             }
           : missing && !receipt.finalState
             ? { message: "This deployment record was removed from Dokploy." }
