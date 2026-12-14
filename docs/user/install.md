@@ -158,6 +158,8 @@ folder paths, so in the web app use **Add project** instead.
 
 ## Mobile app
 
+For the native Material 3 Android client, download the `p0code-<version>.apk` asset from [GitHub Releases](https://github.com/p0code/p0code/releases) on a release that includes it. Scan a pairing QR or paste a link from Sharing & access. Use a trusted HTTPS host or self-hosted relay. [Android setup and supported features](../../apps/android/README.md).
+
 Install p0code from the
 [App Store](https://apps.apple.com/us/app/p0-code-remote-claude-more/id6787819824) or
 [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code).
