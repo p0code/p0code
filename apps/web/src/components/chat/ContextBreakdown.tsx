@@ -1,3 +1,5 @@
+import { estimatedContextRows } from "@t3tools/contracts";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type {
   ContextBreakdown as ContextBreakdownData,
   ContextBreakdownCategory,
@@ -15,7 +17,6 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { Spinner } from "../ui/spinner";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import type { ThreadDetailsCostTarget, ThreadDetailsUsageInput } from "./ThreadDetailsUsage";
 
 const USED_COLORS = [
   "bg-blue-500",
@@ -58,24 +59,12 @@ function rowsOf(data: ContextBreakdownData): ReadonlyArray<BreakdownRow> {
     .toSorted((a, b) => order[a.category.kind] - order[b.category.kind]);
 }
 
-/** The thread a breakdown can be asked for. Only Claude reports what fills its context. */
-export function contextBreakdownTarget(
-  usage: Pick<ThreadDetailsUsageInput, "costTarget" | "providers" | "providerInstanceId">,
-): ThreadDetailsCostTarget | null {
-  return usage.costTarget !== null &&
-    usage.providers.some(
-      (provider) =>
-        provider.instanceId === usage.providerInstanceId && provider.driver === "claudeAgent",
-    )
-    ? usage.costTarget
-    : null;
-}
-
 /** Asks the agent what fills the thread's context. Counting costs it a round of token counts. */
 export function useContextBreakdown(
   target: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null,
+  usage?: ContextWindowSnapshot | null | undefined,
 ) {
-  return useEnvironmentQuery(
+  const query = useEnvironmentQuery(
     target === null
       ? null
       : serverEnvironment.threadContextBreakdown({
@@ -83,6 +72,18 @@ export function useContextBreakdown(
           input: { threadId: target.threadId },
         }),
   );
+  const data = query.data;
+  if (!usage || !data?.estimated) return query;
+  const instructions = data.categories.find((row) => row.id === "p0code_instructions");
+  return {
+    ...query,
+    data: estimatedContextRows(
+      usage.usedTokens,
+      usage.maxTokens ?? data.maxTokens,
+      instructions?.tokens ?? data.omittedInstructionTokens ?? 0,
+      data.omittedTools ?? data.mcpTools,
+    ),
+  };
 }
 
 /**
@@ -93,10 +94,12 @@ export function ThreadDetailsContextBreakdown({
   environmentId,
   threadId,
   compact = false,
+  usage,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly compact?: boolean;
+  readonly usage?: ContextWindowSnapshot | null;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -117,23 +120,27 @@ export function ThreadDetailsContextBreakdown({
           {gt`What fills the context`}
           <ChevronDownIcon className={cn("size-3.5 transition-transform", open && "rotate-180")} />
         </button>
-        {open ? <BreakdownBody environmentId={environmentId} threadId={threadId} /> : null}
+        {open ? (
+          <BreakdownBody environmentId={environmentId} threadId={threadId} usage={usage} />
+        ) : null}
       </div>
     </ThreadDetailsSection>
   );
 }
 
 function BreakdownBody({
+  usage,
   environmentId,
   threadId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly usage: ContextWindowSnapshot | null | undefined;
 }) {
   const gt = useGT();
   const locale = useLocale();
   const [toolsOpen, setToolsOpen] = useState(false);
-  const query = useContextBreakdown({ environmentId, threadId });
+  const query = useContextBreakdown({ environmentId, threadId }, usage);
   const data = query.data;
   if (data === null) {
     return (
@@ -147,11 +154,13 @@ function BreakdownBody({
     <div className="flex flex-col gap-2 px-2.5 pt-1 pb-1.5">
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-medium text-foreground">
-          {gt`${{ percent: formatBreakdownPercent(data.totalTokens, data, locale) }} used`}
+          {data.usageUnknown || !data.maxTokens
+            ? gt`Context window`
+            : gt`${{ percent: formatBreakdownPercent(data.totalTokens, data, locale) }} used`}
         </span>
         <span className="tabular-nums text-muted-foreground">
-          {formatContextWindowTokens(data.totalTokens)} /{" "}
-          {formatContextWindowTokens(data.maxTokens)}
+          {data.usageUnknown ? "?" : formatContextWindowTokens(data.totalTokens)} /{" "}
+          {data.maxTokens ? formatContextWindowTokens(data.maxTokens) : "?"}
         </span>
       </div>
       <ContextBreakdownBar data={data} />
@@ -216,6 +225,7 @@ export function formatBreakdownPercent(
 
 /** One thin bar with a segment per used category and the compaction reserve; the rest is track. */
 export function ContextBreakdownBar({ data }: { readonly data: ContextBreakdownData }) {
+  if (!data.maxTokens || data.usageUnknown) return null;
   return (
     <div className="flex h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
       {rowsOf(data)
@@ -239,6 +249,13 @@ export function ContextBreakdownLegend({ data }: { readonly data: ContextBreakdo
   const gt = useGT();
   const locale = useLocale();
   const rows = rowsOf(data);
+  const labels: Record<string, string> = {
+    messages: gt`Messages`,
+    system_prompt: gt`System prompt`,
+    p0code_instructions: gt`p0code instructions`,
+    mcp_tools: gt`MCP tools`,
+    free_space: gt`Free space`,
+  };
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1">
       {rows.map(({ category, color }, index) => {
@@ -259,9 +276,10 @@ export function ContextBreakdownLegend({ data }: { readonly data: ContextBreakdo
                 category.kind === "used" ? "text-foreground/85" : "text-muted-foreground",
               )}
             >
-              {category.name}
+              {(category.id && labels[category.id]) || category.name}
             </span>
             <span className="text-right tabular-nums text-muted-foreground">
+              {category.estimated ? <EstimateMark /> : null}
               {formatContextWindowTokens(category.tokens)}
             </span>
             <span className="w-11 text-right tabular-nums text-foreground/85">
@@ -285,6 +303,15 @@ export function ContextBreakdownLegend({ data }: { readonly data: ContextBreakdo
   );
 }
 
+function EstimateMark() {
+  const gt = useGT();
+  return (
+    <span role="img" aria-label={gt`Estimated`}>
+      ≈
+    </span>
+  );
+}
+
 export function ToolRows({ tools }: { readonly tools: ReadonlyArray<ContextBreakdownTool> }) {
   if (tools.length === 0) return null;
   return (
@@ -293,6 +320,7 @@ export function ToolRows({ tools }: { readonly tools: ReadonlyArray<ContextBreak
         <div key={tool.name} className="contents">
           <span className="min-w-0 truncate text-muted-foreground">{tool.name}</span>
           <span className="text-right tabular-nums text-muted-foreground">
+            {tool.estimated ? <EstimateMark /> : null}
             {formatContextWindowTokens(tool.tokens)}
           </span>
         </div>

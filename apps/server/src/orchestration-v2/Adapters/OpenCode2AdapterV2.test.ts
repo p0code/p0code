@@ -1,3 +1,4 @@
+import { estimateContextBreakdown } from "../contextBreakdown.ts";
 import * as NodeURL from "node:url";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
@@ -4135,15 +4136,16 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       );
       yield* runtime.startTurn(turnInput(thread));
       const settled = Option.getOrUndefined(yield* Fiber.join(turn));
-      assert.deepInclude(
-        settled?.type === "provider_turn.updated" ? settled.providerTurn.turnTokenUsage : undefined,
-        {
-          inputTokens: 1200 + 300 + 2500,
-          cachedInputTokens: 300,
-          cacheCreationTokens: 2500,
-          outputTokens: 40,
-        },
-      );
+      if (settled?.type !== "provider_turn.updated" || !settled.providerTurn.tokenUsage) {
+        return assert.fail("missing step usage");
+      }
+      assert.equal(estimateContextBreakdown(settled.providerTurn.tokenUsage)?.totalTokens, 4040);
+      assert.deepInclude(settled.providerTurn.turnTokenUsage, {
+        inputTokens: 1200 + 300 + 2500,
+        cachedInputTokens: 300,
+        cacheCreationTokens: 2500,
+        outputTokens: 40,
+      });
     }),
   );
 

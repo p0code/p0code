@@ -2738,6 +2738,8 @@ it.effect("ProviderSessionManagerV2 duplicate detach preserves replacement MCP c
 
       const replacement = (yield* Ref.get(mcpConfigs)).at(-1);
       assert.isDefined(replacement);
+      assert.isDefined(yield* manager.contextToolTokens(replacementSessionId, threadId));
+      assert.isUndefined(yield* manager.contextToolTokens(oldSessionId, threadId));
       const replacementToken = replacement?.authorizationHeader.replace(/^Bearer\s+/, "");
       assert.isDefined(replacementToken);
       assert.equal(

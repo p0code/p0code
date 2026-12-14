@@ -939,6 +939,7 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly mcpApps?: ProviderAdapterV2McpApps;
   /** Absent when the agent has no way to sign an MCP server in. */
   readonly mcpSignIn?: ProviderAdapterV2McpSignIn;
+  readonly contextInstructions?: (nativeId: string) => string | undefined;
   /** What fills the context window, row by row. Absent when the agent cannot say. */
   readonly contextBreakdown?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
