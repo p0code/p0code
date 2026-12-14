@@ -547,6 +547,12 @@ describe("DeploySettingsPanel", () => {
     await screen.rerender(<DeploySettingsPanel preselect={{}} />);
     await userEvent.click(page.getByRole("button", { name: "Show all", exact: true }));
     await expect.element(page.getByTestId("deploy-account-acc-biz")).toBeVisible();
+    mocks.overview = { ...mocks.overview!, otherProfileAccounts: [] };
+    await screen.rerender(<DeploySettingsPanel preselect={{}} />);
+    await userEvent.click(page.getByRole("button", { name: "Show current profile", exact: true }));
+    await expect
+      .element(page.getByText("Current profile: Home. Includes accounts used in all profiles."))
+      .toBeVisible();
   });
 
   it("offers the target picker in the selected project's Deploy dialog", async () => {

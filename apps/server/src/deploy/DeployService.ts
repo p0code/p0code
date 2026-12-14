@@ -576,8 +576,13 @@ const make = Effect.gen(function* () {
   ) {
     const profileId = yield* activeProfile;
     const current = yield* requireAnyAccount(account.id);
-    if (!isDeployAccountInProfile(current, profileId) && profileId !== null) {
-      yield* store.updateAccount(current.id, { profileIds: [...current.profileIds, profileId] });
+    const addProfile = !isDeployAccountInProfile(current, profileId) && profileId !== null;
+    // Signing in again to a disabled account means the user wants to deploy with it.
+    if (addProfile || current.enabled === false) {
+      yield* store.updateAccount(current.id, {
+        ...(addProfile ? { profileIds: [...current.profileIds, profileId] } : {}),
+        ...(current.enabled === false ? { enabled: true } : {}),
+      });
     }
   });
 

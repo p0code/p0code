@@ -674,12 +674,17 @@ describe("DeployService", () => {
             sourceKind: "git",
           });
           storageByPlugin.get("fake-deploy")?.set(`expired:${first.accountId}`, "1");
+          yield* deploy.updateAccount({ accountId: first.accountId, enabled: false });
           const refreshed = yield* linkAccount({
             teamId: "team_refresh",
             token: TOKEN + "-identity-new",
           });
           assert.strictEqual(refreshed.accountId, first.accountId);
           assert.isTrue(refreshed.existing);
+          assert.notStrictEqual(
+            (yield* deploy.overview).accounts.find((a) => a.id === first.accountId)?.enabled,
+            false,
+          );
           const concurrent = yield* Effect.all(
             [
               linkAccount({ teamId: "team_refresh", token: TOKEN + "-identity-new" }),

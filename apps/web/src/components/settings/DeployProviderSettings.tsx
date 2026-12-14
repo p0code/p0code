@@ -178,7 +178,7 @@ export function DeployProviderSettings({
             </span>
             {showAll && allQuery.isPending ? <span role="status">{gt`Loading…`}</span> : null}
             {showAll && allQuery.error ? <span role="alert">{allQuery.error}</span> : null}
-            {otherAccounts.length > 0 ? (
+            {showAll || otherAccounts.length > 0 ? (
               <>
                 {!showAll ? (
                   <span>{gt`Accounts in other profiles: ${{ count: otherAccounts.length }}.`}</span>
