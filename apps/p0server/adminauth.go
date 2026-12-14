@@ -65,21 +65,21 @@ func (s *signIn) adminStart(w http.ResponseWriter, r *http.Request) {
 	st, err := s.store.read()
 	admin := st.Config.url(st.Config.Admin)
 	if err != nil || !st.adminSignInReady() || "https://"+r.Host != admin {
-		http.Error(w, "Sign-in unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "Panel sign-in is not configured at this address. Open the configured panel hostname, or ask the server owner to run sudo -u p0server p0s pair.", http.StatusServiceUnavailable)
 		return
 	}
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(r.Context(), s.client), 20*time.Second)
 	defer cancel()
 	config, _, err := oauthConfig(ctx, st.Provider, admin)
 	if err != nil {
-		http.Error(w, "Sign-in provider unavailable", http.StatusBadGateway)
+		http.Error(w, "The sign-in provider could not be reached. Try again, or ask the server owner for a fresh p0s pair code.", http.StatusBadGateway)
 		return
 	}
 	browser := secret()
 	record := loginRecord{admin: true, epoch: st.AuthEpoch, callbackBrowser: digest(browser), verifier: oauth2.GenerateVerifier(), nonce: secret()}
 	key := s.admins.put(record, 5*time.Minute)
 	if key == "" {
-		http.Error(w, "Sign-in busy", http.StatusServiceUnavailable)
+		http.Error(w, "Too many sign-in attempts are in progress. Wait a few minutes and try again, or use a p0s pair code.", http.StatusServiceUnavailable)
 		return
 	}
 	browserCookie(w, oauthCookie, browser, 300)

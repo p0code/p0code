@@ -17,7 +17,27 @@ import (
 	"time"
 )
 
+var version = "dev"
+
 const defaultListen = "127.0.0.1:3780"
+
+const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
+
+  serve       Run the deploy service (normally managed by systemd)
+  pair        Print a one-time admin sign-in code (valid for 10 minutes)
+  connect     Print a secret connection line to paste into p0code
+  token       Create, list or revoke API tokens
+  config      Get configuration or set base-domain, tls, admin-subdomain
+  --version   Show the installed version
+
+Run p0s COMMAND --help for options. Run commands as the service user:
+  sudo -u p0server p0s pair
+  sudo -u p0server p0s connect
+
+State: /var/lib/p0server (override with --data-dir or P0S_DATA_DIR).
+Upgrade: rerun install.sh; it backs up existing state before replacing p0s.
+Logs: journalctl -u p0server -n 80 --no-pager
+`
 
 func sortedNames(apps map[string]app) []string {
 	names := make([]string, 0, len(apps))
@@ -29,13 +49,24 @@ func sortedNames(apps map[string]app) []string {
 }
 
 func main() {
-	if err := cli(os.Args[1:]); err != nil {
+	if err := cli(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+		if errors.Is(err, os.ErrPermission) {
+			err = fmt.Errorf("%w; run as the service user: sudo -u p0server p0s <command>", err)
+		}
 		fmt.Fprintln(os.Stderr, "p0s:", err)
 		os.Exit(1)
 	}
 }
 
 func cli(args []string) error {
+	if len(args) == 1 {
+		switch args[0] {
+		case "apply-update":
+			return applyServerUpdate()
+		case "finish-update":
+			return finishServerUpdate()
+		}
+	}
 	dir := os.Getenv("P0S_DATA_DIR")
 	if dir == "" {
 		dir = "/var/lib/p0server"
@@ -55,11 +86,20 @@ func cli(args []string) error {
 		}
 	}
 	if len(rest) == 0 || rest[0] == "--help" || rest[0] == "-h" {
-		fmt.Println("Usage: p0s [--data-dir PATH] serve | pair | connect | token | config")
+		fmt.Print(cliHelp)
+		return nil
+	}
+	if len(rest) == 1 && (rest[0] == "--version" || rest[0] == "version") {
+		fmt.Println("p0s", strings.TrimPrefix(version, "v"))
 		return nil
 	}
 	if dir == "" {
 		return errors.New("data directory cannot be empty")
+	}
+	if slices.Contains([]string{"serve", "pair", "connect", "token", "config"}, rest[0]) && !(len(rest) == 2 && (rest[1] == "--help" || rest[1] == "-h")) {
+		if err := checkDataOwner(dir, os.Geteuid()); err != nil {
+			return err
+		}
 	}
 	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS}
 	switch rest[0] {
@@ -74,7 +114,21 @@ func cli(args []string) error {
 	case "config":
 		return s.configCLI(rest[1:])
 	}
-	return errors.New("unknown command")
+	return fmt.Errorf("unknown command %q; run p0s --help for available commands", rest[0])
+}
+
+func checkDataOwner(dir string, uid int) error {
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if int(info.Sys().(*syscall.Stat_t).Uid) != uid {
+		return fmt.Errorf("data directory %s belongs to another user; run as its owner (installed service: sudo -u p0server p0s <command>)", dir)
+	}
+	return nil
 }
 
 func (s service) serve(args []string) error {
@@ -131,7 +185,13 @@ func (s service) serve(args []string) error {
 		st.Listen = s.listen
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		return s.apply(ctx, st)
+		if err := s.apply(ctx, st); err != nil {
+			return err
+		}
+		if err := s.recoverDeployments(context.Background(), st); err != nil {
+			fmt.Fprintln(os.Stderr, "p0s: recover deployments:", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -179,7 +239,7 @@ func (s service) pairCLI(args []string) error {
 		return err
 	}
 	if *ttl <= 0 || *ttl > 30*time.Minute || flags.NArg() != 0 {
-		return errors.New("pair TTL must be between 0 and 30 minutes")
+		return errors.New("usage: p0s pair [--ttl 10m]; TTL must be greater than 0 and at most 30 minutes")
 	}
 	code := newCode()
 	url := ""
@@ -197,9 +257,13 @@ func (s service) pairCLI(args []string) error {
 	if err != nil {
 		return err
 	}
+	fmt.Fprintln(os.Stderr, "Admin sign-in code (secret, single use). Expires in", ttl.String()+".")
 	fmt.Println(code)
 	if url != "" {
 		fmt.Println(url + "/login")
+		fmt.Fprintln(os.Stderr, "Open this URL and enter the code to sign into the panel.")
+	} else {
+		fmt.Fprintln(os.Stderr, "No public panel hostname is configured. Set base-domain, tls on, and admin-subdomain first.")
 	}
 	return nil
 }
@@ -218,12 +282,14 @@ func (s service) connectCLI(args []string) error {
 	return s.store.access(func(st *state) error {
 		url := st.Config.url(st.Config.Admin)
 		if url == "" {
-			return errors.New("set base-domain and admin-subdomain first")
+			return errors.New("configure the panel first: p0s config set base-domain apps.example.com; p0s config set tls on; p0s config set admin-subdomain deploy (run each as the service user)")
 		}
 		c, token := issue(st, *label, false)
 		if err := s.store.save(st); err != nil {
 			return err
 		}
+		fmt.Fprintln(os.Stderr, "Paste the following line into p0code: Settings → Deploy → Add → Your server (p0server).")
+		fmt.Fprintln(os.Stderr, "Keep it secret: anyone holding this line controls Docker on this server. It is shown only once.")
 		fmt.Println(url + "/#token=" + token)
 		fmt.Fprintln(os.Stderr, "Token ID:", c.ID, "(revoke with: p0s token revoke "+c.ID+")")
 		return nil
@@ -231,8 +297,12 @@ func (s service) connectCLI(args []string) error {
 }
 
 func (s service) tokenCLI(args []string) error {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Println("Usage: p0s token create [--label LABEL] | list | revoke ID\nTokens grant control of Docker. Save new tokens securely; only their IDs can be listed later.")
+		return nil
+	}
 	if len(args) == 0 {
-		return errors.New("usage: p0s token create | list | revoke ID")
+		return errors.New("usage: p0s token create [--label LABEL] | list | revoke ID")
 	}
 	return s.store.access(func(st *state) error {
 		switch args[0] {
@@ -279,6 +349,10 @@ func (s service) tokenCLI(args []string) error {
 }
 
 func (s service) configCLI(args []string) error {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Println("Usage: p0s config get | set KEY VALUE\nKeys: base-domain (e.g. apps.example.com), tls (on/off), admin-subdomain (e.g. deploy).\nSet the domain, then tls on, then the admin subdomain. Use an empty admin-subdomain to remove the panel hostname.\nChanges take effect immediately and end existing browser sessions.")
+		return nil
+	}
 	return s.store.access(func(st *state) error {
 		if len(args) == 1 && args[0] == "get" {
 			return json.NewEncoder(os.Stdout).Encode(st.Config)
@@ -315,7 +389,7 @@ func (s service) configCLI(args []string) error {
 			}
 			st.Config.Admin = value
 		default:
-			return errors.New("unknown config key")
+			return fmt.Errorf("unknown config key %q; choose base-domain, tls, or admin-subdomain", key)
 		}
 		if previous != st.Config {
 			st.AuthEpoch = secret()

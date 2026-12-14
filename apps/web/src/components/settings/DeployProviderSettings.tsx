@@ -424,7 +424,7 @@ function DeployCredentialSignIn({
   const gt = useGT();
   const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
   const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
-  const [teamId, setTeamId] = useState("");
+  const [teamId, setTeamId] = useState(account?.teamId ?? "");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -432,7 +432,7 @@ function DeployCredentialSignIn({
 
   // p0server has no sign-in page: linking always takes the line `p0s connect` prints.
   const connectionLine = provider.pluginId === "p0server";
-  const withToken = advanced || connectionLine;
+  const withToken = advanced || connectionLine || provider.link !== undefined;
 
   const submit = async () => {
     setBusy(true);
@@ -443,11 +443,12 @@ function DeployCredentialSignIn({
       input: {
         pluginId: provider.pluginId,
         ...(account ? { accountId: account.id } : {}),
-        ...(advanced && teamId.trim() ? { teamId: teamId.trim() } : {}),
+        ...((advanced || provider.link) && teamId.trim() ? { teamId: teamId.trim() } : {}),
         ...(withToken && token.trim() ? { token: token.trim() } : {}),
       },
     });
-    setToken("");
+    // A refused connection line stays, so a typo can be fixed instead of pasted again.
+    if (!(connectionLine && result._tag === "Failure")) setToken("");
     setBusy(false);
     onBusyChange?.(false);
     if (result._tag === "Failure") {
@@ -468,6 +469,7 @@ function DeployCredentialSignIn({
   return (
     <ProviderAccountRow
       description={
+        provider.link?.hint ??
         provider.linkHint ??
         (advanced ? gt`Sign in with an access token.` : gt`Sign in on the deploy host.`)
       }
@@ -479,15 +481,18 @@ function DeployCredentialSignIn({
             !canLink ||
             busy ||
             (advanced && provider.cliAuth && !token.trim()) ||
-            (connectionLine && !token.trim())
+            (connectionLine && !token.trim()) ||
+            (provider.link !== undefined && (!token.trim() || !teamId.trim()))
           }
           onClick={() => void submit()}
         >
           {connectionLine
-            ? gt`Link`
+            ? busy
+              ? gt`Linking…`
+              : gt`Link`
             : advanced && token.trim()
               ? gt`Link with access token`
-              : provider.linkHint
+              : provider.linkHint || provider.link
                 ? gt`Link`
                 : gt`Sign in`}
         </Button>
@@ -505,9 +510,20 @@ function DeployCredentialSignIn({
             placeholder="https://p0s.example.com/#token=…"
             aria-label={gt`Connection line from p0s connect`}
             onChange={(event) => setToken(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                canLink &&
+                !busy &&
+                token.trim()
+              ) {
+                void submit();
+              }
+            }}
           />
         </div>
-      ) : advanced ? (
+      ) : advanced || provider.link ? (
         <div className="grid gap-2 py-2 sm:grid-cols-2">
           <Input
             type="password"
@@ -516,17 +532,21 @@ function DeployCredentialSignIn({
             size="sm"
             value={token}
             disabled={!canLink || busy}
-            placeholder={gt`Access token`}
-            aria-label={gt`${{ provider: provider.label }} access token`}
+            placeholder={provider.link?.tokenLabel ?? gt`Access token`}
+            aria-label={
+              provider.link?.tokenLabel ?? gt`${{ provider: provider.label }} access token`
+            }
             onChange={(event) => setToken(event.target.value)}
           />
-          {account === undefined ? (
+          {account === undefined || provider.link ? (
             <Input
               size="sm"
               value={teamId}
               disabled={!canLink || busy}
-              placeholder={gt`Team ID (optional)`}
-              aria-label={gt`${{ provider: provider.label }} team ID`}
+              placeholder={provider.link?.accountIdPlaceholder ?? gt`Team ID (optional)`}
+              aria-label={
+                provider.link?.accountIdLabel ?? gt`${{ provider: provider.label }} team ID`
+              }
               onChange={(event) => setTeamId(event.target.value)}
             />
           ) : null}
@@ -677,7 +697,7 @@ function DeployAccountCard({
             ) : undefined
           }
         >
-          {account.teamId ? (
+          {account.teamId && !provider?.link ? (
             <p className="py-1 font-mono text-xs text-muted-foreground">
               {gt`Team: ${{ team: account.teamId }}`}
             </p>

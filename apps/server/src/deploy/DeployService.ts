@@ -30,12 +30,17 @@ import {
   type DeployProviderSummary,
   type DeployRecord,
   type DeployResult,
+  type DeployServerHost,
+  type DeployServerUpdateInput,
+  type DeployServerUpdateResult,
   type DeploySetEnvInput,
   type DeployStartInput,
   type DeployStartResult,
   type DeployUpdateAccountInput,
   type DeploymentStatus,
   isDeployAccountInProfile,
+  managedNightlyDeniedMessage,
+  managedUpdatesMessage,
   type ProjectId,
   resolveActiveAccountProfile,
   type RuntimeMode,
@@ -55,6 +60,7 @@ import * as Stream from "effect/Stream";
 import * as Digest from "effect/crypto/Digest";
 
 import * as P0Deploy from "@t3tools/p0deploy";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { PluginHost } from "../plugins/PluginHost.ts";
 import { ProjectService } from "../project/ProjectService.ts";
@@ -116,6 +122,12 @@ export class DeployService extends Context.Service<
       projectId: ProjectId,
     ) => Effect.Effect<ReadonlyArray<DeployDomain>, DeployError>;
     readonly setEnv: (input: DeploySetEnvInput) => Effect.Effect<void, DeployError>;
+    /** Enabled deploy servers in the active profile that can follow p0code's release. */
+    readonly serverHosts: Effect.Effect<ReadonlyArray<DeployServerHost>, DeployError>;
+    /** Moves one deploy server to a p0code release and waits for it to come back. */
+    readonly updateServerHost: (
+      input: DeployServerUpdateInput,
+    ) => Effect.Effect<DeployServerUpdateResult, DeployError>;
     /** Whether any of these reaches the Docker provider, which needs `deploy:operate`. */
     readonly usesDocker: (...refs: ReadonlyArray<DeployRef>) => Effect.Effect<boolean, DeployError>;
     /** The project's folder on this server, when it knows it. */
@@ -329,8 +341,17 @@ const make = Effect.gen(function* () {
     origin: "plugin",
     version: entry.manifest.version,
     description: entry.manifest.description,
-    // The plugin API requires every operation.
-    supportedOperations: ALL_DEPLOY_PROVIDER_OPERATIONS,
+    supportedOperations:
+      entry.provider?.descriptor.supportedOperations ?? ALL_DEPLOY_PROVIDER_OPERATIONS,
+    ...(entry.provider?.descriptor.supportedTargetKinds === undefined
+      ? {}
+      : { supportedTargetKinds: entry.provider.descriptor.supportedTargetKinds }),
+    ...(entry.provider?.descriptor.supportedSourceKinds === undefined
+      ? {}
+      : { supportedSourceKinds: entry.provider.descriptor.supportedSourceKinds }),
+    ...(entry.provider?.descriptor.link === undefined
+      ? {}
+      : { link: entry.provider.descriptor.link }),
   });
 
   const summarizeAccount = (
@@ -373,6 +394,9 @@ const make = Effect.gen(function* () {
       );
     }
     const { projectRoot, directory } = resolvedSource ?? (yield* resolveSource(input, mapping));
+    const projectName = path.basename(
+      (yield* workspace.projectRoot(input.projectId)) ?? projectRoot,
+    );
     const environment = input.environment ?? mapping.defaultEnvironment;
     const result = yield* provider
       .deploy({
@@ -383,6 +407,7 @@ const make = Effect.gen(function* () {
           kind: input.sourceKind,
           projectId: input.projectId,
           projectRoot,
+          projectName,
           directory,
           ...(input.branch === undefined ? {} : { branch: input.branch }),
           ...(providerConfigHash === undefined ? {} : { providerConfigHash }),
@@ -604,14 +629,46 @@ const make = Effect.gen(function* () {
   const runRollback = Effect.fn("DeployService.runRollback")(function* (
     input: DeployProjectRollbackInput,
   ) {
-    const { mapping, ref, provider } = yield* requireMapping(input.projectId);
-    return yield* provider
+    const { mapping, account, ref, provider } = yield* requireMapping(input.projectId);
+    const result = yield* provider
       .rollback({
         account: ref,
         target: { kind: mapping.targetKind, id: mapping.targetId },
         ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId }),
       })
       .pipe(Effect.mapError(providerFailed()));
+    // The restored deployment becomes the newest record, so the project shows what is live now
+    // rather than the deployment the rollback replaced.
+    // The rollback already happened, so a failure to record it must not report it as failed.
+    yield* Effect.gen(function* () {
+      const previous = yield* store.getRecord(account.id, result.deploymentId);
+      // Some providers finish a rollback before answering; the overview should not say Queued.
+      const state = yield* provider
+        .deploymentStatus({ account: ref, deploymentId: result.deploymentId })
+        .pipe(
+          Effect.map((status) => status.state),
+          Effect.orElseSucceed(() => "queued" as const),
+        );
+      yield* store.insertRecord({
+        pluginId: account.pluginId,
+        accountId: account.id,
+        deploymentId: result.deploymentId,
+        projectId: input.projectId,
+        threadId: input.threadId ?? previous?.threadId ?? null,
+        targetKind: mapping.targetKind,
+        targetName: mapping.targetName,
+        environment: previous?.environment ?? mapping.defaultEnvironment,
+        branch: previous?.branch ?? null,
+        url: result.url ?? previous?.url ?? null,
+        state,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not record the rollback", { error: error.message }),
+      ),
+    );
+    return result;
   });
 
   return DeployService.of({
@@ -690,20 +747,6 @@ const make = Effect.gen(function* () {
         if (account.pluginId !== input.pluginId) {
           return yield* fail("unknown-account", "This account belongs to another provider.");
         }
-        if (
-          (input.label !== undefined && input.label !== account.label) ||
-          (input.teamId !== undefined && input.teamId !== account.teamId)
-        ) {
-          yield* store.updateAccount(account.id, {
-            ...(input.label === undefined ? {} : { label: input.label }),
-            ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
-          });
-          account = {
-            ...account,
-            ...(input.label === undefined ? {} : { label: input.label }),
-            ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
-          };
-        }
       } else {
         const activeProfileId = yield* activeProfile;
         account = {
@@ -719,7 +762,10 @@ const make = Effect.gen(function* () {
       }
       const result = yield* provider
         .link({
-          account: refOf(account),
+          account: {
+            ...refOf(account),
+            ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
+          },
           ...(input.token === undefined ? {} : { token: input.token }),
         })
         .pipe(
@@ -727,8 +773,11 @@ const make = Effect.gen(function* () {
           // A new account the provider refused is not kept.
           Effect.tapError(() => (created ? store.deleteAccount(account.id) : Effect.void)),
         );
-      if (result._tag === "linked" && result.teamId !== undefined && account.teamId === null) {
-        yield* store.updateAccount(account.id, { teamId: result.teamId });
+      if (result._tag === "linked") {
+        yield* store.updateAccount(account.id, {
+          label: input.label ?? account.label,
+          teamId: result.teamId ?? input.teamId ?? account.teamId,
+        });
       }
       return { accountId: account.id, result };
     }),
@@ -896,10 +945,70 @@ const make = Effect.gen(function* () {
     domains: Effect.fn("DeployService.domains")(function* (projectId) {
       const { mapping, ref, provider } = yield* requireMapping(projectId, false);
       return yield* provider
-        .listDomains({ account: ref, target: { kind: mapping.targetKind, id: mapping.targetId } })
+        .listDomains({
+          account: ref,
+          target: { kind: mapping.targetKind, id: mapping.targetId },
+          projectId,
+          environment: mapping.defaultEnvironment,
+        })
         .pipe(Effect.mapError(providerFailed()));
     }),
     projectRoot: workspace.projectRoot,
+    serverHosts: Effect.gen(function* () {
+      const activeProfileId = yield* activeProfile;
+      const accounts = (yield* store.listAccounts).filter(
+        (account) =>
+          account.enabled !== false &&
+          isDeployAccountInProfile(account, activeProfileId) &&
+          builtinFor(account.pluginId)?.serverUpdates !== undefined,
+      );
+      const hosts = yield* Effect.forEach(
+        accounts,
+        (account) =>
+          builtinFor(account.pluginId)!
+            .serverUpdates!.status(refOf(account))
+            .pipe(
+              Effect.map((status): DeployServerHost => ({
+                accountId: account.id,
+                label: account.label ?? status.host,
+                ...status,
+              })),
+              // An account whose credential is gone has nothing to update.
+              Effect.option,
+            ),
+        { concurrency: "unbounded" },
+      );
+      return hosts.flatMap((host) => (Option.isSome(host) ? [host.value] : []));
+    }),
+    updateServerHost: Effect.fn("DeployService.updateServerHost")(function* (input) {
+      const { account, ref } = yield* requireAccountProvider(input.accountId);
+      const updates = builtinFor(account.pluginId)?.serverUpdates;
+      if (updates === undefined) {
+        return yield* fail(
+          "unknown-provider",
+          "This deploy account cannot be updated from p0code.",
+        );
+      }
+      // A managed policy that stops p0code updates stops its deploy servers too.
+      const policy = settings.managedPolicy;
+      const refusal =
+        policy?.limits?.updates?.mode === "off"
+          ? managedUpdatesMessage(policy.organization)
+          : policy?.limits?.updates?.allowNightly === false &&
+              cliReleaseChannelOf(input.version) !== "stable"
+            ? managedNightlyDeniedMessage(policy.organization)
+            : undefined;
+      if (refusal !== undefined) return yield* fail("managed-policy", refusal);
+      const result = yield* updates
+        .update(ref, input.version)
+        .pipe(Effect.mapError(providerFailed()));
+      yield* Effect.logInfo("Deploy server updated", {
+        account: account.id,
+        version: result.version,
+        status: result.status,
+      });
+      return result;
+    }),
     usesDocker: Effect.fn("DeployService.usesDocker")(function* (...refs) {
       const accounts = yield* store.listAccounts;
       for (const ref of refs) {

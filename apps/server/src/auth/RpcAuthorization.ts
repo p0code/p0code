@@ -153,6 +153,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetUsageDetails]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetProjectCost]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverGetWrappedYear]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
   [WS_METHODS.scheduledTasksSubscribe]: AuthOrchestrationReadScope,
@@ -301,6 +302,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.deployStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.deployLogs]: AuthOrchestrationReadScope,
   [WS_METHODS.deployDomains]: AuthOrchestrationReadScope,
+  [WS_METHODS.deployServerHosts]: AuthOrchestrationReadScope,
   // Container logs and state can carry an app's secrets, so reads need the Docker scope too.
   [WS_METHODS.dockerList]: AuthDeployOperateScope,
   [WS_METHODS.dockerInspect]: AuthDeployOperateScope,

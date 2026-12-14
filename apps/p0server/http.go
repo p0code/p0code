@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,7 +112,12 @@ func respond(w http.ResponseWriter, status int, value any) {
 }
 
 func apiError(w http.ResponseWriter, status int, reason string, err error) {
-	respond(w, status, map[string]string{"_tag": "DockerDeployError", "reason": reason, "message": err.Error()})
+	body := map[string]string{"_tag": "DockerDeployError", "reason": reason, "message": err.Error()}
+	var startup *startupError
+	if errors.As(err, &startup) && startup.output != "" {
+		body["output"] = startup.output
+	}
+	respond(w, status, body)
 }
 
 func (s service) pair(w http.ResponseWriter, r *http.Request, browser bool) {
@@ -205,6 +211,7 @@ func (s service) handler() http.Handler {
 	s.registerSignIn(mux)
 	s.registerMcp(mux)
 	s.registerBuild(mux)
+	s.registerServerUpdate(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { respond(w, 200, map[string]string{"status": "ok"}) })
 	for _, path := range []string{"/api/auth/pair", "/api/auth/login"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +227,11 @@ func (s service) handler() http.Handler {
 	for _, route := range []string{"GET " + appPath, "POST " + appPath, "GET " + appPath + "/{name}", "GET " + appPath + "/{name}/logs", "POST " + appPath + "/{name}/actions"} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			handled := false
-			err := s.store.access(func(st *state) error {
+			access := s.store.access
+			if r.Method == http.MethodGet {
+				access = s.store.snapshot
+			}
+			err := access(func(st *state) error {
 				valid, cookie := authorized(r, st)
 				handled = true
 				if !valid {
@@ -306,6 +317,7 @@ type appDetailView struct {
 	Usage        any               `json:"usage"`
 	ExitCode     any               `json:"exitCode"`
 	Error        any               `json:"error"`
+	History      []event           `json:"history"`
 }
 
 func view(st *state, name string, a app, c container) appView {
@@ -432,7 +444,12 @@ func (s service) appDetail(ctx context.Context, st *state, name string) (appDeta
 	if c.State.Status == "exited" || c.State.Status == "dead" {
 		exitCode = c.State.ExitCode
 	}
-	return appDetailView{App: view(st, name, a, c), HealthChecks: checks, Usage: s.docker.usage(ctx, c), ExitCode: exitCode, Error: message}, nil
+	history := slices.Clone(a.History)
+	slices.Reverse(history)
+	if history == nil {
+		history = []event{}
+	}
+	return appDetailView{History: history, App: view(st, name, a, c), HealthChecks: checks, Usage: s.docker.usage(ctx, c), ExitCode: exitCode, Error: message}, nil
 }
 
 func (s service) appLogs(ctx context.Context, st *state, name string, lines int) (logView, error) {

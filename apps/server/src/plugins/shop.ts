@@ -115,6 +115,9 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
       }));
   let cache: Cache | null = null;
   let inflight: Promise<Cache> | null = null;
+  // The last fetch's failure, kept until a fetch succeeds: a young cache served after a failed
+  // forced refresh must still read as stale.
+  let lastError: string | null = null;
 
   type LoadOutcome =
     | { readonly ok: true; readonly cache: Cache }
@@ -124,7 +127,8 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
     try {
       return { ok: true, cache: await load(force, fetchedAt) };
     } catch (error) {
-      return { ok: false, error: offlineMessage(error) };
+      lastError = offlineMessage(error);
+      return { ok: false, error: lastError };
     }
   };
 
@@ -137,6 +141,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
         if (cache === null) throw new Error("The catalog answered 304 without a cached copy.");
         const revalidated = { ...cache, cachedAt: Date.now() };
         cache = revalidated;
+        lastError = null;
         return revalidated;
       }
       let catalog: PluginShopCatalog;
@@ -154,6 +159,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
         cachedAt: Date.now(),
       };
       cache = next;
+      lastError = null;
       return next;
     })().finally(() => {
       inflight = null;
@@ -167,6 +173,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
       readonly id: string;
       readonly activeVersion: string | null;
       readonly stagedVersion: string | null;
+      readonly versions: ReadonlyArray<{ readonly version: string }>;
     }>,
     reservedIds: ReadonlySet<string>,
   ) => {
@@ -190,10 +197,13 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
         installedVersion,
         installed: record !== undefined && installedVersion !== null,
         active: record !== undefined && record.activeVersion === selected?.version,
+        // A release already on disk (staged, or kept after a rollback) is not an update: installing
+        // it again fails, so offering it would only lead to an error.
         updateAvailable:
           selected !== null &&
           installedVersion !== null &&
-          comparePluginVersions(selected.version, installedVersion) > 0,
+          comparePluginVersions(selected.version, installedVersion) > 0 &&
+          !(record?.versions.some((version) => version.version === selected.version) ?? false),
         compatible: selected !== null,
       });
     }
@@ -206,6 +216,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
         readonly id: string;
         readonly activeVersion: string | null;
         readonly stagedVersion: string | null;
+        readonly versions: ReadonlyArray<{ readonly version: string }>;
       }>;
       readonly reservedIds: ReadonlySet<string>;
     },
@@ -231,7 +242,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
     const outcome = yield* Effect.promise(() => attempt(force, fetchedAt));
     // Keep showing the previous catalog, with the failure beside it, rather than an empty shop.
     const loaded: Cache | null = outcome.ok ? outcome.cache : cache;
-    const error: string | null = outcome.ok ? null : outcome.error;
+    const error: string | null = outcome.ok ? lastError : outcome.error;
     if (loaded === null)
       return {
         entries: [] as PluginShopEntryState[],

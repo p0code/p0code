@@ -8,7 +8,12 @@ import * as NodeFSP from "node:fs/promises";
 
 import * as Tar from "tar";
 
-/** Larger uploads are almost always a build output or dependency folder left in by mistake. */
+import { GENERATED_DOCKERIGNORE_HEADER, PROJECT_IGNORE_MARKER } from "../detect.ts";
+
+/**
+ * Below p0server's own 2 GiB limit on purpose: the archive is built in memory before it is sent,
+ * and a larger one is almost always a build output or dependency folder left in by mistake.
+ */
 const MAX_CONTEXT_BYTES = 512 * 1024 * 1024;
 
 interface IgnoreRule {
@@ -102,33 +107,70 @@ export const isIgnored = (rules: ReadonlyArray<IgnoreRule>, path: string): boole
   return ignored;
 };
 
-const readIgnore = async (context: string, dockerfile: string): Promise<IgnoreRule[]> => {
+/**
+ * Left out of every upload, ahead of the project's own rules, so a `!` line there can still
+ * bring one back. The upload leaves this machine, and a stray `.env` would end up in the image.
+ */
+const DEFAULT_UPLOAD_IGNORE = [
+  "**/.git",
+  "**/.env",
+  "**/.env.*",
+  "!**/.env.example",
+  "!**/.env.sample",
+  "**/node_modules",
+];
+
+/** The rules in order, and the project's own `!` rules, which may reach into ignored folders. */
+const readIgnore = async (context: string, dockerfile: string) => {
+  const parse = (lines: ReadonlyArray<string>) =>
+    lines.flatMap((line) => parseIgnoreLine(line) ?? []);
+  const defaults = parse(DEFAULT_UPLOAD_IGNORE);
   // BuildKit prefers `<Dockerfile>.dockerignore` beside the Dockerfile over the root one.
   for (const candidate of [`${dockerfile}.dockerignore`, ".dockerignore"]) {
     const text = await NodeFSP.readFile(`${context}/${candidate}`, "utf8").catch(() => null);
-    if (text !== null) return text.split(/\r?\n/).flatMap((line) => parseIgnoreLine(line) ?? []);
+    if (text !== null) {
+      const lines = text.split(/\r?\n/);
+      // In a file p0code wrote, its own `!` lines only refine its excludes; reaching into every
+      // ignored folder for them would walk build output. The project's lines below keep Docker's reach.
+      const generated = text.startsWith(GENERATED_DOCKERIGNORE_HEADER);
+      const marker = lines.indexOf(PROJECT_IGNORE_MARKER);
+      const projectLines = !generated ? lines : marker === -1 ? [] : lines.slice(marker + 1);
+      return {
+        rules: [...defaults, ...parse(lines)],
+        keeps: parse(projectLines).filter((rule) => rule.keep),
+      };
+    }
   }
-  return [];
+  return { rules: defaults, keeps: [] };
 };
 
 /** Paths under `context`, relative and with `/`, that the build should see. */
 export const contextFiles = async (context: string, dockerfile: string): Promise<string[]> => {
-  const rules = await readIgnore(context, dockerfile);
-  const keeps = rules.filter((rule) => rule.keep);
-  // An ignored folder is skipped unless a `!` rule could bring back something inside it.
-  const mayKeepInside = (folder: string): boolean =>
-    keeps.some(
-      (rule) => `${folder}/`.startsWith(rule.literal) || rule.literal.startsWith(`${folder}/`),
+  const { rules, keeps } = await readIgnore(context, dockerfile);
+  // An ignored folder is skipped unless a `!` rule could bring back something inside it. A rule
+  // that matches anywhere, like `!**/.env.example`, would otherwise walk every node_modules and
+  // .git; reaching into those takes a rule that names them.
+  const mayKeepInside = (folder: string): boolean => {
+    const heavy = /(^|\/)(node_modules|\.git)$/.test(folder);
+    return keeps.some(
+      (rule) =>
+        (!heavy || rule.literal !== "") &&
+        (`${folder}/`.startsWith(rule.literal) || rule.literal.startsWith(`${folder}/`)),
     );
+  };
   const files: string[] = [];
-  const walk = async (relative: string): Promise<void> => {
-    const entries = await NodeFSP.readdir(relative === "" ? context : `${context}/${relative}`, {
-      withFileTypes: true,
+  const walk = async (relative: string, ignored = false): Promise<void> => {
+    const folder = relative === "" ? context : `${context}/${relative}`;
+    // A folder the ignore file leaves out is only searched for kept files; one it can't read holds none.
+    const entries = await NodeFSP.readdir(folder, { withFileTypes: true }).catch((error) => {
+      if (ignored) return [];
+      throw error;
     });
     for (const entry of entries) {
       const path = relative === "" ? entry.name : `${relative}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!isIgnored(rules, path) || mayKeepInside(path)) await walk(path);
+        const skipped = isIgnored(rules, path);
+        if (!skipped || mayKeepInside(path)) await walk(path, ignored || skipped);
       } else if ((entry.isFile() || entry.isSymbolicLink()) && !isIgnored(rules, path)) {
         files.push(path);
       }

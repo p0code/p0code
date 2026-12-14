@@ -28,7 +28,11 @@ import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachine
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
-import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
+import {
+  CustomSnoozeDialogHost,
+  UseInAnotherAppDialogHost,
+  WrappedStoryHost,
+} from "../components/LazyRootDialogs";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
@@ -243,6 +247,7 @@ function RootRouteBranch() {
 
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
+      <WrappedStoryHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );

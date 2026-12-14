@@ -73,6 +73,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  GiftIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -321,6 +322,7 @@ import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
+import { openWrapped } from "./wrapped/wrappedStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 
 import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
@@ -2088,6 +2090,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:wrapped",
+    searchTerms: ["wrapped", "year in review", "recap", "stats", "year", "review"],
+    title: gt`p0code Wrapped: your year in review`,
+    icon: <GiftIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      openWrapped(currentProjectEnvironmentId);
     },
   });
 

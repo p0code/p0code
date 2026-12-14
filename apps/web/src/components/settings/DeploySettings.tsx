@@ -220,6 +220,12 @@ export function ProjectDeploySettings({
               key={JSON.stringify([deployment.accountId, deployment.deploymentId])}
               environmentId={environmentId}
               deployment={deployment}
+              supportsRollback={
+                overview.providers
+                  .find((provider) => provider.pluginId === deployment.pluginId)
+                  ?.supportedOperations?.includes("rollback") ??
+                !["claude-artifacts", "chatgpt-sites"].includes(deployment.pluginId)
+              }
               projectTitle={projectTitle}
               accountName={accountName(deployment.accountId)}
             />
@@ -540,8 +546,8 @@ function ProjectDomains({
     <span className="mt-1 flex flex-wrap gap-1">
       {domains.map((domain) => (
         <a
-          key={domain.name}
-          href={`https://${domain.name}`}
+          key={JSON.stringify([domain.name, domain.url])}
+          href={domain.url ?? `https://${domain.name}`}
           target="_blank"
           rel="noreferrer"
           className="font-mono text-xs underline"
@@ -640,11 +646,13 @@ function DeploymentRow({
   deployment,
   projectTitle,
   accountName,
+  supportsRollback,
 }: {
   readonly environmentId: EnvironmentId;
   readonly deployment: DeployRecord;
   readonly projectTitle: string;
   readonly accountName: string;
+  readonly supportsRollback: boolean;
 }) {
   const gt = useGT();
   const status = useEnvironmentQuery(
@@ -659,10 +667,10 @@ function DeploymentRow({
   const [note, setNote] = useState<string | null>(null);
   const state = status.data?.state ?? deployment.state;
   const url = status.data?.url ?? deployment.url;
-  const supportsRollback =
-    deployment.pluginId !== "claude-artifacts" && deployment.pluginId !== "chatgpt-sites";
-  // Docker keeps only the previous image, so it cannot restore a chosen deployment.
+  // Docker and p0server keep only the previous image, so they cannot restore a chosen deployment.
   const targetsDeployment = !["docker", "p0server"].includes(deployment.pluginId);
+  // Progress or the reason it failed, written by the provider in English.
+  const statusMessage = state === "ready" ? null : (status.data?.message ?? null);
 
   return (
     <SettingsRow
@@ -689,6 +697,7 @@ function DeploymentRow({
               <ExternalLinkIcon className="size-3" />
             </a>
           ) : null}
+          {statusMessage ? <span className="block">{statusMessage}</span> : null}
           {note ? <span className="block">{note}</span> : null}
           <DeployLogsSheet
             open={logsOpen}
@@ -717,13 +726,15 @@ function DeploymentRow({
                   },
                 });
                 setNote(
-                  result._tag === "Success"
-                    ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
-                    : failureText(result, gt`The request failed.`),
+                  result._tag === "Failure"
+                    ? failureText(result, gt`The request failed.`)
+                    : targetsDeployment
+                      ? gt`Rolled back to ${{ deployment: result.value.deploymentId }}.`
+                      : gt`Rolled back to the previous deploy.`,
                 );
               }}
             >
-              <T>Roll back to this</T>
+              {targetsDeployment ? <T>Roll back to this</T> : <T>Roll back</T>}
             </Button>
           ) : null}
         </div>

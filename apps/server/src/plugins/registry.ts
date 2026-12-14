@@ -1,3 +1,4 @@
+import { dokployPlugin } from "@t3tools/deploy-dokploy";
 import { backupPlugin } from "@t3tools/plugin-backup";
 import { obsidianSharedMemory } from "@t3tools/plugin-obsidian-shared-memory";
 import { tokscalePlugin } from "@t3tools/plugin-tokscale";
@@ -9,7 +10,7 @@ import { InstalledPlugins, layerWith } from "./loader.ts";
 import { BundledPlugins } from "./PluginHost.ts";
 
 /** First-party plugins shipped in this build; installed ones join them from the plugin folder. */
-const bundledPlugins = [backupPlugin, obsidianSharedMemory, tokscalePlugin];
+const bundledPlugins = [backupPlugin, obsidianSharedMemory, tokscalePlugin, dokployPlugin];
 
 const reservedPluginIds = [
   ...bundledPlugins.map((plugin) => plugin.manifest.id),

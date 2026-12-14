@@ -67,6 +67,7 @@ it.each([
     selection: { start: 16, end: 16 },
     revision: 1,
   };
+  const configureRecording = vi.fn(async () => {});
   const prepareToRecordAsync = vi.fn(async () => {});
   const controller = new VoiceInputController({
     recorder: {
@@ -77,7 +78,7 @@ it.each([
     },
     getTranscriber: () => transcriber,
     requestPermission: async () => ({ granted: true, canAskAgain: true }),
-    configureRecording: async () => {},
+    configureRecording,
     releaseRecording: async () => {},
     deleteRecording: () => {},
     readDraft: () => draft,
@@ -91,5 +92,6 @@ it.each([
   expect(commit).not.toHaveBeenCalled();
   expect(draft.text).toBe("Preserved draft.");
   expect(controller.currentState.error).toMatch(expected);
+  expect(configureRecording).toHaveBeenCalledTimes(phase === "preparation" ? 0 : 1);
   expect(prepareToRecordAsync).toHaveBeenCalledTimes(phase === "preparation" ? 0 : 1);
 });

@@ -535,6 +535,64 @@ jobs:
       resource_key: linux-arm64
       cli_archive: true
 
+  build_p0server:
+    name: Build p0server Linux binaries
+    needs: [preflight]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.preflight.outputs.ref }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/p0server-web...
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: apps/p0server/go.mod
+          cache-dependency-path: apps/p0server/go.sum
+
+      - name: Check p0server
+        working-directory: apps/p0server
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+
+      - name: Build and package p0server
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          for arch in amd64 arm64; do
+            stage="$RUNNER_TEMP/p0s-$arch"
+            mkdir -p "$stage"
+            P0S_VERSION="${{ needs.preflight.outputs.version }}" apps/p0server/scripts/build.sh "$arch" "$stage/p0s"
+            cp apps/p0server/scripts/{install.sh,p0server.service,p0server-update.path,p0server-update.service} "$stage/"
+            archive="p0s-linux-$arch.tar.gz"
+            tar -czf "release-assets/$archive" -C "$stage" p0s install.sh p0server.service p0server-update.path p0server-update.service
+            (cd release-assets && sha256sum "$archive" > "$archive.sha256")
+          done
+          cp apps/p0server/scripts/install.sh release-assets/p0s-install.sh
+
+      - name: Upload p0server assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p0server-linux
+          path: release-assets/p0s-*
+          if-no-files-found: error
+          retention-days: 1
+
   release:
     name: Publish GitHub Release
     needs:
@@ -547,8 +605,9 @@ jobs:
         desktop_mac_arm64,
         desktop_linux_x64,
         desktop_linux_arm64,
+        build_p0server,
       ]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.build_p0server.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -588,6 +647,12 @@ jobs:
           merge-multiple: true
           path: release-assets
 
+      - name: Download p0server assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: p0server-linux
+          path: release-assets
+
       # Servers read this to check a track switch against their database
       # (apps/server/src/cloud/npmRelease.ts).
       - name: Write release manifest
@@ -618,7 +683,7 @@ jobs:
             echo "No CLI archives were produced." >&2
             exit 1
           fi
-          sha256sum "${archives[@]}" *.dmg *.zip *.AppImage *.deb *.rpm > SHA256SUMS
+          sha256sum "${archives[@]}" p0s-linux-*.tar.gz p0s-install.sh *.dmg *.zip *.AppImage *.deb *.rpm > SHA256SUMS
           cat SHA256SUMS
 
       # Updater manifests (`latest*.yml` / `nightly*.yml`) and blockmaps are
@@ -638,6 +703,8 @@ jobs:
             echo 'release-assets/*.blockmap'
             echo 'release-assets/*.yml'
             echo 'release-assets/*.tar.gz'
+            echo 'release-assets/p0s-linux-*.tar.gz.sha256'
+            echo 'release-assets/p0s-install.sh'
             echo 'release-assets/SHA256SUMS'
             echo 'release-assets/release.json'
             echo 'EOF'

@@ -235,6 +235,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     );
   --color-zinc-25: oklch(99.2% 0 0);
   --animate-skeleton: skeleton 2.4s infinite;
+  /* Year-in-review slides: each plays once when its slide mounts. */
+  --animate-wrapped-rise: wrapped-rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1)
+    var(--wrapped-delay, 0ms) both;
+  --animate-wrapped-grow: wrapped-grow 640ms cubic-bezier(0.2, 0.8, 0.2, 1) 160ms both;
+  --animate-wrapped-grow-x: wrapped-grow-x 640ms cubic-bezier(0.2, 0.8, 0.2, 1) 160ms both;
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
      compositor updates discrete frames instead of every vsync. */
   --animate-status-pulse: status-pulse 2s infinite;
@@ -360,6 +365,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     }
     100% {
       opacity: 1;
+    }
+  }
+  @keyframes wrapped-rise {
+    from {
+      opacity: 0;
+      translate: 0 14px;
+    }
+  }
+  @keyframes wrapped-grow {
+    from {
+      scale: 1 0;
+    }
+  }
+  @keyframes wrapped-grow-x {
+    from {
+      scale: 0 1;
     }
   }
   @keyframes step-in {

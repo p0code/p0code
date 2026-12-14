@@ -53,11 +53,44 @@ export function PluginInstaller({
     allowed ? serverEnvironment.pluginsInstalledList({ environmentId, input: {} }) : null,
   );
   const installed = installations.data;
+  // The catalog knows whether a newer compatible release exists; without it every row offered Update.
+  const shopState = useEnvironmentQuery(
+    allowed
+      ? serverEnvironment.pluginsShopList({ environmentId, input: { installedOnly: true } })
+      : null,
+  );
+  /**
+   * Hide Update only when the catalog positively says there is nothing newer to install. While the
+   * catalog is loading or unreachable, keep the button: the server still checks before installing.
+   */
+  const catalogHasNothingNewer = (record: PluginInstallRecord) => {
+    // A stale or failed fetch may predate the newest release, so it can't rule an update out. A failed
+    // query keeps its last data, so check the query's own error too.
+    if (
+      !shopState.data ||
+      shopState.error !== null ||
+      shopState.data.stale ||
+      shopState.data.error !== null
+    )
+      return false;
+    const state = shopState.data.entries.find((item) => item.entry.id === record.id);
+    if (state === undefined) return false;
+    const selected = state.selectedVersion?.version;
+    // A staged or rolled-back release is already on disk; Update would only fail.
+    return (
+      !state.updateAvailable ||
+      selected === undefined ||
+      record.versions.some((version) => version.version === selected)
+    );
+  };
   const install = useAtomCommand(serverEnvironment.pluginsInstall, { reportFailure: false });
   const setEnabled = useAtomCommand(serverEnvironment.pluginsSetEnabled, { reportFailure: false });
   const update = useAtomCommand(serverEnvironment.pluginsUpdate, { reportFailure: false });
   const shopUpdate = useAtomCommand(serverEnvironment.pluginsShopUpdate, { reportFailure: false });
   const consent = useAtomCommand(serverEnvironment.pluginsConsent, { reportFailure: false });
+  const refreshCatalog = useAtomCommand(serverEnvironment.pluginsShopRefresh, {
+    reportFailure: false,
+  });
   const rollback = useAtomCommand(serverEnvironment.pluginsRollback, { reportFailure: false });
   const remove = useAtomCommand(serverEnvironment.pluginsRemove, { reportFailure: false });
   const [mode, setMode] = useState<"closed" | "github" | "local">("closed");
@@ -107,6 +140,7 @@ export function PluginInstaller({
   };
   const refresh = () => {
     installations.refresh();
+    shopState.refresh();
     onChange?.();
   };
   const run = async (action: () => ReturnType<typeof install>) => {
@@ -272,7 +306,15 @@ export function PluginInstaller({
               size="sm"
               variant="ghost"
               disabled={busy || !allowed}
-              onClick={() => void refresh()}
+              onClick={async () => {
+                refresh();
+                // Re-fetch the catalog too, so a release published in the last few minutes shows.
+                // A failed fetch marks the catalog stale, which keeps Update visible.
+                setBusy(true);
+                await refreshCatalog({ environmentId, input: {} });
+                shopState.refresh();
+                setBusy(false);
+              }}
             >
               <T>Refresh plugins</T>
             </Button>
@@ -337,26 +379,31 @@ export function PluginInstaller({
                       </div>
                     ) : null}
                     <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!allowed || busy}
-                        onClick={() => {
-                          setError(null);
-                          if (origin?.kind === "github") {
-                            setUpdateId(record.id);
-                            setSource(origin.url);
-                            setMode("github");
-                          } else if (origin?.kind === "local" && !origin.path) {
-                            setUpdateId(record.id);
-                            setMode("local");
-                          } else if (origin?.kind === "catalog")
-                            void run(() => shopUpdate({ environmentId, input: { id: record.id } }));
-                          else void run(() => update({ environmentId, input: { id: record.id } }));
-                        }}
-                      >
-                        <T>Update</T>
-                      </Button>
+                      {origin?.kind === "catalog" && catalogHasNothingNewer(record) ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!allowed || busy}
+                          onClick={() => {
+                            setError(null);
+                            if (origin?.kind === "github") {
+                              setUpdateId(record.id);
+                              setSource(origin.url);
+                              setMode("github");
+                            } else if (origin?.kind === "local" && !origin.path) {
+                              setUpdateId(record.id);
+                              setMode("local");
+                            } else if (origin?.kind === "catalog")
+                              void run(() =>
+                                shopUpdate({ environmentId, input: { id: record.id } }),
+                              );
+                            else
+                              void run(() => update({ environmentId, input: { id: record.id } }));
+                          }}
+                        >
+                          <T>Update</T>
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"

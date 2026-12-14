@@ -341,6 +341,11 @@ describe("plugin shop", () => {
         assert.equal(updated.entries[0]?.updateAvailable, true);
         const staged = yield* shop.update({ id: one.id });
         assert.equal(staged.record.stagedVersion, "2.0.0");
+        assert.equal(
+          (yield* shop.list({ installedOnly: true })).entries[0]?.updateAvailable,
+          false,
+          "a staged release is not offered as an update again",
+        );
         assert.include(
           (yield* shop.update({ id: one.id }).pipe(Effect.flip)).message,
           "already installed",
@@ -374,6 +379,12 @@ describe("plugin shop", () => {
         assert.equal(stale.entries.length, 1);
         assert.equal(stale.stale, true);
         assert.include(stale.error ?? "", "could not be reached");
+        // The cache is still young, but the failed refresh must not read as fresh.
+        assert.equal((yield* shop.list({})).stale, true);
+        offline = false;
+        const fresh = yield* shop.refresh();
+        assert.equal(fresh.stale, false);
+        assert.equal(fresh.error, null);
       }),
     );
     it.effect("hides and refuses reserved built-in deploy provider ids from the shop", () =>

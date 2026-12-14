@@ -7,12 +7,14 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   AccountProfileId,
+  AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   type DeployAccountRef,
   type DeployMappingTarget,
+  type ManagedPolicySummary,
   type PluginManifest,
   ProjectId,
   type RuntimeMode,
@@ -27,6 +29,7 @@ import {
   type PluginServices,
   type StartedDeployProvider,
 } from "@t3tools/plugin-api";
+import { createDokployDeployProvider } from "@t3tools/deploy-dokploy";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -34,6 +37,10 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -66,6 +73,76 @@ import { DockerDeploy } from "./docker/DockerDeploy.ts";
 import { P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 
 const TOKEN = "tok-SECRET-4242";
+
+it.effect("Dokploy deploy metadata works with the host secret-store key restrictions", () =>
+  Effect.gen(function* () {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped();
+    yield* fs.writeFileString(path.join(root, "index.html"), "test");
+    const http = HttpClient.make((request) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(
+            JSON.stringify(
+              request.url.endsWith("application.dropDeployment")
+                ? true
+                : request.url.endsWith("application.one")
+                  ? { applicationId: "app", domains: [] }
+                  : [],
+            ),
+            { headers: { "content-type": "application/json" } },
+          ),
+        ),
+      ),
+    );
+    const provider = yield* createDokployDeployProvider({
+      storage: {
+        get: (key) =>
+          secrets.get(`plugin-dokploy-${key}`).pipe(
+            Effect.map(Option.map((bytes) => new TextDecoder().decode(bytes))),
+            Effect.mapError(() => new PluginError({ message: "Host storage read failed." })),
+          ),
+        set: (key, value) =>
+          secrets
+            .set(`plugin-dokploy-${key}`, new TextEncoder().encode(value))
+            .pipe(
+              Effect.mapError(() => new PluginError({ message: "Host storage write failed." })),
+            ),
+        remove: (key) =>
+          secrets
+            .remove(`plugin-dokploy-${key}`)
+            .pipe(
+              Effect.mapError(() => new PluginError({ message: "Host storage removal failed." })),
+            ),
+      },
+    }).pipe(Effect.provideService(HttpClient.HttpClient, http));
+    const account = { accountId: "host-storage-proof", teamId: "https://dokploy.example.test" };
+    yield* provider.link({ account, token: TOKEN });
+    const deployed = yield* provider.deploy({
+      account,
+      target: { kind: "docker-app", id: "app" },
+      source: { kind: "local-build", projectRoot: root },
+      environment: "production",
+    });
+    assert.equal(
+      (yield* provider.deploymentStatus({ account, deploymentId: deployed.deploymentId })).state,
+      "queued",
+    );
+    yield* provider.unlink(account);
+    assert.equal((yield* provider.status(account)).state, "unlinked");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      ServerSecretStore.layer.pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "dokploy-host-storage-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
 const manifest = (id: string, capabilities: PluginManifest["capabilities"]): PluginManifest => ({
   id,
   name: `${id} plugin`,
@@ -88,7 +165,20 @@ const lastCall = (call: string) => calls.filter((entry) => entry.call === call).
  */
 const fakeProvider = defineDeployProvider({
   manifest: manifest("fake-deploy", ["deploy:provider", "network:outbound"]),
-  provider: { id: "fake", label: "Fake Cloud", icon: "cloud" },
+  provider: {
+    id: "fake",
+    label: "Fake Cloud",
+    icon: "cloud",
+    supportedOperations: ["link", "status"],
+    supportedSourceKinds: ["local-build"],
+    supportedTargetKinds: ["pages", "worker"],
+    link: {
+      accountIdLabel: "Server URL",
+      accountIdPlaceholder: "https://example.test",
+      tokenLabel: "API key",
+      hint: "Use a server key.",
+    },
+  },
   start: Effect.gen(function* () {
     const { storage } = yield* PluginContext;
     const tokenKey = (account: DeployAccountRef) => `token:${account.accountId}`;
@@ -116,7 +206,11 @@ const fakeProvider = defineDeployProvider({
             Effect.as({
               _tag: "linked" as const,
               accountLabel: `team-${account.teamId ?? "personal"}`,
-              ...(account.teamId === undefined ? { teamId: "team_found" } : {}),
+              ...(token.endsWith("-canonical")
+                ? { teamId: "team_normalized" }
+                : account.teamId === undefined
+                  ? { teamId: "team_found" }
+                  : {}),
               ...(token.includes("noscope") ? { warnings: scopeWarning } : {}),
             }),
           );
@@ -330,6 +424,7 @@ const layerDb = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.la
 const layerFor = (
   plugins: ReadonlyArray<typeof fakeProvider>,
   builtins: Layer.Layer<BuiltinDeployProviders> = Layer.succeed(BuiltinDeployProviders, []),
+  managedPolicy?: ManagedPolicySummary,
 ) =>
   deployLayer.pipe(
     Layer.provideMerge(builtins),
@@ -344,12 +439,15 @@ const layerFor = (
     Layer.provideMerge(layerDb),
     Layer.provideMerge(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
     Layer.provideMerge(
-      ServerSettings.ServerSettingsService.layerTest({
-        accountProfiles: [
-          { id: WORK, name: "Work" },
-          { id: HOME, name: "Home" },
-        ],
-      }),
+      ServerSettings.ServerSettingsService.layerTest(
+        {
+          accountProfiles: [
+            { id: WORK, name: "Work" },
+            { id: HOME, name: "Home" },
+          ],
+        },
+        managedPolicy,
+      ),
     ),
   );
 
@@ -421,6 +519,28 @@ describe("DeployService", () => {
   });
 
   it.layer(layerFor([fakeProvider, offProvider]))((it) => {
+    it.effect("carries plugin-supplied link fields and supported operations to clients", () =>
+      Effect.gen(function* () {
+        const deploy = yield* enable;
+        const summary = (yield* deploy.overview).providers.find(
+          (provider) => provider.pluginId === "fake-deploy",
+        );
+        assert.deepStrictEqual(summary?.link, {
+          accountIdLabel: "Server URL",
+          accountIdPlaceholder: "https://example.test",
+          tokenLabel: "API key",
+          hint: "Use a server key.",
+        });
+        assert.deepStrictEqual(summary?.supportedSourceKinds, ["local-build"]);
+        assert.deepStrictEqual(summary?.supportedTargetKinds, ["pages", "worker"]);
+        assert.deepStrictEqual(summary?.supportedOperations, ["link", "status"]);
+        const invalid = checkDeployProvider(
+          { id: "invalid", label: "Invalid", supportedOperations: ["invalid" as never] },
+          offStub(),
+        );
+        assert.deepStrictEqual(invalid.descriptor.supportedOperations, []);
+      }),
+    );
     it.effect("links several named accounts of one provider, each expiring on its own", () =>
       Effect.gen(function* () {
         const personal = yield* linkAccount({ label: "Personal" });
@@ -473,6 +593,45 @@ describe("DeployService", () => {
           "unknown-account",
         );
       }),
+    );
+
+    it.effect(
+      "changes relink metadata only after validation and prefers the normalized provider scope",
+      () =>
+        Effect.gen(function* () {
+          const linked = yield* linkAccount({ label: "Original", teamId: "original-team" });
+          const deploy = yield* DeployService;
+          yield* deploy.mapProject({ projectId: PROJECT, mapping: target(linked.accountId) });
+          const before = (yield* deploy.overview).accounts.find(
+            (item) => item.id === linked.accountId,
+          );
+          const failed = yield* deploy
+            .link({
+              pluginId: "fake-deploy",
+              accountId: linked.accountId,
+              teamId: "invalid-origin",
+              label: "Changed",
+              token: "bad-token",
+            })
+            .pipe(Effect.result);
+          assert.equal(failed._tag, "Failure");
+          assert.deepEqual(
+            (yield* deploy.overview).accounts.find((item) => item.id === linked.accountId),
+            before,
+          );
+          yield* deploy.link({
+            pluginId: "fake-deploy",
+            accountId: linked.accountId,
+            teamId: "raw-team",
+            token: `${TOKEN}-canonical`,
+          });
+          assert.equal(
+            (yield* deploy.overview).accounts.find((item) => item.id === linked.accountId)?.teamId,
+            "team_normalized",
+          );
+          assert.equal((yield* deploy.overview).mappings[PROJECT]?.accountId, linked.accountId);
+          yield* deploy.unlink(linked.accountId);
+        }),
     );
 
     it.effect("keeps no new account the provider refused, and starts a pending sign-in", () =>
@@ -558,6 +717,7 @@ describe("DeployService", () => {
             kind: "git",
             projectId: PROJECT,
             projectRoot: ROOT,
+            projectName: "acme",
             directory: ROOT,
             branch: "main",
           },
@@ -584,9 +744,22 @@ describe("DeployService", () => {
           account: { accountId, teamId: "team_m" },
           target: { kind: "worker", id: "api" },
         });
+        // What the rollback restored is now the project's newest deployment.
+        const newest = (yield* deploy.overview).deployments.find(
+          (entry) => entry.projectId === PROJECT,
+        );
+        assert.strictEqual(newest?.deploymentId, "dpl_previous");
+        // Recorded as the provider reports it, so a finished rollback is not left Queued.
+        assert.strictEqual(newest?.state, "ready");
         assert.deepStrictEqual(yield* deploy.domains(PROJECT), [
           { name: "acme.app", verified: true },
         ]);
+        assert.deepStrictEqual(lastCall("listDomains"), {
+          account: { accountId, teamId: "team_m" },
+          target: { kind: "worker", id: "api" },
+          projectId: PROJECT,
+          environment: "production",
+        });
 
         // A deploy must name the account the project is mapped to.
         const other = yield* linkAccount({ label: "Other" });
@@ -646,6 +819,7 @@ describe("DeployService", () => {
           kind: "local-build",
           projectId: PROJECT,
           projectRoot: ROOT,
+          projectName: "acme",
           directory: `${ROOT}/apps/web`,
         });
         yield* deploy.start({
@@ -684,6 +858,7 @@ describe("DeployService", () => {
           kind: "local-build",
           projectId: PROJECT,
           projectRoot: "/work/acme-wt/feature",
+          projectName: "acme",
           directory: "/work/acme-wt/feature/apps/web",
         });
 
@@ -1403,6 +1578,139 @@ describe("DeployService", () => {
     );
   });
 
+  /** A deploy server that follows p0code's release, keyed by the token it was linked with. */
+  const updateCalls: Array<string> = [];
+  const selfUpdatingBuiltin: BuiltinDeployProvider = {
+    ...shadowingBuiltin,
+    info: { ...shadowingBuiltin.info, id: "box-deploy", label: "Box" },
+    provider: checkDeployProvider(
+      { id: "box-deploy", label: "Box", icon: "server" },
+      {
+        ...offStub(),
+        link: (input) =>
+          Effect.succeed({ _tag: "linked" as const, accountLabel: input.token ?? "box" }),
+      },
+    ),
+    serverUpdates: {
+      status: (account) =>
+        account.accountId.endsWith("gone")
+          ? Effect.fail(new PluginError({ message: "This server is not linked." }))
+          : Effect.succeed({ host: "box.example.com", version: "0.2.7", canUpdate: true }),
+      update: (account, version) =>
+        Effect.suspend(() => {
+          updateCalls.push(`${account.accountId}:${version}`);
+          return version === "9.9.9"
+            ? Effect.fail(new PluginError({ message: "Release v9.9.9 has no p0s assets." }))
+            : Effect.succeed({ status: "updated" as const, version });
+        }),
+    },
+  };
+
+  it.layer(
+    layerFor([], Layer.succeed(BuiltinDeployProviders, [selfUpdatingBuiltin, shadowingBuiltin])),
+  )((it) => {
+    it.effect("lists enabled deploy servers and moves one to a release", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const box = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN, label: "VPS" });
+        const off = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN });
+        yield* deploy.updateAccount({ accountId: off.accountId, enabled: false });
+        // Other providers have nothing to update.
+        yield* deploy.link({ pluginId: "fake-deploy", token: TOKEN });
+
+        assert.deepStrictEqual(yield* deploy.serverHosts, [
+          {
+            accountId: box.accountId,
+            label: "VPS",
+            host: "box.example.com",
+            version: "0.2.7",
+            canUpdate: true,
+          },
+        ]);
+        assert.deepStrictEqual(
+          yield* deploy.updateServerHost({ accountId: box.accountId, version: "0.2.8" }),
+          { status: "updated", version: "0.2.8" },
+        );
+        assert.deepStrictEqual(updateCalls, [`${box.accountId}:0.2.8`]);
+        const failed = yield* deploy
+          .updateServerHost({ accountId: box.accountId, version: "9.9.9" })
+          .pipe(Effect.flip);
+        assert.deepStrictEqual(
+          [failed.reason, failed.message],
+          ["provider-failed", "Release v9.9.9 has no p0s assets."],
+        );
+        assert.strictEqual(
+          yield* reasonOf(deploy.updateServerHost({ accountId: off.accountId, version: "0.2.8" })),
+          "account-disabled",
+        );
+        yield* deploy.updateAccount({ accountId: box.accountId, profileIds: [WORK] });
+        yield* setActiveProfile(HOME);
+        assert.deepStrictEqual(yield* deploy.serverHosts, []);
+        assert.strictEqual(
+          yield* reasonOf(deploy.updateServerHost({ accountId: box.accountId, version: "0.2.8" })),
+          "not-in-profile",
+        );
+        yield* setActiveProfile(WORK);
+        assert.deepStrictEqual(
+          (yield* deploy.serverHosts).map((host) => host.accountId),
+          [box.accountId],
+        );
+      }),
+    );
+  });
+
+  it.layer(
+    layerFor([], Layer.succeed(BuiltinDeployProviders, [selfUpdatingBuiltin]), {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: { updates: { mode: "off" } },
+    }),
+  )((it) => {
+    it.effect("a managed policy that stops updates stops deploy server updates too", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const box = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN });
+        const before = updateCalls.length;
+        const refused = yield* deploy
+          .updateServerHost({ accountId: box.accountId, version: "0.2.8" })
+          .pipe(Effect.flip);
+        assert.deepStrictEqual(
+          [refused.reason, refused.message],
+          ["managed-policy", "Acme manages p0code updates."],
+        );
+        assert.strictEqual(updateCalls.length, before);
+      }),
+    );
+  });
+
+  it.layer(
+    layerFor([], Layer.succeed(BuiltinDeployProviders, [selfUpdatingBuiltin]), {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: { updates: { mode: "auto", allowNightly: false } },
+    }),
+  )((it) => {
+    it.effect("a managed policy without nightly refuses nightly deploy updates only", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const box = yield* deploy.link({ pluginId: "box-deploy", token: TOKEN });
+        const before = updateCalls.length;
+        const refused = yield* deploy
+          .updateServerHost({ accountId: box.accountId, version: "0.2.8-nightly.20261214.44" })
+          .pipe(Effect.flip);
+        assert.deepStrictEqual(
+          [refused.reason, refused.message],
+          ["managed-policy", "Acme manages p0code updates. Only stable releases can be installed."],
+        );
+        assert.strictEqual(updateCalls.length, before);
+        assert.deepStrictEqual(
+          yield* deploy.updateServerHost({ accountId: box.accountId, version: "0.2.8" }),
+          { status: "updated", version: "0.2.8" },
+        );
+      }),
+    );
+  });
+
   it.layer(layerFor([], Layer.succeed(BuiltinDeployProviders, [p0deployBuiltin])))((it) => {
     it.effect("re-holds a p0deploy approval when its config changes before approval", () =>
       Effect.gen(function* () {
@@ -1608,9 +1916,14 @@ describe("DeployService", () => {
       WS_METHODS.deployStatus,
       WS_METHODS.deployLogs,
       WS_METHODS.deployDomains,
+      WS_METHODS.deployServerHosts,
     ]) {
       assert.deepStrictEqual(scopes(method), [AuthOrchestrationReadScope]);
     }
+    // Restarting a deploy server on a new release is maintenance, like a p0code server update.
+    assert.deepStrictEqual(scopes(WS_METHODS.deployUpdateServerHost), [
+      AuthEnvironmentMaintainScope,
+    ]);
     for (const method of [
       WS_METHODS.deployLink,
       WS_METHODS.deployUnlink,

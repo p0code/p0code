@@ -43,16 +43,23 @@ page under **Settings → Projects**.
 
 When a project has no Dockerfile, p0code writes `.p0code/Dockerfile` from what it finds and builds
 that, after checking that Docker is on and reachable. It also writes
-`.p0code/Dockerfile.dockerignore` so host `node_modules`, `.git`, `.next` and `.env*` never leak into
-the image; that ignore file is refreshed on later deploys (once it carries p0code's header) and
+`.p0code/Dockerfile.dockerignore` so host `node_modules`, `.git`, `.next` and `.env*` files never leak into
+the image (a project that builds keeps `.env.example` and `.env.sample`); that ignore file is refreshed on later deploys (once it carries p0code's header) and
 keeps the patterns from your own root `.dockerignore`. It understands Next.js, Node apps with a
-`start` script, plain static folders, and `yarn.lock` besides `bun.lock`, `pnpm-lock.yaml` and
+`start` script, Vite and Create React App sites (built, then served by nginx with routes falling
+back to `index.html`), plain static folders, and `yarn.lock` besides `bun.lock`, `pnpm-lock.yaml` and
 `package-lock.json`. A static folder is served as-is only when it has no build script; package
-files, `.npmrc`, lockfiles and `src` are left out of that image. Edit or delete the generated
-Dockerfile whenever you like — a Dockerfile you wrote is always used instead.
+files, `.npmrc` and lockfiles are left out of that image. Edit or delete the generated
+Dockerfile whenever you like — a Dockerfile you wrote is always used instead. p0code never
+overwrites the generated Dockerfile, so delete it to get a fresh one on the next deploy. With the
+generated Dockerfile, `.env` files at any depth stay out of the image, except `.env.example` and
+`.env.sample` in a project that builds; add a `!` line such as `!.env.production` to your
+`.dockerignore` to ship one on purpose. With a Dockerfile you wrote, local Docker sees exactly what
+your own `.dockerignore` lets through, so list `.env*` there.
 
-Roll back on the header button restores Docker's previous image. Providers that cannot target a
-specific deployment hide the button; providers that can, roll back to the shown deployment.
+Roll back on the header button restores Docker's previous image. Docker and p0server keep only the
+previous image, so their deploys offer **Roll back**; providers that can target a specific
+deployment offer **Roll back to this**.
 
 ## Remote servers over SSH
 

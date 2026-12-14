@@ -15,6 +15,7 @@ import {
   RUN_STATUS_LABELS,
   resolveRestoredRetry,
   resolveUpdateRunMachineStatus,
+  updateRunMachineKey,
   type UpdateEverythingMachine,
   type UpdateEverythingRun,
   type UpdateRunLocalState,
@@ -204,7 +205,7 @@ export function SidebarUpdateCapsule({
             </div>
           ) : null}
           {machines.map(({ machine, status }) => (
-            <div key={machine.environmentId} className="flex min-w-0 flex-col">
+            <div key={updateRunMachineKey(machine)} className="flex min-w-0 flex-col">
               <div className="flex items-center justify-between gap-3">
                 <span className="truncate">{machine.label}</span>
                 <span
@@ -219,6 +220,12 @@ export function SidebarUpdateCapsule({
                     : ""}
                 </span>
               </div>
+              {machine.deployServer ? (
+                <span className="break-all text-muted-foreground">
+                  <T>Deploy server</T> · {machine.deployServer.version} →{" "}
+                  {machine.deployServer.targetVersion}
+                </span>
+              ) : null}
               {machine.failure !== null ? (
                 <span className="break-words text-muted-foreground">{machine.failure}</span>
               ) : null}

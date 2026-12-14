@@ -165,13 +165,26 @@ func TestBuiltImagesSkipPullAndArePruned(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	r := revision{Image: "p0s-build/web:3"}
+	r := revision{Image: "p0s-build/web:3", PortAutomatic: true}
 	if err := d.image(context.Background(), &r); err != nil {
 		t.Fatal(err)
 	}
 	if slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "pull") }) || r.Port != 3000 {
 		t.Fatalf("built image: %v, port %d", calls, r.Port)
 	}
+	r.PortAutomatic, r.Env = true, map[string]string{"PORT": "4100"}
+	if err := d.inspectImage(context.Background(), r.ImageID, &r); err != nil || r.Port != 4100 {
+		t.Fatalf("automatic PORT change: port=%d err=%v", r.Port, err)
+	}
+	r.PortAutomatic, r.Port = false, 8080
+	if err := d.inspectImage(context.Background(), r.ImageID, &r); err != nil || r.Port != 8080 {
+		t.Fatalf("explicit port overridden: port=%d err=%v", r.Port, err)
+	}
+	r.Port = 0
+	if err := d.inspectImage(context.Background(), r.ImageID, &r); err != nil || r.Port != 0 {
+		t.Fatalf("legacy portless revision inferred PORT or EXPOSE: port=%d err=%v", r.Port, err)
+	}
+
 	calls = nil
 	service{docker: d}.pruneBuilds(context.Background(), "web", "p0s-build/web:3", "p0s-build/web:2")
 	if !slices.Contains(calls, "image rm -- p0s-build/web:1") || slices.Contains(calls, "image rm -- p0s-build/web:2") || slices.Contains(calls, "image rm -- p0s-build/web:3") {
@@ -185,6 +198,12 @@ func TestBuiltImagesSkipPullAndArePruned(t *testing.T) {
 	if slices.Contains(calls, "image rm -- p0s-build/web:1") || !slices.Contains(calls, "image rm -- p0s-build/web:2") {
 		t.Fatalf("prune with a build in flight: %v", calls)
 	}
+	calls = nil
+	service{docker: d}.pruneKept(context.Background(), &state{Apps: map[string]app{"other": {Previous: &revision{Image: "p0s-build/web:1"}}}}, "web")
+	if slices.Contains(calls, "image rm -- p0s-build/web:1") {
+		t.Fatalf("prune discarded another app's rollback image: %v", calls)
+	}
+
 }
 
 func TestLiveBuildLogsAndRecovery(t *testing.T) {
@@ -424,5 +443,69 @@ func TestBuildPersistenceFailureAndCommittedRecovery(t *testing.T) {
 	}
 	if err := b.add(&buildView{Image: "p0s-build/web:2", Name: "web", State: "queued"}); err != nil {
 		t.Fatalf("failed build blocked retry: %v", err)
+	}
+}
+
+func TestRecoveryOnlyRemovesOwnedOrphans(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}, builds: newBuilds()}
+	live, orphan, foreign, unknown, newer, missing := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64), strings.Repeat("f", 64)
+	owner := deploymentOwner(s.store.dir)
+	now := time.Now().UTC()
+	st := state{Apps: map[string]app{"web": {ID: live, Current: revision{Image: "p0s-build/web:2", At: now}, Previous: &revision{Image: "p0s-build/web:1"}}}}
+	var removed []string
+	calls := 0
+	s.docker.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls++
+		switch args[0] {
+		case "ps":
+			return []byte(strings.Join([]string{live, missing, orphan, foreign, unknown, newer}, "\n")), nil
+		case "container":
+			id := args[len(args)-1]
+			if id == missing {
+				return nil, errors.New("container disappeared")
+			}
+			owned, name, at := owner, "web", now.Add(-time.Minute)
+			if id == foreign {
+				owned = "another-server"
+			}
+			if id == unknown {
+				name = "restored-backup-missing-app"
+			}
+			if id == newer {
+				at = now.Add(time.Minute)
+			}
+			return fmt.Appendf(nil, `[{"Id":%q,"Config":{"Labels":{"dev.p0code.deploy.owner":%q,"dev.p0code.deploy.app":%q,"dev.p0code.deploy.at":%q}}}]`, id, owned, name, at.Format(time.RFC3339Nano)), nil
+		case "rm":
+			if slices.Contains(args, "--volumes") {
+				t.Error("recovery discarded anonymous volumes")
+			}
+			removed = append(removed, args[len(args)-1])
+			return nil, nil
+		case "image":
+			if args[1] == "ls" {
+				return []byte("p0s-build/web:1\np0s-build/web:2\np0s-build/web:orphan\np0s-build/restored-backup-missing-app:1\n"), nil
+			}
+			removed = append(removed, args[len(args)-1])
+			return nil, nil
+		}
+		return nil, fmt.Errorf("unexpected command %v", args)
+	}
+	if err := s.recoverDeployments(context.Background(), &st); !errors.Is(err, os.ErrNotExist) || calls != 0 {
+		t.Fatalf("missing state triggered cleanup: %v / %d calls", err, calls)
+	}
+	if err := s.store.save(&state{Apps: map[string]app{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recoverDeployments(context.Background(), &state{}); err != nil || calls != 0 {
+		t.Fatalf("empty state triggered cleanup: %v / %d calls", err, calls)
+	}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recoverDeployments(context.Background(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(removed, []string{orphan, "p0s-build/web:orphan"}) {
+		t.Fatalf("unsafe cleanup: %v", removed)
 	}
 }

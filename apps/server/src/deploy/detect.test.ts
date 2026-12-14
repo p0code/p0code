@@ -68,6 +68,8 @@ describe("detectProject", () => {
           expect(detection?.generatedDockerignore).toContain("node_modules");
           expect(detection?.generatedDockerignore).toContain(".env.*");
           expect(detection?.generatedDockerignore).toContain(".p0code");
+          // Example env files hold no secrets and builds may read them.
+          expect(detection?.generatedDockerignore?.split("\n")).toContain("!**/.env.example");
         }),
     ).pipe(Effect.runPromise);
   });
@@ -85,6 +87,8 @@ describe("detectProject", () => {
           expect(detection?.generated).toContain("FROM nginx:alpine");
           expect(detection?.generatedDockerignore).toContain(".npmrc");
           expect(detection?.generatedDockerignore).toContain("package*.json");
+          // nginx serves the folder as files, so example env files would be public.
+          expect(detection?.generatedDockerignore).not.toContain("!**/.env.example");
         }),
     ).pipe(Effect.runPromise);
   });
@@ -114,6 +118,106 @@ describe("detectProject", () => {
       (directory) =>
         Effect.gen(function* () {
           expect(yield* detectProject(directory)).toBeNull();
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("builds a Vite or Create React App site, then serves its output from nginx", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: { build: "vite build" },
+          devDependencies: { vite: "7.0.0" },
+        }),
+        "pnpm-lock.yaml": "",
+        "index.html": "<div id=app></div>",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.framework).toBe("static-build");
+          expect(detection?.generated).toContain("RUN pnpm build");
+          expect(detection?.generated).toContain(
+            "COPY --from=build /app/dist /usr/share/nginx/html",
+          );
+          expect(detection?.generated).toContain("try_files $uri $uri/ /index.html");
+        }),
+    ).pipe(Effect.runPromise);
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: {
+            start: "cross-env PORT=4000 react-scripts --openssl-legacy-provider start",
+            build: "react-scripts build",
+          },
+          dependencies: { "react-scripts": "5.0.1" },
+        }),
+        "public/index.html": "<div id=root></div>",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.generated).toContain("COPY --from=build /app/build ");
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("keeps a Vite project whose start script runs its own server", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: { build: "vite build", start: "node server.js" },
+          devDependencies: { vite: "7.0.0" },
+        }),
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          const detection = yield* detectProject(directory);
+          expect(detection?.framework).toBe("node");
+          expect(detection?.generated).toContain('CMD ["npm", "run", "start"]');
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("does not serve a Vite library, which has no page, as a site", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: { build: "vite build" },
+          devDependencies: { vite: "7.0.0" },
+        }),
+        "src/index.ts": "export const x = 1;",
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          expect(yield* detectProject(directory)).toBeNull();
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("does not serve a server-rendered Vite framework as files", async () => {
+    await withProject(
+      {
+        "package.json": JSON.stringify({
+          scripts: { build: "vite build" },
+          devDependencies: { vite: "7.0.0", "@sveltejs/kit": "2.0.0" },
+        }),
+      },
+      (directory) =>
+        Effect.gen(function* () {
+          expect(yield* detectProject(directory)).toBeNull();
+        }),
+    ).pipe(Effect.runPromise);
+  });
+
+  it("tells a Node app which port to listen on", async () => {
+    await withProject(
+      { "package.json": JSON.stringify({ scripts: { start: "node server.js" } }) },
+      (directory) =>
+        Effect.gen(function* () {
+          const generated = (yield* detectProject(directory))?.generated;
+          expect(generated).toContain("ENV PORT=3000");
+          expect(generated).toContain("EXPOSE 3000");
         }),
     ).pipe(Effect.runPromise);
   });

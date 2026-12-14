@@ -9,6 +9,7 @@ import { PluginHost } from "../src/plugins/PluginHost.ts";
 import { DeployService } from "../src/deploy/DeployService.ts";
 import { DockerDeploy } from "../src/deploy/docker/DockerDeploy.ts";
 import * as ProjectCostService from "../src/usage/ProjectCostService.ts";
+import * as WrappedService from "../src/usage/WrappedService.ts";
 import * as CustomModelProviders from "../src/provider/CustomModelProviders.ts";
 // @effect-diagnostics nodeBuiltinImport:off - Measures real local HTTP, SSE, and WebSocket sockets.
 import * as NodeHttp from "node:http";
@@ -1556,6 +1557,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(DataBackup)({}),
         Layer.mock(ThreadProjectMove.ThreadProjectMove)({}),
         Layer.mock(ProjectCostService.ProjectCostService)({}),
+        Layer.mock(WrappedService.WrappedService)({}),
         Layer.mock(CustomModelProviders.CustomModelProviders)({}),
       ).pipe(Layer.provideMerge(layerConfigAndAuth));
 
