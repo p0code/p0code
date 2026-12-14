@@ -80,8 +80,8 @@ export function useContextBreakdown(
     data: estimatedContextRows(
       usage.usedTokens,
       usage.maxTokens ?? data.maxTokens,
-      instructions?.tokens ?? 0,
-      data.mcpTools,
+      instructions?.tokens ?? data.omittedInstructionTokens ?? 0,
+      data.omittedTools ?? data.mcpTools,
     ),
   };
 }
@@ -251,6 +251,7 @@ export function ContextBreakdownLegend({ data }: { readonly data: ContextBreakdo
   const rows = rowsOf(data);
   const labels: Record<string, string> = {
     messages: gt`Messages`,
+    system_prompt: gt`System prompt`,
     p0code_instructions: gt`p0code instructions`,
     mcp_tools: gt`MCP tools`,
     free_space: gt`Free space`,

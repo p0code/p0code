@@ -29,6 +29,7 @@ const breakdown: ContextBreakdown = {
 const services = (
   runtime: Partial<ProviderAdapter.ProviderAdapterV2SessionRuntime> | null,
   contextUsage?: OrchestrationV2ProviderThread["contextUsage"],
+  tools?: ReadonlyMap<string, number>,
 ) => {
   return {
     services: {
@@ -49,7 +50,8 @@ const services = (
           }),
       },
       providerSessions: {
-        contextToolTokens: () => Effect.undefined,
+        contextToolTokens: (session: ProviderSessionId, thread: ThreadId) =>
+          Effect.succeed(session === sessionId && thread === threadId ? tools : undefined),
         get: () => Effect.succeed(runtime === null ? Option.none() : Option.some(runtime)),
       },
     } as never,
@@ -99,12 +101,14 @@ describe("readContextBreakdown", () => {
       const live = services(
         { getModelContextWindow: () => 42, contextInstructions: (id) => id },
         event.usage,
+        new Map([["task_status", 30]]),
       );
       const result = yield* readContextBreakdown(live.services, threadId);
       assert.strictEqual(result.maxTokens, size);
+      assert.strictEqual(result.mcpTools[0]?.name, "task_status");
       assert.deepStrictEqual(
         result.categories.map((row) => row.tokens),
-        [1, used - 1, size - used],
+        [1, 30, used - 31, size - used],
       );
     }),
   );

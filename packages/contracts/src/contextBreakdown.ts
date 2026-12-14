@@ -29,6 +29,9 @@ export type ContextBreakdownTool = typeof ContextBreakdownTool.Type;
 
 export const ContextBreakdown = Schema.Struct({
   estimated: Schema.optional(Schema.Boolean),
+  /** Estimates too large for the current count can fit once the live meter advances. */
+  omittedInstructionTokens: Schema.optional(Schema.Number),
+  omittedTools: Schema.optional(Schema.Array(ContextBreakdownTool)),
   /** Zero placeholders keep older readers compatible when only one count is known. */
   usageUnknown: Schema.optional(Schema.Boolean),
   totalTokens: Schema.Number,
@@ -54,7 +57,7 @@ export function estimatedContextRows(
     if (remaining !== undefined) remaining -= tokens;
     return true;
   };
-  add("p0code_instructions", "p0code instructions", instructionTokens);
+  const includeInstructions = add("p0code_instructions", "p0code instructions", instructionTokens);
   const includeTools = add(
     "mcp_tools",
     "MCP tools",
@@ -71,6 +74,10 @@ export function estimatedContextRows(
   }
   return {
     estimated: true,
+    ...(!includeInstructions && instructionTokens > 0
+      ? { omittedInstructionTokens: instructionTokens }
+      : {}),
+    ...(!includeTools && tools.length > 0 ? { omittedTools: tools } : {}),
     totalTokens: totalTokens ?? 0,
     ...(totalTokens === undefined ? { usageUnknown: true } : {}),
     maxTokens,

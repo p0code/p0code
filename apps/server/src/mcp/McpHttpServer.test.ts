@@ -1825,6 +1825,14 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         failure: OrchestratorMcpFailure,
         failureMode: "return",
       });
+      const counts = scopes.get("deferringToken")?.thread.listedToolTokens;
+      const duringListing: string[][] = [];
+      const observeListing = McpServer.visibility(() =>
+        Effect.sync(() => {
+          duringListing.push(Array.from(counts?.keys() ?? []).sort());
+          return true;
+        }),
+      );
       const OptionalToolkit = Toolkit.make(
         tool("delegate_task", "Delegates a task."),
         tool("preview_open", "Opens a browser preview."),
@@ -1849,7 +1857,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
               small_budget_tool: reads,
               disabled_secret: reads,
             }),
-          ),
+          ).pipe(Layer.provide(observeListing.layer)),
           McpHttpServer.layerDeviceToolkit,
           McpHttpServer.layerToolSearch,
         ),
@@ -1970,7 +1978,6 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const proxying = yield* session("proxyToken", "deferred-proxy");
       const other = yield* session("otherToken");
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
-      const counts = scopes.get("deferringToken")?.thread.listedToolTokens;
       expect(Array.from(counts?.keys() ?? []).sort()).toEqual(["delegate_task", "tool_search"]);
       expect(counts?.get("delegate_task")).toBeGreaterThan(0);
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
@@ -1994,7 +2001,11 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(
         (yield* deferring.call("tool_search", { query: "browser" })).result?.structuredContent,
       ).toEqual({ tools: [{ name: "preview_open", description: "Opens a browser preview." }] });
+      duringListing.length = 0;
       expect(yield* deferring.listed).toEqual(["delegate_task", "preview_open", "tool_search"]);
+      expect(duringListing.length).toBeGreaterThan(0);
+      for (const visible of duringListing)
+        expect(visible).toEqual(["delegate_task", "tool_search"]);
 
       expect(Array.from(counts?.keys() ?? []).sort()).toEqual([
         "delegate_task",
