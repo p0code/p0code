@@ -3,7 +3,7 @@
 Track token usage, cache hit rates, estimated API-equivalent costs, pooled subscription quotas, and p0code home storage across all connected environments.
 
 - **Open Usage**: Click **Usage** in the sidebar, press `mod+u` (web/desktop outside terminals), or pick **Usage** on mobile.
-- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+f` (Search models), `mod+Shift+1/2/3/4/5` (24h / 7d / 30d / 90d / 365d), `Esc` (back).
+- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+f` (Search models), `mod+Shift+1/2/3/4/5` (24h / 7d / 30d / 90d / 365d), `Esc` (back). On macOS, screenshot shortcuts can intercept `Cmd+Shift+3/4/5`. Use the period selector or assign different shortcuts in **Settings → Keybindings**.
 
 ## Understand your usage
 

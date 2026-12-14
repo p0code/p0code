@@ -2573,7 +2573,26 @@ describe("UsageService", () => {
         assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(WINDOW)), 5);
         assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(window)), 8);
         assert.isFalse(open.mock.calls.some(([path]) => path === transcript));
+
+        yield* restarted.awaitPersisted;
+        yield* TestClock.setTime(now + 170 * 86400000);
+        yield* restarted.readSummary(WINDOW);
+        yield* restarted.awaitPersisted;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const saved = yield* fileSystem.readFileString(
+          NodePath.join(stateDir, SCAN_CACHE_FILE_NAME),
+        );
+        assert.notInclude(saved, JSON.stringify(transcript));
+
+        assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(window)), 8);
+        yield* restarted.awaitPersisted;
         yield* Effect.promise(() => NodeFSP.rm(transcript));
+        const cold = yield* UsageService.make;
+        assert.strictEqual(
+          totalOutputTokens(yield* cold.readSummary({ ...window, provisional: true })),
+          5,
+        );
         assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(window)), 5);
       }).pipe(
         Effect.provide(layerService({ prefix: "usage-service-live-retention", home, settings })),

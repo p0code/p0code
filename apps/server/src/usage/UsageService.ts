@@ -1684,10 +1684,23 @@ export const make = Effect.gen(function* () {
       });
     }
 
+    const windowStartMs =
+      (hourlyWindow?.sinceTimeMs ?? DateTime.toEpochMillis(windowStart.value)) - MTIME_SLACK_MS;
+
+    const retentionCutoffMs =
+      settings.usageHistoryRetentionDays === "unlimited"
+        ? 0
+        : Math.max(0, startedAtMs - settings.usageHistoryRetentionDays * 24 * 60 * 60 * 1000);
+
     // On a restarted server before the large scan cache is parsed, answer a provisional daily
     // read straight from the persisted summary snapshot (validated against scan/rates cache stat)
     // and warm the raw caches in the background for the follow-up exact scan.
-    if (provisional && input.resolution !== "hour" && !scanCacheLoaded) {
+    if (
+      provisional &&
+      windowStartMs >= retentionCutoffMs &&
+      input.resolution !== "hour" &&
+      !scanCacheLoaded
+    ) {
       yield* ensurePersistedSummariesLoaded;
       const saved = persistedSummaries.get(persistedSummaryKey(input, settings))?.summary;
       if (saved !== undefined && persistedSummaryMeta !== null) {
@@ -1752,14 +1765,6 @@ export const make = Effect.gen(function* () {
         };
       }
     }
-
-    const windowStartMs =
-      (hourlyWindow?.sinceTimeMs ?? DateTime.toEpochMillis(windowStart.value)) - MTIME_SLACK_MS;
-
-    const retentionCutoffMs =
-      settings.usageHistoryRetentionDays === "unlimited"
-        ? 0
-        : Math.max(0, startedAtMs - settings.usageHistoryRetentionDays * 24 * 60 * 60 * 1000);
 
     const inWindow = usageTimestampFilter({ ...input, ...hourlyWindow });
     const windowEndMs =
@@ -2273,11 +2278,12 @@ export const make = Effect.gen(function* () {
           if (settings.usageHistoryRetentionDays === currentSettings.usageHistoryRetentionDays) {
             // A narrow walk lists older files without reading them. A reused scan cannot
             // establish deletion, so defer pruning its old files until the next walk.
+            const liveCutoffMs = startedAtMs - 365 * 86_400_000 - MTIME_SLACK_MS;
             let pruned = 0;
             for (const [filePath, entry] of fileCache) {
               if (
                 entry.mtimeMs < retentionCutoffMs &&
-                !keepPaths.has(filePath) &&
+                (entry.mtimeMs < liveCutoffMs || !keepPaths.has(filePath)) &&
                 deleteFileCache(filePath)
               ) {
                 pruned += 1;
