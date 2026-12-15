@@ -579,7 +579,8 @@ jobs:
           "$signer" sign --ks "$key" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
           certs=$("$signer" verify --verbose --print-certs "$apk")
-          digest=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$certs")
+          grep -qx "Number of signers: 1" <<< "$certs"
+          digest=$(sed -n 's/^.* certificate SHA-256 digest: //p' <<< "$certs")
           [[ "$digest" =~ ^[[:xdigit:]]{64}$ && "${digest,,}" == "${SIGNING_CERT_SHA256,,}" ]] || {
             echo "::error::APK certificate differs from ANDROID_SIGNING_CERT_SHA256"
             exit 1
