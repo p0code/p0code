@@ -41,6 +41,13 @@
     ["organization"],
     "'s policy does not allow project worktree layout commands."
   ],
+  "732e273b88956338": [
+    "Prepare context while the agent works with ",
+    ["providers"],
+    ". Summaries can use tokens even if you never need them. For ",
+    ["openCode"],
+    ", changes apply the next time p0code starts the server. Codex requires remote compaction v2 and applies changes on the next turn."
+  ],
   "5d32a2f2dc3fa825": "Use default",
   "9166fb07e13f1ba7": "When you return",
   "6df173423afc9e8e": "Before the cache expires (beta)",
@@ -9485,12 +9492,15 @@
   "3cbd419a20b64b9d": "Context and usage",
   "c21bd3b623ec4410": ["Context ", ["usage"], ", show usage"],
   "138d54dd776dd658": "What fills the context",
+  "f70dcd91536eb023": "Context window",
   "bc3fe77f9122bf9f": [["percent"], " used"],
   "7acd6c997188ddea": ["MCP tools (", ["count"], ")"],
   "ed1c2f8005bf4b7c": "Loaded on demand",
   "d5b3e21c25254c39": "Counting…",
+  "84173d68900b5a55": "Messages",
   "af8cf253663d2106": "System prompt",
   "ffe8a8c4ad4d3c6a": "p0code instructions",
+  "efe68a5abe55a3c9": "MCP tools",
   "33ca2955ef490a23": "Free space",
   "0a260bad94686c59": "Not in the window",
   "9b67559901c633b8": "Estimated",
@@ -10262,10 +10272,8 @@
   "0e88ab9f5175886c": ["Dropped ", ["item"], " at ", ["target"], "."],
   "01c4c228140e4c4d": ["Move ", ["name"]],
   "3ed9c97f8d57c3ee": "Thread details",
-  "f70dcd91536eb023": "Context window",
   "d52e5e8f5892edad": "Context",
   "dd447f5d45485234": [["usedTokens"], " tokens used"],
-  "efe68a5abe55a3c9": "MCP tools",
   "4f8fb2b6c9670148": "MCP tools (deferred)",
   "43c5fbd02c6f330a": "Show less",
   "28d123ab4d64cf98": [
@@ -12283,13 +12291,13 @@
   "920a5aff23fb3601": "Could not refresh this issue",
   "3ae8121f7b01bef0": "Issue title",
   "133d7c7d7e275e56": "Edit title",
+  "43fd78982dfdb01f": "Description",
+  "5409427d66947407": "Edit description",
+  "0b1272e86761a7d9": "_No description provided._",
   "92e0c20d16914811": "Labels",
   "ceb04aa7bec4922a": "Changing labels needs triage access on this tracker.",
   "d37430d49c7b81e2": "Assignees",
   "6c153c606975ca7d": "Changing assignees needs triage access on this tracker.",
-  "43fd78982dfdb01f": "Description",
-  "5409427d66947407": "Edit description",
-  "0b1272e86761a7d9": "_No description provided._",
   "7a35b2050efbd057": ["Activity (", ["count"], ")"],
   "7bab2b82defa0500": "You cannot comment here.",
   "516def6f5a881e00": "Closes this issue",
@@ -15394,15 +15402,15 @@
   "d63271c7d563fbea": "Delete",
   "a71dbfe78544267d": ["Delete ", ["title"]],
   "e2bc2d1444889418": "Archived thread action failed",
-  "b248f0d328e78d43": "Loading archived threads",
-  "27c561953cf60eb0": "Could not load archived threads",
   "e15dec65e9af7991": "No archived threads",
-  "d0091af66f464127": "Checking connected environments.",
   "de02a440be900529": "Threads you archive stay here and can be restored at any time.",
   "478049513e5dde48": "Archive a thread",
   "f0e943bdf993c7da": "From its menu in the sidebar.",
   "96e36e0333af5535": "Settled threads",
   "ce399c8daf2eb57c": "Cleared from Settled.",
+  "b248f0d328e78d43": "Loading archived threads",
+  "27c561953cf60eb0": "Could not load archived threads",
+  "d0091af66f464127": "Checking connected environments.",
   "5792186af998d39a": [
     "Archived",
     " ",
@@ -15416,6 +15424,10 @@
       "v": "v"
     }
   ],
+  "6926af8ef81aa40a": "Desktop",
+  "e29138233134f2b1": "Mobile",
+  "b496347fa0c25ab7": "Tablet",
+  "cf351d5d12aa11e4": "Bot",
   "71b051cc106b540c": [
     [
       "count",
@@ -15450,10 +15462,6 @@
   "923433741e1c10a2": "Connected",
   "4c036a30f07c7caf": ["Last connected at ", ["time"]],
   "3590f38baae16865": "Not connected yet.",
-  "6926af8ef81aa40a": "Desktop",
-  "e29138233134f2b1": "Mobile",
-  "b496347fa0c25ab7": "Tablet",
-  "cf351d5d12aa11e4": "Bot",
   "3d9febf0b185622d": "Client scopes",
   "c01765f188188dcf": "Failed to create pairing URL.",
   "78664316c3e044ca": "Could not create pairing URL",
@@ -16136,6 +16144,9 @@
   "7bc4713b617218c1": "server",
   "a6fb12d3c1a0859c": "Retry update",
   "72dea87608e4858d": ["Update to ", ["version"]],
+  "4b03559f7e6dbc59": "Share individual threads with guests. Guests can watch live and send messages you approve. Turning this off pauses all guest links.",
+  "8d64869059ad6f90": "Guest links",
+  "1c1929d5704758d3": "Linked environments",
   "8989a7161d9ee018": "Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.",
   "5eb790ca0f90e09a": "Allow the preview tunnel",
   "a353886ba6693ab7": "Authorized clients",
@@ -16183,6 +16194,16 @@
   "2b382086196fdd96": "Default distro",
   "dd2ebe5b11195240": "Network exposure changes restart the backend and must be controlled where the server process is launched.",
   "a7f525695195f5b3": "Rename…",
+  "fa62f15353a5a4a4": [
+    "Let agents work across machines you link in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Connections"
+    },
+    ". Turning this off blocks new work over links. Running tasks finish."
+  ],
   "5efa21c55ba2ac54": "This connection can create access links but cannot view authorized clients.",
   "40335d08877bc746": "Applying…",
   "84fc63fcbcce915e": "Disable Tailscale HTTPS?",
@@ -17255,10 +17276,10 @@
   "e39e295ef3422539": "Addresses",
   "cad025754d337625": "Linked",
   "1348ec7fbac528d1": "Last reached",
-  "d9a46f4bf2c1570d": [
+  "15ba0f14a195e611": [
     "To link from ",
     ["label"],
-    ", turn on Linked environments in its Labs settings."
+    ", turn on Linked environments in its Sharing & access settings."
   ],
   "c1bca9ffd214ed5b": ["This app may not read the links ", ["label"], " holds."],
   "33eebd6e0005965c": ["Could not load the links ", ["label"], " holds: ", ["error"]],
@@ -17578,8 +17599,6 @@
   "6601877529f4e924": "Two-line folder rows",
   "3c308ae0ad70a2b1": "Right-click a thread to open it in its own window.",
   "d5955ff43dc976f4": "Thread pop-out windows",
-  "8d64869059ad6f90": "Guest links",
-  "1c1929d5704758d3": "Linked environments",
   "612cd1682e2c6ea7": "Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
   "b43641ed4dc3539a": "Workflows",
   "1740c3938dd7faa9": "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
@@ -17593,26 +17612,7 @@
   "a9a30551ce8c448f": "Simlock device hosts",
   "852caba091be79ab": "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "eaa192350a5a77de": "Fast worktree checkout",
-  "85807cec61317e9c": [
-    "Share a thread with a guest who watches it live in a browser and sends messages you approve. Configure sharing in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Sharing & access"
-    },
-    ". Turning it off stops every guest link."
-  ],
-  "bff0033ea41eb38e": [
-    "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Connections"
-    },
-    ". While off, nothing new starts over a link; running tasks finish."
-  ],
+  "bfe8496c33b2169d": "Background compaction",
   "2ccc313042a47db1": [
     "Let the Device panel lease simulators and emulators from your own",
     " ",
@@ -21590,11 +21590,13 @@
   "87826b0c9c56666e": "hide tool calls commands edits searches work log activity quiet chat zen final answers only",
   "c5fe746ec731243f": "accessibility a11y screen reader nvda jaws voiceover orca narrator speech announce read aloud messages activity steps",
   "6a6e92b79568d715": "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar thread status order working approval",
-  "88a0f175a2ee5030": "beta share guest invite link teammate watch t3 connect tunnel",
-  "5100b41c18d510a4": "beta link another machine vps peer agents work there delegate",
+  "a1acfa71d947ac2c": "share guest invite link teammate watch tunnel",
+  "440f7232e5d31407": "Allow linked environments",
+  "65006388b62dae01": "link another machine vps peer agents work there delegate",
   "250a9fc4b7e8bbda": "beta workflow durable runs automation steps schedule webhook folder",
   "ad9c3407cab83d7a": "workflow history retention delete old skipped runs webhook",
   "7e4e0b984dd8e00d": "beta tab autocomplete predict next message claude codex ghost text",
+  "ab8f35e31aabf233": "beta compact compaction context window summarize pause codex claude pi opencode",
   "68cb5aca87d53d1d": "beta mcp server gateway sign in oauth token claude codex connector proxy",
   "6c09c8eca7fa5da8": "Simlock device hosts (alpha)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
@@ -23202,7 +23204,6 @@
     "."
   ],
   "6040ce23a9b8e298": "Agent turns",
-  "84173d68900b5a55": "Messages",
   "9064e4d7d19a2d66": "Active days",
   "9f53b85d5cd4d9e7": [["month"], " was your busiest month."],
   "48030b6fcc6c490d": "Longest streak",

@@ -58,6 +58,13 @@
     ["organization"],
     " n’autorise pas les commandes de disposition des worktrees des projets."
   ],
+  "732e273b88956338": [
+    "Prepare context while the agent works with ",
+    ["providers"],
+    ". Summaries can use tokens even if you never need them. For ",
+    ["openCode"],
+    ", changes apply the next time p0code starts the server. Codex requires remote compaction v2 and applies changes on the next turn."
+  ],
   "5d32a2f2dc3fa825": "Utiliser la valeur par défaut",
   "9166fb07e13f1ba7": "À votre retour",
   "6df173423afc9e8e": "Avant l’expiration du cache (bêta)",
@@ -9675,12 +9682,15 @@
   "3cbd419a20b64b9d": "Contexte et utilisation",
   "c21bd3b623ec4410": ["Contexte ", ["usage"], ", afficher l'utilisation"],
   "138d54dd776dd658": "Ce qui remplit le contexte",
+  "f70dcd91536eb023": "Fenêtre de contexte",
   "bc3fe77f9122bf9f": [["percent"], " utilisé"],
   "7acd6c997188ddea": ["Outils MCP (", ["count"], ")"],
   "ed1c2f8005bf4b7c": "Chargé à la demande",
   "d5b3e21c25254c39": "Calcul…",
+  "84173d68900b5a55": "Messages",
   "af8cf253663d2106": "Instructions système",
   "ffe8a8c4ad4d3c6a": "Instructions de p0code",
+  "efe68a5abe55a3c9": "Outils MCP",
   "33ca2955ef490a23": "Espace libre",
   "0a260bad94686c59": "Hors de la fenêtre",
   "9b67559901c633b8": "Estimation",
@@ -10461,10 +10471,8 @@
   "0e88ab9f5175886c": [["item"], " déposé sur ", ["target"], "."],
   "01c4c228140e4c4d": ["Déplacer ", ["name"]],
   "3ed9c97f8d57c3ee": "Détails du fil",
-  "f70dcd91536eb023": "Fenêtre de contexte",
   "d52e5e8f5892edad": "Contexte",
   "dd447f5d45485234": [["usedTokens"], " tokens utilisés"],
-  "efe68a5abe55a3c9": "Outils MCP",
   "4f8fb2b6c9670148": "Outils MCP (différés)",
   "43c5fbd02c6f330a": "Afficher moins",
   "28d123ab4d64cf98": [
@@ -12521,13 +12529,13 @@
   "920a5aff23fb3601": "Impossible d’actualiser ce ticket",
   "3ae8121f7b01bef0": "Titre du ticket",
   "133d7c7d7e275e56": "Modifier le titre",
+  "43fd78982dfdb01f": "Description",
+  "5409427d66947407": "Modifier la description",
+  "0b1272e86761a7d9": "_Aucune description fournie._",
   "92e0c20d16914811": "Libellés",
   "ceb04aa7bec4922a": "La modification des libellés nécessite un accès de triage sur ce gestionnaire de tickets.",
   "d37430d49c7b81e2": "Assignés",
   "6c153c606975ca7d": "La modification des assignés nécessite un accès de triage sur ce gestionnaire de tickets.",
-  "43fd78982dfdb01f": "Description",
-  "5409427d66947407": "Modifier la description",
-  "0b1272e86761a7d9": "_Aucune description fournie._",
   "7a35b2050efbd057": ["Activité (", ["count"], ")"],
   "7bab2b82defa0500": "Vous ne pouvez pas commenter ici.",
   "516def6f5a881e00": "Ferme ce ticket",
@@ -15620,15 +15628,15 @@
   "d63271c7d563fbea": "Supprimer",
   "a71dbfe78544267d": ["Supprimer ", ["title"]],
   "e2bc2d1444889418": "Échec de l’action sur le fil archivé",
-  "b248f0d328e78d43": "Chargement des fils archivés",
-  "27c561953cf60eb0": "Impossible de charger les fils archivés",
   "e15dec65e9af7991": "Aucun fil archivé",
-  "d0091af66f464127": "Vérification des environnements connectés.",
   "de02a440be900529": "Les fils que vous archivez restent ici et peuvent être restaurés à tout moment.",
   "478049513e5dde48": "Archiver un fil",
   "f0e943bdf993c7da": "Depuis son menu dans la barre latérale.",
   "96e36e0333af5535": "Fils clos",
   "ce399c8daf2eb57c": "Retiré de Clos.",
+  "b248f0d328e78d43": "Chargement des fils archivés",
+  "27c561953cf60eb0": "Impossible de charger les fils archivés",
+  "d0091af66f464127": "Vérification des environnements connectés.",
   "5792186af998d39a": [
     "Archivé ",
     {
@@ -15641,6 +15649,10 @@
       "v": "v"
     }
   ],
+  "6926af8ef81aa40a": "Ordinateur de bureau",
+  "e29138233134f2b1": "Mobile",
+  "b496347fa0c25ab7": "Tablette",
+  "cf351d5d12aa11e4": "Bot",
   "71b051cc106b540c": [
     [
       "count",
@@ -15675,10 +15687,6 @@
   "923433741e1c10a2": "Connecté",
   "4c036a30f07c7caf": ["Dernière connexion à ", ["time"]],
   "3590f38baae16865": "Pas encore connecté.",
-  "6926af8ef81aa40a": "Ordinateur de bureau",
-  "e29138233134f2b1": "Mobile",
-  "b496347fa0c25ab7": "Tablette",
-  "cf351d5d12aa11e4": "Bot",
   "3d9febf0b185622d": "Portées du client",
   "c01765f188188dcf": "Échec de la création de l’URL d’appairage.",
   "78664316c3e044ca": "Impossible de créer l’URL d’appairage",
@@ -16373,6 +16381,9 @@
   "7bc4713b617218c1": "serveur",
   "a6fb12d3c1a0859c": "Réessayer la mise à jour",
   "72dea87608e4858d": ["Mettre à jour vers ", ["version"]],
+  "4b03559f7e6dbc59": "Share individual threads with guests. Guests can watch live and send messages you approve. Turning this off pauses all guest links.",
+  "8d64869059ad6f90": "Liens invités",
+  "1c1929d5704758d3": "Environnements associés",
   "8989a7161d9ee018": "Permet à d’autres appareils d’ouvrir les serveurs locaux de cette machine : onglets de navigateur chargés sur l’appareil, Ouvrir sur cet appareil et redirection de ports. Désactivé : les onglets du navigateur sont diffusés depuis cette machine.",
   "5eb790ca0f90e09a": "Autoriser le tunnel d’aperçu",
   "a353886ba6693ab7": "Clients autorisés",
@@ -16420,6 +16431,16 @@
   "2b382086196fdd96": "Distribution par défaut",
   "dd2ebe5b11195240": "Les changements d’exposition réseau redémarrent le backend et doivent être gérés là où le processus serveur est lancé.",
   "a7f525695195f5b3": "Renommer…",
+  "fa62f15353a5a4a4": [
+    "Let agents work across machines you link in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Connections"
+    },
+    ". Turning this off blocks new work over links. Running tasks finish."
+  ],
   "5efa21c55ba2ac54": "Cette connexion peut créer des liens d’accès, mais ne peut pas voir les clients autorisés.",
   "40335d08877bc746": "Application…",
   "84fc63fcbcce915e": "Désactiver Tailscale HTTPS ?",
@@ -17505,10 +17526,10 @@
   "e39e295ef3422539": "Adresses",
   "cad025754d337625": "Associé",
   "1348ec7fbac528d1": "Dernier contact",
-  "d9a46f4bf2c1570d": [
-    "Pour associer depuis ",
+  "15ba0f14a195e611": [
+    "To link from ",
     ["label"],
-    ", activez Environnements associés dans ses réglages Labs."
+    ", turn on Linked environments in its Sharing & access settings."
   ],
   "c1bca9ffd214ed5b": ["Cette app n’est pas autorisée à lire les associations de ", ["label"], "."],
   "33eebd6e0005965c": ["Impossible de charger les associations de ", ["label"], " : ", ["error"]],
@@ -17828,8 +17849,6 @@
   "6601877529f4e924": "Lignes de dossier sur deux lignes",
   "3c308ae0ad70a2b1": "Faites un clic droit sur un fil pour l’ouvrir dans sa propre fenêtre.",
   "d5955ff43dc976f4": "Fenêtres de fil détachées",
-  "8d64869059ad6f90": "Liens invités",
-  "1c1929d5704758d3": "Environnements associés",
   "612cd1682e2c6ea7": "Exécutez des workflows en plusieurs étapes à partir des fichiers du dossier workflows du répertoire T3 de ce serveur. Ouvrez-les depuis la palette de commandes. Tant que c'est désactivé, rien dans ce dossier ne s'exécute ; les exécutions attendent sa réactivation.",
   "b43641ed4dc3539a": "Workflows",
   "1740c3938dd7faa9": "Nombre d’exécutions ignorées que chaque workflow conserve dans son historique. Les exécutions ignorées plus anciennes sont supprimées ; celles qui ont fait quelque chose sont toujours conservées.",
@@ -17843,26 +17862,7 @@
   "a9a30551ce8c448f": "Hôtes d’appareils Simlock",
   "852caba091be79ab": "Sur Mac, clone les nouveaux worktrees depuis une copie en cache dans le dossier T3 home au lieu d’écrire chaque fichier. Utilise le checkout Git normal quand ce n’est pas possible. La désactivation supprime le cache.",
   "eaa192350a5a77de": "Checkout rapide des worktrees",
-  "85807cec61317e9c": [
-    "Share a thread with a guest who watches it live in a browser and sends messages you approve. Configure sharing in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Sharing & access"
-    },
-    ". Turning it off stops every guest link."
-  ],
-  "bff0033ea41eb38e": [
-    "Permet aux agents d’ici de travailler sur vos autres machines, et aux leurs de travailler ici. Activez l’option sur chaque machine, puis associez-les dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Connexions"
-    },
-    ". Tant qu’elle est désactivée, rien de nouveau ne démarre via une association ; les tâches en cours se terminent."
-  ],
+  "bfe8496c33b2169d": "Background compaction",
   "2ccc313042a47db1": [
     "Permet au panneau Appareils de louer des simulateurs et des émulateurs depuis votre propre pool",
     " ",
@@ -21924,11 +21924,13 @@
   "87826b0c9c56666e": "masquer appels d’outils commandes modifications recherches journal de travail activité discussion silencieuse zen réponses finales uniquement",
   "c5fe746ec731243f": "accessibilité a11y lecteur d’écran nvda jaws voiceover orca narrateur synthèse vocale annoncer lire à voix haute messages activité étapes",
   "6a6e92b79568d715": "accessibilité a11y lecteur d’écran nvda jaws voiceover orca narrateur titre de fenêtre titre d’onglet alt tab barre des tâches statut du fil ordre en cours approbation",
-  "88a0f175a2ee5030": "bêta partager invité invitation lien coéquipier regarder t3 connect tunnel",
-  "5100b41c18d510a4": "bêta associer une autre machine vps pair agents y travaillent déléguer",
+  "a1acfa71d947ac2c": "share guest invite link teammate watch tunnel",
+  "440f7232e5d31407": "Allow linked environments",
+  "65006388b62dae01": "link another machine vps peer agents work there delegate",
   "250a9fc4b7e8bbda": "bêta workflow exécutions durables automatisation étapes planification webhook dossier",
   "ad9c3407cab83d7a": "workflow historique rétention supprimer anciennes exécutions ignorées webhook history retention skipped runs",
   "7e4e0b984dd8e00d": "bêta tab autocomplétion prédire prochain message claude codex texte fantôme",
+  "ab8f35e31aabf233": "beta compact compaction context window summarize pause codex claude pi opencode",
   "68cb5aca87d53d1d": "bêta mcp serveur passerelle gateway connexion oauth jeton claude codex connecteur proxy",
   "6c09c8eca7fa5da8": "Hôtes d’appareils Simlock (alpha)",
   "f64cfb78d6194173": "bêta alpha simlock callstack simulateur émulateur ios android pool bail passerelle",
@@ -23566,7 +23568,6 @@
     "."
   ],
   "6040ce23a9b8e298": "Tours d’agent",
-  "84173d68900b5a55": "Messages",
   "9064e4d7d19a2d66": "Jours actifs",
   "9f53b85d5cd4d9e7": [["month"], " a été votre mois le plus chargé."],
   "48030b6fcc6c490d": "Plus longue série",

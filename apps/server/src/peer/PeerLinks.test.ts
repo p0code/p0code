@@ -201,7 +201,7 @@ it.effect("the peer names a linked environment by its current name after it is r
 );
 
 it.effect(
-  "each machine's Linked environments beta gates links, and a link waits while it is off",
+  "each machine's Linked environments setting gates links, and a link waits while it is off",
   () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -671,16 +671,16 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "guest-links",
     title: msg("Guest links"),
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    searchTerms: [msg("beta share guest invite link teammate watch t3 connect tunnel")],
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [msg("share guest invite link teammate watch tunnel")],
   },
   {
-    id: "linked-environments-beta",
-    title: msg("Linked environments"),
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    searchTerms: [msg("beta link another machine vps peer agents work there delegate")],
+    id: "allow-linked-environments",
+    title: msg("Allow linked environments"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [msg("link another machine vps peer agents work there delegate")],
   },
   {
     id: "workflows-beta",
@@ -704,6 +704,15 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment-defaults",
     searchTerms: [msg("beta tab autocomplete predict next message claude codex ghost text")],
+  },
+  {
+    id: "background-compaction-beta",
+    title: msg("Background compaction"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("beta compact compaction context window summarize pause codex claude pi opencode"),
+    ],
   },
   {
     id: "mcp-gateway-beta",

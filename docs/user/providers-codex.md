@@ -104,6 +104,7 @@ p0code can also run its own Codex runtime on a ChatGPT account connection. Open 
 
 ## Features and options
 
+- **Background compaction** is off by default. Turn it on in **Settings → Labs** to let Codex prepare summaries while it works. Changes apply on the next turn. If you use a proxy, it must support remote compaction v2.
 - **Image generation**: Supported when your Codex version, model, and account allow it. If disabled in Codex config, add `-c features.image_generation=true` to the instance's **Launch arguments** (applies to new sessions).
 - **Async questions**: Codex can ask a question while continuing to work; answer in the question panel (steers the active turn or starts a new one) or dismiss it without sending.
 - **App access approvals**: Respond to external app access requests directly in chat (one-time, session, or permanent depending on the tool).

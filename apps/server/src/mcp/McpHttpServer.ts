@@ -321,11 +321,12 @@ const withLinkLabel = (
     : { ...invocation, client: { ...invocation.client, label } };
 };
 
-// The Linked environments beta is off here: links wait until it is on again.
+// The Linked environments setting is off here: links wait until it is on again.
 const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
   {
     error: "linked_environments_off",
-    message: "Linked environments is off on this machine. Turn it on in its Settings → Labs.",
+    message:
+      "Linked environments is off on this machine. Turn it on in its Settings → Sharing & access.",
   },
   { status: 403, headers: { "cache-control": "no-store" } },
 );

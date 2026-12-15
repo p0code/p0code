@@ -278,7 +278,7 @@ const make = Effect.gen(function* () {
   const servedHostname = readPublicOrigin.pipe(
     Effect.map((origin) => (origin === null ? null : new URL(origin).host)),
   );
-  // A beta: while it is off, no link opens and every guest request is refused.
+  // While guest links are off, no link opens and every guest request is refused.
   const sharingEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.guestSharingEnabled),
     Effect.orElseSucceed(() => false),
@@ -599,7 +599,7 @@ const make = Effect.gen(function* () {
       ),
       Stream.takeUntil((event) => event.type === "ended"),
       // Unlinking self-hosted relay closes it quietly, so a tunnel that comes back on the same host
-      // keeps the guest in. Turning the beta off closes it the same way. Closing and expiry end
+      // keeps the guest in. Turning the guest links setting off closes it the same way. Closing and expiry end
       // it above, with `ended`.
       Stream.interruptWhen(
         Effect.all([servedHostname, sharingEnabled]).pipe(
