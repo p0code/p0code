@@ -3,20 +3,23 @@ import { T, useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import type { T3AccountPairingProps } from "./T3AccountPairing";
 
 type Challenge = { readonly display: string; readonly link: string };
 type Machine = { readonly label: string; readonly id: string; readonly origin: string };
-const connect = requireOptionalNativeModule<{
+type Connect = {
   start(): string;
   begin(id: string): Promise<Challenge>;
   signIn(id: string): Promise<ReadonlyArray<Machine>>;
   pair(id: string, machine: string): Promise<{ origin: string; code: string } | null>;
   cancel(id: string): void;
-}>("P0Connect");
+};
 
 export function T3AccountPairing({ disabled, onPair }: T3AccountPairingProps) {
   const gt = useGT();
+  const connect = requireOptionalNativeModule<Connect>("P0Connect");
+  const pairing = useRef(false);
   const attempt = useRef<string | null>(null);
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [machines, setMachines] = useState<ReadonlyArray<Machine> | null>(null);
@@ -28,20 +31,22 @@ export function T3AccountPairing({ disabled, onPair }: T3AccountPairingProps) {
       if (attempt.current) connect?.cancel(attempt.current);
       attempt.current = null;
     },
-    [],
+    [connect],
   );
   if (!connect) return null;
 
   const reset = () => {
     if (attempt.current) connect.cancel(attempt.current);
     attempt.current = null;
+    pairing.current = false;
     setBusy(false);
     setMachines(null);
     setChallenge(null);
     setMessage("");
   };
   const start = async () => {
-    reset();
+    if (attempt.current || disabled) return;
+    setMessage("");
     const id = connect.start();
     attempt.current = id;
     setBusy(true);
@@ -62,21 +67,24 @@ export function T3AccountPairing({ disabled, onPair }: T3AccountPairingProps) {
   };
   const pair = async (machine: Machine) => {
     const id = attempt.current;
-    if (!id || busy || disabled) return;
+    if (!id || pairing.current || busy || disabled) return;
+    pairing.current = true;
     setBusy(true);
     setMessage("");
     try {
       const result = await connect.pair(id, machine.id);
       if (attempt.current !== id) return;
       if (!result) {
+        pairing.current = false;
         setBusy(false);
         setMessage(gt`Approve this phone on the computer, then select it again.`);
         return;
       }
-      reset();
       await onPair(result.origin, result.code);
+      if (attempt.current === id) reset();
     } catch {
       if (attempt.current !== id) return;
+      pairing.current = false;
       setBusy(false);
       setMessage(gt`Could not connect. Check that the machine is online.`);
     }
@@ -94,16 +102,17 @@ export function T3AccountPairing({ disabled, onPair }: T3AccountPairingProps) {
         </T>
       </Text>
       {challenge ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() =>
-            void Linking.openURL(challenge.link).catch(() =>
-              setMessage(gt`Could not open the browser.`),
-            )
-          }
-        >
-          <Text className="font-p0-medium text-foreground">{gt`Confirm code ${{ code: challenge.display }} in your browser ↗`}</Text>
-        </Pressable>
+        <Button
+          fullWidth
+          tone="primary"
+          label={gt`Confirm code ${{ code: challenge.display }} in your browser ↗`}
+          onPress={() => {
+            const id = attempt.current;
+            void Linking.openURL(challenge.link).catch(() => {
+              if (id && attempt.current === id) setMessage(gt`Could not open the browser.`);
+            });
+          }}
+        />
       ) : machines ? (
         machines.length === 0 ? (
           <Text className="text-foreground">
@@ -116,7 +125,8 @@ export function T3AccountPairing({ disabled, onPair }: T3AccountPairingProps) {
               disabled={busy || disabled}
               accessibilityRole="button"
               onPress={() => void pair(machine)}
-              className="py-2"
+              accessibilityState={{ disabled: busy || disabled }}
+              className="min-h-[48px] justify-center rounded-xl px-2 py-2 active:bg-secondary"
             >
               <Text className="font-p0-medium text-foreground">{machine.label}</Text>
               <Text className="text-sm text-foreground-muted">{machine.origin}</Text>
@@ -124,19 +134,15 @@ export function T3AccountPairing({ disabled, onPair }: T3AccountPairingProps) {
           ))
         )
       ) : !busy ? (
-        <Pressable
+        <Button
+          fullWidth
           disabled={disabled}
-          accessibilityRole="button"
+          label={gt`Sign in with T3 Connect`}
           onPress={() => void start()}
-          className="py-2"
-        >
-          <Text className="font-p0-medium text-foreground">
-            <T>Sign in with T3 Connect</T>
-          </Text>
-        </Pressable>
+        />
       ) : null}
       {busy ? (
-        <Text className="text-foreground-muted">
+        <Text accessibilityLiveRegion="polite" className="text-foreground-muted">
           {challenge ? gt`Waiting for approval…` : gt`Connecting…`}
         </Text>
       ) : null}
@@ -146,11 +152,7 @@ export function T3AccountPairing({ disabled, onPair }: T3AccountPairingProps) {
         </Text>
       ) : null}
       {busy || machines ? (
-        <Pressable accessibilityRole="button" onPress={reset}>
-          <Text className="text-foreground">
-            <T>Cancel</T>
-          </Text>
-        </Pressable>
+        <Button tone="text" fullWidth label={gt`Cancel`} disabled={disabled} onPress={reset} />
       ) : null}
     </View>
   );

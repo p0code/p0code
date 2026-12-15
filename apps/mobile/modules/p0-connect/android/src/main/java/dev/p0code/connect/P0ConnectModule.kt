@@ -3,6 +3,7 @@ package dev.p0code.connect
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
@@ -10,8 +11,9 @@ import kotlinx.coroutines.job
 // Only the short-lived machine pairing code crosses the native boundary.
 // Each screen owns its own sign-in attempt, including the device authorization poll.
 class P0ConnectModule : Module() {
-    private class Attempt(val account: T3Account = T3Account()) {
-        var job: Job? = null
+    private class Attempt {
+        val account by lazy { T3Account() }
+        val job = AtomicReference<Job?>(null)
         var challenge: DeviceCode? = null
         var machines: List<T3Machine> = emptyList()
     }
@@ -20,12 +22,13 @@ class P0ConnectModule : Module() {
 
     private suspend fun <T> runStep(id: String, block: suspend (Attempt) -> T): T {
         val attempt = checkNotNull(attempts[id])
-        attempt.job = currentCoroutineContext().job
-        check(attempts[id] === attempt)
+        val job = currentCoroutineContext().job
+        check(attempt.job.compareAndSet(null, job))
         return try {
+            check(attempts[id] === attempt)
             block(attempt)
         } finally {
-            attempt.job = null
+            attempt.job.compareAndSet(job, null)
         }
     }
 
@@ -38,11 +41,11 @@ class P0ConnectModule : Module() {
             id
         }
         Function("cancel") { id: String ->
-            attempts.remove(id)?.job?.cancel()
+            attempts.remove(id)?.job?.get()?.cancel()
             Unit
         }
         OnDestroy {
-            attempts.values.forEach { it.job?.cancel() }
+            attempts.values.forEach { it.job.get()?.cancel() }
             attempts.clear()
         }
         AsyncFunction("begin").Coroutine { id: String ->

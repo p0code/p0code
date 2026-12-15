@@ -21,7 +21,14 @@ const { Children, harness } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../../lib/appState", () => ({ useAppActive: () => true }));
+vi.mock("../../components/ui/Button", () => ({
+  Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button onClick={onPress}>{label}</button>
+  ),
+}));
 vi.mock("react-native", () => ({
+  Platform: { OS: "android" },
   View: Children,
   Pressable: Children,
   Linking: { openSettings: vi.fn() },
@@ -44,8 +51,8 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
 
 vi.mock("expo-camera", () => ({
-  CameraView: () => null,
-  useCameraPermissions: () => [null, vi.fn()],
+  CameraView: () => <span data-camera />,
+  useCameraPermissions: () => [{ granted: true }, vi.fn()],
 }));
 vi.mock("expo-haptics", () => ({
   notificationAsync: harness.haptics,
@@ -166,3 +173,31 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     act(() => root.unmount());
   }
 });
+
+it.runIf(process.env.T3_MOBILE_TEST_PLATFORM === "android")(
+  "keeps the Android camera off until requested and releases it on cancel even with permission",
+  async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("__DEV__", false);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+      const click = async (label: string) => {
+        const button = Array.from(container.querySelectorAll("button")).find(
+          (node) => node.textContent === label,
+        );
+        expect(button).toBeDefined();
+        await act(async () => button?.click());
+      };
+      expect(container.querySelector("[data-camera]")).toBeNull();
+      await click("Scan QR code");
+      expect(container.querySelector("[data-camera]")).not.toBeNull();
+      await click("Cancel");
+      expect(container.querySelector("[data-camera]")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  },
+);

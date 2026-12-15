@@ -2,7 +2,7 @@ package dev.p0code.connect
 
 import com.nimbusds.jose.JWSObject
 import com.nimbusds.jose.crypto.ECDSAVerifier
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
@@ -10,6 +10,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class T3AccountTest {
+    @Test fun cancellingSignInStopsTheActiveCall() = runBlocking {
+        val started = CompletableDeferred<Call>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            started.complete(chain.call())
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            throw java.io.IOException("cancelled")
+        }.build()
+        try {
+            val pending = launch { T3Account(client).begin() }
+            val call = withTimeout(3000) { started.await() }
+            pending.cancelAndJoin()
+            assertTrue(call.isCanceled())
+        } finally {
+            release.countDown()
+        }
+    }
+
     @Test fun manualAddress() {
         assertEquals("https://box.example:4433", manualPairing("box.example:4433/", "123").origin)
         for (invalid in listOf("http://box.example", "box.example/path", "user@box.example", "box.example?token=x",

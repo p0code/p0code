@@ -15,7 +15,9 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { useAppActive } from "../../lib/appState";
+import { Button } from "../../components/ui/Button";
+import { Platform, Linking, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -105,7 +107,11 @@ function PairingForm({
       mountedRef.current = false;
     };
   }, []);
-  const [scannerLocked, setScannerLocked] = useState(false);
+  const android = Platform.OS === "android";
+  const active = useAppActive();
+  const [scanRequested, setScanRequested] = useState(false);
+  const submitting = useRef(false);
+  const scannerLocked = useRef(false);
   // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
 
@@ -114,6 +120,7 @@ function PairingForm({
   const connectDisabled = connecting || hostInput.trim().length === 0;
 
   const clearError = () => {
+    setScanRequested(false);
     setSubmitError(null);
     setOwnAttempt(true);
   };
@@ -135,8 +142,13 @@ function PairingForm({
   };
 
   const handleScanPress = async () => {
-    const permission = await requestCameraPermission();
+    const permission = cameraPermission?.granted
+      ? cameraPermission
+      : await requestCameraPermission();
+    if (!mountedRef.current || !navigation.isFocused() || submitting.current) return;
     if (permission.granted) {
+      scannerLocked.current = false;
+      setScanRequested(true);
       setScanComplete(false);
       return;
     }
@@ -152,11 +164,11 @@ function PairingForm({
   };
 
   const handleQrScan = ({ data }: { readonly data: string }) => {
-    if (scannerLocked) {
+    if (scannerLocked.current || submitting.current || !navigation.isFocused()) {
       return;
     }
 
-    setScannerLocked(true);
+    scannerLocked.current = true;
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
@@ -165,7 +177,7 @@ function PairingForm({
       setCodeInput(code);
       onChangeConnectionPairingUrl(pairingUrl);
       setScanComplete(true);
-      setScannerLocked(false);
+      setScanRequested(false);
     } catch (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Dialog.alert(
@@ -175,18 +187,25 @@ function PairingForm({
           : gt`Scanned QR code was not recognized.`,
       );
       setTimeout(() => {
-        setScannerLocked(false);
+        scannerLocked.current = false;
       }, 600);
     }
   };
 
   const handleSubmit = async (host = hostInput, code = codeInput) => {
+    if (submitting.current || connecting || !navigation.isFocused()) return;
+    submitting.current = true;
+    setScanRequested(false);
     const pairingUrl = buildPairingUrl(host, code);
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
     onChangeConnectionPairingUrl(pairingUrl);
-    const outcome = await onConnectPress(pairingUrl, routeFor);
+    const outcome = await onConnectPress(pairingUrl, routeFor).catch(() => ({
+      ok: false,
+      error: gt`Could not connect. Check the server address and try again.`,
+    }));
+    submitting.current = false;
     if (!mountedRef.current) return;
     setIsSubmitting(false);
     setSubmitError(outcome.error);
@@ -239,13 +258,33 @@ function PairingForm({
         }}
       >
         <View collapsable={false} className="gap-6.5">
-          <PairingScanCard
-            cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
-            onScan={handleQrScan}
-            onScanPress={() => {
-              void handleScanPress();
-            }}
-          />
+          {android && !scanRequested ? (
+            <Button
+              fullWidth
+              tone="secondary"
+              icon="qrcode.viewfinder"
+              label={gt`Scan QR code`}
+              disabled={connecting}
+              onPress={() => void handleScanPress()}
+            />
+          ) : (
+            <PairingScanCard
+              cameraActive={
+                cameraPermission?.granted === true &&
+                screenFocused &&
+                active &&
+                !scanComplete &&
+                !connecting
+              }
+              onScan={handleQrScan}
+              onScanPress={() => {
+                void handleScanPress();
+              }}
+            />
+          )}
+          {android && scanRequested ? (
+            <Button tone="text" label={gt`Cancel`} onPress={() => setScanRequested(false)} />
+          ) : null}
 
           <View collapsable={false} className="gap-2">
             <Text className="px-4 text-sm font-p0-medium text-foreground-muted">
@@ -262,6 +301,7 @@ function PairingForm({
                 label={gt`Address`}
                 keyboardType="url"
                 placeholder="192.168.1.100:3773"
+                editable={!connecting}
                 value={hostInput}
                 onChangeText={handleHostChange}
               />
@@ -270,6 +310,7 @@ function PairingForm({
                 label={gt({ context: "pairing code field" })`Code`}
                 placeholder={gt`Pairing code`}
                 returnKeyType="go"
+                editable={!connecting}
                 value={codeInput}
                 onChangeText={handleCodeChange}
                 onSubmitEditing={() => {
@@ -290,7 +331,21 @@ function PairingForm({
                   : gt`Enter a local address, tailnet address, or your machine’s public HTTPS address on a self-hosted relay.`)}
             </Text>
           </View>
-          {!routeFor && !scanComplete && hostInput.length === 0 && codeInput.length === 0 ? (
+          {android && hostInput.trim().length > 0 ? (
+            <Button
+              fullWidth
+              tone="primary"
+              label={gt`Connect`}
+              loading={connecting}
+              disabled={connectDisabled}
+              onPress={() => void handleSubmit()}
+            />
+          ) : null}
+          {screenFocused &&
+          !routeFor &&
+          !scanRequested &&
+          hostInput.length === 0 &&
+          codeInput.length === 0 ? (
             <T3AccountPairing disabled={connecting} onPair={handleSubmit} />
           ) : null}
         </View>

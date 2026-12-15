@@ -10,6 +10,11 @@ const native = vi.hoisted(() => ({
   pair: vi.fn(async () => ({ origin: "https://demo.example", code: "one-time" })),
   cancel: vi.fn(),
 }));
+vi.mock("../../components/ui/Button", () => ({
+  Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button onClick={onPress}>{label}</button>
+  ),
+}));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => native }));
 vi.mock("react-native", () => ({
   View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -32,7 +37,12 @@ it("only starts T3 Connect on request and pairs the selected machine with the sh
     await act(async () => container.querySelector("button")?.click());
     expect(container.textContent).toContain("Demo");
     expect(onPair).not.toHaveBeenCalled();
-    await act(async () => container.querySelector("button")?.click());
+    await act(async () => {
+      const machine = container.querySelector("button");
+      machine?.click();
+      machine?.click();
+    });
+    expect(native.pair).toHaveBeenCalledTimes(1);
     expect(native.pair).toHaveBeenCalledWith("attempt", "demo");
     expect(native.cancel).toHaveBeenCalledWith("attempt");
     expect(onPair).toHaveBeenCalledWith("https://demo.example", "one-time");

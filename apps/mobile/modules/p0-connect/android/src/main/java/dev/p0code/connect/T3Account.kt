@@ -11,6 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -49,16 +50,30 @@ class T3Account(client: OkHttpClient = OkHttpClient()) {
             if (dpop) header("DPoP", proof(url, token))
             if (token != null) header("Authorization", (if (dpop) "DPoP " else "Bearer ") + token)
         }.build()
-        http.newCall(request).execute().use {
-            val result = JSONObject(it.body!!.string())
-            if (!it.isSuccessful) {
-                if (result.string("error") == "connect_approval_pending" ||
-                    result.string("code") == "connect_approval_pending") throw ApprovalPending()
-                check(polling && it.code == 400 && result.string("error") in
-                    listOf("authorization_pending", "slow_down"))
-            }
-            result
+        suspendCancellableCoroutine<JSONObject> { continuation ->
+            val call = http.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resumeWith(runCatching { response.use { decode(it, polling) } })
+                }
+            })
         }
+    }
+
+    private fun decode(response: Response, polling: Boolean): JSONObject {
+        val result = JSONObject(response.body!!.string())
+        if (!response.isSuccessful) {
+            if (result.string("error") == "connect_approval_pending" ||
+                result.string("code") == "connect_approval_pending") throw ApprovalPending()
+            check(polling && response.code == 400 && result.string("error") in
+                listOf("authorization_pending", "slow_down"))
+        }
+        return result
     }
 
     suspend fun begin(): DeviceCode {

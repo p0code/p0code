@@ -1,3 +1,4 @@
+import { useThreadListNow } from "./use-thread-list-now";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -732,4 +733,35 @@ it("anchors a scrolled thread list only when new active chats are inserted", () 
     isSimpleActiveInsertion(base, list([pinned, row("p2", "card", true), a1, a2, settled])),
   ).toBe(false);
   expect(isSimpleActiveInsertion(base, list([pinned, row("n1"), a2, a1, settled]))).toBe(false);
+});
+
+it("suspends list timers while covered and catches up on overdue snoozes when revealed", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+  const threads = [{ snoozedUntil: "2026-01-01T00:00:12Z" }];
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  function Clock({ live }: { live: boolean }) {
+    return <span>{useThreadListNow(threads, live)}</span>;
+  }
+  try {
+    act(() => root.render(<Clock live />));
+    act(() => root.render(<Clock live={false} />));
+    const before = container.textContent;
+    act(() => {
+      vi.advanceTimersByTime(15000);
+    });
+    expect(container.textContent).toBe(before);
+    act(() => root.render(<Clock live />));
+    expect(container.textContent).toBe("2026-01-01T00:00:15.000Z");
+    act(() => {
+      vi.advanceTimersByTime(45000);
+    });
+    expect(container.textContent).toBe("2026-01-01T00:01:00.000Z");
+  } finally {
+    act(() => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

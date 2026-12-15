@@ -504,7 +504,7 @@ export function HomeScreen(props: HomeScreenProps) {
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
-  const now = useThreadListNow(props.threads);
+  const now = useThreadListNow(props.threads, Platform.OS !== "android" || props.visible);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
     providersByEnvironmentId,
@@ -891,6 +891,10 @@ export function HomeScreen(props: HomeScreenProps) {
       ? null
       : (environmentLabelsById.get(props.selectedEnvironmentId) ?? "this environment");
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
+  const firstConnection =
+    Platform.OS === "android" &&
+    emptyState.showsAddEnvironment &&
+    !props.catalogState.hasConnections;
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -919,14 +923,18 @@ export function HomeScreen(props: HomeScreenProps) {
           >
             <View className="w-full max-w-[430px]">
               <EmptyState
-                title={emptyState.title}
-                detail={emptyState.detail}
+                title={firstConnection ? gt`Connect to p0code` : emptyState.title}
+                detail={
+                  firstConnection
+                    ? gt`Scan a QR code or enter your server address to see your projects and threads here.`
+                    : emptyState.detail
+                }
                 actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
                 onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
                 action={
                   Platform.OS === "android" && emptyState.showsAddEnvironment ? (
                     <FloatingActionButton
-                      label={gt`Add environment`}
+                      label={gt`Connect a server`}
                       icon="plus"
                       variant="extended"
                       tone="primary"
