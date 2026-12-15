@@ -675,6 +675,42 @@ jobs:
             cargo test --locked --manifest-path "native/$crate/Cargo.toml"
           done
 
+  android_connect:
+    name: Android connection tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          submodules: true
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Compile and test p0-connect
+        working-directory: apps/mobile
+        env:
+          APP_VARIANT: production
+          NODE_ENV: production
+          P0CODE_APK: debug
+          P0CODE_BUILD_NUMBER: "1"
+          T3CODE_MOBILE_VERSION: 0.0.1
+          EXPO_NO_TELEMETRY: "1"
+          EXPO_NO_GIT_STATUS: "1"
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          node_modules/.bin/expo prebuild --clean --platform android --no-install
+          cd android
+          ./gradlew :p0-connect:testDebugUnitTest --max-workers=4
+
   mobile_native_static_analysis:
     name: Mobile Native Static Analysis
     needs: changes
@@ -751,6 +787,7 @@ jobs:
         test_web,
         test_server,
         rust,
+        android_connect,
         mobile_native_static_analysis,
         release_smoke,
       ]
@@ -767,7 +804,7 @@ jobs:
           # not needed. Gates are keyed by job name, except merged Build. The
           # macOS mobile lint also skips on every run that is not dispatched.
           echo "$RESULTS" | jq -e --arg event "$EVENT_NAME" '.changes.outputs as $gates
-            | {build: ["build", "typecheck", "desktop_launch"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
+            | {build: ["build", "typecheck", "desktop_launch"], android_connect: ["mobile_native"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
             | all(to_entries[];
                 .value.result == "success"
                 or (.key == "mobile_native_static_analysis" and $event != "workflow_dispatch")

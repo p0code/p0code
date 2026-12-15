@@ -49,6 +49,41 @@ class T3AccountTest {
         }
     }
 
+    private fun pollingAccount(reply: () -> Pair<Int, String>) = T3Account(
+        OkHttpClient.Builder().addInterceptor { chain ->
+            val (status, body) = if (chain.request().url.encodedPath == "/oauth/token") reply()
+                else 200 to """{"environments":[]}"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(status).message("test").body(body.toResponseBody()).build()
+        }.build()
+    )
+
+    @Test fun transientFailuresKeepTheSameSignIn() = runBlocking {
+        var calls = 0
+        val account = pollingAccount {
+            when (++calls) {
+                1 -> throw java.io.IOException("network changed")
+                2 -> 503 to "unavailable"
+                3 -> 200 to "malformed"
+                4 -> 400 to """{"error":"authorization_pending"}"""
+                else -> 200 to """{"access_token":"account"}"""
+            }
+        }
+        assertTrue(account.signIn(DeviceCode("", "", "code", 1, 3000)).isEmpty())
+        assertEquals(5, calls)
+    }
+
+    @Test fun denialStopsPollingAndSlowDownRespectsExpiry() = runBlocking {
+        for (reason in listOf("access_denied", "slow_down")) {
+            var calls = 0
+            val account = pollingAccount { calls++; 400 to json("error" to reason).toString() }
+            val error = runCatching { account.signIn(DeviceCode("", "", "code", 1, 500)) }.exceptionOrNull()
+            assertTrue(error is IllegalStateException)
+            assertEquals(reason == "slow_down", error?.message == "Expired")
+            assertEquals(1, calls)
+        }
+    }
+
     @Test fun accountPairing() = runBlocking {
         val calls = mutableListOf<Request>()
         var descriptor = "different"
@@ -63,7 +98,10 @@ class T3AccountTest {
                 "clerk.t3.codes/oauth/token" -> json("access_token" to "account")
                 "relay.t3.codes/v1/environments" -> {
                     assertEquals("Bearer account", req.header("Authorization"))
-                    json("environments" to org.json.JSONArray().put(machine))
+                    json("environments" to org.json.JSONArray()
+                        .put(json("environmentId" to "bad"))
+                        .put(json("environmentId" to "legacy", "endpoint" to json("httpBaseUrl" to "http://old.example")))
+                        .put(machine))
                 }
                 "relay.t3.codes/v1/client/dpop-token" -> json("access_token" to "relay")
                 "relay.t3.codes/v1/environments/box/connect" -> machine.put("credential", "bootstrap")

@@ -538,7 +538,7 @@ jobs:
   build_android:
     name: Build signed Android APK
     needs: [preflight]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
+    if: ${{ vars.ANDROID_SIGNING_CERT_SHA256 != '' && !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -565,6 +565,7 @@ jobs:
       - name: Sign and verify APK
         working-directory: apps/mobile
         env:
+          SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
@@ -577,7 +578,12 @@ jobs:
           signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           "$signer" sign --ks "$key" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
-          "$signer" verify --verbose --print-certs "$apk"
+          certs=$("$signer" verify --verbose --print-certs "$apk")
+          digest=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$certs")
+          [[ "$digest" =~ ^[[:xdigit:]]{64}$ && "${digest,,}" == "${SIGNING_CERT_SHA256,,}" ]] || {
+            echo "::error::APK certificate differs from ANDROID_SIGNING_CERT_SHA256"
+            exit 1
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-apk
@@ -657,7 +663,7 @@ jobs:
         build_p0server,
         build_android,
       ]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.build_p0server.result == 'success' && needs.build_android.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.build_p0server.result == 'success' && (needs.build_android.result == 'success' || (vars.ANDROID_SIGNING_CERT_SHA256 == '' && needs.build_android.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -698,6 +704,7 @@ jobs:
           path: release-assets
 
       - name: Download signed Android APK
+        if: needs.build_android.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-apk
@@ -756,7 +763,7 @@ jobs:
             echo 'release-assets/*.AppImage'
             echo 'release-assets/*.deb'
             echo 'release-assets/*.rpm'
-            echo 'release-assets/*.apk'
+            if compgen -G 'release-assets/*.apk' > /dev/null; then echo 'release-assets/*.apk'; fi
             echo 'release-assets/*.blockmap'
             echo 'release-assets/*.yml'
             echo 'release-assets/*.tar.gz'

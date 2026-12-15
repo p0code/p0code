@@ -51,3 +51,27 @@ it("only starts T3 Connect on request and pairs the selected machine with the sh
     vi.unstubAllGlobals();
   }
 });
+
+it("keeps the signed-in machine list on a failed handoff and cancels on unmount", async () => {
+  vi.clearAllMocks();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const onPair = vi.fn(async () => {
+    throw new Error("machine offline");
+  });
+  try {
+    act(() => root.render(<T3AccountPairing disabled={false} onPair={onPair} />));
+    await act(async () => container.querySelector("button")?.click());
+    await act(async () => container.querySelector("button")?.click());
+    expect(container.textContent).toContain("Demo");
+    expect(native.cancel).not.toHaveBeenCalled();
+    await act(async () => container.querySelector("button")?.click());
+    expect(onPair).toHaveBeenCalledTimes(2);
+    expect(native.start).toHaveBeenCalledTimes(1);
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+  expect(native.cancel).toHaveBeenCalledExactlyOnceWith("attempt");
+});

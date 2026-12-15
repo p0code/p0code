@@ -66,7 +66,15 @@ class T3Account(client: OkHttpClient = OkHttpClient()) {
     }
 
     private fun decode(response: Response, polling: Boolean): JSONObject {
-        val result = JSONObject(response.body!!.string())
+        if (polling && (response.code in 500..599 || response.code == 408 || response.code == 429)) {
+            throw IOException("Temporary authorization failure")
+        }
+        val result = try {
+            JSONObject(response.body!!.string())
+        } catch (e: org.json.JSONException) {
+            if (polling && response.isSuccessful) throw IOException("Malformed authorization response", e)
+            throw e
+        }
         if (!response.isSuccessful) {
             if (result.string("error") == "connect_approval_pending" ||
                 result.string("code") == "connect_approval_pending") throw ApprovalPending()
@@ -94,21 +102,38 @@ class T3Account(client: OkHttpClient = OkHttpClient()) {
             var token = ""
             while (token.isBlank()) {
                 delay(interval)
-                val reply = request("$IDENTITY/token", FormBody.Builder()
-                    .add("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
-                    .add("device_code", code.code).add("client_id", CLIENT_ID).build(), polling = true)
+                val reply = try {
+                    request("$IDENTITY/token", FormBody.Builder()
+                        .add("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
+                        .add("device_code", code.code).add("client_id", CLIENT_ID).build(), polling = true)
+                } catch (_: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    interval = maxOf(interval, (interval * 2).coerceAtMost(60_000L))
+                    continue
+                }
                 when (reply.string("error")) {
                     "authorization_pending" -> continue
                     "slow_down" -> interval += 5000
-                    else -> token = reply.getString("access_token")
+                    "" -> token = reply.opt("access_token") as? String ?: ""
+                    else -> error("Authorization rejected")
                 }
             }
             token
         } ?: error("Expired")
         return request("$RELAY/v1/environments", token = accountToken).getJSONArray("environments").let { rows ->
-            List(rows.length()) {
-                val row = rows.getJSONObject(it)
-                T3Machine(row.getString("environmentId"), row.getString("label"), row.origin())
+            (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                val id = row.string("environmentId").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val origin = try {
+                    row.origin()
+                } catch (_: org.json.JSONException) {
+                    return@mapNotNull null
+                } catch (_: java.net.URISyntaxException) {
+                    return@mapNotNull null
+                } catch (_: IllegalArgumentException) {
+                    return@mapNotNull null
+                }
+                T3Machine(id, row.string("label").ifBlank { origin }, origin)
             }
         }
     }
