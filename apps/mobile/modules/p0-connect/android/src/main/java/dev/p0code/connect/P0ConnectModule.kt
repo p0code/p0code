@@ -23,7 +23,7 @@ class P0ConnectModule : Module() {
     private suspend fun <T> runStep(id: String, block: suspend (Attempt) -> T): T {
         val attempt = checkNotNull(attempts[id])
         val job = currentCoroutineContext().job
-        check(attempt.job.compareAndSet(null, job))
+        check(attempt.job.compareAndSet(null, job)) { "A pairing step is already running for this sign-in." }
         return try {
             check(attempts[id] === attempt)
             block(attempt)

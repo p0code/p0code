@@ -50,8 +50,13 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
 
+vi.mock("./T3AccountPairing", () => ({
+  T3AccountPairing: () => <span data-account />,
+}));
 vi.mock("expo-camera", () => ({
-  CameraView: () => <span data-camera />,
+  CameraView: ({ onBarcodeScanned }: { onBarcodeScanned: (scan: { data: string }) => void }) => (
+    <button data-camera onClick={() => onBarcodeScanned({ data: "" })} />
+  ),
   useCameraPermissions: () => [{ granted: true }, vi.fn()],
 }));
 vi.mock("expo-haptics", () => ({
@@ -191,10 +196,65 @@ it.runIf(process.env.T3_MOBILE_TEST_PLATFORM === "android")(
         await act(async () => button?.click());
       };
       expect(container.querySelector("[data-camera]")).toBeNull();
+      vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+      harness.haptics.mockClear();
+      const account = container.querySelector("[data-account]");
+      expect(account).not.toBeNull();
       await click("Scan QR code");
       expect(container.querySelector("[data-camera]")).not.toBeNull();
+      expect(container.querySelector("[data-account]")).toBe(account);
+      const scan = () =>
+        act(() => container.querySelector<HTMLButtonElement>("[data-camera]")!.click());
+      scan();
+      vi.advanceTimersByTime(400);
       await click("Cancel");
+      expect(container.querySelector("[data-account]")).toBe(account);
       expect(container.querySelector("[data-camera]")).toBeNull();
+      await click("Scan QR code");
+      scan();
+      vi.advanceTimersByTime(250);
+      scan();
+      expect(harness.haptics).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(400);
+      scan();
+      expect(harness.haptics).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.runIf(process.env.T3_MOBILE_TEST_PLATFORM === "android")(
+  "returns to the opener only after a successful Android pairing",
+  async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("__DEV__", false);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      harness.connectPress
+        .mockResolvedValueOnce({ ok: false, error: "offline" })
+        .mockResolvedValueOnce({ ok: true, error: null });
+      act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+      const address = container.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          address,
+          "https://box.example/pair#token=abc",
+        );
+        address.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const submit = container.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!;
+      await act(async () => submit.click());
+      expect(harness.leaveSettingsPage).not.toHaveBeenCalled();
+      await act(async () => submit.click());
+      expect(harness.leaveSettingsPage).toHaveBeenCalledExactlyOnceWith(
+        harness.navigation,
+        false,
+        "SettingsEnvironments",
+      );
     } finally {
       act(() => root.unmount());
       vi.unstubAllGlobals();

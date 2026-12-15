@@ -111,7 +111,7 @@ function PairingForm({
   const active = useAppActive();
   const [scanRequested, setScanRequested] = useState(false);
   const submitting = useRef(false);
-  const scannerLocked = useRef(false);
+  const scanBlockedUntil = useRef(0);
   // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
 
@@ -147,7 +147,7 @@ function PairingForm({
       : await requestCameraPermission();
     if (!mountedRef.current || !navigation.isFocused() || submitting.current) return;
     if (permission.granted) {
-      scannerLocked.current = false;
+      scanBlockedUntil.current = 0;
       setScanRequested(true);
       setScanComplete(false);
       return;
@@ -164,11 +164,15 @@ function PairingForm({
   };
 
   const handleQrScan = ({ data }: { readonly data: string }) => {
-    if (scannerLocked.current || submitting.current || !navigation.isFocused()) {
+    if (
+      performance.now() < scanBlockedUntil.current ||
+      submitting.current ||
+      !navigation.isFocused()
+    ) {
       return;
     }
 
-    scannerLocked.current = true;
+    scanBlockedUntil.current = Infinity;
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
@@ -186,14 +190,12 @@ function PairingForm({
           ? (errorDisplayMessage(error, m) ?? error.message)
           : gt`Scanned QR code was not recognized.`,
       );
-      setTimeout(() => {
-        scannerLocked.current = false;
-      }, 600);
+      scanBlockedUntil.current = performance.now() + 600;
     }
   };
 
   const handleSubmit = async (host = hostInput, code = codeInput) => {
-    if (submitting.current || connecting || !navigation.isFocused()) return;
+    if (submitting.current || connecting || !navigation.isFocused()) return false;
     submitting.current = true;
     setScanRequested(false);
     const pairingUrl = buildPairingUrl(host, code);
@@ -206,10 +208,10 @@ function PairingForm({
       error: gt`Could not connect. Check the server address and try again.`,
     }));
     submitting.current = false;
-    if (!mountedRef.current) return;
+    if (!mountedRef.current) return outcome.ok;
     setIsSubmitting(false);
     setSubmitError(outcome.error);
-    if (!navigation.isFocused()) return;
+    if (!navigation.isFocused()) return outcome.ok;
     void Haptics.notificationAsync(
       outcome.ok
         ? Haptics.NotificationFeedbackType.Success
@@ -224,6 +226,7 @@ function PairingForm({
         leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
       }
     }
+    return outcome.ok;
   };
 
   return (
@@ -343,10 +346,12 @@ function PairingForm({
           ) : null}
           {screenFocused &&
           !routeFor &&
-          !scanRequested &&
+          android &&
           hostInput.length === 0 &&
           codeInput.length === 0 ? (
-            <T3AccountPairing disabled={connecting} onPair={handleSubmit} />
+            <View style={scanRequested ? { display: "none" } : undefined}>
+              <T3AccountPairing disabled={connecting || scanRequested} onPair={handleSubmit} />
+            </View>
           ) : null}
         </View>
       </ScrollView>

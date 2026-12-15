@@ -30,7 +30,7 @@ it("only starts T3 Connect on request and pairs the selected machine with the sh
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
-  const onPair = vi.fn(async () => {});
+  const onPair = vi.fn(async () => true);
   try {
     act(() => root.render(<T3AccountPairing disabled={false} onPair={onPair} />));
     expect(native.start).not.toHaveBeenCalled();
@@ -57,9 +57,7 @@ it("keeps the signed-in machine list on a failed handoff and cancels on unmount"
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
-  const onPair = vi.fn(async () => {
-    throw new Error("machine offline");
-  });
+  const onPair = vi.fn(async () => false).mockRejectedValueOnce(new Error("offline"));
   try {
     act(() => root.render(<T3AccountPairing disabled={false} onPair={onPair} />));
     await act(async () => container.querySelector("button")?.click());
@@ -68,6 +66,7 @@ it("keeps the signed-in machine list on a failed handoff and cancels on unmount"
     expect(native.cancel).not.toHaveBeenCalled();
     await act(async () => container.querySelector("button")?.click());
     expect(onPair).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("Demo");
     expect(native.start).toHaveBeenCalledTimes(1);
   } finally {
     act(() => root.unmount());

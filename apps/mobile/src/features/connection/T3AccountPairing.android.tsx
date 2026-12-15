@@ -80,8 +80,14 @@ export function T3AccountPairing({ disabled, onPair }: T3AccountPairingProps) {
         setMessage(gt`Approve this phone on the computer, then select it again.`);
         return;
       }
-      await onPair(result.origin, result.code);
-      if (attempt.current === id) reset();
+      const connected = await onPair(result.origin, result.code);
+      if (attempt.current !== id) return;
+      if (connected) reset();
+      else {
+        // The shared form displays the server's error. Keep the account for a retry.
+        pairing.current = false;
+        setBusy(false);
+      }
     } catch {
       if (attempt.current !== id) return;
       pairing.current = false;
