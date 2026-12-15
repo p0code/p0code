@@ -29,6 +29,9 @@ const ROOT_ONLY_PATH_PATTERN = /^(?:~\/|\.{1,2}\/|\/|[A-Za-z]:[\\/]|\\\\)$/;
 const RELATIVE_FILE_PATH_PATTERN =
   /^(?:[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+)*\/)+(?:[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+)*(?::\d+(?::\d+|-\d+)?)?)?$/u;
 
+// A bare dotfile (`.gitignore`, `.npmrc`) has no name before its only dot.
+const DOTFILE_NAME_PATTERN = /^\.[\p{L}\p{N}][\p{L}\p{N}_-]*$/u;
+
 // No `@` here: `me@example.com` is an address, not a file.
 const RELATIVE_FILE_NAME_PATTERN =
   /^[\p{L}\p{M}\p{N}._$+()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+()[\]&',!#%?-]+)*\.[\p{L}\p{M}\p{N}_-]+(?::\d+(?::\d+|-\d+)?)?$/u;
@@ -481,7 +484,7 @@ function looksLikePosixFilesystemPath(path: string): boolean {
 function looksLikeFilePath(path: string, authoredPath: string): boolean {
   if (isWindowsAbsolutePath(path) || RELATIVE_PATH_PREFIX_PATTERN.test(path)) return true;
   if (path.startsWith("/")) return looksLikePosixFilesystemPath(authoredPath);
-  if (EXTENSIONLESS_FILE_NAMES.has(path)) return true;
+  if (EXTENSIONLESS_FILE_NAMES.has(path) || DOTFILE_NAME_PATTERN.test(path)) return true;
   return RELATIVE_FILE_PATH_PATTERN.test(authoredPath) || RELATIVE_FILE_NAME_PATTERN.test(path);
 }
 
