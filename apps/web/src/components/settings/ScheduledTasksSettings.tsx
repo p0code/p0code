@@ -67,6 +67,7 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { readEnvironmentScope } from "~/state/session";
+import { textDirection } from "~/textDirection";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
