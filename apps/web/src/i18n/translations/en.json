@@ -215,7 +215,6 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Usage",
-  "59b68434b5ee3609": "Agents board",
   "a4656c0da1840e7b": [
     "Using ",
     ["names"],
@@ -6263,7 +6262,6 @@
   "659dbc8d9f183984": "Use p0code in another app (MCP)",
   "c4a57796810f295b": "Open workflows",
   "cb786d50180baabf": "Open usage",
-  "92f010f3d30cfdce": "Open agents board",
   "e901aa279c99b1a2": "p0code Wrapped: your year in review",
   "43bf8f748f083289": "Focus Next Workspace Area",
   "b67bb846c01caafa": "Focus Previous Workspace Area",
@@ -8965,87 +8963,6 @@
   "984c25ffcae69300": "Add backend",
   "08570ee0982df89d": "Pairing...",
   "3bbae7c96b6cbfc3": "Open app",
-  "f32ddfb302789bb8": "Needs you",
-  "6c20332b9d1e9fd5": "Working",
-  "1d1a2b36c5efb1ce": "Done",
-  "7b0461da5963571b": "Idle",
-  "a47b852425d1385a": "Merged",
-  "bcdbd67c1aa33eca": "Closed",
-  "5fff69737b24d87d": "Draft",
-  "c25af012d8b60677": "Open",
-  "e73baca695fdf0f7": "Waiting for your input",
-  "82ac10d9f24b6361": "Guest message waiting",
-  "72dba8a6224b38cf": "Run failed",
-  "a94e98bb5f6ae323": "Woke from snooze",
-  "9139482359155314": "Working on a goal",
-  "1b8dc9e91be7bbb4": "Waiting on another thread",
-  "b87e32f135767090": "Setting up",
-  "c97264e282736c25": "Working",
-  "1bf7bc7036043d59": "Done",
-  "fcfe8c6967d1a65a": "Idle",
-  "c0b1945c03a15f2c": ["Open pull request ", ["number"]],
-  "8ecb601325fea12b": ["Open ", ["title"]],
-  "c93a9e02cc5ca579": ["Stop ", ["title"]],
-  "fdbf4bef6e8f7107": ["Mark read ", ["title"]],
-  "b824dc7196e552ef": ["Archive ", ["title"]],
-  "3c63a2b469ed60dc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " subagent running"],
-        "other": [["count"], " subagents running"]
-      }
-    ]
-  ],
-  "51ac9a87c96738cd": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " child thread"],
-        "other": [["count"], " child threads"]
-      }
-    ]
-  ],
-  "00dc6c25d399e444": "Could not stop agent",
-  "a2412ead2d9184c9": "Could not archive thread",
-  "a0d2ed03264cfd6d": "Agents board breadcrumb",
-  "635892d7c479aa98": [
-    ["needsYou"],
-    " ",
-    [
-      "n",
-      "plural",
-      {
-        "one": "needs you",
-        "other": "need you"
-      }
-    ],
-    " · ",
-    ["working"],
-    " working"
-  ],
-  "cd31d4062208981f": "All providers",
-  "51bac5d7ec223674": "All environments",
-  "d95855c349d15cb6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
-      }
-    ]
-  ],
-  "d1c751f4ebde4dc8": "Worktree",
-  "2223a5a58d75ee34": "Last activity",
-  "8409fffac2775aa1": "Agents board",
-  "8a595b148fe04689": "Group by project",
-  "3fe9728594a7340c": "Clear filters",
-  "75a80cab553a59a6": "No threads yet. Start a thread and it will show up here.",
-  "54e271e7b0c1deed": "No threads match these filters.",
-  "5d7b20110645af45": "Drop to archive",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
@@ -10757,6 +10674,7 @@
   "1879b8ed43369156": "Usage limit reached.",
   "f6d3932712b66fe8": [["label"], ", tool call failed"],
   "e294915783acc627": "Tool call failed",
+  "8ecb601325fea12b": ["Open ", ["title"]],
   "bbe34284050132a0": "Open created thread",
   "8fb2556815ae2a75": "Open subagent thread",
   "d75cf9ecf4f0be12": [
@@ -11451,6 +11369,7 @@
   "8a93e58d6891b837": "Settled",
   "6f1c7414253a4eeb": "Un-settling...",
   "728c07da35340d07": "Un-settle",
+  "a94e98bb5f6ae323": "Woke from snooze",
   "cbf009f1ebed77fd": "This provider does not support reverting conversation history. Start a new thread instead.",
   "9f12d507f01db6a8": ["Reconnect ", ["environment"], " before reverting checkpoints."],
   "994ab7ae7bbd56f2": "Interrupt the current turn before reverting checkpoints.",
@@ -14892,6 +14811,10 @@
     ["providerName"],
     "."
   ],
+  "c25af012d8b60677": "Open",
+  "5fff69737b24d87d": "Draft",
+  "bcdbd67c1aa33eca": "Closed",
+  "a47b852425d1385a": "Merged",
   "1b604ba15b1939c0": "Open on host",
   "90affb45e8855742": ["Open on ", ["host"]],
   "3e8600bbd366d3b6": "Copy link",
@@ -17505,7 +17428,6 @@
   "51bd15d8252ba5c0": "File Picker: Toggle",
   "cee9ef2f56b8a6fe": "Project Search: Toggle",
   "f5ba039534aba954": "Usage: Toggle",
-  "48f4971f7518adcc": "Agents board: Toggle",
   "29da4b42e31e8c18": "Theme: Select",
   "3c179a2c2a4a2564": "Appearance: Cycle",
   "449933c77742c8b0": "Account Profile: Cycle",
@@ -19746,6 +19668,7 @@
   "d797fbfe831c7e34": "Open all environments",
   "f8b3f2e302dc515d": "Environment scope",
   "6cecf6b05caea42f": "No environments",
+  "51bac5d7ec223674": "All environments",
   "6a89b55580e58502": "Search environments",
   "70443e30b2fc80c8": "Checkout scope",
   "123cfce37039602e": "Unavailable checkout",
@@ -21487,6 +21410,7 @@
   "0d056a98f0a43182": "Coalesce key must contain a valid request placeholder.",
   "29b296900c01419b": "Invalid webhook settings",
   "8e946af2ec660847": "Coalesce window must be whole seconds from 10 to 3600.",
+  "72dba8a6224b38cf": "Run failed",
   "a24cfa941c8517d5": "Duplicate",
   "e41c3578557b5093": "Coalesced",
   "f8eddc4f38cb578f": "Filtered",
@@ -22657,6 +22581,7 @@
   "05df841368f3c7ec": "Some environments could not report usage",
   "d66fb5526257009b": "Scanning…",
   "9e0cde6ba449c59f": "Ready",
+  "cd31d4062208981f": "All providers",
   "8a34e6f68c332c58": "No providers",
   "ad11c55af6f82c01": [
     [

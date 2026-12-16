@@ -235,7 +235,6 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Uso",
-  "59b68434b5ee3609": "Painel de agentes",
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],
@@ -6379,7 +6378,6 @@
   "659dbc8d9f183984": "Usar o p0code em outro app (MCP)",
   "c4a57796810f295b": "Abrir workflows",
   "cb786d50180baabf": "Abrir uso",
-  "92f010f3d30cfdce": "Abrir o painel de agentes",
   "e901aa279c99b1a2": "p0code Wrapped: seu ano em revisão",
   "43bf8f748f083289": "Focar a próxima área do workspace",
   "b67bb846c01caafa": "Focar a área anterior do workspace",
@@ -9128,87 +9126,6 @@
   "984c25ffcae69300": "Adicionar backend",
   "08570ee0982df89d": "Pareando...",
   "3bbae7c96b6cbfc3": "Abrir app",
-  "f32ddfb302789bb8": "Precisa de você",
-  "6c20332b9d1e9fd5": "Em andamento",
-  "1d1a2b36c5efb1ce": "Concluída",
-  "7b0461da5963571b": "Inativo",
-  "a47b852425d1385a": "Mesclado",
-  "bcdbd67c1aa33eca": "Fechado",
-  "5fff69737b24d87d": "Rascunho",
-  "c25af012d8b60677": "Aberto",
-  "e73baca695fdf0f7": "Aguardando sua resposta",
-  "82ac10d9f24b6361": "Mensagem de convidado aguardando",
-  "72dba8a6224b38cf": "A execução falhou",
-  "a94e98bb5f6ae323": "Despertada após o adiamento",
-  "9139482359155314": "Trabalhando em uma meta",
-  "1b8dc9e91be7bbb4": "Aguardando outro thread",
-  "b87e32f135767090": "Preparando",
-  "c97264e282736c25": "Trabalhando",
-  "1bf7bc7036043d59": "Concluída",
-  "fcfe8c6967d1a65a": "Inativo",
-  "c0b1945c03a15f2c": ["Abrir pull request ", ["number"]],
-  "8ecb601325fea12b": ["Abrir ", ["title"]],
-  "c93a9e02cc5ca579": ["Parar ", ["title"]],
-  "fdbf4bef6e8f7107": ["Marcar como lido ", ["title"]],
-  "b824dc7196e552ef": ["Arquivar ", ["title"]],
-  "3c63a2b469ed60dc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " subagente em execução"],
-        "other": [["count"], " subagentes em execução"]
-      }
-    ]
-  ],
-  "51ac9a87c96738cd": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread filho"],
-        "other": [["count"], " threads filhos"]
-      }
-    ]
-  ],
-  "00dc6c25d399e444": "Não foi possível parar o agente",
-  "a2412ead2d9184c9": "Não foi possível arquivar o thread",
-  "a0d2ed03264cfd6d": "Trilha de navegação do painel de agentes",
-  "635892d7c479aa98": [
-    ["needsYou"],
-    " ",
-    [
-      "n",
-      "plural",
-      {
-        "one": "precisa de você",
-        "other": "precisam de você"
-      }
-    ],
-    " · ",
-    ["working"],
-    " em andamento"
-  ],
-  "cd31d4062208981f": "Todos os provedores",
-  "51bac5d7ec223674": "Todos os ambientes",
-  "d95855c349d15cb6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
-      }
-    ]
-  ],
-  "d1c751f4ebde4dc8": "Worktree",
-  "2223a5a58d75ee34": "Última atividade",
-  "8409fffac2775aa1": "Painel de agentes",
-  "8a595b148fe04689": "Agrupar por projeto",
-  "3fe9728594a7340c": "Limpar filtros",
-  "75a80cab553a59a6": "Ainda não há threads. Inicie um thread e ele aparecerá aqui.",
-  "54e271e7b0c1deed": "Nenhum thread corresponde a estes filtros.",
-  "5d7b20110645af45": "Solte para arquivar",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], "min ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "min"],
@@ -10938,6 +10855,7 @@
   "1879b8ed43369156": "Limite de uso atingido.",
   "f6d3932712b66fe8": [["label"], ", falha na chamada de ferramenta"],
   "e294915783acc627": "Falha na chamada de ferramenta",
+  "8ecb601325fea12b": ["Abrir ", ["title"]],
   "bbe34284050132a0": "Abrir a thread criada",
   "8fb2556815ae2a75": "Abrir a thread do subagente",
   "d75cf9ecf4f0be12": [
@@ -11653,6 +11571,7 @@
   "8a93e58d6891b837": "Concluída",
   "6f1c7414253a4eeb": "Reabrindo...",
   "728c07da35340d07": "Reabrir",
+  "a94e98bb5f6ae323": "Despertada após o adiamento",
   "cbf009f1ebed77fd": "Este provedor não permite reverter o histórico da conversa. Inicie uma nova thread.",
   "9f12d507f01db6a8": ["Reconecte ", ["environment"], " antes de reverter checkpoints."],
   "994ab7ae7bbd56f2": "Interrompa o turno atual antes de reverter checkpoints.",
@@ -15094,6 +15013,10 @@
     ["providerName"],
     "."
   ],
+  "c25af012d8b60677": "Aberto",
+  "5fff69737b24d87d": "Rascunho",
+  "bcdbd67c1aa33eca": "Fechado",
+  "a47b852425d1385a": "Mesclado",
   "1b604ba15b1939c0": "Abrir no host",
   "90affb45e8855742": ["Abrir no ", ["host"]],
   "3e8600bbd366d3b6": "Copiar link",
@@ -17713,7 +17636,6 @@
   "51bd15d8252ba5c0": "Seletor de arquivos: alternar",
   "cee9ef2f56b8a6fe": "Pesquisa no projeto: alternar",
   "f5ba039534aba954": "Uso: Mostrar ou ocultar",
-  "48f4971f7518adcc": "Painel de agentes: alternar",
   "29da4b42e31e8c18": "Tema: selecionar",
   "3c179a2c2a4a2564": "Aparência: alternar ciclicamente",
   "449933c77742c8b0": "Perfil de conta: alternar",
@@ -19961,6 +19883,7 @@
   "d797fbfe831c7e34": "Abrir todos os ambientes",
   "f8b3f2e302dc515d": "Escopo de ambiente",
   "6cecf6b05caea42f": "Nenhum ambiente",
+  "51bac5d7ec223674": "Todos os ambientes",
   "6a89b55580e58502": "Pesquisar ambientes",
   "70443e30b2fc80c8": "Escopo de checkout",
   "123cfce37039602e": "Checkout indisponível",
@@ -21740,6 +21663,7 @@
   "0d056a98f0a43182": "A chave de agrupamento deve conter um placeholder de requisição válido.",
   "29b296900c01419b": "Configurações de webhook inválidas",
   "8e946af2ec660847": "A janela de agrupamento deve ter segundos inteiros de 10 a 3600.",
+  "72dba8a6224b38cf": "A execução falhou",
   "a24cfa941c8517d5": "Duplicada",
   "e41c3578557b5093": "Agrupada",
   "f8eddc4f38cb578f": "Filtrada",
@@ -22923,6 +22847,7 @@
   "05df841368f3c7ec": "Alguns ambientes não conseguiram informar o uso",
   "d66fb5526257009b": "Verificando…",
   "9e0cde6ba449c59f": "Pronto",
+  "cd31d4062208981f": "Todos os provedores",
   "8a34e6f68c332c58": "Nenhum provedor",
   "ad11c55af6f82c01": [
     [

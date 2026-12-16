@@ -12117,8 +12117,8 @@
   "ae0871f26313fba4": "30 T.",
   "64b1023f84cd0e93": "Letzte 30 Tage",
   "39c50a06a75ce971": "90 T.",
-  "88f5a90ee18402dc": "365 T.",
   "1517292c613e1db1": "Letzte 90 Tage",
+  "88f5a90ee18402dc": "365 T.",
   "38e43785d427ee9d": "Letzte 365 Tage",
   "987fe73f83ddde4a": [["error"], " Gespeicherte Summen werden angezeigt."],
   "8307e928c5f662f2": "Getrennt · gespeicherte Nutzung wird angezeigt",
@@ -12132,10 +12132,10 @@
   "9f69134e21a5865e": "Wähle eine Umgebung, um die Nutzung zu sehen.",
   "f1c45cccbcfd7a51": "Kosten pro Stunde",
   "68fe54fc4a6d82fb": "Verarbeitete Tokens pro Stunde",
-  "49d64133cd934a93": "Kosten pro Tag",
   "561f1b7b065f92c9": "Kosten pro Woche",
-  "0c581a229e4b9f18": "Verarbeitete Tokens pro Tag",
   "7998f09c9d622805": "Verarbeitete Tokens pro Woche",
+  "49d64133cd934a93": "Kosten pro Tag",
+  "0c581a229e4b9f18": "Verarbeitete Tokens pro Tag",
   "7b93ae1a94cbf801": "Rohe Token-Kosten",
   "1970dd579f8318a4": "Verarbeitete Tokens",
   "5adf08393a398d50": "* bei Abrechnung zum vollen API-Preis",
@@ -12875,6 +12875,5 @@
   "729aee320c60dae6": "Alle ausblenden",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "59b68434b5ee3609": "Agenten-Board"
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

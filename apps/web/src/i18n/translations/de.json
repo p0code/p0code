@@ -247,7 +247,6 @@
   "b6bcd5a674924f68": "Pull Requests",
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Nutzung",
-  "59b68434b5ee3609": "Agenten-Board",
   "a4656c0da1840e7b": [
     ["names"],
     " erfordert ",
@@ -6428,7 +6427,6 @@
   "659dbc8d9f183984": "p0code in einer anderen App verwenden (MCP)",
   "c4a57796810f295b": "Workflows öffnen",
   "cb786d50180baabf": "Nutzung öffnen",
-  "92f010f3d30cfdce": "Agenten-Board öffnen",
   "e901aa279c99b1a2": "p0code Wrapped: dein Jahresrückblick",
   "43bf8f748f083289": "Nächsten Arbeitsbereich fokussieren",
   "b67bb846c01caafa": "Vorherigen Arbeitsbereich fokussieren",
@@ -9154,87 +9152,6 @@
   "984c25ffcae69300": "Backend hinzufügen",
   "08570ee0982df89d": "Wird gekoppelt...",
   "3bbae7c96b6cbfc3": "App öffnen",
-  "f32ddfb302789bb8": "Braucht dich",
-  "6c20332b9d1e9fd5": "In Arbeit",
-  "1d1a2b36c5efb1ce": "Fertig",
-  "7b0461da5963571b": "Untätig",
-  "a47b852425d1385a": "Gemergt",
-  "bcdbd67c1aa33eca": "Geschlossen",
-  "5fff69737b24d87d": "Entwurf",
-  "c25af012d8b60677": "Offen",
-  "e73baca695fdf0f7": "Wartet auf deine Eingabe",
-  "82ac10d9f24b6361": "Gastnachricht wartet",
-  "72dba8a6224b38cf": "Ausführung fehlgeschlagen",
-  "a94e98bb5f6ae323": "Aus dem Zurückstellen geweckt",
-  "9139482359155314": "Arbeitet an einem Ziel",
-  "1b8dc9e91be7bbb4": "Wartet auf einen anderen Thread",
-  "b87e32f135767090": "Wird eingerichtet",
-  "c97264e282736c25": "Arbeitet",
-  "1bf7bc7036043d59": "Fertig",
-  "fcfe8c6967d1a65a": "Untätig",
-  "c0b1945c03a15f2c": ["Pull Request öffnen ", ["number"]],
-  "8ecb601325fea12b": [["title"], " öffnen"],
-  "c93a9e02cc5ca579": ["Stoppen ", ["title"]],
-  "fdbf4bef6e8f7107": ["Als gelesen markieren ", ["title"]],
-  "b824dc7196e552ef": ["Archivieren ", ["title"]],
-  "3c63a2b469ed60dc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Teilagent läuft"],
-        "other": [["count"], " Teilagenten laufen"]
-      }
-    ]
-  ],
-  "51ac9a87c96738cd": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " untergeordneter Thread"],
-        "other": [["count"], " untergeordnete Threads"]
-      }
-    ]
-  ],
-  "00dc6c25d399e444": "Agent konnte nicht gestoppt werden",
-  "a2412ead2d9184c9": "Thread konnte nicht archiviert werden",
-  "a0d2ed03264cfd6d": "Navigationspfad des Agenten-Boards",
-  "635892d7c479aa98": [
-    ["needsYou"],
-    " ",
-    [
-      "n",
-      "plural",
-      {
-        "one": "braucht dich",
-        "other": "brauchen dich"
-      }
-    ],
-    " · ",
-    ["working"],
-    " in Arbeit"
-  ],
-  "cd31d4062208981f": "Alle Anbieter",
-  "51bac5d7ec223674": "Alle Umgebungen",
-  "d95855c349d15cb6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Thread"],
-        "other": [["count"], " Threads"]
-      }
-    ]
-  ],
-  "d1c751f4ebde4dc8": "Worktree",
-  "2223a5a58d75ee34": "Letzte Aktivität",
-  "8409fffac2775aa1": "Agenten-Board",
-  "8a595b148fe04689": "Nach Projekt gruppieren",
-  "3fe9728594a7340c": "Filter zurücksetzen",
-  "75a80cab553a59a6": "Noch keine Threads. Starte einen Thread, dann erscheint er hier.",
-  "54e271e7b0c1deed": "Keine Threads passen zu diesen Filtern.",
-  "5d7b20110645af45": "Zum Archivieren loslassen",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " Min. ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " Std. ", ["minutes"], " Min."],
@@ -11010,6 +10927,7 @@
   "1879b8ed43369156": "Nutzungslimit erreicht.",
   "f6d3932712b66fe8": [["label"], ", Tool-Aufruf fehlgeschlagen"],
   "e294915783acc627": "Tool-Aufruf fehlgeschlagen",
+  "8ecb601325fea12b": [["title"], " öffnen"],
   "bbe34284050132a0": "Erstellten Thread öffnen",
   "8fb2556815ae2a75": "Subagenten-Thread öffnen",
   "d75cf9ecf4f0be12": [
@@ -11723,6 +11641,7 @@
   "8a93e58d6891b837": "Erledigt",
   "6f1c7414253a4eeb": "Erledigt wird aufgehoben...",
   "728c07da35340d07": "Erledigt aufheben",
+  "a94e98bb5f6ae323": "Aus dem Zurückstellen geweckt",
   "cbf009f1ebed77fd": "Dieser Anbieter unterstützt das Zurücksetzen des Gesprächsverlaufs nicht. Starte stattdessen einen neuen Thread.",
   "9f12d507f01db6a8": ["Verbinde ", ["environment"], " neu, bevor du Checkpoints zurücksetzt."],
   "994ab7ae7bbd56f2": "Unterbrich die aktuelle Runde, bevor du Checkpoints zurücksetzt.",
@@ -15099,6 +15018,10 @@
       }
     ]
   ],
+  "c25af012d8b60677": "Offen",
+  "5fff69737b24d87d": "Entwurf",
+  "bcdbd67c1aa33eca": "Geschlossen",
+  "a47b852425d1385a": "Gemergt",
   "1b604ba15b1939c0": "Auf dem Host öffnen",
   "90affb45e8855742": ["Auf ", ["host"], " öffnen"],
   "3e8600bbd366d3b6": "Link kopieren",
@@ -17749,7 +17672,6 @@
   "51bd15d8252ba5c0": "Dateiauswahl: Umschalten",
   "cee9ef2f56b8a6fe": "Projektsuche: Umschalten",
   "f5ba039534aba954": "Nutzung: Umschalten",
-  "48f4971f7518adcc": "Agenten-Board: umschalten",
   "29da4b42e31e8c18": "Design: Auswählen",
   "3c179a2c2a4a2564": "Darstellung: Wechseln",
   "449933c77742c8b0": "Kontoprofil: Wechseln",
@@ -19990,6 +19912,7 @@
   "d797fbfe831c7e34": "Alle Umgebungen öffnen",
   "f8b3f2e302dc515d": "Umgebungsbereich",
   "6cecf6b05caea42f": "Keine Umgebungen",
+  "51bac5d7ec223674": "Alle Umgebungen",
   "6a89b55580e58502": "Umgebungen durchsuchen",
   "70443e30b2fc80c8": "Checkout-Bereich",
   "123cfce37039602e": "Checkout nicht verfügbar",
@@ -21775,6 +21698,7 @@
   "0d056a98f0a43182": "Der Zusammenfassungsschlüssel muss einen gültigen Anfrage-Platzhalter enthalten.",
   "29b296900c01419b": "Ungültige Webhook-Einstellungen",
   "8e946af2ec660847": "Das Zusammenfassungsfenster muss in ganzen Sekunden von 10 bis 3600 angegeben werden.",
+  "72dba8a6224b38cf": "Ausführung fehlgeschlagen",
   "a24cfa941c8517d5": "Duplikat",
   "e41c3578557b5093": "Zusammengefasst",
   "f8eddc4f38cb578f": "Gefiltert",
@@ -22972,6 +22896,7 @@
   "05df841368f3c7ec": "Einige Umgebungen konnten keine Nutzung melden",
   "d66fb5526257009b": "Wird gescannt…",
   "9e0cde6ba449c59f": "Bereit",
+  "cd31d4062208981f": "Alle Anbieter",
   "8a34e6f68c332c58": "Keine Anbieter",
   "ad11c55af6f82c01": [
     [

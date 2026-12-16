@@ -235,7 +235,6 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Incidencias",
   "883cb1fd1467ce6f": "Uso",
-  "59b68434b5ee3609": "Panel de agentes",
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],
@@ -6376,7 +6375,6 @@
   "659dbc8d9f183984": "Usar p0code en otra app (MCP)",
   "c4a57796810f295b": "Abrir flujos de trabajo",
   "cb786d50180baabf": "Abrir uso",
-  "92f010f3d30cfdce": "Abrir el panel de agentes",
   "e901aa279c99b1a2": "p0code Wrapped: tu año en resumen",
   "43bf8f748f083289": "Enfocar la siguiente área de trabajo",
   "b67bb846c01caafa": "Enfocar el área de trabajo anterior",
@@ -9087,87 +9085,6 @@
   "984c25ffcae69300": "Añadir backend",
   "08570ee0982df89d": "Emparejando...",
   "3bbae7c96b6cbfc3": "Abrir app",
-  "f32ddfb302789bb8": "Te necesita",
-  "6c20332b9d1e9fd5": "En curso",
-  "1d1a2b36c5efb1ce": "Terminada",
-  "7b0461da5963571b": "Inactivo",
-  "a47b852425d1385a": "Fusionada",
-  "bcdbd67c1aa33eca": "Cerrada",
-  "5fff69737b24d87d": "Borrador",
-  "c25af012d8b60677": "Abierta",
-  "e73baca695fdf0f7": "Esperando tu respuesta",
-  "82ac10d9f24b6361": "Mensaje de invitado pendiente",
-  "72dba8a6224b38cf": "Ejecución fallida",
-  "a94e98bb5f6ae323": "Reactivado tras posponer",
-  "9139482359155314": "Trabajando en un objetivo",
-  "1b8dc9e91be7bbb4": "Esperando a otro hilo",
-  "b87e32f135767090": "Preparando",
-  "c97264e282736c25": "Trabajando",
-  "1bf7bc7036043d59": "Terminada",
-  "fcfe8c6967d1a65a": "Inactivo",
-  "c0b1945c03a15f2c": ["Abrir pull request ", ["number"]],
-  "8ecb601325fea12b": ["Abrir ", ["title"]],
-  "c93a9e02cc5ca579": ["Detener ", ["title"]],
-  "fdbf4bef6e8f7107": ["Marcar como leído ", ["title"]],
-  "b824dc7196e552ef": ["Archivar ", ["title"]],
-  "3c63a2b469ed60dc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " subagente en ejecución"],
-        "other": [["count"], " subagentes en ejecución"]
-      }
-    ]
-  ],
-  "51ac9a87c96738cd": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " hilo secundario"],
-        "other": [["count"], " hilos secundarios"]
-      }
-    ]
-  ],
-  "00dc6c25d399e444": "No se pudo detener el agente",
-  "a2412ead2d9184c9": "No se pudo archivar el hilo",
-  "a0d2ed03264cfd6d": "Ruta de navegación del panel de agentes",
-  "635892d7c479aa98": [
-    ["needsYou"],
-    " ",
-    [
-      "n",
-      "plural",
-      {
-        "one": "te necesita",
-        "other": "te necesitan"
-      }
-    ],
-    " · ",
-    ["working"],
-    " en curso"
-  ],
-  "cd31d4062208981f": "Todos los proveedores",
-  "51bac5d7ec223674": "Todos los entornos",
-  "d95855c349d15cb6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " hilo"],
-        "other": [["count"], " hilos"]
-      }
-    ]
-  ],
-  "d1c751f4ebde4dc8": "Worktree",
-  "2223a5a58d75ee34": "Última actividad",
-  "8409fffac2775aa1": "Panel de agentes",
-  "8a595b148fe04689": "Agrupar por proyecto",
-  "3fe9728594a7340c": "Borrar filtros",
-  "75a80cab553a59a6": "Aún no hay hilos. Inicia uno y aparecerá aquí.",
-  "54e271e7b0c1deed": "Ningún hilo coincide con estos filtros.",
-  "5d7b20110645af45": "Suelta para archivar",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -10897,6 +10814,7 @@
   "1879b8ed43369156": "Se alcanzó el límite de uso.",
   "f6d3932712b66fe8": [["label"], ", falló la llamada a herramienta"],
   "e294915783acc627": "Falló la llamada a herramienta",
+  "8ecb601325fea12b": ["Abrir ", ["title"]],
   "bbe34284050132a0": "Abrir el hilo creado",
   "8fb2556815ae2a75": "Abrir el hilo del subagente",
   "d75cf9ecf4f0be12": [
@@ -11608,6 +11526,7 @@
   "8a93e58d6891b837": "Resuelto",
   "6f1c7414253a4eeb": "Quitando de resueltos...",
   "728c07da35340d07": "Quitar de resueltos",
+  "a94e98bb5f6ae323": "Reactivado tras posponer",
   "cbf009f1ebed77fd": "Este proveedor no permite revertir el historial de conversación. Inicia un hilo nuevo.",
   "9f12d507f01db6a8": [
     "Vuelve a conectar ",
@@ -15057,6 +14976,10 @@
     ["providerName"],
     "."
   ],
+  "c25af012d8b60677": "Abierta",
+  "5fff69737b24d87d": "Borrador",
+  "bcdbd67c1aa33eca": "Cerrada",
+  "a47b852425d1385a": "Fusionada",
   "1b604ba15b1939c0": "Abrir en el host",
   "90affb45e8855742": ["Abrir en ", ["host"]],
   "3e8600bbd366d3b6": "Copiar enlace",
@@ -17681,7 +17604,6 @@
   "51bd15d8252ba5c0": "Selector de archivos: alternar",
   "cee9ef2f56b8a6fe": "Búsqueda en el proyecto: alternar",
   "f5ba039534aba954": "Uso: Mostrar u ocultar",
-  "48f4971f7518adcc": "Panel de agentes: alternar",
   "29da4b42e31e8c18": "Tema: seleccionar",
   "3c179a2c2a4a2564": "Apariencia: alternar",
   "449933c77742c8b0": "Perfil de cuenta: alternar",
@@ -19946,6 +19868,7 @@
   "d797fbfe831c7e34": "Abrir todos los entornos",
   "f8b3f2e302dc515d": "Ámbito de entornos",
   "6cecf6b05caea42f": "No hay entornos",
+  "51bac5d7ec223674": "Todos los entornos",
   "6a89b55580e58502": "Buscar entornos",
   "70443e30b2fc80c8": "Ámbito de checkouts",
   "123cfce37039602e": "Checkout no disponible",
@@ -21709,6 +21632,7 @@
   "0d056a98f0a43182": "La clave de agrupación debe contener un marcador de solicitud válido.",
   "29b296900c01419b": "Ajustes de webhook no válidos",
   "8e946af2ec660847": "La ventana de agrupación debe ser de segundos enteros entre 10 y 3600.",
+  "72dba8a6224b38cf": "Ejecución fallida",
   "a24cfa941c8517d5": "Duplicada",
   "e41c3578557b5093": "Agrupada",
   "f8eddc4f38cb578f": "Filtrada",
@@ -22904,6 +22828,7 @@
   "05df841368f3c7ec": "Algunos entornos no pudieron informar del uso",
   "d66fb5526257009b": "Escaneando…",
   "9e0cde6ba449c59f": "Listo",
+  "cd31d4062208981f": "Todos los proveedores",
   "8a34e6f68c332c58": "No hay proveedores",
   "ad11c55af6f82c01": [
     [
