@@ -2,6 +2,14 @@
 
 A self-hosted TCP relay for environment HTTPS and WebSocket traffic. TLS for environment hostnames terminates inside the environment. The relay owns only its control-host certificate. Protect environment traffic with the account-specific CAA records shown by relay status: HTTP-01 alone lets a hostile relay issue another certificate. A DNS operator can remove CAA; Certificate Transparency makes issuance visible. Self-operation avoids a third party. Environment login/pairing remains the environment's responsibility.
 
+## Discover deploy servers and environments
+
+Set `RELAY_DEPLOY_SERVERS=https://deploy.example.org,https://build.example.org` on the relay to advertise up to 32 HTTPS panel origins to all enrolled clients. Use bare origins only. Never include a connection line or API token. Restart the relay after changing the list. The relay advertises addresses at tunnel connection time and does not proxy deploy traffic or grant access.
+
+In **Settings → Deploy → Add → Your server**, select the panel and paste its full `p0s connect` link. **Bring your own** accepts an independent server.
+
+In **Settings → Environments → Add → Remote link**, the relay offers up to 64 other machines enrolled under the same relay account. Choose a machine and enter its pairing code. Token-only enrollment has no account directory. Reconnect the tunnel to refresh this list after enrolling another machine. Manual pairing works with older relays too.
+
 ## Run
 
 Point both `relay.example.com` and `*.relay.example.com` DNS A records at your VPS. Open TCP ports **80 and 443** directly to this process. Avoid an HTTP reverse proxy or a CDN that terminates environment TLS. HTTP-01 needs public port 80 even when using a custom ACME directory.

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Run with curl -fsSL .../docs/relay/install.sh | bash
+set -euo pipefail
+umask 077
+die() { printf '%s\n' "$*" >&2; exit 1; }
+ask() {
+  printf '%s: ' "$2" >/dev/tty
+  IFS= read -r "$1" </dev/tty || die "Run this installer from an interactive terminal."
+}
+main() {
+  docker compose version >/dev/null || die "Install Docker with Compose first."
+  docker info >/dev/null || die "Start Docker and use an account with Docker access."
+  ref=${P0CODE_REF:-main}
+  dir=${RELAY_INSTALL_DIR:-"$HOME/p0code-relay"}
+  mkdir -p "$dir"
+  cd "$dir"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  if [[ -e .env && ! -e .p0code-installer ]]; then die "Existing .env in $dir. Choose an empty RELAY_INSTALL_DIR."; fi
+  if [[ ! -f .env ]]; then
+    [[ ! -e docker-compose.yml ]] || die "Existing Compose file in $dir. Set RELAY_INSTALL_DIR to an empty directory."
+    host=${RELAY_HOST:-}
+    [[ -n "$host" ]] || ask host "Your relay hostname (e.g. relay.yourdomain.com)"
+    host=${host#https://}
+    host=${host%/}
+    [[ "$host" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$ ]] || die "Enter a DNS hostname without a path or port."
+    [[ ! "$host" =~ (^|\.)example\.(org|com|net)$ ]] || die "Use a domain you own."
+    echo "Point $host and *.$host at this server. Allow direct TCP 80 and 443."
+    deploy=${RELAY_DEPLOY_SERVERS:-}
+    [[ -n "$deploy" ]] || ask deploy "Optional p0server panel URL (Enter to skip)"
+    [[ -z "$deploy" || "$deploy" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || die "Use only the HTTPS panel origin, without a token."
+    touch .p0code-installer
+    printf 'RELAY_HOST=%s\nRELAY_DEPLOY_SERVERS=%s\n' "$host" "${deploy%/}" >.env
+  fi
+  host=$(sed -n 's/^RELAY_HOST=//p' .env)
+  [[ -n "$host" ]] || die "Missing RELAY_HOST in $dir/.env"
+  if [[ ! -f docker-compose.yml ]]; then
+    curl -fsSL --retry 2 "https://raw.githubusercontent.com/p0code/p0code/$ref/docs/relay/docker-compose.yml" -o "$tmp/compose"
+    mv "$tmp/compose" docker-compose.yml
+  fi
+  compose() { docker compose --env-file .env -f docker-compose.yml "$@"; }
+  compose config -q
+  if [[ "$ref" != main ]] || grep -qx "RELAY_IMAGE=p0code-relay" .env || ! compose pull relay; then
+    echo "Building the relay from source."
+    curl -fsSL --retry 2 "https://codeload.github.com/p0code/p0code/tar.gz/$ref" -o "$tmp/source.tar.gz"
+    tar -C "$tmp" -xzf "$tmp/source.tar.gz" --strip-components=1
+    docker build -t p0code-relay:local -f "$tmp/apps/relay/Dockerfile" "$tmp"
+    printf 'RELAY_IMAGE=p0code-relay\nRELAY_VERSION=local\n' >"$tmp/image"
+    sed '/^RELAY_IMAGE=/d; /^RELAY_VERSION=/d' .env >>"$tmp/image"
+    cp "$tmp/image" .env
+  fi
+  compose up -d --pull never
+  admin() { compose exec -T relay node apps/relay/src/cli.ts "$@"; }
+  # Wait for the service to initialize its database on a new volume.
+  for attempt in {1..10}; do
+    if users=$(admin user list 2>"$tmp/startup-error"); then break; fi
+    if [[ "$attempt" == 10 ]]; then
+      cat "$tmp/startup-error" >&2
+      compose logs --tail=10 relay
+      die "Relay startup failed. Check that ports 80 and 443 are free."
+    fi
+    sleep 1
+  done
+  if [[ "$users" == "[]" ]]; then
+    echo "Create the relay user admin. Choose a password of at least 12 characters."
+    compose exec relay node apps/relay/src/cli.ts user add admin </dev/tty
+  fi
+  echo "Checking public HTTPS. The first certificate can take a minute."
+  for attempt in {1..20}; do
+    if [[ $(curl -fsS --max-time 4 "https://$host/healthz" 2>/dev/null) == ok ]]; then
+      echo "Ready. In Settings → Sharing & access → Self-hosted relay, enter https://$host and your relay login."
+      exit 0
+    fi
+    sleep 3
+  done
+  die "HTTPS is not ready. Check DNS and ports 80/443. In $dir run docker compose logs --tail=30 relay."
+}
+main "$@"

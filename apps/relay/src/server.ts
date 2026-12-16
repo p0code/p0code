@@ -38,6 +38,7 @@ export interface RelayServerOptions {
   publicHosts?: boolean;
   /** Separate domain for `<name>-<slug>` hostnames instead of the relay host. Needs publicHosts. */
   publicDomain?: string;
+  deployOrigins?: readonly string[];
   /** Per visitor IP, for every label except an environment's own `<slug>`. */
   visitorLimits?: Partial<VisitorLimits>;
   /** Allow POST /_hhh/auth/register so anyone can create an account. Off by default. */
@@ -523,6 +524,8 @@ export class RelayServer {
           JSON.stringify({
             type: "authenticated",
             maxStreams,
+            peers: this.options.state.peersFor(env),
+            deployOrigins: this.options.deployOrigins ?? [],
             features: this.options.publicHosts ? ["public-hosts"] : [],
             ...(this.options.publicDomain ? { publicDomain: this.options.publicDomain } : {}),
           }),

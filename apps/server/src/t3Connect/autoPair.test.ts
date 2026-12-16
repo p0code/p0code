@@ -96,18 +96,36 @@ const fakeNetwork = (options: { readonly approvalPending?: boolean } = {}) => {
   return { seen, layer };
 };
 
-const pair = Effect.gen(function* () {
-  return yield* pairThroughRelay({
-    relayUrl: "https://relay.example",
-    relayIssuer: "https://relay.example",
-    cloudToken: "cloud-token",
-    environmentId: TARGET,
-    key: yield* generateDpopKey,
-    label: "Laptop",
+const pairWith = (cloudToken: string, refreshCloudToken: Effect.Effect<string>) =>
+  Effect.gen(function* () {
+    return yield* pairThroughRelay({
+      relayUrl: "https://relay.example",
+      relayIssuer: "https://relay.example",
+      cloudToken,
+      refreshCloudToken,
+      environmentId: TARGET,
+      key: yield* generateDpopKey,
+      label: "Laptop",
+    });
   });
-});
 
+const pair = pairWith("cloud-token", Effect.die("Unexpected refresh"));
 describe("pairing through T3 Connect", () => {
+  it.effect("renews a rejected sign-in once before pairing", () => {
+    const network = fakeNetwork();
+    return Effect.gen(function* () {
+      const result = yield* pairWith("expired", Effect.succeed("cloud-token"));
+      assert.strictEqual(result.host, BOX);
+      assert.strictEqual(network.seen.filter((url) => url.endsWith("/dpop-token")).length, 2);
+    }).pipe(Effect.provide(network.layer));
+  });
+  it.effect("stops after a second refusal", () => {
+    const network = fakeNetwork();
+    return Effect.gen(function* () {
+      yield* pairWith("expired", Effect.succeed("rejected")).pipe(Effect.flip);
+      assert.strictEqual(network.seen.length, 2);
+    }).pipe(Effect.provide(network.layer));
+  });
   it.effect("connects through the relay and comes back with a pairing code", () => {
     const network = fakeNetwork();
     return Effect.gen(function* () {

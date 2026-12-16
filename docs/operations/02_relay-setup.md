@@ -1,5 +1,23 @@
 # Relay setup
 
+**Only deploying apps?** Skip the relay. In **Settings → Deploy → Add → Your server**, paste the full link from `sudo -u p0server p0s connect`. Direct machine pairing also works without a relay.
+
+## Quick start
+
+1. Pick a server with Docker Compose and free TCP ports **80 and 443**. Use a separate IP if Caddy or another web server already uses those ports.
+2. Point two DNS records at that IP, e.g. `relay.yourdomain.com` and `*.relay.yourdomain.com`. Use DNS only, with proxying off.
+3. Run this on that server.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install.sh | bash
+```
+
+Enter the hostname, optionally the p0server panel URL, and a new password for **admin**. Never paste a p0server access token into the installer. Every enrolled machine can see the advertised panel URL. The installer creates `~/p0code-relay`, starts Compose, and checks HTTPS. If the image is unavailable it builds locally.
+
+When you see **Ready**, open **Settings → Sharing & access → Self-hosted relay** on each machine. Enter the HTTPS relay URL, **admin**, and your password. Pair a machine under **Settings → Environments → Add**. After installation, run `docker compose up -d` from `~/p0code-relay` to start it again.
+
+## Advanced setup
+
 Run and operate the self-hosted relay ([`apps/relay`](../../apps/relay)) that makes environments
 behind NAT reachable at public HTTPS origins. The relay routes raw TCP by TLS SNI: TLS for
 `<slug>.<relay-host>` terminates inside the environment, so the relay never holds an environment
