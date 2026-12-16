@@ -7171,7 +7171,7 @@
     },
     " to which profiles?"
   ],
-  "52a5a6dae2e3a9dd": "Diese Profile zeigen nur die Rechner, die sie auflisten. In den nicht angehakten bleiben seine Projekte und Threads ausgeblendet.",
+  "2c3620d7e0f34557": "Wähle aus, in welchen Profilen die Projekte und Threads dieses Rechners erscheinen. Du kannst ihn auch später im Rechnermenü unter Einstellungen → Umgebungen hinzufügen.",
   "b9e49ec03efc8383": "Kein aktiver Thread",
   "fc7b51a6f2a86236": "Wähle einen Thread, um weiterzumachen",
   "7543807a82fa9ccd": "Wähle einen vorhandenen Thread oder erstelle einen neuen, um loszulegen.",
@@ -17460,10 +17460,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Suche löschen",
   "5c38d867a92d1716": "Inaktiv",
+  "7c16da895b8f6c2a": "Aktualisieren",
   "9b8d008925334ed3": "Noch keine Plugins installiert.",
   "a4e869fdd18b91ec": "Katalogupdates konnten nicht geprüft werden. Aktualisiere die Liste erneut.",
   "8e0a660b2024880f": "Suche nach Updates…",
   "148fafade9647bcb": "Keine passenden Plugins.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Aktualisieren",
   "0f186b0acaa504df": [
     "Version ",
@@ -19248,7 +19250,6 @@
     ]
   ],
   "356a351409aa54b5": ["Server ", ["label"]],
-  "7c16da895b8f6c2a": "Aktualisieren",
   "36fe056f9e13d36f": [["label"], " loslösen"],
   "b71568956ab7ff02": [["label"], " anheften"],
   "b0c86b3130480d20": [["label"], " ausschalten"],
@@ -19260,6 +19261,7 @@
   "ef20582ba8216c2d": "Von diesem Gerät entfernen…",
   "f43cde9caafdd870": ["Gib diese URL einem Agenten, der auf diesem Rechner läuft: ", ["url"]],
   "b1c1013f48732aec": ["Gib diese URL einem Agenten, der diese Umgebung erreichen kann: ", ["url"]],
+  "86f37d3b57df53fb": "Zu Profilen hinzufügen…",
   "579a261154e2db62": "MCP-URL kopieren",
   "4a1e6124e121d54f": "Trace-ID kopieren",
   "ffd3cdd328e21c9d": "Kopieren",

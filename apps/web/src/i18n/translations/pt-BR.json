@@ -7128,7 +7128,7 @@
     },
     " to which profiles?"
   ],
-  "52a5a6dae2e3a9dd": "Estes perfis mostram apenas as máquinas que listam. Os projetos e conversas dela continuam ocultos nos que você deixar desmarcados.",
+  "2c3620d7e0f34557": "Escolha onde mostrar os projetos e as conversas desta máquina. Você pode adicioná-la depois pelo menu da máquina em Configurações → Ambientes.",
   "b9e49ec03efc8383": "Nenhuma thread ativa",
   "fc7b51a6f2a86236": "Escolha uma thread para continuar",
   "7543807a82fa9ccd": "Selecione uma thread existente ou crie uma nova para começar.",
@@ -17424,10 +17424,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Limpar busca",
   "5c38d867a92d1716": "Inativo",
+  "7c16da895b8f6c2a": "Atualizar",
   "9b8d008925334ed3": "Nenhum plugin instalado.",
   "a4e869fdd18b91ec": "Não foi possível verificar as atualizações do catálogo. Atualize a lista para tentar novamente.",
   "8e0a660b2024880f": "Verificando atualizações…",
   "148fafade9647bcb": "Nenhum plugin correspondente.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Atualizar",
   "0f186b0acaa504df": [
     "A versão ",
@@ -19219,7 +19221,6 @@
     ]
   ],
   "356a351409aa54b5": ["servidor ", ["label"]],
-  "7c16da895b8f6c2a": "Atualizar",
   "36fe056f9e13d36f": ["Desafixar ", ["label"]],
   "b71568956ab7ff02": ["Fixar ", ["label"]],
   "b0c86b3130480d20": ["Desligar ", ["label"]],
@@ -19231,6 +19232,7 @@
   "ef20582ba8216c2d": "Remover deste dispositivo…",
   "f43cde9caafdd870": ["Forneça esta URL a um agente em execução nesta máquina: ", ["url"]],
   "b1c1013f48732aec": ["Forneça esta URL a um agente que possa acessar este ambiente: ", ["url"]],
+  "86f37d3b57df53fb": "Adicionar aos perfis…",
   "579a261154e2db62": "Copiar URL do MCP",
   "4a1e6124e121d54f": "Copiar ID de rastreamento",
   "ffd3cdd328e21c9d": "Copiar",
