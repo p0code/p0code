@@ -7077,7 +7077,7 @@
     },
     " to which profiles?"
   ],
-  "52a5a6dae2e3a9dd": "De här profilerna visar bara de datorer de listar. Dess projekt och trådar förblir dolda i de profiler du lämnar omarkerade.",
+  "2c3620d7e0f34557": "Välj var datorns projekt och trådar ska visas. Du kan lägga till den senare via datorns meny under Inställningar → Miljöer.",
   "b9e49ec03efc8383": "Ingen aktiv tråd",
   "fc7b51a6f2a86236": "Välj en tråd att fortsätta i",
   "7543807a82fa9ccd": "Välj en befintlig tråd eller skapa en ny för att komma igång.",
@@ -17320,10 +17320,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Rensa sökning",
   "5c38d867a92d1716": "Inaktiv",
+  "7c16da895b8f6c2a": "Uppdatera",
   "9b8d008925334ed3": "Inga tillägg installerade ännu.",
   "a4e869fdd18b91ec": "Det gick inte att kontrollera uppdateringar i katalogen. Uppdatera listan för att försöka igen.",
   "8e0a660b2024880f": "Söker efter uppdateringar…",
   "148fafade9647bcb": "Inga matchande tillägg.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Uppdatera",
   "0f186b0acaa504df": [
     "Version ",
@@ -19113,7 +19115,6 @@
     ]
   ],
   "356a351409aa54b5": ["Servern ", ["label"]],
-  "7c16da895b8f6c2a": "Uppdatera",
   "36fe056f9e13d36f": ["Lossa ", ["label"]],
   "b71568956ab7ff02": ["Fäst ", ["label"]],
   "b0c86b3130480d20": ["Stäng av ", ["label"]],
@@ -19125,6 +19126,7 @@
   "ef20582ba8216c2d": "Ta bort från den här enheten…",
   "f43cde9caafdd870": ["Ge denna URL till en agent som körs på den här datorn: ", ["url"]],
   "b1c1013f48732aec": ["Ge denna URL till en agent som kan nå den här miljön: ", ["url"]],
+  "86f37d3b57df53fb": "Lägg till i profiler…",
   "579a261154e2db62": "Kopiera MCP-URL",
   "4a1e6124e121d54f": "Kopiera spårnings-ID",
   "ffd3cdd328e21c9d": "Kopiera",

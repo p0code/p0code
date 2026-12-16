@@ -7127,7 +7127,7 @@
     },
     " to which profiles?"
   ],
-  "52a5a6dae2e3a9dd": "Estos perfiles solo muestran las máquinas que incluyen. Sus proyectos e hilos seguirán ocultos en los que dejes sin marcar.",
+  "2c3620d7e0f34557": "Elige dónde mostrar los proyectos y los hilos de este equipo. Puedes añadirlo después desde su menú en Ajustes → Entornos.",
   "b9e49ec03efc8383": "No hay ningún hilo activo",
   "fc7b51a6f2a86236": "Elige un hilo para continuar",
   "7543807a82fa9ccd": "Selecciona un hilo existente o crea uno nuevo para empezar.",
@@ -17392,10 +17392,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Borrar búsqueda",
   "5c38d867a92d1716": "Inactivo",
+  "7c16da895b8f6c2a": "Actualizar",
   "9b8d008925334ed3": "No hay plugins instalados.",
   "a4e869fdd18b91ec": "No se pudieron verificar las actualizaciones del catálogo. Actualiza la lista para volver a intentarlo.",
   "8e0a660b2024880f": "Buscando actualizaciones…",
   "148fafade9647bcb": "No hay plugins que coincidan.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Actualizar",
   "0f186b0acaa504df": [
     "La versión ",
@@ -19204,7 +19206,6 @@
     ]
   ],
   "356a351409aa54b5": ["servidor ", ["label"]],
-  "7c16da895b8f6c2a": "Actualizar",
   "36fe056f9e13d36f": ["Desfijar ", ["label"]],
   "b71568956ab7ff02": ["Fijar ", ["label"]],
   "b0c86b3130480d20": ["Apagar ", ["label"]],
@@ -19216,6 +19217,7 @@
   "ef20582ba8216c2d": "Quitar de este dispositivo…",
   "f43cde9caafdd870": ["Dale esta URL a un agente que se ejecute en esta máquina: ", ["url"]],
   "b1c1013f48732aec": ["Dale esta URL a un agente que pueda acceder a este entorno: ", ["url"]],
+  "86f37d3b57df53fb": "Añadir a perfiles…",
   "579a261154e2db62": "Copiar URL de MCP",
   "4a1e6124e121d54f": "Copiar ID de traza",
   "ffd3cdd328e21c9d": "Copiar",

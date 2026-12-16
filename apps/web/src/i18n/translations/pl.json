@@ -7876,7 +7876,7 @@
     },
     " to which profiles?"
   ],
-  "52a5a6dae2e3a9dd": "These profiles only show the machines they list. Its projects and threads stay hidden in the ones you leave unticked.",
+  "2c3620d7e0f34557": "Wybierz, gdzie wyświetlać projekty i wątki tego komputera. Możesz go dodać później w menu komputera w sekcji Ustawienia → Środowiska.",
   "b9e49ec03efc8383": "Brak aktywnego wątku",
   "fc7b51a6f2a86236": "Wybierz wątek do kontynuacji",
   "7543807a82fa9ccd": "Wybierz istniejący wątek lub utwórz nowy, aby zacząć.",
@@ -18803,10 +18803,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Wyczyść wyszukiwanie",
   "5c38d867a92d1716": "Inactive",
+  "7c16da895b8f6c2a": "Zaktualizuj",
   "9b8d008925334ed3": "Jeszcze nie zainstalowano wtyczek.",
   "a4e869fdd18b91ec": "Nie udało się sprawdzić aktualizacji w katalogu. Odśwież listę, aby spróbować ponownie.",
   "8e0a660b2024880f": "Sprawdzanie aktualizacji…",
   "148fafade9647bcb": "Brak pasujących wtyczek.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Aktualizuj",
   "0f186b0acaa504df": [
     "Wersja ",
@@ -20621,7 +20623,6 @@
     ]
   ],
   "356a351409aa54b5": ["Serwer ", ["label"]],
-  "7c16da895b8f6c2a": "Zaktualizuj",
   "36fe056f9e13d36f": ["Odepnij ", ["label"]],
   "b71568956ab7ff02": ["Przypnij ", ["label"]],
   "b0c86b3130480d20": ["Wyłącz ", ["label"]],
@@ -20633,6 +20634,7 @@
   "ef20582ba8216c2d": "Usuń z tego urządzenia…",
   "f43cde9caafdd870": ["Przekaż ten URL agentowi działającemu na tym komputerze: ", ["url"]],
   "b1c1013f48732aec": ["Przekaż ten URL agentowi, który ma dostęp do tego środowiska: ", ["url"]],
+  "86f37d3b57df53fb": "Dodaj do profili…",
   "579a261154e2db62": "Skopiuj adres URL MCP",
   "4a1e6124e121d54f": "Skopiuj Trace ID",
   "ffd3cdd328e21c9d": "Kopiuj",

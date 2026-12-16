@@ -7014,7 +7014,7 @@
     },
     " to which profiles?"
   ],
-  "52a5a6dae2e3a9dd": "These profiles only show the machines they list. Its projects and threads stay hidden in the ones you leave unticked.",
+  "2c3620d7e0f34557": "Select where to show this machine’s projects and threads. You can add it later from the machine’s menu in Settings → Environments.",
   "b9e49ec03efc8383": "No active thread",
   "fc7b51a6f2a86236": "Pick a thread to continue",
   "7543807a82fa9ccd": "Select an existing thread or create a new one to get started.",
@@ -17216,10 +17216,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Clear search",
   "5c38d867a92d1716": "Inactive",
+  "7c16da895b8f6c2a": "Update",
   "9b8d008925334ed3": "No plugins installed yet.",
   "a4e869fdd18b91ec": "Catalog updates could not be verified. Refresh to try again.",
   "8e0a660b2024880f": "Checking for updates…",
   "148fafade9647bcb": "No matching plugins.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Update",
   "0f186b0acaa504df": [
     "Version ",
@@ -19004,7 +19006,6 @@
     ]
   ],
   "356a351409aa54b5": [["label"], " server"],
-  "7c16da895b8f6c2a": "Update",
   "36fe056f9e13d36f": ["Unpin ", ["label"]],
   "b71568956ab7ff02": ["Pin ", ["label"]],
   "b0c86b3130480d20": ["Switch off ", ["label"]],
@@ -19016,6 +19017,7 @@
   "ef20582ba8216c2d": "Remove from this device…",
   "f43cde9caafdd870": ["Give this URL to an agent running on this machine: ", ["url"]],
   "b1c1013f48732aec": ["Give this URL to an agent that can reach this environment: ", ["url"]],
+  "86f37d3b57df53fb": "Add to profiles…",
   "579a261154e2db62": "Copy MCP URL",
   "4a1e6124e121d54f": "Copy trace ID",
   "ffd3cdd328e21c9d": "Copy",
