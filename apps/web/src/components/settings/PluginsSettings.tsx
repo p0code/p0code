@@ -6,7 +6,7 @@ import { OBSIDIAN_SHARED_MEMORY_ID } from "@t3tools/plugin-obsidian-shared-memor
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentType, useState } from "react";
 
-import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentQuery, useEnvironmentQueryData } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { desktopLocalBackendId } from "../../connection/desktopLocal";
@@ -96,6 +96,14 @@ function EnvironmentPlugins({
   const snapshot = useEnvironmentQuery(serverEnvironment.plugins({ environmentId, input: {} }));
   const m = useMessages();
   const [tab, setTab] = useState<"installed" | "shop">("installed");
+  const installed = useEnvironmentQueryData(
+    tab === "installed"
+      ? serverEnvironment.pluginsInstalledList({ environmentId, input: {} })
+      : null,
+  );
+  const managed = new Set(
+    installed?.installations.filter((item) => item.versions.length).map((item) => item.id),
+  );
   return (
     <>
       <div className="px-4">
@@ -117,6 +125,7 @@ function EnvironmentPlugins({
       </div>
       {tab === "installed" ? (
         <PluginInstaller
+          plugins={snapshot.data?.plugins}
           environmentId={environmentId}
           nativeTarget={nativeTarget}
           onChange={snapshot.refresh}
@@ -129,9 +138,15 @@ function EnvironmentPlugins({
           {snapshot.error ? (
             <p role="alert">{m(pluginInstallError(snapshot.failure ?? snapshot.error))}</p>
           ) : null}
-          {snapshot.data?.plugins.map((plugin) => (
-            <PluginSection key={plugin.manifest.id} environmentId={environmentId} plugin={plugin} />
-          ))}
+          {snapshot.data?.plugins
+            .filter((plugin) => plugin.origin === "bundled" || !managed.has(plugin.manifest.id))
+            .map((plugin) => (
+              <PluginSection
+                key={plugin.manifest.id}
+                environmentId={environmentId}
+                plugin={plugin}
+              />
+            ))}
         </>
       ) : null}
     </>

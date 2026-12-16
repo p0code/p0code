@@ -11,12 +11,14 @@ const state = vi.hoisted(() => ({
   setEnabled: vi.fn(),
 }));
 vi.mock("../../state/query", () => ({
+  useEnvironmentQueryData: () => ({ installations: [] }),
   useEnvironmentQuery: () => ({ data: { plugins: state.plugins } }),
 }));
 vi.mock("../../state/server", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     serverEnvironment: {
+      pluginsInstalledList: () => undefined,
       plugins: () => {
         state.pluginSubscribes += 1;
         return undefined;
