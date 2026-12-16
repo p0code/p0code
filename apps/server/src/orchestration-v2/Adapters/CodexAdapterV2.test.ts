@@ -2951,15 +2951,16 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}`,
+            "mcp_servers.envprobe.env.T3CODE_MCP_SERVER": "1",
             "mcp_servers.shared": {
               command: "node",
               args: ["shared.js"],
-              env: { SOURCE: "pilot", T3CODE_THREAD_ID: `thread-${scenario}` },
+              env: { SOURCE: "pilot", T3CODE_THREAD_ID: `thread-${scenario}`, T3CODE_MCP_SERVER: "1" },
             },
             "mcp_servers.managed": {
               command: "node",
               args: [],
-              env: { T3CODE_THREAD_ID: `thread-${scenario}` },
+              env: { T3CODE_THREAD_ID: `thread-${scenario}`, T3CODE_MCP_SERVER: "1" },
             },
             "mcp_servers.switched": { url: "https://example.com/mcp", http_headers: {} },
             "mcp_servers.t3-code": {
