@@ -41,13 +41,39 @@ export function reuseUnchangedThreadShells(
   return changed ? { ...next, threads } : next;
 }
 
+// Remember only direct single-row changes. Inserts, removals and batches need a full recount.
+const shellArrayReplacements = new WeakMap<
+  ReadonlyArray<unknown>,
+  WeakMap<ReadonlyArray<unknown>, number>
+>();
+
+export function getShellArrayReplacementIndex<T>(
+  previous: ReadonlyArray<T>,
+  next: ReadonlyArray<T>,
+): number | undefined {
+  return shellArrayReplacements.get(previous)?.get(next);
+}
+
+/** Copies `items` with `item` at `index` and records the replacement for derived atoms. */
+function replaceShellArrayAt<T>(items: ReadonlyArray<T>, index: number, item: T): ReadonlyArray<T> {
+  const next = items.slice();
+  next[index] = item;
+  let transitions = shellArrayReplacements.get(items);
+  if (transitions === undefined) {
+    transitions = new WeakMap();
+    shellArrayReplacements.set(items, transitions);
+  }
+  transitions.set(next, index);
+  return next;
+}
+
 function upsertById<T extends { readonly id: unknown }>(
   items: ReadonlyArray<T>,
   item: T,
 ): ReadonlyArray<T> {
   const index = items.findIndex((candidate) => candidate.id === item.id);
   if (index === -1) return [...items, item];
-  return items.map((candidate, candidateIndex) => (candidateIndex === index ? item : candidate));
+  return replaceShellArrayAt(items, index, item);
 }
 
 function retainRepositoryIdentity(
@@ -232,8 +258,7 @@ export function applyShellStreamEvent(
       if (patched === existing) {
         return { ...snapshot, snapshotSequence: event.sequence };
       }
-      const threads = snapshot.threads.slice();
-      threads[index] = patched;
+      const threads = replaceShellArrayAt(snapshot.threads, index, patched);
       // Only a patch preserves every id and position. Structural edits start cold.
       patchLookups.set(threads, patchLookups.get(snapshot.threads)!);
       return {
