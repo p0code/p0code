@@ -1,0 +1,237 @@
+// @effect-diagnostics globalTimers:off -- Desktop idle timeout spans independent IPC calls outside Effect fibers.
+import type { ComputerUseRequest, ComputerUseReply } from "@t3tools/contracts";
+import type { Element } from "@crowecawcaw/xa11y";
+
+type Control = Pick<
+  Element,
+  | "pid"
+  | "name"
+  | "role"
+  | "enabled"
+  | "visible"
+  | "editable"
+  | "press"
+  | "scrollIntoView"
+  | "setValue"
+> & { children(): Promise<Control[]> };
+type Target = { name: string; pid: number | null; children(): Promise<Control[]> };
+type Bar = { show: (action: string) => Promise<void>; close: () => void };
+interface Host {
+  find(name: string): Promise<Target | undefined>;
+  confirm(title: string, detail: string, signal: AbortSignal): Promise<boolean>;
+  bar(title: string, stop: () => void): Bar;
+}
+type Grant = {
+  owner: string;
+  threadId: string;
+  app: Target;
+  bar: Bar;
+  refs: Map<string, { control: Control; label: string }>;
+};
+const clean = (text: string) =>
+  text
+    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    .trim()
+    .slice(0, 128);
+function labelFor(control: Control) {
+  return clean(control.role + " " + (control.name ?? ""));
+}
+function sensitive(label: string) {
+  return /password|passcode|secure.?text|secret|token|private.?key|api.?key|one.?time.?code/i.test(
+    label,
+  );
+}
+class Refused {
+  readonly message: string;
+  constructor(message: string) {
+    this.message = message;
+  }
+}
+
+export function makeComputerUse(host: Host) {
+  let grant: Grant | undefined;
+  let pending:
+    | { requestId: string; owner: string; threadId: string; abort: AbortController }
+    | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let serial = 0;
+  function stop() {
+    clearTimeout(timer);
+    pending?.abort.abort();
+    const old = grant;
+    grant = undefined;
+    old?.refs.clear();
+    old?.bar.close();
+  }
+  function renew() {
+    clearTimeout(timer);
+    timer = setTimeout(stop, 90_000);
+  }
+  async function snapshot(active: Grant, signal: AbortSignal) {
+    active.refs.clear();
+    const lines: string[] = [];
+    const queue = (await active.app.children()).map((control) => ({ control, depth: 0 }));
+    for (let i = 0; i < queue.length && i < 240; i++) {
+      signal.throwIfAborted();
+      const entry = queue[i];
+      if (!entry) break;
+      const { control, depth } = entry;
+      if (control.pid !== active.app.pid) continue;
+      const label = labelFor(control);
+      if (sensitive(label)) continue;
+      if (control.visible) {
+        const ref = "c" + ++serial;
+        active.refs.set(ref, { control, label });
+        lines.push(
+          ref +
+            " " +
+            JSON.stringify(label) +
+            (control.enabled ? "" : " (disabled)") +
+            (control.editable ? " (editable)" : ""),
+        );
+      }
+      if (depth < 12 && queue.length < 240) {
+        const children = await control.children();
+        for (const child of children.slice(0, 240 - queue.length))
+          queue.push({ control: child, depth: depth + 1 });
+      }
+    }
+    signal.throwIfAborted();
+    if (!lines.length)
+      throw new Refused(
+        "No accessible controls. Check OS accessibility permissions and the app window.",
+      );
+    return lines.join("\n");
+  }
+  async function execute(request: ComputerUseRequest, owner: string, signal: AbortSignal) {
+    const { input, provider, threadId } = request;
+    if (input.action === "start") {
+      if (grant) throw new Refused("Stop the current session before starting another.");
+      if (!input.app) throw new Refused("Specify the exact name of a running app.");
+      const app = await host.find(input.app);
+      signal.throwIfAborted();
+      if (!app || !app.pid || app.pid === process.pid || app.name !== input.app)
+        throw new Refused("Choose a unique running app other than p0code.");
+      const title = clean(provider) + " · " + clean(app.name);
+      const allowed = await host.confirm(
+        "Allow computer use in " + clean(app.name) + "?",
+        clean(provider) +
+          (threadId === "external-mcp" ? "" : " · Thread " + clean(threadId)) +
+          "\n\nControl labels and visible text from this app’s windows will be shared with the agent. Each interaction requires approval. Access expires after 90 seconds idle.",
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!allowed) throw new Refused("Computer use declined. Do not retry.");
+      const bar = host.bar(title, stop);
+      grant = { owner, threadId, app, bar, refs: new Map() };
+    }
+    const active = grant;
+    if (!active || owner !== active.owner)
+      throw new Refused("No approved session for this caller.");
+    if (input.action === "start" || input.action === "snapshot") {
+      if (threadId === "external-mcp" && input.action === "snapshot") {
+        const approved = await host.confirm(
+          "Share another snapshot of " + clean(active.app.name) + "?",
+          clean(provider),
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!approved) throw new Refused("Snapshot declined. Do not retry.");
+      }
+      await active.bar.show("Reading controls");
+      signal.throwIfAborted();
+      return snapshot(active, signal);
+    }
+    const target = active.refs.get(input.ref ?? "");
+    if (!target) throw new Refused("Take a new snapshot and use its control ref.");
+    const { control, label } = target;
+    const text = input.text;
+    if (input.action === "fill" && (text === undefined || !control.editable))
+      throw new Refused("Fill needs an editable control and text.");
+    const action =
+      input.action === "press" ? "Press" : input.action === "fill" ? "Fill" : "Scroll to";
+    await active.bar.show("Awaiting approval · " + action);
+    signal.throwIfAborted();
+    const allowed = await host.confirm(
+      action + " in " + clean(active.app.name) + "?",
+      label + (input.action === "fill" ? "\n\nReplacement text\n" + JSON.stringify(text) : ""),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!allowed) throw new Refused("Action declined. Do not retry.");
+    await active.bar.show(action + " · " + clean(control.role));
+    signal.throwIfAborted();
+    if (
+      !control.visible ||
+      !control.enabled ||
+      control.pid !== active.app.pid ||
+      labelFor(control) !== label
+    )
+      throw new Refused("The control changed or became unavailable.");
+    active.refs.clear();
+    if (input.action === "press") await control.press();
+    else if (input.action === "fill" && text !== undefined) await control.setValue(text);
+    else if (input.action === "scroll_into_view") await control.scrollIntoView();
+    else throw new Refused("Unsupported action.");
+    return "Done. Take a new snapshot before another interaction.";
+  }
+  async function handle(request: ComputerUseRequest): Promise<ComputerUseReply> {
+    const { threadId, provider, session, requestId, input } = request;
+    const owner = JSON.stringify([threadId, provider, session]);
+    const reply = (ok: boolean, message: string): ComputerUseReply => ({
+      type: "computerUseResult",
+      requestId,
+      ok,
+      message,
+    });
+    if ((grant && grant.owner !== owner) || (pending && pending.owner !== owner))
+      return reply(false, "Another session owns computer use.");
+    if (input.action === "stop") {
+      stop();
+      return reply(true, "Stopped.");
+    }
+    if (pending) return reply(false, "Computer use is busy.");
+    const abort = new AbortController();
+    pending = { requestId, owner, threadId, abort };
+    clearTimeout(timer);
+    timer = setTimeout(stop, 55_000);
+    try {
+      const message = await execute(request, owner, abort.signal);
+      abort.signal.throwIfAborted();
+      const last = {
+        start: "Read controls",
+        snapshot: "Read controls",
+        press: "Pressed control",
+        fill: "Filled field",
+        scroll_into_view: "Scrolled to control",
+      }[input.action];
+      await grant?.bar.show(last + " · Waiting for agent");
+      abort.signal.throwIfAborted();
+      renew();
+      return reply(true, message);
+    } catch (error) {
+      const stopped = abort.signal.aborted;
+      stop();
+      return reply(
+        false,
+        stopped
+          ? "Computer use stopped."
+          : error instanceof Refused
+            ? error.message
+            : "Computer use failed. Check accessibility permissions and the target app.",
+      );
+    } finally {
+      pending = undefined;
+    }
+  }
+  return {
+    handle,
+    stop,
+    cancel: (id: string) => {
+      if (pending?.requestId === id) stop();
+    },
+    endTurn: (id: string) => {
+      if (grant?.threadId === id || pending?.threadId === id) stop();
+    },
+  };
+}
