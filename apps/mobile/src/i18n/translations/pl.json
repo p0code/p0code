@@ -13165,8 +13165,8 @@
   "ae0871f26313fba4": "30d",
   "64b1023f84cd0e93": "Ostatnie 30 dni",
   "39c50a06a75ce971": "90d",
-  "88f5a90ee18402dc": "365d",
   "1517292c613e1db1": "Ostatnie 90 dni",
+  "88f5a90ee18402dc": "365d",
   "38e43785d427ee9d": "Ostatnie 365 dni",
   "987fe73f83ddde4a": [["error"], " Wyświetlam zapisane sumy."],
   "8307e928c5f662f2": "Rozłączono · wyświetlanie zapisanego użycia",
@@ -13180,10 +13180,10 @@
   "9f69134e21a5865e": "Wybierz środowisko, aby zobaczyć użycie.",
   "f1c45cccbcfd7a51": "Koszt godzinny",
   "68fe54fc4a6d82fb": "Przetworzone tokeny godzinne",
-  "49d64133cd934a93": "Koszt dzienny",
   "561f1b7b065f92c9": "Koszt tygodniowy",
-  "0c581a229e4b9f18": "Przetworzone tokeny dzienne",
   "7998f09c9d622805": "Przetworzone tokeny tygodniowe",
+  "49d64133cd934a93": "Koszt dzienny",
+  "0c581a229e4b9f18": "Przetworzone tokeny dzienne",
   "7b93ae1a94cbf801": "Koszt surowych tokenów",
   "1970dd579f8318a4": "Przetworzone tokeny",
   "5adf08393a398d50": "* przy rozliczaniu w pełnej stawce API",
@@ -13927,6 +13927,5 @@
   "729aee320c60dae6": "Ukryj wszystko",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Wywołania narzędzi na czacie",
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
-  "59b68434b5ee3609": "Tablica agentów"
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
 }

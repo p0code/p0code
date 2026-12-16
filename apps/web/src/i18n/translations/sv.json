@@ -233,7 +233,6 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Ärenden",
   "883cb1fd1467ce6f": "Användning",
-  "59b68434b5ee3609": "Agenttavla",
   "a4656c0da1840e7b": [
     ["names"],
     " kräver ",
@@ -6326,7 +6325,6 @@
   "659dbc8d9f183984": "Använd p0code i en annan app (MCP)",
   "c4a57796810f295b": "Öppna arbetsflöden",
   "cb786d50180baabf": "Öppna användning",
-  "92f010f3d30cfdce": "Öppna agenttavlan",
   "e901aa279c99b1a2": "p0code Wrapped: ditt år i sammandrag",
   "43bf8f748f083289": "Fokusera nästa område i arbetsytan",
   "b67bb846c01caafa": "Fokusera föregående område i arbetsytan",
@@ -9054,87 +9052,6 @@
   "984c25ffcae69300": "Lägg till backend",
   "08570ee0982df89d": "Parkopplar...",
   "3bbae7c96b6cbfc3": "Öppna app",
-  "f32ddfb302789bb8": "Behöver dig",
-  "6c20332b9d1e9fd5": "Pågår",
-  "1d1a2b36c5efb1ce": "Klar",
-  "7b0461da5963571b": "Inaktiv",
-  "a47b852425d1385a": "Mergad",
-  "bcdbd67c1aa33eca": "Stängd",
-  "5fff69737b24d87d": "Utkast",
-  "c25af012d8b60677": "Öppen",
-  "e73baca695fdf0f7": "Väntar på ditt svar",
-  "82ac10d9f24b6361": "Gästmeddelande väntar",
-  "72dba8a6224b38cf": "Körningen misslyckades",
-  "a94e98bb5f6ae323": "Vaknade från snooze",
-  "9139482359155314": "Arbetar mot ett mål",
-  "1b8dc9e91be7bbb4": "Väntar på en annan tråd",
-  "b87e32f135767090": "Förbereder",
-  "c97264e282736c25": "Arbetar",
-  "1bf7bc7036043d59": "Klar",
-  "fcfe8c6967d1a65a": "Inaktiv",
-  "c0b1945c03a15f2c": ["Öppna pull request ", ["number"]],
-  "8ecb601325fea12b": ["Öppna ", ["title"]],
-  "c93a9e02cc5ca579": ["Stoppa ", ["title"]],
-  "fdbf4bef6e8f7107": ["Markera som läst ", ["title"]],
-  "b824dc7196e552ef": ["Arkivera ", ["title"]],
-  "3c63a2b469ed60dc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " underagent körs"],
-        "other": [["count"], " underagenter körs"]
-      }
-    ]
-  ],
-  "51ac9a87c96738cd": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " underordnad tråd"],
-        "other": [["count"], " underordnade trådar"]
-      }
-    ]
-  ],
-  "00dc6c25d399e444": "Kunde inte stoppa agenten",
-  "a2412ead2d9184c9": "Kunde inte arkivera tråden",
-  "a0d2ed03264cfd6d": "Sökväg i agenttavlan",
-  "635892d7c479aa98": [
-    ["needsYou"],
-    " ",
-    [
-      "n",
-      "plural",
-      {
-        "one": "behöver dig",
-        "other": "behöver dig"
-      }
-    ],
-    " · ",
-    ["working"],
-    " arbetar"
-  ],
-  "cd31d4062208981f": "Alla leverantörer",
-  "51bac5d7ec223674": "Alla miljöer",
-  "d95855c349d15cb6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " tråd"],
-        "other": [["count"], " trådar"]
-      }
-    ]
-  ],
-  "d1c751f4ebde4dc8": "Worktree",
-  "2223a5a58d75ee34": "Senaste aktivitet",
-  "8409fffac2775aa1": "Agenttavla",
-  "8a595b148fe04689": "Gruppera efter projekt",
-  "3fe9728594a7340c": "Rensa filter",
-  "75a80cab553a59a6": "Inga trådar än. Starta en tråd så visas den här.",
-  "54e271e7b0c1deed": "Inga trådar matchar dessa filter.",
-  "5d7b20110645af45": "Släpp för att arkivera",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -9586,12 +9503,15 @@
   "3cbd419a20b64b9d": "Kontext och användning",
   "c21bd3b623ec4410": ["Kontext ", ["usage"], ", visa användning"],
   "138d54dd776dd658": "Vad som fyller kontexten",
+  "f70dcd91536eb023": "Kontextfönster",
   "bc3fe77f9122bf9f": [["percent"], " använt"],
   "7acd6c997188ddea": ["MCP-verktyg (", ["count"], ")"],
   "ed1c2f8005bf4b7c": "Laddas vid behov",
   "d5b3e21c25254c39": "Räknar…",
+  "84173d68900b5a55": "Meddelanden",
   "af8cf253663d2106": "Systeminstruktion",
   "ffe8a8c4ad4d3c6a": "p0code-instruktioner",
+  "efe68a5abe55a3c9": "MCP-verktyg",
   "33ca2955ef490a23": "Ledigt utrymme",
   "0a260bad94686c59": "Inte i fönstret",
   "9b67559901c633b8": "Uppskattat",
@@ -10374,10 +10294,8 @@
   "0e88ab9f5175886c": [["item"], " släpptes vid ", ["target"], "."],
   "01c4c228140e4c4d": ["Flytta ", ["name"]],
   "3ed9c97f8d57c3ee": "Tråddetaljer",
-  "f70dcd91536eb023": "Kontextfönster",
   "d52e5e8f5892edad": "Kontext",
   "dd447f5d45485234": [["usedTokens"], " token använda"],
-  "efe68a5abe55a3c9": "MCP-verktyg",
   "4f8fb2b6c9670148": "MCP-verktyg (uppskjutna)",
   "43c5fbd02c6f330a": "Visa mindre",
   "28d123ab4d64cf98": [
@@ -10872,6 +10790,7 @@
   "1879b8ed43369156": "Användningsgränsen har nåtts.",
   "f6d3932712b66fe8": [["label"], ", verktygsanropet misslyckades"],
   "e294915783acc627": "Verktygsanropet misslyckades",
+  "8ecb601325fea12b": ["Öppna ", ["title"]],
   "bbe34284050132a0": "Öppna skapad tråd",
   "8fb2556815ae2a75": "Öppna subagenttråd",
   "d75cf9ecf4f0be12": [
@@ -11578,6 +11497,7 @@
   "8a93e58d6891b837": "Klar",
   "6f1c7414253a4eeb": "Markerar som ej klar...",
   "728c07da35340d07": "Markera som ej klar",
+  "a94e98bb5f6ae323": "Vaknade från snooze",
   "cbf009f1ebed77fd": "Den här leverantören stöder inte att konversationshistoriken återställs. Starta en ny tråd i stället.",
   "9f12d507f01db6a8": ["Återanslut ", ["environment"], " innan du återställer kontrollpunkter."],
   "994ab7ae7bbd56f2": "Avbryt den aktuella omgången innan du återställer kontrollpunkter.",
@@ -12420,13 +12340,13 @@
   "920a5aff23fb3601": "Det gick inte att uppdatera det här ärendet",
   "3ae8121f7b01bef0": "Ärendets titel",
   "133d7c7d7e275e56": "Redigera titel",
+  "43fd78982dfdb01f": "Beskrivning",
+  "5409427d66947407": "Redigera beskrivning",
+  "0b1272e86761a7d9": "_Ingen beskrivning angiven._",
   "92e0c20d16914811": "Etiketter",
   "ceb04aa7bec4922a": "Att ändra etiketter kräver triageåtkomst i den här ärendehanteraren.",
   "d37430d49c7b81e2": "Tilldelade",
   "6c153c606975ca7d": "Att ändra tilldelade kräver triageåtkomst i den här ärendehanteraren.",
-  "43fd78982dfdb01f": "Beskrivning",
-  "5409427d66947407": "Redigera beskrivning",
-  "0b1272e86761a7d9": "_Ingen beskrivning angiven._",
   "7a35b2050efbd057": ["Aktivitet (", ["count"], ")"],
   "7bab2b82defa0500": "Du kan inte kommentera här.",
   "516def6f5a881e00": "Stänger det här ärendet",
@@ -15005,6 +14925,10 @@
     ["providerName"],
     "."
   ],
+  "c25af012d8b60677": "Öppen",
+  "5fff69737b24d87d": "Utkast",
+  "bcdbd67c1aa33eca": "Stängd",
+  "a47b852425d1385a": "Mergad",
   "1b604ba15b1939c0": "Öppna på värden",
   "90affb45e8855742": ["Öppna på ", ["host"]],
   "3e8600bbd366d3b6": "Kopiera länk",
@@ -15500,15 +15424,15 @@
   "d63271c7d563fbea": "Ta bort",
   "a71dbfe78544267d": ["Ta bort ", ["title"]],
   "e2bc2d1444889418": "Åtgärden för den arkiverade tråden misslyckades",
-  "b248f0d328e78d43": "Läser in arkiverade trådar",
-  "27c561953cf60eb0": "Kunde inte läsa in arkiverade trådar",
   "e15dec65e9af7991": "Inga arkiverade trådar",
-  "d0091af66f464127": "Kontrollerar anslutna miljöer.",
   "de02a440be900529": "Trådar du arkiverar finns kvar här och kan återställas när som helst.",
   "478049513e5dde48": "Arkivera en tråd",
   "f0e943bdf993c7da": "Från dess meny i sidofältet.",
   "96e36e0333af5535": "Klara trådar",
   "ce399c8daf2eb57c": "Rensad från Klara.",
+  "b248f0d328e78d43": "Läser in arkiverade trådar",
+  "27c561953cf60eb0": "Kunde inte läsa in arkiverade trådar",
+  "d0091af66f464127": "Kontrollerar anslutna miljöer.",
   "5792186af998d39a": [
     "Arkiverad ",
     {
@@ -15521,6 +15445,10 @@
       "v": "v"
     }
   ],
+  "6926af8ef81aa40a": "Skrivbord",
+  "e29138233134f2b1": "Mobil",
+  "b496347fa0c25ab7": "Surfplatta",
+  "cf351d5d12aa11e4": "Bot",
   "71b051cc106b540c": [
     [
       "count",
@@ -15555,10 +15483,6 @@
   "923433741e1c10a2": "Ansluten",
   "4c036a30f07c7caf": ["Senast ansluten ", ["time"]],
   "3590f38baae16865": "Inte ansluten än.",
-  "6926af8ef81aa40a": "Skrivbord",
-  "e29138233134f2b1": "Mobil",
-  "b496347fa0c25ab7": "Surfplatta",
-  "cf351d5d12aa11e4": "Bot",
   "3d9febf0b185622d": "Klientomfång",
   "c01765f188188dcf": "Det gick inte att skapa parkopplings-URL.",
   "78664316c3e044ca": "Kunde inte skapa parkopplings-URL",
@@ -17580,7 +17504,6 @@
   "51bd15d8252ba5c0": "Filväljare: växla",
   "cee9ef2f56b8a6fe": "Projektsökning: växla",
   "f5ba039534aba954": "Användning: Visa eller dölj",
-  "48f4971f7518adcc": "Agenttavla: växla",
   "29da4b42e31e8c18": "Tema: välj",
   "3c179a2c2a4a2564": "Utseende: växla mellan",
   "449933c77742c8b0": "Kontoprofil: växla",
@@ -19844,6 +19767,7 @@
   "d797fbfe831c7e34": "Öppna alla miljöer",
   "f8b3f2e302dc515d": "Miljöomfång",
   "6cecf6b05caea42f": "Inga miljöer",
+  "51bac5d7ec223674": "Alla miljöer",
   "6a89b55580e58502": "Sök miljöer",
   "70443e30b2fc80c8": "Utcheckningsomfång",
   "123cfce37039602e": "Utcheckningen är inte tillgänglig",
@@ -21621,6 +21545,7 @@
   "0d056a98f0a43182": "Sammanslagningsnyckeln måste innehålla en giltig platshållare för begäran.",
   "29b296900c01419b": "Ogiltiga webhook-inställningar",
   "8e946af2ec660847": "Sammanslagningsfönstret måste vara hela sekunder från 10 till 3600.",
+  "72dba8a6224b38cf": "Körningen misslyckades",
   "a24cfa941c8517d5": "Dubblett",
   "e41c3578557b5093": "Sammanslagen",
   "f8eddc4f38cb578f": "Filtrerad",
@@ -22773,6 +22698,7 @@
   "05df841368f3c7ec": "Vissa miljöer kunde inte rapportera användning",
   "d66fb5526257009b": "Genomsöker…",
   "9e0cde6ba449c59f": "Klar",
+  "cd31d4062208981f": "Alla leverantörer",
   "8a34e6f68c332c58": "Inga leverantörer",
   "ad11c55af6f82c01": [
     [
@@ -23337,7 +23263,6 @@
     "."
   ],
   "6040ce23a9b8e298": "Agentturer",
-  "84173d68900b5a55": "Meddelanden",
   "9064e4d7d19a2d66": "Aktiva dagar",
   "9f53b85d5cd4d9e7": [["month"], " var din mest intensiva månad."],
   "48030b6fcc6c490d": "Längsta svit",

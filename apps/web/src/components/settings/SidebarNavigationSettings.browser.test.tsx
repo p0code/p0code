@@ -5,7 +5,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 
-const STORAGE_KEY = "t3code:hidden-navigation-entries:v1";
+const STORAGE_KEY = "t3code.hiddenNavigationEntries";
 
 function withCleanHiddenEntries(): Disposable {
   localStorage.removeItem(STORAGE_KEY);
@@ -17,12 +17,22 @@ function withCleanHiddenEntries(): Disposable {
 }
 
 describe("SidebarNavigationSettings", () => {
+  it("keeps other hidden entries when removing the retired board", async () => {
+    using _cleanup = withCleanHiddenEntries();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(["board", "issues"]));
+    await using screen = await render(<SidebarNavigationSettings />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Navigation entries: 2 of 3 on" }));
+    await userEvent.click(page.getByRole("menuitemcheckbox", { name: "Usage" }));
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(["issues", "usage"]));
+  });
+
   it("toggles entries from the menu and resets hidden entries", async () => {
     using _cleanup = withCleanHiddenEntries();
     await page.viewport(900, 600);
     await using screen = await render(<SidebarNavigationSettings />);
 
-    const trigger = screen.getByRole("button", { name: "Navigation entries: 4 of 4 on" });
+    const trigger = screen.getByRole("button", { name: "Navigation entries: 3 of 3 on" });
     await expect.element(trigger).toBeVisible();
     await userEvent.click(trigger);
 
@@ -32,7 +42,7 @@ describe("SidebarNavigationSettings", () => {
     await expect.element(issuesItem).toHaveAttribute("aria-checked", "false");
 
     await expect
-      .element(screen.getByRole("button", { name: "Navigation entries: 3 of 4 on" }))
+      .element(screen.getByRole("button", { name: "Navigation entries: 2 of 3 on" }))
       .toBeVisible();
 
     await userEvent.keyboard("{Escape}");
@@ -41,7 +51,7 @@ describe("SidebarNavigationSettings", () => {
     await userEvent.click(resetButton);
 
     await expect
-      .element(screen.getByRole("button", { name: "Navigation entries: 4 of 4 on" }))
+      .element(screen.getByRole("button", { name: "Navigation entries: 3 of 3 on" }))
       .toBeVisible();
     await expect.element(resetButton).not.toBeInTheDocument();
   });

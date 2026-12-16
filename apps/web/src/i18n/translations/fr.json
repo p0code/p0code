@@ -247,7 +247,6 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Tickets",
   "883cb1fd1467ce6f": "Utilisation",
-  "59b68434b5ee3609": "Tableau des agents",
   "a4656c0da1840e7b": [
     ["names"],
     " nécessite ",
@@ -6406,7 +6405,6 @@
   "659dbc8d9f183984": "Utiliser p0code dans une autre app (MCP)",
   "c4a57796810f295b": "Ouvrir les workflows",
   "cb786d50180baabf": "Ouvrir l’utilisation",
-  "92f010f3d30cfdce": "Ouvrir le tableau des agents",
   "e901aa279c99b1a2": "p0code Wrapped : votre année en revue",
   "43bf8f748f083289": "Activer la zone de travail suivante",
   "b67bb846c01caafa": "Activer la zone de travail précédente",
@@ -9135,87 +9133,6 @@
   "984c25ffcae69300": "Ajouter le backend",
   "08570ee0982df89d": "Appairage...",
   "3bbae7c96b6cbfc3": "Ouvrir l’app",
-  "f32ddfb302789bb8": "Vous attend",
-  "6c20332b9d1e9fd5": "En cours",
-  "1d1a2b36c5efb1ce": "Terminée",
-  "7b0461da5963571b": "Inactif",
-  "a47b852425d1385a": "Fusionnée",
-  "bcdbd67c1aa33eca": "Fermée",
-  "5fff69737b24d87d": "Brouillon",
-  "c25af012d8b60677": "Ouverte",
-  "e73baca695fdf0f7": "En attente de votre réponse",
-  "82ac10d9f24b6361": "Message d’invité en attente",
-  "72dba8a6224b38cf": "Exécution échouée",
-  "a94e98bb5f6ae323": "Sorti du report",
-  "9139482359155314": "Travaille sur un objectif",
-  "1b8dc9e91be7bbb4": "En attente d’un autre fil",
-  "b87e32f135767090": "Préparation",
-  "c97264e282736c25": "Travaille",
-  "1bf7bc7036043d59": "Terminée",
-  "fcfe8c6967d1a65a": "Inactif",
-  "c0b1945c03a15f2c": ["Ouvrir la pull request ", ["number"]],
-  "8ecb601325fea12b": ["Ouvrir ", ["title"]],
-  "c93a9e02cc5ca579": ["Arrêter ", ["title"]],
-  "fdbf4bef6e8f7107": ["Marquer comme lu ", ["title"]],
-  "b824dc7196e552ef": ["Archiver ", ["title"]],
-  "3c63a2b469ed60dc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " sous-agent en cours"],
-        "other": [["count"], " sous-agents en cours"]
-      }
-    ]
-  ],
-  "51ac9a87c96738cd": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil enfant"],
-        "other": [["count"], " fils enfants"]
-      }
-    ]
-  ],
-  "00dc6c25d399e444": "Impossible d’arrêter l’agent",
-  "a2412ead2d9184c9": "Impossible d’archiver le fil",
-  "a0d2ed03264cfd6d": "Fil d’Ariane du tableau des agents",
-  "635892d7c479aa98": [
-    ["needsYou"],
-    " ",
-    [
-      "n",
-      "plural",
-      {
-        "one": "a besoin de vous",
-        "other": "ont besoin de vous"
-      }
-    ],
-    " · ",
-    ["working"],
-    " en cours"
-  ],
-  "cd31d4062208981f": "Tous les fournisseurs",
-  "51bac5d7ec223674": "Tous les environnements",
-  "d95855c349d15cb6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil"],
-        "other": [["count"], " fils"]
-      }
-    ]
-  ],
-  "d1c751f4ebde4dc8": "Worktree",
-  "2223a5a58d75ee34": "Dernière activité",
-  "8409fffac2775aa1": "Tableau des agents",
-  "8a595b148fe04689": "Grouper par projet",
-  "3fe9728594a7340c": "Effacer les filtres",
-  "75a80cab553a59a6": "Aucun fil pour l’instant. Démarrez un fil, il apparaîtra ici.",
-  "54e271e7b0c1deed": "Aucun fil ne correspond à ces filtres.",
-  "5d7b20110645af45": "Déposer pour archiver",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -9675,12 +9592,15 @@
   "3cbd419a20b64b9d": "Contexte et utilisation",
   "c21bd3b623ec4410": ["Contexte ", ["usage"], ", afficher l'utilisation"],
   "138d54dd776dd658": "Ce qui remplit le contexte",
+  "f70dcd91536eb023": "Fenêtre de contexte",
   "bc3fe77f9122bf9f": [["percent"], " utilisé"],
   "7acd6c997188ddea": ["Outils MCP (", ["count"], ")"],
   "ed1c2f8005bf4b7c": "Chargé à la demande",
   "d5b3e21c25254c39": "Calcul…",
+  "84173d68900b5a55": "Messages",
   "af8cf253663d2106": "Instructions système",
   "ffe8a8c4ad4d3c6a": "Instructions de p0code",
+  "efe68a5abe55a3c9": "Outils MCP",
   "33ca2955ef490a23": "Espace libre",
   "0a260bad94686c59": "Hors de la fenêtre",
   "9b67559901c633b8": "Estimation",
@@ -10461,10 +10381,8 @@
   "0e88ab9f5175886c": [["item"], " déposé sur ", ["target"], "."],
   "01c4c228140e4c4d": ["Déplacer ", ["name"]],
   "3ed9c97f8d57c3ee": "Détails du fil",
-  "f70dcd91536eb023": "Fenêtre de contexte",
   "d52e5e8f5892edad": "Contexte",
   "dd447f5d45485234": [["usedTokens"], " tokens utilisés"],
-  "efe68a5abe55a3c9": "Outils MCP",
   "4f8fb2b6c9670148": "Outils MCP (différés)",
   "43c5fbd02c6f330a": "Afficher moins",
   "28d123ab4d64cf98": [
@@ -10959,6 +10877,7 @@
   "1879b8ed43369156": "Limite d’utilisation atteinte.",
   "f6d3932712b66fe8": [["label"], ", échec de l’appel d’outil"],
   "e294915783acc627": "Échec de l’appel d’outil",
+  "8ecb601325fea12b": ["Ouvrir ", ["title"]],
   "bbe34284050132a0": "Ouvrir le fil créé",
   "8fb2556815ae2a75": "Ouvrir le fil du sous-agent",
   "d75cf9ecf4f0be12": [
@@ -11677,6 +11596,7 @@
   "8a93e58d6891b837": "Clos",
   "6f1c7414253a4eeb": "Réouverture...",
   "728c07da35340d07": "Rouvrir",
+  "a94e98bb5f6ae323": "Sorti du report",
   "cbf009f1ebed77fd": "Ce fournisseur ne permet pas d’annuler l’historique de conversation. Démarrez plutôt un nouveau fil.",
   "9f12d507f01db6a8": [
     "Reconnectez ",
@@ -12521,13 +12441,13 @@
   "920a5aff23fb3601": "Impossible d’actualiser ce ticket",
   "3ae8121f7b01bef0": "Titre du ticket",
   "133d7c7d7e275e56": "Modifier le titre",
+  "43fd78982dfdb01f": "Description",
+  "5409427d66947407": "Modifier la description",
+  "0b1272e86761a7d9": "_Aucune description fournie._",
   "92e0c20d16914811": "Libellés",
   "ceb04aa7bec4922a": "La modification des libellés nécessite un accès de triage sur ce gestionnaire de tickets.",
   "d37430d49c7b81e2": "Assignés",
   "6c153c606975ca7d": "La modification des assignés nécessite un accès de triage sur ce gestionnaire de tickets.",
-  "43fd78982dfdb01f": "Description",
-  "5409427d66947407": "Modifier la description",
-  "0b1272e86761a7d9": "_Aucune description fournie._",
   "7a35b2050efbd057": ["Activité (", ["count"], ")"],
   "7bab2b82defa0500": "Vous ne pouvez pas commenter ici.",
   "516def6f5a881e00": "Ferme ce ticket",
@@ -15115,6 +15035,10 @@
     ["providerName"],
     "."
   ],
+  "c25af012d8b60677": "Ouverte",
+  "5fff69737b24d87d": "Brouillon",
+  "bcdbd67c1aa33eca": "Fermée",
+  "a47b852425d1385a": "Fusionnée",
   "1b604ba15b1939c0": "Ouvrir sur l’hôte",
   "90affb45e8855742": ["Ouvrir sur ", ["host"]],
   "3e8600bbd366d3b6": "Copier le lien",
@@ -15620,15 +15544,15 @@
   "d63271c7d563fbea": "Supprimer",
   "a71dbfe78544267d": ["Supprimer ", ["title"]],
   "e2bc2d1444889418": "Échec de l’action sur le fil archivé",
-  "b248f0d328e78d43": "Chargement des fils archivés",
-  "27c561953cf60eb0": "Impossible de charger les fils archivés",
   "e15dec65e9af7991": "Aucun fil archivé",
-  "d0091af66f464127": "Vérification des environnements connectés.",
   "de02a440be900529": "Les fils que vous archivez restent ici et peuvent être restaurés à tout moment.",
   "478049513e5dde48": "Archiver un fil",
   "f0e943bdf993c7da": "Depuis son menu dans la barre latérale.",
   "96e36e0333af5535": "Fils clos",
   "ce399c8daf2eb57c": "Retiré de Clos.",
+  "b248f0d328e78d43": "Chargement des fils archivés",
+  "27c561953cf60eb0": "Impossible de charger les fils archivés",
+  "d0091af66f464127": "Vérification des environnements connectés.",
   "5792186af998d39a": [
     "Archivé ",
     {
@@ -15641,6 +15565,10 @@
       "v": "v"
     }
   ],
+  "6926af8ef81aa40a": "Ordinateur de bureau",
+  "e29138233134f2b1": "Mobile",
+  "b496347fa0c25ab7": "Tablette",
+  "cf351d5d12aa11e4": "Bot",
   "71b051cc106b540c": [
     [
       "count",
@@ -15675,10 +15603,6 @@
   "923433741e1c10a2": "Connecté",
   "4c036a30f07c7caf": ["Dernière connexion à ", ["time"]],
   "3590f38baae16865": "Pas encore connecté.",
-  "6926af8ef81aa40a": "Ordinateur de bureau",
-  "e29138233134f2b1": "Mobile",
-  "b496347fa0c25ab7": "Tablette",
-  "cf351d5d12aa11e4": "Bot",
   "3d9febf0b185622d": "Portées du client",
   "c01765f188188dcf": "Échec de la création de l’URL d’appairage.",
   "78664316c3e044ca": "Impossible de créer l’URL d’appairage",
@@ -17726,7 +17650,6 @@
   "51bd15d8252ba5c0": "Sélecteur de fichiers : afficher/masquer",
   "cee9ef2f56b8a6fe": "Recherche dans le projet : afficher/masquer",
   "f5ba039534aba954": "Utilisation : Afficher ou masquer",
-  "48f4971f7518adcc": "Tableau des agents : basculer",
   "29da4b42e31e8c18": "Thème : sélectionner",
   "3c179a2c2a4a2564": "Apparence : alterner",
   "449933c77742c8b0": "Profil de compte : alterner",
@@ -20017,6 +19940,7 @@
   "d797fbfe831c7e34": "Ouvrir tous les environnements",
   "f8b3f2e302dc515d": "Portée des environnements",
   "6cecf6b05caea42f": "Aucun environnement",
+  "51bac5d7ec223674": "Tous les environnements",
   "6a89b55580e58502": "Rechercher des environnements",
   "70443e30b2fc80c8": "Portée des checkouts",
   "123cfce37039602e": "Checkout indisponible",
@@ -21810,6 +21734,7 @@
   "0d056a98f0a43182": "La clé de regroupement doit contenir un espace réservé de requête valide.",
   "29b296900c01419b": "Paramètres du webhook non valides",
   "8e946af2ec660847": "La fenêtre de regroupement doit être un nombre entier de secondes entre 10 et 3600.",
+  "72dba8a6224b38cf": "Exécution échouée",
   "a24cfa941c8517d5": "Doublon",
   "e41c3578557b5093": "Regroupée",
   "f8eddc4f38cb578f": "Filtrée",
@@ -22996,6 +22921,7 @@
   "05df841368f3c7ec": "Certains environnements n’ont pas pu signaler leur utilisation",
   "d66fb5526257009b": "Analyse…",
   "9e0cde6ba449c59f": "Prêt",
+  "cd31d4062208981f": "Tous les fournisseurs",
   "8a34e6f68c332c58": "Aucun fournisseur",
   "ad11c55af6f82c01": [
     [
@@ -23566,7 +23492,6 @@
     "."
   ],
   "6040ce23a9b8e298": "Tours d’agent",
-  "84173d68900b5a55": "Messages",
   "9064e4d7d19a2d66": "Jours actifs",
   "9f53b85d5cd4d9e7": [["month"], " a été votre mois le plus chargé."],
   "48030b6fcc6c490d": "Plus longue série",
