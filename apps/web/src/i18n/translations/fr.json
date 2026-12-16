@@ -12062,6 +12062,7 @@
   "d3712f31ab236465": "Ce fichier n’est pas disponible.",
   "7cf00bd57f039338": "Fichier",
   "d78cfeb7477ba03b": "Cette connexion ne peut pas lire les fichiers de l’hôte.",
+  "f6bed254558d0a81": "Ouvrir dans l’application par défaut",
   "9fff0b93f46f5dc7": "Ouvrir le fichier dans le navigateur d’aperçu",
   "66d2a0e6e11d4d16": "Masquer l’explorateur de fichiers",
   "7d27e8133c7cd702": "Afficher l’explorateur de fichiers",
@@ -17466,10 +17467,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Effacer la recherche",
   "5c38d867a92d1716": "Inactif",
+  "7c16da895b8f6c2a": "Mettre à jour",
   "9b8d008925334ed3": "Aucun plugin installé.",
   "a4e869fdd18b91ec": "Impossible de vérifier les mises à jour du catalogue. Actualisez la liste pour réessayer.",
   "8e0a660b2024880f": "Recherche de mises à jour…",
   "148fafade9647bcb": "Aucun plugin correspondant.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Mettre à jour",
   "0f186b0acaa504df": [
     "La version ",
@@ -19283,7 +19286,6 @@
     ]
   ],
   "356a351409aa54b5": ["serveur ", ["label"]],
-  "7c16da895b8f6c2a": "Mettre à jour",
   "36fe056f9e13d36f": ["Désépingler ", ["label"]],
   "b71568956ab7ff02": ["Épingler ", ["label"]],
   "b0c86b3130480d20": ["Éteindre ", ["label"]],

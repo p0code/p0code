@@ -13038,6 +13038,7 @@
   "d3712f31ab236465": "Ten plik jest niedostępny.",
   "7cf00bd57f039338": "Plik",
   "d78cfeb7477ba03b": "To połączenie nie może odczytać plików hosta.",
+  "f6bed254558d0a81": "Otwórz w domyślnej aplikacji",
   "9fff0b93f46f5dc7": "Otwórz plik w przeglądarce podglądu",
   "66d2a0e6e11d4d16": "Ukryj eksplorator plików",
   "7d27e8133c7cd702": "Pokaż eksplorator plików",
@@ -18803,10 +18804,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Wyczyść wyszukiwanie",
   "5c38d867a92d1716": "Inactive",
+  "7c16da895b8f6c2a": "Zaktualizuj",
   "9b8d008925334ed3": "Jeszcze nie zainstalowano wtyczek.",
   "a4e869fdd18b91ec": "Nie udało się sprawdzić aktualizacji w katalogu. Odśwież listę, aby spróbować ponownie.",
   "8e0a660b2024880f": "Sprawdzanie aktualizacji…",
   "148fafade9647bcb": "Brak pasujących wtyczek.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Aktualizuj",
   "0f186b0acaa504df": [
     "Wersja ",
@@ -20621,7 +20624,6 @@
     ]
   ],
   "356a351409aa54b5": ["Serwer ", ["label"]],
-  "7c16da895b8f6c2a": "Zaktualizuj",
   "36fe056f9e13d36f": ["Odepnij ", ["label"]],
   "b71568956ab7ff02": ["Przypnij ", ["label"]],
   "b0c86b3130480d20": ["Wyłącz ", ["label"]],

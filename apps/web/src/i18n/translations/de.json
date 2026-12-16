@@ -12102,6 +12102,7 @@
   "d3712f31ab236465": "Diese Datei ist nicht verfügbar.",
   "7cf00bd57f039338": "Datei",
   "d78cfeb7477ba03b": "Diese Verbindung kann keine Host-Dateien lesen.",
+  "f6bed254558d0a81": "Mit Standard-App öffnen",
   "9fff0b93f46f5dc7": "Datei im Vorschaubrowser öffnen",
   "66d2a0e6e11d4d16": "Datei-Explorer ausblenden",
   "7d27e8133c7cd702": "Datei-Explorer anzeigen",
@@ -17460,10 +17461,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Suche löschen",
   "5c38d867a92d1716": "Inaktiv",
+  "7c16da895b8f6c2a": "Aktualisieren",
   "9b8d008925334ed3": "Noch keine Plugins installiert.",
   "a4e869fdd18b91ec": "Katalogupdates konnten nicht geprüft werden. Aktualisiere die Liste erneut.",
   "8e0a660b2024880f": "Suche nach Updates…",
   "148fafade9647bcb": "Keine passenden Plugins.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Aktualisieren",
   "0f186b0acaa504df": [
     "Version ",
@@ -19248,7 +19251,6 @@
     ]
   ],
   "356a351409aa54b5": ["Server ", ["label"]],
-  "7c16da895b8f6c2a": "Aktualisieren",
   "36fe056f9e13d36f": [["label"], " loslösen"],
   "b71568956ab7ff02": [["label"], " anheften"],
   "b0c86b3130480d20": [["label"], " ausschalten"],

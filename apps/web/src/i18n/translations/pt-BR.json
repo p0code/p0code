@@ -12027,6 +12027,7 @@
   "d3712f31ab236465": "Este arquivo não está disponível.",
   "7cf00bd57f039338": "Arquivo",
   "d78cfeb7477ba03b": "Esta conexão não pode ler arquivos do host.",
+  "f6bed254558d0a81": "Abrir no aplicativo padrão",
   "9fff0b93f46f5dc7": "Abrir o arquivo no navegador de pré-visualização",
   "66d2a0e6e11d4d16": "Ocultar o explorador de arquivos",
   "7d27e8133c7cd702": "Mostrar o explorador de arquivos",
@@ -17424,10 +17425,12 @@
   "92ef720987bc2a06": "Search plugins",
   "7396d44bd1e6a2d7": "Limpar busca",
   "5c38d867a92d1716": "Inativo",
+  "7c16da895b8f6c2a": "Atualizar",
   "9b8d008925334ed3": "Nenhum plugin instalado.",
   "a4e869fdd18b91ec": "Não foi possível verificar as atualizações do catálogo. Atualize a lista para tentar novamente.",
   "8e0a660b2024880f": "Verificando atualizações…",
   "148fafade9647bcb": "Nenhum plugin correspondente.",
+  "3fe9728594a7340c": "Clear filters",
   "6b1da89bf7daab6e": "Atualizar",
   "0f186b0acaa504df": [
     "A versão ",
@@ -19219,7 +19222,6 @@
     ]
   ],
   "356a351409aa54b5": ["servidor ", ["label"]],
-  "7c16da895b8f6c2a": "Atualizar",
   "36fe056f9e13d36f": ["Desafixar ", ["label"]],
   "b71568956ab7ff02": ["Fixar ", ["label"]],
   "b0c86b3130480d20": ["Desligar ", ["label"]],
