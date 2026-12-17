@@ -69,7 +69,7 @@ See the [provider guides](./install.md#providers) for setup and provider-specifi
 
 ## Bring your own permission reviewer
 
-On the machine running p0code, set `P0CODE_PERMISSION_REVIEWER` to the absolute path of a trusted executable and restart the server. Select **Auto** in the thread's Permissions menu. Unset the variable and restart to disable the hook. It is off by default.
+On the machine running p0code, set `P0CODE_PERMISSION_REVIEWER` to the absolute path of a trusted executable and restart the server. On desktop or mobile, select the machine in **Settings → Threads** and turn on **Custom permission reviewer** under **Approvals**. Select **Auto** in the thread's Permissions menu. Turning the switch off also stops pending reviews from granting approval. Unset the variable and restart to disable the hook. It is off by default.
 
 This applies to **every Auto thread on that server**. The reviewer gets the approval text, which may contain private commands, paths or secrets. Keep the executable, its dependencies and credentials outside agent-writable folders. Only use a cloud reviewer if you trust it with this data. The hook sees requests that reach p0code after provider checks. It cannot intercept actions the provider runs without asking.
 

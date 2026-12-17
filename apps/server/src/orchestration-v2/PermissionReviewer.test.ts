@@ -1,6 +1,12 @@
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { expect, it } from "@effect/vitest";
-import { ThreadId, RuntimeRequestId, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ThreadId,
+  RuntimeRequestId,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -15,6 +21,8 @@ const threadId = ThreadId.make("thread");
 const requestId = RuntimeRequestId.make("request");
 const modes = { runtimeMode: "auto", interactionMode: "default" };
 const cases = [
+  { name: "respects disabled settings", off: true, manualOnly: true },
+  { name: "ignores a verdict after disabling the reviewer", pause: true },
   { name: "allows once even with two notifications", allow: true },
   { name: "leaves unclear responses pending", reply: "allow-once or ask" },
   { name: "ignores failed reviewers", code: 1 },
@@ -50,6 +58,12 @@ it.effect.each(cases)("$name", (test) =>
     } as unknown as OrchestrationV2DomainEvent;
     const services = Layer.mergeAll(
       NodePath.layer,
+      Layer.mock(ServerSettingsService)({
+        getSettings: Effect.sync(() => ({
+          ...DEFAULT_SERVER_SETTINGS,
+          permissionReviewerEnabled: !test.off && !(test.pause && calls.length > 0),
+        })),
+      }),
       Layer.succeed(
         ConfigProvider.ConfigProvider,
         ConfigProvider.fromUnknown({

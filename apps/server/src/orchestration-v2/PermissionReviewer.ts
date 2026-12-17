@@ -5,7 +5,8 @@ import {
   type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
-import * as Config from "effect/Config";
+import { permissionReviewerPath } from "../permissionReviewerConfig.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -19,17 +20,10 @@ const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 // Never run a command supplied by a repository, provider or connected client.
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
-    const executable = yield* Config.String("P0CODE_PERMISSION_REVIEWER").pipe(
-      Config.withDefault(""),
-    );
+    const executable = yield* permissionReviewerPath;
     if (!executable) return;
+    const settings = yield* ServerSettingsService;
     const path = yield* Path.Path;
-    if (!path.isAbsolute(executable)) {
-      yield* Effect.logWarning(
-        "P0CODE_PERMISSION_REVIEWER must be an absolute path. Keeping manual approvals.",
-      );
-      return;
-    }
     const engine = yield* OrchestratorV2;
     const store = yield* ProjectionStoreV2;
     const runner = yield* ProcessRunner.ProcessRunner;
@@ -40,6 +34,7 @@ export const layer = Layer.effectDiscard(
       threadId: ThreadId,
       requestId: RuntimeRequestId,
     ) {
+      if (!(yield* settings.getSettings).permissionReviewerEnabled) return null;
       const { request, item, node } = yield* store.getRuntimeResponseContext(threadId, requestId);
       if (
         request?.status !== "pending" ||
