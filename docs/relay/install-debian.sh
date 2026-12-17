@@ -13,6 +13,7 @@
 #   P0CODE_REF         branch or tag to install (default: main)
 # Setup notes: docs/operations/02_relay-setup.md
 set -euo pipefail
+export LC_ALL=C.UTF-8
 
 REPO="${P0CODE_REPO:-https://github.com/p0code/p0code}"
 REF="${P0CODE_REF:-main}"
@@ -45,7 +46,7 @@ command -v systemctl >/dev/null || die "systemd is required."
 say "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils >/dev/null
+apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils libatomic1 >/dev/null
 
 install_node() {
   local arch
@@ -77,6 +78,7 @@ install_node() {
   rm -rf "$tmp"
 }
 install_node
+/usr/local/bin/node --version || die "Node could not start. Check its shared libraries with ldd /usr/local/bin/node."
 
 if [ ! -f "$ENV_FILE" ]; then
   [ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname"

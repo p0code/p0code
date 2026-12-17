@@ -119,6 +119,8 @@ For a Debian VM or server, run the installer it uses directly, as root:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install-debian.sh)"
 ```
 
+**Recover an interrupted Proxmox installation.** If the container exists and setup stopped after writing its settings, run `pct list` on the host. Find `p0code-relay` and enter it with `pct enter ID`, replacing ID with its number. Inside that container, run the Debian command above with `RELAY_ADMIN_USER=admin` before `bash`. This installs missing packages such as `libatomic1`, reuses the saved hostname, and prompts for the password if admin was never created.
+
 Both take their answers from the environment too (`RELAY_HOST`, `RELAY_ACME_EMAIL`,
 `RELAY_ADMIN_USER`, and on Proxmox `CTID`, `STORAGE`, `BRIDGE`, `IP`, `GATEWAY`, `CORES`, `MEMORY`,
 `DISK`); the comments at the top of each script list them. What the install leaves behind:
