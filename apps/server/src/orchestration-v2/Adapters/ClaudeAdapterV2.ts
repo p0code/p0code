@@ -5384,6 +5384,7 @@ export function claudeApprovalPresentation(input: {
   >;
 }): {
   readonly reason?: string;
+  readonly manualReviewOnly?: boolean;
   readonly fullAccessOverride?: ProviderApprovalFullAccessOverride;
   readonly options?: ReadonlyArray<ProviderApprovalOption>;
 } {
@@ -5402,6 +5403,11 @@ export function claudeApprovalPresentation(input: {
         : "ask_rule";
   return {
     ...(reason === "" || reason === input.prompt ? {} : { reason }),
+    ...(input.permissionMode !== "bypassPermissions" &&
+    (input.callbackOptions.matchedAskRule !== undefined ||
+      input.callbackOptions.suppressAlwaysAllowRule === true)
+      ? { manualReviewOnly: true }
+      : {}),
     ...(fullAccessOverride === undefined ? {} : { fullAccessOverride }),
     ...(input.callbackOptions.suppressAlwaysAllowRule === true
       ? { options: CLAUDE_NO_STANDING_GRANT_OPTIONS }
