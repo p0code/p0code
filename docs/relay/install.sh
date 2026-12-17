@@ -8,6 +8,16 @@ ask() {
   IFS= read -r "$1" </dev/tty || die "Run this installer from an interactive terminal."
 }
 main() {
+  if command -v pct >/dev/null && command -v pveam >/dev/null; then
+    echo "Proxmox VE detected. The relay will run in a new unprivileged Debian container."
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    curl -fsSL --retry 2 "${P0CODE_RAW:-https://raw.githubusercontent.com/p0code/p0code/${P0CODE_REF:-main}}/docs/relay/proxmox.sh" -o "$tmp/proxmox.sh"
+    # curl | bash consumes stdin. Keep the guest setup prompts on the host console.
+    RELAY_ADMIN_USER="${RELAY_ADMIN_USER-admin}" RELAY_ACME_EMAIL="${RELAY_ACME_EMAIL-}" \
+      bash "$tmp/proxmox.sh" </dev/tty
+    return
+  fi
   docker compose version >/dev/null || die "Install Docker with Compose first."
   docker info >/dev/null || die "Start Docker and use an account with Docker access."
   ref=${P0CODE_REF:-main}

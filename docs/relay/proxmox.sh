@@ -33,7 +33,9 @@ command -v pct >/dev/null && command -v pveam >/dev/null || die "Run this on a P
 first_storage() { pvesm status -content "$1" 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}'; }
 
 [ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname"
-[ -n "$RELAY_HOST" ] || die "A relay hostname is required."
+RELAY_HOST=${RELAY_HOST#https://}
+RELAY_HOST=${RELAY_HOST%/}
+[[ "$RELAY_HOST" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$ ]] || die "Enter a DNS hostname without a path or port."
 relay_host_lower="$(printf '%s' "$RELAY_HOST" | tr '[:upper:]' '[:lower:]')"
 case "$relay_host_lower" in
   example.com | *.example.com | example.net | *.example.net | example.org | *.example.org)
@@ -42,6 +44,10 @@ case "$relay_host_lower" in
 esac
 [ -n "${RELAY_ACME_EMAIL+set}" ] || ask RELAY_ACME_EMAIL "ACME email for its certificate (optional)"
 [ -n "${RELAY_ADMIN_USER+set}" ] || ask RELAY_ADMIN_USER "Relay account to create (optional)"
+if [ -t 0 ] && [ -z "${RELAY_DEPLOY_SERVERS+set}" ]; then
+  ask RELAY_DEPLOY_SERVERS "Optional p0server panel URL (Enter to skip)"
+fi
+[[ -z "${RELAY_DEPLOY_SERVERS:-}" || "$RELAY_DEPLOY_SERVERS" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || die "Use the HTTPS panel address without a token."
 if [ -n "$RELAY_ADMIN_USER" ] && [ -z "${P0_RELAY_USER_PASSWORD:-}" ]; then
   while :; do
     read -r -s -p "Password for $RELAY_ADMIN_USER (12+ characters): " P0_RELAY_USER_PASSWORD
@@ -63,6 +69,14 @@ if [ "$IP" != dhcp ] && [ -z "${GATEWAY:-}" ]; then ask GATEWAY "Gateway"; fi
 [ -n "$STORAGE" ] || die "No active storage accepts containers; set STORAGE."
 [ -n "$TEMPLATE_STORAGE" ] || die "No active storage accepts templates; set TEMPLATE_STORAGE."
 pct status "$CTID" >/dev/null 2>&1 && die "Container $CTID already exists; set CTID."
+
+if pct list | awk -v name="$CT_HOSTNAME" 'NR>1 && $NF==name {found=1} END {exit !found}'; then
+  die "A container named $CT_HOSTNAME already exists. Run pct list to find it. Update an installed relay with pct exec ID -- p0code-relay-update."
+fi
+installer="$(mktemp)"
+trap 'rm -f "$installer"' EXIT
+curl -fsSL --retry 2 "$RAW/docs/relay/install-debian.sh" -o "$installer"
+bash -n "$installer"
 
 say "Finding the latest Debian template"
 pveam update >/dev/null || true
@@ -99,18 +113,16 @@ done
 pct exec "$CTID" -- getent hosts github.com >/dev/null 2>&1 ||
   die "Container $CTID has no network or DNS. Check BRIDGE and IP, then run install-debian.sh inside it, or remove it with: pct destroy $CTID --force"
 
-installer="$(mktemp)"
-trap 'rm -f "$installer"' EXIT
-curl -fsSL "$RAW/docs/relay/install-debian.sh" -o "$installer"
 pct push "$CTID" "$installer" /root/install-relay.sh --perms 0700
 
 # The password goes over stdin so it never shows in a process list.
 printf '%s\n' "${P0_RELAY_USER_PASSWORD:-}" | pct exec "$CTID" -- env \
   RELAY_HOST="$RELAY_HOST" \
+  RELAY_DEPLOY_SERVERS="${RELAY_DEPLOY_SERVERS:-}" \
   RELAY_ACME_EMAIL="$RELAY_ACME_EMAIL" \
   RELAY_ADMIN_USER="$RELAY_ADMIN_USER" \
   P0CODE_REF="$REF" \
   bash -c 'IFS= read -r P0_RELAY_USER_PASSWORD; export P0_RELAY_USER_PASSWORD; exec bash /root/install-relay.sh </dev/null'
 
 echo
-say "Container $CTID is ready. Shell: pct enter $CTID   ·   Update: pct exec $CTID -- p0code-relay-update"
+say "Container $CTID created. Shell: pct enter $CTID   ·   Update: pct exec $CTID -- p0code-relay-update"

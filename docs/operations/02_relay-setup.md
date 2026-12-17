@@ -4,17 +4,21 @@
 
 ## Quick start
 
-1. Pick a server with Docker Compose and free TCP ports **80 and 443**. Use a separate IP if Caddy or another web server already uses those ports.
+1. Use a Proxmox VE host or a server with Docker Compose. The relay needs public TCP ports **80 and 443**. Use a separate IP if Caddy or another web server already uses those ports.
 2. Point two DNS records at that IP, e.g. `relay.yourdomain.com` and `*.relay.yourdomain.com`. Use DNS only, with proxying off.
-3. Run this on that server.
+3. Run this on the server. On Proxmox, run it as root in the host shell.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install.sh | bash
 ```
 
-Enter the hostname, optionally the p0server panel URL, and a new password for **admin**. Never paste a p0server access token into the installer. Every enrolled machine can see the advertised panel URL. The installer creates `~/p0code-relay`, starts Compose, and checks HTTPS. If the image is unavailable it builds locally.
+Enter the hostname, optionally the p0server panel URL, and a new password for **admin**. Never paste a p0server access token into the installer. Every enrolled machine can see the advertised panel URL.
 
-When you see **Ready**, open **Settings → Sharing & access → Self-hosted relay** on each machine. Enter the HTTPS relay URL, **admin**, and your password. Pair a machine under **Settings → Environments → Add**. After installation, run `docker compose up -d` from `~/p0code-relay` to start it again.
+**Proxmox** automatically creates an unprivileged Debian container on `vmbr0`. No Docker is needed. Press Enter for DHCP, then reserve the container address on your router. Forward ports 80 and 443 to the container. If DNS was missing during setup, run `pct exec ID -- systemctl restart p0code-relay` after configuring it, replacing ID with the container number.
+
+**Docker** creates `~/p0code-relay`, starts Compose, and checks HTTPS. If the image is unavailable it builds locally.
+
+Once the relay is running, open **Settings → Sharing & access → Self-hosted relay** on each machine. Enter the HTTPS relay URL, **admin**, and your password. Pair a machine under **Settings → Environments → Add**. On Docker, run `docker compose up -d` from `~/p0code-relay` to start it again.
 
 ## Advanced setup
 

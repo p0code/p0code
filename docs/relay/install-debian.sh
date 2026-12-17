@@ -88,12 +88,16 @@ if [ ! -f "$ENV_FILE" ]; then
       ;;
   esac
   [ -n "${RELAY_ACME_EMAIL+set}" ] || ask RELAY_ACME_EMAIL "ACME email for its certificate (optional)"
+  [[ "$RELAY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]] || die "Invalid relay hostname."
+  [[ "${RELAY_ACME_EMAIL:-}" =~ ^[a-zA-Z0-9_.+@%-]*$ ]] || die "Invalid certificate email."
+  [[ -z "${RELAY_DEPLOY_SERVERS:-}" || "$RELAY_DEPLOY_SERVERS" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || die "Invalid deploy server origin."
   say "Writing $ENV_FILE"
   umask 077
   cat >"$ENV_FILE" <<EOF
 # p0code relay settings. Restart after changes: systemctl restart $SERVICE
 # All options: docs/operations/02_relay-setup.md
 RELAY_HOST=$RELAY_HOST
+RELAY_DEPLOY_SERVERS=${RELAY_DEPLOY_SERVERS:-}
 RELAY_ACME_EMAIL=${RELAY_ACME_EMAIL:-}
 RELAY_STATE=$DATA/state.sqlite
 RELAY_CERT_DIR=$DATA/certs
@@ -252,7 +256,7 @@ Before environments can link:
   1. DNS: point A records for $RELAY_HOST and *.$RELAY_HOST at your public IP.
   2. Router: forward TCP 80 and 443 straight to this machine (${addresses:-its LAN address}).
      No reverse proxy or CDN in front: TLS must reach the relay untouched.
-  3. In p0code: Settings → Connections → Self-hosted relay → Link relay, with https://$RELAY_HOST
+  3. In p0code: Settings → Sharing & access → Self-hosted relay → Link relay, with https://$RELAY_HOST
      and your relay account.
 EOF
 if [ "$started" != true ]; then
