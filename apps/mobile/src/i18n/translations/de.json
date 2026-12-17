@@ -6889,6 +6889,7 @@
   "82d9625338708d43": "Einstellungen öffnen",
   "01b45ad6a6f25940": "Ungültiger QR-Code",
   "67fd501fd7aa6a46": "Der gescannte QR-Code wurde nicht erkannt.",
+  "634c3bf3256ddea8": "Gib den Kopplungscode von deinem Computer ein.",
   "877d23da0f53cfc1": "Verbindung fehlgeschlagen. Prüfe die Serveradresse und versuche es erneut.",
   "5cfe84c84ebab779": ["Mit ", ["environment"], " verbinden"],
   "151bdbc3fd1566aa": "Umgebung hinzufügen",
