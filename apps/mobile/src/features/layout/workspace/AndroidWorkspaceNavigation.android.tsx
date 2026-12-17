@@ -1,3 +1,4 @@
+import { dismissKeyboard } from "../../keyboard/dismissKeyboard";
 import {
   NAVIGATION_TAB_LABELS,
   selectedNavigationTab,
@@ -7,7 +8,6 @@ import { requireNativeView } from "expo";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { CommonActions, useNavigation } from "@react-navigation/native";
 import {
-  Keyboard,
   processColor,
   useWindowDimensions,
   View,
@@ -155,7 +155,7 @@ export function AndroidWorkspaceNavigation(props: {
         actionColor={nativeColor(colors["--color-primary"])}
         actionContentColor={nativeColor(colors["--color-primary-foreground"])}
         onTabSelected={(event) => {
-          Keyboard.dismiss();
+          dismissKeyboard();
           const tab = event.nativeEvent.tab;
           if (tab !== "settings") workspace.dispatch({ type: "select", tab });
           // Reset the root stack even when a nested settings navigator has focus.
@@ -179,7 +179,7 @@ export function AndroidWorkspaceNavigation(props: {
           props.onSelect?.();
         }}
         onNewThread={() => {
-          Keyboard.dismiss();
+          dismissKeyboard();
           props.onNewThread();
         }}
         onOverlayChange={(event) => props.onOverlayChange?.(event.nativeEvent.overlay)}
