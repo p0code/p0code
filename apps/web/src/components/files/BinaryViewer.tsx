@@ -141,6 +141,7 @@ export default function BinaryViewer(props: {
   const activeEntryIdRef = useRef<number | null>(null);
   const archiveHeaderRef = useRef<HTMLDivElement | null>(null);
   const archiveListRef = useRef<HTMLDivElement | null>(null);
+  const archiveMemberScrollTopRef = useRef(0);
   const send = (request: BinaryWorkerRequest) => {
     setBusy(true);
     setError(null);
@@ -322,9 +323,10 @@ export default function BinaryViewer(props: {
                 if (selectedPath) setSelectedPath(null);
                 else setFolder(nextFolder);
               });
-              if (reachesRoot) {
-                archiveListRef.current?.focus({ preventScroll: true });
-              }
+              // The list unmounts while a member is open, so restore where the user left it.
+              const list = archiveListRef.current;
+              if (selectedPath && list) list.scrollTop = archiveMemberScrollTopRef.current;
+              if (reachesRoot) list?.focus({ preventScroll: true });
             }}
           >
             <ChevronLeftIcon className="size-3.5" />
@@ -464,6 +466,8 @@ export default function BinaryViewer(props: {
                         flushSync(() => {
                           if (item.directory) setFolder(`${item.path}/`);
                           else {
+                            archiveMemberScrollTopRef.current =
+                              archiveListRef.current?.scrollTop ?? 0;
                             const id = ++nextEntryIdRef.current;
                             activeEntryIdRef.current = id;
                             setSelectedPath(item.path);
