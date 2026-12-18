@@ -154,7 +154,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
     return {
       url,
       auth,
-      /** Its settings, as for turning its Linked environments beta off. */
+      /** Its settings, as for turning its Linked environments setting off. */
       settings: Context.get(authContext, ServerSettings.ServerSettingsService),
       descriptor,
       bearers,

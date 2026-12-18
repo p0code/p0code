@@ -45,6 +45,16 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("keeps machine access controls out of Labs and background compaction in Labs", () => {
+    for (const query of ["Guest links", "Allow linked environments"]) {
+      expect(searchSettings(query)).toContainEqual(
+        expect.objectContaining({ to: "/settings/access" }),
+      );
+      expect(searchSettings(query).some((item) => item.to === "/settings/labs")).toBe(false);
+    }
+    expect(searchSettings("Background compaction")[0]?.to).toBe("/settings/labs");
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);

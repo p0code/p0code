@@ -8,7 +8,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
-import { useSearch } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
@@ -23,6 +23,7 @@ import {
   allowsPreviewTunnel,
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  AuthSettingsWriteScope,
   type AuthClientSession,
   AuthEnvironmentMaintainScope,
   type AuthPairingCredentialResult,
@@ -437,6 +438,7 @@ function ConnectionsSettingsContent({
     (state) => state.setDefaultAdvertisedEndpointKey,
   );
   const canReadAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessReadScope);
+  const canWriteSettings = useEnvironmentScope(accessEnvironmentId, AuthSettingsWriteScope);
   const canWriteAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope);
   const canReadRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayReadScope);
   const canConfigureBridge = useEnvironmentScope(accessEnvironmentId, AuthRelayConfigureScope);
@@ -1274,6 +1276,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     />
   ) : null;
   const accessPolicy = accessServerConfig?.managedPolicy;
+  const guestDenial = accessServerConfig?.settings.guestSharingEnabled
+    ? undefined
+    : managedCapabilityDenial(accessPolicy, "connect", m);
   const previewTunnelDenial =
     managedCapabilityDenial(accessPolicy, "previewTunnel", m) ??
     (accessPolicy !== undefined && isManagedSettingPath(accessPolicy, "enablePreviewTunnel")
@@ -1406,6 +1411,56 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
             {isPrimaryAccess && accessEnvironment ? (
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
+            ) : null}
+            {accessServerConfig ? (
+              <SettingsRow
+                title={searchableSetting("guest-links").title}
+                description={gt`Share individual threads with guests. Guests can watch live and send messages you approve. Turning this off pauses all guest links.`}
+                managed={guestDenial}
+                settingKeys={["guestSharingEnabled"]}
+                control={
+                  <Switch
+                    checked={accessServerConfig.settings.guestSharingEnabled}
+                    disabled={
+                      !canWriteSettings ||
+                      Boolean(guestDenial) ||
+                      isManagedSettingPath(accessPolicy, "guestSharingEnabled")
+                    }
+                    aria-label={gt`Guest links`}
+                    onCheckedChange={(enabled) =>
+                      void updateAccessSettings({ guestSharingEnabled: enabled })
+                    }
+                  />
+                }
+              />
+            ) : null}
+            {accessServerConfig?.environment.capabilities.peerLinks ? (
+              <SettingsRow
+                title={searchableSetting("allow-linked-environments").title}
+                description={
+                  <T>
+                    Let agents work across machines you link in{" "}
+                    <Link to="/settings/connections" className="underline underline-offset-2">
+                      Connections
+                    </Link>
+                    . Turning this off blocks new work over links. Running tasks finish.
+                  </T>
+                }
+                settingKeys={["linkedEnvironmentsEnabled"]}
+                control={
+                  <Switch
+                    checked={accessServerConfig.settings.linkedEnvironmentsEnabled}
+                    disabled={
+                      !canWriteSettings ||
+                      isManagedSettingPath(accessPolicy, "linkedEnvironmentsEnabled")
+                    }
+                    aria-label={gt`Linked environments`}
+                    onCheckedChange={(enabled) =>
+                      void updateAccessSettings({ linkedEnvironmentsEnabled: enabled })
+                    }
+                  />
+                }
+              />
             ) : null}
             {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
               <SettingsRow

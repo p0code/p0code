@@ -193,6 +193,8 @@ export function managedCapabilityDenial(
     : undefined;
 }
 
+export const backgroundCompactionDescription = msg`Prepare context while the agent works with ${{ providers: "Codex, Claude, Pi, OpenCode 1.x" }}. Summaries can use tokens even if you never need them. For ${{ openCode: "OpenCode 2.3.1+" }}, changes apply the next time p0code starts the server. Codex requires remote compaction v2 and applies changes on the next turn.`;
+
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string | Msg> = {
   default: msg("Use default"),
   onReturn: msg("When you return"),

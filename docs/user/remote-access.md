@@ -401,12 +401,12 @@ threads on an environment through its MCP server. See
 
 ## Link another environment
 
-Link two p0code machines (beta) so agents on one can launch, message, delegate to, and manage threads on the other.
+Link two p0code machines so agents on one can launch, message, delegate to, and manage threads on the other.
 
-Linked environments is a beta and is on by default. Turn it off or on per machine in
-**Settings → Labs**; on mobile, **Settings → Labs** lists each connected machine. On a
+Linked environments is on by default. Turn it off or on per machine in
+**Settings → Sharing & access**; on mobile, **Settings → Environments** lists each connected machine. On a
 headless server, open its address in a browser and pair to reach its **Settings
-→ Labs**, or add `"linkedEnvironmentsEnabled": true` to `settings.json` in its
+→ Sharing & access**, or add `"linkedEnvironmentsEnabled": true` to `settings.json` in its
 `userdata` directory, such as `~/.p0code/userdata/settings.json`; a running server
 picks it up. While it is
 off on either machine, agents start nothing over a link between them. A task
