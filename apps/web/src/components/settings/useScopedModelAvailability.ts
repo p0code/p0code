@@ -23,7 +23,10 @@ import {
   deriveProviderInstanceEntries,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { readEnvironmentProviders, useEnvironmentProviders } from "../../state/environments";
+import {
+  readEnvironmentProviders,
+  useEnvironmentProvidersIgnoringCheckedAt,
+} from "../../state/environments";
 import type { ScopedSettingsTarget } from "./scopedSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 
@@ -118,7 +121,7 @@ export function useScopedModelDisabledReason(
 ) {
   const gt = useGT();
   const { targets } = useSettingsScope();
-  const providersByEnvironment = useEnvironmentProviders();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   return (instanceId: ProviderInstanceId, model: string): string | null => {
     const driver = entries.find((entry) => entry.instanceId === instanceId)?.driverKind;
     const first = targets[0];

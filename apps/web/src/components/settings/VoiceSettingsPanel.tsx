@@ -89,7 +89,7 @@ import {
 import { useTextGenerationTargets } from "../../textGenerators";
 import {
   type EnvironmentPresentation,
-  useEnvironmentProviders,
+  useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
 } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
@@ -567,7 +567,7 @@ function CleanupModelRow() {
   const { environment, connectedEnvironments } = useSettingsScope();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const providersByEnvironment = useEnvironmentProviders();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const providers =
     (environment?.serverConfig
       ? providersByEnvironment.get(environment.environmentId)
