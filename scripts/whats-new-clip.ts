@@ -178,6 +178,7 @@ export const makeClip = Effect.fn("whatsNewClip.makeClip")(function* (input: {
     },
     onSome: (value) => path.resolve(value),
   });
+  yield* fs.makeDirectory(path.dirname(output), { recursive: true });
   const base = output.replace(/\.mp4$/i, "");
   // Some FFmpeg builds omit the WebP encoder.
   const webp = /^\s*V\S*\s+libwebp\s/m.test(encoders);
