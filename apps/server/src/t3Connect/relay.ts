@@ -58,6 +58,8 @@ export function parseLocalOrigin(localOrigin: string) {
  * sentence. Unknown reasons still show the tag and reason verbatim.
  */
 const REFUSAL_TEXT: Readonly<Record<string, string>> = {
+  invalid_bearer:
+    "T3 Connect rejected the sign-in. In Settings → Environments → Unofficial T3 Connect bridge, choose Sign in again, then retry",
   environment_key_mismatch:
     "This environment is already linked with a different key. Unlink it here and link again, or restore the old key",
   invalid_signature_or_scope:
