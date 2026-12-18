@@ -551,6 +551,19 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import {
+  CloudAgentAccountInput,
+  CloudAgentAccountResult,
+  CloudAgentDetail,
+  CloudAgentFollowUpInput,
+  CloudAgentFollowUpResult,
+  CloudAgentGetInput,
+  CloudAgentLaunchInput,
+  CloudAgentListInput,
+  CloudAgentListResult,
+  CloudAgentOperationError,
+  CloudAgentSummary,
+} from "./cloudAgent.ts";
+import {
   UsageDetails,
   UsageDetailsInput,
   ProjectCost,
@@ -702,6 +715,11 @@ export const WS_METHODS = {
   providerInstallCancel: "provider.install.cancel",
   providerInstallSubscribe: "provider.install.subscribe",
   providerInstallRemove: "provider.install.remove",
+  cloudAgentsAccount: "cloudAgents.account",
+  cloudAgentsList: "cloudAgents.list",
+  cloudAgentsLaunch: "cloudAgents.launch",
+  cloudAgentsGet: "cloudAgents.get",
+  cloudAgentsFollowUp: "cloudAgents.followUp",
 
   vcsPull: "vcs.pull",
   vcsRefreshStatus: "vcs.refreshStatus",
@@ -1169,6 +1187,38 @@ const WsProviderInstallRemoveRpc = Rpc.make(WS_METHODS.providerInstallRemove, {
   payload: ProviderSetupInput,
   success: ProviderInstallState,
   error: ProviderSetupRpcError,
+});
+
+const CloudAgentRpcError = Schema.Union([CloudAgentOperationError, EnvironmentAuthorizationError]);
+
+const WsCloudAgentsAccountRpc = Rpc.make(WS_METHODS.cloudAgentsAccount, {
+  payload: CloudAgentAccountInput,
+  success: CloudAgentAccountResult,
+  error: CloudAgentRpcError,
+});
+
+const WsCloudAgentsListRpc = Rpc.make(WS_METHODS.cloudAgentsList, {
+  payload: CloudAgentListInput,
+  success: CloudAgentListResult,
+  error: CloudAgentRpcError,
+});
+
+const WsCloudAgentsLaunchRpc = Rpc.make(WS_METHODS.cloudAgentsLaunch, {
+  payload: CloudAgentLaunchInput,
+  success: CloudAgentSummary,
+  error: CloudAgentRpcError,
+});
+
+const WsCloudAgentsGetRpc = Rpc.make(WS_METHODS.cloudAgentsGet, {
+  payload: CloudAgentGetInput,
+  success: CloudAgentDetail,
+  error: CloudAgentRpcError,
+});
+
+const WsCloudAgentsFollowUpRpc = Rpc.make(WS_METHODS.cloudAgentsFollowUp, {
+  payload: CloudAgentFollowUpInput,
+  success: CloudAgentFollowUpResult,
+  error: CloudAgentRpcError,
 });
 
 const WsServerGetNpmReleaseRpc = Rpc.make(WS_METHODS.serverGetNpmRelease, {
@@ -3328,6 +3378,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderInstallCancelRpc,
   WsProviderInstallSubscribeRpc,
   WsProviderInstallRemoveRpc,
+  WsCloudAgentsAccountRpc,
+  WsCloudAgentsListRpc,
+  WsCloudAgentsLaunchRpc,
+  WsCloudAgentsGetRpc,
+  WsCloudAgentsFollowUpRpc,
   WsServerUpdateServerRpc,
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,

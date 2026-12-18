@@ -136,6 +136,7 @@ import {
   PROVIDER_HEALTH_INTERVAL_STEP_SECONDS,
 } from "./SettingsPanels.logic";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
+import { CloudAgentsSettings } from "./CloudAgentsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import {
   PolicyTooltip,
@@ -1167,6 +1168,26 @@ export function EnvironmentProviderSettings({
         environmentId={environmentId}
         environmentLabel={environmentLabel}
         sources={settings.usageLimitSources}
+        readOnly={readOnly}
+      />
+
+      <CloudAgentsSettings
+        key={JSON.stringify([
+          environmentId,
+          serverProviders
+            .filter((p) => p.driver === "cursor")
+            .map((p) => [
+              p.instanceId,
+              p.enabled,
+              p.auth.status,
+              p.auth.email,
+              p.auth.profileId,
+              p.auth.workspaceId,
+              p.auth.label,
+            ]),
+        ])}
+        environmentId={environmentId}
+        providers={serverProviders}
         readOnly={readOnly}
       />
 
