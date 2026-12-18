@@ -32,6 +32,7 @@ import {
   resolveFirstRunDecision,
   resolveHostedFirstRunDecision,
   shouldShowSavedCatalogRecovery,
+  shouldShowStoredCatalogRecovery,
   transitionFirstRunGateState,
   type FirstRunGateState,
 } from "../../onboarding/firstRun.logic";
@@ -315,7 +316,11 @@ function FirstRunGateContent({
     }
   }, [decision, navigate, wizardOwnsRoute]);
 
-  if (storageCatalogError && !catalogRecoveryDismissed) {
+  if (
+    storageCatalogError &&
+    shouldShowStoredCatalogRecovery(storageCatalogError) &&
+    !catalogRecoveryDismissed
+  ) {
     return (
       <CatalogRecovery
         error={storageCatalogError}

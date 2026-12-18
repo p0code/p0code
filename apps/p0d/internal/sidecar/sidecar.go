@@ -133,7 +133,7 @@ func (m *Manager) release() {
 }
 
 // armIdleLocked stops p after IdleTimeout with no users, unless it reports
-// background work (a turn can outlive the request that started it). Caller holds m.mu.
+// work (a turn can outlive the request that started it) or a linked relay. Caller holds m.mu.
 func (m *Manager) armIdleLocked(p *process) {
 	var t *time.Timer
 	current := func() bool { return m.proc == p && m.users == 0 && m.idle == t }
@@ -145,7 +145,7 @@ func (m *Manager) armIdleLocked(p *process) {
 			return
 		}
 		if busy {
-			m.Logger.Printf("legacy server idle for %s but agents are working, keeping it", m.IdleTimeout)
+			m.Logger.Printf("legacy server idle for %s but busy (agent work or a linked relay), keeping it", m.IdleTimeout)
 			m.armIdleLocked(p)
 			m.mu.Unlock()
 			return
@@ -229,6 +229,9 @@ func (m *Manager) start() (*process, error) {
 		return nil, fmt.Errorf("start legacy server: %w", err)
 	}
 	m.Logger.Printf("started legacy server pid %d on 127.0.0.1:%d", cmd.Process.Pid, port)
+	if err := tieToParent(cmd.Process); err != nil {
+		m.Logger.Printf("the legacy server will outlive a killed p0d: %v", err)
+	}
 	p := &process{cmd: cmd, port: port, ready: make(chan struct{}), exited: make(chan struct{})}
 	m.proc = p
 	go func() {

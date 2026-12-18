@@ -10,6 +10,7 @@ import { STOCK_T3_HOME_DIRECTORY_NAME } from "@t3tools/shared/appHome";
 import {
   credentialNamespace,
   keychainSecrets,
+  isKeychainUnanswered,
   keyringStore,
   type KeychainStore,
 } from "@t3tools/shared/credentialKeychain";
@@ -283,7 +284,10 @@ export const applyPendingT3Import = async (
   }
 };
 
-/** The CLI and the startup hook both import credentials straight to the OS keychain. */
+/**
+ * Imported credentials stay files, which is all the server reads by default and never prompts.
+ * Only P0CODE_SECRET_BACKEND=keychain sends them to the OS keychain.
+ */
 export const resolveT3ImportKeychain = async ({
   to,
   dryRun,
@@ -295,10 +299,11 @@ export const resolveT3ImportKeychain = async ({
   readonly requested: string;
   readonly platform: NodeJS.Platform;
 }): Promise<KeychainStore | null> => {
-  if (requested === "file" || process.env.VITEST) return null;
-  if (requested !== "auto" && requested !== "keychain") {
+  if (requested === "file" || requested === "auto") return null;
+  if (requested !== "keychain") {
     throw new Error(`P0CODE_SECRET_BACKEND must be "keychain" or "file", got "${requested}".`);
   }
+  if (process.env.VITEST) return null;
   try {
     const keyring: typeof import("@napi-rs/keyring") = requireExternal("@napi-rs/keyring");
     const store = keyringStore(keyring, platform);
@@ -311,12 +316,12 @@ export const resolveT3ImportKeychain = async ({
     }
     return store;
   } catch (cause) {
-    if (requested === "keychain") {
-      throw new Error("P0CODE_SECRET_BACKEND=keychain, but the OS keychain is not available.", {
-        cause,
-      });
-    }
-    return null;
+    throw new Error(
+      isKeychainUnanswered(cause)
+        ? `P0CODE_SECRET_BACKEND=keychain, and nothing was imported. ${cause.message}`
+        : "P0CODE_SECRET_BACKEND=keychain, but the OS keychain is not available.",
+      { cause },
+    );
   }
 };
 
@@ -328,7 +333,7 @@ export const applyPendingT3ImportAtStartup = Effect.fn("server.t3Import.applyPen
     readonly platform: NodeJS.Platform;
   }) {
     // @effect-diagnostics-next-line processEnvInEffect:off -- read once at startup, before the config layers exist.
-    const requested = (process.env.P0CODE_SECRET_BACKEND ?? "auto").trim().toLowerCase();
+    const requested = (process.env.P0CODE_SECRET_BACKEND ?? "file").trim().toLowerCase();
     const result = yield* Effect.promise(() =>
       applyPendingT3Import({
         appHome: options.appHome,

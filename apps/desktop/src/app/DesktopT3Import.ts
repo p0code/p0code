@@ -32,26 +32,24 @@ import * as DesktopState from "./DesktopState.ts";
 
 const requireExternal = NodeModule.createRequire(import.meta.url);
 
-const tryLoadKeychain = async (
+const loadRequestedKeychain = async (
   secretsDir: string,
   platform: NodeJS.Platform,
 ): Promise<KeychainStore | null> => {
+  // The server reads files unless the keychain is asked for, and files never prompt.
   if (
     (process.env.P0CODE_SECRET_BACKEND ?? process.env.HHHCODE_SECRET_BACKEND)
       ?.trim()
-      .toLowerCase() === "file" ||
+      .toLowerCase() !== "keychain" ||
     process.env.VITEST
   ) {
     return null;
   }
-  try {
-    const keyring: typeof import("@napi-rs/keyring") = requireExternal("@napi-rs/keyring");
-    const store = keyringStore(keyring, platform);
-    await keychainSecrets(store, await credentialNamespace(secretsDir)).probe();
-    return store;
-  } catch {
-    return null;
-  }
+  // No file fallback: a server asked for the keychain would keep what is there over these files.
+  const keyring: typeof import("@napi-rs/keyring") = requireExternal("@napi-rs/keyring");
+  const store = keyringStore(keyring, platform);
+  await keychainSecrets(store, await credentialNamespace(secretsDir)).probe();
+  return store;
 };
 
 const isUnsupportedSourceError = Schema.is(MigrateFromT3Error);
@@ -117,7 +115,7 @@ export const offerT3Import = Effect.fn("desktop.offerT3Import")(function* () {
   const failure = yield* Effect.tryPromise({
     // The desktop has already written its own startup files here; they are moved aside.
     try: async () => {
-      const keychain = await tryLoadKeychain(
+      const keychain = await loadRequestedKeychain(
         path.join(environment.baseDir, "userdata", "secrets"),
         platform,
       );
@@ -183,7 +181,7 @@ export const runT3ImportOnTheFly = Effect.fn("desktop.runT3ImportOnTheFly")(func
 
   const preflight = yield* Effect.tryPromise({
     try: async () => {
-      const keychain = await tryLoadKeychain(
+      const keychain = await loadRequestedKeychain(
         path.join(environment.baseDir, "userdata", "secrets"),
         platform,
       );

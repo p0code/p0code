@@ -7,6 +7,8 @@ import * as NodeSqlite from "node:sqlite";
 import { afterEach, assert, describe, it } from "@effect/vitest";
 
 import {
+  boundedKeychainStore,
+  createKeychainGate,
   KEYCHAIN_MARKER_FILE,
   credentialNamespace,
   keychainSecrets,
@@ -631,6 +633,31 @@ describe("migrateFromT3", () => {
     assert.isUndefined(await secrets.get("dpop-proof-x"));
     assert.isUndefined(await secrets.get("cloud-mint-jti-1"));
     assert.isUndefined(await secrets.get("server-signing-key"));
+  });
+
+  it("gives up on an unanswered keychain and leaves the destination as it was", async () => {
+    const fixture = makeFixture();
+    fixture.database.close();
+    const kept = NodePath.join(fixture.to, "userdata", "settings.json");
+    write(kept, "{}");
+    const keychain = boundedKeychainStore(
+      { ...memoryKeychainStore(), get: () => new Promise<string>(() => {}) },
+      createKeychainGate(20),
+    );
+
+    const error = await migrateFromT3({
+      from: fixture.from,
+      to: fixture.to,
+      force: true,
+      keychain,
+    }).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    );
+
+    assert.include(String(error), "did not answer");
+    assert.equal(NodeFS.readFileSync(kept, "utf8"), "{}");
+    assert.deepEqual(NodeFS.readdirSync(NodePath.join(fixture.to, "userdata")), ["settings.json"]);
   });
 
   it("replaces an empty destination directory without leaving a .replaced backup", async () => {

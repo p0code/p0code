@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"log"
@@ -30,11 +31,37 @@ func TestMain(m *testing.M) {
 }
 
 func runFakeLegacy() {
-	var port string
+	var port, baseDir string
 	for i, arg := range os.Args {
-		if arg == "--port" {
+		switch arg {
+		case "--port":
 			port = os.Args[i+1]
+		case "--base-dir":
+			baseDir = os.Args[i+1]
 		}
+	}
+	if os.Getenv("P0D_FAKE_LEGACY_MIGRATE") == "upgrade" {
+		// An older state database gets its new column from the startup migrations.
+		db, err := sql.Open("sqlite", filepath.Join(baseDir, "userdata", "statev2.sqlite"))
+		if err == nil {
+			_, err = db.Exec(authtest.UpgradeSessionsSchema)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		db.Close()
+	}
+	if os.Getenv("P0D_FAKE_LEGACY_MIGRATE") == "1" {
+		// Stands in for the real server's startup migrations.
+		os.MkdirAll(filepath.Join(baseDir, "userdata"), 0o700)
+		db, err := sql.Open("sqlite", filepath.Join(baseDir, "userdata", "statev2.sqlite"))
+		if err == nil {
+			_, err = db.Exec(authtest.SessionsSchema)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		db.Close()
 	}
 	token := os.Getenv("P0D_INTERNAL_TOKEN")
 	var turns atomic.Int32
@@ -56,6 +83,16 @@ func runFakeLegacy() {
 			"host":          r.Host,
 			"forwardedFor":  r.Header.Get("X-Forwarded-For"),
 		})
+	})
+	mux.HandleFunc("/api/assets/", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]string{
+			"session": r.Header.Get("X-P0d-Session-Id"), "authorization": r.Header.Get("Authorization"),
+		})
+	})
+	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusTeapot)
+		json.NewEncoder(w).Encode(map[string]string{"body": string(body), "dpop": r.Header.Get("DPoP")})
 	})
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-P0d-Internal-Token") != token {
@@ -135,10 +172,22 @@ type harness struct {
 
 func start(t *testing.T, legacy bool) *harness {
 	t.Helper()
-	home := authtest.New(t)
+	return startWith(t, legacy, nil)
+}
+
+func startWith(t *testing.T, legacy bool, configure func(*authtest.Home, *Config)) *harness {
+	t.Helper()
+	return startOn(t, authtest.New(t), legacy, configure)
+}
+
+func startOn(t *testing.T, home *authtest.Home, legacy bool, configure func(*authtest.Home, *Config)) *harness {
+	t.Helper()
 	home.AddSession(t, "s1", "client", authtest.AllScopes, "")
 	cfg := Config{Home: home.Dir, Host: "127.0.0.1", ReadyFile: home.Dir + "/ready.json", Version: "test", LegacyIdle: 200 * time.Millisecond,
 		Logger: log.New(io.Discard, "", 0)}
+	if configure != nil {
+		configure(home, &cfg)
+	}
 	if legacy {
 		t.Setenv("P0D_FAKE_LEGACY", "1")
 		cfg.Legacy = []string{os.Args[0]}
@@ -225,12 +274,13 @@ func TestHealthzAndReadyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ready struct {
-		Pid  int    `json:"pid"`
-		Port int    `json:"port"`
-		URL  string `json:"url"`
+		Pid     int    `json:"pid"`
+		Port    int    `json:"port"`
+		URL     string `json:"url"`
+		Version string `json:"version"`
 	}
 	json.Unmarshal(data, &ready)
-	if ready.Pid != os.Getpid() || ready.Port != h.srv.Port() || ready.URL != h.srv.URL() {
+	if ready.Pid != os.Getpid() || ready.Port != h.srv.Port() || ready.URL != h.srv.URL() || ready.Version != "test" {
 		t.Fatalf("ready file %s", data)
 	}
 }
@@ -428,6 +478,20 @@ func TestProxyToLegacy(t *testing.T) {
 	c.send(`{"_tag":"Request","id":6,"tag":"legacy.echo","payload":{},"headers":[]}`)
 	if exitOf(t, c.next())["_tag"] != "Success" {
 		t.Fatal("legacy did not restart")
+	}
+}
+
+func TestClosePreservesReplacementReadyFile(t *testing.T) {
+	h := start(t, false)
+	path := h.home.Dir + "/ready.json"
+	replacement := []byte(`{"pid":123456,"url":"http://127.0.0.1:12345"}`)
+	if err := os.WriteFile(path, replacement, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.srv.Close()
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(replacement) {
+		t.Fatalf("replacement ready file lost: %s, %v", got, err)
 	}
 }
 

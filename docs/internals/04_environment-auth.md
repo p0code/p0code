@@ -149,6 +149,24 @@ Each environment hashes the value into its own database record and keeps indepen
 signing keys, and revocation state. Normal credentials always take precedence: a rejected normal
 credential never falls back to the reusable dev credential.
 
+## `p0d` on a filesystem socket
+
+`p0d serve --socket` has no network listener, and a request on the socket that carries no credential
+acts as the owner with administrative scopes. The socket's `0700` folder is therefore the whole
+sign-in ([`socket_unix.go`](../../apps/p0d/internal/server/socket_unix.go)): never forward raw
+connections into it or put it somewhere shared. Anything that already runs as the same OS user can
+open it, as it could read the desktop bootstrap secret. The loopback listener `p0d` opens for
+webviews and browsers serves signed asset URLs without a session
+([`socket.go`](../../apps/p0d/internal/server/socket.go)); widening it would hand that port the
+owner's rights or a way around them.
+
+A self-hosted relay does not change that: its streams go straight into the Node server's HTTP
+server, never through `p0d`, so a visitor is judged by the Node server's own credentials and
+cannot reach the socket's owner path. `p0d` reaches that server as a session only by sending the
+random `X-P0d-Internal-Token` it started it with; a request with a wrong token is refused rather
+than treated as having none. Keep it that way: never let `p0d` forward relay traffic, and never
+accept an address (loopback, a forwarded header) as a credential, since relay streams look local.
+
 ## The environment is the filesystem boundary
 
 Projects are organizational boundaries, not filesystem sandboxes. `filesystem:read` permits reading
@@ -164,22 +182,42 @@ URL remains valid until it expires even if the session or grant is revoked.
 ## Credential storage
 
 Server credentials (signing keys, share/MCP/asset keys, peer links, provider auth, self-hosted
-relay tunnel and ACME/TLS private keys, and plugin secrets) live in the OS
-keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) via
+relay tunnel and ACME/TLS private keys, and plugin secrets) are `0600` files in the `secrets`
+directory, as in stock T3 Code. Only `P0CODE_SECRET_BACKEND=keychain` moves them to the OS keychain
+(macOS Keychain, Windows Credential Manager, Linux Secret Service) via
 [`ServerSecretStore.ts`](../../apps/server/src/auth/ServerSecretStore.ts) and
 [`credentialKeychain.ts`](../../packages/shared/src/credentialKeychain.ts), namespaced by a hash
 of the resolved `secrets` directory so multiple homes never collide. Values larger than Windows
 Credential Manager's 2.5 KiB limit are chunked transparently.
 
+Nothing else may touch the keychain without that setting, including `p0d` and the T3 Code import:
+a macOS prompt waits for someone at the computer, and a server driven remotely has nobody there.
+`p0d` also bounds how long a request waits for a keychain answer.
+
+With the keychain backend the server cannot authenticate anyone until the keychain answers, so an
+unanswered prompt fails startup after a bounded wait instead of falling back to files, which would
+mean new keys. All calls share one queue
+([`createKeychainGate`](../../packages/shared/src/credentialKeychain.ts)): a native call cannot be
+cancelled and holds one of Node's few IO threads, so nothing else starts behind it. That thread also
+blocks `process.exit()` and a natural exit; a process that gives up must signal itself
+([`keychainExit.ts`](../../apps/server/src/keychainExit.ts)). A write already handed to the OS can
+still complete after its caller was told it failed.
+
 - **Replay-marker exception.** Single-use replay markers and nonces (`dpop-proof-*`,
   `cloud-mint-jti-*`, `cloud-mint-nonce-*`, `cloud-health-jti-*`, `cloud-health-nonce-*`) are not
   credentials, can number in the thousands, and rely on atomic filesystem creation, so they stay as
-  files in `userdata/secrets/`. Every other name defaults to the keychain.
-- **Upgrade and fallback.** On startup, existing credential `.bin` files in `userdata/secrets/` are
-  written to the keychain, verified by read-back, and then deleted. A `keychain-backend` marker file
-  prevents silently falling back to files if a keychain-backed home starts with a locked keychain.
-  On headless hosts with no keychain, the server logs a warning and falls back to `0600` files
-  (override with `P0CODE_SECRET_BACKEND=keychain|file`).
+  files in `userdata/secrets/` with either backend.
+- **Moving to the keychain.** With the keychain backend, existing credential `.bin` files are
+  written to the keychain on startup, verified by read-back, and then deleted. A keychain that cannot
+  be used then fails startup rather than falling back to files.
 - **Desktop and mobile.** Desktop seals its saved environment and catalog secrets with Electron
   `safeStorage` (keychain-backed key); mobile uses `expo-secure-store` (iOS Keychain / Android
   Keystore).
+- **Desktop prompts on macOS.** The synchronous `safeStorage` calls, `isEncryptionAvailable`
+  included, freeze the main process while a Keychain prompt is open. macOS therefore uses the
+  asynchronous API, which reads the same key on a worker thread and keeps the same data format.
+  Every encrypt and decrypt is gated on a bounded availability check, because the calls themselves
+  wait without limit; while it fails, sealed data is left untouched. Electron reads the key once per
+  run, so a refusal lasts until restart. Linux stays synchronous: its asynchronous providers answer
+  a refusal by falling back to a built-in key, which would make saved data look unreadable. See
+  [`ElectronSafeStorage.ts`](../../apps/desktop/src/electron/ElectronSafeStorage.ts).

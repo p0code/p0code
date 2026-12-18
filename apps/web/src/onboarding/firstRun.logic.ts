@@ -66,6 +66,17 @@ export function shouldShowSavedCatalogRecovery(input: {
   return input.catalogError !== null && !input.pathname.startsWith("/settings");
 }
 
+/**
+ * Whether the saved-connection problem the desktop host reported takes over the screen. Sealed
+ * connections do not: the keychain may be waiting on a prompt, so the app stays usable and
+ * SecureStorageNotice reports them.
+ */
+export function shouldShowStoredCatalogRecovery(error: {
+  readonly reason: "unreadable" | "encryption-unavailable" | "read-failed";
+}): boolean {
+  return error.reason !== "encryption-unavailable";
+}
+
 export function transitionFirstRunGateState(
   state: FirstRunGateState,
   event: FirstRunGateEvent,
