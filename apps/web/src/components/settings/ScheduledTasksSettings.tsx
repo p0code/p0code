@@ -67,6 +67,7 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { readEnvironmentScope } from "~/state/session";
+import { textDirection } from "~/textDirection";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
@@ -847,7 +848,7 @@ function ScheduledTaskRow({
   };
   return (
     <SettingsRow
-      title={task.title}
+      title={<span dir={textDirection(task.title)}>{task.title}</span>}
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
         <div className="flex flex-wrap items-center gap-2">
@@ -997,6 +998,7 @@ function WebhookDeliveriesDialog({
   const deliveries = deliveriesQuery.data?.deliveries ?? null;
   const selected = selectedQuery.data?.delivery ?? null;
   const error = selectedId === null ? deliveriesQuery.error : selectedQuery.error;
+  const taskTitle = <bdi dir={textDirection(task.title)}>{task.title}</bdi>;
 
   return (
     <Dialog
@@ -1009,7 +1011,7 @@ function WebhookDeliveriesDialog({
         <DialogHeader>
           <DialogTitle>
             <T>
-              Deliveries · <Var>{task.title}</Var>
+              Deliveries · <Var>{taskTitle}</Var>
             </T>
           </DialogTitle>
           <DialogDescription>

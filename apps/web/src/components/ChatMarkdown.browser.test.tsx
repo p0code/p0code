@@ -202,7 +202,7 @@ import {
 
 it("paints the block and the repeated word being read aloud, and clears them on stop", async () => {
   const markdown =
-    "Status amber complete.\n\nStatus cedar complete.\n\n- The cat saw the **cat** nap.\n  - nested cat\n\nThen:\n\n1. The server starts.\n\n   The server stops.\n\n- Check the logs.\n  > Check the docs.";
+    "Status amber complete.\n\nStatus cedar complete.\n\n- The cat saw the **cat** nap.\n  - nested cat\n\nThen:\n\n1. The server starts.\n\n   The server stops.\n\n- Check the logs.\n  > Check the docs.\n\nSources:\n\n- See https://github.com/pingdotgg/t3code\n  - Nested child one\n  - More on GitHub\n- > Quoted alpha words.";
   await using _screen = await render(
     <div ref={readAloudHighlightRoot("reply")}>
       <ChatMarkdown cwd={undefined} text={markdown} />
@@ -251,6 +251,18 @@ it("paints the block and the repeated word being read aloud, and clears them on 
   expect([...(CSS.highlights.get("t3-read-aloud-word") ?? [])][0]?.startContainer.textContent).toBe(
     "Check the docs.",
   );
+  // A link spoken by name shows no "on" or "GitHub"; the sublist under it must not take them.
+  const on = spoken.indexOf("on GitHub");
+  await act(() => readAloudWords.emit({ start: on, end: on + 2 }));
+  expect(painted("t3-read-aloud-block").map((block) => block.trim())).toEqual([
+    "See https://github.com/pingdotgg/t3code",
+  ]);
+  expect(painted("t3-read-aloud-word")).toEqual([]);
+  // An item that starts with a quote shows no words of its own; the quote's are found.
+  const alpha = spoken.indexOf("alpha");
+  await act(() => readAloudWords.emit({ start: alpha, end: alpha + 5 }));
+  expect(painted("t3-read-aloud-block")).toEqual(["Quoted alpha words."]);
+  expect(painted("t3-read-aloud-word")).toEqual(["alpha"]);
   readAloudController.stop();
   await reading;
   expect(marked()).toBe(false);
@@ -870,6 +882,42 @@ describe("ChatMarkdown copy", () => {
     expect(pasted.container.querySelector("section[data-footnotes]")?.textContent).toBe(
       footnotes.textContent,
     );
+  });
+
+  it.each([
+    ["<ul><li>Parent<ul><li>Child</li></ul></li></ul>", "- Parent\n  - Child"],
+    ["<ul><li>Intro<p>Details</p></li></ul>", "- Intro\n\n  Details"],
+    ["<ul><li>Note<blockquote>Quoted</blockquote></li></ul>", "- Note\n  > Quoted"],
+    ["<ul><li>Intro<h3>Title</h3></li></ul>", "- Intro\n  ### Title"],
+  ])("copies compact raw HTML %s with each block on its own line", async (source, copy) => {
+    setup();
+    // Raw HTML as a Markdown file preview renders it: compact tags with no line breaks.
+    await using screen = await renderText(source);
+    expect(screen.container.querySelector("li li, li p, li blockquote, li h3")).not.toBeNull();
+    const range = document.createRange();
+    range.selectNodeContents(screen.container);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    expect(chatMarkdownClipboardPayload(selection)?.text).toBe(copy);
+  });
+
+  it.each([
+    ["<blockquote>Lead<ul><li>Item</li></ul></blockquote>", "> Lead\n>\n> - Item"],
+    ["<blockquote>Lead<p>Details</p></blockquote>", "> Lead\n>\n> Details"],
+    ["<blockquote>Lead<h3>Title</h3></blockquote>", "> Lead\n>\n> ### Title"],
+  ])("copies compact raw HTML quote %s with each block on its own line", async (source, copy) => {
+    setup();
+    await using screen = await renderText(source);
+    expect(
+      screen.container.querySelector("blockquote ul, blockquote p, blockquote h3"),
+    ).not.toBeNull();
+    const range = document.createRange();
+    range.selectNodeContents(screen.container);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    expect(chatMarkdownClipboardPayload(selection)?.text).toBe(copy);
   });
 
   it("copies matching footnote labels from separate rendered file chunks", async () => {
