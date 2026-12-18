@@ -1,3 +1,4 @@
+import { LocalAgentPairing } from "../local-agent/LocalAgentPairing";
 import { T3AccountPairing } from "./T3AccountPairing";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT } from "gt-react-native";
@@ -371,6 +372,15 @@ function PairingForm({
           codeInput.length === 0 ? (
             <View style={scanRequested ? { display: "none" } : undefined}>
               <T3AccountPairing disabled={connecting || scanRequested} onPair={handleSubmit} />
+            </View>
+          ) : null}
+          {screenFocused &&
+          !routeFor &&
+          android &&
+          hostInput.length === 0 &&
+          codeInput.length === 0 ? (
+            <View style={scanRequested ? { display: "none" } : undefined}>
+              <LocalAgentPairing disabled={connecting || scanRequested} onPair={handleSubmit} />
             </View>
           ) : null}
         </View>
