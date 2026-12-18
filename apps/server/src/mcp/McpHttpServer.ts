@@ -110,6 +110,8 @@ import { DockerToolkit } from "./toolkits/docker/tools.ts";
 import * as DeployHandlers from "./toolkits/deploy/handlers.ts";
 import { DeployToolkit } from "./toolkits/deploy/tools.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
+import * as ComputerUse from "./toolkits/computerUse.ts";
+import { DesktopBrowserChannel } from "../preview/DesktopBrowserChannel.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
 import {
   DeviceScreenshotTool,
@@ -1442,6 +1444,15 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
+  Layer.unwrap(
+    DesktopBrowserChannel.pipe(
+      Effect.map((channel) =>
+        channel.available
+          ? toolkitRegistration(ComputerUse.toolkit, ComputerUse.layer)
+          : Layer.empty,
+      ),
+    ),
+  ),
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,
