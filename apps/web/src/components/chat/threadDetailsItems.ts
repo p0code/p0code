@@ -6,7 +6,7 @@ import { msg } from "gt-react";
 export const THREAD_DETAILS_ITEMS = [
   { id: "environment", label: msg("Environment and worktree"), defaultVisible: true },
   { id: "openIn", label: msg("Open in editor"), defaultVisible: true },
-  { id: "scripts", label: msg("Project scripts"), defaultVisible: true },
+  { id: "scripts", label: msg("Project scripts"), defaultVisible: false },
   { id: "branch", label: msg("Branch and pull request"), defaultVisible: true },
   { id: "gitActions", label: msg("Git actions"), defaultVisible: true },
   { id: "repositories", label: msg("Repositories"), defaultVisible: true },
@@ -18,13 +18,13 @@ export const THREAD_DETAILS_ITEMS = [
   {
     id: "servers",
     label: msg({ context: "thread details item: running dev servers" })`Servers`,
-    defaultVisible: true,
+    defaultVisible: false,
   },
   { id: "automations", label: msg("Automations"), defaultVisible: true },
   {
     id: "lineage",
     label: msg({ context: "thread details item: parent and child agents" })`Lineage`,
-    defaultVisible: true,
+    defaultVisible: false,
   },
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
   { id: "tasks", label: msg("Agent tasks"), defaultVisible: false },
@@ -33,7 +33,7 @@ export const THREAD_DETAILS_ITEMS = [
   {
     id: "machineLoad",
     label: msg({ context: "thread details item: CPU, memory and disk use" })`Machine load`,
-    defaultVisible: true,
+    defaultVisible: false,
   },
 ] as const;
 
@@ -46,8 +46,7 @@ type ThreadDetailsItemSettings = Pick<
   "threadDetailsItems" | "threadDetailsUsageEnabled"
 >;
 
-// People who turned on the retired Labs toggle keep Usage until they change it here. Context
-// window and Machine load default on; a saved choice in threadDetailsItems wins over all of this.
+// Saved choices take precedence, including the retired Labs toggle for Usage.
 function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSettings) {
   if (item.id === "usage") return settings.threadDetailsUsageEnabled;
   if (item.id === "repositories") return settings.threadDetailsItems.gitActions ?? true;
