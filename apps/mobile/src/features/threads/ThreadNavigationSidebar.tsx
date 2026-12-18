@@ -111,6 +111,7 @@ import {
 } from "./thread-list-shelf-anchor";
 import { useThreadListScrollAnchor } from "./thread-list-scroll-anchor";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { dismissKeyboard } from "../keyboard/dismissKeyboard";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useThreadSearchHistory } from "../home/useThreadSearchHistory";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
@@ -343,7 +344,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
-  const now = useThreadListNow(threads);
+  const now = useThreadListNow(threads, Platform.OS !== "android" || (tabActive && props.visible));
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
     providersByEnvironmentId,
@@ -483,6 +484,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
     searchHistory.remember(searchQuery);
+    // The chat being left may hold the keyboard. iOS keeps its own behavior.
+    if (Platform.OS === "android") dismissKeyboard();
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };

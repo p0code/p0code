@@ -6,10 +6,10 @@ import { m } from "../../i18n/messages";
 
 const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
 
-function isIpLiteral(host: string): boolean {
+function defaultsToHttp(host: string): boolean {
   try {
     const hostname = new URL(`http://${host}`).hostname.replace(/^\[|\]$/g, "");
-    if (hostname.includes(":")) return true;
+    if (hostname === "localhost" || hostname.includes(":")) return true;
 
     const octets = hostname.split(".");
     return (
@@ -37,7 +37,7 @@ export function buildPairingUrl(host: string, code: string): string {
   if (!c) return h;
 
   try {
-    const url = new URL(h.includes("://") ? h : `${isIpLiteral(h) ? "http" : "https"}://${h}`);
+    const url = new URL(h.includes("://") ? h : `${defaultsToHttp(h) ? "http" : "https"}://${h}`);
     // The code goes to the address shown, so a query cannot name another destination.
     url.search = "";
     url.hash = new URLSearchParams([["token", c]]).toString();

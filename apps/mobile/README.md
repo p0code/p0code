@@ -1,7 +1,18 @@
 # p0code Mobile
 
-> [!NOTE]
-> To install the released app from the App Store or Google Play, see [Mobile app](../../docs/user/install.md#mobile-app). This guide covers building it from source.
+## Android APK
+
+The [p0code APK](../../docs/user/install.md#mobile-app) uses this same mobile workspace. Open Add environment to scan a pairing QR or enter the machine address and code. For a self-hosted relay, use the machine's public HTTPS address. The optional unofficial T3 Connect button contacts Clerk and T3 only when selected. A Cloudflare-terminated connection does not provide end-to-end encryption.
+
+The earlier standalone Android prototype used different local storage. Pair each server again after upgrading. Server-side projects and threads stay on the server.
+
+After installing workspace dependencies and the Android SDK, run this from apps/mobile. This regenerates the ignored android directory, so move any manual native edits into Expo plugins first.
+
+```sh
+P0CODE_APK=debug P0CODE_BUILD_NUMBER=5 RELEASE_VERSION=0.2.8-android.5 scripts/build-apk.sh
+```
+
+This produces a self-contained unsigned APK in `android/app/build/outputs/apk/release/`. Sign with your Android debug keystore using apksigner for local use. The debug package is `dev.p0code.mobile.debug`. Keep the same key and increase the build number for each update. The [release workflow](../../docs/operations/03_release.md#android-signing) builds `dev.p0code.mobile` and signs it separately. Both default to arm64 and x86_64. Set `ANDROID_ABIS=arm64-v8a` for a smaller phone build.
 
 ## Quickstart
 

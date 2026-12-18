@@ -1,3 +1,5 @@
+import { LocalAgentPairing } from "../local-agent/LocalAgentPairing";
+import { T3AccountPairing } from "./T3AccountPairing";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -14,7 +16,9 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { useAppActive } from "../../lib/appState";
+import { Button } from "../../components/ui/Button";
+import { BackHandler, Platform, Linking, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -104,15 +108,31 @@ function PairingForm({
       mountedRef.current = false;
     };
   }, []);
-  const [scannerLocked, setScannerLocked] = useState(false);
+  const android = Platform.OS === "android";
+  const active = useAppActive();
+  const [scanRequested, setScanRequested] = useState(false);
+  const submitting = useRef(false);
+  const scanBlockedUntil = useRef(0);
   // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to BackHandler while the Android scanner is open so back closes the camera instead of the form
+  useEffect(() => {
+    if (!android || !scanRequested) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!navigation.isFocused()) return false;
+      setScanRequested(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [android, scanRequested, navigation]);
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
   const connectDisabled = connecting || hostInput.trim().length === 0;
 
   const clearError = () => {
+    setScanRequested(false);
     setSubmitError(null);
     setOwnAttempt(true);
   };
@@ -134,8 +154,13 @@ function PairingForm({
   };
 
   const handleScanPress = async () => {
-    const permission = await requestCameraPermission();
+    const permission = cameraPermission?.granted
+      ? cameraPermission
+      : await requestCameraPermission();
+    if (!mountedRef.current || !navigation.isFocused() || submitting.current) return;
     if (permission.granted) {
+      scanBlockedUntil.current = 0;
+      setScanRequested(true);
       setScanComplete(false);
       return;
     }
@@ -151,11 +176,15 @@ function PairingForm({
   };
 
   const handleQrScan = ({ data }: { readonly data: string }) => {
-    if (scannerLocked) {
+    if (
+      performance.now() < scanBlockedUntil.current ||
+      submitting.current ||
+      !navigation.isFocused()
+    ) {
       return;
     }
 
-    setScannerLocked(true);
+    scanBlockedUntil.current = Infinity;
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
@@ -164,7 +193,7 @@ function PairingForm({
       setCodeInput(code);
       onChangeConnectionPairingUrl(pairingUrl);
       setScanComplete(true);
-      setScannerLocked(false);
+      setScanRequested(false);
     } catch (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Dialog.alert(
@@ -173,23 +202,37 @@ function PairingForm({
           ? (errorDisplayMessage(error, m) ?? error.message)
           : gt`Scanned QR code was not recognized.`,
       );
-      setTimeout(() => {
-        setScannerLocked(false);
-      }, 600);
+      scanBlockedUntil.current = performance.now() + 600;
     }
   };
 
-  const handleSubmit = async () => {
-    const pairingUrl = buildPairingUrl(hostInput, codeInput);
+  const handleSubmit = async (host = hostInput, code = codeInput) => {
+    if (submitting.current || connecting || !navigation.isFocused()) return false;
+    // Without a code the server can only refuse, and the shared parser reports the bare address
+    // as an invalid pairing URL. Say what is actually missing instead.
+    if (code.trim().length === 0) {
+      setOwnAttempt(true);
+      setScanRequested(false);
+      setSubmitError(gt`Enter the pairing code from your machine.`);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      return false;
+    }
+    submitting.current = true;
+    setScanRequested(false);
+    const pairingUrl = buildPairingUrl(host, code);
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
     onChangeConnectionPairingUrl(pairingUrl);
-    const outcome = await onConnectPress(pairingUrl, routeFor);
-    if (!mountedRef.current) return;
+    const outcome = await onConnectPress(pairingUrl, routeFor).catch(() => ({
+      ok: false,
+      error: gt`Could not connect. Check the server address and try again.`,
+    }));
+    submitting.current = false;
+    if (!mountedRef.current) return outcome.ok;
     setIsSubmitting(false);
     setSubmitError(outcome.error);
-    if (!navigation.isFocused()) return;
+    if (!navigation.isFocused()) return outcome.ok;
     void Haptics.notificationAsync(
       outcome.ok
         ? Haptics.NotificationFeedbackType.Success
@@ -204,6 +247,7 @@ function PairingForm({
         leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
       }
     }
+    return outcome.ok;
   };
 
   return (
@@ -238,13 +282,33 @@ function PairingForm({
         }}
       >
         <View collapsable={false} className="gap-6.5">
-          <PairingScanCard
-            cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
-            onScan={handleQrScan}
-            onScanPress={() => {
-              void handleScanPress();
-            }}
-          />
+          {android && !scanRequested ? (
+            <Button
+              fullWidth
+              tone="secondary"
+              icon="qrcode.viewfinder"
+              label={gt`Scan QR code`}
+              disabled={connecting}
+              onPress={() => void handleScanPress()}
+            />
+          ) : (
+            <PairingScanCard
+              cameraActive={
+                cameraPermission?.granted === true &&
+                screenFocused &&
+                active &&
+                !scanComplete &&
+                !connecting
+              }
+              onScan={handleQrScan}
+              onScanPress={() => {
+                void handleScanPress();
+              }}
+            />
+          )}
+          {android && scanRequested ? (
+            <Button tone="text" label={gt`Cancel`} onPress={() => setScanRequested(false)} />
+          ) : null}
 
           <View collapsable={false} className="gap-2">
             <Text className="px-4 text-sm font-p0-medium text-foreground-muted">
@@ -261,6 +325,7 @@ function PairingForm({
                 label={gt`Address`}
                 keyboardType="url"
                 placeholder="192.168.1.100:3773"
+                editable={!connecting}
                 value={hostInput}
                 onChangeText={handleHostChange}
               />
@@ -269,6 +334,7 @@ function PairingForm({
                 label={gt({ context: "pairing code field" })`Code`}
                 placeholder={gt`Pairing code`}
                 returnKeyType="go"
+                editable={!connecting}
                 value={codeInput}
                 onChangeText={handleCodeChange}
                 onSubmitEditing={() => {
@@ -286,9 +352,37 @@ function PairingForm({
               {pairingConnectionError ??
                 (linked
                   ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`p0 auth pairing create\`, and enter it here.`
-                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
+                  : gt`Enter a local address, tailnet address, or your machine’s public HTTPS address on a self-hosted relay.`)}
             </Text>
           </View>
+          {android && hostInput.trim().length > 0 ? (
+            <Button
+              fullWidth
+              tone="primary"
+              label={gt`Connect`}
+              loading={connecting}
+              disabled={connectDisabled}
+              onPress={() => void handleSubmit()}
+            />
+          ) : null}
+          {screenFocused &&
+          !routeFor &&
+          android &&
+          hostInput.length === 0 &&
+          codeInput.length === 0 ? (
+            <View style={scanRequested ? { display: "none" } : undefined}>
+              <T3AccountPairing disabled={connecting || scanRequested} onPair={handleSubmit} />
+            </View>
+          ) : null}
+          {screenFocused &&
+          !routeFor &&
+          android &&
+          hostInput.length === 0 &&
+          codeInput.length === 0 ? (
+            <View style={scanRequested ? { display: "none" } : undefined}>
+              <LocalAgentPairing disabled={connecting || scanRequested} onPair={handleSubmit} />
+            </View>
+          ) : null}
         </View>
       </ScrollView>
     </SettingsScreen>
