@@ -695,10 +695,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Test Android scanner and account pairing
+      - name: Test Android pairing, keyboard and image gestures
+        working-directory: apps/mobile
         env:
           T3_MOBILE_TEST_PLATFORM: android
-        run: vp test run apps/mobile/src/features/connection/ConnectionsNewRouteScreen.test.tsx apps/mobile/src/features/connection/T3AccountPairing.test.tsx
+        run: >-
+          vp test run src/features/connection
+          src/features/keyboard/keyboardControllerState.test.tsx
+          src/features/threads/ThreadMarkdownImage.test.tsx
       - name: Compile and test p0-connect
         working-directory: apps/mobile
         env:

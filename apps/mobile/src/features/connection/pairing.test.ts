@@ -16,6 +16,17 @@ describe("buildPairingUrl", () => {
     );
   });
 
+  it("supports adb reverse without downgrading other named hosts", () => {
+    expect(buildPairingUrl("localhost:3773", "code")).toBe("http://localhost:3773/#token=code");
+    expect(buildPairingUrl("https://localhost:3773", "code")).toBe(
+      "https://localhost:3773/#token=code",
+    );
+    for (const host of ["my-mac.local:3773", "macbook:3773", "desktop.tailnet.ts.net"]) {
+      expect(buildPairingUrl(host, "code")).toBe("https://" + host + "/#token=code");
+      expect(buildPairingUrl("http://" + host, "code")).toBe("http://" + host + "/#token=code");
+    }
+  });
+
   it("pairs with the address's own origin when the address carries a query", () => {
     const pairingUrl = buildPairingUrl(
       "https://remote.example.com/?host=https%3A%2F%2Fother.example.com",

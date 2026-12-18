@@ -18,6 +18,7 @@ const { Children, harness } = vi.hoisted(() => ({
     },
     leaveSettingsPage: vi.fn(),
     haptics: vi.fn(async () => {}),
+    backListeners: [] as Array<() => boolean>,
   },
 }));
 
@@ -29,6 +30,16 @@ vi.mock("../../components/ui/Button", () => ({
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
+  BackHandler: {
+    addEventListener: (_event: string, listener: () => boolean) => {
+      harness.backListeners.push(listener);
+      return {
+        remove: () => {
+          harness.backListeners = harness.backListeners.filter((entry) => entry !== listener);
+        },
+      };
+    },
+  },
   View: Children,
   Pressable: Children,
   Linking: { openSettings: vi.fn() },
@@ -255,6 +266,64 @@ it.runIf(process.env.T3_MOBILE_TEST_PLATFORM === "android")(
         false,
         "SettingsEnvironments",
       );
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it("asks for the pairing code instead of sending a bare address", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("__DEV__", false);
+  harness.connectPress.mockClear();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+    const address = container.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        address,
+        "192.168.1.100:3773",
+      );
+      address.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const submit = container.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!;
+    await act(async () => submit.click());
+    expect(harness.connectPress).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Enter the pairing code from your machine.");
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it.runIf(process.env.T3_MOBILE_TEST_PLATFORM === "android")(
+  "closes the Android scanner on hardware back instead of leaving the form",
+  async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("__DEV__", false);
+    harness.backListeners = [];
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+      expect(harness.backListeners).toHaveLength(0);
+      const scan = Array.from(container.querySelectorAll("button")).find(
+        (node) => node.textContent === "Scan QR code",
+      );
+      await act(async () => scan?.click());
+      expect(container.querySelector("[data-camera]")).not.toBeNull();
+      expect(harness.backListeners).toHaveLength(1);
+      let handled = false;
+      act(() => {
+        handled = harness.backListeners.at(-1)!();
+      });
+      expect(handled).toBe(true);
+      expect(container.querySelector("[data-camera]")).toBeNull();
+      // With the scanner closed, back goes to navigation again.
+      expect(harness.backListeners).toHaveLength(0);
     } finally {
       act(() => root.unmount());
       vi.unstubAllGlobals();

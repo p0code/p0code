@@ -17,7 +17,7 @@ import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
 import { useAppActive } from "../../lib/appState";
 import { Button } from "../../components/ui/Button";
-import { Platform, Linking, Pressable, StyleSheet, View } from "react-native";
+import { BackHandler, Platform, Linking, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -115,6 +115,17 @@ function PairingForm({
   // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to BackHandler while the Android scanner is open so back closes the camera instead of the form
+  useEffect(() => {
+    if (!android || !scanRequested) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!navigation.isFocused()) return false;
+      setScanRequested(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [android, scanRequested, navigation]);
+
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
   const connectDisabled = connecting || hostInput.trim().length === 0;
@@ -196,6 +207,15 @@ function PairingForm({
 
   const handleSubmit = async (host = hostInput, code = codeInput) => {
     if (submitting.current || connecting || !navigation.isFocused()) return false;
+    // Without a code the server can only refuse, and the shared parser reports the bare address
+    // as an invalid pairing URL. Say what is actually missing instead.
+    if (code.trim().length === 0) {
+      setOwnAttempt(true);
+      setScanRequested(false);
+      setSubmitError(gt`Enter the pairing code from your machine.`);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      return false;
+    }
     submitting.current = true;
     setScanRequested(false);
     const pairingUrl = buildPairingUrl(host, code);

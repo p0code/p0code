@@ -1,3 +1,4 @@
+import { dismissKeyboard } from "../keyboard/dismissKeyboard";
 import { useGT } from "gt-react-native";
 import { AndroidHomeFabLayout } from "../home/AndroidHomeFab";
 import {
@@ -34,14 +35,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  BackHandler,
-  Keyboard,
-  Platform,
-  Pressable,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { BackHandler, Platform, Pressable, useWindowDimensions, View } from "react-native";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -603,7 +597,7 @@ function AdaptiveWorkspaceLayoutContent(
   /** The one way to show a page in the detail column; see `selectWorkspaceDetail`. */
   function handleSelectDetail(detail: WorkspaceDetail, sheet?: WorkspaceDetailSheet) {
     threadSelectionDeferral.run(() => {
-      if (Platform.OS === "android") Keyboard.dismiss();
+      if (Platform.OS === "android") dismissKeyboard();
       setFileInspectorPreferredVisible(false);
       setInspectorSheetRoute(null);
       if (layout.variant === "medium") setPrimarySidebarVisible(false);

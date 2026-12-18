@@ -114,6 +114,7 @@ vi.mock("../../../components/ui/NativeThemeHost.android", () => ({
 vi.mock("../../../state/workspace", () => ({
   useWorkspaceState: () => ({ state: { hasConnections: true } }),
 }));
+vi.mock("../../keyboard/dismissKeyboard", () => ({ dismissKeyboard: vi.fn() }));
 vi.mock("react-native", () => ({
   BackHandler: {
     addEventListener: (_event: string, listener: () => boolean) => {

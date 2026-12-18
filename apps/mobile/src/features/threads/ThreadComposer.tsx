@@ -26,7 +26,7 @@ import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -117,6 +117,7 @@ import {
 } from "../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
+import { dismissKeyboard } from "../keyboard/dismissKeyboard";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
@@ -364,7 +365,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     );
   })();
   const openDraftDocument = (attachment: ComposerDocumentAttachment) => {
-    Keyboard.dismiss();
+    dismissKeyboard();
     navigation.navigate("ThreadAttachment", {
       environmentId: String(props.environmentId),
       threadId: String(props.selectedThread.id),
@@ -899,7 +900,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   draftKey={composerDraftKey}
                   environmentId={props.environmentId}
                   onOpenMention={(path) => {
-                    Keyboard.dismiss();
+                    dismissKeyboard();
                     if (props.isDraft) {
                       navigation.navigate("NewTaskFile", {
                         environmentId: String(props.environmentId),
