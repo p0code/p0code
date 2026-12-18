@@ -66,3 +66,25 @@ Kiro offers only **Supervised** and **Full access**. In **Supervised** Kiro also
 review a turn's file changes. See [Kiro permissions](./providers-kiro.md#permission-modes).
 
 See the [provider guides](./install.md#providers) for setup and provider-specific limits.
+
+## Bring your own permission reviewer
+
+On the machine running p0code, set `P0CODE_PERMISSION_REVIEWER` to the absolute path of a trusted executable and restart the server. On desktop or mobile, select the machine in **Settings → Threads** and turn on **Custom permission reviewer** under **Approvals**. Select **Auto** in the thread's Permissions menu. Turning the switch off also stops pending reviews from granting approval. Unset the variable and restart to disable the hook. It is off by default.
+
+This applies to **every Auto thread on that server**. The reviewer gets the approval text, which may contain private commands, paths or secrets. Keep the executable, its dependencies and credentials outside agent-writable folders. Only use a cloud reviewer if you trust it with this data. The hook sees requests that reach p0code after provider checks. It cannot intercept actions the provider runs without asking.
+
+For a local model, copy [the Node example](./permission-reviewer.mjs) into a protected directory, set the model name and allowed project ID in the copy, and make it executable. It uses a loopback OpenAI-compatible chat completions endpoint. The example only considers an exact `git status` prompt in that project. All other prompts stay manual. Provider prompts may be summaries or include extra context. Do not treat them as verified command lines or execute their contents.
+
+For example, start the server with an installed reviewer using
+
+```sh
+P0CODE_PERMISSION_REVIEWER=/opt/p0code/review.mjs p0 serve
+```
+
+### Reviewer protocol
+
+p0code launches the executable without arguments in its own directory and writes one JSON line to standard input. It includes `threadId`, `projectId`, `requestId`, `attemptId`, `providerInstanceId`, `sessionId`, `kind`, `prompt`, and optional `reason` and `options`. Use these to restrict the projects and providers you review. Treat all text as untrusted.
+
+- Print exactly `allow-once` and exit successfully to approve a single request. No other output grants permission. Print `ask` to leave the prompt open.
+- Only live command, file-read and file-change prompts are eligible. Plan mode, explicit manual checks, push hooks and user questions stay manual. The hook cannot grant permanent or session access.
+- Requests stay manual after 15 seconds, output over 4 KiB, a reviewer error or an ambiguous response. At most four reviews run concurrently. A manual answer takes precedence over a later review.

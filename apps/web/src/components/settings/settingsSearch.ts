@@ -946,6 +946,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage limits left remaining used percentage context window bar quota")],
   },
   {
+    id: "permission-reviewer",
+    title: msg("Custom permission reviewer"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("Auto approval")],
+  },
+  {
     id: "response-streaming",
     title: msg("Response streaming"),
     to: "/settings/threads",
