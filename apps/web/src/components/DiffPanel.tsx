@@ -1786,7 +1786,7 @@ export default function DiffPanel({
             <RefreshIcon size="sm" refreshing={isRefreshingDiff} />
           </SharedTooltipTrigger>
         )}
-        {diffFileKeys.length > 0 && (
+        {shownFileKeys.length > 0 && (
           <SharedTooltipTrigger
             render={
               <Button
@@ -1893,7 +1893,7 @@ export default function DiffPanel({
             <FlaskConicalOffIcon className="size-3.5" />
           </SharedTooltipTrigger>
         )}
-        {diffFileKeys.length > 0 && (
+        {shownFileKeys.length > 0 && (
           <SharedTooltipTrigger
             render={
               <Toggle
