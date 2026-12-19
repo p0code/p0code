@@ -45,7 +45,7 @@ command -v systemctl >/dev/null || die "systemd is required."
 say "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils >/dev/null
+apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils libatomic1 >/dev/null
 
 install_node() {
   local arch
