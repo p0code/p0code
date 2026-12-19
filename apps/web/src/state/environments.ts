@@ -101,6 +101,19 @@ export function useEnvironment(
     : projectEnvironmentPresentation(environmentId, presentation);
 }
 
+const NO_ENVIRONMENT_CATALOG_ATOM = Atom.make<null>(null);
+
+/** The environment's label, or null when this client has no such environment. Connection changes do not re-render. */
+export function useEnvironmentLabel(environmentId: EnvironmentId | null): string | null {
+  return useAtomValue(
+    environmentId === null ? NO_ENVIRONMENT_CATALOG_ATOM : environmentCatalog.catalogValueAtom,
+    (catalog) =>
+      environmentId === null || catalog === null
+        ? null
+        : (catalog.entries.get(environmentId)?.target.label ?? null),
+  );
+}
+
 export function usePrimaryEnvironment(): EnvironmentPresentation | null {
   return useEnvironment(usePrimaryEnvironmentId());
 }
