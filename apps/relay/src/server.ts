@@ -335,6 +335,14 @@ export class RelayServer {
       response.writeHead(421).end();
       return;
     }
+    if (request.method === "GET" && request.url === "/") {
+      response
+        .writeHead(200, { "content-type": "text/plain; charset=utf-8" })
+        .end(
+          "p0code relay is online. Link this address in Settings → Sharing & access → Self-hosted relay.\n",
+        );
+      return;
+    }
     if (request.method === "GET" && request.url === "/healthz") {
       response.writeHead(200, { "content-type": "text/plain" }).end("ok\n");
       return;
@@ -676,7 +684,7 @@ export class RelayServer {
           const value = this.options.challenges?.get(hostname, path);
           const body = value ?? "Not found";
           socket.end(
-            `HTTP/1.1 ${value === undefined ? "404 Not Found" : "200 OK"}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+            `HTTP/1.1 ${value === undefined ? "404 Not Found" : "200 OK"}\r\nConnection: close\r\nContent-Type: text/plain\r\nX-P0code-Relay: http-01\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
           );
           return;
         }

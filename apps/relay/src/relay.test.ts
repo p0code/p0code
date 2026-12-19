@@ -124,6 +124,9 @@ it("enrolls over HTTPS, passes environment TLS/HTTP/WS and port hosts end to end
   let websocket: WebSocket | undefined;
   try {
     const ports = await relay.start();
+    expect(
+      (await httpsRequest({ hostname: "relay.test", port: ports.tlsPort, path: "/" })).body,
+    ).toContain("p0code relay is online");
     expect((await plainRequest(ports.httpPort, "attacker.example", "/redirect")).status).toBe(421);
     const token = state.issueToken();
     const keys = generateEnvironmentKeyPair();
