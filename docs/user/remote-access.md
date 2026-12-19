@@ -1,7 +1,7 @@
 # Remote access
 
 Connect a phone, browser, or another desktop app to p0code running on a different
-machine. That machine must stay running and reachable while you work.
+machine. That machine must stay running and reachable while you work. To move the work off your laptop, use a [remote sandbox](./sandboxes.md).
 
 ## Self-hosted relay
 
