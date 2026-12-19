@@ -88,7 +88,7 @@ const make = Effect.gen(function* () {
       JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = provider.thread_id
       WHERE provider.driver = ${input.driver}
         AND provider.provider_instance_id = ${input.instanceId}
-        -- Must match Migration 164's index expression or SQLite scans every provider thread.
+        -- Must match Migration 146's index expression or SQLite scans every provider thread.
         AND (
           CASE
             WHEN json_valid(provider.payload_json)
