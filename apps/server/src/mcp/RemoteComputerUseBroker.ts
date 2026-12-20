@@ -11,7 +11,6 @@ import {
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as Stream from "effect/Stream";
 
@@ -91,7 +90,7 @@ export interface RemoteComputerUseBrokerService {
   readonly revokeForThread: (scope: McpInvocationScope) => Effect.Effect<boolean>;
 }
 
-export class RemoteComputerUseBroker extends Context.Service<
+class RemoteComputerUseBroker extends Context.Service<
   RemoteComputerUseBroker,
   RemoteComputerUseBrokerService
 >()("p0/mcp/RemoteComputerUseBroker") {}
@@ -495,5 +494,3 @@ export const make = Effect.gen(function* () {
     }),
   });
 });
-
-export const layer = Layer.effect(RemoteComputerUseBroker, make);
