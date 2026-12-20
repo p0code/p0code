@@ -202,7 +202,10 @@ export const make = Effect.fn("DeployCli.make")(function* (
       if (provider === "vercel") {
         const result = yield* run(["whoami", "--format", "json", "--non-interactive"]);
         if (result.timedOut) return failed;
-        if (result.code !== 0) return signedOut;
+        if (result.code !== 0) {
+          // A network or CLI error cannot prove the saved session has signed out.
+          return (yield* readVercelFile("auth.json")) ? failed : signedOut;
+        }
         const identity = Option.getOrUndefined(VercelIdentity(result.stdout));
         if (!identity) return failed;
         const auth = Option.getOrUndefined(VercelAuth(yield* readVercelFile("auth.json")));
@@ -355,12 +358,20 @@ export const make = Effect.fn("DeployCli.make")(function* (
     if (current.state === "missing")
       return yield* error(`Install ${name} on the deploy host first.`);
     if (current.state === "error") {
-      return yield* error(`Could not check the ${name} session. Update the CLI and try again.`);
+      return yield* error(
+        `Could not check the ${name} session. Try signing in again or updating the CLI.`,
+      );
     }
     if (
-      current.state !== "signed-in" ||
-      (account?.cliSubject !== undefined && current.subject !== account.cliSubject)
+      current.state === "signed-in" &&
+      account?.cliSubject !== undefined &&
+      current.subject !== account.cliSubject
     ) {
+      return yield* error(
+        `The deploy host is signed in to a different ${name} account. Switch back to the linked account.`,
+      );
+    }
+    if (current.state !== "signed-in") {
       return yield* error(`Sign in to the linked account with ${name} on the deploy host.`);
     }
     return current;
