@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 /** Folders a reinstall or rebuild brings back. Edit this list to nuke more or less. */
-export const DEPENDENCY_FOLDER_NAMES: ReadonlySet<string> = new Set([
+const DEPENDENCY_FOLDER_NAMES: ReadonlySet<string> = new Set([
   "node_modules",
   ".next",
   ".turbo",

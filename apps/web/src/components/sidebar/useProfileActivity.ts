@@ -7,11 +7,7 @@ import { useUiStateStore } from "../../uiStateStore";
 import { useSnoozeWakeClock } from "../Sidebar.logic";
 import { countProfileActivity, type ProfileActivityCounts } from "./profileActivity.logic";
 
-export {
-  EMPTY_PROFILE_ACTIVITY,
-  type ProfileActivityCounts,
-  type ProfileActivityKind,
-} from "./profileActivity.logic";
+export type { ProfileActivityCounts, ProfileActivityKind } from "./profileActivity.logic";
 
 /**
  * Needs you / failed / done / working counts for each profile, keyed by profile id, using the same
