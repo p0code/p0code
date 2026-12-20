@@ -23,6 +23,7 @@ const electron = vi.hoisted(() => {
     { bounds: { x: 1440, y: 0, width: 1920, height: 1080 } },
   ];
   const screen = {
+    screenToDipRect: (_window: null, rect: object) => rect,
     getDisplayNearestPoint: vi.fn(
       (point: { x: number; y: number }) => displays[point.x >= 1440 ? 1 : 0],
     ),
@@ -63,6 +64,19 @@ describe("cursorPoint", () => {
 });
 
 describe("createAgentCursor", () => {
+  it("converts Windows physical coordinates before choosing a display", async () => {
+    const convert = vi
+      .spyOn(electron.screen, "screenToDipRect")
+      .mockReturnValue({ x: 750, y: 50, width: 50, height: 20 });
+    try {
+      const cursor = createAgentCursor("codex", true);
+      await cursor.point({ x: 1500, y: 100, width: 100, height: 40 }, "Press");
+      expect(electron.screen.getDisplayNearestPoint).toHaveBeenCalledWith({ x: 775, y: 60 });
+      cursor.close();
+    } finally {
+      convert.mockRestore();
+    }
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     electron.window.isVisible.mockReturnValue(false);

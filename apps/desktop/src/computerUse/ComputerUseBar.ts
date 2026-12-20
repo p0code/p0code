@@ -18,7 +18,10 @@ a:hover{background:#823445}
 
 export type ComputerUseActivity = { threadId: string; title: string; action: string };
 
-export function desktopComputerUse(onActivity?: (state: ComputerUseActivity | null) => void) {
+export function desktopComputerUse(
+  windows: boolean,
+  onActivity?: (state: ComputerUseActivity | null) => void,
+) {
   return makeComputerUse({
     async find(name) {
       const { App } = await import("@crowecawcaw/xa11y");
@@ -26,7 +29,7 @@ export function desktopComputerUse(onActivity?: (state: ComputerUseActivity | nu
       return matches.length === 1 ? matches[0] : undefined;
     },
     confirm: confirmComputerAction,
-    cursor: createAgentCursor,
+    cursor: (name) => createAgentCursor(name, windows),
     bar(title, stop, threadId) {
       const area = Electron.screen.getPrimaryDisplay().workArea;
       const width = Math.min(area.width, 420);
@@ -37,6 +40,7 @@ export function desktopComputerUse(onActivity?: (state: ComputerUseActivity | nu
         x: area.x + Math.floor((area.width - width) / 2),
         y: area.y + 16,
         frame: false,
+        acceptFirstMouse: true,
         transparent: true,
         show: false,
         skipTaskbar: true,

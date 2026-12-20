@@ -170,7 +170,8 @@ export function makeComputerUse(host: Host) {
       return snapshot(active, signal);
     }
     const target = active.refs.get(input.ref ?? "");
-    if (!target) throw new Refused("Take a new snapshot and use its control ref.");
+    if (!target)
+      throw new Refused("Unknown control. Start a new session and use a ref from its snapshot.");
     const { control, label } = target;
     const text = input.text;
     if (input.action === "fill" && (text === undefined || !control.editable))

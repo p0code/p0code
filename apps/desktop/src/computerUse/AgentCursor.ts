@@ -81,7 +81,7 @@ const runtime = `(() => {
  * animated pointer near the control the agent acts on. Input goes through accessibility APIs; this
  * window only shows the user where.
  */
-export function createAgentCursor(name: string): AgentCursor {
+export function createAgentCursor(name: string, windows = false): AgentCursor {
   const window = new Electron.BrowserWindow({
     title: "p0code · Agent cursor",
     frame: false,
@@ -120,6 +120,8 @@ export function createAgentCursor(name: string): AgentCursor {
   return {
     async point(bounds, action) {
       if (!bounds || !alive()) return;
+      // UI Automation reports physical pixels. Electron positions windows in DIPs.
+      if (windows) bounds = Electron.screen.screenToDipRect(null, bounds);
       const nearest = Electron.screen.getDisplayNearestPoint({
         x: Math.round(bounds.x + bounds.width / 2),
         y: Math.round(bounds.y + bounds.height / 2),

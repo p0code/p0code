@@ -34,6 +34,7 @@ export async function confirmComputerAction(
     y: area.y + Math.max(0, area.height - height - 18),
     show: false,
     frame: false,
+    acceptFirstMouse: true,
     alwaysOnTop: true,
     skipTaskbar: true,
     focusable: false,

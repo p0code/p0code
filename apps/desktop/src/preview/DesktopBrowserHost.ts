@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 // @effect-diagnostics nodeBuiltinImport:off - Names download files on the shared disk.
 /** The manager owns the single debugger attachment; the relay shares it. */
 import {
@@ -1010,7 +1011,7 @@ export const make = Effect.gen(function* () {
     if (tabs.has(keyOf(key))) emit({ type: "loadFailed", ...key, ...failure });
   };
 
-  const computer = desktopComputerUse((activity) =>
+  const computer = desktopComputerUse(yield* HostProcess.isWindows, (activity) =>
     publishComputerActivity(activity, () => {
       if (activity) computer.endTurn(activity.threadId);
     }),
