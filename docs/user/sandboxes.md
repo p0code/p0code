@@ -43,6 +43,10 @@ host kernel.
    scripts/sandbox.sh workers start demo
    ```
 
+   If `create` fails to start or initialize the new container, it prints any recent
+   container logs and removes only the container created by that attempt without
+   touching existing containers.
+
 3. Get a fresh enrollment token from your [self-hosted relay](./remote-access.md#self-hosted-relay).
    Enter it at the hidden prompt. Check status until the relay is connected and
    the public certificate is ready. Generate a five-minute pairing code privately.
@@ -98,8 +102,19 @@ Before permanently removing a sandbox and its anonymous home volume, export your
 work and sign out of providers in `shell`. Removing the volume also deletes the
 sandbox's threads and project copy. `remove` unlinks the relay if running, asks
 for confirmation (or accepts `--yes`), and deletes the container and its anonymous
-volume (`p0-sandbox-demo`):
+volume (`p0-sandbox-demo`). If a stopped sandbox is still linked to a relay, start
+and `unlink` it before removing:
 
 ```sh
 scripts/sandbox.sh workers remove demo
+```
+
+If unlinking fails while removing a running sandbox, `remove` reports the error and
+preserves both the container and its anonymous home volume so you can inspect
+`status` or `logs`, export work, or retry `unlink`. Only if you intentionally want
+to delete the sandbox without unlinking first, pass `--skip-unlink` (which still
+requires interactive confirmation or `--yes`):
+
+```sh
+scripts/sandbox.sh workers remove demo --skip-unlink
 ```

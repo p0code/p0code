@@ -17,6 +17,7 @@ interface FakeContainer {
   readonly id: string;
   readonly name: string;
   readonly sandboxLabel?: string;
+  readonly createAttempt?: string;
   readonly commit?: string;
   readonly state: string;
   readonly statusText?: string;
@@ -28,12 +29,16 @@ interface FakeContainer {
   readonly serverReady?: boolean;
   readonly relayStatusJson?: string;
   readonly unlinkFails?: boolean;
+  readonly unlinkError?: string;
 }
 
 interface FakeDockerState {
   readonly containers?: ReadonlyArray<FakeContainer>;
   readonly inspectError?: string;
   readonly createReadyFails?: boolean;
+  readonly createStartFails?: boolean;
+  readonly createExitsAfterCreating?: boolean;
+  readonly createLogsFails?: boolean;
   readonly createLogs?: string;
 }
 
@@ -48,6 +53,7 @@ interface Harness {
     readonly stderr: string;
   }>;
   readonly readCalls: () => Promise<ReadonlyArray<FakeCall>>;
+  readonly readContainers: () => Promise<ReadonlyArray<FakeContainer>>;
   readonly cleanup: () => Promise<void>;
 }
 
@@ -91,6 +97,12 @@ if (sub === "inspect") {
     process.stderr.write("Error response from daemon: No such container: " + target + "\\n");
     process.exit(1);
   }
+  if (format.includes('index .Config.Labels "dev.p0code.create-attempt"')) {
+    process.stdout.write(
+      [container.sandboxLabel ?? "", container.createAttempt ?? "", container.id].join("|") + "\\n",
+    );
+    process.exit(0);
+  }
   if (format.includes('index .Config.Labels "dev.p0code.sandbox"')) {
     if (container.sandboxLabel === "1") process.stdout.write(container.id + "\\n");
     process.exit(0);
@@ -116,22 +128,37 @@ if (sub === "inspect") {
   process.exit(0);
 }
 
-if (sub === "run") {
+if (sub === "create") {
   const nameIdx = rest.indexOf("--name");
   const name = nameIdx >= 0 ? rest[nameIdx + 1] : "p0-sandbox-new";
+  if (containers.some((c) => c.name === name)) {
+    process.stderr.write(
+      'Error response from daemon: Conflict. The container name "/' +
+        name +
+        '" is already in use\\n',
+    );
+    process.exit(125);
+  }
   const commitArg = rest.find((a) => a.startsWith("dev.p0code.commit="));
   const commit = commitArg ? commitArg.slice("dev.p0code.commit=".length) : "";
+  const attemptArg = rest.find((a) => a.startsWith("dev.p0code.create-attempt="));
+  const createAttempt = attemptArg ? attemptArg.slice("dev.p0code.create-attempt=".length) : "";
   const created = {
     id: "cid-created-1234",
     name,
     sandboxLabel: "1",
+    createAttempt,
     commit,
-    state: "running",
+    state: "created",
     serverReady: !state.createReadyFails,
-    logs: state.createLogs ?? "p0 serve failed: address already in use\\n",
+    logs: state.createLogs ?? "",
   };
   state.containers = [...containers, created];
   fs.writeFileSync(stateFile, JSON.stringify(state));
+  if (state.createExitsAfterCreating) {
+    process.stderr.write("Error response from daemon: connection reset while starting container\\n");
+    process.exit(125);
+  }
   process.stdout.write(created.id + "\\n");
   process.exit(0);
 }
@@ -141,6 +168,10 @@ if (sub === "logs") {
   const container = findContainer(target);
   if (!container) {
     process.stderr.write("Error response from daemon: No such container: " + target + "\\n");
+    process.exit(1);
+  }
+  if (state.createLogsFails && container.id === "cid-created-1234") {
+    process.stderr.write("Error response from daemon: container logs unavailable\\n");
     process.exit(1);
   }
   process.stdout.write(container.logs ?? "server listening on 127.0.0.1:3773\\n");
@@ -184,7 +215,7 @@ if (sub === "exec") {
   }
   if (cmd[0] === "/home/node/.local/bin/p0" && cmd[1] === "relay" && cmd[2] === "unlink") {
     if (container.unlinkFails) {
-      process.stderr.write("unlink failed\\n");
+      process.stderr.write((container.unlinkError ?? "unlink failed") + "\\n");
       process.exit(1);
     }
     process.stdout.write("Relay unlinked.\\n");
@@ -205,7 +236,33 @@ if (sub === "exec") {
   process.exit(0);
 }
 
-if (sub === "stop" || sub === "start" || sub === "rm" || sub === "update") {
+if (sub === "start") {
+  const target = rest[rest.length - 1];
+  const container = findContainer(target);
+  if (!container) {
+    process.stderr.write("Error response from daemon: No such container: " + target + "\\n");
+    process.exit(1);
+  }
+  if (state.createStartFails && container.id === "cid-created-1234") {
+    process.stderr.write("Error response from daemon: OCI runtime create failed\\n");
+    process.exit(125);
+  }
+  state.containers = containers.map((c) =>
+    c.id === container.id ? { ...c, state: "running" } : c,
+  );
+  fs.writeFileSync(stateFile, JSON.stringify(state));
+  process.stdout.write(container.id + "\\n");
+  process.exit(0);
+}
+
+if (sub === "rm") {
+  const target = rest[rest.length - 1];
+  state.containers = containers.filter((c) => c.id !== target && c.name !== target);
+  fs.writeFileSync(stateFile, JSON.stringify(state));
+  process.exit(0);
+}
+
+if (sub === "stop" || sub === "update") {
   process.exit(0);
 }
 
@@ -281,12 +338,38 @@ async function createHarness(initialState: FakeDockerState): Promise<Harness> {
       .map((line) => JSON.parse(line) as FakeCall);
   };
 
+  const readContainers: Harness["readContainers"] = async () => {
+    const raw = await NodeFSP.readFile(stateFile, "utf8");
+    const parsed = JSON.parse(raw) as FakeDockerState;
+    return parsed.containers ?? [];
+  };
+
   return {
     root,
     run,
     readCalls,
+    readContainers,
     cleanup: () => NodeFSP.rm(root, { recursive: true, force: true }),
   };
+}
+
+async function createCleanGitRepo(): Promise<string> {
+  const repo = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0-sandbox-repo-"));
+  NodeChildProcess.execFileSync("git", ["init", "-q", repo]);
+  await NodeFSP.writeFile(NodePath.join(repo, "README.md"), "hello\n");
+  NodeChildProcess.execFileSync("git", ["-C", repo, "add", "."]);
+  NodeChildProcess.execFileSync("git", [
+    "-C",
+    repo,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.org",
+    "commit",
+    "-qm",
+    "Initial",
+  ]);
+  return repo;
 }
 
 describe.skipIf(NodePath.sep === "\\")("scripts/sandbox.sh", () => {
@@ -534,7 +617,6 @@ describe.skipIf(NodePath.sep === "\\")("scripts/sandbox.sh", () => {
           name: "p0-sandbox-live",
           sandboxLabel: "1",
           state: "running",
-          unlinkFails: true,
         },
         {
           id: "cid-stopped",
@@ -580,7 +662,141 @@ describe.skipIf(NodePath.sep === "\\")("scripts/sandbox.sh", () => {
         "inspect --format {{.State.Status}} cid-stopped",
         "rm -fv cid-stopped",
       ]);
+      expect(await harness.readContainers()).toEqual([]);
     } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("preserves container and volume when remove unlink fails and allows safe explicit --skip-unlink override", async () => {
+    const harness = await createHarness({
+      containers: [
+        {
+          id: "cid-broken",
+          name: "p0-sandbox-broken",
+          sandboxLabel: "1",
+          state: "running",
+          unlinkFails: true,
+          unlinkError: "relay daemon unreachable: ECONNREFUSED",
+        },
+        {
+          id: "cid-foreign",
+          name: "p0-sandbox-foreign",
+          state: "running",
+        },
+      ],
+    });
+    try {
+      const failed = await harness.run(["workers", "remove", "broken", "--yes"]);
+      expect(failed.code).toBe(1);
+      expect(failed.stderr).toContain(
+        "Failed to unlink relay for 'p0-sandbox-broken'; container and anonymous volume were preserved.",
+      );
+      expect(failed.stderr).toContain("relay daemon unreachable: ECONNREFUSED");
+      expect(failed.stderr).toContain("sandbox.sh workers status broken");
+      expect(failed.stderr).toContain("sandbox.sh workers logs broken");
+      expect(failed.stderr).toContain("sandbox.sh workers export broken > broken.tar");
+      expect(failed.stderr).toContain("sandbox.sh workers unlink broken");
+      expect(failed.stderr).toContain("--skip-unlink");
+
+      const callsAfterFail = await harness.readCalls();
+      expect(
+        callsAfterFail.some((call) => call.args.includes("stop") || call.args.includes("rm")),
+      ).toBe(false);
+      expect((await harness.readContainers()).map((c) => c.id)).toEqual([
+        "cid-broken",
+        "cid-foreign",
+      ]);
+
+      // --skip-unlink must never bypass confirmation or sandbox label checks.
+      const refusedWithoutYes = await harness.run(["workers", "remove", "broken", "--skip-unlink"]);
+      expect(refusedWithoutYes.code).toBe(1);
+      expect(refusedWithoutYes.stderr).toContain(
+        "Refusing to remove 'p0-sandbox-broken' without --yes",
+      );
+
+      const refusedForeign = await harness.run([
+        "workers",
+        "remove",
+        "foreign",
+        "--yes",
+        "--skip-unlink",
+      ]);
+      expect(refusedForeign.code).toBe(1);
+      expect(refusedForeign.stderr).toContain(
+        "Container 'p0-sandbox-foreign' is not a p0code sandbox.",
+      );
+
+      const badFlag = await harness.run(["workers", "remove", "broken", "--yes", "--force"]);
+      expect(badFlag.code).toBe(1);
+      expect(badFlag.stderr).toContain("Usage:");
+
+      const callsBeforeOverride = await harness.readCalls();
+      expect(
+        callsBeforeOverride.some((call) => call.args.includes("stop") || call.args.includes("rm")),
+      ).toBe(false);
+
+      // Explicit override skips unlink with a warning and removes only the target sandbox.
+      const overridden = await harness.run(["workers", "remove", "broken", "--skip-unlink", "-y"]);
+      expect(overridden.code, overridden.stderr).toBe(0);
+      expect(overridden.stderr).toContain(
+        "Skipping relay unlink for 'p0-sandbox-broken' (--skip-unlink).",
+      );
+      expect(overridden.stdout).toContain("Removed p0-sandbox-broken and its anonymous volume.");
+
+      const calls = await harness.readCalls();
+      const unlinkCalls = calls.filter((call) => call.args.includes("unlink"));
+      expect(unlinkCalls).toHaveLength(1);
+      const rmCalls = calls.filter((call) => call.args.includes("rm"));
+      expect(rmCalls.map((call) => call.args)).toEqual([
+        ["--context", "workers", "rm", "-fv", "cid-broken"],
+      ]);
+      expect((await harness.readContainers()).map((c) => c.id)).toEqual(["cid-foreign"]);
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("creates, starts, initializes, and preserves a healthy sandbox", async () => {
+    const harness = await createHarness({ containers: [] });
+    const repo = await createCleanGitRepo();
+    try {
+      const res = await harness.run(["workers", "create", "demo", repo]);
+      expect(res.code, res.stderr).toBe(0);
+      expect(res.stdout).toContain(
+        "Ready. Configure your provider with sandbox.sh workers shell demo",
+      );
+
+      const calls = await harness.readCalls();
+      const createIndex = calls.findIndex((call) => call.args.includes("create"));
+      const startIndex = calls.findIndex((call) => call.args.includes("start"));
+      const updateIndex = calls.findIndex((call) => call.args.includes("update"));
+      expect(createIndex).toBeGreaterThan(-1);
+      expect(startIndex).toBeGreaterThan(createIndex);
+      expect(updateIndex).toBeGreaterThan(startIndex);
+      expect(calls[startIndex]?.args).toEqual([
+        "--context",
+        "workers",
+        "start",
+        "cid-created-1234",
+      ]);
+      expect(calls[updateIndex]?.args).toEqual([
+        "--context",
+        "workers",
+        "update",
+        "--restart",
+        "unless-stopped",
+        "cid-created-1234",
+      ]);
+      expect(calls.some((call) => call.args.includes("rm"))).toBe(false);
+
+      const containers = await harness.readContainers();
+      expect(containers).toHaveLength(1);
+      expect(containers[0]?.id).toBe("cid-created-1234");
+      expect(containers[0]?.state).toBe("running");
+      expect(containers[0]?.createAttempt).toMatch(/^[0-9a-f]{32}$/);
+    } finally {
+      await NodeFSP.rm(repo, { recursive: true, force: true });
       await harness.cleanup();
     }
   });
@@ -591,23 +807,8 @@ describe.skipIf(NodePath.sep === "\\")("scripts/sandbox.sh", () => {
       createReadyFails: true,
       createLogs: "fatal: p0 serve crashed during startup\n",
     });
-    const repo = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0-sandbox-repo-"));
+    const repo = await createCleanGitRepo();
     try {
-      NodeChildProcess.execFileSync("git", ["init", "-q", repo]);
-      await NodeFSP.writeFile(NodePath.join(repo, "README.md"), "hello\n");
-      NodeChildProcess.execFileSync("git", ["-C", repo, "add", "."]);
-      NodeChildProcess.execFileSync("git", [
-        "-C",
-        repo,
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.org",
-        "commit",
-        "-qm",
-        "Initial",
-      ]);
-
       // Dirty checkout must fail before touching Docker.
       await NodeFSP.writeFile(NodePath.join(repo, "untracked.txt"), "dirty\n");
       const dirty = await harness.run(["workers", "create", "demo", repo]);
@@ -633,9 +834,139 @@ describe.skipIf(NodePath.sep === "\\")("scripts/sandbox.sh", () => {
         "-fv",
         "cid-created-1234",
       ]);
+      expect(await harness.readContainers()).toEqual([]);
     } finally {
       await NodeFSP.rm(repo, { recursive: true, force: true });
       await harness.cleanup();
+    }
+  });
+
+  it("cleans up only this exact create attempt when container cannot start or create exits after creating", async () => {
+    const repo = await createCleanGitRepo();
+    try {
+      // 1. Container created, then start fails: cleans up only the created container ID.
+      const startFail = await createHarness({
+        containers: [
+          {
+            id: "cid-other",
+            name: "p0-sandbox-other",
+            sandboxLabel: "1",
+            state: "running",
+          },
+        ],
+        createStartFails: true,
+        createLogs: "",
+      });
+      try {
+        const res = await startFail.run(["workers", "create", "demo", repo]);
+        expect(res.code).toBe(125);
+        expect(res.stderr).toContain("OCI runtime create failed");
+        expect(res.stderr).not.toContain("Recent container logs before cleanup:");
+
+        const calls = await startFail.readCalls();
+        const rmCalls = calls.filter((call) => call.args.includes("rm"));
+        expect(rmCalls.map((call) => call.args)).toEqual([
+          ["--context", "workers", "rm", "-fv", "cid-created-1234"],
+        ]);
+        expect((await startFail.readContainers()).map((c) => c.id)).toEqual(["cid-other"]);
+      } finally {
+        await startFail.cleanup();
+      }
+
+      // 2. Create creates the container on daemon then exits non-zero without returning an ID:
+      // cleanup resolves and removes ONLY the container matching this attempt's unique label.
+      const partialCreate = await createHarness({
+        containers: [
+          {
+            id: "cid-other",
+            name: "p0-sandbox-other",
+            sandboxLabel: "1",
+            state: "running",
+          },
+        ],
+        createExitsAfterCreating: true,
+        createLogsFails: true,
+      });
+      try {
+        const res = await partialCreate.run(["workers", "create", "demo", repo]);
+        expect(res.code).toBe(125);
+        expect(res.stderr).toContain("connection reset while starting container");
+        expect(res.stderr).not.toContain("Recent container logs before cleanup:");
+
+        const calls = await partialCreate.readCalls();
+        const createCall = calls.find((call) => call.args.includes("create"));
+        expect(createCall?.args.some((arg) => arg.startsWith("dev.p0code.create-attempt="))).toBe(
+          true,
+        );
+        const rmCalls = calls.filter((call) => call.args.includes("rm"));
+        expect(rmCalls.map((call) => call.args)).toEqual([
+          ["--context", "workers", "rm", "-fv", "cid-created-1234"],
+        ]);
+        expect((await partialCreate.readContainers()).map((c) => c.id)).toEqual(["cid-other"]);
+      } finally {
+        await partialCreate.cleanup();
+      }
+    } finally {
+      await NodeFSP.rm(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("never cleans up pre-existing sandboxes or foreign containers on create name conflict", async () => {
+    const repo = await createCleanGitRepo();
+    try {
+      // Existing p0code sandbox with the same name and an older create-attempt label.
+      const existingSandbox = await createHarness({
+        containers: [
+          {
+            id: "cid-existing-sandbox",
+            name: "p0-sandbox-demo",
+            sandboxLabel: "1",
+            createAttempt: "older-attempt-token-123456",
+            state: "running",
+          },
+        ],
+      });
+      try {
+        const res = await existingSandbox.run(["workers", "create", "demo", repo]);
+        expect(res.code).toBe(125);
+        expect(res.stderr).toContain('Conflict. The container name "/p0-sandbox-demo"');
+
+        const calls = await existingSandbox.readCalls();
+        expect(calls.some((call) => call.args.includes("rm"))).toBe(false);
+        expect(calls.some((call) => call.args.includes("logs"))).toBe(false);
+        expect((await existingSandbox.readContainers()).map((c) => c.id)).toEqual([
+          "cid-existing-sandbox",
+        ]);
+      } finally {
+        await existingSandbox.cleanup();
+      }
+
+      // Existing non-sandbox container with the same name.
+      const existingForeign = await createHarness({
+        containers: [
+          {
+            id: "cid-foreign-box",
+            name: "p0-sandbox-demo",
+            state: "created",
+          },
+        ],
+      });
+      try {
+        const res = await existingForeign.run(["workers", "create", "demo", repo]);
+        expect(res.code).toBe(125);
+        expect(res.stderr).toContain('Conflict. The container name "/p0-sandbox-demo"');
+
+        const calls = await existingForeign.readCalls();
+        expect(calls.some((call) => call.args.includes("rm"))).toBe(false);
+        expect(calls.some((call) => call.args.includes("logs"))).toBe(false);
+        expect((await existingForeign.readContainers()).map((c) => c.id)).toEqual([
+          "cid-foreign-box",
+        ]);
+      } finally {
+        await existingForeign.cleanup();
+      }
+    } finally {
+      await NodeFSP.rm(repo, { recursive: true, force: true });
     }
   });
 

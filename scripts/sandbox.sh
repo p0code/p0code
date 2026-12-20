@@ -9,7 +9,7 @@ Usage:
   sandbox.sh CONTEXT create NAME PROJECT
   sandbox.sh CONTEXT link NAME https://relay.example.com
   sandbox.sh CONTEXT logs NAME [--tail N] [-f|--follow]
-  sandbox.sh CONTEXT remove NAME [--yes]
+  sandbox.sh CONTEXT remove NAME [--yes] [--skip-unlink]
   sandbox.sh CONTEXT {status,pair,start,stop,shell,export,unlink} NAME
 EOF
   exit 1
@@ -77,6 +77,16 @@ ready() {
     exit 1
   ' || die "Server unavailable. Run 'sandbox.sh $context logs $name' to inspect container logs."
 }
+generate_attempt_id() {
+  local token=
+  if [[ -r /dev/urandom ]]; then
+    token=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \t\n')
+  fi
+  if [[ -z $token ]]; then
+    token="pid-$$-$(date +%s)-$RANDOM-$RANDOM"
+  fi
+  printf '%s\n' "$token"
+}
 if [[ $action == create ]]; then
   [[ $# == 4 ]] || usage
   root=$(git -C "$4" rev-parse --show-toplevel)
@@ -86,23 +96,51 @@ if [[ $action == create ]]; then
     die "Commit or stash local changes and untracked files before copying."
   tmp=$(mktemp -d)
   id=
+  create_attempt=$(generate_attempt_id)
+  create_attempted=false
   initialized=false
   cleanup() {
     local rc=$?
     rm -rf "$tmp"
-    if [[ -n $id && $initialized == false ]]; then
-      if [[ $rc != 0 ]]; then
-        echo "Recent container logs before cleanup:" >&2
-        engine logs --tail 40 "$id" >&2 || true
+    if [[ $initialized == false ]]; then
+      if [[ -z $id && $create_attempted == true && -n $create_attempt ]]; then
+        local meta= found_sandbox= found_attempt= found_id= extra=
+        meta=$(engine inspect --type container \
+          --format '{{index .Config.Labels "dev.p0code.sandbox"}}|{{index .Config.Labels "dev.p0code.create-attempt"}}|{{.Id}}' \
+          "$box" 2>/dev/null) || meta=
+        if [[ -n $meta ]]; then
+          IFS='|' read -r found_sandbox found_attempt found_id extra <<< "$meta" || true
+          if [[ $found_sandbox == 1 && $found_attempt == "$create_attempt" && -n $found_id && -z $extra ]]; then
+            id=$found_id
+          fi
+        fi
       fi
-      engine rm -fv "$id" >/dev/null 2>&1 || true
+      if [[ -n $id ]]; then
+        if [[ $rc != 0 ]]; then
+          local logs_out=
+          if logs_out=$(engine logs --tail 40 "$id" 2>&1); then
+            if [[ -n $logs_out ]]; then
+              echo "Recent container logs before cleanup:" >&2
+              printf '%s\n' "$logs_out" >&2
+            fi
+          fi
+        fi
+        if ! engine rm -fv "$id" >/dev/null 2>&1; then
+          echo "Warning: failed to remove failed sandbox container $id ($box)." >&2
+        fi
+      fi
     fi
   }
   trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   git -C "$root" archive --format=tar "$commit" > "$tmp/project.tar"
   echo "Copying $root at $commit to $context / $box"
   # Fresh volume only. No host directories, forwarded keys, published ports or Docker socket.
-  id=$(engine run -d --init --name "$box" --label "$label=1" --label "dev.p0code.commit=$commit" \
+  # Create and start separately with a unique attempt label so cleanup removes only this attempt.
+  create_attempted=true
+  created_id=$(engine create --init --name "$box" --label "$label=1" \
+    --label "dev.p0code.commit=$commit" --label "dev.p0code.create-attempt=$create_attempt" \
     --user node --workdir /home/node --volume /home/node --cap-drop ALL \
     --security-opt no-new-privileges --pids-limit 512 --memory 4g --cpus 2 \
     --env PATH=/home/node/.local/bin:/usr/local/bin:/usr/bin:/bin \
@@ -110,6 +148,9 @@ if [[ $action == create ]]; then
       until test -f .initialized; do sleep 1; done
       exec p0 serve --host 127.0.0.1 --port 3773 /home/node/project
     ')
+  [[ -n $created_id ]] || die "Docker did not return a container ID for '$box'."
+  id=$created_id
+  engine start "$id" >/dev/null
   engine_io exec -i "$id" sh -s < "$(dirname "$0")/install.sh"
   engine_io exec -i "$id" sh -ec 'mkdir project && tar -xf - -C project' < "$tmp/project.tar"
   cli project add /home/node/project --title "$name" >/dev/null
@@ -148,11 +189,15 @@ case "$action" in
     [[ $tail =~ $tail_re ]] || die "Invalid --tail value: $tail" ;;
   remove)
     yes=false
-    if [[ $# == 4 && ( $4 == --yes || $4 == -y ) ]]; then
-      yes=true
-    elif [[ $# != 3 ]]; then
-      usage
-    fi ;;
+    skip_unlink=false
+    shift 3
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --yes|-y) yes=true; shift ;;
+        --skip-unlink) skip_unlink=true; shift ;;
+        *) usage ;;
+      esac
+    done ;;
   *) usage ;;
 esac
 
@@ -223,13 +268,30 @@ case "$action" in
       if [[ ! -t 0 ]]; then
         die "Refusing to remove '$box' without --yes in non-interactive mode. Export work first with 'sandbox.sh $context export $name > $name.tar'."
       fi
-      read -rp "Remove sandbox '$box' and its home volume (project copy, threads, credentials)? [y/N] " reply
+      if [[ $skip_unlink == true ]]; then
+        read -rp "Remove sandbox '$box' and its home volume without unlinking relay (project copy, threads, credentials)? [y/N] " reply
+      else
+        read -rp "Remove sandbox '$box' and its home volume (project copy, threads, credentials)? [y/N] " reply
+      fi
       reply_re='^[Yy]([Ee][Ss])?$'
       [[ $reply =~ $reply_re ]] || die "Aborted."
     fi
     state=$(container_state)
     if [[ $state == running ]]; then
-      cli relay unlink >/dev/null 2>&1 || true
+      if [[ $skip_unlink == true ]]; then
+        echo "Skipping relay unlink for '$box' (--skip-unlink)." >&2
+      else
+        unlink_out=
+        unlink_status=0
+        unlink_out=$(cli relay unlink 2>&1) || unlink_status=$?
+        if [[ $unlink_status != 0 ]]; then
+          echo "Failed to unlink relay for '$box'; container and anonymous volume were preserved." >&2
+          if [[ -n $unlink_out ]]; then
+            printf '%s\n' "$unlink_out" >&2
+          fi
+          die "Inspect with 'sandbox.sh $context status $name' or 'sandbox.sh $context logs $name', export work with 'sandbox.sh $context export $name > $name.tar', retry 'sandbox.sh $context unlink $name', or re-run with '--skip-unlink' (and '--yes' in non-interactive mode) to remove without unlinking."
+        fi
+      fi
       engine stop --time 15 "$id" >/dev/null 2>&1 || true
     fi
     engine rm -fv "$id" >/dev/null
