@@ -872,13 +872,37 @@ describe("DeploySettingsPanel", () => {
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
     await userEvent.click(dialog.getByRole("button", { name: "Next" }));
-    await expect.element(dialog.getByText("Signed in as Example Team")).toBeVisible();
+    await expect
+      .element(dialog.getByText("The vercel CLI is signed in as Example Team on the deploy host."))
+      .toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Use this account" }));
     expect(mocks.commandCalls).toContainEqual({
       name: "link",
       input: { pluginId: PluginId.make("vercel"), auth: "cli" },
     });
     await expect.element(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Done" }));
+    expect(mocks.refreshCalls).toContain("overview-refresh");
+  });
+
+  it("distinguishes an expired deployment from the CLI session available to reconnect", async () => {
+    setup({
+      ...OVERVIEW,
+      providers: [{ ...OVERVIEW.providers[0]!, cliAuth: true }],
+      accounts: [{ ...OVERVIEW.accounts[1]!, auth: "cli" }],
+    });
+    mocks.cliStatus = { state: "signed-in", label: "hwtw", teamId: "team_example" };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await expect
+      .element(page.getByText("The vercel CLI is signed in as hwtw on the deploy host."))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Reconnect with this account" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: { accountId: "acc-old", pluginId: PluginId.make("vercel"), auth: "cli" },
+    });
   });
 
   it("lists each account beside its settings and supports enablement, profiles, rename and sign-out", async () => {

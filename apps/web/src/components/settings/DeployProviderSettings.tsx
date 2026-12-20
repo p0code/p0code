@@ -528,6 +528,7 @@ function AddDeployProviderDialog({
                 <Button
                   size="xs"
                   variant="ghost-muted"
+                  className="ms-1 sm:ms-2"
                   disabled={busy}
                   aria-expanded={advanced}
                   onClick={() => setAdvanced(!advanced)}
@@ -540,7 +541,13 @@ function AddDeployProviderDialog({
         </WizardPanel>
         <WizardFooter>
           {linked ? (
-            <Button size="sm" onClick={onClose}>
+            <Button
+              size="sm"
+              onClick={() => {
+                refreshOverview();
+                onClose();
+              }}
+            >
               <T>Done</T>
             </Button>
           ) : (
