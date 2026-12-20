@@ -170,13 +170,20 @@ export const pairThroughRelay = Effect.fn("bridge.pairThroughRelay")(function* (
       schema: RelayDpopToken,
     });
   });
-  // Retry only the initial OAuth exchange, never an operation on the target machine.
+  // Retry only the initial exchange. A rejection can also mean a stale token.
   const relayToken = yield* exchange(input.cloudToken).pipe(
     Effect.catchIf(
       (error) => error.rejection === "unauthorized",
       () => input.refreshCloudToken.pipe(Effect.flatMap(exchange)),
     ),
-    Effect.mapError(relayFailed),
+    Effect.mapError((error) =>
+      "reason" in error && error.reason === "invalid_bearer"
+        ? new BridgeError({
+            message:
+              "T3 Connect rejected this sign-in for automatic pairing. Choose Pair with code and enter a code from the other machine.",
+          })
+        : relayFailed(error),
+    ),
   );
 
   const connectUrl = `${input.relayUrl}/v1/environments/${encodeURIComponent(input.environmentId)}/connect`;

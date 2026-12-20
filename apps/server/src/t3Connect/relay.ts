@@ -13,6 +13,7 @@ export class RelayRequestError extends Schema.TaggedError<RelayRequestError>()(
   "RelayRequestError",
   {
     rejection: Schema.Literals(["unauthorized", "rejected", "unavailable"]),
+    reason: Schema.optional(Schema.String),
     message: Schema.String,
   },
 ) {}
@@ -107,6 +108,7 @@ const describeFailure = Effect.fn("bridge.relay.describeFailure")(function* (
             !expired
           ? "rejected"
           : "unavailable",
+    reason: Option.isSome(body) ? body.value.reason : undefined,
     message: limitExceeded
       ? 'Your T3 Connect account has reached its linked-environment limit. Unlink an unused machine in T3 Code (or migrate with "Keep environment ID" enabled) and try again.'
       : Option.isSome(body)
