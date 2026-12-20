@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import type {
   EnvironmentId,
+  PluginCapability,
+  PluginInfo,
   PluginManifest,
   PluginShopEntryState,
   PluginShopListInput,
@@ -12,11 +15,13 @@ import {
   ExternalLinkIcon,
   PuzzleIcon,
   RefreshCwIcon,
+  RocketIcon,
   ShieldCheckIcon,
 } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
+import { deployEnvironment } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -54,8 +59,39 @@ function PluginIcon({ state, large }: { readonly state: PluginShopEntryState; la
 
 type RunResult = Awaited<ReturnType<ReturnType<typeof useShopCommands>["install"]>>;
 
+/** Row ids for bundled plugins, kept apart from shop entry ids. */
+const BUNDLED_ROW_PREFIX = "bundled:";
+/** Bundled deploy plugins whose account needs no sign-in, so Set up links it too. */
+const LINKS_ON_SETUP: ReadonlySet<string> = new Set(["docker"]);
+
+/** Deploy providers that ship with p0code: never in the shop catalog, but people look for them there. */
+export function bundledDeployPlugins(
+  plugins: ReadonlyArray<PluginInfo>,
+  filters: { readonly search: string; readonly category: string | null },
+): ReadonlyArray<PluginInfo> {
+  // Catalog categories describe shop entries only.
+  if (filters.category !== null) return [];
+  const search = filters.search.trim().toLowerCase();
+  return plugins.filter(
+    (plugin) =>
+      plugin.origin === "bundled" &&
+      plugin.manifest.capabilities.includes("deploy:provider") &&
+      (search === "" ||
+        [plugin.manifest.id, plugin.manifest.name, plugin.manifest.description].some((text) =>
+          text.toLowerCase().includes(search),
+        )),
+  );
+}
+
+const errorText = (cause: Cause.Cause<unknown>, fallback: string) => {
+  const error = Cause.squash(cause);
+  return error instanceof Error && error.message ? error.message : fallback;
+};
+
 function useShopCommands() {
   return {
+    setEnabled: useAtomCommand(serverEnvironment.pluginsSetEnabled, { reportFailure: false }),
+    link: useAtomCommand(deployEnvironment.link, { reportFailure: false }),
     install: useAtomCommand(serverEnvironment.pluginsShopInstall, { reportFailure: false }),
     update: useAtomCommand(serverEnvironment.pluginsShopUpdate, { reportFailure: false }),
     uninstall: useAtomCommand(serverEnvironment.pluginsShopUninstall, { reportFailure: false }),
@@ -73,7 +109,9 @@ export function PluginShopTab({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigate = useNavigate();
   const allowed = useAtomValue(serverEnvironment.pluginsShopInstall.permissionAtom(environmentId));
+  const canSetUp = useAtomValue(serverEnvironment.pluginsSetEnabled.permissionAtom(environmentId));
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [installedOnly, setInstalledOnly] = useState(false);
@@ -90,6 +128,9 @@ export function PluginShopTab({
   };
   const shop = useEnvironmentQuery(
     allowed ? serverEnvironment.pluginsShopList({ environmentId, input }) : null,
+  );
+  const installedPlugins = useEnvironmentQuery(
+    serverEnvironment.plugins({ environmentId, input: {} }),
   );
   const commands = useShopCommands();
   const fail = (cause: Cause.Cause<unknown>) =>
@@ -121,9 +162,50 @@ export function PluginShopTab({
     shop.refresh();
     setBusy(false);
   };
-  const entries = shop.data?.entries ?? [];
+  const setUpBundled = async (plugin: PluginInfo) => {
+    const pluginId = plugin.manifest.id;
+    setWorkingId(BUNDLED_ROW_PREFIX + pluginId);
+    setBusy(true);
+    setError(null);
+    const done = (message: string | null) => {
+      setError(message);
+      setBusy(false);
+      setWorkingId(null);
+      installedPlugins.refresh();
+      onChange?.();
+    };
+    if (plugin.state !== "running") {
+      const enabled = await commands.setEnabled({
+        environmentId,
+        input: { pluginId, enabled: true },
+      });
+      if (enabled._tag === "Failure")
+        return done(m(pluginInstallError(Cause.squash(enabled.cause))));
+      const started = enabled.value.plugins.find((info) => info.manifest.id === pluginId);
+      if (started?.state === "failed") return done(m(pluginInstallError(started.message)));
+    }
+    if (LINKS_ON_SETUP.has(pluginId)) {
+      // The server keeps one account for these, so setting up again reuses it.
+      const linked = await commands.link({ environmentId, input: { pluginId } });
+      if (linked._tag === "Failure")
+        return done(errorText(linked.cause, gt`Could not link ${{ name: plugin.manifest.name }}.`));
+    }
+    done(null);
+    void navigate({ to: "/settings/deploy", search: { environmentId } });
+  };
+  const bundled = bundledDeployPlugins(installedPlugins.data?.plugins ?? [], { search, category });
+  // Catalog entries never shadow a bundled plugin: the server reserves those ids.
+  const bundledIds = new Set(bundled.map((plugin) => plugin.manifest.id));
+  const entries = (shop.data?.entries ?? []).filter((state) => !bundledIds.has(state.entry.id));
   // Keep the chosen plugin while it still matches the filters; otherwise show the first result.
-  const selected = entries.find((state) => state.entry.id === selectedId) ?? entries[0] ?? null;
+  const selectedBundled = bundled.find(
+    (plugin) => BUNDLED_ROW_PREFIX + plugin.manifest.id === selectedId,
+  );
+  const selectedEntry = entries.find((state) => state.entry.id === selectedId);
+  // Rows show bundled plugins first, so the fallback is the first bundled one.
+  const shownBundled =
+    selectedBundled ?? (selectedEntry === undefined ? bundled[0] : undefined) ?? null;
+  const selected = shownBundled === null ? (selectedEntry ?? entries[0] ?? null) : null;
 
   const alerts = [
     shop.error ? (
@@ -234,8 +316,26 @@ export function PluginShopTab({
         }
         banner={alerts.length > 0 ? <div className="space-y-2 px-3 sm:px-4">{alerts}</div> : null}
         groups={[
+          ...(bundled.length > 0
+            ? [
+                {
+                  id: "bundled",
+                  label: gt`Included with p0code`,
+                  rows: bundled.map((plugin) => ({
+                    id: BUNDLED_ROW_PREFIX + plugin.manifest.id,
+                    icon: <RocketIcon className="size-4 text-foreground/80" aria-hidden />,
+                    name: plugin.manifest.name,
+                    version: `v${plugin.manifest.version}`,
+                    status:
+                      plugin.state === "running" ? gt`Turned on` : plugin.manifest.description,
+                    ariaLabel: gt`${{ name: plugin.manifest.name }}, included with p0code`,
+                  })),
+                },
+              ]
+            : []),
           {
             id: "plugins",
+            ...(bundled.length > 0 ? { label: gt`Shop` } : {}),
             rows: entries.map((state) => ({
               id: state.entry.id,
               icon: <PluginIcon state={state} />,
@@ -264,12 +364,24 @@ export function PluginShopTab({
             })),
           },
         ]}
-        selectedId={selected?.entry.id ?? null}
+        selectedId={
+          shownBundled
+            ? BUNDLED_ROW_PREFIX + shownBundled.manifest.id
+            : (selected?.entry.id ?? null)
+        }
         onSelect={setSelectedId}
         listLabel={gt`Shop plugins`}
         detailLabel={gt`Plugin details`}
         detail={
-          selected ? (
+          shownBundled ? (
+            <BundledPluginDetail
+              key={shownBundled.manifest.id}
+              plugin={shownBundled}
+              disabled={busy || !canSetUp}
+              working={workingId === BUNDLED_ROW_PREFIX + shownBundled.manifest.id}
+              onSetUp={() => void setUpBundled(shownBundled)}
+            />
+          ) : selected ? (
             <ShopEntryDetail
               key={selected.entry.id}
               state={selected}
@@ -334,6 +446,89 @@ export function PluginShopTab({
   );
 }
 
+function PermissionList({
+  capabilities,
+}: {
+  readonly capabilities: ReadonlyArray<PluginCapability>;
+}) {
+  const m = useMessages();
+  return (
+    <section className="space-y-2">
+      <h4 className="text-sm font-medium">
+        <T>Permissions</T>
+      </h4>
+      {capabilities.length > 0 ? (
+        <ul className="space-y-3 text-sm">
+          {capabilities.map((capability) => (
+            <li key={capability}>
+              <p className="font-medium">{m(pluginCapabilityLabel[capability])}</p>
+              <p className="text-muted-foreground">{m(pluginCapabilityCopy[capability])}</p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          <T>This plugin asks for no special permissions.</T>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function BundledPluginDetail({
+  plugin,
+  disabled,
+  working,
+  onSetUp,
+}: {
+  readonly plugin: PluginInfo;
+  readonly disabled: boolean;
+  readonly working: boolean;
+  readonly onSetUp: () => void;
+}) {
+  const gt = useGT();
+  const { manifest } = plugin;
+  return (
+    <div className="space-y-6 px-4 sm:px-5">
+      <div className="space-y-4">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-muted/40">
+            <RocketIcon className="size-5 text-muted-foreground" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base font-semibold [overflow-wrap:anywhere]">{manifest.name}</h3>
+            <p className="text-xs text-muted-foreground">
+              {gt`Included with p0code · v${{ version: manifest.version }}`}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            disabled={disabled}
+            aria-label={gt`Set up ${{ name: manifest.name }}`}
+            onClick={onSetUp}
+          >
+            {working ? <Spinner /> : null}
+            <T>Set up</T>
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {plugin.state === "running" ? (
+            <T>Turned on. Set up opens Settings → Deploy, where its accounts and targets live.</T>
+          ) : (
+            <T>
+              Set up turns it on and opens Settings → Deploy, where its accounts and targets live.
+            </T>
+          )}
+        </p>
+      </div>
+      <p className="text-sm whitespace-pre-line">{manifest.description}</p>
+      <PermissionList capabilities={manifest.capabilities} />
+    </div>
+  );
+}
+
 function ShopEntryDetail({
   state,
   disabled,
@@ -350,7 +545,6 @@ function ShopEntryDetail({
   readonly onUninstall: (purgeData: boolean) => Promise<boolean>;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [purging, setPurging] = useState(false);
   const { entry, selectedVersion } = state;
@@ -506,25 +700,7 @@ function ShopEntryDetail({
         </div>
       ) : null}
 
-      <section className="space-y-2">
-        <h4 className="text-sm font-medium">
-          <T>Permissions</T>
-        </h4>
-        {capabilities.length > 0 ? (
-          <ul className="space-y-3 text-sm">
-            {capabilities.map((capability) => (
-              <li key={capability}>
-                <p className="font-medium">{m(pluginCapabilityLabel[capability])}</p>
-                <p className="text-muted-foreground">{m(pluginCapabilityCopy[capability])}</p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            <T>This plugin asks for no special permissions.</T>
-          </p>
-        )}
-      </section>
+      <PermissionList capabilities={capabilities} />
 
       {entry.versions.length > 1 ? (
         <Collapsible>

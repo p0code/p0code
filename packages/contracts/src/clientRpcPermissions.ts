@@ -73,6 +73,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.deployUnlink]: AuthProvidersManageScope,
   [WS_METHODS.deployUpdateAccount]: AuthProvidersManageScope,
   [WS_METHODS.deployMapProject]: AuthSettingsWriteScope,
+  [WS_METHODS.deployLinkExisting]: AuthSettingsWriteScope,
   [WS_METHODS.deployStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.deployDecideApproval]: AuthOrchestrationOperateScope,
   [WS_METHODS.deployRollback]: AuthOrchestrationOperateScope,
@@ -84,6 +85,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.dockerDeploy]: AuthDeployOperateScope,
   [WS_METHODS.dockerAction]: AuthDeployOperateScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
+  // Launching and following up spend the provider account's cloud work, as operating a thread does.
+  [WS_METHODS.cloudAgentsLaunch]: AuthOrchestrationOperateScope,
+  [WS_METHODS.cloudAgentsFollowUp]: AuthOrchestrationOperateScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
   [WS_METHODS.mcpGatewaySignInStart]: AuthProvidersManageScope,
@@ -199,6 +203,8 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.cloudAgentsLaunch || method === WS_METHODS.cloudAgentsFollowUp)
+    return [AuthProvidersManageScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.serverRelayLink || method === WS_METHODS.serverRelayUnlink)
     return [AuthAccessWriteScope, AuthRelayWriteScope, AuthRelayConfigureScope];
   if (method === WS_METHODS.serverExposePort)

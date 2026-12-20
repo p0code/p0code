@@ -61,11 +61,51 @@ export function splitLogLine(line: string): { at: string | null; text: string } 
 }
 
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const APP_NAME = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const SUBDOMAIN =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)?$/;
+const IMAGE_REF = /^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,254}$/;
+const PAIR_CODE_PATTERN =
+  /[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-?[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-?[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}/i;
+
+/** Why an app name would be refused, or undefined when it is fine. */
+export function appNameProblem(name: string): string | undefined {
+  if (!name) return "Enter an app name.";
+  if (name.length > 48) return "Keep the name under 48 characters.";
+  if (!APP_NAME.test(name)) {
+    return "Use lowercase letters, digits and dashes, starting with a letter or digit.";
+  }
+  return undefined;
+}
+
+/** Why a subdomain would be refused, or undefined when it is fine. */
+export function subdomainProblem(subdomain: string): string | undefined {
+  if (!subdomain) return undefined;
+  if (!SUBDOMAIN.test(subdomain)) {
+    return "Use one or two lowercase DNS labels, such as web or api.shop.";
+  }
+  return undefined;
+}
+
+/** Why a Docker image reference would be refused, or undefined when it is fine. */
+export function imageProblem(image: string): string | undefined {
+  if (!image) return "Enter an image name, such as traefik/whoami:latest.";
+  if (!IMAGE_REF.test(image)) {
+    return "Image names can't contain spaces or special shell characters.";
+  }
+  return undefined;
+}
 
 /** Why a variable name would be refused, or undefined when it is fine. */
 export function envKeyProblem(key: string): string | undefined {
   if (!key) return "Enter a name.";
   if (!ENV_KEY.test(key)) return "Use letters, digits and _ only, not starting with a digit.";
+  return undefined;
+}
+
+/** Why a variable value would be refused, or undefined when it is fine. */
+export function envValueProblem(value: string): string | undefined {
+  if (/[\r\n\0]/.test(value)) return "Values must be a single line without line breaks.";
   return undefined;
 }
 
@@ -83,7 +123,49 @@ export function parseEnv(text: string): Record<string, string> {
     let value = line.slice(separator + 1);
     const quoted = /^\s*(["'])(.*)\1\s*$/.exec(value);
     if (quoted) value = quoted[2]!;
+    if (envValueProblem(value)) {
+      throw new Error(`Value for ${key} contains unsupported control characters.`);
+    }
     env.set(key, value);
   }
   return Object.fromEntries(env);
+}
+
+/** Serializes environment variables to KEY=value lines that round-trip through `parseEnv`. */
+export function formatEnv(env: Record<string, string>): string {
+  return Object.entries(env)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => {
+      const needsQuote = /[\s#"']/.test(value) || value === "";
+      if (!needsQuote) return `${key}=${value}`;
+      const quote = value.includes('"') && !value.includes("'") ? "'" : '"';
+      return `${key}=${quote}${value}${quote}`;
+    })
+    .join("\n");
+}
+
+/** Extracts and formats a 12-character pair code even if pasted with extra text or spaces. */
+export function normalizePairCode(raw: string): string {
+  const match = PAIR_CODE_PATTERN.exec(raw.toUpperCase());
+  if (!match) return raw.toUpperCase();
+  const compact = match[0].replace(/-/g, "");
+  return `${compact.slice(0, 4)}-${compact.slice(4, 8)}-${compact.slice(8, 12)}`;
+}
+
+/** How long a build took (or has been running, when `includeElapsed` is true). */
+export function buildDuration(
+  build: { at: string; updatedAt?: string; state: string },
+  includeElapsed = false,
+  now = Date.now(),
+): string | null {
+  const running =
+    build.state === "queued" || build.state === "building" || build.state === "deploying";
+  const start = Date.parse(build.at);
+  const end = running ? (includeElapsed ? now : Number.NaN) : Date.parse(build.updatedAt ?? "");
+  const seconds = Math.round((end - start) / 1000);
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return rem ? `${minutes}m ${rem}s` : `${minutes}m`;
 }

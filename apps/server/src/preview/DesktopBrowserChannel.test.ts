@@ -8,10 +8,14 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 
+import { writeAllToFileDescriptor } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 
 vi.mock("@effect/platform-node/NodeStream", () => ({ fromReadable: vi.fn() }));
+vi.mock("../resourceTelemetry/DesktopTelemetryReceiver.ts", () => ({
+  writeAllToFileDescriptor: vi.fn(),
+}));
 vi.mock("node:net", () => ({
   Socket: class {
     destroy() {}
@@ -49,6 +53,62 @@ it.effect("protects unknown desktop visibility until an explicit hidden report a
       yield* send({ type: "attached", threadId: key.threadId, tabId: "sentinel-3" });
       yield* channel.awaitAttached({ threadId: key.threadId, tabId: "sentinel-3" }, "5 seconds");
       expect(channel.isShown(key)).toBe(true);
+    }).pipe(
+      Effect.provide(
+        DesktopBrowserChannel.layer.pipe(
+          Layer.provide(
+            ServerConfig.layer({ ...config, desktopBrowserFd: 41, desktopBrowserControlFd: 42 }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "desktop-browser-channel-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  ),
+);
+
+it.effect("correlates native control replies and cancels interrupted requests", () =>
+  Effect.gen(function* () {
+    const input = yield* Queue.unbounded<Uint8Array>();
+    vi.mocked(NodeStream.fromReadable).mockReturnValue(Stream.fromQueue(input));
+    const config = yield* ServerConfig.ServerConfig;
+    yield* Effect.gen(function* () {
+      const channel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+      const written = yield* Queue.unbounded<string>();
+      vi.mocked(writeAllToFileDescriptor).mockImplementation((_fd, bytes) =>
+        Queue.offer(written, bytes.toString()).pipe(Effect.asVoid),
+      );
+      const request = channel.computerUse({
+        threadId: "one",
+        provider: "claude",
+        session: "local",
+        input: { action: "snapshot" },
+      });
+      const first = yield* Effect.forkChild(request);
+      const line = yield* Queue.take(written);
+      const command = JSON.parse(line) as { type: string; requestId: string };
+      expect(command.type).toBe("computerUse");
+      const respond = (requestId: string, message: string) =>
+        Queue.offer(
+          input,
+          new TextEncoder().encode(
+            JSON.stringify({ type: "computerUseResult", requestId, ok: true, message }) + "\n",
+          ),
+        );
+      yield* respond("stale", "wrong");
+      yield* respond(command.requestId, "correct");
+      expect((yield* Fiber.join(first))?.message).toBe("correct");
+      const second = yield* Effect.forkChild(request);
+      const next = JSON.parse(yield* Queue.take(written)) as { requestId: string };
+      yield* Fiber.interrupt(second);
+      expect(JSON.parse(yield* Queue.take(written))).toEqual({
+        type: "cancelComputerUse",
+        requestId: next.requestId,
+      });
     }).pipe(
       Effect.provide(
         DesktopBrowserChannel.layer.pipe(

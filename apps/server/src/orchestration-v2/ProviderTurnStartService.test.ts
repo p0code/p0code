@@ -1,3 +1,4 @@
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
@@ -104,6 +105,7 @@ const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
       stateDir: "/tmp/provider-turn-start-state",
     } as ServerConfig.ServerConfig["Service"]),
     ServerSettings.layerTest(),
+    BackgroundCompactionService.layer,
   );
 
 function startWithMissingWorktree(
@@ -510,6 +512,7 @@ it.each([
               worktreesDir: managedWorktreesDir,
             } as ServerConfig.ServerConfig["Service"]),
             ServerSettings.layerTest(),
+            BackgroundCompactionService.layer,
             Layer.mock(GitWorkflow.GitWorkflowService)({}),
             Layer.mock(ProjectService.ProjectService)({
               getById: () =>
@@ -1721,6 +1724,7 @@ function layerStartEffectWorker(
         Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ProjectionMaintenance.ProjectionMaintenanceV2)({}),
         ServerSettings.layerTest(),
+        BackgroundCompactionService.layer,
       ),
     ),
   );

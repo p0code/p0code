@@ -28,6 +28,10 @@
       "types": "./src/server/auth.ts",
       "import": "./src/server/auth.ts"
     },
+    "./server/cloudAgents": {
+      "types": "./src/server/cloudAgents.ts",
+      "import": "./src/server/cloudAgents.ts"
+    },
     "./server/collectStreamText": {
       "types": "./src/server/collectStreamText.ts",
       "import": "./src/server/collectStreamText.ts"

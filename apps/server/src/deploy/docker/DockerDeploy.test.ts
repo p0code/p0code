@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { type DeployAccount, type DockerUsage, ProjectId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -148,6 +149,8 @@ const dockerAccount: DeployAccount = {
 const setup = (options: {
   readonly accounts: ReadonlyArray<DeployAccount>;
   readonly projectRoot?: string;
+  /** Whether the bundled Docker plugin is running; on unless a test turns it off. */
+  readonly pluginActive?: boolean;
 }) => {
   const fake = makeFakeEngine();
   fake.images.set("nginx:1.27", { id: "sha256:nginx1", exposedPorts: [80, 443] });
@@ -164,6 +167,9 @@ const setup = (options: {
       ),
     ),
     Layer.provide(NodeServices.layer),
+    Layer.tap((context) =>
+      Context.get(context, DockerDeploy.DockerDeploy).setPluginActive(options.pluginActive ?? true),
+    ),
   );
   return { fake, layer };
 };
@@ -200,6 +206,24 @@ describe("DockerDeploy", () => {
         "disabled",
       );
       assert.strictEqual(fake.runs.length, 0);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("stays off while the Docker plugin is turned off, even with an account", () => {
+    const { fake, layer } = setup({ accounts: [dockerAccount], pluginActive: false });
+    return Effect.gen(function* () {
+      const docker = yield* DockerDeploy.DockerDeploy;
+      assert.isFalse((yield* docker.engineStatus).enabled);
+      assert.strictEqual(
+        yield* reasonOf(
+          docker.deploy({ name: "web", source: { _tag: "image", image: "nginx:1.27" } }),
+        ),
+        "disabled",
+      );
+      yield* docker.setPluginActive(true);
+      assert.isTrue((yield* docker.engineStatus).enabled);
+      yield* docker.deploy({ name: "web", source: { _tag: "image", image: "nginx:1.27" } });
+      assert.strictEqual(fake.runs.length, 1);
     }).pipe(Effect.provide(layer));
   });
 

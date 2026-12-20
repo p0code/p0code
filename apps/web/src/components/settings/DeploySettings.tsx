@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  canDiscoverDeployTargets,
   deployAccountDisplayName,
   deployTargetFor,
   isDeployAccountReady,
@@ -23,7 +24,7 @@ import { ExternalLinkIcon, KeyRoundIcon, RocketIcon } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 
 import { deployEnvironment } from "../../state/deploy";
-import { useProjects } from "../../state/entities";
+import { useProjects, useProfileProjects } from "../../state/entities";
 import { useDockerDeploySetup } from "../../hooks/useDockerDeploySetup";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -45,6 +46,7 @@ import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 
+import { DeployExistingTargets } from "./DeployExistingTargets";
 import { DeployProviderSettings } from "./DeployProviderSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -117,9 +119,12 @@ function EnvironmentDeploy({
   const gt = useGT();
   const query = useEnvironmentQuery(deployEnvironment.overview({ environmentId, input: {} }));
   const [closed, setClosed] = useState(false);
-  const project = useProjects().find(
-    (project) => project.environmentId === environmentId && project.id === preselect.projectId,
+  const projects = useProfileProjects(useProjects()).filter(
+    (p) => p.environmentId === environmentId && !p.archivedAt,
   );
+  const [chosen, setChosen] = useState<string | null>(preselect.projectId ?? null);
+  const selected = projects.find((p) => p.id === chosen);
+  const project = projects.find((p) => p.id === preselect.projectId);
   const overview = query.data;
   if (overview === null) {
     return (
@@ -135,6 +140,38 @@ function EnvironmentDeploy({
   }
   return (
     <>
+      {projects.length > 0 && overview.accounts.length > 0 && (!project || closed) ? (
+        <SettingsSection title={gt`Project deployment`}>
+          <SettingsRow
+            title={gt`Project`}
+            description={gt`Choose a project to link an existing app or manage its deployment.`}
+            control={
+              <Select value={selected?.id ?? ""} onValueChange={(id) => setChosen(id)}>
+                <SelectTrigger size="sm" className="w-52" aria-label={gt`Choose project`}>
+                  <SelectValue>{selected?.title ?? gt`Choose project`}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.title}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            }
+          />
+          {selected && (
+            <ProjectRow
+              key={selected.id}
+              title={gt`Target`}
+              projectTitle={selected.title}
+              environmentId={environmentId}
+              projectId={selected.id}
+              overview={overview}
+            />
+          )}
+        </SettingsSection>
+      ) : null}
       <DeployProviderSettings
         environmentId={environmentId}
         environmentLabel={environmentLabel}
@@ -358,7 +395,18 @@ function ProjectRow({
               ) : null}
             </>
           ) : readyAccounts.length > 0 ? (
-            <T>Not mapped to a deploy target.</T>
+            <>
+              <T>Not mapped to a deploy target.</T>
+              {canDiscoverDeployTargets(overview) ? (
+                <span className="mt-1 block">
+                  <DeployExistingTargets
+                    environmentId={environmentId}
+                    projectId={projectId}
+                    overview={overview}
+                  />
+                </span>
+              ) : null}
+            </>
           ) : (
             <T>
               Link or enable an account in{" "}

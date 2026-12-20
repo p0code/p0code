@@ -4,7 +4,7 @@ Share a single thread with a teammate in their browser—no account required. Gu
 
 ## Prerequisites and sharing
 
-Guest links are a beta. Turn on **Settings → Labs → Guest links** for the machine that runs the
+Guest links are off by default. Turn on **Settings → Sharing & access → Guest links** for the machine that runs the
 thread. They also need the machine reachable at a [self-hosted relay](./remote-access.md#self-hosted-relay)
 address, because the link points at the public origin it serves. The machine must stay online
 while the guest uses it.
