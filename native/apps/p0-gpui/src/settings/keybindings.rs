@@ -113,7 +113,6 @@ pub fn command_label(command: &str) -> String {
         "filePicker.toggle" => Some("File Picker: Toggle"),
         "projectSearch.toggle" => Some("Project Search: Toggle"),
         "usage.open" => Some("Usage: Toggle"),
-        "board.open" => Some("Agents board: Toggle"),
         "usage.cost" => Some("Usage: Cost"),
         "usage.tokens" => Some("Usage: Tokens"),
         "usage.limits" => Some("Usage: Limits"),
@@ -124,6 +123,9 @@ pub fn command_label(command: &str) -> String {
         "usage.period.year" => Some("Usage: Period: 365 days"),
         "theme.select" => Some("Theme: Select"),
         "appearance.cycle" => Some("Appearance: Cycle"),
+        "accountProfile.previous" => Some("Account Profile: Previous"),
+        "accountProfile.next" => Some("Account Profile: Next"),
+        "accountProfile.jump.last" => Some("Account Profile: Switch to Last"),
         "accountProfile.cycle" => Some("Account Profile: Cycle"),
         "themeEditor.toggle" => Some("Theme Editor: Toggle"),
         "composer.stash" => Some("Composer: Stash"),
@@ -163,6 +165,9 @@ pub fn command_label(command: &str) -> String {
     };
     if let Some(label) = known {
         return label.to_owned();
+    }
+    if let Some(n) = command.strip_prefix("accountProfile.jump.") {
+        return format!("Account Profile: Switch to {n}");
     }
     if let Some(n) = command.strip_prefix("thread.jump.") {
         return format!("Thread: Jump: {n}");

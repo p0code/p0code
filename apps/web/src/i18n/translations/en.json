@@ -191,10 +191,10 @@
   "19f516bedbfd712b": ["Could not read this thread through ", ["via"]],
   "7f700cec3baf64a3": [["via"], " may need an update before it can read linked threads."],
   "7e59fcb08a09e02e": ["Linked environments is off on ", ["via"]],
-  "568fddcf0fabb55d": [
+  "3c2df42ff11bd7d2": [
     "Turn it on in ",
     ["via"],
-    "'s Settings → Labs to read threads on the machines it links to."
+    "'s Settings → Sharing & access to read threads on the machines it links to."
   ],
   "8c390d604223f58f": [["via"], " is no longer linked to ", ["label"]],
   "3a6f11d4be6c0bfe": [
@@ -8664,7 +8664,7 @@
   "92df1ce52ebe2421": ["Code to approve ", ["level"]],
   "19664df1b3a6ccd9": ["Expires ", ["time"]],
   "6bfcf0bd3532d4f1": "Failed to read the shared thread.",
-  "f732ea4be86ec820": "Guest links are off. Turn them on in Settings > Labs.",
+  "0c7c06b81021e541": "Guest links are off. Turn them on in Settings > Sharing & access.",
   "c59c8f872731f8c3": "Guest links need a public HTTPS origin.",
   "97107113e5f75f75": "Link a self-hosted relay in Settings → Sharing & access.",
   "d0ccc38eee0c10aa": "Other apps reach this server through a self-hosted relay, and none is linked.",

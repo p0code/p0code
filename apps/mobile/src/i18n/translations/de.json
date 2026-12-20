@@ -223,8 +223,8 @@
     " braucht möglicherweise ein Update, bevor es verknüpfte Threads lesen kann."
   ],
   "7e59fcb08a09e02e": ["Verknüpfte Umgebungen ist auf ", ["via"], " deaktiviert"],
-  "568fddcf0fabb55d": [
-    "Aktiviere es in den Einstellungen → Labs von ",
+  "3c2df42ff11bd7d2": [
+    "Aktiviere es in den Einstellungen → Freigabe & Zugriff von ",
     ["via"],
     ", um Threads auf den damit verknüpften Rechnern zu lesen."
   ],

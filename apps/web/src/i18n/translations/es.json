@@ -211,8 +211,8 @@
     " necesite actualizarse para poder leer hilos vinculados."
   ],
   "7e59fcb08a09e02e": ["Entornos vinculados está desactivado en ", ["via"]],
-  "568fddcf0fabb55d": [
-    "Actívalo en Ajustes → Labs de ",
+  "3c2df42ff11bd7d2": [
+    "Actívalo en Ajustes → Compartir y acceso de ",
     ["via"],
     " para leer hilos de las máquinas que vincula."
   ],
@@ -8789,7 +8789,7 @@
   "92df1ce52ebe2421": ["Código para aprobar ", ["level"]],
   "19664df1b3a6ccd9": ["Caduca ", ["time"]],
   "6bfcf0bd3532d4f1": "No se pudo leer el hilo compartido.",
-  "f732ea4be86ec820": "Los enlaces de invitado están desactivados. Actívalos en Ajustes > Labs.",
+  "0c7c06b81021e541": "Los enlaces de invitado están desactivados. Actívalos en Ajustes > Compartir y acceso.",
   "c59c8f872731f8c3": "Los enlaces de invitado necesitan un origen HTTPS público.",
   "97107113e5f75f75": "Vincula un relay autoalojado en Ajustes → Compartir y acceso.",
   "d0ccc38eee0c10aa": "Otras apps llegan a este servidor mediante un relay autoalojado y no hay ninguno vinculado.",

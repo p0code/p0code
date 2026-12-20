@@ -223,8 +223,8 @@
     " a peut-être besoin d’une mise à jour pour lire les fils associés."
   ],
   "7e59fcb08a09e02e": ["Les environnements associés sont désactivés sur ", ["via"]],
-  "568fddcf0fabb55d": [
-    "Activez-les dans Paramètres → Labs de ",
+  "3c2df42ff11bd7d2": [
+    "Activez-les dans Paramètres → Partage et accès de ",
     ["via"],
     " pour lire les fils des machines qui lui sont associées."
   ],
@@ -8831,7 +8831,7 @@
   "92df1ce52ebe2421": ["Code pour approuver ", ["level"]],
   "19664df1b3a6ccd9": ["Expire ", ["time"]],
   "6bfcf0bd3532d4f1": "Impossible de lire le fil partagé.",
-  "f732ea4be86ec820": "Les liens d'invité sont désactivés. Activez-les dans Réglages > Labs.",
+  "0c7c06b81021e541": "Les liens d'invité sont désactivés. Activez-les dans Réglages > Partage et accès.",
   "c59c8f872731f8c3": "Les liens d'invité nécessitent une origine HTTPS publique.",
   "97107113e5f75f75": "Associez un relais auto-hébergé dans Réglages → Partage et accès.",
   "d0ccc38eee0c10aa": "Les autres apps atteignent ce serveur via un relais auto-hébergé, et aucun n'est associé.",

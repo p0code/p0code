@@ -1,7 +1,4 @@
-//! Labs settings (`/settings/labs`): toggles server beta features (`guestSharingEnabled`,
-//! `linkedEnvironmentsEnabled`, `workflowsEnabled`, `workflowSkippedRunsKept`,
-//! `promptSuggestionsEnabled`, `simlockDeviceHostsEnabled`, `fastWorktreeCheckout`) via
-//! `server.updateSettings`.
+//! Experimental server settings.
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
@@ -24,8 +21,7 @@ pub struct LabsUiState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabsServerSettings {
-    pub guest_sharing_enabled: bool,
-    pub linked_environments_enabled: bool,
+    pub background_compaction_enabled: bool,
     pub workflows_enabled: bool,
     pub workflow_skipped_runs_kept: u64,
     pub prompt_suggestions_enabled: bool,
@@ -37,8 +33,7 @@ impl LabsServerSettings {
     pub fn from_json(settings: &Value) -> Self {
         let flag = |key: &str| settings.get(key).and_then(Value::as_bool).unwrap_or(false);
         Self {
-            guest_sharing_enabled: flag("guestSharingEnabled"),
-            linked_environments_enabled: flag("linkedEnvironmentsEnabled"),
+            background_compaction_enabled: flag("backgroundCompactionEnabled"),
             workflows_enabled: flag("workflowsEnabled"),
             workflow_skipped_runs_kept: settings
                 .get("workflowSkippedRunsKept")
@@ -68,22 +63,6 @@ impl P0App {
         };
         let labs = LabsServerSettings::from_json(&settings);
         let mut rows = vec![
-            self.server_switch_row(
-                palette,
-                "guestSharingEnabled",
-                "Guest links",
-                "Share a thread with a guest who watches it live in a browser and sends messages you approve. Configure sharing in Sharing & access. Turning it off stops every guest link.",
-                labs.guest_sharing_enabled,
-                cx,
-            ),
-            self.server_switch_row(
-                palette,
-                "linkedEnvironmentsEnabled",
-                "Linked environments",
-                "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in Connections. While off, nothing new starts over a link; running tasks finish.",
-                labs.linked_environments_enabled,
-                cx,
-            ),
             self.server_switch_row(
                 palette,
                 "workflowsEnabled",
@@ -149,6 +128,17 @@ impl P0App {
         ));
         rows.push(self.server_switch_row(
             palette,
+            "backgroundCompactionEnabled",
+            "Background compaction",
+            &self.i18n.tr_format(
+                "Prepare context while the agent works with {providers}. Summaries can use tokens even if you never need them. For {openCode}, changes apply the next time p0code starts the server. Codex requires remote compaction v2 and applies changes on the next turn.",
+                &[("providers", "Codex, Claude, Pi, OpenCode 1.x"), ("openCode", "OpenCode 2.3.1+")],
+            ),
+            labs.background_compaction_enabled,
+            cx,
+        ));
+        rows.push(self.server_switch_row(
+            palette,
             "simlockDeviceHostsEnabled",
             "Simlock device hosts",
             "Let the Device panel lease simulators and emulators from your own Simlock pool, added in Devices. An alpha that may change or break. p0code never installs Simlock.",
@@ -198,7 +188,7 @@ mod tests {
         assert!(labs.workflows_enabled);
         assert_eq!(labs.workflow_skipped_runs_kept, 25);
         assert!(labs.prompt_suggestions_enabled);
-        assert!(!labs.guest_sharing_enabled);
+        assert!(!labs.background_compaction_enabled);
 
         assert_eq!(parse_skipped_runs("0"), Some(0));
         assert_eq!(parse_skipped_runs("10000"), Some(10_000));

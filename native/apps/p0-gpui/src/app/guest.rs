@@ -62,7 +62,7 @@ fn create_error(err: &ClientError) -> Option<&'static str> {
         return None;
     };
     Some(match error["reason"].as_str()? {
-        "disabled" => "Guest links are off. Turn them on in Settings > Labs.",
+        "disabled" => "Guest links are off. Turn them on in Settings > Sharing & access.",
         "public_origin_unavailable" => "Guest links need a public HTTPS origin.",
         "thread_unavailable" => "This thread cannot be shared.",
         "read_failed" => "Failed to read the shared thread.",

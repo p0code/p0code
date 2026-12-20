@@ -64,7 +64,7 @@ fn failure_copy(
         "disabled" => (
             text("Linked environments is off on {via}"),
             text(
-                "Turn it on in {via}'s Settings → Labs to read threads on the machines it links to.",
+                "Turn it on in {via}'s Settings → Sharing & access to read threads on the machines it links to.",
             ),
         ),
         "unknown_link" => (

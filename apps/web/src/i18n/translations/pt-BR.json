@@ -211,8 +211,8 @@
     " precise de uma atualização para ler threads vinculadas."
   ],
   "7e59fcb08a09e02e": ["Ambientes vinculados está desativado em ", ["via"]],
-  "568fddcf0fabb55d": [
-    "Ative em Configurações → Labs de ",
+  "3c2df42ff11bd7d2": [
+    "Ative em Configurações → Compartilhamento e acesso de ",
     ["via"],
     " para ler threads das máquinas vinculadas a ele."
   ],
@@ -8827,7 +8827,7 @@
   "92df1ce52ebe2421": ["Código para aprovar ", ["level"]],
   "19664df1b3a6ccd9": ["Expira ", ["time"]],
   "6bfcf0bd3532d4f1": "Não foi possível ler a conversa compartilhada.",
-  "f732ea4be86ec820": "Os links de convidado estão desativados. Ative-os em Configurações > Labs.",
+  "0c7c06b81021e541": "Os links de convidado estão desativados. Ative-os em Configurações > Compartilhamento e acesso.",
   "c59c8f872731f8c3": "Links de convidado precisam de uma origem HTTPS pública.",
   "97107113e5f75f75": "Vincule um relay auto-hospedado em Configurações → Compartilhamento e acesso.",
   "d0ccc38eee0c10aa": "Outros apps alcançam este servidor por um relay auto-hospedado, e nenhum está vinculado.",

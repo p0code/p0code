@@ -132,7 +132,7 @@ const NATIVE_CLIENT_MESSAGES = [
   msg`Code to approve ${{ level: "" }}`,
   msg`Expires ${{ time: "" }}`,
   msg("Failed to read the shared thread."),
-  msg("Guest links are off. Turn them on in Settings > Labs."),
+  msg("Guest links are off. Turn them on in Settings > Sharing & access."),
   msg("Guest links need a public HTTPS origin."),
   msg("Link a self-hosted relay in Settings → Sharing & access."),
   msg("Other apps reach this server through a self-hosted relay, and none is linked."),

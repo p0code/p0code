@@ -216,10 +216,10 @@
   "19f516bedbfd712b": ["Nie udało się odczytać tego wątku przez ", ["via"]],
   "7f700cec3baf64a3": [["via"], " może wymagać aktualizacji, aby móc odczytywać powiązane wątki."],
   "7e59fcb08a09e02e": ["Powiązane środowiska są wyłączone na ", ["via"]],
-  "568fddcf0fabb55d": [
+  "3c2df42ff11bd7d2": [
     "Włącz tę opcję w Ustawieniach ",
     ["via"],
-    " → Laboratorium, aby odczytywać wątki na komputerach, z którymi się łączy."
+    " → Udostępnianie i dostęp, aby odczytywać wątki na komputerach, z którymi się łączy."
   ],
   "8c390d604223f58f": [["via"], " nie jest już powiązane z ", ["label"]],
   "3a6f11d4be6c0bfe": [
@@ -9721,7 +9721,7 @@
   "92df1ce52ebe2421": ["Code to approve ", ["level"]],
   "19664df1b3a6ccd9": ["Expires ", ["time"]],
   "6bfcf0bd3532d4f1": "Failed to read the shared thread.",
-  "f732ea4be86ec820": "Guest links are off. Turn them on in Settings > Labs.",
+  "0c7c06b81021e541": "Linki dla gości są wyłączone. Włącz je w sekcji Ustawienia > Udostępnianie i dostęp.",
   "c59c8f872731f8c3": "Guest links need a public HTTPS origin.",
   "97107113e5f75f75": "Link a self-hosted relay in Settings → Sharing & access.",
   "d0ccc38eee0c10aa": "Other apps reach this server through a self-hosted relay, and none is linked.",

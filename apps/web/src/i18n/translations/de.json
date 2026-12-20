@@ -223,8 +223,8 @@
     " braucht möglicherweise ein Update, bevor es verknüpfte Threads lesen kann."
   ],
   "7e59fcb08a09e02e": ["Verknüpfte Umgebungen ist auf ", ["via"], " deaktiviert"],
-  "568fddcf0fabb55d": [
-    "Aktiviere es in den Einstellungen → Labs von ",
+  "3c2df42ff11bd7d2": [
+    "Aktiviere es in den Einstellungen → Freigabe & Zugriff von ",
     ["via"],
     ", um Threads auf den damit verknüpften Rechnern zu lesen."
   ],
@@ -8854,7 +8854,7 @@
   "92df1ce52ebe2421": ["Code zum Genehmigen von ", ["level"]],
   "19664df1b3a6ccd9": ["Läuft ab: ", ["time"]],
   "6bfcf0bd3532d4f1": "Der geteilte Thread konnte nicht gelesen werden.",
-  "f732ea4be86ec820": "Gast-Links sind ausgeschaltet. Schalte sie unter Einstellungen > Labs ein.",
+  "0c7c06b81021e541": "Gast-Links sind ausgeschaltet. Schalte sie unter Einstellungen > Freigabe & Zugriff ein.",
   "c59c8f872731f8c3": "Gast-Links benötigen einen öffentlichen HTTPS-Ursprung.",
   "97107113e5f75f75": "Verknüpfe ein selbst gehostetes Relay unter Einstellungen → Freigabe & Zugriff.",
   "d0ccc38eee0c10aa": "Andere Apps erreichen diesen Server über ein selbst gehostetes Relay, und keines ist verknüpft.",

@@ -73,15 +73,25 @@ impl P0App {
             palette,
             "guestSharingEnabled",
             "Guest links",
-            "",
+            "Share individual threads with guests. Guests can watch live and send messages you approve. Turning this off pauses all guest links.",
             acc.guest_sharing_enabled,
             cx,
         );
-        let access = self
+        let mut access = self
             .section(palette, "Access & sharing")
             .row(ui::row(palette, self.text("Auth policy")).description(auth_policy))
             .row(approval)
             .row(guests);
+        if self.server_capability("peerLinks") {
+            access = access.row(self.server_switch_row(
+                palette,
+                "linkedEnvironmentsEnabled",
+                "Allow linked environments",
+                "Let agents work across machines you link in Connections. Turning this off blocks new work over links. Running tasks finish.",
+                settings["linkedEnvironmentsEnabled"].as_bool().unwrap_or(false),
+                cx,
+            ));
+        }
 
         let preview = self.server_switch_row(
             palette,
