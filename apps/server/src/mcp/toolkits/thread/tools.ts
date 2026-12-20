@@ -174,7 +174,7 @@ const threadConfiguration = Schema.Struct({
 const ThreadConfigureTool = Tool.make("t3_thread_configure", {
   ...commandTool,
   description:
-    "Read thread configuration. Set this thread's provider, model and options via modelSelection. Outside clients and other threads may only edit session mode. Keep exact IDs and other options.",
+    "Read thread settings or set this thread's modelSelection. Outside clients and other threads need full access and may edit only session mode. Keep exact IDs and other options.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),

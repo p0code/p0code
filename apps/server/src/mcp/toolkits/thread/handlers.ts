@@ -362,6 +362,17 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               ? thread.modelSelection.options
               : undefined,
         });
+        // A replacement also clears omitted options. Checking only new picks misses removals.
+        if (
+          other &&
+          context.limits.runtimeMode !== "full-access" &&
+          !Equal.equals(thread.modelSelection.options ?? [], modelSelection.options ?? [])
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "runtime_mode_escalation_denied",
+            message: "Only a full-access caller can change or clear another thread's session mode.",
+          });
+        }
         const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
         const result = yield* threads
           .dispatch({
