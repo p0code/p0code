@@ -558,6 +558,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Android-only screens (pairing, T3 Connect, Termux) are skipped by the
+      # iOS-platform mobile tests in the Test job.
+      - name: Test Android pairing screens
+        working-directory: apps/mobile
+        env:
+          T3_MOBILE_TEST_PLATFORM: android
+        run: >-
+          vp test run src/features/connection src/features/local-agent
+          src/features/keyboard/keyboardControllerState.test.tsx
       - name: Build and test the shared mobile client
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
@@ -575,9 +584,17 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "${ANDROID_KEYSTORE_BASE64:?Missing Android release key}" | base64 --decode > "$key"
           apk="p0code-$RELEASE_VERSION.apk"
-          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          signer="$tools/apksigner"
+          # apksigner keeps the layout it is given. Uncompressed native libraries
+          # must sit on 16 KB boundaries to load on 16 KB page-size devices.
+          "$tools/zipalign" -c -P 16 4 "$unsigned" || {
+            echo "::error::Release APK is not 16 KB aligned"
+            exit 1
+          }
           "$signer" sign --ks "$key" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
+            --out "$apk" "$unsigned"
           certs=$("$signer" verify --verbose --print-certs "$apk")
           grep -qx "Number of signers: 1" <<< "$certs"
           digest=$(sed -n 's/^.* certificate SHA-256 digest: //p' <<< "$certs")

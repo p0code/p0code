@@ -700,10 +700,10 @@ jobs:
         env:
           T3_MOBILE_TEST_PLATFORM: android
         run: >-
-          vp test run src/features/connection
+          vp test run src/features/connection src/features/local-agent
           src/features/keyboard/keyboardControllerState.test.tsx
           src/features/threads/ThreadMarkdownImage.test.tsx
-      - name: Compile and test p0-connect
+      - name: Compile p0-local-agent and test p0-connect
         working-directory: apps/mobile
         env:
           APP_VARIANT: production
@@ -717,7 +717,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
           node_modules/.bin/expo prebuild --clean --platform android --no-install
           cd android
-          ./gradlew :p0-connect:testDebugUnitTest --max-workers=4
+          ./gradlew :p0-connect:testDebugUnitTest :p0-local-agent:compileDebugKotlin --max-workers=4
 
   mobile_native_static_analysis:
     name: Mobile Native Static Analysis

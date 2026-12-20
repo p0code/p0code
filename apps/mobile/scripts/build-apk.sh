@@ -8,5 +8,5 @@ export P0CODE_BUILD_NUMBER="${P0CODE_BUILD_NUMBER:?Set the Android version code}
 export T3CODE_MOBILE_VERSION="${RELEASE_VERSION:?Set the release version}"
 node_modules/.bin/expo prebuild --clean --platform android --no-install
 cd android
-./gradlew :p0-connect:testDebugUnitTest :app:assembleRelease \
+./gradlew :p0-connect:testDebugUnitTest :p0-local-agent:compileDebugKotlin :app:assembleRelease \
   -Pandroid.enableBundleCompression=true -PreactNativeArchitectures="${ANDROID_ABIS:-arm64-v8a,x86_64}" --max-workers="${GRADLE_WORKERS:-4}"
