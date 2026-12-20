@@ -1,4 +1,5 @@
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { previewThreads } from "../threadRowPreviewThreads.ts";
@@ -112,7 +113,7 @@ describe("thread list row actions", () => {
       resolveThreadListV2SnoozeMenuSelection({
         event: "snooze:missing",
         displayedPresets,
-        now: new Date(NOW),
+        now: DateTime.toDateUtc(DateTime.makeUnsafe(NOW)),
         presets: undefined,
       }),
     ).toEqual({ _tag: "expired" });
