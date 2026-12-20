@@ -190,7 +190,11 @@ it.each([1280, 390])(
     await screen.getByRole("button", { name: "Model", exact: true }).click();
     await page.getByRole("button", { name: "Team on", exact: true }).click();
     await expect.element(dialog).toBeVisible();
-    await userEvent.click(document.body, { position: { x: 1, y: 1 } });
+    // Passing document.body makes Vitest infer a locator from changing page text.
+    const outside = dialog.element().closest('[data-slot="dialog-viewport"]');
+    expect(outside).not.toBeNull();
+    outside?.setAttribute("data-testid", "team-dialog-viewport");
+    await page.getByTestId("team-dialog-viewport").click({ position: { x: 1, y: 1 } });
     await expect.element(dialog).not.toBeInTheDocument();
   },
 );
