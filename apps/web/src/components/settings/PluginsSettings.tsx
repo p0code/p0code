@@ -131,7 +131,11 @@ function EnvironmentPlugins({
           onChange={snapshot.refresh}
         />
       ) : (
-        <PluginShopTab environmentId={environmentId} onChange={snapshot.refresh} />
+        <PluginShopTab
+          environmentId={environmentId}
+          nativeTarget={nativeTarget}
+          onChange={snapshot.refresh}
+        />
       )}
       {tab === "installed" ? (
         <>

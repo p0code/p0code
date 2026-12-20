@@ -1,9 +1,11 @@
 import {
   EnvironmentId,
   type PluginInfo,
+  type PluginManifest,
   type PluginShopEntryState,
   type PluginShopList,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
@@ -11,17 +13,30 @@ import "~/index.css";
 
 const state = vi.hoisted(() => ({
   list: null as PluginShopList | null,
+  shopError: null as string | null,
+  canInstallLocal: true,
   plugins: [] as Array<PluginInfo>,
   commands: {} as Record<string, ReturnType<typeof vi.fn>>,
+  pickFolder: vi.fn(async () => "/fixture/dist"),
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (query: { readonly kind: string } | null) => ({
     data: query?.kind === "plugins" ? { plugins: state.plugins } : state.list,
+    error: query?.kind === "shop" ? state.shopError : null,
+    failure: query?.kind === "shop" ? state.shopError : null,
     refresh: vi.fn(),
     isPending: false,
   }),
 }));
 vi.mock("../../state/deploy", () => ({ deployEnvironment: { link: { name: "deployLink" } } }));
+vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "local" }));
+vi.mock("../../state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/session")>()),
+  readPreparedConnection: () => null,
+}));
+vi.mock("../../localApi", () => ({
+  readLocalApi: () => ({ dialogs: { pickFolder: state.pickFolder } }),
+}));
 vi.mock("../../state/server", async () => {
   const { Atom } = await import("effect/reactivity");
   const allowed = Atom.make(true);
@@ -36,13 +51,18 @@ vi.mock("../../state/server", async () => {
         "pluginsShopInstall",
         "pluginsShopUpdate",
         "pluginsShopUninstall",
+        "pluginsInstall",
         "pluginsConsent",
         "pluginsSetEnabled",
       ].map((name) => [
         name,
         name === "pluginsShopList"
           ? () => ({ kind: "shop" })
-          : { name, permissionAtom: () => allowed },
+          : {
+              name,
+              permissionAtom: () =>
+                name === "pluginsInstall" ? Atom.make(state.canInstallLocal) : allowed,
+            },
       ]),
     ]),
   };
@@ -110,8 +130,51 @@ const bundledPlugin = (id: string, name: string, enabled = false): PluginInfo =>
   message: null,
 });
 
+const localManifest: PluginManifest = {
+  id: "fixture",
+  version: "2.0.0",
+  name: "Fixture",
+  description: "Test local plugin",
+  capabilities: ["network:outbound"],
+  externalServices: ["example.com"],
+  unofficial: true,
+  httpRoutes: [],
+};
+
+const stagedLocalResult = (
+  source:
+    | { readonly kind: "github"; readonly url: string }
+    | { readonly kind: "local"; readonly path: string },
+) => ({
+  _tag: "Success" as const,
+  value: {
+    record: {
+      id: "fixture",
+      activeVersion: null,
+      previousVersion: null,
+      stagedVersion: "2.0.0",
+      removedDataAt: null,
+      versions: [
+        {
+          version: "2.0.0",
+          source,
+          consented: false,
+          consentedCapabilities: [],
+          installedAt: "2026-01-01T00:00:00Z",
+          bundleSha256: "0".repeat(64),
+        },
+      ],
+    },
+    manifest: localManifest,
+    restartRequired: false,
+  },
+});
+
 function reset() {
   state.plugins = [];
+  state.shopError = null;
+  state.canInstallLocal = true;
+  state.pickFolder = vi.fn(async () => "/fixture/dist");
   state.list = {
     entries: [
       entry("tokscale-auto-publish", "Tokscale auto-publish", {}, true),
@@ -139,6 +202,7 @@ function reset() {
   }));
   state.commands = {
     pluginsShopInstall: ok,
+    pluginsInstall: vi.fn(async () => stagedLocalResult({ kind: "local", path: "" })),
     pluginsShopUpdate: vi.fn(ok),
     pluginsShopUninstall: vi.fn(ok),
     pluginsShopRefresh: vi.fn(ok),
@@ -309,4 +373,148 @@ it("hides bundled plugins that do not match the search", async () => {
   await expect
     .element(screen.getByRole("option", { name: "Docker, included with p0code" }))
     .not.toBeInTheDocument();
+});
+
+it("offers Add local plugin even when the shop catalog is offline and opens on local folder/file", async () => {
+  reset();
+  state.list = null;
+  state.shopError = "The plugin shop could not be reached.";
+  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("remote")} />);
+
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent(
+      "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",
+    );
+  await expect
+    .element(
+      screen.getByText("The plugin shop catalog is unavailable. You can still add a local plugin."),
+    )
+    .toBeVisible();
+  const addButton = screen.getByRole("button", { name: "Add local plugin", exact: true });
+  await expect.element(addButton).toBeEnabled();
+  await addButton.click();
+
+  await expect.element(screen.getByRole("heading", { name: "Add local plugin" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Choose folder" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Choose files" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "GitHub URL" })).toBeVisible();
+
+  const input = screen.getByLabelText("Plugin files").element() as HTMLInputElement;
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([JSON.stringify(localManifest)], "manifest.json"));
+  transfer.items.add(new File(["export default {}"], "plugin.mjs"));
+  input.files = transfer.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+
+  await expect
+    .element(screen.getByRole("heading", { name: "Review plugin capabilities" }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByText("Can connect to external services and send data from the server."))
+    .toBeVisible();
+  await expect.element(screen.getByText("Source: Uploaded file")).toBeVisible();
+  expect(state.commands.pluginsInstall).toHaveBeenCalledWith(
+    expect.objectContaining({
+      environmentId: "remote",
+      input: expect.objectContaining({ upload: expect.objectContaining({ name: "plugin.zip" }) }),
+    }),
+  );
+  expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
+
+  await screen.getByRole("button", { name: "Confirm and activate" }).click();
+  expect(state.commands.pluginsConsent).toHaveBeenCalledWith({
+    environmentId: "remote",
+    input: { id: "fixture", version: "2.0.0", capabilities: ["network:outbound"] },
+  });
+});
+
+it("offers Add local plugin when the shop returns a catalog error with no entries", async () => {
+  reset();
+  state.list = {
+    entries: [],
+    categories: [],
+    fetchedAt: null,
+    stale: false,
+    error: "The plugin shop could not be reached.",
+    skippedEntries: 0,
+  };
+  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+
+  await expect
+    .element(
+      screen.getByText("The plugin shop catalog is unavailable. You can still add a local plugin."),
+    )
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Add local plugin", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Choose folder" })).toBeVisible();
+});
+
+it("routes the native folder picker to the selected desktop backend from Add local plugin", async () => {
+  reset();
+  state.commands.pluginsInstall = vi.fn(async () =>
+    stagedLocalResult({ kind: "local", path: "/fixture/dist" }),
+  );
+  const previous = Object.getOwnPropertyDescriptor(window, "desktopBridge");
+  Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
+  using _bridge = {
+    [Symbol.dispose]() {
+      if (previous) Object.defineProperty(window, "desktopBridge", previous);
+      else Reflect.deleteProperty(window, "desktopBridge");
+    },
+  };
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} nativeTarget="wsl:Ubuntu" />,
+  );
+  await screen.getByRole("button", { name: "Add local plugin", exact: true }).click();
+  await screen.getByRole("button", { name: "Choose folder" }).click();
+  expect(state.pickFolder).toHaveBeenCalledWith({ targetEnvironmentId: "wsl:Ubuntu" });
+  expect(state.commands.pluginsInstall).toHaveBeenCalledWith({
+    environmentId: "local",
+    input: { source: "/fixture/dist" },
+  });
+  await expect.element(screen.getByText("Source: /fixture/dist")).toBeVisible();
+  expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
+});
+
+it("retains GitHub URL install with validation, checksum failure handling, and explicit consent", async () => {
+  reset();
+  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await screen.getByRole("button", { name: "Add local plugin", exact: true }).click();
+  await screen.getByRole("button", { name: "GitHub URL" }).click();
+  await screen.getByRole("textbox", { name: "GitHub URL" }).fill("bad URL");
+  await screen.getByRole("dialog").getByRole("button", { name: "Install", exact: true }).click();
+  expect(state.commands.pluginsInstall).not.toHaveBeenCalled();
+
+  state.commands.pluginsInstall!.mockResolvedValueOnce({
+    _tag: "Failure",
+    cause: Cause.fail(new Error("Checksum mismatch")),
+  });
+  await screen.getByRole("textbox", { name: "GitHub URL" }).fill("owner/repo");
+  await screen.getByRole("dialog").getByRole("button", { name: "Install", exact: true }).click();
+  await expect.element(screen.getByRole("dialog").getByText(/Checksum mismatch/)).toBeVisible();
+  expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
+
+  state.commands.pluginsInstall!.mockResolvedValueOnce(
+    stagedLocalResult({ kind: "github", url: "owner/repo@v2" }),
+  );
+  await screen.getByRole("textbox", { name: "GitHub URL" }).fill("owner/repo@v2");
+  await screen.getByRole("dialog").getByRole("button", { name: "Install", exact: true }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Review plugin capabilities" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Source: owner/repo@v2")).toBeVisible();
+  expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
+
+  await screen.getByRole("button", { name: "Keep staged" }).click();
+  expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
+});
+
+it("disables Add local plugin when pluginsInstall permission is missing", async () => {
+  reset();
+  state.canInstallLocal = false;
+  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await expect
+    .element(screen.getByRole("button", { name: "Add local plugin", exact: true }))
+    .toBeDisabled();
 });

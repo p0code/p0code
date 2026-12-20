@@ -150,14 +150,23 @@ function reset() {
     })),
   };
 }
-it("stages a URL install, preserves pending consent and activates only after explicit confirmation", async () => {
+it("does not show Add plugin on Installed while keeping Refresh and drag/drop", async () => {
   reset();
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );
-  await screen.getByRole("button", { name: "Add plugin", exact: true }).click();
-  await screen.getByRole("textbox", { name: "GitHub URL" }).fill("owner/repo@v2");
-  await screen.getByRole("button", { name: "Install", exact: true }).click();
+  expect(screen.getByRole("button", { name: /Add.*plugin/i }).elements()).toHaveLength(0);
+  await expect.element(screen.getByRole("button", { name: "Refresh plugins" })).toBeVisible();
+  await expect
+    .element(screen.getByText("Drop a plugin folder or .zip here to add it."))
+    .toBeVisible();
+});
+it("preserves pending consent on a dropped archive and activates only after explicit confirmation", async () => {
+  reset();
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  dropOn(screen.getByTestId("plugin-drop-zone").element(), new File(["zip"], "plugin.zip"));
   await expect
     .element(screen.getByRole("heading", { name: "Review plugin capabilities" }))
     .toBeVisible();
@@ -174,31 +183,50 @@ it("stages a URL install, preserves pending consent and activates only after exp
     input: { id: "fixture", version: "2.0.0", capabilities: ["network:outbound"] },
   });
 });
-it("keeps invalid URLs and checksum failures out of the consent flow", async () => {
+it("keeps invalid URLs and checksum failures out of the consent flow during GitHub updates", async () => {
   reset();
+  stage();
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );
-  await screen.getByRole("button", { name: "Add plugin", exact: true }).click();
+  await screen.getByRole("button", { name: "Update", exact: true }).click();
   await screen.getByRole("textbox", { name: "GitHub URL" }).fill("bad URL");
-  await screen.getByRole("button", { name: "Install", exact: true }).click();
-  expect(state.commands.pluginsInstall).not.toHaveBeenCalled();
-  state.commands.pluginsInstall!.mockResolvedValue({
+  await screen.getByRole("dialog").getByRole("button", { name: "Update", exact: true }).click();
+  expect(state.commands.pluginsUpdate).not.toHaveBeenCalled();
+  state.commands.pluginsUpdate!.mockResolvedValue({
     _tag: "Failure",
     cause: Cause.fail(new Error("Checksum mismatch")),
   });
   await screen.getByRole("textbox", { name: "GitHub URL" }).fill("owner/repo");
-  await screen.getByRole("button", { name: "Install", exact: true }).click();
+  await screen.getByRole("dialog").getByRole("button", { name: "Update", exact: true }).click();
   await expect.element(screen.getByRole("dialog").getByText(/Checksum mismatch/)).toBeVisible();
   expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
 });
-it("uploads a local pair to the selected environment without activating it", async () => {
+it("updates an uploaded local plugin from a local pair without activating it", async () => {
   reset();
+  const staged = stage().value.record;
+  state.data = {
+    ...state.data,
+    installations: [
+      {
+        ...staged,
+        stagedVersion: null,
+        versions: [
+          {
+            ...staged.versions[0]!,
+            version: "1.0.0",
+            source: { kind: "local", path: "" },
+            consented: true,
+          },
+        ],
+      },
+    ],
+    stagedManifests: [],
+  };
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
   );
-  await screen.getByRole("button", { name: "Add plugin", exact: true }).click();
-  await screen.getByRole("button", { name: "Local folder or file" }).click();
+  await screen.getByRole("button", { name: "Update", exact: true }).click();
   const input = screen.getByLabelText("Plugin files").element() as HTMLInputElement;
   const transfer = new DataTransfer();
   transfer.items.add(new File([JSON.stringify(manifest)], "manifest.json"));
@@ -208,10 +236,13 @@ it("uploads a local pair to the selected environment without activating it", asy
   await expect
     .element(screen.getByRole("heading", { name: "Review plugin capabilities" }))
     .toBeVisible();
-  expect(state.commands.pluginsInstall).toHaveBeenCalledWith(
+  expect(state.commands.pluginsUpdate).toHaveBeenCalledWith(
     expect.objectContaining({
       environmentId: "remote",
-      input: expect.objectContaining({ upload: expect.objectContaining({ name: "plugin.zip" }) }),
+      input: expect.objectContaining({
+        id: "fixture",
+        upload: expect.objectContaining({ name: "plugin.zip" }),
+      }),
     }),
   );
   expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
@@ -247,8 +278,27 @@ it("updates and rolls back installed versions and requires a separate purge choi
   });
 });
 
-it("routes the native folder picker to the selected desktop backend", async () => {
+it("routes the native folder picker to the selected desktop backend when updating a local upload", async () => {
   reset();
+  const staged = stage().value.record;
+  state.data = {
+    ...state.data,
+    installations: [
+      {
+        ...staged,
+        stagedVersion: null,
+        versions: [
+          {
+            ...staged.versions[0]!,
+            version: "1.0.0",
+            source: { kind: "local", path: "" },
+            consented: true,
+          },
+        ],
+      },
+    ],
+    stagedManifests: [],
+  };
   const previous = Object.getOwnPropertyDescriptor(window, "desktopBridge");
   Object.defineProperty(window, "desktopBridge", { configurable: true, value: {} });
   using _bridge = {
@@ -260,13 +310,12 @@ it("routes the native folder picker to the selected desktop backend", async () =
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("local")} nativeTarget="wsl:Ubuntu" />,
   );
-  await screen.getByRole("button", { name: "Add plugin", exact: true }).click();
-  await screen.getByRole("button", { name: "Local folder or file" }).click();
+  await screen.getByRole("button", { name: "Update", exact: true }).click();
   await screen.getByRole("button", { name: "Choose folder" }).click();
   expect(state.pickFolder).toHaveBeenCalledWith({ targetEnvironmentId: "wsl:Ubuntu" });
-  expect(state.commands.pluginsInstall).toHaveBeenCalledWith({
+  expect(state.commands.pluginsUpdate).toHaveBeenCalledWith({
     environmentId: "local",
-    input: { source: "/fixture/dist" },
+    input: { id: "fixture", source: "/fixture/dist" },
   });
   expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
 });
@@ -325,20 +374,22 @@ it("hands the local desktop server the path of a dropped archive", async () => {
 
 it("ignores a drop while a dialog is open", async () => {
   reset();
+  stage();
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
   );
-  await screen.getByRole("button", { name: "Add plugin" }).click();
+  await screen.getByRole("button", { name: "Update", exact: true }).click();
   dropOn(screen.getByTestId("plugin-drop-zone").element(), new File(["zip"], "plugin.zip"));
   await screen.getByRole("textbox", { name: "GitHub URL" }).fill("owner/repo");
-  await screen.getByRole("button", { name: "Install" }).click();
+  await screen.getByRole("dialog").getByRole("button", { name: "Update", exact: true }).click();
   await expect
     .element(screen.getByRole("heading", { name: "Review plugin capabilities" }))
     .toBeVisible();
-  expect(state.commands.pluginsInstall).toHaveBeenCalledOnce();
-  expect(state.commands.pluginsInstall).toHaveBeenCalledWith({
+  expect(state.commands.pluginsInstall).not.toHaveBeenCalled();
+  expect(state.commands.pluginsUpdate).toHaveBeenCalledOnce();
+  expect(state.commands.pluginsUpdate).toHaveBeenCalledWith({
     environmentId: "remote",
-    input: { source: "owner/repo" },
+    input: { id: "fixture", source: "owner/repo" },
   });
 });
 

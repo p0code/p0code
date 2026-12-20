@@ -9,6 +9,10 @@ const state = vi.hoisted(() => ({
   pluginSubscribes: 0,
   plugins: [] as PluginInfo[],
   setEnabled: vi.fn(),
+  shopProps: null as {
+    readonly environmentId: string;
+    readonly nativeTarget?: string | null;
+  } | null,
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQueryData: () => ({ installations: [] }),
@@ -41,6 +45,15 @@ vi.mock("./SettingsScopeContext", () => ({
   }),
 }));
 vi.mock("./PluginInstaller", () => ({ PluginInstaller: () => null }));
+vi.mock("./PluginShopTab", () => ({
+  PluginShopTab: (props: {
+    readonly environmentId: string;
+    readonly nativeTarget?: string | null;
+  }) => {
+    state.shopProps = props;
+    return <div data-testid="plugin-shop-tab">Shop view</div>;
+  },
+}));
 vi.mock("./BackupPanel", () => ({ BackupDisclosure: () => null, BackupPanel: () => null }));
 vi.mock("./ObsidianSharedMemoryPanel", () => ({
   ObsidianSharedMemoryDisclosure: () => null,
@@ -136,4 +149,14 @@ it("explains that owner access is required without subscribing when plugins:mana
     .toBeVisible();
   expect(state.pluginSubscribes).toBe(0);
   state.canManage = true;
+});
+
+it("passes nativeTarget to PluginShopTab when switching to the Shop view", async () => {
+  state.canManage = true;
+  state.plugins = [];
+  state.shopProps = null;
+  await using screen = await render(<PluginsSettingsPanel />);
+  await screen.getByRole("button", { name: "Shop" }).click();
+  await expect.element(screen.getByTestId("plugin-shop-tab")).toBeVisible();
+  expect(state.shopProps).toMatchObject({ environmentId: "local", nativeTarget: "local" });
 });
