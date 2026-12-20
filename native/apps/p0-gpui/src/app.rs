@@ -1385,6 +1385,9 @@ impl Render for P0App {
             .motion
             .modal_page
             .filter(|_| self.motion.modal_visible() || self.modal_open());
+        if page != Some(View::Settings("/settings/tools")) {
+            self.settings_ui.tools.leave();
+        }
         match page {
             Some(View::Settings(path)) => {
                 root = root.child(self.render_settings(path, &palette, window, cx));

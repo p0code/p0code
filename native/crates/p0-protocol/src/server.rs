@@ -730,6 +730,8 @@ pub struct ServerConfig {
     pub server_time: Option<String>,
     #[serde(default)]
     pub settings: Value,
+    #[serde(rename = "managedPolicy", default)]
+    pub managed_policy: Value,
     #[serde(rename = "featureFlags", default)]
     pub feature_flags: Value,
     /// Settings patches may carry `secretProviders`; older servers drop the key without an error.

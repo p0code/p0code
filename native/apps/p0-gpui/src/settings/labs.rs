@@ -65,6 +65,14 @@ impl P0App {
         let mut rows = vec![
             self.server_switch_row(
                 palette,
+                "mcpGatewayEnabled",
+                "MCP gateway",
+                "Agents reach HTTP MCP servers through p0code, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
+                settings["mcpGatewayEnabled"].as_bool().unwrap_or(false),
+                cx,
+            ),
+            self.server_switch_row(
+                palette,
                 "workflowsEnabled",
                 "Workflows",
                 "Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",

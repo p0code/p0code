@@ -683,6 +683,7 @@ impl P0App {
             "/settings/keybindings" => self
                 .render_keybindings(palette, window, cx)
                 .into_any_element(),
+            "/settings/tools" => self.render_tools(palette, window, cx),
             "/settings/providers" => self
                 .render_providers(palette, window, cx)
                 .into_any_element(),

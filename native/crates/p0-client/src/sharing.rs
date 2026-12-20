@@ -124,6 +124,16 @@ impl RpcClient {
             .map(drop)
     }
 
+    pub async fn settings_session(&self) -> Result<Value, ClientError> {
+        let (server, bearer, timeout) = self.http_session();
+        let client = server.client_builder().timeout(timeout).build()?;
+        let mut request = client.get(server.http_url("/api/auth/session"));
+        if let Some(token) = bearer {
+            request = request.bearer_auth(token);
+        }
+        Ok(request.send().await?.error_for_status()?.json().await?)
+    }
+
     pub(crate) async fn post_json<R: DeserializeOwned>(
         &self,
         path: &str,

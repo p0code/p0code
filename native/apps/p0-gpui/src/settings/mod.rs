@@ -1,6 +1,6 @@
 //! Settings: the section list mirrors `apps/web/src/components/settings/settingsSearch.ts`
 //! (same order, groups and English labels, so the web translations apply). Each native section
-//! lives in its own module under `settings/`; sections still `todo` link to the web app.
+//! lives in its own module under `settings/`.
 
 pub mod about;
 pub mod access;
@@ -35,6 +35,7 @@ pub mod snap_shot;
 pub mod source_control;
 pub mod teams;
 pub mod threads;
+pub mod tools;
 pub mod ui;
 pub mod voice;
 pub mod worktrees;
@@ -76,6 +77,7 @@ pub struct SettingsUiState {
     pub source_control: source_control::SourceControlUiState,
     pub teams: teams::TeamsUiState,
     pub threads: threads::ThreadsUiState,
+    pub tools: tools::ToolsUiState,
     pub voice: voice::VoiceUiState,
     pub worktrees: worktrees::WorktreesUiState,
 }
