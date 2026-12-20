@@ -10,13 +10,14 @@ import { SidebarAccountProfileToggle } from "./SidebarAccountProfileMenu";
 const switchProfile = vi.hoisted(() => vi.fn<() => Promise<void>>());
 vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "local" }));
 vi.mock("../../state/accountProfiles", () => ({ setActiveAccountProfile: switchProfile }));
+const fixture = vi.hoisted(() => ({ count: 3 }));
 vi.mock("../../hooks/useSettings", () => ({
   usePrimarySettings: () => ({
     accountProfiles: [
       { id: "personal", name: "Personal" },
       { id: "school", name: "School" },
       { id: "work", name: "Work" },
-    ],
+    ].slice(0, fixture.count),
     activeAccountProfileId: "personal",
   }),
 }));
@@ -78,4 +79,24 @@ it("wraps from the first profile to the last without also navigating history", a
   }
   expect(switchProfile).toHaveBeenCalledExactlyOnceWith("local", "work");
   expect(navigateHistory).not.toHaveBeenCalled();
+});
+
+it("keeps both profiles visible and double clicks out of the editor", async () => {
+  fixture.count = 2;
+  try {
+    switchProfile.mockReset().mockResolvedValue(undefined);
+    await using _screen = await render(
+      <div style={{ width: 200 }}>
+        <SidebarAccountProfileToggle />
+      </div>,
+    );
+    const group = page.getByRole("group").element();
+    expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth);
+    await page.getByRole("button", { name: "Personal" }).dblClick();
+    await expect.element(page.getByText("Editing personal")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "School" }).click();
+    expect(switchProfile).toHaveBeenCalledExactlyOnceWith("local", "school");
+  } finally {
+    fixture.count = 3;
+  }
 });

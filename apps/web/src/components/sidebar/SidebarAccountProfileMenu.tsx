@@ -96,17 +96,23 @@ function ProfileSwitches({
               render={
                 <Toggle
                   value={profile.id}
-
                   aria-description={summary}
                   ref={profile.id === activeAccountProfileId ? reveal : undefined}
                   onContextMenu={(event) => {
                     event.preventDefault();
                     setEditing(profile.id);
                   }}
-                  onDoubleClick={() => setEditing(profile.id)}
-                  className="min-w-16 flex-1 sm:min-w-16"
+                  className={
+                    count === 2 ? "min-w-0 flex-1 sm:min-w-0" : "min-w-20 flex-1 sm:min-w-20"
+                  }
                 >
-                  <span className="truncate">{profile.name}</span>
+                  <span
+                    className={
+                      profile.id === activeAccountProfileId ? "truncate font-semibold" : "truncate"
+                    }
+                  >
+                    {profile.name}
+                  </span>
                   {color && (
                     <span aria-hidden className={"size-1.5 shrink-0 rounded-full " + color} />
                   )}
@@ -122,9 +128,8 @@ function ProfileSwitches({
           <button
             type="button"
             aria-label={gt`Manage profiles`}
-
             onClick={() => setEditing(selected.id)}
-            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="grid size-7 focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <EllipsisIcon className="size-4" aria-hidden />
           </button>
