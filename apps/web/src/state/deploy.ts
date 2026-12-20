@@ -4,7 +4,6 @@ import { EnvironmentId, type DeployOverview } from "@t3tools/contracts";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { createDeployOverviewRefreshTrigger } from "./deployRefresh";
 import { useEnvironmentQueryData } from "./query";
 import { serverEnvironment } from "./server";
 
@@ -27,16 +26,17 @@ const pluginsSupportedAtom = Atom.family((environmentId: EnvironmentId) =>
   ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`web-deploy:plugins-supported:${environmentId}`)),
 );
 
-const deployOverviewRefreshTrigger = createDeployOverviewRefreshTrigger({
-  activeProfileAtom,
-  pluginsSupportedAtom,
-  canManagePluginsAtom: (environmentId) =>
-    serverEnvironment.pluginsSetEnabled.permissionAtom(environmentId),
-  pluginsAtom: (environmentId) => serverEnvironment.plugins({ environmentId, input: {} }),
-});
+const providerChangesSupported = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment?.capabilities
+        ?.deployProviderChanges === true,
+  ).pipe(Atom.setIdleTTL(0)),
+);
 
 export const deployEnvironment = createDeployEnvironmentAtoms(connectionAtomRuntime, {
-  overviewRefreshTrigger: deployOverviewRefreshTrigger,
+  overviewRefreshTrigger: activeProfileAtom,
+  providerChangesSupported,
 });
 
 export function refreshDeployServerHosts(registry: AtomRegistry.AtomRegistry, key: string): void {

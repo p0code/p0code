@@ -149,7 +149,10 @@ vi.mock("../../state/server", async (importOriginal) => {
     ...original,
     serverEnvironment: {
       ...original.serverEnvironment,
-      plugins: () => ({ __query: "plugins" }),
+      plugins: () => {
+        if (!mocks.canManagePlugins) throw new Error("Unexpected plugin subscription");
+        return { __query: "plugins" };
+      },
       pluginsSetEnabled: {
         __name: "pluginsSetEnabled",
         permissionAtom: () => (mocks.canManagePlugins ? allowPlugins : denyPlugins),
