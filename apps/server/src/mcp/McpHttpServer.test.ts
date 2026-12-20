@@ -10,6 +10,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceId,
   EnvironmentId,
+  EventId,
+  type OrchestrationV2StoredEvent,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   PreviewTabId,
@@ -20,12 +22,14 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -2198,6 +2202,8 @@ it.effect("lets a Plan-mode thread read a desktop app with computer use but not 
               }),
               providerInstanceId: ProviderInstanceId.make("opencode"),
             }),
+          getThreadEventSequence: () => Effect.succeed(0),
+          streamStoredEventsFrom: () => Stream.never,
         }),
       ),
       Layer.provide(
@@ -2248,6 +2254,109 @@ it.effect("lets a Plan-mode thread read a desktop app with computer use but not 
       expect(JSON.stringify(refused)).toContain("Plan mode");
       yield* call("builder", { action: "press", ref: "c1" });
       expect(actions).toEqual(["start", "snapshot", "stop", "press"]);
+    }).pipe(Effect.provide(registration));
+  }),
+);
+
+const interactionModeUpdated = (
+  thread: string,
+  interactionMode: ProviderInteractionMode,
+): OrchestrationV2StoredEvent => ({
+  sequence: 1,
+  commandId: null,
+  event: {
+    type: "thread.interaction-mode-updated",
+    id: EventId.make(`event:${thread}:${interactionMode}`),
+    threadId: ThreadId.make(thread),
+    occurredAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+    payload: McpToolAccessTestkit.idleThreadProjection(
+      McpToolAccessTestkit.liveThreadShell(ThreadId.make(thread), { interactionMode }),
+    ).thread,
+  },
+});
+
+it.effect("cancels a desktop action awaiting local approval when its thread enters Plan mode", () =>
+  Effect.gen(function* () {
+    const modeEvents = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+    const watched = yield* Queue.unbounded<string>();
+    const started = yield* Queue.unbounded<string>();
+    const approvals = yield* Queue.unbounded<boolean>();
+    const cancelled: string[] = [];
+    const registration = McpHttpServer.toolkitRegistration(
+      ComputerUse.toolkit,
+      ComputerUse.layer,
+    ).pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provide(
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+          getThreadEventSequence: () => Effect.succeed(0),
+          // Unfiltered, so the toolkit itself must ignore other threads.
+          streamStoredEventsFrom: () =>
+            Stream.fromQueue(modeEvents).pipe(
+              Stream.tap(({ event }) => Queue.offer(watched, event.threadId)),
+            ),
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(DesktopBrowserChannel)({
+          available: true,
+          isShown: () => false,
+          loadFailure: () => undefined,
+          // Each step waits for the user to approve it on the desktop.
+          computerUse: ({ input }) =>
+            Queue.offer(started, input.action).pipe(
+              Effect.andThen(Queue.take(approvals)),
+              Effect.map((ok) => ({
+                type: "computerUseResult" as const,
+                requestId: "1",
+                ok,
+                message: ok ? "Done." : "The user declined.",
+              })),
+              Effect.onInterrupt(() => Effect.sync(() => cancelled.push(input.action))),
+            ),
+        }),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (args: Record<string, string>) =>
+        server.callTool({ name: "computer_use", arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...invocation,
+            capabilities: new Set(["orchestration"] as const),
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.result,
+          Effect.map((result) => JSON.stringify(result)),
+        );
+      // Mode changes on other threads, or to a mode that still acts, leave the step pending.
+      const approved = yield* Effect.forkChild(call({ action: "press", ref: "c1" }));
+      expect(yield* Queue.take(started)).toBe("press");
+      yield* Queue.offer(modeEvents, interactionModeUpdated("other-thread", "plan"));
+      yield* Queue.offer(modeEvents, interactionModeUpdated(threadId, "default"));
+      expect(yield* Queue.takeN(watched, 2)).toEqual(["other-thread", threadId]);
+      yield* Queue.offer(approvals, true);
+      expect(yield* Fiber.join(approved)).toContain("Done.");
+
+      // A user denial still comes back as a refusal.
+      const declined = yield* Effect.forkChild(call({ action: "press", ref: "c1" }));
+      yield* Queue.take(started);
+      yield* Queue.offer(approvals, false);
+      expect(yield* Fiber.join(declined)).toContain("The user declined.");
+
+      // Stop is read-only, so it still goes to the desktop unwatched.
+      const stopped = yield* Effect.forkChild(call({ action: "stop" }));
+      expect(yield* Queue.take(started)).toBe("stop");
+      yield* Queue.offer(approvals, true);
+      expect(yield* Fiber.join(stopped)).toContain("Done.");
+
+      // Switching this thread to Plan mode cancels the pending step before it can act.
+      const pending = yield* Effect.forkChild(call({ action: "fill", ref: "c2", text: "1" }));
+      expect(yield* Queue.take(started)).toBe("fill");
+      yield* Queue.offer(modeEvents, interactionModeUpdated(threadId, "plan"));
+      expect(yield* Fiber.join(pending)).toContain("Plan mode");
+      expect(cancelled).toEqual(["fill"]);
     }).pipe(Effect.provide(registration));
   }),
 );
