@@ -2277,6 +2277,7 @@ const interactionModeUpdated = (
 
 it.effect("cancels a desktop action awaiting local approval when its thread enters Plan mode", () =>
   Effect.gen(function* () {
+    let mode: ProviderInteractionMode = "default";
     const modeEvents = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
     const watched = yield* Queue.unbounded<string>();
     const started = yield* Queue.unbounded<string>();
@@ -2289,7 +2290,8 @@ it.effect("cancels a desktop action awaiting local approval when its thread ente
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+          getThreadShell: (id) =>
+            Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { interactionMode: mode })),
           getThreadEventSequence: () => Effect.succeed(0),
           // Unfiltered, so the toolkit itself must ignore other threads.
           streamStoredEventsFrom: () =>
@@ -2304,9 +2306,10 @@ it.effect("cancels a desktop action awaiting local approval when its thread ente
           isShown: () => false,
           loadFailure: () => undefined,
           // Each step waits for the user to approve it on the desktop.
-          computerUse: ({ input }) =>
+          computerUse: ({ input }, authorize) =>
             Queue.offer(started, input.action).pipe(
               Effect.andThen(Queue.take(approvals)),
+              Effect.tap((ok) => (ok && input.action !== "stop" ? authorize : Effect.void)),
               Effect.map((ok) => ({
                 type: "computerUseResult" as const,
                 requestId: "1",
@@ -2350,6 +2353,14 @@ it.effect("cancels a desktop action awaiting local approval when its thread ente
       expect(yield* Queue.take(started)).toBe("stop");
       yield* Queue.offer(approvals, true);
       expect(yield* Fiber.join(stopped)).toContain("Done.");
+
+      // The stored mode changed, but its event is still in transit when approval arrives.
+      const delayed = yield* Effect.forkChild(call({ action: "press", ref: "c1" }));
+      expect(yield* Queue.take(started)).toBe("press");
+      mode = "plan";
+      yield* Queue.offer(approvals, true);
+      expect(yield* Fiber.join(delayed)).toContain("Plan mode");
+      mode = "default";
 
       // Switching this thread to Plan mode cancels the pending step before it can act.
       const pending = yield* Effect.forkChild(call({ action: "fill", ref: "c2", text: "1" }));

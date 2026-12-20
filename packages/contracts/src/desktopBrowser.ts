@@ -10,7 +10,7 @@ export const ComputerUseInput = Schema.Struct({
   text: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
 });
 export const ComputerUseRequest = Schema.Struct({
-  type: Schema.Literal("computerUse"),
+  type: Schema.Literal("computerUseV2"),
   requestId: TrimmedNonEmptyString,
   threadId: TrimmedNonEmptyString,
   provider: TrimmedNonEmptyString,
@@ -33,6 +33,7 @@ const TabKey = {
 
 export const DesktopBrowserEvent = Schema.Union([
   ComputerUseReply,
+  Schema.Struct({ type: Schema.Literal("computerUseReady"), requestId: TrimmedNonEmptyString }),
   Schema.Struct({ type: Schema.Literal("attached"), ...TabKey }),
   /** Its `<webview>` went away: closed, crashed, swapped, or devtools took the debugger. */
   Schema.Struct({ type: Schema.Literal("detached"), ...TabKey }),
@@ -55,6 +56,7 @@ export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 
 export const DesktopBrowserCommand = Schema.Union([
   ComputerUseRequest,
+  Schema.Struct({ type: Schema.Literal("authorizeComputerUse"), requestId: TrimmedNonEmptyString }),
   Schema.Struct({ type: Schema.Literal("cancelComputerUse"), requestId: TrimmedNonEmptyString }),
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),
   Schema.Struct({ type: Schema.Literal("release"), ...TabKey }),

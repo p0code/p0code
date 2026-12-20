@@ -60,6 +60,7 @@ export const layer = Access.toLayer(toolkit, {
         }
         // Plan mode investigates without acting, in desktop apps as in files. A step can wait
         // minutes for local approval, so a switch to Plan mode meanwhile cancels it.
+        let authorize: Effect.Effect<void, OrchestratorMcpFailure> = Effect.void;
         let enteredPlanMode: Effect.Effect<never, OrchestratorMcpFailure> = Effect.never;
         if (thread && !READ_ONLY_ACTIONS.has(input.action)) {
           const threads = yield* ThreadManagementService;
@@ -67,8 +68,15 @@ export const layer = Access.toLayer(toolkit, {
           const afterSequence = yield* threads
             .getThreadEventSequence(thread.threadId)
             .pipe(Effect.mapError(unavailable));
-          const { limits } = yield* loadCaller();
-          if (limits.interactionMode === "plan") return yield* planModeDenied();
+          // Re-run the live read after approval even if the mode event has not arrived.
+          authorize = loadCaller().pipe(
+            Effect.flatMap(({ limits }) =>
+              limits.interactionMode === "plan" ? Effect.fail(planModeDenied()) : Effect.void,
+            ),
+            Effect.provideService(ThreadManagementService, threads),
+            Effect.provideService(Invocation.McpInvocationContext, scope),
+          );
+          yield* authorize;
           enteredPlanMode = threads
             .streamStoredEventsFrom({
               threadId: thread.threadId,
@@ -107,7 +115,7 @@ export const layer = Access.toLayer(toolkit, {
         const channel = yield* DesktopBrowserChannel;
         // Interrupting the request tells the desktop to drop its approval prompt.
         const result = yield* Effect.raceFirst(
-          channel.computerUse({ ...caller, input }),
+          channel.computerUse({ ...caller, input }, authorize),
           enteredPlanMode,
         );
         if (!result?.ok)
