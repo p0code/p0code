@@ -4036,6 +4036,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.model-selection.set"),
+    expectedSelection: Schema.optionalKey(ModelSelection),
     commandId: CommandId,
     threadId: ThreadId,
     modelSelection: ModelSelection,
@@ -4284,6 +4285,13 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     modelSelection: ModelSelection,
+    accountSwitchFrom: Schema.optionalKey(
+      Schema.Struct({
+        selection: ModelSelection,
+        updatedAt: Schema.DateTimeUtc,
+        projectId: ProjectId,
+      }),
+    ),
   }),
 ]);
 export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;

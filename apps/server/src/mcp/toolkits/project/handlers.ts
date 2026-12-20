@@ -1,3 +1,4 @@
+import { switchAccount } from "./switchAccount.ts";
 import {
   CommandId,
   linkOriginIsFenced,
@@ -610,6 +611,7 @@ const launchesThread = McpToolAccess.startsThreads(
 );
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
+  t3_thread_switch_account: McpToolAccess.writesThreads((input) => [input.threadId], switchAccount),
   t3_thread_launch: McpToolAccess.afterForwarding(
     launchesThread,
     (input, environmentId, launched) =>

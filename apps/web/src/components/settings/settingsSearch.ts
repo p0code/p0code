@@ -616,6 +616,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
+    id: "agent-account-switching",
+    title: msg("Agent account switching"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("beta MCP provider account permission")],
+  },
+  {
     id: "thread-groups",
     title: msg("Thread groups"),
     to: "/settings/labs",

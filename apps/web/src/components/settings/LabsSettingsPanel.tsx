@@ -35,6 +35,7 @@ export function LabsSettingsPanel() {
         <BoringSidebarRow />
 
         <ThreadGroupsRow />
+        <AgentAccountSwitchingRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
@@ -72,6 +73,31 @@ function BoringSidebarRow() {
         </div>
       ) : null}
     </SettingsRow>
+  );
+}
+
+function AgentAccountSwitchingRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("agent-account-switching")}
+      settingKeys={["agentAccountSwitchingEnabled"]}
+      description={gt`Allow all local full-access agents to switch the account of other idle threads, including unrelated threads in the same profile. The model and options stay the same. The new account may receive conversation history and incur charges.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["agentAccountSwitchingEnabled"]}
+          checked={settings.agentAccountSwitchingEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ agentAccountSwitchingEnabled: Boolean(checked) })
+          }
+          aria-label={gt`Agent account switching`}
+        />
+      }
+    />
   );
 }
 
