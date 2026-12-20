@@ -236,6 +236,15 @@ always wins. Once an environment has two or more profiles, switch profiles from 
 profile toggle, the command palette (**Switch account profile**), `mod+alt+shift+p`, or
 **Settings → Providers** on mobile.
 
+Swipe horizontally with two fingers over the sidebar thread list to cycle through profiles.
+Swiping past the last profile returns to the first. Horizontal scrolling inside a nested
+list stays within that list.
+
+On desktop, right-click a profile to edit it without switching. The **…** button opens
+the active profile's settings, where you can add another profile. Hover over an inactive
+profile for its activity counts. The dot shows the highest priority activity, in order
+of attention needed (amber), failed (red), completed (green), and working (blue).
+
 With two or more profiles, profiles also separate projects and threads. Existing projects and
 threads belong to your first profile until you move them; a new project belongs to the active
 profile, and only that profile lists it and its threads. Right-click a project folder and pick

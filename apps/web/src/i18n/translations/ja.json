@@ -21115,6 +21115,18 @@
   "5d79960ab601b701": "ショートカットを選択",
   "069b4d60e4854cdd": ["p0code ", ["version"], " が利用可能です。"],
   "14b65b222493ea40": "更新を確認",
+  "e6d6c3a0791912ee": "Manage profiles",
+  "76bd6a235c028afc": [
+    ["needsYou"],
+    " need you, ",
+    ["failed"],
+    " failed, ",
+    ["done"],
+    " done, ",
+    ["working"],
+    " working"
+  ],
+  "cf25ac2917f8c741": "Manage profiles",
   "2fbd421139ce3c29": "戻る",
   "c4828c33d09ed09c": "進む",
   "9192568540b5a6c4": [
