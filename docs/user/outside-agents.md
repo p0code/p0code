@@ -209,3 +209,5 @@ This requires the local desktop backend and OS accessibility access.
 The tool uses native accessibility controls. Apps that only draw pixels
 or do not expose labeled controls may have limited support. It does not
 provide screenshots, global keystrokes or arbitrary mouse coordinates.
+To view or control another desktop client through a sharing panel, see
+[Share a computer](./computer-sharing.md).
