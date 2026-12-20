@@ -153,3 +153,64 @@ it.effect("correlates native control replies and cancels interrupted requests", 
     ),
   ),
 );
+
+it.effect("correlates viewer agent events and writes remote step commands to the desktop", () =>
+  Effect.gen(function* () {
+    const input = yield* Queue.unbounded<Uint8Array>();
+    vi.mocked(NodeStream.fromReadable).mockReturnValue(Stream.fromQueue(input));
+    const config = yield* ServerConfig.ServerConfig;
+    yield* Effect.gen(function* () {
+      const channel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+      const written = yield* Queue.unbounded<string>();
+      vi.mocked(writeAllToFileDescriptor).mockImplementation((_fd, bytes) =>
+        Queue.offer(written, bytes.toString()).pipe(Effect.asVoid),
+      );
+      const events = yield* channel.remoteComputerEvents.pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+      const event = {
+        type: "remoteComputerGrant",
+        requestId: "req-1",
+        threadId: "thread-1",
+        peerId: "peer-1",
+        sessionId: "session-1",
+        grantId: "grant-1",
+      };
+      yield* Queue.offer(input, new TextEncoder().encode(`${JSON.stringify(event)}\n`));
+      expect(yield* Fiber.join(events)).toEqual([event]);
+      yield* channel.sendRemoteComputerCommand({
+        type: "remoteComputerStep",
+        requestId: "step-1",
+        peerId: "peer-1",
+        sessionId: "session-1",
+        grantId: "grant-1",
+        step: { action: "snapshot" },
+      });
+      expect(JSON.parse(yield* Queue.take(written))).toEqual({
+        type: "remoteComputerStep",
+        requestId: "step-1",
+        peerId: "peer-1",
+        sessionId: "session-1",
+        grantId: "grant-1",
+        step: { action: "snapshot" },
+      });
+    }).pipe(
+      Effect.provide(
+        DesktopBrowserChannel.layer.pipe(
+          Layer.provide(
+            ServerConfig.layer({ ...config, desktopBrowserFd: 41, desktopBrowserControlFd: 42 }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "desktop-browser-channel-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  ),
+);

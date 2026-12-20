@@ -36,4 +36,10 @@ A viewer implementation accepts the host's JSON RTCSessionDescription offer and 
 {"action":"scroll_into_view","ref":"c3"}
 ```
 
-Use only IDs from the latest snapshot. Fill accepts up to 2,000 UTF-16 code units. Stop on failure or disconnect. The host creates all owner and request identifiers locally. There is no peer operation for granting access, picking an app, shell execution, coordinate input or bypassing confirmation. No agent provider is automatically connected.
+Use only IDs from the latest snapshot. Fill accepts up to 2,000 UTF-16 code units. To cancel a pending request, send `{"action":"cancel"}`; the host cancels its pending local approval and ends that control grant. Stop on failure or disconnect. The host creates all owner and request identifiers locally. There is no peer operation for granting access, picking an app, shell execution, coordinate input or bypassing confirmation. No agent provider is automatically connected.
+
+### Use a local agent thread from the viewer
+
+After the host grants control, the viewer panel can optionally choose one local full-access/default p0code agent thread and click **Allow agent**. This is viewer consent for that thread only; it does not approve any action on the host. The thread's `computer_use` tool then sends `snapshot`, `press`, `fill` and `scroll_into_view` steps to the host through the paired viewer, and the host asks locally for every action as above. The thread cannot start or stop host control, choose the host app, or switch to another app.
+
+Plan mode permits only snapshots. Switching to Plan while a mutation is pending cancels the request and ends control. Return the thread to Default mode, then ask the host and viewer to approve access again. **Stop agent**, the viewer's **Stop** or closing the panel, the host ending control, and any disconnect revoke the grant immediately; late replies are discarded. Until the viewer backend restarts, a thread whose shared-computer grant ended does not fall back to the viewer's own desktop controls. Choose the thread again after the host grants control to allow it once more.

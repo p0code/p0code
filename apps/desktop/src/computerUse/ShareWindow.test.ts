@@ -7,7 +7,17 @@ import {
 } from "@t3tools/contracts";
 import { decodeScreenShareCode } from "./ScreenShareCode.ts";
 import type { Controller } from "./ShareControl.ts";
-import { openShare, registerShareController, stopBackendShare } from "./ShareWindow.ts";
+import {
+  cancelShareAgentStep,
+  endShareAgentGrant,
+  forwardShareAgentStep,
+  openShare,
+  registerShareController,
+  registerShareRemoteTransport,
+  stopBackendShare,
+  type ShareRemoteTransport,
+} from "./ShareWindow.ts";
+
 import { screenSharePairing } from "./ScreenSharePairing.ts";
 
 type Listener = (...args: unknown[]) => void;
@@ -386,6 +396,155 @@ it("issues a host share code for the connected environment chosen by the rendere
     const decoded = decodeScreenShareCode(issued.code ?? "");
     expect(decoded?.environmentId).toBe(environmentId);
   } finally {
+    electron.windows[0]?.destroy();
     detach();
+  }
+});
+
+it("scopes viewer agent grants to the live panel and revokes them on Stop, close or server end", async () => {
+  const remote = {
+    listThreads: vi.fn(async () => ({
+      ok: true,
+      message: "Choose",
+      threads: [{ threadId: "thread-1", title: "Full access" }],
+    })),
+    grant: vi.fn(async () => ({ ok: true, message: "Allowed" })),
+    revoke: vi.fn(),
+    emit: vi.fn(),
+  } satisfies ShareRemoteTransport;
+  const fake = makeController();
+  const unregisterController = registerShareController(fake.controller);
+  const unregisterTransport = registerShareRemoteTransport(remote);
+  try {
+    openShare("/preload.cjs");
+    const win = electron.windows[0]!;
+    const wc = win.webContents;
+    const event = { senderFrame: wc.mainFrame };
+    const binding = { peerId: "peer-1", sessionId: "session-1", grantId: "grant-1" };
+
+    await expect(wc.ipc.handlers.get("share-agent-threads")?.(event)).resolves.toEqual({
+      ok: true,
+      message: "Choose",
+      threads: [{ threadId: "thread-1", title: "Full access" }],
+    });
+    await expect(
+      wc.ipc.handlers.get("share-agent-threads")?.({ senderFrame: {} }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      wc.ipc.handlers.get("share-agent-grant")?.(event, {
+        threadId: "thread-1",
+        ...binding,
+      }),
+    ).resolves.toEqual({ ok: true, message: "Allowed" });
+    expect(remote.grant).toHaveBeenCalledWith({ threadId: "thread-1", ...binding });
+
+    const emitted: unknown[] = [];
+    forwardShareAgentStep(
+      { type: "remoteComputerStep", requestId: "step-1", ...binding, step: { action: "snapshot" } },
+      (value) => emitted.push(value),
+    );
+    expect(wc.sent).toHaveBeenCalledWith("share-agent-step", {
+      requestId: "step-1",
+      step: { action: "snapshot" },
+    });
+    forwardShareAgentStep(
+      {
+        type: "remoteComputerStep",
+        requestId: "step-wrong",
+        peerId: "other",
+        sessionId: "session-1",
+        grantId: "grant-1",
+        step: { action: "snapshot" },
+      },
+      (value) => emitted.push(value),
+    );
+    expect(emitted).toContainEqual({
+      type: "remoteComputerStepResult",
+      requestId: "step-wrong",
+      ok: false,
+      message: "Shared computer is not connected.",
+    });
+
+    wc.ipc.listeners.get("share-agent-step-result")?.(event, {
+      requestId: "step-1",
+      ok: true,
+      message: "c1 Button".repeat(700),
+    });
+    expect(emitted).toContainEqual({
+      type: "remoteComputerStepResult",
+      requestId: "step-1",
+      ok: true,
+      message: "c1 Button".repeat(700),
+    });
+
+    forwardShareAgentStep(
+      { type: "remoteComputerStep", requestId: "step-2", ...binding, step: { action: "snapshot" } },
+      (value) => emitted.push(value),
+    );
+    cancelShareAgentStep("step-2");
+    expect(wc.sent).toHaveBeenCalledWith("share-agent-cancel", { requestId: "step-2" });
+
+    endShareAgentGrant(binding, "The grant expired.");
+    expect(wc.sent).toHaveBeenCalledWith("share-agent-revoked", "The grant expired.");
+    expect(remote.revoke).not.toHaveBeenCalled();
+
+    await wc.ipc.handlers.get("share-agent-grant")?.(event, {
+      threadId: "thread-1",
+      ...binding,
+      grantId: "grant-2",
+    });
+    wc.ipc.listeners.get("share-agent-revoke")?.(event, {
+      ...binding,
+      grantId: "grant-1",
+    });
+    expect(remote.revoke).not.toHaveBeenCalled();
+    wc.ipc.listeners.get("share-agent-revoke")?.(event, {
+      ...binding,
+      grantId: "grant-2",
+    });
+    expect(remote.revoke).toHaveBeenCalledWith({ ...binding, grantId: "grant-2" });
+
+    await wc.ipc.handlers.get("share-agent-grant")?.(event, {
+      threadId: "thread-1",
+      ...binding,
+      grantId: "grant-3",
+    });
+    win.emit("hide");
+    expect(win.destroyed).toBe(true);
+    expect(remote.revoke).toHaveBeenCalledWith({ ...binding, grantId: "grant-3" });
+  } finally {
+    unregisterTransport();
+    unregisterController();
+  }
+});
+
+it("revokes a grant if the panel closes before approval arrives", async () => {
+  const approval = Promise.withResolvers<{ ok: boolean; message: string }>();
+  const remote = {
+    listThreads: vi.fn(),
+    grant: vi.fn(() => approval.promise),
+    revoke: vi.fn(),
+    emit: vi.fn(),
+  } satisfies ShareRemoteTransport;
+  const unregisterController = registerShareController(makeController().controller);
+  const unregisterTransport = registerShareRemoteTransport(remote);
+  try {
+    openShare("/preload.cjs");
+    const win = electron.windows[0]!;
+    const wc = win.webContents;
+    const binding = { peerId: "peer", sessionId: "session", grantId: "late" };
+    const result = wc.ipc.handlers.get("share-agent-grant")?.(
+      { senderFrame: wc.mainFrame },
+      { threadId: "thread", ...binding },
+    );
+    expect(remote.grant).toHaveBeenCalledOnce();
+    win.emit("hide");
+    expect(remote.revoke).toHaveBeenCalledWith(binding);
+    approval.resolve({ ok: true, message: "Approved" });
+    await expect(result).resolves.toMatchObject({ ok: false });
+    expect(remote.revoke).toHaveBeenLastCalledWith(binding);
+  } finally {
+    unregisterTransport();
+    unregisterController();
   }
 });

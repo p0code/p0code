@@ -5,9 +5,19 @@ import { encodeScreenShareCode } from "./computerUse/ScreenShareCode.ts";
 
 const state = vi.hoisted(() => {
   const listeners = new Map<string, (...args: unknown[]) => void>();
+  const channel = {
+    onclose: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+    onmessage: null as ((event: { data: unknown }) => void | Promise<void>) | null,
+    onopen: null as (() => void | Promise<void>) | null,
+    readyState: "open",
+    send: vi.fn(),
+    close: vi.fn(),
+  };
   return {
     listeners,
-    peerSend: vi.fn(),
+    channel,
+    peerSend: channel.send,
     invoke: vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined),
     send: vi.fn((..._args: unknown[]) => {}),
     on: vi.fn((channel: string, listener: (...args: unknown[]) => void) => {
@@ -65,15 +75,7 @@ beforeEach(() => {
   state.invoke.mockResolvedValue(undefined);
   state.send.mockClear();
   state.peerSend.mockClear();
-  const channel = {
-    onclose: null as (() => void) | null,
-    onerror: null as (() => void) | null,
-    onmessage: null as ((event: { data: unknown }) => void) | null,
-    onopen: null as (() => void) | null,
-    readyState: "open",
-    send: state.peerSend,
-    close: vi.fn(),
-  };
+  const channel = state.channel;
   vi.stubGlobal(
     "RTCPeerConnection",
     class {
@@ -317,3 +319,162 @@ it("stops signed-in sharing when the authenticated connection closes after ready
     "Screen sharing is off on this environment.",
   );
 });
+
+it.each(["manual", "signed-in"])(
+  "connects %s viewer consent to the selected thread and revokes pending actions",
+  async (mode) => {
+    state.invoke.mockReset();
+    state.invoke.mockImplementation(async (...args: unknown[]) => {
+      const channel = args[0];
+      if (channel === "share-relay-subscribe" || channel === "share-relay-send")
+        return { ok: true };
+      if (channel === "share-agent-threads") {
+        return {
+          ok: true,
+          message: "Choose",
+          threads: [{ threadId: "thread-a", title: "Full-access builder" }],
+        };
+      }
+      if (channel === "share-agent-grant") {
+        return { ok: true, message: "Allowed by viewer." };
+      }
+      return undefined;
+    });
+    state.send.mockClear();
+    state.peerSend.mockClear();
+    if (mode === "manual") element<HTMLButtonElement>("join").click();
+    else {
+      element<HTMLInputElement>("relay-code-in").value = shareCode;
+      element<HTMLInputElement>("relay-name").value = "Sam";
+      element<HTMLButtonElement>("relay-join").click();
+      await vi.waitFor(() =>
+        expect(state.invoke).toHaveBeenCalledWith("share-relay-subscribe", {
+          sessionId,
+          role: "viewer",
+          environmentId: secondaryEnvironment,
+        }),
+      );
+      const deliver = state.listeners.get("share-relay-delivery")!;
+      deliver({}, { fromSession: "relay", signal: { type: "ready" } });
+      deliver({}, { fromSession: "client-1", signal: { type: "offer", sdp: "host-offer" } });
+      await vi.waitFor(() =>
+        expect(state.invoke).toHaveBeenCalledWith(
+          "share-relay-send",
+          expect.objectContaining({ signal: expect.objectContaining({ type: "answer" }) }),
+        ),
+      );
+    }
+    await state.channel.onopen?.();
+    const select = element<HTMLSelectElement>("agentThread");
+    await vi.waitFor(() => expect(select.options.length).toBe(2));
+    const allow = element<HTMLButtonElement>("agentAllow");
+    const stopAgent = element<HTMLButtonElement>("agentStop");
+    expect(allow.disabled).toBe(true);
+    expect(element<HTMLElement>("agentNotice").textContent).toContain("Waiting for the host");
+
+    await state.channel.onmessage?.({
+      data: JSON.stringify({ ok: true, message: "Control active" }),
+    });
+    select.value = "thread-a";
+    select.dispatchEvent(new Event("change"));
+    expect(allow.disabled).toBe(false);
+    expect(stopAgent.hidden).toBe(true);
+
+    allow.click();
+    await vi.waitFor(() =>
+      expect(state.invoke).toHaveBeenCalledWith(
+        "share-agent-grant",
+        expect.objectContaining({ threadId: "thread-a" }),
+      ),
+    );
+    const grantCall = state.invoke.mock.calls.find(([channel]) => channel === "share-agent-grant");
+    const binding = grantCall?.[1] as {
+      readonly peerId: string;
+      readonly sessionId: string;
+      readonly grantId: string;
+    };
+    expect(stopAgent.hidden).toBe(false);
+    expect(allow.disabled).toBe(true);
+
+    state.peerSend.mockClear();
+    state.listeners.get("share-agent-step")?.(
+      {},
+      {
+        requestId: "step-1",
+        step: { action: "press", ref: "c1" },
+      },
+    );
+    expect(state.peerSend).toHaveBeenCalledWith(JSON.stringify({ action: "press", ref: "c1" }));
+    await state.channel.onmessage?.({
+      data: JSON.stringify({ ok: true, message: "c1 Button" }),
+    });
+    expect(state.send).toHaveBeenCalledWith("share-agent-step-result", {
+      requestId: "step-1",
+      ok: true,
+      message: "c1 Button",
+    });
+
+    state.peerSend.mockClear();
+    state.listeners.get("share-agent-step")?.(
+      {},
+      {
+        requestId: "step-2",
+        step: { action: "snapshot" },
+      },
+    );
+    state.listeners.get("share-agent-cancel")?.({}, { requestId: "step-2" });
+    expect(state.peerSend).toHaveBeenCalledWith(JSON.stringify({ action: "cancel" }));
+
+    // Invalid refs are rejected before reaching the host.
+    state.listeners.get("share-agent-step")?.(
+      {},
+      {
+        requestId: "step-invalid",
+        step: { action: "press", ref: "bad" },
+      },
+    );
+    expect(state.send).toHaveBeenCalledWith("share-agent-step-result", {
+      requestId: "step-invalid",
+      ok: false,
+      message: "Shared computer is not ready.",
+    });
+
+    state.send.mockClear();
+    state.listeners.get("share-revoked")?.({});
+    expect(state.send).toHaveBeenCalledWith("share-agent-revoke", {
+      peerId: binding.peerId,
+      sessionId: binding.sessionId,
+      grantId: binding.grantId,
+    });
+    expect(allow.disabled).toBe(true);
+
+    await state.channel.onmessage?.({
+      data: JSON.stringify({ ok: true, message: "Control active again" }),
+    });
+    allow.click();
+    await vi.waitFor(() =>
+      expect(
+        state.invoke.mock.calls.filter(([channel]) => channel === "share-agent-grant"),
+      ).toHaveLength(2),
+    );
+    const secondGrant = state.invoke.mock.calls.filter(
+      ([channel]) => channel === "share-agent-grant",
+    )[1]?.[1] as { readonly grantId: string };
+    state.send.mockClear();
+    state.peerSend.mockClear();
+    state.listeners.get("share-agent-step")?.(
+      {},
+      { requestId: "pending", step: { action: "press", ref: "c1" } },
+    );
+    stopAgent.click();
+    expect(state.peerSend).toHaveBeenLastCalledWith(JSON.stringify({ action: "cancel" }));
+    expect(allow.disabled).toBe(true);
+    element<HTMLButtonElement>("stop").click();
+    expect(state.send).toHaveBeenCalledWith("share-agent-revoke", {
+      peerId: binding.peerId,
+      sessionId: binding.sessionId,
+      grantId: secondGrant.grantId,
+    });
+    expect(state.send).toHaveBeenCalledWith("share-stop");
+  },
+);

@@ -5,8 +5,9 @@ import type {
   ScreenShareEndReason,
   ScreenShareSignal,
 } from "@t3tools/contracts";
+// @effect-diagnostics cryptoRandomUUID:off -- Local viewer grant identifiers in the sandboxed sharing panel.
+import { remoteCancel, remoteInput } from "./computerUse/ShareControl.ts";
 import { decodeScreenShareCode } from "./computerUse/ScreenShareCode.ts";
-import { remoteInput } from "./computerUse/ShareControl.ts";
 import { ipcRenderer as ipc } from "electron";
 
 function endReasonText(reason: ScreenShareEndReason): string {
@@ -86,7 +87,13 @@ Choose what the viewer can see. Everything visible there will be shared, includi
 <pre id="result"></pre>
 <form hidden><select id="action"><option>snapshot</option><option>press</option><option>scroll_into_view</option><option>fill</option></select>
 <input id="ref" placeholder="Control ID, e.g. c1"><input maxlength="2000" id="text" placeholder="Replacement text">
-<button id="send">Request</button></form></section>`;
+<button id="send">Request</button></form></section>
+<section id="agent" hidden>
+<p>Optional local agent · Choose a local full-access thread that may request steps on the shared computer. The host still approves every step. Stop or disconnect ends this permission.</p>
+<select id="agentThread"><option value="">Choose a local full-access thread…</option></select>
+<button id="agentAllow" disabled>Allow agent</button>
+<button id="agentStop" hidden>Stop agent</button>
+<small id="agentNotice"></small></section>`;
   const el = (id: string) => document.getElementById(id)!;
   const button = (id: string) => el(id) as HTMLButtonElement;
   const field = (id: string) => el(id) as HTMLInputElement;
@@ -98,6 +105,8 @@ Choose what the viewer can see. Everything visible there will be shared, includi
   };
   const pc = new RTCPeerConnection({ iceServers: [] });
   const channel = pc.createDataChannel("controls", { negotiated: true, id: 0 });
+  const peerId = crypto.randomUUID();
+  const sessionId = crypto.randomUUID();
   let host = false;
   let pairingMode: "manual" | "relay" | null = null;
   let relayActive = false;
@@ -111,6 +120,54 @@ Choose what the viewer can see. Everything visible there will be shared, includi
   let processing = false;
   let stream: MediaStream | undefined;
   let stopped = false;
+  let hostControl = false;
+  let manualPending = false;
+  let agentGrant: { peerId: string; sessionId: string; grantId: string } | undefined;
+  let pendingAgentStep: string | undefined;
+  const agentThread = el("agentThread") as HTMLSelectElement;
+  const agentNotice = (message: string) => {
+    el("agentNotice").textContent = message;
+  };
+  const refreshAgent = () => {
+    const open = channel.readyState === "open" && !stopped && !host;
+    agentThread.disabled = Boolean(agentGrant) || !hostControl || !open;
+    button("agentAllow").disabled = !(
+      open &&
+      hostControl &&
+      !agentGrant &&
+      agentThread.value !== ""
+    );
+    button("agentStop").hidden = !agentGrant;
+    button("agentStop").disabled = !agentGrant;
+  };
+  const cancelHostStep = () => {
+    if (host || stopped || channel.readyState !== "open") return;
+    hostControl = false;
+    form.hidden = true;
+    refreshAgent();
+    try {
+      channel.send(JSON.stringify({ action: "cancel" }));
+    } catch {
+      stop();
+    }
+  };
+  const revokeAgent = (message?: string) => {
+    const binding = agentGrant;
+    agentGrant = undefined;
+    if (binding) ipc.send("share-agent-revoke", binding);
+    const pending = pendingAgentStep;
+    pendingAgentStep = undefined;
+    if (pending) {
+      cancelHostStep();
+      ipc.send("share-agent-step-result", {
+        requestId: pending,
+        ok: false,
+        message: message ?? "Shared computer control ended.",
+      });
+    }
+    if (message) agentNotice(message);
+    refreshAgent();
+  };
 
   const lockPairingChoices = () => {
     for (const id of ["host", "join", "relay-host", "relay-join"]) button(id).hidden = true;
@@ -146,6 +203,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     const sessionId = relaySessionId;
     relaySessionId = undefined;
     if (sessionId !== undefined) void ipc.invoke("share-relay-close").catch(() => undefined);
+    revokeAgent("Sharing stopped.");
     ipc.send("share-stop");
     stream?.getTracks().forEach((track) => track.stop());
     pc.close();
@@ -319,12 +377,167 @@ Choose what the viewer can see. Everything visible there will be shared, includi
   window.addEventListener("pagehide", stop);
   ipc.on("share-revoked", () => {
     if (stopped) return;
+    hostControl = false;
     button("grant").disabled = false;
     el("notice").textContent = "Control ended. Grant control again to allow requests.";
+    revokeAgent("The host ended control.");
     if (channel.readyState === "open") {
       channel.send(JSON.stringify({ ok: false, message: "The host ended control." }));
     }
   });
+  ipc.on("share-agent-revoked", (_event: unknown, message: unknown) => {
+    if (stopped && agentGrant === undefined && pendingAgentStep === undefined) return;
+    const binding = agentGrant;
+    agentGrant = undefined;
+    const pending = pendingAgentStep;
+    pendingAgentStep = undefined;
+    if (pending) {
+      cancelHostStep();
+      ipc.send("share-agent-step-result", {
+        requestId: pending,
+        ok: false,
+        message: typeof message === "string" ? message : "Shared computer access ended.",
+      });
+    }
+    if (binding === undefined) return;
+    agentNotice(
+      typeof message === "string" && message.trim() ? message : "Shared computer access ended.",
+    );
+    refreshAgent();
+  });
+  ipc.on("share-agent-cancel", (_event: unknown, raw: unknown) => {
+    const requestId =
+      raw && typeof raw === "object" && "requestId" in raw && typeof raw.requestId === "string"
+        ? raw.requestId
+        : undefined;
+    if (requestId === undefined || requestId !== pendingAgentStep) return;
+    pendingAgentStep = undefined;
+    cancelHostStep();
+  });
+  ipc.on("share-agent-step", (_event: unknown, raw: unknown) => {
+    const requestId =
+      raw && typeof raw === "object" && "requestId" in raw && typeof raw.requestId === "string"
+        ? raw.requestId
+        : undefined;
+    const step =
+      raw && typeof raw === "object" && "step" in raw
+        ? remoteInput(JSON.stringify(raw.step))
+        : undefined;
+    if (requestId === undefined) return;
+    if (
+      step === undefined ||
+      pendingAgentStep !== undefined ||
+      manualPending ||
+      stopped ||
+      channel.readyState !== "open" ||
+      agentGrant === undefined ||
+      !hostControl
+    ) {
+      ipc.send("share-agent-step-result", {
+        requestId,
+        ok: false,
+        message: "Shared computer is not ready.",
+      });
+      return;
+    }
+    pendingAgentStep = requestId;
+    try {
+      channel.send(JSON.stringify(step));
+    } catch {
+      pendingAgentStep = undefined;
+      ipc.send("share-agent-step-result", {
+        requestId,
+        ok: false,
+        message: "Could not send the step to the host.",
+      });
+      stop();
+    }
+  });
+  button("agentAllow").onclick = async () => {
+    const threadId = agentThread.value;
+    if (
+      !threadId ||
+      agentGrant !== undefined ||
+      !hostControl ||
+      stopped ||
+      channel.readyState !== "open"
+    )
+      return;
+    const grantId = crypto.randomUUID();
+    button("agentAllow").disabled = true;
+    try {
+      const result: unknown = await ipc.invoke("share-agent-grant", {
+        threadId,
+        peerId,
+        sessionId,
+        grantId,
+      });
+      if (stopped) return;
+      const ok =
+        result !== null && typeof result === "object" && "ok" in result && result.ok === true;
+      const message =
+        result !== null &&
+        typeof result === "object" &&
+        "message" in result &&
+        typeof result.message === "string"
+          ? result.message
+          : undefined;
+      if (ok && !hostControl) {
+        ipc.send("share-agent-revoke", { peerId, sessionId, grantId });
+        return;
+      }
+      if (ok) {
+        agentGrant = { peerId, sessionId, grantId };
+        agentNotice(message || "The thread may request steps. The host approves each step.");
+      } else {
+        agentNotice(message || "Could not allow that agent thread.");
+      }
+      refreshAgent();
+    } catch {
+      stop();
+    }
+  };
+  button("agentStop").onclick = () => revokeAgent("Agent access stopped.");
+  agentThread.onchange = () => {
+    refreshAgent();
+  };
+  async function loadAgentThreads() {
+    el("agent").hidden = false;
+    agentNotice("Waiting for the host to grant control before allowing a local agent.");
+    try {
+      const result: unknown = await ipc.invoke("share-agent-threads");
+      const threads =
+        result !== null &&
+        typeof result === "object" &&
+        "threads" in result &&
+        Array.isArray(result.threads)
+          ? result.threads
+          : [];
+      agentThread.length = 1;
+      for (const item of threads) {
+        if (
+          item !== null &&
+          typeof item === "object" &&
+          "threadId" in item &&
+          typeof item.threadId === "string" &&
+          "title" in item &&
+          typeof item.title === "string"
+        ) {
+          agentThread.add(new Option(item.title, item.threadId));
+        }
+      }
+      if (agentThread.length === 1) {
+        agentNotice("No local full-access/default agent threads are available.");
+      } else if (!hostControl) {
+        agentNotice("Waiting for the host to grant control before allowing a local agent.");
+      } else {
+        agentNotice("Choose a local full-access thread for agent control.");
+      }
+    } catch {
+      agentNotice("Could not list local agent threads.");
+    }
+    refreshAgent();
+  }
   const timer = setTimeout(stop, 180000);
   pc.onconnectionstatechange = () => {
     if (["failed", "closed", "disconnected"].includes(pc.connectionState)) stop();
@@ -352,10 +565,23 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     try {
       if (typeof data !== "string" || data.length > 65535) return stop();
       if (host) {
+        if (remoteCancel(data)) {
+          if (processing) {
+            try {
+              await ipc.invoke("share-cancel");
+            } catch {
+              stop();
+            }
+          }
+          return;
+        }
         if (processing || !remoteInput(data)) return stop();
         processing = true;
-        reply(await ipc.invoke("share-request", data));
-        processing = false;
+        try {
+          reply(await ipc.invoke("share-request", data));
+        } finally {
+          processing = false;
+        }
       } else {
         const result: unknown = JSON.parse(data);
         if (
@@ -366,9 +592,29 @@ Choose what the viewer can see. Everything visible there will be shared, includi
           !("ok" in result)
         )
           return stop();
+        const ok = result.ok === true;
         el("result").textContent = result.message;
-        form.hidden = result.ok !== true;
+        form.hidden = !ok;
         button("send").disabled = false;
+        manualPending = false;
+        hostControl = ok;
+        const pending = pendingAgentStep;
+        pendingAgentStep = undefined;
+        if (pending !== undefined) {
+          ipc.send("share-agent-step-result", {
+            requestId: pending,
+            ok,
+            message: result.message.slice(0, 65_535),
+          });
+        }
+        if (!ok) {
+          revokeAgent("The host ended control.");
+        } else {
+          if (agentGrant === undefined && agentThread.length > 1) {
+            agentNotice("Choose a local full-access thread for agent control.");
+          }
+          refreshAgent();
+        }
       }
     } catch {
       stop();
@@ -376,19 +622,26 @@ Choose what the viewer can see. Everything visible there will be shared, includi
   };
   form.onsubmit = (e) => {
     e.preventDefault();
+    if (manualPending || pendingAgentStep !== undefined) return;
     const action = field("action").value;
     if (action !== "snapshot" && !/^c[1-9]\d{0,15}$/.test(field("ref").value)) {
       field("ref").focus();
       return;
     }
     button("send").disabled = true;
-    channel.send(
-      JSON.stringify({
-        action,
-        ...(action === "snapshot" ? {} : { ref: field("ref").value }),
-        ...(action === "fill" ? { text: field("text").value } : {}),
-      }),
-    );
+    manualPending = true;
+    try {
+      channel.send(
+        JSON.stringify({
+          action,
+          ...(action === "snapshot" ? {} : { ref: field("ref").value }),
+          ...(action === "fill" ? { text: field("text").value } : {}),
+        }),
+      );
+    } catch {
+      manualPending = false;
+      stop();
+    }
   };
   channel.onopen = async () => {
     clearTimeout(timer);
@@ -398,6 +651,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
       el("viewer").hidden = false;
       document.querySelector("video")!.onplaying = () =>
         status("Viewing · Closes 10 min after opening");
+      void loadAgentThreads();
       return;
     }
     status("Paired · Video off");
