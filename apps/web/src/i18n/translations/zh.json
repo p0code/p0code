@@ -32,6 +32,13 @@
   "dd55ffa14363ed2b": [["organization"], " 的策略不允许导入浏览器 Cookie。"],
   "dd955cc248d3f3c2": [["organization"], " 的策略不允许在其他设备上打开此机器的本地服务器。"],
   "dd51c3de69b95eeb": [["organization"], " 的策略不允许使用项目的工作树布局命令。"],
+  "732e273b88956338": [
+    "Prepare context while the agent works with ",
+    ["providers"],
+    ". Summaries can use tokens even if you never need them. For ",
+    ["openCode"],
+    ", changes apply the next time p0code starts the server. Codex requires remote compaction v2 and applies changes on the next turn."
+  ],
   "5d32a2f2dc3fa825": "使用默认值",
   "9166fb07e13f1ba7": "在你回来后",
   "6df173423afc9e8e": "缓存过期前（测试版）",
@@ -15149,6 +15156,9 @@
   "7bc4713b617218c1": "服务器",
   "a6fb12d3c1a0859c": "重试更新",
   "72dea87608e4858d": ["更新到 ", ["version"]],
+  "4b03559f7e6dbc59": "Share individual threads with guests. Guests can watch live and send messages you approve. Turning this off pauses all guest links.",
+  "8d64869059ad6f90": "访客链接",
+  "1c1929d5704758d3": "关联环境",
   "8989a7161d9ee018": "允许其他设备打开此机器的本地服务器：在设备上加载的浏览器标签页、“在此设备上打开”以及端口转发。关闭后：浏览器标签页从此机器串流。",
   "5eb790ca0f90e09a": "允许预览隧道",
   "a353886ba6693ab7": "已授权的客户端",
@@ -15196,6 +15206,16 @@
   "2b382086196fdd96": "默认发行版",
   "dd2ebe5b11195240": "更改网络开放设置会重启后端，必须在启动服务器进程的位置操作。",
   "a7f525695195f5b3": "重命名…",
+  "fa62f15353a5a4a4": [
+    "Let agents work across machines you link in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Connections"
+    },
+    ". Turning this off blocks new work over links. Running tasks finish."
+  ],
   "5efa21c55ba2ac54": "此连接可以创建访问链接，但无法查看已授权的客户端。",
   "40335d08877bc746": "正在应用…",
   "84fc63fcbcce915e": "停用 Tailscale HTTPS？",
@@ -16226,7 +16246,11 @@
   "e39e295ef3422539": "地址",
   "cad025754d337625": "关联时间",
   "1348ec7fbac528d1": "上次连通",
-  "d9a46f4bf2c1570d": ["要从 ", ["label"], " 发起关联，请在它的“实验功能”设置中开启关联环境。"],
+  "15ba0f14a195e611": [
+    "To link from ",
+    ["label"],
+    ", turn on Linked environments in its Sharing & access settings."
+  ],
   "c1bca9ffd214ed5b": ["此应用无权读取 ", ["label"], " 的关联。"],
   "33eebd6e0005965c": ["无法加载 ", ["label"], " 的关联：", ["error"]],
   "e0817800dcff657b": "正在加载已关联的环境…",
@@ -16573,8 +16597,6 @@
   "6601877529f4e924": "双行文件夹列表",
   "3c308ae0ad70a2b1": "右键点击会话即可在独立窗口中打开。",
   "d5955ff43dc976f4": "独立会话窗口",
-  "8d64869059ad6f90": "访客链接",
-  "1c1929d5704758d3": "关联环境",
   "612cd1682e2c6ea7": "从此服务器 T3 主目录下 workflows 文件夹中的文件运行多步骤工作流。可从命令面板打开。关闭期间，该文件夹中的内容都不会运行；运行会等到重新开启后继续。",
   "b43641ed4dc3539a": "工作流",
   "1740c3938dd7faa9": "每个工作流在历史中保留的已跳过运行数量。较早的已跳过运行会被删除；执行过操作的运行始终保留。",
@@ -16588,26 +16610,7 @@
   "a9a30551ce8c448f": "Simlock 设备主机",
   "852caba091be79ab": "在 Mac 上，从缓存在 T3 主目录中的工作副本克隆新的工作树，无需逐个写入每个文件。无法使用时改为 Git 的常规检出。关闭后会删除缓存。",
   "eaa192350a5a77de": "快速创建工作树",
-  "85807cec61317e9c": [
-    "Share a thread with a guest who watches it live in a browser and sends messages you approve. Configure sharing in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Sharing & access"
-    },
-    ". Turning it off stops every guest link."
-  ],
-  "bff0033ea41eb38e": [
-    "让此处的智能体在你的其他机器上工作，也让其他机器的智能体在此处工作。请在每台机器上开启此功能，然后在",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "连接"
-    },
-    "中关联它们。关闭时，不会通过关联启动新任务；正在运行的任务会继续完成。"
-  ],
+  "bfe8496c33b2169d": "Background compaction",
   "2ccc313042a47db1": [
     "让设备面板从你自己的",
     " ",
@@ -20462,11 +20465,13 @@
   "87826b0c9c56666e": "隐藏 工具调用 命令 编辑 搜索 工作日志 活动 安静 聊天 专注 仅最终回答",
   "c5fe746ec731243f": "无障碍 a11y 屏幕阅读器 nvda jaws voiceover orca 讲述人 语音 播报 朗读 消息 活动 步骤",
   "6a6e92b79568d715": "无障碍 a11y 屏幕阅读器 nvda jaws voiceover orca 讲述人 窗口标题 标签页标题 alt tab 任务栏 会话状态 顺序 运行中 批准",
-  "88a0f175a2ee5030": "测试版 共享 访客 邀请 链接 队友 观看 t3 connect 隧道",
-  "5100b41c18d510a4": "测试版 关联 另一台机器 vps 对等 智能体 在那里工作 委派",
+  "a1acfa71d947ac2c": "share guest invite link teammate watch tunnel",
+  "440f7232e5d31407": "Allow linked environments",
+  "65006388b62dae01": "link another machine vps peer agents work there delegate",
   "250a9fc4b7e8bbda": "测试版 工作流 workflow 持久 运行 自动化 步骤 计划 webhook 文件夹",
   "ad9c3407cab83d7a": "工作流 历史 保留 删除 旧的 已跳过 运行 webhook workflow history retention skipped runs",
   "7e4e0b984dd8e00d": "测试版 tab 自动补全 预测 下一条消息 claude codex 幽灵文本",
+  "ab8f35e31aabf233": "beta compact compaction context window summarize pause codex claude pi opencode",
   "68cb5aca87d53d1d": "测试版 mcp 服务器 网关 gateway 登录 oauth 令牌 claude codex 连接器 代理",
   "6c09c8eca7fa5da8": "Simlock 设备主机（早期测试）",
   "f64cfb78d6194173": "测试版 alpha simlock callstack 模拟器 ios android 池 租用 网关",

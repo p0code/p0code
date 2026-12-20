@@ -6,7 +6,7 @@ import { environmentServerConfigsAtom, serverEnvironment } from "../../state/ser
 
 /**
  * Whether this environment offers "Share with guest": the user may create links there, and its
- * Guest links beta is on (Settings > Labs). The server refuses links while the beta is off.
+ * Guest links are on (Settings > Sharing & access). The server refuses links while sharing is off.
  * Guests arrive through Relay, so a policy that turns Connect off hides sharing too.
  */
 export function useCanShareWithGuest(environmentId: EnvironmentId | null): boolean {

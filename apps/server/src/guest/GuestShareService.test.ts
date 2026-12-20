@@ -305,7 +305,7 @@ it.effect("closes an open guest stream when self-hosted relay stops serving the 
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("refuses new links and every guest request while the beta is off", () =>
+it.effect("refuses new links and every guest request while the guest links setting is off", () =>
   Effect.gen(function* () {
     const { guestShares, credential } = yield* shareThread;
     const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });

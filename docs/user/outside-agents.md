@@ -14,7 +14,7 @@ app and follow the step for that app. Assistants like
 Poke and Claude run in the cloud, so the environment needs a public HTTPS
 address—a [self-hosted relay](./remote-access.md#self-hosted-relay) or another
 origin agents can reach from the internet. To reach your other machines through
-the same connection, turn on **Linked environments** in Labs and
+the same connection, turn on **Linked environments** in Sharing & access and
 [link them](./remote-access.md#link-another-environment).
 
 When the app opens the sign-in page, choose what it may do and approve it. On an

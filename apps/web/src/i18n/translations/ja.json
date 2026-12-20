@@ -54,6 +54,13 @@
     ["organization"],
     " のポリシーでは、プロジェクトのワークツリーレイアウトコマンドは許可されていません。"
   ],
+  "732e273b88956338": [
+    "Prepare context while the agent works with ",
+    ["providers"],
+    ". Summaries can use tokens even if you never need them. For ",
+    ["openCode"],
+    ", changes apply the next time p0code starts the server. Codex requires remote compaction v2 and applies changes on the next turn."
+  ],
   "5d32a2f2dc3fa825": "デフォルトを使用",
   "9166fb07e13f1ba7": "戻ってきたとき",
   "6df173423afc9e8e": "キャッシュの期限切れ前 (ベータ)",
@@ -15465,6 +15472,9 @@
   "7bc4713b617218c1": "サーバー",
   "a6fb12d3c1a0859c": "更新を再試行",
   "72dea87608e4858d": [["version"], " に更新"],
+  "4b03559f7e6dbc59": "Share individual threads with guests. Guests can watch live and send messages you approve. Turning this off pauses all guest links.",
+  "8d64869059ad6f90": "ゲストリンク",
+  "1c1929d5704758d3": "リンクされた環境",
   "8989a7161d9ee018": "他のデバイスがこのマシンのローカルサーバーを開けるようにします：デバイス上で読み込むブラウザタブ、「このデバイスで開く」、ポートフォワーディング。オフ：ブラウザタブはこのマシンからストリーミングされます。",
   "5eb790ca0f90e09a": "プレビュートンネルを許可",
   "a353886ba6693ab7": "承認済みクライアント",
@@ -15512,6 +15522,16 @@
   "2b382086196fdd96": "デフォルトのディストリビューション",
   "dd2ebe5b11195240": "ネットワークの公開設定を変更するとバックエンドが再起動するため、サーバープロセスを起動する場所で制御する必要があります。",
   "a7f525695195f5b3": "名前を変更…",
+  "fa62f15353a5a4a4": [
+    "Let agents work across machines you link in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Connections"
+    },
+    ". Turning this off blocks new work over links. Running tasks finish."
+  ],
   "5efa21c55ba2ac54": "この接続ではアクセスリンクを作成できますが、承認済みクライアントは表示できません。",
   "40335d08877bc746": "適用しています…",
   "84fc63fcbcce915e": "Tailscale HTTPS を無効にしますか？",
@@ -16569,11 +16589,10 @@
   "e39e295ef3422539": "アドレス",
   "cad025754d337625": "リンク日時",
   "1348ec7fbac528d1": "最終到達",
-  "d9a46f4bf2c1570d": [
+  "15ba0f14a195e611": [
+    "To link from ",
     ["label"],
-    " からリンクするには、",
-    ["label"],
-    " の「試験的機能」設定でリンクされた環境をオンにしてください。"
+    ", turn on Linked environments in its Sharing & access settings."
   ],
   "c1bca9ffd214ed5b": ["このアプリには ", ["label"], " のリンクを読み取る権限がありません。"],
   "33eebd6e0005965c": [["label"], " のリンクを読み込めませんでした: ", ["error"]],
@@ -16929,8 +16948,6 @@
   "6601877529f4e924": "2 行のフォルダー行",
   "3c308ae0ad70a2b1": "スレッドを右クリックすると、別ウィンドウで開けます。",
   "d5955ff43dc976f4": "スレッドのポップアウトウィンドウ",
-  "8d64869059ad6f90": "ゲストリンク",
-  "1c1929d5704758d3": "リンクされた環境",
   "612cd1682e2c6ea7": "このサーバーの T3 ホームにある workflows フォルダーのファイルから、複数ステップのワークフローを実行します。コマンドパレットから開けます。オフの間はそのフォルダーの内容は実行されず、実行はオンに戻るまで待機します。",
   "b43641ed4dc3539a": "ワークフロー",
   "1740c3938dd7faa9": "各ワークフローが履歴に残すスキップされた実行の数です。古いスキップされた実行は削除されます。何かを行った実行は常に残ります。",
@@ -16944,26 +16961,7 @@
   "a9a30551ce8c448f": "Simlock デバイスホスト",
   "852caba091be79ab": "Mac では、すべてのファイルを書き込む代わりに、T3 ホームフォルダーにキャッシュしたチェックアウトから新しいワークツリーを複製します。できない場合は Git の通常のチェックアウトを使います。オフにするとキャッシュは削除されます。",
   "eaa192350a5a77de": "高速ワークツリーチェックアウト",
-  "85807cec61317e9c": [
-    "Share a thread with a guest who watches it live in a browser and sends messages you approve. Configure sharing in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Sharing & access"
-    },
-    ". Turning it off stops every guest link."
-  ],
-  "bff0033ea41eb38e": [
-    "ここのエージェントがあなたの他のマシンで作業し、他のマシンのエージェントがここで作業できるようにします。各マシンでオンにしてから、",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "接続"
-    },
-    " でリンクしてください。オフの間はリンク経由で新しい処理は開始されませんが、実行中のタスクは完了します。"
-  ],
+  "bfe8496c33b2169d": "Background compaction",
   "2ccc313042a47db1": [
     "デバイスパネルが、",
     " ",
@@ -20926,11 +20924,13 @@
   "87826b0c9c56666e": "非表示 ツール呼び出し コマンド 編集 検索 作業ログ アクティビティ 静か チャット zen 最終回答のみ tool calls",
   "c5fe746ec731243f": "アクセシビリティ a11y スクリーンリーダー NVDA JAWS VoiceOver Orca ナレーター 音声 読み上げ メッセージ アクティビティ ステップ accessibility",
   "6a6e92b79568d715": "アクセシビリティ a11y スクリーンリーダー NVDA JAWS VoiceOver Orca ナレーター ウィンドウタイトル タブタイトル Alt+Tab タスクバー スレッド ステータス 順序 作業中 承認 accessibility",
-  "88a0f175a2ee5030": "ベータ 共有 ゲスト 招待 リンク チームメイト 閲覧 T3 Connect トンネル beta share guest",
-  "5100b41c18d510a4": "ベータ リンク 別のマシン VPS ピア エージェント そこで作業 委任 beta link machine",
+  "a1acfa71d947ac2c": "share guest invite link teammate watch tunnel",
+  "440f7232e5d31407": "Allow linked environments",
+  "65006388b62dae01": "link another machine vps peer agents work there delegate",
   "250a9fc4b7e8bbda": "ベータ ワークフロー 永続 実行 自動化 ステップ スケジュール webhook フォルダー beta workflow",
   "ad9c3407cab83d7a": "ワークフロー 履歴 保持 削除 古い スキップ 実行 webhook workflow history retention skipped runs",
   "7e4e0b984dd8e00d": "ベータ Tab 補完 次のメッセージを予測 Claude Codex ゴーストテキスト autocomplete",
+  "ab8f35e31aabf233": "beta compact compaction context window summarize pause codex claude pi opencode",
   "68cb5aca87d53d1d": "ベータ mcp サーバー ゲートウェイ サインイン oauth トークン claude codex コネクタ プロキシ",
   "6c09c8eca7fa5da8": "Simlock デバイスホスト (アルファ版)",
   "f64cfb78d6194173": "ベータ アルファ simlock callstack シミュレーター エミュレーター iOS Android プール リース ゲートウェイ simulator",

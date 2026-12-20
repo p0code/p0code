@@ -149,6 +149,21 @@ describe("ClientSettings usage display mode", () => {
   });
 });
 
+it("defaults to linked environments with guest links and background compaction off", () => {
+  expect(decodeServerSettings({})).toMatchObject({
+    guestSharingEnabled: false,
+    linkedEnvironmentsEnabled: true,
+    backgroundCompactionEnabled: false,
+  });
+  const saved = {
+    guestSharingEnabled: true,
+    linkedEnvironmentsEnabled: false,
+    backgroundCompactionEnabled: true,
+  };
+  expect(decodeServerSettings(saved)).toMatchObject(saved);
+  expect(decodeClientServerSettingsPatch(saved)).toMatchObject(saved);
+});
+
 describe("ServerSettings usage price overrides", () => {
   const prices = { inputCostPerMillionTokens: 2, outputCostPerMillionTokens: 8 };
 
