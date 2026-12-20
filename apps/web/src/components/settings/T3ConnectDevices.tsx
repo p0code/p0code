@@ -112,7 +112,7 @@ export function T3ConnectDeviceRows({
       >
         <Button
           size="xs"
-          variant="ghost-muted"
+          variant="outline"
           disabled={connecting !== null}
           onClick={() =>
             onPair({
@@ -126,7 +126,7 @@ export function T3ConnectDeviceRows({
         </Button>
         <Button
           size="xs"
-          variant="outline"
+          variant={failures.has(device.environmentId) ? "ghost-muted" : "outline"}
           disabled={connecting !== null || bridgeEnvironmentId === null}
           onClick={() => void connect(device)}
         >

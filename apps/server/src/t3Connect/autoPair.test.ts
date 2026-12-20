@@ -114,25 +114,25 @@ const pairWith = (cloudToken: string, refreshCloudToken: Effect.Effect<string>) 
 
 const pair = pairWith("cloud-token", Effect.die("Unexpected refresh"));
 describe("pairing through T3 Connect", () => {
-  it.effect(
-    "offers manual pairing without refreshing a device token rejected by the exchange",
-    () => {
-      const network = fakeNetwork();
-      return Effect.gen(function* () {
-        const error = yield* pairWith("device-token", Effect.die("Unexpected refresh")).pipe(
-          Effect.flip,
-        );
-        assert.include(error.message, "web session");
-        assert.include(error.message, "Pair with code");
-        assert.notInclude(error.message, "Sign in again");
-        assert.deepStrictEqual(network.seen, ["POST https://relay.example/v1/client/dpop-token"]);
-      }).pipe(Effect.provide(network.layer));
-    },
-  );
+  it.effect("offers manual pairing after the refreshed sign-in is also rejected", () => {
+    const network = fakeNetwork();
+    return Effect.gen(function* () {
+      const error = yield* pairWith("device-token", Effect.succeed("device-token")).pipe(
+        Effect.flip,
+      );
+      assert.include(error.message, "automatic pairing");
+      assert.include(error.message, "Pair with code");
+      assert.notInclude(error.message, "Sign in again");
+      assert.deepStrictEqual(
+        network.seen,
+        Array(2).fill("POST https://relay.example/v1/client/dpop-token"),
+      );
+    }).pipe(Effect.provide(network.layer));
+  });
   it.effect("renews a rejected sign-in once before pairing", () => {
     const network = fakeNetwork();
     return Effect.gen(function* () {
-      const result = yield* pairWith("expired", Effect.succeed("cloud-token"));
+      const result = yield* pairWith("device-token", Effect.succeed("cloud-token"));
       assert.strictEqual(result.host, BOX);
       assert.strictEqual(network.seen.filter((url) => url.endsWith("/dpop-token")).length, 2);
     }).pipe(Effect.provide(network.layer));

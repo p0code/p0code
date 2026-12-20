@@ -170,18 +170,17 @@ export const pairThroughRelay = Effect.fn("bridge.pairThroughRelay")(function* (
       schema: RelayDpopToken,
     });
   });
-  // The hosted relay accepts device OAuth for listing, but its DPoP exchange requires
-  // a Clerk session JWT. Refreshing a device token cannot change its token type.
+  // Retry only the initial exchange. A rejection can also mean a stale token.
   const relayToken = yield* exchange(input.cloudToken).pipe(
     Effect.catchIf(
-      (error) => error.rejection === "unauthorized" && error.reason !== "invalid_bearer",
+      (error) => error.rejection === "unauthorized",
       () => input.refreshCloudToken.pipe(Effect.flatMap(exchange)),
     ),
     Effect.mapError((error) =>
       "reason" in error && error.reason === "invalid_bearer"
         ? new BridgeError({
             message:
-              "T3 Connect can list devices with this sign-in, but automatic pairing requires a web session. Get a pairing code from the other machine and choose Pair with code.",
+              "T3 Connect rejected this sign-in for automatic pairing. Choose Pair with code and enter a code from the other machine.",
           })
         : relayFailed(error),
     ),
