@@ -27,7 +27,7 @@ import * as Stream from "effect/Stream";
 import { makeDockerfileFor } from "../dockerfile.ts";
 import { DockerDeploy } from "./DockerDeploy.ts";
 
-export const DOCKER_PROVIDER_DESCRIPTOR: DeployProviderDescriptor = {
+const DOCKER_PROVIDER_DESCRIPTOR: DeployProviderDescriptor = {
   id: DOCKER_DEPLOY_PROVIDER_ID,
   label: "Docker",
   icon: "container",
@@ -60,7 +60,7 @@ const stateOf = (app: DockerApp): DeploymentState => {
   return app.state === "created" || app.state === "restarting" ? "building" : "error";
 };
 
-export const makeDockerDeployProvider: Effect.Effect<
+const makeDockerDeployProvider: Effect.Effect<
   DeployProvider,
   never,
   DockerDeploy | Path.Path | FileSystem.FileSystem
