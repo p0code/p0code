@@ -1,8 +1,7 @@
 /**
- * Docker deploys on this machine. HTTP, RPC, MCP and the `docker` deploy provider all call this
- * service, so its checks hold everywhere: off until a Docker deploy account is enabled, only
- * containers carrying its label, and nothing from a request reaches `docker run` beyond
- * `DockerEngine.runArgs`. Container labels are the only state.
+ * Docker deploys on this machine, for HTTP, RPC, MCP and the `docker` plugin alike: off until the
+ * plugin runs and a Docker account is enabled, only containers with its label, and nothing from a
+ * request reaches `docker run` beyond `DockerEngine.runArgs`. Container labels are the only state.
  */
 import {
   DOCKER_DEPLOY_PROVIDER_ID,
@@ -26,6 +25,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -88,6 +88,8 @@ export class DockerDeploy extends Context.Service<
     readonly act: (
       input: DockerAppActionInput,
     ) => Effect.Effect<DockerApp | null, DockerDeployError>;
+    /** Set by the bundled Docker plugin while it runs; Docker stays off otherwise. */
+    readonly setPluginActive: (active: boolean) => Effect.Effect<void>;
   }
 >()("p0/deploy/docker/DockerDeploy") {}
 
@@ -160,21 +162,21 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   // One change at a time: deploys replace containers by name and share loopback ports.
   const lock = yield* Semaphore.make(1);
+  const pluginActive = yield* Ref.make(false);
 
-  const enabled = store.listAccounts.pipe(
-    Effect.map((accounts) =>
-      accounts.some(
-        (account) => account.pluginId === DOCKER_DEPLOY_PROVIDER_ID && account.enabled !== false,
-      ),
-    ),
-    Effect.orElseSucceed(() => false),
-  );
+  const enabled = Effect.gen(function* () {
+    if (!(yield* Ref.get(pluginActive))) return false;
+    const accounts = yield* store.listAccounts;
+    return accounts.some(
+      (account) => account.pluginId === DOCKER_DEPLOY_PROVIDER_ID && account.enabled !== false,
+    );
+  }).pipe(Effect.orElseSucceed(() => false));
 
   const requireEnabled = Effect.gen(function* () {
     if (!(yield* enabled)) {
       return yield* fail(
         "disabled",
-        "Local Docker deploys require an account linked before this target was retired. For a new container deploy, link Your server (p0server) under Settings → Deploy.",
+        "Docker deploys are off. Turn on the Docker plugin in Settings → Plugins, then link Docker under Settings → Deploy.",
       );
     }
   });
@@ -395,6 +397,9 @@ const make = Effect.gen(function* () {
     requireEnabled.pipe(Effect.andThen(lock.withPermits(1)(replace(name, source, options))));
 
   return DockerDeploy.of({
+    setPluginActive: Effect.fn("DockerDeploy.setPluginActive")((active: boolean) =>
+      Ref.set(pluginActive, active),
+    ),
     engineStatus,
     list: Effect.gen(function* () {
       const engineState = yield* engineStatus;

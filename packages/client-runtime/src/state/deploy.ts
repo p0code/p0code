@@ -1,6 +1,7 @@
 import {
   type DeployAccountSummary,
   type DeployCliLoginInput,
+  DEPLOY_DISCOVERY_PROVIDER_IDS,
   type DeployOverview,
   type DeployProjectMapping,
   type DeployProviderSummary,
@@ -142,6 +143,11 @@ export function createDeployEnvironmentAtoms<R, E>(
       refreshIntervalMs: 5_000,
       isFinal: (status) => isFinalDeploymentState(status.state),
     }),
+    /** Existing Vercel and Dokploy apps that look like the project's, to link instead of create. */
+    discover: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:deploy:discover",
+      tag: WS_METHODS.deployDiscover,
+    }),
     domains: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:deploy:domains",
       tag: WS_METHODS.deployDomains,
@@ -172,6 +178,7 @@ export function createDeployEnvironmentAtoms<R, E>(
     unlink: command("unlink", WS_METHODS.deployUnlink),
     updateAccount: command("update-account", WS_METHODS.deployUpdateAccount),
     mapProject: command("map-project", WS_METHODS.deployMapProject),
+    linkExisting: command("link-existing", WS_METHODS.deployLinkExisting),
     start: command("start", WS_METHODS.deployStart),
     decideApproval: command("decide-approval", WS_METHODS.deployDecideApproval),
     rollback: command("rollback", WS_METHODS.deployRollback),
@@ -194,6 +201,18 @@ export const isDeployAccountReady = (
   account !== null &&
   account.enabled !== false &&
   account.status.state === "linked";
+
+/** Whether a ready Vercel or Dokploy account could hold an app this project already uses. */
+export const canDiscoverDeployTargets = (overview: DeployOverview | null): boolean =>
+  overview !== null &&
+  overview.accounts.some(
+    (account) =>
+      DEPLOY_DISCOVERY_PROVIDER_IDS.includes(account.pluginId) &&
+      isDeployAccountReady(
+        account,
+        overview.providers.find((provider) => provider.pluginId === account.pluginId) ?? null,
+      ),
+  );
 
 export interface ResolvedDeployTarget {
   readonly mapping: DeployProjectMapping;

@@ -957,7 +957,12 @@ const layerCommandReadiness = HttpRouter.middleware(
 // Plugins stop (and release what they hold) before the services they lean on.
 const layerPluginHost = PluginHost.layer.pipe(
   Layer.provide(PluginRegistry.layer),
-  Layer.provide(PluginHostBindings.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+  Layer.provide(
+    PluginHostBindings.layer.pipe(
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(DeployStore.layer),
+    ),
+  ),
 );
 
 const layerMakeRoutes = Layer.mergeAll(
@@ -1074,8 +1079,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(ProviderMaintenanceRunner.layer),
   Layer.provide(layerCommandReadiness),
-  Layer.provide(ServerHttp.layerBrowserApiCors),
-  Layer.provide(ServerHttp.layerHttpCompression),
+  Layer.provide(Layer.merge(ServerHttp.layerBrowserApiCors, ServerHttp.layerHttpCompression)),
 );
 
 // Judge panel roles survive a restart, so a running panel keeps its coordinator and reviewers.
@@ -1225,8 +1229,6 @@ const layerMakeServer = Layer.unwrap(
         Layer.provideMerge(
           DeployService.layer.pipe(
             Layer.provide(BuiltinDeployProviders.layer),
-            Layer.provideMerge(DockerDeploy.layer),
-            Layer.provide(DockerEngine.layer),
             Layer.provide(DeployService.layerWorkspace),
             Layer.provide(DeployStore.layer),
           ),
@@ -1239,6 +1241,14 @@ const layerMakeServer = Layer.unwrap(
               Layer.provide(layerServerSettings),
               Layer.provide(ServerSecretStore.layer),
             ),
+          ),
+        ),
+        // Below the plugin host: the bundled Docker plugin drives this service.
+        Layer.provideMerge(
+          DockerDeploy.layer.pipe(
+            Layer.provide(DockerEngine.layer),
+            Layer.provide(DeployService.layerWorkspace),
+            Layer.provide(DeployStore.layer),
           ),
         ),
         Layer.provideMerge(

@@ -1,6 +1,7 @@
 /**
- * Built-in deploy providers (Vercel, Cloudflare, p0server, SSH, agent publishing, retired Docker). Secrets live under `deploy-builtin:<id>:<key>`,
- * isolated from `plugin-<id>-*`. Reads perform a one-time read-through copy from legacy plugin
+ * Built-in deploy providers (Vercel, Cloudflare, p0server, SSH, agent publishing). Docker on this
+ * machine is the bundled `docker` plugin (`./docker/provider.ts`), not a built-in. Secrets live
+ * under `deploy-builtin:<id>:<key>`, isolated from `plugin-<id>-*`. Reads perform a one-time read-through copy from legacy plugin
  * secrets without deleting them, so already-linked accounts keep working across upgrades.
  */
 import {
@@ -35,7 +36,6 @@ import {
   makeAgentPublishProvider,
 } from "./agentPublish/provider.ts";
 import * as DeployCli from "./DeployCli.ts";
-import { DOCKER_PROVIDER_INFO, makeDockerDeployProvider } from "./docker/provider.ts";
 import { makeP0DeployProvider, P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 import {
   makeP0ServerDeployProvider,
@@ -86,7 +86,6 @@ export const BUILTIN_DEPLOY_SECRET_PREFIX = "deploy-builtin:";
 export const BUILTIN_DEPLOY_PROVIDER_IDS: ReadonlyArray<string> = [
   VERCEL_PROVIDER_INFO.id,
   CLOUDFLARE_PROVIDER_INFO.id,
-  DOCKER_PROVIDER_INFO.id,
   P0DEPLOY_PROVIDER_INFO.id,
   P0SERVER_PROVIDER_INFO.id,
   ...AGENT_PUBLISH_PROVIDERS.map((spec) => spec.id),
@@ -172,7 +171,6 @@ export const layer = Layer.effect(
       storage: secretStorage(secrets, CLOUDFLARE_PROVIDER_INFO.id),
       cliSession: cloudflareCli.session,
     });
-    const docker = yield* makeDockerDeployProvider;
     const p0deploy = yield* makeP0DeployProvider();
     const p0serverStorage = secretStorage(secrets, P0SERVER_PROVIDER_INFO.id);
     const p0server = yield* makeP0ServerDeployProvider(p0serverStorage);
@@ -196,8 +194,6 @@ export const layer = Layer.effect(
     return BuiltinDeployProviders.of([
       { info: VERCEL_PROVIDER_INFO, provider: vercel, cli: vercelCli },
       { info: CLOUDFLARE_PROVIDER_INFO, provider: cloudflare, cli: cloudflareCli },
-      // Docker on this machine is no longer offered as a deploy target; deploy to p0server instead.
-      { info: DOCKER_PROVIDER_INFO, provider: docker, retired: true },
       {
         info: P0DEPLOY_PROVIDER_INFO,
         provider: p0deploy,

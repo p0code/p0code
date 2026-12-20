@@ -73,6 +73,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.deployUnlink]: AuthProvidersManageScope,
   [WS_METHODS.deployUpdateAccount]: AuthProvidersManageScope,
   [WS_METHODS.deployMapProject]: AuthSettingsWriteScope,
+  [WS_METHODS.deployLinkExisting]: AuthSettingsWriteScope,
   [WS_METHODS.deployStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.deployDecideApproval]: AuthOrchestrationOperateScope,
   [WS_METHODS.deployRollback]: AuthOrchestrationOperateScope,

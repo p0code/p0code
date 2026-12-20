@@ -204,6 +204,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.deployLogs]: "deploy",
   [WS_METHODS.deployRollback]: "deploy",
   [WS_METHODS.deployDomains]: "deploy",
+  [WS_METHODS.deployDiscover]: "deploy",
+  [WS_METHODS.deployLinkExisting]: "deploy",
   [WS_METHODS.deploySetEnv]: "deploy",
   [WS_METHODS.deployServerHosts]: "deploy",
   [WS_METHODS.deployUpdateServerHost]: "deploy",

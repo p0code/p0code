@@ -21,6 +21,7 @@ import {
   PluginHost,
   PluginHostBindings,
 } from "./PluginHost.ts";
+import { DockerDeploy } from "../deploy/docker/DockerDeploy.ts";
 import * as PluginRegistry from "./registry.ts";
 
 // Fixture plugins import the host's own copy of effect, like the installer's externals make
@@ -105,9 +106,12 @@ const makeConfigLayer = () =>
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-plugin-loader-" });
 
 const depsLayer = (overrides: SettingsOverrides = {}) =>
-  Layer.mergeAll(makeConfigLayer(), ServerSettings.ServerSettingsService.layerTest(overrides)).pipe(
-    Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
-  );
+  Layer.mergeAll(
+    makeConfigLayer(),
+    ServerSettings.ServerSettingsService.layerTest(overrides),
+    // The bundled Docker plugin is built over this service; these tests never start it.
+    Layer.mock(DockerDeploy)({}),
+  ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
 
 /** Writes the fixture plugins; tests run it while their layers build, before the loader scans. */
 const writeFixtures = (plan: FixturePlan) =>
@@ -447,6 +451,7 @@ describe("plugin loader", () => {
       assert.include(ids, "backup");
       assert.notInclude(ids, "t3-connect-bridge");
       assert.include(ids, "obsidian-shared-memory");
+      assert.include(ids, "docker");
       assert.include(ids, "fixture");
       assert.deepStrictEqual(hosted.failures, []);
     }).pipe(Effect.provide(registryLayerFor(one("fixture", "1.0.0")))),

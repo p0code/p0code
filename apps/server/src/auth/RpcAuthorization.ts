@@ -305,6 +305,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.deployStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.deployLogs]: AuthOrchestrationReadScope,
   [WS_METHODS.deployDomains]: AuthOrchestrationReadScope,
+  [WS_METHODS.deployDiscover]: AuthOrchestrationReadScope,
   [WS_METHODS.deployServerHosts]: AuthOrchestrationReadScope,
   // Container logs and state can carry an app's secrets, so reads need the Docker scope too.
   [WS_METHODS.dockerList]: AuthDeployOperateScope,

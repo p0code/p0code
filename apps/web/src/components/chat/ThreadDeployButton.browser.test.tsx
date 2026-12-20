@@ -72,6 +72,8 @@ const mocks = vi.hoisted(() => ({
   status: null as DeploymentStatus | null,
   queries: [] as Array<string>,
   finishStart: null as (() => void) | null,
+  overview: null as DeployOverview | null,
+  commands: [] as Array<{ readonly name: string; readonly input: unknown }>,
 }));
 
 vi.mock("../../state/deploy", async () => {
@@ -79,11 +81,13 @@ vi.mock("../../state/deploy", async () => {
   const allow = Atom.make(true);
   const command = (name: string) => ({ __name: name, permissionAtom: () => allow });
   return {
-    useDeployOverview: () => OVERVIEW,
+    useDeployOverview: () => mocks.overview ?? OVERVIEW,
     deployEnvironment: {
       deploymentStatus: () => ({ __query: "status" }),
       logs: () => ({ __query: "logs" }),
+      discover: () => ({ __query: "discover" }),
       link: command("link"),
+      linkExisting: command("linkExisting"),
       mapProject: command("mapProject"),
       start: command("start"),
       rollback: command("rollback"),
@@ -101,18 +105,41 @@ vi.mock("../../state/query", () => ({
             data: ["#5 error TS2304: Cannot find name 'foo'.", "docker build failed:"],
             error: null,
           }
-        : { data: null, error: null };
+        : atom?.__query === "discover"
+          ? {
+              data: {
+                targets: [
+                  {
+                    accountId: "acc-dokploy",
+                    pluginId: "dokploy",
+                    project: {
+                      id: "app-acme",
+                      name: "shop / production / acme",
+                      appName: "acme",
+                      kind: "docker-app",
+                    },
+                    match: "name",
+                  },
+                ],
+                failures: [],
+              },
+              error: null,
+              isPending: false,
+            }
+          : { data: null, error: null };
   },
 }));
 
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: (command: { readonly __name?: string }) => async () => {
-    if (command.__name !== "start") return { _tag: "Success" as const, value: undefined };
-    await new Promise<void>((resolve) => {
-      mocks.finishStart = resolve;
-    });
-    return { _tag: "Success" as const, value: { _tag: "started" as const } };
-  },
+  useAtomCommand:
+    (command: { readonly __name?: string }) => async (arg?: { readonly input: unknown }) => {
+      mocks.commands.push({ name: command.__name ?? "unknown", input: arg?.input });
+      if (command.__name !== "start") return { _tag: "Success" as const, value: undefined };
+      await new Promise<void>((resolve) => {
+        mocks.finishStart = resolve;
+      });
+      return { _tag: "Success" as const, value: { _tag: "started" as const } };
+    },
 }));
 
 const renderButton = () =>
@@ -126,6 +153,44 @@ const renderButton = () =>
   );
 
 describe("ThreadDeployButton", () => {
+  it("offers existing Dokploy apps for an unmapped project and links one without deploying", async () => {
+    mocks.queries = [];
+    mocks.commands = [];
+    mocks.overview = {
+      ...OVERVIEW,
+      providers: [
+        { pluginId: PluginId.make("dokploy"), label: "Dokploy", icon: null, running: true },
+      ],
+      accounts: [
+        {
+          id: "acc-dokploy",
+          pluginId: PluginId.make("dokploy"),
+          label: "Home lab",
+          teamId: "https://dokploy.example.com",
+          profileIds: [],
+          createdAt: "2026-12-13T00:00:00.000Z",
+          status: { state: "linked", accountLabel: "https://dokploy.example.com", message: null },
+        },
+      ],
+      mappings: {},
+      deployments: [],
+    };
+    try {
+      await using _screen = await renderButton();
+      expect(mocks.queries).not.toContain("discover");
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await expect.element(page.getByText("shop / production / acme")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Link", exact: true }));
+      expect(mocks.commands).toContainEqual({
+        name: "linkExisting",
+        input: { projectId: PROJECT, accountId: "acc-dokploy", targetId: "app-acme" },
+      });
+      expect(mocks.commands.map((entry) => entry.name)).not.toContain("start");
+    } finally {
+      mocks.overview = null;
+    }
+  });
+
   it("says why a deploy failed and opens its build log, without a log subscription while closed", async () => {
     mocks.queries = [];
     mocks.status = {
