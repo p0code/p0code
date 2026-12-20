@@ -17,7 +17,7 @@ import { LoginPage } from "./pages/login";
 import { OverviewPage } from "./pages/overview";
 import { SettingsPage } from "./pages/settings";
 import { SitesPage } from "./pages/sites";
-import { Button, cx, FeedbackProvider, Logo, Note, useAction } from "./ui";
+import { Button, cx, FeedbackProvider, Loading, Logo, Note, useAction } from "./ui";
 
 const NAV: { path: string; label: string; icon: LucideIcon }[] = [
   { path: "", label: "Overview", icon: LayoutDashboard },
@@ -80,7 +80,11 @@ export function App() {
 
   return (
     <FeedbackProvider>
-      {session === undefined ? null : session === null ? (
+      {session === undefined ? (
+        <main className="grid min-h-screen place-items-center p-4">
+          <Loading>Checking session…</Loading>
+        </main>
+      ) : session === null ? (
         <LoginPage onSignedIn={load} openedConnectLink={openedConnectLink} />
       ) : (
         <Shell
@@ -106,7 +110,8 @@ function Shell({
   onDismissConnectNote: () => void;
 }) {
   const route = useHashRoute();
-  const [section = "", name, tab] = route.split("/");
+  const [section = "", rawName, tab] = route.split("/");
+  const name = rawName ? decodeURIComponent(rawName) : undefined;
   const { busy, run } = useAction();
 
   const signOut = () =>
@@ -185,8 +190,11 @@ function Shell({
               </Button>
             }
           >
-            It holds an API token. Paste it in p0code under Settings → Deploy → Add → Your server.
-            It was removed from the address bar.
+            It holds an API token. Paste it in p0code under{" "}
+            <b className="font-medium text-ink">Settings → Deploy → Add → Your server (p0server)</b>
+            . It was removed from the address bar for safety — run{" "}
+            <code className="font-mono text-xs text-ink">sudo -u p0server p0s connect</code> again
+            if you need a fresh line.
           </Note>
         ) : null}
         {section === "apps" && name ? (

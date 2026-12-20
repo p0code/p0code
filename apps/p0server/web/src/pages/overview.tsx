@@ -1,11 +1,29 @@
 import { useState } from "react";
 
-import { APPS, type AppList, type Session, type System, usePoll, useBuilds } from "../api";
+import {
+  APPS,
+  type AppList,
+  buildRunning,
+  type Session,
+  type System,
+  useBuilds,
+  usePoll,
+} from "../api";
 import { BuildList, fromLastDay } from "../builds";
 import { Chart } from "../chart";
-import { ConnectSteps } from "../connect";
+import { BASE_DOMAIN_COMMAND, ConnectSteps } from "../connect";
 import { bytes, duration, percent } from "../format";
-import { appState, Button, Card, ErrorNote, Loading, PageHeader, usePageTitle } from "../ui";
+import {
+  appState,
+  Button,
+  Card,
+  CopyField,
+  ErrorNote,
+  Loading,
+  Note,
+  PageHeader,
+  usePageTitle,
+} from "../ui";
 import { AppRows } from "./apps";
 
 function Tile({
@@ -49,7 +67,12 @@ export function OverviewPage({ session }: { session: Session }) {
   const latest = samples.at(-1);
   const { builds } = useBuilds();
   const running = apps.data?.apps.filter((app) => app.state === "running").length;
-  const troubled = apps.data?.apps.filter((app) => appState(app).tone === "bad") ?? [];
+  const activeBuilds = (builds ?? []).filter(buildRunning);
+  const troubled =
+    apps.data?.apps.filter((app) => {
+      const tone = appState(app).tone;
+      return tone === "bad" || (tone === "warn" && app.restartCount > 0);
+    }) ?? [];
   // Builds from the last day that failed after whatever their app now runs.
   const pending = (builds ?? []).filter((build) => {
     if (build.state !== "failed" || !fromLastDay(build)) return false;
@@ -57,6 +80,7 @@ export function OverviewPage({ session }: { session: Session }) {
     return !app || Date.parse(build.at) > Date.parse(app.deployedAt);
   });
   const firstRun = apps.data && apps.data.apps.length === 0 && !builds?.length;
+  const engineDown = apps.data && !apps.data.engine.available;
   const memoryShare = latest && host?.memoryTotal ? (latest.memory / host.memoryTotal) * 100 : 0;
   const diskShare = host?.diskTotal ? (host.diskUsed / host.diskTotal) * 100 : 0;
 
@@ -81,21 +105,57 @@ export function OverviewPage({ session }: { session: Session }) {
           </Button>
         ))}
       </PageHeader>
-      <ErrorNote message={system.error ?? apps.error} />
+      <ErrorNote
+        message={system.error ?? apps.error}
+        onRetry={() => {
+          system.reload();
+          apps.reload();
+        }}
+      />
+      {engineDown ? (
+        <Note title="Docker isn't available">
+          <p>{apps.data?.engine.message ?? "p0server can't reach Docker on this machine."}</p>
+          <p className="mt-1 text-xs">
+            Check the Docker service on the server (
+            <code className="font-mono text-ink">systemctl status docker</code>).
+          </p>
+        </Note>
+      ) : null}
+      {!session.baseDomain && !firstRun ? (
+        <Note tone="warn" title="No base domain configured">
+          <p className="mb-2">
+            Apps can't get public HTTPS addresses until a base domain is set on the server.
+          </p>
+          <CopyField value={BASE_DOMAIN_COMMAND} label="Copy base-domain command" />
+        </Note>
+      ) : null}
+      {activeBuilds.length ? (
+        <Card title="Deploying now" className="mb-4 border-accent/35">
+          <BuildList builds={activeBuilds} showName />
+        </Card>
+      ) : null}
       {firstRun ? (
-        <Card title="Next: connect p0code" className="mb-4">
+        <Card title="Next: connect p0code and deploy your first app" className="mb-4">
           <div className="p-4 sm:p-5">
             <p className="mb-4 text-muted">
-              p0server is running at {session.baseDomain || "this server"}. Link p0code to it and
-              your projects deploy here, each at its own address.
+              p0server is running{session.baseDomain ? ` for *.${session.baseDomain}` : ""}. Link
+              p0code to it and your projects deploy here, each at its own address.
             </p>
-            <ConnectSteps />
+            <ConnectSteps
+              baseDomain={session.baseDomain}
+              engineAvailable={apps.data?.engine.available}
+              engineVersion={apps.data?.engine.version}
+              engineMessage={apps.data?.engine.message}
+              onDeployImage={() => {
+                window.location.hash = "#/apps";
+              }}
+            />
           </div>
         </Card>
       ) : null}
       {troubled.length || pending.length ? (
         <Card title="Needs attention" className="mb-4 border-bad/30">
-          {troubled.length ? <AppRows apps={troubled} compact /> : null}
+          {troubled.length ? <AppRows apps={troubled} builds={builds} compact /> : null}
           {pending.length ? (
             <div className={troubled.length ? "border-t border-line" : ""}>
               <BuildList builds={pending.slice(0, 5)} showName />
@@ -119,6 +179,9 @@ export function OverviewPage({ session }: { session: Session }) {
               ? `${bytes(latest.memory)} of ${bytes(host.memoryTotal)}`
               : "No reading yet"
           }
+          warning={
+            memoryShare > 90 ? "High memory pressure. Containers may be OOM killed." : undefined
+          }
         />
         <Tile
           label="Disk"
@@ -126,7 +189,9 @@ export function OverviewPage({ session }: { session: Session }) {
           share={diskShare}
           detail={host ? `${bytes(host.diskUsed)} of ${bytes(host.diskTotal)}` : ""}
           warning={
-            diskShare > 90 ? "Almost full. Old images and logs are the usual cause." : undefined
+            diskShare > 90
+              ? "Almost full. Deploys will fail until space is freed (try docker system prune)."
+              : undefined
           }
         />
         <Tile
@@ -177,10 +242,12 @@ export function OverviewPage({ session }: { session: Session }) {
         }
       >
         {apps.data?.apps.length ? (
-          <AppRows apps={apps.data.apps} compact />
+          <AppRows apps={apps.data.apps} builds={builds} compact />
         ) : apps.data ? (
           <p className="px-4 py-6 text-center text-muted">
-            Nothing deployed yet. Apps you deploy from p0code appear here.
+            {activeBuilds.length
+              ? "Your first build is in progress above. The app will appear here once it starts."
+              : "Nothing deployed yet. Apps you deploy from p0code appear here."}
           </p>
         ) : (
           <Loading />

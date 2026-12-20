@@ -2,11 +2,16 @@ import {
   ArrowDown,
   Check,
   CircleAlert,
-  ExternalLink,
   Copy,
+  Download,
+  ExternalLink,
   Info,
   LoaderCircle,
   type LucideIcon,
+  Pause,
+  Play,
+  RefreshCw,
+  Search,
   WrapText,
   X,
 } from "lucide-react";
@@ -18,12 +23,22 @@ import {
   useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
-import type { AppView } from "./api";
+import { type AppView, errorOutput } from "./api";
 import { ago, splitLogLine } from "./format";
+import {
+  filterLogRows,
+  friendlyError,
+  isErrorLogLine,
+  isWarnLogLine,
+  STOP_SIGNALS,
+} from "./troubleshoot";
+
+export { friendlyError, STOP_SIGNALS };
 
 export const cx = (...names: (string | false | null | undefined)[]) =>
   names.filter(Boolean).join(" ");
@@ -127,10 +142,23 @@ export function CopyButton({
 }
 
 /** A command or address in monospace, with a copy button. */
-export function CopyField({ value, label }: { value: string; label: string }) {
+export function CopyField({
+  value,
+  label,
+  className,
+}: {
+  value: string;
+  label: string;
+  className?: string;
+}) {
   return (
-    <div className="flex min-w-0 items-center gap-1 rounded-lg border border-line bg-page py-0.5 pr-0.5 pl-3">
-      <code className="min-w-0 flex-1 truncate font-mono text-xs">{value}</code>
+    <div
+      className={cx(
+        "flex min-w-0 items-center gap-1 rounded-lg border border-line bg-page py-0.5 pr-0.5 pl-3",
+        className,
+      )}
+    >
+      <code className="min-w-0 flex-1 truncate font-mono text-xs select-all">{value}</code>
       <CopyButton text={value} label={label} />
     </div>
   );
@@ -205,9 +233,6 @@ export function stateTone(state: string, health = "none"): Tone {
   if (state === "restarting" || health === "starting" || state === "paused") return "warn";
   return state === "running" ? "good" : "idle";
 }
-
-/** Exit codes of a process ended by `docker stop` (SIGTERM, then SIGKILL), not by a crash. */
-export const STOP_SIGNALS = new Set([137, 143]);
 
 /** An app's state in the words a person would use, from Docker's state and health. */
 export function appState(
@@ -332,36 +357,54 @@ export function Note({
   );
 }
 
-export function ErrorNote({ message }: { message: string | null | undefined }) {
-  return message ? <Note title={friendlyError(message)} /> : null;
-}
-
-/** Rewrites the server's terse errors into something a person can act on. */
-export function friendlyError(message: string): string {
-  if (
-    message === "Failed to fetch" ||
-    message === "Load failed" ||
-    message === "NetworkError when attempting to fetch resource."
-  ) {
-    return "Can't reach p0server. Check your connection; the page retries on its own.";
-  }
-  if (/Bad Gateway|Service Unavailable|Gateway Timeout/i.test(message)) {
-    return "p0server isn't answering. It may be restarting; the page retries on its own.";
-  }
-  if (message === "caddy adapt failed")
-    return "Couldn't read Caddy's configuration. Is Caddy installed and running?";
-  if (message === "docker pull failed")
-    return "Docker couldn't pull that image. Check the name and tag, and that the registry is reachable.";
-  if (
-    /Cannot connect to the Docker daemon|docker: command not found|executable file not found/i.test(
-      message,
-    )
-  ) {
-    return "Docker isn't running on this server.";
-  }
-  if (message === "subdomain already in use")
-    return "Another app or the panel already uses that subdomain.";
-  return message.charAt(0).toUpperCase() + message.slice(1);
+export function ErrorNote({
+  message,
+  output,
+  onRetry,
+  onDismiss,
+}: {
+  message: string | null | undefined;
+  output?: string | undefined;
+  onRetry?: (() => void) | undefined;
+  onDismiss?: (() => void) | undefined;
+}) {
+  if (!message) return null;
+  const actions =
+    onRetry || onDismiss ? (
+      <div className="flex items-center gap-1">
+        {onRetry ? (
+          <Button variant="ghost" onClick={onRetry}>
+            <RefreshCw className="size-3.5" />
+            Retry
+          </Button>
+        ) : null}
+        {onDismiss ? (
+          <Button variant="ghost" square aria-label="Dismiss error" onClick={onDismiss}>
+            <X className="size-3.5" />
+          </Button>
+        ) : null}
+      </div>
+    ) : undefined;
+  return (
+    <Note title={friendlyError(message)} action={actions}>
+      {output ? (
+        <div className="mt-2">
+          <div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted">
+            <span>Startup output</span>
+            <CopyButton
+              text={`${friendlyError(message)}\n\n${output}`}
+              label="Copy error"
+              showLabel
+              small
+            />
+          </div>
+          <pre className="max-h-44 overflow-auto rounded-lg bg-[#0b0c0e] px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap text-[#d5d8de]">
+            {output.trim()}
+          </pre>
+        </div>
+      ) : null}
+    </Note>
+  );
 }
 
 export const inputClass =
@@ -439,6 +482,9 @@ export function Modal({
         event.preventDefault();
         onClose();
       }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       className={cx(
         "m-auto max-h-[90vh] w-[calc(100%-2rem)] overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/50",
         wide ? "max-w-4xl" : "max-w-lg",
@@ -459,7 +505,7 @@ export function Modal({
   );
 }
 
-/** A `<time>` that reads "5 min ago" and shows the exact moment on hover. */
+/** A `<time>` that reads "5 min ago" with the ISO timestamp in `dateTime`. */
 export function Ago({ at, className }: { at: string; className?: string }) {
   return (
     <time dateTime={at} className={cx("whitespace-nowrap", className)}>
@@ -468,9 +514,41 @@ export function Ago({ at, className }: { at: string; className?: string }) {
   );
 }
 
+function downloadText(filename: string, content: string) {
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function Highlight({ text, query }: { text: string; query: string }) {
+  const needle = query.trim();
+  if (!needle) return <>{text || " "}</>;
+  const lowerText = text.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  let matchIndex = lowerText.indexOf(lowerNeedle, cursor);
+  while (matchIndex !== -1) {
+    if (matchIndex > cursor) parts.push(text.slice(cursor, matchIndex));
+    parts.push(
+      <mark key={matchIndex} className="rounded bg-warn/35 px-0.5 text-white">
+        {text.slice(matchIndex, matchIndex + needle.length)}
+      </mark>,
+    );
+    cursor = matchIndex + needle.length;
+    matchIndex = lowerText.indexOf(lowerNeedle, cursor);
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return <>{parts.length ? parts : " "}</>;
+}
+
 /**
- * Container or build output. Follows new lines while scrolled to the bottom, and offers a way
- * back once the reader scrolls up.
+ * Container or build output. Follows new lines while scrolled to the bottom, and offers search,
+ * error filtering, pause/line controls and copy/download for troubleshooting.
  */
 export function LogView({
   lines,
@@ -480,6 +558,13 @@ export function LogView({
   error,
   className,
   height = "h-[28rem] max-h-[60vh]",
+  downloadName,
+  paused,
+  onTogglePause,
+  onRefresh,
+  refreshing,
+  lineLimit,
+  onLineLimitChange,
 }: {
   lines: string[] | undefined;
   truncated?: boolean;
@@ -488,25 +573,86 @@ export function LogView({
   error?: string | undefined;
   className?: string;
   height?: string;
+  downloadName?: string | undefined;
+  paused?: boolean | undefined;
+  onTogglePause?: (() => void) | undefined;
+  onRefresh?: (() => void) | undefined;
+  refreshing?: boolean | undefined;
+  lineLimit?: number | undefined;
+  onLineLimitChange?: ((lines: number) => void) | undefined;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
   const [wrap, setWrap] = useState(true);
-  const rows = (lines ?? []).map(splitLogLine);
-  const stamped = rows.some((row) => row.at);
+  const [query, setQuery] = useState("");
+  const [errorsOnly, setErrorsOnly] = useState(false);
+
+  const rows = useMemo(
+    () => (lines ?? []).map((line, index) => ({ ...splitLogLine(line), index })),
+    [lines],
+  );
+  const stamped = useMemo(() => rows.some((row) => row.at), [rows]);
+  const errorCount = useMemo(
+    () => rows.reduce((total, row) => total + (isErrorLogLine(row.text) ? 1 : 0), 0),
+    [rows],
+  );
+  const visible = useMemo(() => filterLogRows(rows, query, errorsOnly), [rows, query, errorsOnly]);
+  const filtering = Boolean(query.trim()) || errorsOnly;
 
   useEffect(() => {
     const node = ref.current;
-    if (node && following) node.scrollTop = node.scrollHeight;
+    if (node && following && !filtering) node.scrollTop = node.scrollHeight;
   });
 
-  const plain = rows.map((row) => row.text).join("\n");
+  const plain = visible.map((row) => row.text).join("\n");
 
   return (
     <div className={cx("min-w-0 overflow-hidden rounded-xl border border-line", className)}>
-      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-line bg-panel py-1.5 pr-1.5 pl-4">
-        <h2 className="text-[13px] font-semibold">{title}</h2>
-        <div className="flex items-center gap-1">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-line bg-panel py-1.5 pr-2 pl-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-[13px] font-semibold">{title}</h2>
+          {rows.length ? (
+            <span className="text-xs text-muted tabular-nums">
+              {filtering ? `${visible.length} of ${rows.length} lines` : `${rows.length} lines`}
+            </span>
+          ) : null}
+          {paused ? <Badge className="text-warn">Paused</Badge> : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {lineLimit !== undefined && onLineLimitChange ? (
+            <select
+              aria-label="Log lines"
+              value={lineLimit}
+              onChange={(event) => onLineLimitChange(Number(event.target.value))}
+              className="h-8 rounded-lg border border-line bg-page px-2 text-xs text-ink"
+            >
+              <option value={200}>Last 200</option>
+              <option value={500}>Last 500</option>
+              <option value={2000}>Last 2,000</option>
+            </select>
+          ) : null}
+          {onTogglePause ? (
+            <Button
+              variant="ghost"
+              aria-pressed={paused}
+              onClick={onTogglePause}
+              className="aria-pressed:text-ink"
+            >
+              {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+              {paused ? "Resume" : "Pause"}
+            </Button>
+          ) : null}
+          {onRefresh ? (
+            <Button
+              variant="ghost"
+              square
+              aria-label="Refresh logs"
+              onClick={onRefresh}
+              disabled={refreshing}
+            >
+              <RefreshCw className={cx("size-3.5", refreshing && "animate-spin")} />
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             aria-pressed={wrap}
@@ -516,9 +662,64 @@ export function LogView({
             <WrapText className="size-3.5" />
             Wrap
           </Button>
-          <CopyButton text={plain} label="Copy logs" />
+          <CopyButton text={plain} label={filtering ? "Copy filtered logs" : "Copy logs"} />
+          {downloadName && rows.length ? (
+            <Button
+              variant="ghost"
+              square
+              aria-label="Download logs"
+              onClick={() => downloadText(downloadName, plain)}
+            >
+              <Download className="size-3.5" />
+            </Button>
+          ) : null}
         </div>
       </div>
+      {rows.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-raised/50 px-3 py-1.5">
+          <div className="relative min-w-44 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted" />
+            <input
+              type="search"
+              aria-label="Filter logs"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter output (e.g. error, timeout, 500)…"
+              className="h-7 w-full rounded-md border border-line bg-page pr-7 pl-8 text-xs text-ink placeholder:text-muted/70"
+            />
+            {query ? (
+              <button
+                type="button"
+                aria-label="Clear filter"
+                onClick={() => setQuery("")}
+                className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted hover:text-ink"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+          <Button
+            variant={errorsOnly ? "danger" : "ghost"}
+            small
+            aria-pressed={errorsOnly}
+            onClick={() => setErrorsOnly(!errorsOnly)}
+          >
+            Errors{errorCount > 0 ? ` (${errorCount})` : ""}
+          </Button>
+          {filtering ? (
+            <Button
+              variant="ghost"
+              small
+              onClick={() => {
+                setQuery("");
+                setErrorsOnly(false);
+              }}
+            >
+              Clear
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="relative">
         <div
           ref={ref}
@@ -535,38 +736,78 @@ export function LogView({
           aria-live="off"
         >
           {error ? <p className="px-3 text-[#ff8a8d]">{friendlyError(error)}</p> : null}
-          {truncated ? <p className="px-3 text-[#7d828c]">Older lines are not shown.</p> : null}
-          {rows.length ? (
+          {truncated ? (
+            <p className="px-3 pb-1 text-[#7d828c]">
+              Older lines are not shown.
+              {lineLimit !== undefined && lineLimit < 2000 && onLineLimitChange ? (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    onClick={() => onLineLimitChange(2000)}
+                    className="text-[#7db4ff] underline hover:brightness-110"
+                  >
+                    Load up to 2,000 lines
+                  </button>
+                </>
+              ) : null}
+            </p>
+          ) : null}
+          {visible.length ? (
             <table className="w-full border-collapse">
               <tbody>
-                {rows.map((row, index) => (
-                  // oxlint-disable-next-line react/no-array-index-key -- log lines have no identity; the list only grows at the end.
-                  <tr key={index} className="align-top hover:bg-white/4">
-                    {stamped ? (
-                      <td className="w-0 pr-3 pl-3 whitespace-nowrap text-[#6b707a] select-none">
-                        {row.at ? clockSeconds(row.at) : ""}
-                      </td>
-                    ) : null}
-                    <td
+                {visible.map((row) => {
+                  const isErr = isErrorLogLine(row.text);
+                  const isWarn = !isErr && isWarnLogLine(row.text);
+                  return (
+                    <tr
+                      key={row.index}
                       className={cx(
-                        "pr-3",
-                        stamped ? "" : "pl-3",
-                        wrap ? "break-all whitespace-pre-wrap" : "whitespace-pre",
+                        "align-top hover:bg-white/5",
+                        isErr && "bg-[#ff6b6f]/10 text-[#ffb4b6]",
+                        isWarn && "text-[#f2cc7c]",
                       )}
                     >
-                      {row.text || " "}
-                    </td>
-                  </tr>
-                ))}
+                      {stamped ? (
+                        <td className="w-0 pr-3 pl-3 whitespace-nowrap text-[#6b707a] select-none">
+                          {row.at ? clockSeconds(row.at) : ""}
+                        </td>
+                      ) : null}
+                      <td
+                        className={cx(
+                          "pr-3",
+                          stamped ? "" : "pl-3",
+                          wrap ? "break-all whitespace-pre-wrap" : "whitespace-pre",
+                        )}
+                      >
+                        <Highlight text={row.text} query={query} />
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+          ) : rows.length > 0 && filtering ? (
+            <p className="px-3 text-[#7d828c]">
+              No matching lines.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setErrorsOnly(false);
+                }}
+                className="text-[#7db4ff] underline"
+              >
+                Show all {rows.length} lines
+              </button>
+            </p>
           ) : lines === undefined && !error ? (
             <p className="px-3 text-[#7d828c]">Loading…</p>
           ) : !error ? (
             <p className="px-3 text-[#7d828c]">{empty}</p>
           ) : null}
         </div>
-        {following || !rows.length ? null : (
+        {following || filtering || !visible.length ? null : (
           <button
             type="button"
             onClick={() => {
@@ -719,24 +960,41 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Runs one request at a time, reporting failures as a toast. */
+export interface ActionFailure {
+  key: string;
+  message: string;
+  output?: string;
+}
+
+/** Runs one request at a time, reporting failures as a toast and keeping structured failure details for inline display. */
 export function useAction() {
   const { notify } = useFeedback();
   const [busy, setBusy] = useState<string>();
-  const run = async (key: string, work: () => Promise<unknown>, done?: string) => {
+  const [failure, setFailure] = useState<ActionFailure>();
+  const clearFailure = useCallback(() => setFailure(undefined), []);
+  const run = async (
+    key: string,
+    work: () => Promise<unknown>,
+    done?: string,
+    options?: { silentErrorToast?: boolean },
+  ) => {
     setBusy(key);
+    setFailure(undefined);
     try {
       await work();
       if (done) notify(done);
       return true;
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error), "bad");
+      const message = error instanceof Error ? error.message : String(error);
+      const output = errorOutput(error);
+      setFailure({ key, message, ...(output !== undefined ? { output } : {}) });
+      if (!options?.silentErrorToast) notify(message, "bad");
       return false;
     } finally {
       setBusy(undefined);
     }
   };
-  return { busy, run };
+  return { busy, failure, clearFailure, run };
 }
 
 /** The p0server mark. index.html carries the same drawing as the favicon. */

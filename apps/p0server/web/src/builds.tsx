@@ -1,9 +1,10 @@
-import { ChevronRight, ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { Check, ChevronRight, ExternalLink, LoaderCircle, X } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { type Build, BUILDS, buildRunning, usePoll } from "./api";
-
-import { Ago, Badge, LogView, Modal, Note, Status, type Tone } from "./ui";
+import { buildDuration } from "./format";
+import { describeBuildFailure } from "./troubleshoot";
+import { Ago, Badge, CopyButton, cx, LogView, Modal, Note, Status, type Tone } from "./ui";
 
 const STATES: Record<Build["state"], { tone: Tone; label: string }> = {
   queued: { tone: "warn", label: "Waiting for another build" },
@@ -13,16 +14,16 @@ const STATES: Record<Build["state"], { tone: Tone; label: string }> = {
   failed: { tone: "bad", label: "Failed" },
 };
 
+const STAGES: { key: Build["state"]; label: string }[] = [
+  { key: "queued", label: "Queued" },
+  { key: "building", label: "Building image" },
+  { key: "deploying", label: "Starting & HTTPS" },
+  { key: "ready", label: "Live" },
+];
+
 export function BuildStatus({ build }: { build: Build }) {
   const state = STATES[build.state] ?? { tone: "idle", label: build.state };
   return <Status tone={state.tone}>{state.label}</Status>;
-}
-
-function took(build: Build): string | null {
-  if (buildRunning(build) || !build.updatedAt) return null;
-  const seconds = Math.round((Date.parse(build.updatedAt) - Date.parse(build.at)) / 1000);
-  if (!Number.isFinite(seconds) || seconds < 0) return null;
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
 export const fromLastDay = (build: Build) => Date.now() - Date.parse(build.at) < 86_400_000;
@@ -43,43 +44,98 @@ export function BuildList({ builds, showName }: { builds: Build[]; showName?: bo
   return (
     <>
       <ul className="divide-y divide-line">
-        {builds.map((build) => (
-          <li key={build.image}>
-            <button
-              type="button"
-              onClick={() => setOpen(build)}
-              className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-raised"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {showName ? <span className="font-medium">{build.name}</span> : null}
-                  <BuildStatus build={build} />
-                  <span className="text-muted">
-                    <Ago at={build.at} />
-                    {took(build) ? ` · took ${took(build)}` : null}
-                  </span>
+        {builds.map((build) => {
+          const duration = buildDuration(build, false);
+          return (
+            <li key={build.image}>
+              <button
+                type="button"
+                onClick={() => setOpen(build)}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-raised"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {showName ? <span className="font-medium">{build.name}</span> : null}
+                    <BuildStatus build={build} />
+                    <span className="text-muted">
+                      <Ago at={build.at} />
+                      {duration ? ` · took ${duration}` : null}
+                    </span>
+                  </div>
+                  {build.state === "failed" && build.error ? (
+                    <p className="mt-1 truncate text-[13px] text-bad">{headline(build.error)}</p>
+                  ) : null}
                 </div>
-                {build.state === "failed" && build.error ? (
-                  <p className="mt-1 truncate text-[13px] text-bad">{headline(build.error)}</p>
-                ) : null}
-              </div>
-              <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted">
-                Output
-                <ChevronRight className="size-4" />
-              </span>
-            </button>
-          </li>
-        ))}
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted">
+                  {buildRunning(build) ? "Live output" : "Output"}
+                  <ChevronRight className="size-4" />
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
-      {opened ? <BuildDialog build={opened} onClose={() => setOpen(undefined)} /> : null}
+      {opened ? (
+        <BuildDialog build={opened} showAppLink={showName} onClose={() => setOpen(undefined)} />
+      ) : null}
     </>
   );
 }
 
 const stamp = (build: Build) => Date.parse(build.updatedAt ?? build.at) || 0;
 
+function BuildProgress({ state }: { state: Build["state"] }) {
+  const activeIndex = state === "failed" ? -1 : STAGES.findIndex((stage) => stage.key === state);
+  return (
+    <ol
+      aria-label="Build progress"
+      className="mb-3 grid grid-cols-2 gap-2 rounded-lg border border-line bg-raised/50 p-2.5 sm:grid-cols-4"
+    >
+      {STAGES.map((stage, index) => {
+        const done = state === "ready" || (activeIndex > index && state !== "failed");
+        const active = activeIndex === index && state !== "ready";
+        const failed = state === "failed" && index === STAGES.length - 1;
+        return (
+          <li key={stage.key} className="flex items-center gap-2 text-xs">
+            <span
+              className={cx(
+                "grid size-5 shrink-0 place-items-center rounded-full border",
+                done && "border-good/30 bg-good/15 text-good",
+                active && "border-warn/40 bg-warn/15 text-warn",
+                failed && "border-bad/30 bg-bad/15 text-bad",
+                !done && !active && !failed && "border-line bg-panel text-muted",
+              )}
+            >
+              {done ? (
+                <Check className="size-3" />
+              ) : active ? (
+                <LoaderCircle className="size-3 animate-spin" />
+              ) : failed ? (
+                <X className="size-3" />
+              ) : (
+                index + 1
+              )}
+            </span>
+            <span className={cx(done || active ? "font-medium text-ink" : "text-muted")}>
+              {failed ? "Failed" : stage.label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** Lists carry no output; the open build's log comes from `?image=`, polled while it runs. */
-function BuildDialog({ build: listed, onClose }: { build: Build; onClose: () => void }) {
+export function BuildDialog({
+  build: listed,
+  showAppLink,
+  onClose,
+}: {
+  build: Build;
+  showAppLink?: boolean | undefined;
+  onClose: () => void;
+}) {
   // Every 2s while it runs; a finished build is re-read now and then in case it was retried.
   const full = usePoll<Build>(
     `${BUILDS}?image=${encodeURIComponent(listed.image)}`,
@@ -94,13 +150,26 @@ function BuildDialog({ build: listed, onClose }: { build: Build; onClose: () => 
       ? detail
       : { ...listed, output: detail.output, truncated: detail.truncated ?? false }
     : listed;
+
+  const running = buildRunning(build);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+
+  const elapsed = buildDuration(build, running, now);
+  const failureHint =
+    build.state === "failed" && build.error ? describeBuildFailure(build.error) : undefined;
+
   return (
     <Modal title={`Build of ${build.name}`} onClose={onClose} wide>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <BuildStatus build={build} />
         <span className="text-muted">
           Started <Ago at={build.at} />
-          {took(build) ? `, took ${took(build)}` : null}
+          {elapsed ? (running ? ` · running ${elapsed}` : ` · took ${elapsed}`) : null}
         </span>
         {build.url && build.state === "ready" ? (
           <a
@@ -113,13 +182,45 @@ function BuildDialog({ build: listed, onClose }: { build: Build; onClose: () => 
             <ExternalLink className="size-3" />
           </a>
         ) : null}
+        {showAppLink && build.state === "ready" ? (
+          <a
+            href={`#/apps/${encodeURIComponent(build.name)}`}
+            onClick={onClose}
+            className="text-accent hover:underline"
+          >
+            Manage app
+          </a>
+        ) : null}
         <Badge className="font-mono">{build.image.replace(/^p0s-build\//, "")}</Badge>
       </div>
+      <BuildProgress state={build.state} />
+      {build.state === "deploying" ? (
+        <Note tone="info" title="Starting container and checking HTTPS">
+          The image built successfully. p0server is now starting the container, waiting for it to
+          answer HTTP, and verifying Caddy's TLS certificate.
+        </Note>
+      ) : null}
       {build.state === "failed" && build.error ? (
-        <Note title="Why it failed">
+        <Note
+          title="Why it failed"
+          action={
+            <CopyButton
+              text={[
+                `Build of ${build.name} failed`,
+                build.error,
+                build.output ? `\nBuild output:\n${build.output}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n")}
+              label="Copy failure"
+              showLabel
+            />
+          }
+        >
           <pre className="max-h-40 overflow-auto font-mono text-xs break-words whitespace-pre-wrap text-ink">
             {build.error}
           </pre>
+          {failureHint ? <p className="mt-2 text-xs text-muted">{failureHint}</p> : null}
         </Note>
       ) : null}
       <LogView
@@ -129,8 +230,9 @@ function BuildDialog({ build: listed, onClose }: { build: Build; onClose: () => 
           full.data ? (build.output ? build.output.replace(/\n$/, "").split("\n") : []) : undefined
         }
         truncated={build.truncated ?? false}
-        empty={buildRunning(build) ? "Waiting for output…" : "This build left no output."}
+        empty={running ? "Waiting for build output…" : "This build left no output."}
         height="h-[26rem] max-h-[55vh]"
+        downloadName={`${build.name}-build.log`}
       />
     </Modal>
   );
