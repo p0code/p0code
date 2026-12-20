@@ -189,9 +189,10 @@ export const pollDeviceToken = Effect.fn("bridge.oauth.pollDevice")(
 export const refreshIfNeeded = Effect.fn("bridge.oauth.refresh")(function* (
   config: BridgeConfig,
   token: StoredToken,
+  force = false,
 ) {
   const now = yield* Clock.currentTimeMillis;
-  if (token.expiresAtEpochMs - REFRESH_EARLY_MS > now) return Option.some(token);
+  if (!force && token.expiresAtEpochMs - REFRESH_EARLY_MS > now) return Option.some(token);
   const urls = yield* endpoints(config);
   const response = yield* postForm(urls.token, {
     grant_type: "refresh_token",

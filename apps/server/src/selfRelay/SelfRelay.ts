@@ -536,6 +536,13 @@ const make = Effect.gen(function* () {
               (host) =>
                 `${host} CAA 0 issue "letsencrypt.org; accounturi=${accountUri}; validationmethods=http-01"`,
             ),
+      ...(connected && relayHost && client?.relayInfo
+        ? {
+            peerOrigins:
+              client.relayInfo.peers?.map((slug) => "https://" + slug + "." + relayHost) ?? [],
+            deployOrigins: client.relayInfo.deployOrigins ?? [],
+          }
+        : {}),
       publicHosts: publicState.publicHosts,
       publicDomain: publicState.publicDomain,
       ports:

@@ -28,6 +28,8 @@ export const SelfRelayStatus = Schema.Struct({
   publicDomain: Schema.NullOr(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
+  peerOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
+  deployOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
   ports: Schema.Array(RelayPort),
 });
 export type SelfRelayStatus = typeof SelfRelayStatus.Type;
