@@ -31,6 +31,7 @@ import { useDeviceState } from "../../state/device";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { registerThreadOverlay } from "./threadOverlayRetention";
+import type { TimelineRevertIntent } from "./timelineRowContext";
 
 /**
  * Open state for overlays the chat view hosts. It lives in atoms rather than
@@ -205,6 +206,8 @@ export function BranchRestoreConfirmHost(props: {
 interface PendingRevert {
   readonly turnCount: number;
   readonly messageId: MessageId;
+  /** Defaults to "edit". */
+  readonly intent?: TimelineRevertIntent;
 }
 
 const revertConfirmAtom = makeThreadOverlayAtom<PendingRevert>("revert-confirm");
@@ -223,9 +226,15 @@ export function RevertConfirmHost(props: {
     "checkpoints" | "checkpointScopes"
   > | null;
   readonly worktreePath: string | null;
-  readonly onConfirm: (turnCount: number, messageId: MessageId, restoreFiles: boolean) => void;
+  readonly onConfirm: (
+    turnCount: number,
+    messageId: MessageId,
+    restoreFiles: boolean,
+    intent: TimelineRevertIntent,
+  ) => void;
 }) {
   const pending = useThreadOverlay(revertConfirmAtom, props.threadKey);
+  const intent = pending?.intent ?? "edit";
   const checkpoint =
     pending === null ? undefined : findRevertCheckpoint(props.projection, pending.turnCount);
   // Only a missing snapshot depends on the task folder: its repositories may still restore.
@@ -249,8 +258,62 @@ export function RevertConfirmHost(props: {
   const confirm = (restoreFiles: boolean) => {
     if (pending === null || (restoreFiles && fileRestore === null)) return;
     closeThreadOverlay(revertConfirmAtom);
-    props.onConfirm(pending.turnCount, pending.messageId, restoreFiles);
+    props.onConfirm(pending.turnCount, pending.messageId, restoreFiles, intent);
   };
+  if (intent === "rollback") {
+    return (
+      <AlertDialog
+        open={pending !== null}
+        onOpenChange={(open) => {
+          if (!open) closeThreadOverlay(revertConfirmAtom);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <T>Roll back to before this message?</T>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <T>
+                This message and every message and reply after it are removed from the chat. Use
+                Edit from here if you want to keep this prompt in the composer.
+              </T>{" "}
+              {fileRestore === "repositories" ? (
+                <T>
+                  “Roll back repositories too” discards edits since this message, including your
+                  own, in worktrees with a saved checkpoint. Other repositories and files in the
+                  project folder stay as they are.
+                </T>
+              ) : fileRestore === null ? (
+                <T>Files can’t be rolled back here, so they stay as they are.</T>
+              ) : (
+                <T>
+                  “Roll back files too” discards file edits since this message, including your own.
+                </T>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            {fileRestore === null ? null : (
+              <Button variant="destructive" onClick={() => confirm(true)}>
+                {fileRestore === "repositories" ? (
+                  <T>Roll back repositories too</T>
+                ) : (
+                  <T>Roll back files too</T>
+                )}
+              </Button>
+            )}
+            <Button variant="destructive-outline" onClick={() => confirm(false)}>
+              <T>Roll back chat only</T>
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    );
+  }
   return (
     <AlertDialog
       open={pending !== null}

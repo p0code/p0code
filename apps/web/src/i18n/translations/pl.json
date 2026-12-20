@@ -10207,6 +10207,14 @@
   ],
   "2ce5b965862599cc": "Masz niezcommitowane zmiany. Przeniosą się na drugą gałąź albo zablokują przełączenie w razie konfliktu.",
   "c4280e2f9ff0e319": "Przełącz gałąź",
+  "6d79b18dcb04431b": "Roll back to before this message?",
+  "12d883dbdc5ce455": "This message and every message and reply after it are removed from the chat. Use Edit from here if you want to keep this prompt in the composer.",
+  "4e940e8665c584ea": "“Roll back repositories too” discards edits since this message, including your own, in worktrees with a saved checkpoint. Other repositories and files in the project folder stay as they are.",
+  "1d4d14ca788f692b": "Files can’t be rolled back here, so they stay as they are.",
+  "af525bd0016c375b": "“Roll back files too” discards file edits since this message, including your own.",
+  "15f307190d5aafa8": "Roll back repositories too",
+  "58eb600f291f7e3b": "Roll back files too",
+  "4d7f92e03d5f35c1": "Roll back chat only",
   "2369e92930d2d529": "Edytować od tego miejsca?",
   "987f9aa263ef7cfd": "Przewiń czat do miejsca przed tą wiadomością. Twój prompt i załączniki wracają do kompozytora. Opcja “Przywróć też repozytoria” cofa również Twoje własne edycje w worktree repozytoriów tego wątku. Pliki w samym folderze projektu pozostają bez zmian.",
   "2028c02df18f2ccd": "Przewiń czat do miejsca przed tą wiadomością. Twój prompt i załączniki wracają do kompozytora. Opcja “Przywróć też pliki” cofa również Twoje własne edycje.",
@@ -11783,8 +11791,10 @@
   "5661986afecc9e5e": "Sterowanie · czeka na odczytanie",
   "b580951304b9f103": "Sterowanie · nieodczytane",
   "7aed2deab99c1f43": "Steruj",
+  "fca094ea8be13a0d": "Taking back…",
   "2ae96252907eb500": "Wycofaj",
   "6e597eeb80483dda": "Edytuj od tego miejsca",
+  "3bf1f1af1dc792bd": "Roll back to before this message",
   "5b30ae788fdc4fd0": "Wysyłanie…",
   "835b802a3c6cb7ef": [
     "Pobierz ",
@@ -11794,6 +11804,7 @@
     }
   ],
   "31c5a7eb89641aba": "Edytuj od tego miejsca",
+  "14e15cbe9990be55": "Roll back to before this message",
   "918cd5477d0c0e9b": "Pokaż pełną wiadomość",
   "b11d48e47593e6a3": ["Wejście narzędzia\n", ["input"]],
   "7a9c5b35707022e9": [
@@ -12096,8 +12107,6 @@
   "4cc80e7eebc431d7": ["Nie udało się uruchomić ", ["model"]],
   "bfc21e2e57c739c5": "Zezwól na ponowienie",
   "63add4da61975ae9": "Poprzednie żądanie może już działać. Najpierw sprawdź jego wątek. Zezwolić na kolejne wysłanie, które może utworzyć duplikat wątku?",
-  "a715ce72da3d53da": "Poczekaj, aż załączniki zakończą przygotowanie, zanim przewiniesz czat.",
-  "980cff31e6185c9d": "Zrób miejsce w kompozytorze na załączniki tej wiadomości przed przewinięciem czatu.",
   "102105bfd68eab6e": "Część repozytoriów nie została przewinięta",
   "e93f78005207c7b9": [
     [
@@ -12124,6 +12133,8 @@
     ]
   ],
   "9148aa99d92e4736": "Nie udało się przywrócić stanu wątku.",
+  "a715ce72da3d53da": "Poczekaj, aż załączniki zakończą przygotowanie, zanim przewiniesz czat.",
+  "980cff31e6185c9d": "Zrób miejsce w kompozytorze na załączniki tej wiadomości przed przewinięciem czatu.",
   "c1432981b7df3abf": ["Dostawca dla ", ["model"], " jest niedostępny."],
   "bce2fc5cb332bb18": ["Nie udało się przesłać załącznika '", ["name"], "'."],
   "bb01141792e41958": "Nie udało się wczytać cytowanej odpowiedzi",

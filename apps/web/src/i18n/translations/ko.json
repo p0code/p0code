@@ -8703,6 +8703,14 @@
   ],
   "2ce5b965862599cc": "커밋되지 않은 변경 사항이 있습니다. 다른 브랜치로 옮겨지거나, 충돌하면 전환이 차단됩니다.",
   "c4280e2f9ff0e319": "브랜치 전환",
+  "6d79b18dcb04431b": "Roll back to before this message?",
+  "12d883dbdc5ce455": "This message and every message and reply after it are removed from the chat. Use Edit from here if you want to keep this prompt in the composer.",
+  "4e940e8665c584ea": "“Roll back repositories too” discards edits since this message, including your own, in worktrees with a saved checkpoint. Other repositories and files in the project folder stay as they are.",
+  "1d4d14ca788f692b": "Files can’t be rolled back here, so they stay as they are.",
+  "af525bd0016c375b": "“Roll back files too” discards file edits since this message, including your own.",
+  "15f307190d5aafa8": "Roll back repositories too",
+  "58eb600f291f7e3b": "Roll back files too",
+  "4d7f92e03d5f35c1": "Roll back chat only",
   "2369e92930d2d529": "여기서부터 편집할까요?",
   "987f9aa263ef7cfd": "이 메시지 이전으로 채팅을 되감습니다. 프롬프트와 첨부 파일은 입력창으로 돌아갑니다. “저장소도 되돌리기”를 선택하면 이 스레드의 저장소 워크트리에서 직접 수정한 내용도 취소됩니다. 프로젝트 폴더 자체의 파일은 그대로 유지됩니다.",
   "2028c02df18f2ccd": "이 메시지 이전으로 채팅을 되감습니다. 프롬프트와 첨부 파일은 입력창으로 돌아갑니다. “파일도 되돌리기”를 선택하면 직접 수정한 내용도 취소됩니다.",
@@ -10183,8 +10191,10 @@
   "5661986afecc9e5e": "방향 조정 · 읽기 대기 중",
   "b580951304b9f103": "방향 조정 · 읽지 않음",
   "7aed2deab99c1f43": "방향 조정",
+  "fca094ea8be13a0d": "Taking back…",
   "2ae96252907eb500": "취소",
   "6e597eeb80483dda": "여기서부터 편집",
+  "3bf1f1af1dc792bd": "Roll back to before this message",
   "5b30ae788fdc4fd0": "보내는 중…",
   "835b802a3c6cb7ef": [
     {
@@ -10194,6 +10204,7 @@
     " 다운로드"
   ],
   "31c5a7eb89641aba": "여기서부터 편집",
+  "14e15cbe9990be55": "Roll back to before this message",
   "918cd5477d0c0e9b": "전체 메시지 표시",
   "b11d48e47593e6a3": ["도구 입력\n", ["input"]],
   "7a9c5b35707022e9": [
@@ -10495,8 +10506,6 @@
   "4cc80e7eebc431d7": [["model"], "을(를) 시작할 수 없습니다"],
   "bfc21e2e57c739c5": "다시 시도 허용",
   "63add4da61975ae9": "이전 요청이 이미 실행 중일 수 있습니다. 먼저 해당 스레드를 확인하세요. 중복 스레드가 생길 수 있는데 다시 보내도록 허용할까요?",
-  "a715ce72da3d53da": "되감기 전에 첨부 파일 준비가 끝날 때까지 기다리세요.",
-  "980cff31e6185c9d": "되감기 전에 입력창에 이 메시지의 첨부 파일이 들어갈 공간을 확보하세요.",
   "102105bfd68eab6e": "일부 저장소는 되감지 못했습니다",
   "e93f78005207c7b9": [
     [
@@ -10511,6 +10520,8 @@
     ]
   ],
   "9148aa99d92e4736": "스레드 상태를 되돌리지 못했습니다.",
+  "a715ce72da3d53da": "되감기 전에 첨부 파일 준비가 끝날 때까지 기다리세요.",
+  "980cff31e6185c9d": "되감기 전에 입력창에 이 메시지의 첨부 파일이 들어갈 공간을 확보하세요.",
   "c1432981b7df3abf": [["model"], "의 제공자를 사용할 수 없습니다."],
   "bce2fc5cb332bb18": ["첨부 파일 '", ["name"], "'을(를) 업로드하지 못했습니다."],
   "bb01141792e41958": "인용된 응답을 불러올 수 없습니다",

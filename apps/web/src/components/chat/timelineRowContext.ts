@@ -68,7 +68,11 @@ export interface TimelineRowSharedState {
   skills: ReadonlyArray<ServerProviderSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
   activeThreadEnvironmentId: EnvironmentId;
-  onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
+  onRevertToTurnCount: (
+    targetTurnCount: number,
+    messageId: MessageId,
+    intent?: TimelineRevertIntent,
+  ) => void;
   onUseArtifactTemplate: (template: CodexArtifactTemplate) => void;
   onSendAppMessage: ((text: string) => Promise<void>) | undefined;
   onAppFullscreenChange: (rowId: string, fullscreen: boolean) => void;
@@ -122,6 +126,12 @@ export interface TimelineRowActivityState {
   backgroundWorktreeSetup: WorktreeSetupSnapshot | null;
   liveAnswerPreview: string | null;
 }
+
+/**
+ * What a revert of a user prompt is for. "edit" rewinds and returns the prompt to the composer;
+ * "rollback" rewinds and discards the prompt.
+ */
+export type TimelineRevertIntent = "edit" | "rollback";
 
 export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
