@@ -23253,5 +23253,8 @@
   "f105ebba00bd4f07": "無法開始生成審查導覽",
   "3afd9d95043f3fcb": "Let signed-in desktop clients pair from View → Share computer… through this environment. You still approve each viewer; manual codes still work. Turning it off ends active pairings.",
   "29182773b7b12215": "Screen sharing",
-  "1eb1fcd1743f0405": "beta screen share webrtc remote view control computer use viewer host stream sign in"
+  "1eb1fcd1743f0405": "beta screen share webrtc remote view control computer use viewer host stream sign in",
+  "652e3e4292197762": "僅在討論串需要你處理時通知",
+  "80a5a5cada75eaa6": "只通知核准請求、問題和失敗。回合完成時不通知。",
+  "0aa70bdc67e51816": "通知 音效 靜音 完成 結束 核准 輸入 失敗"
 }

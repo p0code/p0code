@@ -881,6 +881,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("test mic audio playback loopback record input level")],
   },
   {
+    id: "notifications-only-when-needed",
+    title: msg("Only when a thread needs you"),
+    to: "/settings/general",
+    searchTerms: [msg("notification sound quiet completion finished approval input failure")],
+  },
+  {
     id: "transcription-test",
     title: msg("Test model"),
     to: "/settings/voice",

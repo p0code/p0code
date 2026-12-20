@@ -25495,5 +25495,8 @@
   "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
   "3afd9d95043f3fcb": "Let signed-in desktop clients pair from View → Share computer… through this environment. You still approve each viewer; manual codes still work. Turning it off ends active pairings.",
   "29182773b7b12215": "Screen sharing",
-  "1eb1fcd1743f0405": "beta screen share webrtc remote view control computer use viewer host stream sign in"
+  "1eb1fcd1743f0405": "beta screen share webrtc remote view control computer use viewer host stream sign in",
+  "652e3e4292197762": "Tylko gdy wątek Cię potrzebuje",
+  "80a5a5cada75eaa6": "Zatwierdzenia, pytania i niepowodzenia. Zakończone tury nie wysyłają powiadomień.",
+  "0aa70bdc67e51816": "powiadomienie dźwięk cisza zakończenie zakończone zatwierdzenie wejście niepowodzenie"
 }

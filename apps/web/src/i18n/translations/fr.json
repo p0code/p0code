@@ -23963,5 +23963,8 @@
   "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
   "3afd9d95043f3fcb": "Let signed-in desktop clients pair from View → Share computer… through this environment. You still approve each viewer; manual codes still work. Turning it off ends active pairings.",
   "29182773b7b12215": "Screen sharing",
-  "1eb1fcd1743f0405": "beta screen share webrtc remote view control computer use viewer host stream sign in"
+  "1eb1fcd1743f0405": "beta screen share webrtc remote view control computer use viewer host stream sign in",
+  "652e3e4292197762": "Seulement quand un fil a besoin de vous",
+  "80a5a5cada75eaa6": "Approbations, questions et échecs. Les tours terminés restent silencieux.",
+  "0aa70bdc67e51816": "notification son silencieux fin terminé approbation saisie échec"
 }

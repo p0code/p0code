@@ -23918,5 +23918,8 @@
   "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
   "3afd9d95043f3fcb": "Let signed-in desktop clients pair from View → Share computer… through this environment. You still approve each viewer; manual codes still work. Turning it off ends active pairings.",
   "29182773b7b12215": "Screen sharing",
-  "1eb1fcd1743f0405": "beta screen share webrtc remote view control computer use viewer host stream sign in"
+  "1eb1fcd1743f0405": "beta screen share webrtc remote view control computer use viewer host stream sign in",
+  "652e3e4292197762": "Nur wenn ein Thread dich braucht",
+  "80a5a5cada75eaa6": "Genehmigungen, Fragen und Fehler. Fertige Durchläufe bleiben still.",
+  "0aa70bdc67e51816": "benachrichtigung ton still abschluss fertig genehmigung eingabe fehler"
 }
