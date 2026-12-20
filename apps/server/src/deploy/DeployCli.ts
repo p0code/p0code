@@ -358,7 +358,9 @@ export const make = Effect.fn("DeployCli.make")(function* (
     if (current.state === "missing")
       return yield* error(`Install ${name} on the deploy host first.`);
     if (current.state === "error") {
-      return yield* error(`Could not check the ${name} session. Update the CLI and try again.`);
+      return yield* error(
+        `Could not check the ${name} session. Try signing in again or updating the CLI.`,
+      );
     }
     if (
       current.state === "signed-in" &&

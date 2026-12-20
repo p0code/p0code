@@ -612,6 +612,39 @@ describe("DeploySettingsPanel", () => {
     });
   });
 
+  it("can replace a stale Vercel CLI session after a failed check", async () => {
+    const overview: DeployOverview = {
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("vercel"),
+          label: "Vercel",
+          icon: "triangle",
+          running: true,
+          cliAuth: true,
+        },
+      ],
+    };
+    setup(overview);
+    mocks.cliStatus = { state: "error" };
+    const authorizationUrl = "https://vercel.com/oauth/device?user_code=ABCD-EFGH";
+    mocks.cliLogin = { state: "waiting", authorizationUrl };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    const signIn = dialog.getByRole("button", { name: "Sign in", exact: true });
+    await expect.element(dialog.getByRole("button", { name: "Check again" })).toBeVisible();
+    await userEvent.click(signIn);
+    await expect
+      .element(dialog.getByRole("link", { name: "Open browser" }))
+      .toHaveAttribute("href", authorizationUrl);
+  });
+
   it("starts, cancels and completes sign-in, then shows the linked instance", async () => {
     const overview: DeployOverview = {
       ...EMPTY_OVERVIEW,

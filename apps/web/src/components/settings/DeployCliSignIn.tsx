@@ -236,6 +236,11 @@ export function DeployCliSignIn({
           <div className="flex flex-wrap gap-1.5">
             {unavailable ? (
               <>
+                {detected?.state === "error" ? (
+                  <Button size="sm" disabled={!canLogin || installing || linking} onClick={signIn}>
+                    {gt`Sign in`}
+                  </Button>
+                ) : null}
                 {detected?.state === "missing" ? (
                   <Button
                     size="sm"

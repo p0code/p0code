@@ -168,6 +168,9 @@ describe("deploy CLI authentication", () => {
             yield* fs.remove(state);
             expect((yield* cli.status()).state).toBe("error");
             expect((yield* adapter.status(account)).state).toBe("error");
+            expect((yield* Effect.flip(cli.session(account))).message).toContain(
+              "signing in again",
+            );
           }
           const error = yield* Effect.flip(cli.session(account));
           expect(error.message).not.toContain(token);
