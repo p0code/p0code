@@ -603,11 +603,16 @@ it.effect("a read-only client reads threads and is refused every write before it
 );
 const dispatched: Array<string> = [];
 
-it.effect("only a full-access client may change a thread's own agent mode", () =>
+it.effect("only a full-access outside client may change or clear a thread's session mode", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const picks: Array<unknown> = [];
-    const configure = (access: "approval-required" | "full-access", mode: string) =>
+    const configure = (
+      access: "approval-required" | "full-access",
+      mode: string | null,
+      model = "default",
+      optionId = "_t3/session-mode",
+    ) =>
       server
         .callTool({
           name: "t3_thread_configure",
@@ -615,8 +620,8 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
             threadId: "agent-thread",
             modelSelection: {
               instanceId: "acp-agent",
-              model: "default",
-              options: [{ id: "_t3/session-mode", value: mode }],
+              model,
+              ...(mode === null ? {} : { options: [{ id: optionId, value: mode }] }),
             },
           },
         })
@@ -652,7 +657,7 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
                 } as never),
               dispatch: (command: { readonly modelSelection?: unknown }) =>
                 Effect.sync(() => {
-                  picks.push(command.modelSelection);
+                  picks.push(command);
                   return { sequence: 7 } as never;
                 }),
             } as never),
@@ -664,10 +669,36 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
     });
     expect(picks).toEqual([]);
 
+    expect(declaredFailure(yield* configure("full-access", "ask", "other-model"))).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(picks).toEqual([]);
+
+    expect(
+      declaredFailure(yield* configure("full-access", "different", "default", "provider")),
+    ).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(picks).toEqual([]);
+
+    expect(declaredFailure(yield* configure("approval-required", null))).toMatchObject({
+      code: "runtime_mode_escalation_denied",
+    });
+    expect(picks).toEqual([]);
+
     // The mode the thread already runs in can be sent again.
     expect((yield* configure("approval-required", "ask")).isError).toBe(false);
     expect((yield* configure("full-access", "yolo")).isError).toBe(false);
     expect(picks).toHaveLength(2);
+    expect(picks[1]).toMatchObject({
+      expectedSelection: {
+        instanceId: "acp-agent",
+        model: "default",
+        options: [{ id: "_t3/session-mode", value: "ask" }],
+      },
+      modelSelection: { options: [{ id: "_t3/session-mode", value: "yolo" }] },
+    });
+    expect((yield* configure("full-access", null)).isError).toBe(false);
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(

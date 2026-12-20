@@ -8,6 +8,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -23,7 +24,11 @@ import {
   readThread,
   unavailable,
 } from "../../threadAccess.ts";
-import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
+import {
+  providerOptionDescriptors,
+  refuseAgentModePick,
+  withoutAgentModePicks,
+} from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -324,21 +329,59 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           threads,
           projection: { thread },
         } = yield* readThread(input.threadId);
+        const context = yield* readCaller();
+        const other = context.caller?.id !== thread.id;
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+        const provider = providers.find((p) => p.instanceId === modelSelection.instanceId);
+        // A catalog selector can change the effective model even when its slug is unchanged.
+        const descriptors =
+          provider?.models.find((m) => m.slug === thread.modelSelection.model)?.capabilities
+            ?.optionDescriptors ?? [];
+        if (
+          other &&
+          (thread.providerInstanceId !== modelSelection.instanceId ||
+            thread.modelSelection.instanceId !== modelSelection.instanceId ||
+            thread.modelSelection.model !== modelSelection.model ||
+            !Equal.equals(
+              withoutAgentModePicks(thread.modelSelection.options, descriptors) ?? [],
+              withoutAgentModePicks(modelSelection.options, descriptors) ?? [],
+            ))
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message:
+              "Only the thread itself can change its provider, model or non-mode options. Keep the exact selection returned by reading this thread.",
+          });
+        }
         yield* refuseAgentModePick({
-          callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
+          callerRuntimeMode: context.limits.runtimeMode,
           picked: modelSelection.options,
-          descriptors: providerOptionDescriptors(
-            providers.find((provider) => provider.instanceId === modelSelection.instanceId),
-          ),
+          descriptors: providerOptionDescriptors(provider),
           held:
             thread.modelSelection.instanceId === modelSelection.instanceId
               ? thread.modelSelection.options
               : undefined,
         });
+        // A replacement also clears omitted options. Checking only new picks misses removals.
+        if (
+          other &&
+          context.limits.runtimeMode !== "full-access" &&
+          !Equal.equals(thread.modelSelection.options ?? [], modelSelection.options ?? [])
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "runtime_mode_escalation_denied",
+            message: "Only a full-access caller can change or clear another thread's session mode.",
+          });
+        }
         const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
         const result = yield* threads
-          .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
+          .dispatch({
+            type,
+            threadId: thread.id,
+            commandId: yield* newCommandId(),
+            modelSelection,
+            ...(other ? { expectedSelection: thread.modelSelection } : {}),
+          })
           .pipe(Effect.mapError(dispatchFailure));
         return { sequence: result.sequence };
       }),

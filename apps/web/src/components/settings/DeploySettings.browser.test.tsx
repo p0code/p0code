@@ -90,6 +90,8 @@ const mocks = vi.hoisted(() => ({
   agentInstances: null as ReadonlyArray<ServerProvider> | null,
   cliStatus: null as DeployCliStatus | null,
   cliLogin: null as DeployCliLoginEvent | null,
+  cliStatusInputs: [] as Array<unknown>,
+  cliLoginInputs: [] as Array<unknown>,
   commandCalls: [] as Array<{ readonly name: string; readonly input: unknown }>,
   refreshCalls: [] as Array<string>,
   plugins: [] as ReadonlyArray<PluginInfo>,
@@ -177,8 +179,14 @@ vi.mock("../../state/deploy", () => {
       domains: () => ({ __query: "domains" }),
       discover: () => ({ __query: "discover" }),
       logs: () => ({ __query: "logs" }),
-      cliStatus: () => ({ __query: "cli-status" }),
-      cliLogin: () => ({ __query: "cli-login" }),
+      cliStatus: (arg?: { readonly input?: unknown }) => {
+        mocks.cliStatusInputs.push(arg?.input);
+        return { __query: "cli-status" };
+      },
+      cliLogin: (arg?: { readonly input?: unknown }) => {
+        mocks.cliLoginInputs.push(arg?.input);
+        return { __query: "cli-login" };
+      },
       cliLoginPermissions: makeCommand("cli-login"),
       cliInstall: makeCommand("cli-install"),
       link: makeCommand("link"),
@@ -360,6 +368,8 @@ function setup(overview: DeployOverview = OVERVIEW, overviewAll: DeployOverview 
   mocks.agentInstances = null;
   mocks.cliStatus = null;
   mocks.cliLogin = null;
+  mocks.cliStatusInputs = [];
+  mocks.cliLoginInputs = [];
   mocks.commandCalls = [];
   mocks.refreshCalls = [];
   mocks.plugins = [];
@@ -921,13 +931,25 @@ describe("DeploySettingsPanel", () => {
     expect(mocks.refreshCalls).toContain("overview-refresh");
   });
 
-  it("distinguishes an expired deployment from the CLI session available to reconnect", async () => {
+  it("reconnects an existing CLI account when the host session matches", async () => {
     setup({
       ...OVERVIEW,
       providers: [{ ...OVERVIEW.providers[0]!, cliAuth: true }],
-      accounts: [{ ...OVERVIEW.accounts[1]!, auth: "cli" }],
+      accounts: [
+        {
+          ...OVERVIEW.accounts[1]!,
+          auth: "cli",
+          teamId: "team_example",
+          status: { state: "expired", accountLabel: "hwtw", message: "Sign in again." },
+        },
+      ],
     });
-    mocks.cliStatus = { state: "signed-in", label: "hwtw", teamId: "team_example" };
+    mocks.cliStatus = {
+      state: "signed-in",
+      label: "hwtw",
+      teamId: "team_example",
+      matchesAccount: true,
+    };
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
@@ -939,6 +961,73 @@ describe("DeploySettingsPanel", () => {
       name: "link",
       input: { accountId: "acc-old", pluginId: PluginId.make("vercel"), auth: "cli" },
     });
+  });
+
+  it("offers sign-in or a separate account when the host CLI identity differs", async () => {
+    setup({
+      ...OVERVIEW,
+      providers: [{ ...OVERVIEW.providers[0]!, cliAuth: true }],
+      accounts: [{ ...OVERVIEW.accounts[1]!, auth: "cli" }],
+    });
+    mocks.cliStatus = {
+      state: "signed-in",
+      label: "hwtw",
+      teamId: "team_example",
+      matchesAccount: false,
+    };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await expect
+      .element(page.getByText("The vercel CLI is signed in as hwtw, not the account linked here."))
+      .toBeVisible();
+    expect(
+      page.getByRole("button", { name: "Reconnect with this account" }).elements(),
+    ).toHaveLength(0);
+    expect(mocks.cliStatusInputs).toContainEqual({
+      pluginId: PluginId.make("vercel"),
+      accountId: "acc-old",
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Sign in to the linked account" }));
+    expect(
+      mocks.cliLoginInputs.some((input) => {
+        const value = input as { readonly accountId?: string; readonly pluginId?: string };
+        return value.accountId === "acc-old" && value.pluginId === PluginId.make("vercel");
+      }),
+    ).toBe(true);
+  });
+
+  it("adds the mismatched host CLI identity as a separate account without redirecting mappings", async () => {
+    setup({
+      ...OVERVIEW,
+      providers: [{ ...OVERVIEW.providers[0]!, cliAuth: true }],
+      accounts: [{ ...OVERVIEW.accounts[1]!, auth: "cli" }],
+    });
+    mocks.cliStatus = {
+      state: "signed-in",
+      label: "hwtw",
+      teamId: "team_example",
+      matchesAccount: false,
+    };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add as separate account" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: { pluginId: PluginId.make("vercel"), auth: "cli" },
+    });
+    expect(
+      mocks.commandCalls.some(
+        (call) =>
+          call.name === "link" &&
+          typeof call.input === "object" &&
+          call.input !== null &&
+          "accountId" in call.input,
+      ),
+    ).toBe(false);
+    expect(mocks.commandCalls.some((call) => call.name === "mapProject")).toBe(false);
   });
 
   it("lists each account beside its settings and supports enablement, profiles, rename and sign-out", async () => {

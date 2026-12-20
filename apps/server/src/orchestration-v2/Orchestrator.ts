@@ -1,3 +1,4 @@
+import * as Equal from "effect/Equal";
 import { isDelegatedAppThread, isOpenEndedSnooze } from "@t3tools/contracts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
@@ -5276,6 +5277,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )
           .pipe(mapDispatchError(command))
       : null;
+    // Recheck after serialization so a concurrent edit or queued turn cannot be overwritten.
+    const expected = command.type === "provider.switch" ? command.accountSwitchFrom : undefined;
+    if (
+      (command.type === "thread.model-selection.set" &&
+        command.expectedSelection !== undefined &&
+        !Equal.equals(thread.modelSelection, command.expectedSelection)) ||
+      (expected &&
+        ((thread.handoff !== undefined && thread.handoff.state !== "failed") ||
+          thread.archivedAt !== null ||
+          thread.projectId !== expected.projectId ||
+          !Equal.equals(thread.updatedAt, expected.updatedAt) ||
+          !Equal.equals(thread.modelSelection, expected.selection) ||
+          !(yield* serverSettings.getSettings.pipe(Effect.orDie)).agentAccountSwitchingEnabled))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The requested configuration change is no longer applicable.",
+      });
+    }
     const providerSwitchPlan =
       command.type === "thread.model-selection.set" || command.type === "provider.switch"
         ? yield* Effect.gen(function* () {
@@ -5299,7 +5320,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               const projection = yield* loadProjectionForCommand(command, ["runs"], {
                 turnItemTypes: [],
               });
-              if (projection.runs.some(isActiveRun)) {
+              if (
+                projection.runs.some(
+                  (run) => isActiveRun(run) || (expected !== undefined && run.status === "queued"),
+                )
+              ) {
                 return yield* new OrchestratorProviderSelectionBusyError({
                   commandId: command.commandId,
                   threadId: command.threadId,

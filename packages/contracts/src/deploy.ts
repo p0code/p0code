@@ -394,7 +394,10 @@ export type DeployOverview = typeof DeployOverview.Type;
 export const DeployAccountInput = Schema.Struct({ accountId: DeployAccountId });
 export type DeployAccountInput = typeof DeployAccountInput.Type;
 
-export const DeployCliInput = Schema.Struct({ pluginId: PluginId });
+export const DeployCliInput = Schema.Struct({
+  pluginId: PluginId,
+  accountId: Schema.optionalKey(DeployAccountId),
+});
 export type DeployCliInput = typeof DeployCliInput.Type;
 
 export const DeployCliStatus = Schema.Union([
@@ -403,6 +406,8 @@ export const DeployCliStatus = Schema.Union([
     state: Schema.Literal("signed-in"),
     label: TrimmedNonEmptyString,
     teamId: Schema.NullOr(TrimmedNonEmptyString),
+    /** Whether the CLI user matches the linked identity. Reconnect keeps the saved team. */
+    matchesAccount: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type DeployCliStatus = typeof DeployCliStatus.Type;

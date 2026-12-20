@@ -3853,7 +3853,8 @@ export const layerWsRpc = (
         [WS_METHODS.deployOverview]: (input) =>
           input.includeOtherProfiles ? deploy.overviewWithOtherProfiles : deploy.overview,
         [WS_METHODS.deployLink]: (input) => deploy.link(input),
-        [WS_METHODS.deployCliStatus]: ({ pluginId }) => deploy.cliStatus(pluginId),
+        [WS_METHODS.deployCliStatus]: ({ pluginId, accountId }) =>
+          deploy.cliStatus(pluginId, accountId),
         [WS_METHODS.deployCliLogin]: (input) => deploy.cliLogin(input),
         [WS_METHODS.deployCliInstall]: ({ pluginId }) => deploy.cliInstall(pluginId),
         [WS_METHODS.deployUnlink]: ({ accountId }) => deploy.unlink(accountId),
