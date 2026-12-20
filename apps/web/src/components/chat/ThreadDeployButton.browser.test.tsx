@@ -1,6 +1,9 @@
 import {
   type DeployOverview,
+  type DeploymentState,
   type DeploymentStatus,
+  type DockerApp,
+  type DockerAppList,
   EnvironmentId,
   PluginId,
   ProjectId,
@@ -68,13 +71,94 @@ const OVERVIEW: DeployOverview = {
   approvals: [],
 };
 
+const makeDockerApp = (name: string, canRollback: boolean): DockerApp => ({
+  name,
+  containerId: "c00000000002",
+  image: "acme:latest",
+  sourceKind: "project",
+  state: "running",
+  health: "healthy",
+  restartCount: 0,
+  deployedAt: "2026-12-13T01:00:00.000Z",
+  port: 3000,
+  localUrl: "http://127.0.0.1:40000",
+  canRollback,
+});
+
+const dockerAppsList = (...apps: Array<DockerApp>): DockerAppList => ({
+  engine: { available: true, version: "27.0", enabled: true, message: null },
+  apps,
+});
+
+const dockerOverview = (state: DeploymentState): DeployOverview => ({
+  activeProfileId: null,
+  providers: [
+    {
+      pluginId: PluginId.make("docker"),
+      label: "Docker",
+      icon: "container",
+      running: true,
+      supportedOperations: ["deploy", "logs", "rollback"],
+    },
+  ],
+  accounts: [
+    {
+      id: "acc-docker",
+      pluginId: PluginId.make("docker"),
+      label: null,
+      teamId: null,
+      profileIds: [],
+      createdAt: "2026-12-13T00:00:00.000Z",
+      status: { state: "linked", accountLabel: "Docker 27.0 on this machine", message: null },
+    },
+  ],
+  mappings: {
+    [PROJECT]: {
+      projectId: PROJECT,
+      accountId: "acc-docker",
+      targetKind: "docker-app",
+      targetId: "acme",
+      targetName: "Acme",
+      defaultEnvironment: "production",
+    },
+  },
+  deployments: [
+    {
+      pluginId: PluginId.make("docker"),
+      accountId: "acc-docker",
+      deploymentId: "c00000000002",
+      projectId: PROJECT,
+      threadId: THREAD,
+      targetKind: "docker-app",
+      targetName: "Acme",
+      environment: "production",
+      branch: null,
+      url: "http://127.0.0.1:40000",
+      state,
+      createdAt: "2026-12-13T01:00:00.000Z",
+    },
+  ],
+  approvals: [],
+});
+
 const mocks = vi.hoisted(() => ({
   status: null as DeploymentStatus | null,
+  dockerApps: null as DockerAppList | null,
+  dockerAppsPending: false,
   queries: [] as Array<string>,
   finishStart: null as (() => void) | null,
   overview: null as DeployOverview | null,
   commands: [] as Array<{ readonly name: string; readonly input: unknown }>,
 }));
+
+const resetDeployMocks = () => {
+  mocks.queries = [];
+  mocks.commands = [];
+  mocks.status = null;
+  mocks.dockerApps = null;
+  mocks.dockerAppsPending = false;
+  mocks.overview = null;
+};
 
 vi.mock("../../state/deploy", async () => {
   const { Atom } = await import("effect/reactivity");
@@ -84,6 +168,7 @@ vi.mock("../../state/deploy", async () => {
     useDeployOverview: () => mocks.overview ?? OVERVIEW,
     deployEnvironment: {
       deploymentStatus: () => ({ __query: "status" }),
+      dockerApps: () => ({ __query: "dockerApps" }),
       logs: () => ({ __query: "logs" }),
       discover: () => ({ __query: "discover" }),
       link: command("link"),
@@ -100,33 +185,35 @@ vi.mock("../../state/query", () => ({
     if (atom?.__query !== undefined) mocks.queries.push(atom.__query);
     return atom?.__query === "status"
       ? { data: mocks.status, error: null }
-      : atom?.__query === "logs"
-        ? {
-            data: ["#5 error TS2304: Cannot find name 'foo'.", "docker build failed:"],
-            error: null,
-          }
-        : atom?.__query === "discover"
+      : atom?.__query === "dockerApps"
+        ? { data: mocks.dockerApps, error: null, isPending: mocks.dockerAppsPending }
+        : atom?.__query === "logs"
           ? {
-              data: {
-                targets: [
-                  {
-                    accountId: "acc-dokploy",
-                    pluginId: "dokploy",
-                    project: {
-                      id: "app-acme",
-                      name: "shop / production / acme",
-                      appName: "acme",
-                      kind: "docker-app",
-                    },
-                    match: "name",
-                  },
-                ],
-                failures: [],
-              },
+              data: ["#5 error TS2304: Cannot find name 'foo'.", "docker build failed:"],
               error: null,
-              isPending: false,
             }
-          : { data: null, error: null };
+          : atom?.__query === "discover"
+            ? {
+                data: {
+                  targets: [
+                    {
+                      accountId: "acc-dokploy",
+                      pluginId: "dokploy",
+                      project: {
+                        id: "app-acme",
+                        name: "shop / production / acme",
+                        appName: "acme",
+                        kind: "docker-app",
+                      },
+                      match: "name",
+                    },
+                  ],
+                  failures: [],
+                },
+                error: null,
+                isPending: false,
+              }
+            : { data: null, error: null };
   },
 }));
 
@@ -228,5 +315,160 @@ describe("ThreadDeployButton", () => {
       .toBeVisible();
     mocks.finishStart?.();
     await expect.element(page.getByText("Deploy started.")).toBeVisible();
+  });
+
+  it("shows Docker rollback on a ready deploy when the mapped app can roll back, fetching apps only while open", async () => {
+    resetDeployMocks();
+    mocks.dockerApps = dockerAppsList(makeDockerApp("acme", true));
+    mocks.overview = dockerOverview("ready");
+    try {
+      await using _screen = await renderButton();
+      expect(mocks.queries).not.toContain("dockerApps");
+
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await expect.element(page.getByRole("button", { name: "Roll back" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Roll back" })).toBeEnabled();
+      expect(mocks.queries).toContain("dockerApps");
+
+      await userEvent.click(page.getByRole("button", { name: "Roll back" }));
+      await expect.element(page.getByText("Rolled back to the previous deploy.")).toBeVisible();
+      expect(mocks.commands).toContainEqual({
+        name: "rollback",
+        input: { projectId: PROJECT },
+      });
+    } finally {
+      resetDeployMocks();
+    }
+  });
+
+  it("hides Docker rollback on a first ready deploy, when the mapped app has no previous image", async () => {
+    resetDeployMocks();
+    mocks.dockerApps = dockerAppsList(makeDockerApp("acme", false));
+    mocks.overview = dockerOverview("ready");
+    try {
+      await using _screen = await renderButton();
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await expect.element(page.getByRole("button", { name: "Deploy again" })).toBeVisible();
+      expect(mocks.queries).toContain("dockerApps");
+      expect(page.getByRole("button", { name: "Roll back" }).query()).toBeNull();
+    } finally {
+      resetDeployMocks();
+    }
+  });
+
+  it("shows Docker rollback on a failed deploy when the mapped app can roll back", async () => {
+    resetDeployMocks();
+    mocks.status = {
+      deploymentId: "c00000000002",
+      state: "error",
+      message: "Container exited with an error.",
+    };
+    mocks.dockerApps = dockerAppsList(makeDockerApp("acme", true));
+    mocks.overview = dockerOverview("error");
+    try {
+      await using _screen = await renderButton();
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await expect.element(page.getByRole("button", { name: "Roll back" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Roll back" })).toBeEnabled();
+    } finally {
+      resetDeployMocks();
+    }
+  });
+
+  it("hides Docker rollback while a deploy is still building, without fetching apps", async () => {
+    resetDeployMocks();
+    mocks.status = {
+      deploymentId: "c00000000002",
+      state: "building",
+      message: "Building: RUN npm ci",
+    };
+    mocks.dockerApps = dockerAppsList(makeDockerApp("acme", true));
+    mocks.overview = dockerOverview("building");
+    try {
+      await using _screen = await renderButton();
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await expect.element(page.getByRole("button", { name: "Deploy again" })).toBeVisible();
+      expect(mocks.queries).not.toContain("dockerApps");
+      expect(page.getByRole("button", { name: "Roll back" }).query()).toBeNull();
+    } finally {
+      resetDeployMocks();
+    }
+  });
+
+  it("scopes Docker rollback to the mapped app, not any app that can roll back", async () => {
+    resetDeployMocks();
+    mocks.dockerApps = dockerAppsList(
+      makeDockerApp("acme", false),
+      makeDockerApp("other-app", true),
+    );
+    mocks.overview = dockerOverview("ready");
+    try {
+      await using _screen = await renderButton();
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await expect.element(page.getByRole("button", { name: "Deploy again" })).toBeVisible();
+      expect(mocks.queries).toContain("dockerApps");
+      expect(page.getByRole("button", { name: "Roll back" }).query()).toBeNull();
+    } finally {
+      resetDeployMocks();
+    }
+  });
+
+  it("hides Docker rollback while the app list is still pending", async () => {
+    resetDeployMocks();
+    mocks.dockerAppsPending = true;
+    mocks.overview = dockerOverview("ready");
+    try {
+      await using _screen = await renderButton();
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await expect.element(page.getByRole("button", { name: "Deploy again" })).toBeVisible();
+      expect(mocks.queries).toContain("dockerApps");
+      expect(page.getByRole("button", { name: "Roll back" }).query()).toBeNull();
+    } finally {
+      resetDeployMocks();
+    }
+  });
+
+  it("preserves non-Docker rollback on a ready deploy without fetching Docker apps", async () => {
+    resetDeployMocks();
+    mocks.overview = {
+      ...OVERVIEW,
+      deployments: OVERVIEW.deployments.map((deployment) => ({
+        ...deployment,
+        state: "ready" as const,
+      })),
+    };
+    try {
+      await using _screen = await renderButton();
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await expect.element(page.getByRole("button", { name: "Roll back" })).toBeVisible();
+      expect(mocks.queries).not.toContain("dockerApps");
+    } finally {
+      resetDeployMocks();
+    }
+  });
+
+  it("preserves non-Docker rollback hiding on a failed deploy", async () => {
+    resetDeployMocks();
+    mocks.status = {
+      deploymentId: "p0s-build/acme:2",
+      state: "error",
+      message: "Docker build failed.",
+    };
+    mocks.overview = {
+      ...OVERVIEW,
+      deployments: OVERVIEW.deployments.map((deployment) => ({
+        ...deployment,
+        state: "error" as const,
+      })),
+    };
+    try {
+      await using _screen = await renderButton();
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await expect.element(page.getByRole("button", { name: "Deploy again" })).toBeVisible();
+      expect(mocks.queries).not.toContain("dockerApps");
+      expect(page.getByRole("button", { name: "Roll back" }).query()).toBeNull();
+    } finally {
+      resetDeployMocks();
+    }
   });
 });

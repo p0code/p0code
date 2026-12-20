@@ -17,11 +17,54 @@ reuses that account. Previously enabled Docker accounts migrate automatically un
 on. While the plugin is off, Docker deploys, the local Docker API and agent tools refuse to run;
 turn it off in Settings → Plugins to stop them.
 
+## Before you start
+
+p0code drives Docker through the `docker` command, the same way a terminal does, so `DOCKER_HOST`
+and Docker contexts apply. The server needs:
+
+- **The Docker CLI on the server's PATH, and an Engine it can reach.** On Debian, install Docker
+  Engine from Docker's apt repository (`docker-ce`, `docker-ce-cli`, `containerd.io` and
+  `docker-buildx-plugin`) or Debian's own `docker.io` package, then add the account p0code runs as to
+  the `docker` group and start a new session for it:
+
+  ```sh
+  sudo apt-get install docker.io
+  sudo usermod -aG docker "$USER"
+  docker version   # run as that account: both Client and Server should answer
+  ```
+
+  When p0code runs as a systemd service, restart the service after the group change, and make sure
+  its `PATH` includes the folder that holds `docker` (usually `/usr/bin`).
+
+- **The Engine on the same host as the p0code server.** Apps publish their port on the Docker
+  host's `127.0.0.1`, and the app's local URL is that loopback address. With `DOCKER_HOST` or a
+  context pointing at another machine, the containers run there and the local URL does not reach
+  them from the p0code host. Docker Desktop forwards loopback ports to the Mac or Windows host, so it
+  works as is.
+
 ## Deploy an app
 
 In the Docker account, choose **Deploy app**, give it a name (lowercase letters, digits, and
 dashes), and pick an image or a project's Dockerfile. Deploying the same name again replaces that
 app's container; the variables and port stay unless you pass new ones.
+
+A port you set yourself, the container port or the host port, stays pinned through every
+redeploy and roll back until you deploy with a different one. A port you left out stays automatic:
+the container port follows the image's first `EXPOSE`, so rolling back to an image that exposed
+another port uses that one, and Docker picks the host port. A running app keeps its
+Docker-picked host port, and with it its local URL, while the container port stays the same; a
+stopped app gets a fresh one.
+
+### Replacing a running app
+
+A deploy, redeploy or roll back never removes the app's current container until the new one has
+started. The current container is set aside, and stopped first only when the new one needs the same
+host port. The new container then has to stay running without restarting for a few seconds. If
+its image has a `HEALTHCHECK`, it has to report healthy within 60 seconds; failing the check, or
+still starting when that time runs out, counts as a failed start. When the new container crashes,
+restarts or fails its health check, p0code removes it, puts the previous container back (starting it
+again if it was stopped for the port), and the deploy fails with the exit code and the new
+container's last log lines. A first deploy that fails this way leaves no container behind.
 
 Each app runs as a container named `p0code-<name>`, restarts unless you stop it, and publishes its
 port on `127.0.0.1` only. To reach it from another device, forward that port the way you share any
