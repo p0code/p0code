@@ -58,7 +58,9 @@ export const BridgeConfigPatch = Schema.Struct({
 export type BridgeConfigPatch = typeof BridgeConfigPatch.Type;
 
 export const BridgeActionInput = Schema.Union([
-  Schema.Struct({ action: Schema.Literals(["signIn", "signOut", "link", "unlink"]) }),
+  Schema.Struct({
+    action: Schema.Literals(["signIn", "cancelSignIn", "signOut", "link", "unlink"]),
+  }),
   Schema.Struct({ action: Schema.Literal("setConfig"), patch: BridgeConfigPatch }),
   Schema.Struct({ action: Schema.Literal("setEnabled"), enabled: Schema.Boolean }),
 ]);

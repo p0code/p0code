@@ -1340,7 +1340,7 @@ it.effect.each(["no active parent run"] as const)(
 );
 
 it.effect(
-  "with the beta off here, a task already running there still ends, and no new one starts",
+  "with the linked environments setting off here, a task already running there still ends, and no new one starts",
   () =>
     Effect.scoped(
       Effect.gen(function* () {

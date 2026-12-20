@@ -556,7 +556,10 @@ describe("projects, deployments, logs stream, rollback, domains, setEnv, and tea
           id: "prj_web_1",
           name: "my-web-app",
           url: "https://my-web-app-latest.vercel.app",
+          repository: "acme/my-web-app",
         });
+        // An unlinked project names no repository, so discovery cannot match it by Git.
+        assert.isUndefined(projects[1]?.repository);
         assert.strictEqual(
           http.requests
             .find((r) => r.url.pathname === "/v9/projects")

@@ -1,3 +1,4 @@
+import { DeployStore } from "../deploy/DeployStore.ts";
 import { DataBackup } from "../persistence/DataBackup.ts";
 import {
   type PluginManifest,
@@ -184,6 +185,18 @@ const configLayer = ServerConfig.layerTest(process.cwd(), {
 });
 
 const stubDependencies = Layer.mergeAll(
+  Layer.mock(DeployStore)({
+    listAccounts: Effect.succeed([
+      {
+        id: "legacy",
+        pluginId: "docker",
+        label: null,
+        teamId: null,
+        profileIds: [],
+        createdAt: "2026-08-03T00:00:00.000Z",
+      },
+    ]),
+  }),
   FetchHttpClient.layer,
   stubUsageLayer,
   Layer.mock(DataBackup)({}),
@@ -252,6 +265,16 @@ const EXPECTED_KEYS = [
 
 describe("PluginHostBindings usage:read", () => {
   it.layer(layerHostWithBindings)((it) => {
+    it.effect("keeps an existing Docker account working and honors a later opt-out", () =>
+      Effect.gen(function* () {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const bindings = yield* PluginHostBindings;
+        assert.isTrue((yield* settings.getSettings).plugins.docker?.enabled);
+        yield* settings.updateSettings({ plugins: { docker: { enabled: false } } });
+        yield* bindings.migrateLegacyData(settings);
+        assert.isFalse((yield* settings.getSettings).plugins.docker?.enabled);
+      }),
+    );
     it.effect(
       "prevents a delimiter-collision plugin id like vercel-<uuidseg> from reaching built-in secrets",
       () =>

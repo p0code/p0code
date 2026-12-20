@@ -33,6 +33,7 @@ import {
   type StartedDeployProvider,
 } from "@t3tools/plugin-api";
 import { createDokployDeployProvider } from "@t3tools/deploy-dokploy";
+import { VERCEL_PROVIDER_INFO } from "@t3tools/deploy-vercel";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -76,6 +77,7 @@ import {
 import { DeployService, DeployWorkspace, layer as deployLayer, redact } from "./DeployService.ts";
 import * as DeployStore from "./DeployStore.ts";
 import { DockerDeploy } from "./docker/DockerDeploy.ts";
+import { makeDockerPlugin } from "./docker/provider.ts";
 import { P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 import { AGENT_PUBLISH_PROVIDERS } from "./agentPublish/availability.ts";
 import { agentPublishInfo, makeAgentPublishProvider } from "./agentPublish/provider.ts";
@@ -445,20 +447,15 @@ const layerWorkspace = Layer.succeed(
 
 const layerDb = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
 
-const layerFor = (
-  plugins: ReadonlyArray<typeof fakeProvider>,
+const layerForBundled = (
+  bundled: Layer.Layer<BundledPlugins>,
   builtins: Layer.Layer<BuiltinDeployProviders> = Layer.succeed(BuiltinDeployProviders, []),
   managedPolicy?: ManagedPolicySummary,
 ) =>
   deployLayer.pipe(
     Layer.provideMerge(builtins),
     Layer.provideMerge(DeployStore.layer),
-    Layer.provideMerge(
-      pluginHostLayer.pipe(
-        Layer.provide(Layer.succeed(BundledPlugins, BundledPlugins.of({ plugins, failures: [] }))),
-        Layer.provide(layerBindings),
-      ),
-    ),
+    Layer.provideMerge(pluginHostLayer.pipe(Layer.provide(bundled), Layer.provide(layerBindings))),
     Layer.provideMerge(layerWorkspace),
     Layer.provideMerge(layerDb),
     Layer.provideMerge(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
@@ -473,6 +470,17 @@ const layerFor = (
         managedPolicy,
       ),
     ),
+  );
+
+const layerFor = (
+  plugins: ReadonlyArray<typeof fakeProvider>,
+  builtins?: Layer.Layer<BuiltinDeployProviders>,
+  managedPolicy?: ManagedPolicySummary,
+) =>
+  layerForBundled(
+    Layer.succeed(BundledPlugins, BundledPlugins.of({ plugins, failures: [] })),
+    builtins,
+    managedPolicy,
   );
 
 const failureOf = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
@@ -2059,7 +2067,6 @@ describe("DeployService", () => {
     }),
   );
   const layerRealBuiltins = builtinsLayer.pipe(
-    Layer.provide(Layer.mock(DockerDeploy)({})),
     Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
     Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
     Layer.provide(providerRegistryLayer([])),
@@ -2077,6 +2084,65 @@ describe("DeployService", () => {
     ),
   );
 
+  const dockerActive: Array<boolean> = [];
+  const layerDockerPlugin = Layer.effect(
+    BundledPlugins,
+    makeDockerPlugin.pipe(
+      Effect.map((plugin) => BundledPlugins.of({ plugins: [plugin], failures: [] })),
+      Effect.provideService(
+        DockerDeploy,
+        DockerDeploy.of({
+          engineStatus: Effect.succeed({
+            available: true,
+            version: "29.0.0",
+            enabled: true,
+            message: null,
+          }),
+          list: Effect.die("unused"),
+          inspect: () => Effect.die("unused"),
+          logs: () => Effect.die("unused"),
+          deploy: () => Effect.die("unused"),
+          deploySource: () => Effect.die("unused"),
+          act: () => Effect.die("unused"),
+          setPluginActive: (active) => Effect.sync(() => void dockerActive.push(active)),
+        }),
+      ),
+      Effect.provide(NodeServices.layer),
+    ),
+  );
+
+  it.layer(layerForBundled(layerDockerPlugin))((it) => {
+    it.effect("serves Docker as one bundled plugin target with a single account", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const off = (yield* deploy.overview).providers;
+        assert.deepStrictEqual(
+          off.map((provider) => [provider.pluginId, provider.origin, provider.running]),
+          [["docker", "plugin", false]],
+        );
+        assert.strictEqual(yield* reasonOf(deploy.link({ pluginId: "docker" })), "provider-off");
+
+        const host = yield* PluginHost;
+        yield* host.setEnabled({ pluginId: "docker", enabled: true });
+        assert.deepStrictEqual(dockerActive, [true]);
+        const [provider] = (yield* deploy.overview).providers;
+        assert.isTrue(provider?.running);
+        assert.isTrue(provider?.singleAccount);
+        // Older clients reject the overview if this names `docker-app`.
+        assert.deepStrictEqual(provider?.supportedTargetKinds, []);
+
+        const first = yield* deploy.link({ pluginId: "docker" });
+        const second = yield* deploy.link({ pluginId: "docker" });
+        assert.strictEqual(second.accountId, first.accountId);
+        assert.isTrue(second.existing);
+        assert.lengthOf((yield* deploy.overview).accounts, 1);
+
+        yield* host.setEnabled({ pluginId: "docker", enabled: false });
+        assert.deepStrictEqual(dockerActive, [true, false]);
+      }),
+    );
+  });
+
   it.layer(layerFor([], layerRealBuiltins))((it) => {
     it.effect("lists the built-in providers with their metadata", () =>
       Effect.gen(function* () {
@@ -2086,7 +2152,6 @@ describe("DeployService", () => {
           [
             ["vercel", "builtin", true],
             ["cloudflare", "builtin", true],
-            ["docker", "builtin", true],
             ["p0deploy", "builtin", true],
             ["p0server", "builtin", true],
             // No provider instance is configured in this layer, so the AI hosts are unavailable.
@@ -2096,18 +2161,13 @@ describe("DeployService", () => {
         );
         assert.deepStrictEqual(providers[0]?.supportedTargetKinds, ["vercel-project"]);
         assert.deepStrictEqual(providers[1]?.supportedTargetKinds, ["pages", "worker"]);
-        // Older clients reject the overview if this names `docker-app`.
-        assert.deepStrictEqual(providers[2]?.supportedTargetKinds, []);
         assert.strictEqual(providers[0]?.version, "0.2.0");
         assert.strictEqual(providers[1]?.version, "0.3.0");
-        assert.include(providers[5]?.unavailableReason ?? "", "No Claude provider");
-        assert.isTrue(providers[2]?.retired);
-        assert.isTrue(providers[3]?.singleAccount);
-        assert.strictEqual(providers[5]?.agentDriver, "claudeAgent");
-        assert.include(
-          yield* failureOf((yield* DeployService).link({ pluginId: "docker" })),
-          "no longer offered",
-        );
+        assert.include(providers[4]?.unavailableReason ?? "", "No Claude provider");
+        assert.isTrue(providers[2]?.singleAccount);
+        assert.strictEqual(providers[4]?.agentDriver, "claudeAgent");
+        // Docker is the bundled `docker` plugin now, so no built-in claims its id.
+        assert.isFalse(providers.some((provider) => provider.pluginId === "docker"));
       }),
     );
 
@@ -2608,6 +2668,10 @@ describe("DeployService", () => {
       assert.deepStrictEqual(scopes(method), [AuthProvidersManageScope]);
     }
     assert.deepStrictEqual(scopes(WS_METHODS.deployMapProject), [AuthSettingsWriteScope]);
+    assert.deepStrictEqual(scopes(WS_METHODS.deployLinkExisting), [AuthSettingsWriteScope]);
+    assert.deepStrictEqual(scopes(WS_METHODS.deployDiscover, { projectId: PROJECT }), [
+      AuthOrchestrationReadScope,
+    ]);
     for (const method of [
       WS_METHODS.deployStart,
       WS_METHODS.deployDecideApproval,
@@ -2616,5 +2680,159 @@ describe("DeployService", () => {
     ]) {
       assert.deepStrictEqual(scopes(method), [AuthOrchestrationOperateScope]);
     }
+  });
+});
+
+describe("DeployService existing app discovery", () => {
+  const vercelDeploys: Array<unknown> = [];
+  const vercelProjects = (account: DeployAccountRef) =>
+    account.accountId === "vercel-broken"
+      ? Effect.fail(new PluginError({ message: "Vercel is down." }))
+      : Effect.succeed([
+          {
+            id: "prj_linked",
+            name: `linked-${account.accountId}`,
+            kind: "vercel-project" as const,
+          },
+          {
+            id: "prj_repo",
+            name: "marketing",
+            kind: "vercel-project" as const,
+            repository: "acme/site",
+          },
+          { id: "prj_other", name: "unrelated", kind: "vercel-project" as const },
+          { id: "new", name: "site", kind: "vercel-project" as const, createsNew: true },
+        ]);
+  const fakeVercel: StartedDeployProvider = {
+    ...fakeP0Deploy,
+    descriptor: { id: "vercel", label: "Vercel" },
+    listProjects: vercelProjects,
+    deploy: (input) => {
+      vercelDeploys.push(input);
+      return Effect.succeed({ deploymentId: "dpl_unexpected" });
+    },
+  };
+  const vercelAccount = (id: string, profileIds: ReadonlyArray<AccountProfileId>) => ({
+    id,
+    pluginId: "vercel",
+    label: id,
+    teamId: null,
+    profileIds,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  });
+  const DISCOVERED = ProjectId.make("project-discovered");
+
+  it.layer(
+    layerFor(
+      [],
+      Layer.succeed(BuiltinDeployProviders, [{ info: VERCEL_PROVIDER_INFO, provider: fakeVercel }]),
+    ),
+  )((it) => {
+    it.effect(
+      "finds existing apps only in the active profile's accounts and links without deploying",
+      () =>
+        Effect.gen(function* () {
+          const deploy = yield* DeployService;
+          const store = yield* DeployStore.DeployStore;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "site-" });
+          yield* fs.makeDirectory(path.join(root, ".vercel"));
+          yield* fs.writeFileString(
+            path.join(root, ".vercel", "project.json"),
+            JSON.stringify({ projectId: "prj_linked" }),
+          );
+          yield* fs.makeDirectory(path.join(root, ".git"));
+          yield* fs.writeFileString(
+            path.join(root, ".git", "config"),
+            '[remote "origin"]\n\turl = git@github.com:acme/site.git\n',
+          );
+          projectRoots[DISCOVERED] = root;
+          yield* store.insertAccount(vercelAccount("vercel-work", [WORK]));
+          yield* store.insertAccount(vercelAccount("vercel-home", [HOME]));
+          yield* store.insertAccount(vercelAccount("vercel-broken", [WORK]));
+          yield* setActiveProfile(WORK);
+
+          const found = yield* deploy.discover(DISCOVERED);
+          assert.deepStrictEqual(
+            found.targets.map((target) => [target.accountId, target.project.id, target.match]),
+            [
+              ["vercel-work", "prj_linked", "vercel-link"],
+              ["vercel-work", "prj_repo", "repository"],
+            ],
+          );
+          assert.deepStrictEqual(found.failures, [
+            { accountId: "vercel-broken", message: "Vercel is down." },
+          ]);
+
+          // Another profile's account, an app the account does not have, and a create placeholder.
+          assert.equal(
+            yield* reasonOf(
+              deploy.linkExisting({
+                projectId: DISCOVERED,
+                accountId: "vercel-home",
+                targetId: "prj_linked",
+              }),
+            ),
+            "not-in-profile",
+          );
+          assert.equal(
+            yield* reasonOf(
+              deploy.linkExisting({
+                projectId: DISCOVERED,
+                accountId: "vercel-work",
+                targetId: "nope",
+              }),
+            ),
+            "account-mismatch",
+          );
+          assert.equal(
+            yield* reasonOf(
+              deploy.linkExisting({
+                projectId: DISCOVERED,
+                accountId: "vercel-work",
+                targetId: "new",
+              }),
+            ),
+            "account-mismatch",
+          );
+
+          const mapping = yield* deploy.linkExisting({
+            projectId: DISCOVERED,
+            accountId: "vercel-work",
+            targetId: "prj_linked",
+          });
+          assert.deepStrictEqual(mapping, {
+            projectId: DISCOVERED,
+            accountId: "vercel-work",
+            targetKind: "vercel-project",
+            targetId: "prj_linked",
+            targetName: "linked-vercel-work",
+            defaultEnvironment: "preview",
+          });
+          assert.deepStrictEqual(yield* store.getMapping(DISCOVERED), mapping);
+          // Linking the same app again is a no-op; a different one must be unmapped first.
+          assert.deepStrictEqual(
+            yield* deploy.linkExisting({
+              projectId: DISCOVERED,
+              accountId: "vercel-work",
+              targetId: "prj_linked",
+            }),
+            mapping,
+          );
+          assert.equal(
+            yield* reasonOf(
+              deploy.linkExisting({
+                projectId: DISCOVERED,
+                accountId: "vercel-work",
+                targetId: "prj_repo",
+              }),
+            ),
+            "account-mismatch",
+          );
+          assert.deepStrictEqual(vercelDeploys, []);
+          assert.deepStrictEqual(yield* store.listRecords, []);
+        }).pipe(Effect.scoped),
+    );
   });
 });

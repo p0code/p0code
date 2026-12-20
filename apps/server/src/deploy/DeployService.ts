@@ -1,5 +1,5 @@
 /**
- * Settings → Deploy host service. Provider ids resolve to a built-in (Vercel, Cloudflare, Docker,
+ * Settings → Deploy host service. Provider ids resolve to a built-in (Vercel, Cloudflare, p0server,
  * a p0deploy SSH server or an AI-hosted page) first, then a `deploy:provider` plugin. Accounts are
  * profile-scoped; non-full-access threads need approval.
  */
@@ -7,6 +7,7 @@ import {
   type AccountProfileId,
   ALL_DEPLOY_PROVIDER_OPERATIONS,
   DOCKER_DEPLOY_PROVIDER_ID,
+  DEPLOY_DISCOVERY_PROVIDER_IDS,
   type DeployAccount,
   type DeployCliLoginEvent,
   type DeployCliLoginInput,
@@ -15,9 +16,12 @@ import {
   type DeployAccountSummary,
   type DeployDecideApprovalInput,
   type DeployDeploymentInput,
+  type DeployDiscoveredTarget,
+  type DeployDiscoverResult,
   type DeployDomain,
   DeployError,
   type DeployLinkRpcInput,
+  type DeployLinkExistingInput,
   type DeployLinkRpcResult,
   type DeployLogsInput,
   type DeployMapProjectInput,
@@ -68,6 +72,7 @@ import { ProjectService } from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BuiltinDeployProviders } from "./BuiltinDeployProviders.ts";
 import { DeployStore } from "./DeployStore.ts";
+import { compareMatches, matchProject, readLocalProjectHints } from "./discover.ts";
 import { P0DEPLOY_PROVIDER_ID } from "./p0deploy/provider.ts";
 import { P0SERVER_PROVIDER_ID } from "./p0server/provider.ts";
 import { p0deployConfigHash } from "./p0deploy/snapshot.ts";
@@ -110,6 +115,12 @@ export class DeployService extends Context.Service<
       accountId: string,
     ) => Effect.Effect<ReadonlyArray<DeployProviderProject>, DeployError>;
     readonly mapProject: (input: DeployMapProjectInput) => Effect.Effect<void, DeployError>;
+    /** Existing Vercel and Dokploy apps the project looks like, from the visible enabled accounts. */
+    readonly discover: (projectId: ProjectId) => Effect.Effect<DeployDiscoverResult, DeployError>;
+    /** Maps the project to an app the account already has; never creates or deploys. */
+    readonly linkExisting: (
+      input: DeployLinkExistingInput,
+    ) => Effect.Effect<DeployProjectMapping, DeployError>;
     /** Full-access threads and people deploy now; other threads file an approval request. */
     readonly start: (input: DeployStartInput) => Effect.Effect<DeployStartResult, DeployError>;
     readonly decideApproval: (
@@ -355,6 +366,7 @@ const make = Effect.gen(function* () {
     icon: entry.provider?.descriptor.icon ?? null,
     running: entry.provider !== null,
     origin: "plugin",
+    ...(entry.manifest.id === DOCKER_DEPLOY_PROVIDER_ID ? { singleAccount: true } : {}),
     version: entry.manifest.version,
     description: entry.manifest.description,
     supportedOperations:
@@ -855,11 +867,16 @@ const make = Effect.gen(function* () {
             `${builtinFor(input.pluginId)?.info.label ?? input.pluginId} is no longer offered as a deploy target. Accounts linked before keep working.`,
           );
         }
-        if (builtinFor(input.pluginId)?.singleAccount === true) {
+        // One Docker Engine per machine, so a second Docker account would only duplicate targets.
+        if (
+          builtinFor(input.pluginId)?.singleAccount === true ||
+          input.pluginId === DOCKER_DEPLOY_PROVIDER_ID
+        ) {
           const existing = (yield* store.listAccounts).find(
             (candidate) => candidate.pluginId === input.pluginId,
           );
           if (existing !== undefined) {
+            if (input.pluginId === DOCKER_DEPLOY_PROVIDER_ID) yield* requireAccount(existing.id);
             const result = yield* provider
               .link({ account: refOf(existing) })
               .pipe(Effect.mapError(providerFailed()));
@@ -1004,6 +1021,83 @@ const make = Effect.gen(function* () {
       }
       yield* requireAccountProvider(input.mapping.accountId);
       yield* store.setMapping({ projectId: input.projectId, ...input.mapping });
+    }),
+    discover: Effect.fn("DeployService.discover")(function* (projectId) {
+      const root = yield* workspace.projectRoot(projectId);
+      if (root === null)
+        return yield* fail("unknown-project", "This project is not on this server.");
+      const hints = yield* readLocalProjectHints(root).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      );
+      const activeProfileId = yield* activeProfile;
+      const accounts = (yield* store.listAccounts).filter(
+        (account) =>
+          DEPLOY_DISCOVERY_PROVIDER_IDS.includes(account.pluginId) &&
+          account.enabled !== false &&
+          isDeployAccountInProfile(account, activeProfileId),
+      );
+      const results = yield* Effect.forEach(
+        accounts,
+        (account) =>
+          Effect.gen(function* () {
+            const provider = yield* runningProvider(account.pluginId);
+            if (provider === null) return { targets: [], failure: null };
+            const listed = yield* provider.listProjects(refOf(account)).pipe(Effect.result);
+            if (listed._tag === "Failure")
+              return {
+                targets: [],
+                failure: { accountId: account.id, message: listed.failure.message },
+              };
+            const targets = listed.success.flatMap((project): Array<DeployDiscoveredTarget> => {
+              const match = matchProject(project, hints);
+              return match === null
+                ? []
+                : [{ accountId: account.id, pluginId: account.pluginId, project, match }];
+            });
+            return { targets, failure: null };
+          }),
+        { concurrency: "unbounded" },
+      );
+      return {
+        targets: results
+          .flatMap((result) => result.targets)
+          .toSorted((left, right) => compareMatches(left.match, right.match)),
+        failures: results.flatMap((result) => (result.failure === null ? [] : [result.failure])),
+      };
+    }),
+    linkExisting: Effect.fn("DeployService.linkExisting")(function* (input) {
+      const { account, ref, provider } = yield* requireAccountProvider(input.accountId);
+      const existing = yield* store.getMapping(input.projectId);
+      if (existing !== null && (yield* store.getAccount(existing.accountId)) !== null) {
+        // Another profile's mapping stays out of reach.
+        yield* requireAccount(existing.accountId);
+        if (existing.accountId === account.id && existing.targetId === input.targetId)
+          return existing;
+        return yield* fail(
+          "account-mismatch",
+          `This project already deploys to ${existing.targetName}. Choose No target in Settings → Deploy first to change it.`,
+        );
+      }
+      const projects = yield* provider.listProjects(ref).pipe(Effect.mapError(providerFailed()));
+      const project = projects.find((candidate) => candidate.id === input.targetId);
+      if (project === undefined || project.createsNew === true) {
+        return yield* fail(
+          "account-mismatch",
+          "This account has no existing app with that id. Refresh the list and pick one it shows.",
+        );
+      }
+      const mapping: DeployProjectMapping = {
+        projectId: input.projectId,
+        accountId: account.id,
+        targetKind: project.kind,
+        targetId: project.id,
+        targetName: project.name,
+        defaultEnvironment:
+          input.defaultEnvironment ?? (project.kind === "docker-app" ? "production" : "preview"),
+      };
+      yield* store.setMapping(mapping);
+      return mapping;
     }),
     start: Effect.fn("DeployService.start")(function* (input) {
       // Refuse early, so an approval never asks about a deploy that cannot run.

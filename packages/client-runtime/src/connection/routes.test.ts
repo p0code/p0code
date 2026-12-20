@@ -19,6 +19,7 @@ import {
   insertRoute,
   entryWithRoutes,
   mergeLearnedRoutes,
+  removedWithRelay,
   routeKeepsItsHost,
   routesAfterRemoving,
   sendsTokenInClear,
@@ -115,6 +116,11 @@ describe("learned routes", () => {
     profile: RELAY.profile,
     enabled: true,
   };
+  it("keeps an independently paired route when signing out of the relay", () => {
+    expect(removedWithRelay(relayOnly)).toBe(true);
+    expect(removedWithRelay(entryWithRoutes(relayOnly, [PUBLIC, RELAY]))).toBe(false);
+  });
+
   const ids = (routes: ReadonlyArray<ConnectionRoute> | null) =>
     routes?.map((route) => connectionRouteId(route.target)) ?? null;
   const profileOf = (route: ConnectionRoute) => Option.getOrThrow(route.profile);

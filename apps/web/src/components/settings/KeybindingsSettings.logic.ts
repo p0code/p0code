@@ -526,6 +526,9 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "theme.select": msg("Theme: Select"),
   "appearance.cycle": msg("Appearance: Cycle"),
   "accountProfile.cycle": msg("Account Profile: Cycle"),
+  "accountProfile.previous": msg("Account Profile: Previous"),
+  "accountProfile.next": msg("Account Profile: Next"),
+  "accountProfile.jump.last": msg("Account Profile: Switch to Last"),
   "themeEditor.toggle": msg("Theme Editor: Toggle"),
   "composer.stash": msg("Composer: Stash"),
   "composer.host": msg("Composer: Host"),
@@ -586,6 +589,11 @@ export function commandLabel(command: KeybindingCommand, resolve: MessageResolve
   const raw = String(command);
   if (raw.startsWith("thread.jump.")) {
     return resolve(msg`Thread: Jump: ${{ n: raw.slice("thread.jump.".length) }}`);
+  }
+  if (raw.startsWith("accountProfile.jump.")) {
+    return resolve(
+      msg`Account Profile: Switch to ${{ n: raw.slice("accountProfile.jump.".length) }}`,
+    );
   }
   if (raw.startsWith("modelPicker.jump.")) {
     return resolve(msg`Model Picker: Jump: ${{ n: raw.slice("modelPicker.jump.".length) }}`);

@@ -427,12 +427,14 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
           id: NewTarget,
           name: "Create an application for this project",
           kind: "docker-app" as const,
+          createsNew: true,
         },
         ...projects.flatMap((project) =>
           project.environments.flatMap((env) =>
             env.applications.map((app) => ({
               id: app.applicationId,
               name: `${project.name} / ${env.name} / ${app.name}`,
+              appName: app.name,
               kind: "docker-app" as const,
             })),
           ),
@@ -483,6 +485,20 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
           applicationId = saved.applicationId;
           initialize = !saved.initialized;
         } else {
+          // Never make a second app with a name Dokploy already has; link the existing one.
+          const duplicate = projects
+            .filter((item) => item.projectId === owned?.projectId || item.name === name)
+            .flatMap((item) =>
+              item.environments.flatMap((env) =>
+                env.applications
+                  .filter((app) => app.name === appName)
+                  .map(() => `${item.name} / ${env.name} / ${appName}`),
+              ),
+            )[0];
+          if (duplicate !== undefined)
+            return yield* new PluginError({
+              message: `Dokploy already has an application named ${duplicate}. Link it as this project's target instead of creating another.`,
+            });
           let environmentId = (
             project?.environments.find((env) => env.isDefault) ?? project?.environments[0]
           )?.environmentId;
@@ -490,7 +506,7 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
             if (projects.some((item) => item.name === name))
               return yield* new PluginError({
                 message:
-                  "A Dokploy project with this name already exists. Select or create its application in Dokploy, then choose that application here; or rename the local project.",
+                  "A Dokploy project with this name already exists. Link one of its applications as this project's target instead of creating another; or rename the local project.",
               });
             const created = yield* client.createProject(name);
             environmentId = created.environment.environmentId;

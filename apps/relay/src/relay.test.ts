@@ -124,6 +124,9 @@ it("enrolls over HTTPS, passes environment TLS/HTTP/WS and port hosts end to end
   let websocket: WebSocket | undefined;
   try {
     const ports = await relay.start();
+    expect(
+      (await httpsRequest({ hostname: "relay.test", port: ports.tlsPort, path: "/" })).body,
+    ).toContain("p0code relay is online");
     expect((await plainRequest(ports.httpPort, "attacker.example", "/redirect")).status).toBe(421);
     const token = state.issueToken();
     const keys = generateEnvironmentKeyPair();
@@ -421,6 +424,7 @@ it("routes public names under the public domain only, keeps owner headroom, caps
     state,
     publicHosts: true,
     publicDomain: "usercontent.test",
+    deployOrigins: ["https://deploy.example.org"],
     // 6 streams, 3 kept for the owner; at most 2 open connections per visitor IP.
     maxStreams: 6,
     visitorLimits: { concurrent: 2 },
@@ -461,6 +465,7 @@ it("routes public names under the public domain only, keeps owner headroom, caps
     client.start();
     expect((await connected)[0]).toEqual({
       features: ["public-hosts"],
+      deployOrigins: ["https://deploy.example.org"],
       publicDomain: "usercontent.test",
     });
     const reply = await httpsRequest({
@@ -697,6 +702,19 @@ it("links with an account, keeps one slug per key, and refuses another user's sl
       }),
     );
     expect(tokenEnrollment.status).toBe(201);
+    const second = state.enrollForUser({
+      ...credentials("alice"),
+      publicKey: aliceSecondKey.publicKey,
+      desiredSlug: "second",
+    });
+    const bob = state.enrollForUser({
+      ...credentials("bob"),
+      publicKey: bobKey.publicKey,
+      desiredSlug: "bobbob",
+    });
+    expect(state.peersFor(second)).toEqual(["abcdef"]);
+    expect(state.peersFor(bob)).toEqual([]);
+    expect(state.peersFor({ ...second, userId: null })).toEqual([]);
     expect((await NodeFSP.readFile(dbPath)).includes(Buffer.from(ACCOUNT_PASSWORD))).toBe(false);
   } finally {
     await relay.close();

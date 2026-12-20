@@ -119,6 +119,7 @@ import { speechStreamRouteLayer } from "./speech/stream.ts";
 import * as SpeechSynthesisStreams from "./speech/synthesisStreams.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
+import * as CloudAgentService from "./cloudAgents/CloudAgentService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
@@ -282,6 +283,8 @@ import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.t
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import * as UsageExpiryCompactionService from "./orchestration-v2/UsageExpiryCompactionService.ts";
+import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
+import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as RunFinalizationService from "./orchestration-v2/RunFinalizationService.ts";
@@ -724,6 +727,14 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
   ),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
+const layerBackgroundCompactionWorker = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    const service = yield* BackgroundCompactionService.make;
+    yield* service.start(orchestrator.streamDomainEvents);
+  }),
+).pipe(Layer.provide(ProjectionStoreV2.layer));
+
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService));
@@ -946,7 +957,12 @@ const layerCommandReadiness = HttpRouter.middleware(
 // Plugins stop (and release what they hold) before the services they lean on.
 const layerPluginHost = PluginHost.layer.pipe(
   Layer.provide(PluginRegistry.layer),
-  Layer.provide(PluginHostBindings.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+  Layer.provide(
+    PluginHostBindings.layer.pipe(
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(DeployStore.layer),
+    ),
+  ),
 );
 
 const layerMakeRoutes = Layer.mergeAll(
@@ -1029,12 +1045,10 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),
   Layer.provide(layerIssueService),
+  Layer.provide(CloudAgentService.layer),
   // The same activity instance RunExecutionService reports to, by layer memoization.
-  Layer.provide(
-    ServerBrowser.layer.pipe(
-      Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
-    ),
-  ),
+  Layer.provide(ServerBrowser.layer.pipe(Layer.provide(PreviewAgentActivity.layer))),
+  Layer.provide(DesktopBrowserChannel.layer),
   Layer.provide(PreviewBrowser.layer),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
@@ -1065,8 +1079,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(ProviderMaintenanceRunner.layer),
   Layer.provide(layerCommandReadiness),
-  Layer.provide(ServerHttp.layerBrowserApiCors),
-  Layer.provide(ServerHttp.layerHttpCompression),
+  Layer.provide(Layer.merge(ServerHttp.layerBrowserApiCors, ServerHttp.layerHttpCompression)),
 );
 
 // Judge panel roles survive a restart, so a running panel keeps its coordinator and reviewers.
@@ -1200,6 +1213,8 @@ const layerMakeServer = Layer.unwrap(
       Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)),
     );
     const layerServerApplication = Layer.mergeAll(
+      // Discard unused forks before runtime shutdown closes the provider connections.
+      layerBackgroundCompactionWorker,
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,
@@ -1214,8 +1229,6 @@ const layerMakeServer = Layer.unwrap(
         Layer.provideMerge(
           DeployService.layer.pipe(
             Layer.provide(BuiltinDeployProviders.layer),
-            Layer.provideMerge(DockerDeploy.layer),
-            Layer.provide(DockerEngine.layer),
             Layer.provide(DeployService.layerWorkspace),
             Layer.provide(DeployStore.layer),
           ),
@@ -1228,6 +1241,14 @@ const layerMakeServer = Layer.unwrap(
               Layer.provide(layerServerSettings),
               Layer.provide(ServerSecretStore.layer),
             ),
+          ),
+        ),
+        // Below the plugin host: the bundled Docker plugin drives this service.
+        Layer.provideMerge(
+          DockerDeploy.layer.pipe(
+            Layer.provide(DockerEngine.layer),
+            Layer.provide(DeployService.layerWorkspace),
+            Layer.provide(DeployStore.layer),
           ),
         ),
         Layer.provideMerge(

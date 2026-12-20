@@ -32,7 +32,7 @@ const settle = Effect.fn("scenario.settle")(
   Effect.provide(NodeCrypto.layer),
 );
 
-/** Turns the Linked environments beta on for both servers and links the first to the second. */
+/** Turns the Linked environments setting on for both servers and links the first to the second. */
 const linkEnvironments = Effect.fn("scenario.linkEnvironments")(function* (
   primaryOrigin: string,
   secondOrigin: string,

@@ -38,6 +38,7 @@ export interface RelayServerOptions {
   publicHosts?: boolean;
   /** Separate domain for `<name>-<slug>` hostnames instead of the relay host. Needs publicHosts. */
   publicDomain?: string;
+  deployOrigins?: readonly string[];
   /** Per visitor IP, for every label except an environment's own `<slug>`. */
   visitorLimits?: Partial<VisitorLimits>;
   /** Allow POST /_hhh/auth/register so anyone can create an account. Off by default. */
@@ -335,6 +336,14 @@ export class RelayServer {
       response.writeHead(421).end();
       return;
     }
+    if (request.method === "GET" && request.url === "/") {
+      response
+        .writeHead(200, { "content-type": "text/plain; charset=utf-8" })
+        .end(
+          "p0code relay is online. Link this address in Settings → Sharing & access → Self-hosted relay.\n",
+        );
+      return;
+    }
     if (request.method === "GET" && request.url === "/healthz") {
       response.writeHead(200, { "content-type": "text/plain" }).end("ok\n");
       return;
@@ -523,6 +532,8 @@ export class RelayServer {
           JSON.stringify({
             type: "authenticated",
             maxStreams,
+            peers: this.options.state.peersFor(env),
+            deployOrigins: this.options.deployOrigins ?? [],
             features: this.options.publicHosts ? ["public-hosts"] : [],
             ...(this.options.publicDomain ? { publicDomain: this.options.publicDomain } : {}),
           }),
@@ -676,7 +687,7 @@ export class RelayServer {
           const value = this.options.challenges?.get(hostname, path);
           const body = value ?? "Not found";
           socket.end(
-            `HTTP/1.1 ${value === undefined ? "404 Not Found" : "200 OK"}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+            `HTTP/1.1 ${value === undefined ? "404 Not Found" : "200 OK"}\r\nConnection: close\r\nContent-Type: text/plain\r\nX-P0code-Relay: http-01\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
           );
           return;
         }

@@ -280,11 +280,15 @@ function buildUrl(
 
 function toProviderProject(raw: typeof VercelProjectResponse.Type): DeployProviderProject {
   const latestUrl = normalizeDeploymentUrl(raw.latestDeployments?.[0]?.url);
+  const org = raw.link?.org?.trim();
+  const repo = raw.link?.repo?.trim();
   return {
     kind: "vercel-project",
     id: raw.id.trim(),
     name: raw.name.trim(),
     ...(latestUrl !== undefined ? { url: latestUrl } : {}),
+    // GitHub and GitLab links name the owner and repo apart; Bitbucket's `repo` may hold both.
+    ...(repo ? { repository: org && !repo.includes("/") ? `${org}/${repo}` : repo } : {}),
   };
 }
 

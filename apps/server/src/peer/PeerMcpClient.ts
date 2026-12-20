@@ -135,11 +135,11 @@ const fromLinkError = (error: PeerLinkError) =>
         message: error.message,
       });
 
-/** Not final, so a task already running there resumes once the beta is on there again. */
+/** Not final, so a task already running there resumes once the linked environments setting is on there again. */
 const linkedEnvironmentsOffThere = new OrchestratorMcpFailure({
   code: "orchestration_error",
   message:
-    "The linked environment has Linked environments turned off. Turn it on in its Settings → Labs.",
+    "The linked environment has Linked environments turned off. Turn it on in its Settings → Sharing & access.",
 });
 
 /** The body of an MCP response: JSON, or a single server-sent event carrying JSON. */

@@ -9,6 +9,27 @@ import {
 } from "./threadDetailsItems";
 
 describe("thread details items", () => {
+  it("keeps the workspace, Git and context visible and lets people restore secondary rows", () => {
+    const settings = { threadDetailsItems: {}, threadDetailsUsageEnabled: false };
+    const defaults = resolveThreadDetailsVisibility(settings);
+    expect(defaults).toMatchObject({
+      environment: true,
+      openIn: true,
+      branch: true,
+      gitActions: true,
+      changes: true,
+      context: true,
+      scripts: false,
+      servers: false,
+      lineage: false,
+      machineLoad: false,
+    });
+    const choices = { scripts: true, servers: true, lineage: true, machineLoad: true };
+    expect(
+      resolveThreadDetailsVisibility({ ...settings, threadDetailsItems: choices }),
+    ).toMatchObject(choices);
+  });
+
   it.each([
     {
       legacy: true,
@@ -33,9 +54,6 @@ describe("thread details items", () => {
       });
       expect(visibility.usage).toBe(row.usage);
       expect(visibility.context).toBe(row.context);
-      // Context window and Machine load show by default; Usage limits still opt in.
-      expect(visibility.machineLoad).toBe(true);
-      expect(visibility.servers).toBe(true);
       expect(visibility.gitActions).toBe(row.gitActions);
       expect(visibility.repositories).toBe(false);
     },

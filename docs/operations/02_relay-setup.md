@@ -1,5 +1,27 @@
 # Relay setup
 
+**Only deploying apps?** Skip the relay. In **Settings → Deploy → Add → Your server**, paste the full link from `sudo -u p0server p0s connect`. Direct machine pairing also works without a relay.
+
+## Quick start
+
+1. Use a Proxmox VE host or a server with Docker Compose. The relay needs public TCP ports **80 and 443**. Use a separate IP if Caddy or another web server already uses those ports.
+2. Point two DNS records at that IP, e.g. `relay.yourdomain.com` and `*.relay.yourdomain.com`. Use DNS only, with proxying off.
+3. Run this on the server. On Proxmox, run it as root in the host shell.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install.sh | bash
+```
+
+Enter the hostname, optionally the p0server panel URL, and a new password for **admin**. Never paste a p0server access token into the installer. Every enrolled machine can see the advertised panel URL.
+
+**Proxmox** automatically creates an unprivileged Debian container on `vmbr0`. No Docker is needed. Press Enter for DHCP, then reserve the container address on your router. Forward ports 80 and 443 to the container. If DNS was missing during setup, run `pct exec ID -- systemctl restart p0code-relay` after configuring it, replacing ID with the container number.
+
+**Docker** creates `~/p0code-relay`, starts Compose, and checks HTTPS. If the image is unavailable it builds locally.
+
+Once the relay is running, open **Settings → Sharing & access → Self-hosted relay** on each machine. Enter the HTTPS relay URL, **admin**, and your password. Pair a machine under **Settings → Environments → Add**. On Docker, run `docker compose up -d` from `~/p0code-relay` to start it again.
+
+## Advanced setup
+
 Run and operate the self-hosted relay ([`apps/relay`](../../apps/relay)) that makes environments
 behind NAT reachable at public HTTPS origins. The relay routes raw TCP by TLS SNI: TLS for
 `<slug>.<relay-host>` terminates inside the environment, so the relay never holds an environment
@@ -23,6 +45,58 @@ For public tunnels on a separate domain (see [Public hosts](#public-hosts)), als
 Open TCP ports **80 and 443** directly to the relay process. Do not put an HTTP reverse proxy or a
 CDN in front of it: anything that terminates the environment hostnames' TLS breaks the encryption
 guarantee, and HTTP-01 needs public port 80 even when you use a custom ACME directory.
+
+## Sharing an IP with Nginx Proxy Manager
+
+Use [shared-ip.yml](../relay/shared-ip.yml) on a Docker host reachable by your
+router. It puts HAProxy **before** Nginx Proxy Manager (NPM). Port 80 uses the
+Host header, including certificate validation requests. Port 443 passes the
+original TLS stream through based on the requested server name (SNI). Both
+the relay hostname and its subdomains go to the relay. Other hostnames go to
+NPM. This configuration assumes one relay domain without a separate public
+tunnel domain. Leave the existing NPM listeners on ports 80 and 443.
+
+The edge becomes a dependency for both services. Both backends see the
+edge IP as the client. Review IP-based access controls, bans and rate limits
+before switching. Do not allowlist the edge as a trusted end user. If retaining
+source addresses is required, use a separate public IP or transparent routing.
+
+1. Download the Compose file to an empty directory. Set the actual LAN addresses
+   in a file named `.env`. Never use the public hostname as a backend or point
+   the proxy back at these new listeners. Use spare ports if 8080 or 8443 is busy.
+
+   ```dotenv
+   RELAY_HOST=relay.yourdomain.tld
+   RELAY_IP=192.168.1.21
+   PROXY_IP=192.168.1.22
+   EDGE_HTTP_PORT=8080
+   EDGE_TLS_PORT=8443
+   ```
+
+2. Run `docker compose -f shared-ip.yml up -d`. Test from the LAN before
+   changing forwarding. Substitute your own names and the edge host IP.
+   The first command should return a relay 404 for the nonexistent token,
+   without an HTTPS redirect. The second should load an existing site with
+   its normal certificate.
+
+   ```sh
+   curl -i --connect-to relay.yourdomain.tld:80:192.168.1.23:8080 http://relay.yourdomain.tld/.well-known/acme-challenge/check
+   curl -I --connect-to www.yourdomain.tld:443:192.168.1.23:8443 https://www.yourdomain.tld/
+   ```
+
+3. Save your current NAT configuration. Forward public TCP 80 to the edge's
+   8080 and public TCP 443 to its 8443. Keep DNS for the relay and wildcard
+   pointed at the shared public IP. Route IPv6 through the same edge if you
+   publish AAAA records. No relay Proxy Host or certificate is needed in NPM.
+4. Allow the relay to retry certificate issuance. Check an existing site and
+   `https://relay.yourdomain.tld/healthz` from outside the LAN. Expect `ok`.
+   Verify a paired environment on its own subdomain. If existing sites break,
+   restore the previous NAT rules **before** stopping the edge.
+
+The router works with an existing relay installation. Updated relays add an
+HTTP-01 response marker for `hhh-relay doctor`. Older versions can appear as
+another service to a newer doctor. A host without NAT loopback may also fail
+the local check. Test from outside the LAN to confirm.
 
 ## Docker (GHCR)
 
@@ -96,6 +170,8 @@ For a Debian VM or server, run the installer it uses directly, as root:
 ```sh
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install-debian.sh)"
 ```
+
+**Recover an interrupted Proxmox installation.** If the container exists and setup stopped after writing its settings, run `pct list` on the host. Find `p0code-relay` and enter it with `pct enter ID`, replacing ID with its number. Inside that container, run the Debian command above with `RELAY_ADMIN_USER=admin` before `bash`. This installs missing packages such as `libatomic1`, reuses the saved hostname, and prompts for the password if admin was never created.
 
 Both take their answers from the environment too (`RELAY_HOST`, `RELAY_ACME_EMAIL`,
 `RELAY_ADMIN_USER`, and on Proxmox `CTID`, `STORAGE`, `BRIDGE`, `IP`, `GATEWAY`, `CORES`, `MEMORY`,

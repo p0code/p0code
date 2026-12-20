@@ -1135,3 +1135,19 @@ it("requires relay configuration and access scopes consistently on WS RPC", () =
     AuthTerminalOperateScope,
   ]);
 });
+
+it("keeps provider-wide cloud agents out of shared thread access", () => {
+  for (const method of [
+    WS_METHODS.cloudAgentsAccount,
+    WS_METHODS.cloudAgentsList,
+    WS_METHODS.cloudAgentsGet,
+  ]) {
+    expect(requiredScopesForRpcCall(method, {})).toEqual([AuthProvidersManageScope]);
+  }
+  for (const method of [WS_METHODS.cloudAgentsLaunch, WS_METHODS.cloudAgentsFollowUp]) {
+    expect(requiredScopesForRpcCall(method, {})).toEqual([
+      AuthProvidersManageScope,
+      AuthOrchestrationOperateScope,
+    ]);
+  }
+});
