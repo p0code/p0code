@@ -5279,6 +5279,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : null;
     // Recheck after serialization so a concurrent edit or queued turn cannot be overwritten.
     const expected = command.type === "provider.switch" ? command.accountSwitchFrom : undefined;
+    const accountSwitchingAllowed =
+      expected === undefined
+        ? Effect.succeed(true)
+        : serverSettings.getSettings.pipe(
+            Effect.orDie,
+            Effect.map(
+              (settings) =>
+                settings.agentAccountSwitchingEnabled &&
+                (expected.outsideClient !== true ||
+                  settings.agentAccountSwitchingForOutsideClientsEnabled),
+            ),
+          );
     if (
       (command.type === "thread.model-selection.set" &&
         command.expectedSelection !== undefined &&
@@ -5289,7 +5301,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           thread.projectId !== expected.projectId ||
           !Equal.equals(thread.updatedAt, expected.updatedAt) ||
           !Equal.equals(thread.modelSelection, expected.selection) ||
-          !(yield* serverSettings.getSettings.pipe(Effect.orDie)).agentAccountSwitchingEnabled))
+          !(yield* accountSwitchingAllowed)))
     ) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,

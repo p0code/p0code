@@ -101,6 +101,9 @@ p0code.
   `projectId` or `threadId`.
 - To list threads across projects, call `t3_thread_list` with
   `allProjects: true`, or use `t3_thread_search`.
+- A directly connected full-access client can call `t3_thread_switch_account` only when the
+  machine also enables both account-switching Labs settings. See
+  [Switch another thread’s account](./agent-account-switching.md).
 
 ## Claude Code
 

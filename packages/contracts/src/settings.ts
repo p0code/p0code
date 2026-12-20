@@ -1834,6 +1834,13 @@ export const ServerSettings = Schema.Struct({
   agentAccountSwitchingEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  /**
+   * Beta: also allow directly connected full-access outside MCP clients to switch another idle
+   * local thread's account. Requires `agentAccountSwitchingEnabled`.
+   */
+  agentAccountSwitchingForOutsideClientsEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   permissionReviewerEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: durable workflows from the workflows folder of the T3 home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -2570,6 +2577,7 @@ export const ServerSettingsPatch = Schema.Struct({
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   agentAccountSwitchingEnabled: Schema.optionalKey(Schema.Boolean),
+  agentAccountSwitchingForOutsideClientsEnabled: Schema.optionalKey(Schema.Boolean),
   permissionReviewerEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
@@ -2697,7 +2705,12 @@ export function requiredScopesForServerSettingsPatch(
   let changesRelayConfigure = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (
+      key === "requireConnectDeviceApproval" ||
+      key === "enablePreviewTunnel" ||
+      key === "agentAccountSwitchingEnabled" ||
+      key === "agentAccountSwitchingForOutsideClientsEnabled"
+    ) {
       changesAccess = true;
     } else if (key === "publicTunnels") {
       const publicTunnels = value as NonNullable<ServerSettingsPatch["publicTunnels"]>;
