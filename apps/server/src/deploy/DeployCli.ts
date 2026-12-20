@@ -262,10 +262,17 @@ export const make = Effect.fn("DeployCli.make")(function* (
     Effect.orElseSucceed(() => failed),
   );
 
-  const status = Effect.fn("DeployCli.status")(function* (): Effect.fn.Return<DeployCliStatus> {
+  const status = Effect.fn("DeployCli.status")(function* (
+    linkedSubject?: string,
+  ): Effect.fn.Return<DeployCliStatus> {
     const session = yield* probe(undefined);
     if (session.state !== "signed-in") return session;
-    return { state: "signed-in", label: session.label, teamId: session.teamId };
+    return {
+      state: "signed-in",
+      label: session.label,
+      teamId: session.teamId,
+      ...(linkedSubject === undefined ? {} : { matchesAccount: session.subject === linkedSubject }),
+    };
   });
 
   const login = Effect.fn("DeployCli.login")(

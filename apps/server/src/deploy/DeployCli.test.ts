@@ -117,6 +117,8 @@ describe("deploy CLI authentication", () => {
             teamId: "team_test",
           };
 
+          expect(yield* cli.status(identity.subject)).toMatchObject({ matchesAccount: true });
+          expect(yield* cli.status("another-subject")).toMatchObject({ matchesAccount: false });
           const api = HttpClient.make((request) =>
             Effect.sync(() => {
               expect(request.headers.authorization).toBe(`Bearer ${token}`);
