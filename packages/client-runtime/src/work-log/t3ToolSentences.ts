@@ -1193,6 +1193,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Use\nUsing\nUsed\na desktop app",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Using a desktop app",
+            completed: "Used a desktop app",
+            failed: "Failed to use a desktop app",
+            declined: "Declined to use a desktop app",
+            stopped: "Stopped using a desktop app",
+            other: "Using a desktop app",
+          },
+        )}`,
+    },
+  ],
+  [
     "Run\nRunning\nRequested a run of\na scheduled task",
     {
       detail: ({ status }: { status: string }) =>

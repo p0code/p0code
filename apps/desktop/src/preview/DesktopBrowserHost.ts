@@ -1022,9 +1022,15 @@ export const make = Effect.gen(function* () {
       const command = decodeCommand(line);
       if (Option.isNone(command)) return;
       const message = command.value;
-      if (message.type === "computerUse") {
+      if (message.type === "computerUseV2") {
         // A local approval must never block turn-end notifications or the preview IPC loop.
-        void computer.handle(message).then(emit);
+        void computer
+          .handle(message, (requestId) => emit({ type: "computerUseReady", requestId }))
+          .then(emit);
+        return;
+      }
+      if (message.type === "authorizeComputerUse") {
+        computer.authorize(message.requestId);
         return;
       }
       if (message.type === "cancelComputerUse") {

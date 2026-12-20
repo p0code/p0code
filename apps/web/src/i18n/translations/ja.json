@@ -1636,6 +1636,26 @@
       }
     ]
   ],
+  "9f69d8b638325ac3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used a desktop app ", ["count"], " time"],
+        "other": ["Used a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
+  "557e30ec61b39cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use a desktop app ", ["count"], " time"],
+        "other": ["Tried to use a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
   "44ffe89f0d8b4186": [
     [
       "count",
@@ -4368,6 +4388,20 @@
       }
     ]
   ],
+  "aebb56ab8078f782": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Used a desktop app",
+        "declined": "Declined to use a desktop app",
+        "failed": "Failed to use a desktop app",
+        "inProgress": "Using a desktop app",
+        "other": "Using a desktop app",
+        "stopped": "Stopped using a desktop app"
+      }
+    ]
+  ],
   "b2f4351a8bff7cff": [
     [
       "status",
@@ -5242,6 +5276,7 @@
   "e302d19ce54a659b": "デバイスパネルでデバイスを開く",
   "23556f5bd5185c9e": "デバイスのスクリーンショットを撮る",
   "0cc9f1ce3cd262ed": "デバイスを閉じる",
+  "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "スケジュールタスクを実行",
   "98523561eba124b7": "キュー内のメッセージを管理",
   "d2979ed0d123c217": "保留中の質問を処理",
@@ -7780,6 +7815,7 @@
   "2015dc02d7941a79": "スクリーンショットを利用できません",
   "2011a2b6ad6ad620": [["label"], "。詳細を表示"],
   "235efc13ab0959f1": [["kind"], " ", ["label"], " を開く: ", ["title"]],
+  "da60b023e109ece8": ["画像の添付ファイル、", ["name"], "、", ["size"], "、", ["status"]],
   "d8b012879dd4aea8": ["画像の添付ファイル、", ["name"], "、", ["size"]],
   "c8cd74c7315ff2e9": ["利用できないコンテキスト、", ["label"]],
   "37f1cbba3275d771": "このインストールは正しいアーキテクチャを使用しています。",
@@ -17437,27 +17473,17 @@
   ],
   "843a39a2e2bb5c3d": "保留のままにする",
   "005a3625e6935561": "確認して有効化",
-  "80075ec4995c8c22": "Plugin shop",
-  "b03e940027881beb": "アップロードしたファイル",
   "3ab7f6aff63dbc42": "フォルダーは、サーバーのコンピューター上のデスクトップアプリにのみドロップできます。代わりに .zip または .tgz をドロップしてください。",
   "a90fe31c3a50225b": "インストール済みプラグイン",
   "c1e6e5de235e1e3b": "プラグインを再読み込み",
-  "7b8cfe6128151fe8": "GitHub URL",
-  "911e7aa492b88a01": "プラグインファイル",
-  "fc84c0cff3d3b472": "プラグインフォルダー",
-  "607045576d4a95cb": "プラグインを追加",
   "5c218185e5a3ace2": "プラグインのフォルダーまたは .zip をここにドロップして追加します。",
   "4ded69266072369e": "処理中…",
   "582e155f909e9bc4": "プラグインを読み込み中…",
-  "844d5b8a771fc6ce": "プラグインを選択してください。ソースはサーバー上でビルドされ、数分かかることがあります。有効化の前に機能を確認します。",
-  "edc701b9676bf2d8": "GitHub URL",
-  "82dbebde5fac782f": "ローカルフォルダーまたはファイル",
-  "b848773fd942cc02": "インストール",
-  "7c5b42bcaab248a3": "プラグインのフォルダーを選ぶか、.zip または .tgz をアップロードしてください。ソースフォルダーは、サーバーのコンピューターで選んだ場合のみビルドされます。アップロードしたファイルは選択中のサーバーに送信されます。",
   "5cdacf538fb66959": "プラグインを削除しますか？",
   "219aef1fe73fd0d4": "プラグインのコードを削除します。明示的に削除を選ばない限り、データとシークレットは保持されます。",
   "f6226b88dc9641d0": "プラグインのデータとシークレットも完全に削除",
   "0ecbc06131563933": ["Could not link ", ["name"], "."],
+  "80075ec4995c8c22": "Plugin shop",
   "8a2df12fe830b382": "Refresh the shop",
   "f685419a72b32456": "Search the shop",
   "20f25c9cee503e5c": "All categories",
@@ -17503,13 +17529,16 @@
     " shop entries were skipped because they failed p0code's catalog checks."
   ],
   "9bcbbdbfc831a97e": "Installed only",
+  "3a8be1890efdcada": "Add local plugin",
   "e47ee13f8c417c3a": "Shop plugins are not audited. p0code checks every download and asks before any plugin code runs.",
   "45333ce1140c212a": "Loading the shop…",
+  "9f916dab28f2783c": "The plugin shop catalog is unavailable. You can still add a local plugin.",
   "90bf2fc7bc9f493d": "No plugins match these filters.",
   "c6842edc17a7aa6f": "This plugin asks for no special permissions.",
   "a48d1fd4287ed3bc": "Turned on. Set up opens Settings → Deploy, where its accounts and targets live.",
   "962645a5c0261966": "Set up turns it on and opens Settings → Deploy, where its accounts and targets live.",
   "5c174688fdb31c00": "インストール済み",
+  "b848773fd942cc02": "インストール",
   "12cf38749d105839": "Source repository",
   "cc0e82d6578ff61e": "Uninstall",
   "c8d6296584b7a685": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
@@ -17517,6 +17546,14 @@
   "fecaaa56877010c1": "Enter this code in the browser:",
   "2c5ad3233c3687d6": "サインイン済み",
   "2da10feda785e931": "Not signed in",
+  "b03e940027881beb": "アップロードしたファイル",
+  "911e7aa492b88a01": "プラグインファイル",
+  "fc84c0cff3d3b472": "プラグインフォルダー",
+  "7b8cfe6128151fe8": "GitHub URL",
+  "844d5b8a771fc6ce": "プラグインを選択してください。ソースはサーバー上でビルドされ、数分かかることがあります。有効化の前に機能を確認します。",
+  "82dbebde5fac782f": "ローカルフォルダーまたはファイル",
+  "edc701b9676bf2d8": "GitHub URL",
+  "7c5b42bcaab248a3": "プラグインのフォルダーを選ぶか、.zip または .tgz をアップロードしてください。ソースフォルダーは、サーバーのコンピューターで選んだ場合のみビルドされます。アップロードしたファイルは選択中のサーバーに送信されます。",
   "60b330d6c0b5f65c": "プラグイン",
   "f795f6961cd9be66": "Plugins view",
   "9c63fb0666f25bb6": "このバージョンを実行している環境に接続すると、そのプラグインを管理できます。",
@@ -20784,7 +20821,7 @@
   "872bcf0a8d4da9f4": "使用量の上限を表示",
   "88e0bb26bc52a0b5": "Managing plugins requires owner access on this environment.",
   "c0827280c32cea24": "このプラグインをソースからビルドできませんでした。サーバーには git、Node、pnpm が必要です。詳細はサーバーログを確認してください。",
-  "460a8b5e5b26daa1": "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",
+  "e9afea4b54bd1838": "The plugin shop is unavailable. Check the server's internet connection, then Refresh.",
   "ed9c01993d390106": "This plugin is already up to date.",
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "チェックサムが一致しません。再ダウンロードするか、作者に連絡してください。何も有効化されていません。",

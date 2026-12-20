@@ -1767,6 +1767,26 @@
       }
     ]
   ],
+  "9f69d8b638325ac3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used a desktop app ", ["count"], " time"],
+        "other": ["Used a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
+  "557e30ec61b39cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use a desktop app ", ["count"], " time"],
+        "other": ["Tried to use a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
   "44ffe89f0d8b4186": [
     [
       "count",
@@ -4675,6 +4695,20 @@
       }
     ]
   ],
+  "aebb56ab8078f782": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Used a desktop app",
+        "declined": "Declined to use a desktop app",
+        "failed": "Failed to use a desktop app",
+        "inProgress": "Using a desktop app",
+        "other": "Using a desktop app",
+        "stopped": "Stopped using a desktop app"
+      }
+    ]
+  ],
   "b2f4351a8bff7cff": [
     [
       "status",
@@ -5550,6 +5584,7 @@
   "e302d19ce54a659b": "Abrir um dispositivo no painel Dispositivo",
   "23556f5bd5185c9e": "Fazer uma captura de tela do dispositivo",
   "0cc9f1ce3cd262ed": "Fechar um dispositivo",
+  "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Executar uma tarefa agendada",
   "98523561eba124b7": "Gerenciar mensagens na fila",
   "d2979ed0d123c217": "Tratar perguntas pendentes",
@@ -8274,6 +8309,7 @@
   "2015dc02d7941a79": "Captura de tela indisponível",
   "2011a2b6ad6ad620": [["label"], ". Mostrar detalhes"],
   "235efc13ab0959f1": ["Abrir ", ["kind"], " ", ["label"], ": ", ["title"]],
+  "da60b023e109ece8": ["Imagem anexada, ", ["name"], ", ", ["size"], ", ", ["status"]],
   "d8b012879dd4aea8": ["Imagem anexada, ", ["name"], ", ", ["size"]],
   "c8cd74c7315ff2e9": ["Contexto indisponível, ", ["label"]],
   "37f1cbba3275d771": "Esta instalação usa a arquitetura correta.",
@@ -18303,27 +18339,17 @@
   ],
   "843a39a2e2bb5c3d": "Manter preparado",
   "005a3625e6935561": "Confirmar e ativar",
-  "80075ec4995c8c22": "Plugin shop",
-  "b03e940027881beb": "Arquivo enviado",
   "3ab7f6aff63dbc42": "Pastas só podem ser soltas no app para desktop no computador do servidor. Solte um .zip ou .tgz.",
   "a90fe31c3a50225b": "Plugins instalados",
   "c1e6e5de235e1e3b": "Atualizar lista de plugins",
-  "7b8cfe6128151fe8": "URL do GitHub",
-  "911e7aa492b88a01": "Arquivos do plugin",
-  "fc84c0cff3d3b472": "Pasta do plugin",
-  "607045576d4a95cb": "Adicionar plugin",
   "5c218185e5a3ace2": "Solte aqui uma pasta de plugin ou um .zip para adicioná-lo.",
   "4ded69266072369e": "Trabalhando…",
   "582e155f909e9bc4": "Carregando plugins…",
-  "844d5b8a771fc6ce": "Escolha um plugin. O código-fonte é compilado no servidor, o que pode levar alguns minutos. Você revisará as capacidades antes da ativação.",
-  "edc701b9676bf2d8": "URL do GitHub",
-  "82dbebde5fac782f": "Pasta ou arquivo local",
-  "b848773fd942cc02": "Instalar",
-  "7c5b42bcaab248a3": "Escolha uma pasta de plugin ou envie um .zip ou .tgz. Pastas de código-fonte só são compiladas quando escolhidas no computador do servidor. Os arquivos enviados vão para o servidor selecionado.",
   "5cdacf538fb66959": "Remover plugin?",
   "219aef1fe73fd0d4": "O código do plugin será removido. Seus dados e segredos serão mantidos, a menos que você escolha excluí-los explicitamente.",
   "f6226b88dc9641d0": "Também excluir permanentemente os dados e segredos do plugin",
   "0ecbc06131563933": ["Could not link ", ["name"], "."],
+  "80075ec4995c8c22": "Plugin shop",
   "8a2df12fe830b382": "Refresh the shop",
   "f685419a72b32456": "Search the shop",
   "20f25c9cee503e5c": "All categories",
@@ -18369,13 +18395,16 @@
     " shop entries were skipped because they failed p0code's catalog checks."
   ],
   "9bcbbdbfc831a97e": "Installed only",
+  "3a8be1890efdcada": "Add local plugin",
   "e47ee13f8c417c3a": "Shop plugins are not audited. p0code checks every download and asks before any plugin code runs.",
   "45333ce1140c212a": "Loading the shop…",
+  "9f916dab28f2783c": "The plugin shop catalog is unavailable. You can still add a local plugin.",
   "90bf2fc7bc9f493d": "No plugins match these filters.",
   "c6842edc17a7aa6f": "This plugin asks for no special permissions.",
   "a48d1fd4287ed3bc": "Turned on. Set up opens Settings → Deploy, where its accounts and targets live.",
   "962645a5c0261966": "Set up turns it on and opens Settings → Deploy, where its accounts and targets live.",
   "5c174688fdb31c00": "Instalado",
+  "b848773fd942cc02": "Instalar",
   "12cf38749d105839": "Source repository",
   "cc0e82d6578ff61e": "Uninstall",
   "c8d6296584b7a685": "No release of this plugin works with this p0code version. Update p0code or ask the author for a compatible release.",
@@ -18383,6 +18412,14 @@
   "fecaaa56877010c1": "Enter this code in the browser:",
   "2c5ad3233c3687d6": "Conectado",
   "2da10feda785e931": "Not signed in",
+  "b03e940027881beb": "Arquivo enviado",
+  "911e7aa492b88a01": "Arquivos do plugin",
+  "fc84c0cff3d3b472": "Pasta do plugin",
+  "7b8cfe6128151fe8": "URL do GitHub",
+  "844d5b8a771fc6ce": "Escolha um plugin. O código-fonte é compilado no servidor, o que pode levar alguns minutos. Você revisará as capacidades antes da ativação.",
+  "82dbebde5fac782f": "Pasta ou arquivo local",
+  "edc701b9676bf2d8": "URL do GitHub",
+  "7c5b42bcaab248a3": "Escolha uma pasta de plugin ou envie um .zip ou .tgz. Pastas de código-fonte só são compiladas quando escolhidas no computador do servidor. Os arquivos enviados vão para o servidor selecionado.",
   "60b330d6c0b5f65c": "Plugins",
   "f795f6961cd9be66": "Plugins view",
   "9c63fb0666f25bb6": "Conecte um ambiente com esta versão para gerenciar os plugins dele.",
@@ -21693,7 +21730,7 @@
   "872bcf0a8d4da9f4": "Mostrar limites de uso",
   "88e0bb26bc52a0b5": "Managing plugins requires owner access on this environment.",
   "c0827280c32cea24": "Não foi possível compilar este plugin a partir do código-fonte. O servidor precisa de git, Node e pnpm; o log do servidor tem os detalhes.",
-  "460a8b5e5b26daa1": "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",
+  "e9afea4b54bd1838": "The plugin shop is unavailable. Check the server's internet connection, then Refresh.",
   "ed9c01993d390106": "This plugin is already up to date.",
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "A soma de verificação não confere. Baixe novamente ou contate o autor. Nada foi ativado.",
