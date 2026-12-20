@@ -29,7 +29,7 @@ export interface ProfileActivityCounts {
   readonly working: number;
 }
 
-export const EMPTY_PROFILE_ACTIVITY: ProfileActivityCounts = {
+const EMPTY_PROFILE_ACTIVITY: ProfileActivityCounts = {
   needsYou: 0,
   failed: 0,
   done: 0,
@@ -73,7 +73,7 @@ export function classifyProfileActivity(
 }
 
 /** Whether a thread would show if `profileId` were the active profile. */
-export function isThreadInProfile(
+function isThreadInProfile(
   thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "projectId">,
   profileId: AccountProfileId,
   visibility: Omit<ActiveProfileThreadVisibility, "hiddenEnvironments" | "hiddenProjectKeys">,

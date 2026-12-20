@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveProjectFaviconColorScheme } from "./projectFaviconColorScheme.ts";
+import {
+  resolveProjectFaviconColorScheme,
+  resolveSvgColorScheme,
+} from "./projectFaviconColorScheme.ts";
 
 const svgDataUrl = (svg: string) =>
   `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
@@ -10,6 +13,11 @@ const decode = (dataUrl: string) =>
 const PATH = `<path d="M 40 220 L 220 40 L 400 220 L 220 400 Z"/>`;
 // Strokes with currentColor and switches the root color per scheme with @media.
 const ISSUE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 440" fill="none" stroke="currentColor" stroke-width="9"><style>:root{color:#111827}@media(prefers-color-scheme:dark){:root{color:#F8FAFC}}</style>${PATH}</svg>`;
+
+it("resolving an SVG twice does not duplicate the root color", () => {
+  const resolved = resolveSvgColorScheme(ISSUE_ICON, "dark");
+  expect(resolveSvgColorScheme(resolved, "dark")).toBe(resolved);
+});
 
 describe("resolveProjectFaviconColorScheme", () => {
   it("gives the root the dark color the stylesheet picks in dark mode", () => {
