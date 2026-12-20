@@ -1,25 +1,34 @@
 import type { AccountProfileId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { EllipsisIcon } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState, type RefObject } from "react";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { setActiveAccountProfile } from "../../state/accountProfiles";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useProfileActivity } from "./useProfileActivity";
+import { useProfileSwipe } from "./useProfileSwipe";
 
 const ProfileEditor = lazy(() => import("./ProfileEditor"));
 
-export function SidebarAccountProfileToggle() {
+export function SidebarAccountProfileToggle({
+  contentRef,
+}: {
+  contentRef?: RefObject<HTMLDivElement | null>;
+}) {
   const enabled = usePrimarySettings((settings) => settings.accountProfiles.length > 0);
-  return enabled ? <ProfileSwitches /> : null;
+  return enabled ? <ProfileSwitches contentRef={contentRef} /> : null;
 }
 function reveal(node: HTMLElement | null) {
   if (node?.parentElement && node.parentElement.scrollWidth > node.parentElement.clientWidth)
     node.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
-function ProfileSwitches() {
+function ProfileSwitches({
+  contentRef,
+}: {
+  contentRef: RefObject<HTMLDivElement | null> | undefined;
+}) {
   const [editing, setEditing] = useState<AccountProfileId | null>(null);
   const [pendingId, setPendingId] = useState<AccountProfileId | null>(null);
   const switching = useRef(false);
@@ -40,6 +49,13 @@ function ProfileSwitches() {
     });
   };
   const current = accountProfiles.findIndex((p) => p.id === activeAccountProfileId);
+  const count = accountProfiles.length;
+  useProfileSwipe(count > 1 && environmentId ? contentRef : null, (step) => {
+    if (editing || count < 2) return;
+    const next =
+      accountProfiles[current < 0 ? (step > 0 ? 0 : count - 1) : (current + step + count) % count];
+    if (next) select(next.id);
+  });
   const selected = accountProfiles[current] ?? accountProfiles[0];
   if (!environmentId || !selected) return null;
   return (

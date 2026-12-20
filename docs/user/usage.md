@@ -236,6 +236,10 @@ always wins. Once an environment has two or more profiles, switch profiles from 
 profile toggle, the command palette (**Switch account profile**), `mod+alt+shift+p`, or
 **Settings → Providers** on mobile.
 
+Swipe horizontally with two fingers over the sidebar thread list to cycle through profiles.
+Swiping past the last profile returns to the first. Horizontal scrolling inside a nested
+list stays within that list.
+
 On desktop, right-click a profile to edit it without switching. The **…** button opens
 the active profile's settings, where you can add another profile. Hover over an inactive
 profile for its activity counts. The dot shows the highest priority activity, in order

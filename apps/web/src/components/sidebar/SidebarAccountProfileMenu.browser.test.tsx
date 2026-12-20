@@ -1,3 +1,5 @@
+import { createRef } from "react";
+import { HistorySwipeNavigation } from "../HistorySwipeNavigation";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -13,6 +15,7 @@ vi.mock("../../hooks/useSettings", () => ({
     accountProfiles: [
       { id: "personal", name: "Personal" },
       { id: "school", name: "School" },
+      { id: "work", name: "Work" },
     ],
     activeAccountProfileId: "personal",
   }),
@@ -53,4 +56,26 @@ it("shows other profiles' activity and lets you edit one without switching", asy
   await school.click({ button: "right" });
   await expect.element(page.getByText("Editing school")).toBeVisible();
   expect(switchProfile).not.toHaveBeenCalled();
+});
+
+const navigateHistory = vi.hoisted(() => vi.fn());
+vi.mock("../../navigationHistory", () => ({ canNavigateHistory: () => true, navigateHistory }));
+
+it("wraps from the first profile to the last without also navigating history", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  switchProfile.mockReset().mockResolvedValue(undefined);
+  const contentRef = createRef<HTMLDivElement>();
+  await using _screen = await render(
+    <>
+      <HistorySwipeNavigation />
+      <div ref={contentRef}>Threads</div>
+      <SidebarAccountProfileToggle contentRef={contentRef} />
+    </>,
+  );
+  const content = contentRef.current!;
+  for (const deltaX of [-130, 0, -80, 0]) {
+    content.dispatchEvent(new WheelEvent("wheel", { deltaX, bubbles: true, cancelable: true }));
+  }
+  expect(switchProfile).toHaveBeenCalledExactlyOnceWith("local", "work");
+  expect(navigateHistory).not.toHaveBeenCalled();
 });
