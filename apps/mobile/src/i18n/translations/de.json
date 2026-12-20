@@ -12969,5 +12969,10 @@
   "729aee320c60dae6": "Alle ausblenden",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "ab8c13ed56c1c28b": "Nächsten Prompt vorschlagen",
+  "ee38fbfe553dc9f0": "Nach einer Runde eine vorhergesagte nächste Nachricht im leeren Eingabefeld anzeigen, sofern der Anbieter das unterstützt. Im Web und auf dem Desktop übernimmt Tab sie. Jede ist eine zusätzliche gecachte Anfrage in deinem Tarif. Offene Threads übernehmen eine Änderung eventuell erst nach einem Neustart.",
+  "df8a013dbb54d56e": "nächsten prompt vorschlagen",
+  "a68b70b8c6e78dfc": "tab-vervollständigung",
+  "04e194d3cc7ae81e": "autovervollständigung"
 }
