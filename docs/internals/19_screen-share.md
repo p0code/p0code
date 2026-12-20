@@ -12,10 +12,19 @@ codes and opt-in pairing through the authenticated environment. User-facing beha
   who asked without trusting the viewer's name or exposing credentials. Both RPCs need
   `preview:operate`; `screenShareEnabled` gates every subscribe and send. Turning that Labs setting
   off stops every live session, not only new ones.
+- **The share code names its environment explicitly.** A host code encodes the connected host
+  environment id with the random session id. The viewer resolves that environment only among the
+  environments already connected on its computer, with no fallback to the primary or local
+  environment. The subscription and every send stay pinned to that exact environment, and a
+  disconnected pinned environment fails closed and tears the pairing down.
 - **Signals cross the desktop boundary without credentials.** The desktop share panel talks to
   the main process, which hands the subscribe/send command to the authenticated app renderer
   (`ScreenShareRelayCoordinator`). The renderer uses its existing env connection. If the renderer
   disconnects, the bridge closes every panel subscription so active pairings end too.
+- **Relay-only end reasons stay relay-only.** Peer signals cannot send `host-stopped`,
+  `viewer-disconnected`, `relay-closed` or `sharing-disabled`, so a peer cannot forge a relay
+  closure. The relay also resets a session's signal budget when its viewer leaves or drops, so a
+  new viewer is not throttled by the previous one.
 - **The host's panel is the authority.** The existing share panel owns the manual exchange codes,
   explicit host acceptance of signed-in viewers, source selection, media, the negotiated
   `controls` channel and `computerUseV2` native approvals. Signed-in pairing only replaces the

@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 /**
  * Authenticated signalling for desktop screen sharing (docs/internals/19_screen-share.md).
@@ -34,25 +34,56 @@ export const ScreenShareEndReason = Schema.Literals([
 ]);
 export type ScreenShareEndReason = typeof ScreenShareEndReason.Type;
 
+/**
+ * End reasons a peer panel may send. Relay closures, disconnects and host stops are emitted only
+ * by the relay itself, so a peer cannot forge them to make the other side believe the relay closed.
+ */
+export const ScreenSharePeerEndReason = Schema.Literals([
+  "host-declined",
+  "view-request-unanswered",
+  "viewer-left",
+  "connection-lost",
+  "connect-failed",
+  "connect-timeout",
+  "source-ended",
+]);
+export type ScreenSharePeerEndReason = typeof ScreenSharePeerEndReason.Type;
+export const isScreenSharePeerEndReason = Schema.is(ScreenSharePeerEndReason);
+
 const ViewerName = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
 
-/** Signals the authenticated relay carries between the host and one viewer. */
-export const ScreenShareSignal = Schema.Union([
+const ScreenShareJoinSignal = Schema.Struct({
+  type: Schema.Literal("join"),
+  viewerName: ViewerName,
+});
+const ScreenShareOfferSignal = Schema.Struct({ type: Schema.Literal("offer"), sdp: Sdp });
+const ScreenShareAnswerSignal = Schema.Struct({ type: Schema.Literal("answer"), sdp: Sdp });
+
+/** Signals a peer may send into the authenticated relay. */
+export const ScreenSharePeerSignal = Schema.Union([
   /** Viewer asks the host to view. */
-  Schema.Struct({ type: Schema.Literal("join"), viewerName: ViewerName }),
+  ScreenShareJoinSignal,
   /** Host accepted the viewer and chose a source: the complete, non-trickled offer. */
-  Schema.Struct({ type: Schema.Literal("offer"), sdp: Sdp }),
-  Schema.Struct({ type: Schema.Literal("answer"), sdp: Sdp }),
-  Schema.Struct({ type: Schema.Literal("end"), reason: ScreenShareEndReason }),
+  ScreenShareOfferSignal,
+  ScreenShareAnswerSignal,
+  Schema.Struct({ type: Schema.Literal("end"), reason: ScreenSharePeerEndReason }),
 ]);
-export type ScreenShareSignal = typeof ScreenShareSignal.Type;
+export type ScreenSharePeerSignal = typeof ScreenSharePeerSignal.Type;
+
+/** Backwards-compatible name for the signal a peer sends. */
+export const ScreenShareSignal = ScreenSharePeerSignal;
+export type ScreenShareSignal = ScreenSharePeerSignal;
 
 /** A signal as delivered: the relay stamps who sent it, which the sender cannot choose. */
 export const ScreenShareDelivery = Schema.Struct({
   /** A short, stable tag for the sender's authenticated session, shown to the host. */
   fromSession: TrimmedNonEmptyString.check(Schema.isMaxLength(32)),
   signal: Schema.Union([
-    ScreenShareSignal,
+    ScreenShareJoinSignal,
+    ScreenShareOfferSignal,
+    ScreenShareAnswerSignal,
+    /** From either peer or the relay; the relay alone may emit its closure reasons. */
+    Schema.Struct({ type: Schema.Literal("end"), reason: ScreenShareEndReason }),
     /** From the relay only: this subscription is live and may send. */
     Schema.Struct({ type: Schema.Literal("ready") }),
   ]),
@@ -65,11 +96,19 @@ export const ScreenShareSubscribeInput = Schema.Struct({
 });
 export type ScreenShareSubscribeInput = typeof ScreenShareSubscribeInput.Type;
 
+/** What the desktop share panel asks main to subscribe to, including the encoded environment. */
+export const ScreenSharePanelSubscribeInput = Schema.Struct({
+  sessionId: ScreenShareSessionId,
+  role: ScreenShareRole,
+  environmentId: EnvironmentId,
+});
+export type ScreenSharePanelSubscribeInput = typeof ScreenSharePanelSubscribeInput.Type;
+
 export const ScreenShareSendInput = Schema.Struct({
   sessionId: ScreenShareSessionId,
   /** The role that receives this signal. */
   to: ScreenShareRole,
-  signal: ScreenShareSignal,
+  signal: ScreenSharePeerSignal,
 });
 export type ScreenShareSendInput = typeof ScreenShareSendInput.Type;
 
@@ -79,6 +118,7 @@ export const ScreenShareRelayFailureReason = Schema.Literals([
   "taken",
   "busy",
   "rate-limited",
+  "invalid-signal",
 ]);
 export type ScreenShareRelayFailureReason = typeof ScreenShareRelayFailureReason.Type;
 
@@ -88,6 +128,7 @@ const RELAY_FAILURE_MESSAGES: Record<ScreenShareRelayFailureReason, string> = {
   taken: "Someone else already has that role in this share.",
   busy: "Too many shares are open on this environment.",
   "rate-limited": "Too many messages. Try again in a moment.",
+  "invalid-signal": "That pairing signal is not allowed.",
 };
 
 export class ScreenShareRelayError extends Schema.TaggedError<ScreenShareRelayError>()(
@@ -108,12 +149,20 @@ export const ScreenShareRelayCommand = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("subscribe"),
     subscriptionId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+    /** The environment selected by the share code; the subscription is pinned to it. */
+    environmentId: EnvironmentId,
     input: ScreenShareSubscribeInput,
   }),
   Schema.Struct({
     type: Schema.Literal("send"),
     requestId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+    /** The environment pinned by the matching active subscription. */
+    environmentId: EnvironmentId,
     input: ScreenShareSendInput,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("host-environment"),
+    requestId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
   }),
   Schema.Struct({
     type: Schema.Literal("unsubscribe"),
@@ -139,6 +188,13 @@ export const ScreenShareRelayEvent = Schema.Union([
     type: Schema.Literal("send-result"),
     requestId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
     ok: Schema.Boolean,
+    message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("host-environment-result"),
+    requestId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+    /** The connected environment a new host share code should pin to, or null when unavailable. */
+    environmentId: Schema.NullOr(EnvironmentId),
     message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
   }),
 ]);

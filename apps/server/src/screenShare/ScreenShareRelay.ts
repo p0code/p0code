@@ -5,6 +5,7 @@
  * Sessions live only as long as the host's subscription; nothing is stored.
  */
 import {
+  isScreenSharePeerEndReason,
   type ScreenShareDelivery,
   type ScreenShareEndReason,
   ScreenShareRelayError,
@@ -101,6 +102,8 @@ export const make = Effect.sync(() => {
         if (session.viewer) endPeer(session.viewer, "host-stopped");
       } else if (role === "viewer" && session.viewer === peer) {
         session.viewer = undefined;
+        // A new viewer starts with a fresh signal budget after the last one leaves or drops.
+        session.signals = 0;
         // A dropped viewer revokes the host's active share, as an explicit leave does.
         Queue.offerUnsafe(session.host.queue, relayEnd("viewer-disconnected"));
       }
@@ -125,6 +128,9 @@ export const make = Effect.sync(() => {
       // Only the session's own subscribers may speak in it.
       if (!sender || sender.authSession !== authSessionId || !recipient)
         return Effect.fail(new ScreenShareRelayError({ reason: "not-found" }));
+      // Relay closures and disconnects are relay-only; a peer may not forge them.
+      if (input.signal.type === "end" && !isScreenSharePeerEndReason(input.signal.reason))
+        return Effect.fail(new ScreenShareRelayError({ reason: "invalid-signal" }));
       if (++session.signals > MAX_SIGNALS_PER_SESSION)
         return Effect.fail(new ScreenShareRelayError({ reason: "rate-limited" }));
       Queue.offerUnsafe(recipient.queue, {

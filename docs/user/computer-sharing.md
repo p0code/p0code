@@ -6,8 +6,8 @@ Open **View → Share computer…** on both computers. Sharing starts off. This 
 
 Both desktop clients must be signed in to the same environment, and the environment's owner turns on **Settings → Labs → Screen sharing**. This is opt-in and off by default.
 
-1. On the host, choose **Host with sign-in** and send the short share code to the viewer.
-2. On the viewer, enter the share code and a name under **Join with sign-in** and choose **Join with sign-in**.
+1. On the host, choose **Host with sign-in** and send the short share code to the viewer. The code names the host's environment.
+2. On the viewer, make sure that environment is already connected on this computer, then enter the share code and a name under **Join with sign-in** and choose **Join with sign-in**. Other connected environments are never tried as a fallback.
 3. The host sees the request with the viewer's name and a short tag for their signed-in session. Choose **Accept viewer** to continue, or **Decline**. Nothing is shared until the host accepts.
 4. The host selects a window or screen and clicks **Allow viewing**, then optionally grants control as described below.
 

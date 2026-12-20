@@ -1,4 +1,7 @@
+import { EnvironmentId, type ScreenShareSessionId } from "@t3tools/contracts";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+
+import { encodeScreenShareCode } from "./computerUse/ScreenShareCode.ts";
 
 const state = vi.hoisted(() => {
   const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -19,6 +22,13 @@ vi.mock("electron", () => ({
 
 import "./share-preload.ts";
 
+const secondaryEnvironment = EnvironmentId.make("environment-secondary");
+const sessionId = "abcdefghijklmnopqrstuv";
+const shareCode = encodeScreenShareCode({
+  sessionId: sessionId as ScreenShareSessionId,
+  environmentId: secondaryEnvironment,
+});
+
 let lastConnection:
   | {
       addTransceiver: ReturnType<typeof vi.fn>;
@@ -32,6 +42,20 @@ function element<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
   if (!node) throw new Error(`Missing element #${id}`);
   return node as T;
+}
+
+function mockHostAndSubscribe() {
+  state.invoke.mockImplementation(async (channel) => {
+    if (channel === "share-relay-host") {
+      return {
+        ok: true,
+        code: shareCode,
+        sessionId,
+        environmentId: secondaryEnvironment,
+      };
+    }
+    return { ok: true };
+  });
 }
 
 beforeEach(() => {
@@ -122,8 +146,8 @@ it("keeps manual pairing independent of the signed-in relay", async () => {
   expect(state.send).not.toHaveBeenCalledWith("share-stop");
 });
 
-it("hosts signed-in pairing and waits for explicit acceptance before offering", async () => {
-  state.invoke.mockResolvedValue({ ok: true });
+it("hosts signed-in pairing with the connected environment encoded in the share code", async () => {
+  mockHostAndSubscribe();
   element<HTMLButtonElement>("relay-host").click();
   await vi.waitFor(() =>
     expect(state.invoke).toHaveBeenCalledWith("share-relay-subscribe", expect.any(Object)),
@@ -131,11 +155,15 @@ it("hosts signed-in pairing and waits for explicit acceptance before offering", 
   const subscribeCall = state.invoke.mock.calls.find(
     ([channel]) => channel === "share-relay-subscribe",
   );
-  expect(subscribeCall?.[1]).toMatchObject({
+  expect(subscribeCall?.[1]).toEqual({
+    sessionId,
     role: "host",
-    sessionId: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+    environmentId: secondaryEnvironment,
   });
+  expect(element<HTMLTextAreaElement>("relay-code").value).toBe(shareCode);
   expect(element<HTMLElement>("relay-outbox").hidden).toBe(false);
+  expect(element<HTMLElement>("relay-join-box").hidden).toBe(true);
+  expect(window.getComputedStyle(element("relay-join-box")).display).toBe("none");
   expect(lastConnection?.addTransceiver).not.toHaveBeenCalled();
 
   state.listeners.get("share-relay-delivery")?.(
@@ -149,10 +177,16 @@ it("hosts signed-in pairing and waits for explicit acceptance before offering", 
   expect(element<HTMLElement>("relay-status").textContent).toContain("Sam (client-2)");
   expect(lastConnection?.addTransceiver).not.toHaveBeenCalled();
 
+  state.listeners.get("share-relay-delivery")?.(
+    {},
+    { fromSession: "client-2", signal: { type: "end", reason: "sharing-disabled" } },
+  );
+  expect(state.send).not.toHaveBeenCalledWith("share-stop");
+  expect(element<HTMLElement>("relay-request").hidden).toBe(false);
   element<HTMLButtonElement>("relay-accept").click();
   await vi.waitFor(() =>
     expect(state.invoke).toHaveBeenCalledWith("share-relay-send", {
-      sessionId: (subscribeCall?.[1] as { sessionId: string } | undefined)?.sessionId,
+      sessionId,
       to: "viewer",
       signal: { type: "offer", sdp: "local-sdp" },
     }),
@@ -162,15 +196,16 @@ it("hosts signed-in pairing and waits for explicit acceptance before offering", 
   });
 });
 
-it("joins signed-in pairing as a viewer and answers the host offer", async () => {
+it("joins signed-in pairing as a viewer using the environment from the share code", async () => {
   state.invoke.mockResolvedValue({ ok: true });
-  element<HTMLInputElement>("relay-code-in").value = "abcdefghijklmnopqrstuv";
+  element<HTMLInputElement>("relay-code-in").value = shareCode;
   element<HTMLInputElement>("relay-name").value = "Sam";
   element<HTMLButtonElement>("relay-join").click();
   await vi.waitFor(() =>
     expect(state.invoke).toHaveBeenCalledWith("share-relay-subscribe", {
-      sessionId: "abcdefghijklmnopqrstuv",
+      sessionId,
       role: "viewer",
+      environmentId: secondaryEnvironment,
     }),
   );
   state.listeners.get("share-relay-delivery")?.(
@@ -179,7 +214,7 @@ it("joins signed-in pairing as a viewer and answers the host offer", async () =>
   );
   await vi.waitFor(() =>
     expect(state.invoke).toHaveBeenCalledWith("share-relay-send", {
-      sessionId: "abcdefghijklmnopqrstuv",
+      sessionId,
       to: "host",
       signal: { type: "join", viewerName: "Sam" },
     }),
@@ -191,7 +226,7 @@ it("joins signed-in pairing as a viewer and answers the host offer", async () =>
   );
   await vi.waitFor(() =>
     expect(state.invoke).toHaveBeenCalledWith("share-relay-send", {
-      sessionId: "abcdefghijklmnopqrstuv",
+      sessionId,
       to: "host",
       signal: { type: "answer", sdp: "local-sdp" },
     }),
@@ -202,10 +237,25 @@ it("joins signed-in pairing as a viewer and answers the host offer", async () =>
   });
 });
 
-it("reports a refused signed-in subscription and leaves the manual flow available", async () => {
-  state.invoke.mockResolvedValueOnce({
-    ok: false,
-    message: "Screen sharing is off on this environment. Turn it on in Settings → Labs.",
+it("rejects legacy or malformed share codes without dialing any environment", async () => {
+  state.invoke.mockResolvedValue({ ok: true });
+  element<HTMLInputElement>("relay-code-in").value = "abcdefghijklmnopqrstuv";
+  element<HTMLInputElement>("relay-name").value = "Sam";
+  element<HTMLButtonElement>("relay-join").click();
+  expect(element<HTMLElement>("relay-status").textContent).toBe("Enter a valid share code.");
+  expect(state.invoke).not.toHaveBeenCalledWith("share-relay-subscribe", expect.anything());
+  expect(element<HTMLElement>("relay-join-box").hidden).toBe(false);
+});
+
+it("reports a refused signed-in host subscription and leaves the manual flow available", async () => {
+  state.invoke.mockImplementation(async (channel) => {
+    if (channel === "share-relay-host") {
+      return { ok: true, code: shareCode, sessionId, environmentId: secondaryEnvironment };
+    }
+    return {
+      ok: false,
+      message: "Screen sharing is off on this environment. Turn it on in Settings → Labs.",
+    };
   });
   element<HTMLButtonElement>("relay-host").click();
   await vi.waitFor(() =>
@@ -216,10 +266,28 @@ it("reports a refused signed-in subscription and leaves the manual flow availabl
   expect(element<HTMLButtonElement>("relay-host").hidden).toBe(false);
   expect(element<HTMLButtonElement>("relay-join").hidden).toBe(false);
   expect(element<HTMLButtonElement>("host").hidden).toBe(false);
+  expect(element<HTMLElement>("relay-join-box").hidden).toBe(false);
+});
+
+it("refuses to create a host code without a connected environment", async () => {
+  state.invoke.mockResolvedValueOnce({
+    ok: false,
+    message: "Sign in to p0code on this computer with a connected environment to host.",
+  });
+  element<HTMLButtonElement>("relay-host").click();
+  await vi.waitFor(() =>
+    expect(element<HTMLElement>("relay-status").textContent).toBe(
+      "Sign in to p0code on this computer with a connected environment to host.",
+    ),
+  );
+  expect(state.invoke).not.toHaveBeenCalledWith("share-relay-subscribe", expect.anything());
+  expect(element<HTMLButtonElement>("relay-host").hidden).toBe(false);
+  expect(element<HTMLElement>("relay-join-box").hidden).toBe(false);
+  expect(element<HTMLElement>("relay-outbox").hidden).toBe(true);
 });
 
 it("returns to manual choices when a signed-in subscription is refused before ready", async () => {
-  state.invoke.mockResolvedValue({ ok: true });
+  mockHostAndSubscribe();
   element<HTMLButtonElement>("relay-host").click();
   await vi.waitFor(() =>
     expect(state.invoke).toHaveBeenCalledWith("share-relay-subscribe", expect.any(Object)),
@@ -234,7 +302,7 @@ it("returns to manual choices when a signed-in subscription is refused before re
 });
 
 it("stops signed-in sharing when the authenticated connection closes after ready", async () => {
-  state.invoke.mockResolvedValue({ ok: true });
+  mockHostAndSubscribe();
   element<HTMLButtonElement>("relay-host").click();
   await vi.waitFor(() =>
     expect(state.invoke).toHaveBeenCalledWith("share-relay-subscribe", expect.any(Object)),

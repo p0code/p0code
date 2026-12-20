@@ -1,21 +1,13 @@
 // @effect-diagnostics globalTimers:off -- Renderer pairing deadline.
 import type {
+  EnvironmentId,
   ScreenShareDelivery,
   ScreenShareEndReason,
   ScreenShareSignal,
 } from "@t3tools/contracts";
+import { decodeScreenShareCode } from "./computerUse/ScreenShareCode.ts";
 import { remoteInput } from "./computerUse/ShareControl.ts";
 import { ipcRenderer as ipc } from "electron";
-
-const SESSION_CODE = /^[A-Za-z0-9_-]{22,64}$/;
-
-function newShareCode(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
 
 function endReasonText(reason: ScreenShareEndReason): string {
   switch (reason) {
@@ -47,6 +39,7 @@ function endReasonText(reason: ScreenShareEndReason): string {
 window.addEventListener("DOMContentLoaded", () => {
   document.body.innerHTML = `
 <style>
+[hidden]{display:none!important}
 body{background:#14222e;color:#eef5fb;font:14px/1.5 system-ui;margin:0;padding:0 18px 16px}
 header strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}header{position:sticky;top:0;background:#14222e;display:flex;align-items:center;justify-content:space-between;padding:14px 0;gap:10px}
 button,input,textarea,select{font:inherit;background:#243949;border:1px solid #496070;border-radius:8px;color:inherit;padding:8px;max-width:100%;box-sizing:border-box;margin:4px 0}
@@ -71,7 +64,7 @@ Exchange codes privately with someone you trust. Codes include network addresses
 <p><button id="relay-host">Host with sign-in</button></p>
 <label id="relay-outbox" hidden>Share this code with the viewer<textarea readonly id="relay-code"></textarea></label>
 <div id="relay-join-box">
-<input id="relay-code-in" maxlength="64" placeholder="Share code">
+<input id="relay-code-in" maxlength="512" placeholder="Share code">
 <input id="relay-name" maxlength="64" placeholder="Your name">
 <button id="relay-join">Join with sign-in</button>
 </div>
@@ -182,10 +175,18 @@ Choose what the viewer can see. Everything visible there will be shared, includi
   async function subscribeRelay(
     sessionId: string,
     role: "host" | "viewer",
+    environmentId: EnvironmentId,
   ): Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }> {
-    const result = (await ipc.invoke("share-relay-subscribe", { sessionId, role })) as
-      | { readonly ok?: unknown; readonly message?: unknown }
-      | undefined;
+    let result: { readonly ok?: unknown; readonly message?: unknown } | undefined;
+    try {
+      result = (await ipc.invoke("share-relay-subscribe", {
+        sessionId,
+        role,
+        environmentId,
+      })) as { readonly ok?: unknown; readonly message?: unknown } | undefined;
+    } catch {
+      return { ok: false, message: "Could not start signed-in pairing." };
+    }
     return result?.ok === true
       ? { ok: true }
       : {
@@ -242,6 +243,16 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     const delivery = raw as ScreenShareDelivery;
     if (!relayActive) return;
     const signal = delivery.signal;
+    if (
+      delivery.fromSession !== "relay" &&
+      (signal.type === "ready" ||
+        (signal.type === "end" &&
+          (signal.reason === "sharing-disabled" ||
+            signal.reason === "relay-closed" ||
+            signal.reason === "viewer-disconnected" ||
+            signal.reason === "host-stopped")))
+    )
+      return;
     if (signal.type === "ready") {
       relayReady = true;
       if (host) {
@@ -504,18 +515,50 @@ Choose what the viewer can see. Everything visible there will be shared, includi
   };
   button("relay-host").onclick = async () => {
     if (pairingMode !== null) return;
-    const sessionId = newShareCode();
     pairingMode = "relay";
+    lockPairingChoices();
+    relayStatus("Starting signed-in pairing…");
+    let issued:
+      | {
+          readonly ok?: unknown;
+          readonly code?: unknown;
+          readonly sessionId?: unknown;
+          readonly environmentId?: unknown;
+          readonly message?: unknown;
+        }
+      | undefined;
+    try {
+      issued = (await ipc.invoke("share-relay-host")) as typeof issued;
+    } catch {
+      resetRelayStart("Could not start signed-in pairing.");
+      return;
+    }
+    if (stopped || pairingMode !== "relay") return;
+    if (
+      issued?.ok !== true ||
+      typeof issued.code !== "string" ||
+      typeof issued.sessionId !== "string" ||
+      typeof issued.environmentId !== "string"
+    ) {
+      resetRelayStart(
+        typeof issued?.message === "string" ? issued.message : "Could not start signed-in pairing.",
+      );
+      return;
+    }
     host = true;
-    relaySessionId = sessionId;
+    relaySessionId = issued.sessionId;
     relayActive = true;
     relayReady = false;
-    lockPairingChoices();
     el("relay-outbox").hidden = false;
-    field("relay-code").value = sessionId;
+    field("relay-code").value = issued.code;
     el("relay-join-box").hidden = true;
-    relayStatus("Starting signed-in pairing…");
-    const result = await subscribeRelay(sessionId, "host");
+    if (stopped) return;
+    const result = await subscribeRelay(
+      issued.sessionId,
+      "host",
+      issued.environmentId as EnvironmentId,
+    );
+    if (stopped) return;
     if (!result.ok) {
       resetRelayStart(result.message);
       return;
@@ -555,9 +598,9 @@ Choose what the viewer can see. Everything visible there will be shared, includi
   };
   button("relay-join").onclick = async () => {
     if (pairingMode !== null) return;
-    const sessionId = field("relay-code-in").value.trim();
+    const parsed = decodeScreenShareCode(field("relay-code-in").value);
     const name = field("relay-name").value.trim().slice(0, 64);
-    if (!SESSION_CODE.test(sessionId)) {
+    if (parsed === null) {
       relayStatus("Enter a valid share code.");
       return;
     }
@@ -567,7 +610,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     }
     pairingMode = "relay";
     host = false;
-    relaySessionId = sessionId;
+    relaySessionId = parsed.sessionId;
     relayViewerName = name;
     relayActive = true;
     relayReady = false;
@@ -576,7 +619,8 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     el("relay-outbox").hidden = true;
     el("relay-join-box").hidden = true;
     relayStatus("Waiting for the host to accept…");
-    const result = await subscribeRelay(sessionId, "viewer");
+    const result = await subscribeRelay(parsed.sessionId, "viewer", parsed.environmentId);
+    if (stopped) return;
     if (!result.ok) {
       resetRelayStart(result.message);
       return;
