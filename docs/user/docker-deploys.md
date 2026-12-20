@@ -10,10 +10,12 @@ For a new container deploy, open **Settings → Deploy**, choose **Add deploy pr
 **Your server (p0server)**. Paste the connection line from `p0s connect`. For servers you manage
 through SSH, choose **Remote server (SSH)** instead.
 
-**Docker on this machine** is no longer offered for new accounts. Accounts linked before this
-change remain available in Settings, along with their apps and deploy targets. Use the account's
-menu to sign out when you no longer need it. The local Docker API and agent tools remain available
-for environments with an existing Docker account.
+**Docker on this machine** is the bundled **Docker** plugin. Find it in **Settings → Plugins →
+Shop** under **Included with p0code** and choose **Set up**: p0code turns the plugin on, links this
+machine's Docker Engine as one Docker account, and opens Settings → Deploy. Setting it up again
+reuses that account. Accounts linked before keep their apps and deploy targets once the plugin is
+on. While the plugin is off, Docker deploys, the local Docker API and agent tools refuse to run;
+turn it off in Settings → Plugins to stop them.
 
 ## Deploy an app
 

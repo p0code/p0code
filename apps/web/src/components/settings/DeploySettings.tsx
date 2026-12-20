@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  canDiscoverDeployTargets,
   deployAccountDisplayName,
   deployTargetFor,
   isDeployAccountReady,
@@ -45,6 +46,7 @@ import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 
+import { DeployExistingTargets } from "./DeployExistingTargets";
 import { DeployProviderSettings } from "./DeployProviderSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -358,7 +360,18 @@ function ProjectRow({
               ) : null}
             </>
           ) : readyAccounts.length > 0 ? (
-            <T>Not mapped to a deploy target.</T>
+            <>
+              <T>Not mapped to a deploy target.</T>
+              {canDiscoverDeployTargets(overview) ? (
+                <span className="mt-1 block">
+                  <DeployExistingTargets
+                    environmentId={environmentId}
+                    projectId={projectId}
+                    overview={overview}
+                  />
+                </span>
+              ) : null}
+            </>
           ) : (
             <T>
               Link or enable an account in{" "}

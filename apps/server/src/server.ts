@@ -1225,8 +1225,6 @@ const layerMakeServer = Layer.unwrap(
         Layer.provideMerge(
           DeployService.layer.pipe(
             Layer.provide(BuiltinDeployProviders.layer),
-            Layer.provideMerge(DockerDeploy.layer),
-            Layer.provide(DockerEngine.layer),
             Layer.provide(DeployService.layerWorkspace),
             Layer.provide(DeployStore.layer),
           ),
@@ -1239,6 +1237,14 @@ const layerMakeServer = Layer.unwrap(
               Layer.provide(layerServerSettings),
               Layer.provide(ServerSecretStore.layer),
             ),
+          ),
+        ),
+        // Below the plugin host: the bundled Docker plugin drives this service.
+        Layer.provideMerge(
+          DockerDeploy.layer.pipe(
+            Layer.provide(DockerEngine.layer),
+            Layer.provide(DeployService.layerWorkspace),
+            Layer.provide(DeployStore.layer),
           ),
         ),
         Layer.provideMerge(

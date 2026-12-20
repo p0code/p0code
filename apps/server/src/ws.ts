@@ -3848,6 +3848,13 @@ export const layerWsRpc = (
             ],
             deploy.mapProject(input),
           ),
+        [WS_METHODS.deployDiscover]: ({ projectId }) =>
+          authorizeDeploy([{ projectId }], deploy.discover(projectId)),
+        [WS_METHODS.deployLinkExisting]: (input) =>
+          authorizeDeploy(
+            [{ projectId: input.projectId }, { accountId: input.accountId }],
+            deploy.linkExisting(input),
+          ),
         [WS_METHODS.deployStart]: (input) =>
           authorizeDeploy([{ accountId: input.accountId }], deploy.start(input)),
         [WS_METHODS.deployDecideApproval]: (input) =>

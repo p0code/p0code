@@ -67,6 +67,9 @@ import {
   DeployOverview,
   DeployPendingApproval,
   DeployProjectInput,
+  DeployProjectMapping,
+  DeployDiscoverResult,
+  DeployLinkExistingInput,
   DeployProjectRollbackInput,
   DeployProviderProject,
   DeployRecord,
@@ -920,6 +923,8 @@ export const WS_METHODS = {
   deployLogs: "deploy.logs",
   deployRollback: "deploy.rollback",
   deployDomains: "deploy.domains",
+  deployDiscover: "deploy.discover",
+  deployLinkExisting: "deploy.linkExisting",
   deploySetEnv: "deploy.setEnv",
   deployServerHosts: "deploy.serverHosts",
   deployUpdateServerHost: "deploy.updateServerHost",
@@ -1939,6 +1944,18 @@ const WsDeployRollbackRpc = Rpc.make(WS_METHODS.deployRollback, {
 const WsDeployDomainsRpc = Rpc.make(WS_METHODS.deployDomains, {
   payload: DeployProjectInput,
   success: Schema.Array(DeployDomain),
+  error: DeployRpcError,
+});
+/** Existing apps in the active profile's accounts that look like this project's; read only. */
+const WsDeployDiscoverRpc = Rpc.make(WS_METHODS.deployDiscover, {
+  payload: DeployProjectInput,
+  success: DeployDiscoverResult,
+  error: DeployRpcError,
+});
+/** Maps the project to an existing app after checking the account lists it; never deploys. */
+const WsDeployLinkExistingRpc = Rpc.make(WS_METHODS.deployLinkExisting, {
+  payload: DeployLinkExistingInput,
+  success: DeployProjectMapping,
   error: DeployRpcError,
 });
 const WsDeploySetEnvRpc = Rpc.make(WS_METHODS.deploySetEnv, {
@@ -3522,6 +3539,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeployLogsRpc,
   WsDeployRollbackRpc,
   WsDeployDomainsRpc,
+  WsDeployDiscoverRpc,
+  WsDeployLinkExistingRpc,
   WsDeploySetEnvRpc,
   WsDeployServerHostsRpc,
   WsDeployUpdateServerHostRpc,

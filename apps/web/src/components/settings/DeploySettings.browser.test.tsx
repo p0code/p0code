@@ -147,6 +147,7 @@ vi.mock("../../state/deploy", () => {
       providerProjects: () => ({ __query: "providerProjects" }),
       deploymentStatus: () => ({ __query: "deploymentStatus" }),
       domains: () => ({ __query: "domains" }),
+      discover: () => ({ __query: "discover" }),
       logs: () => ({ __query: "logs" }),
       cliStatus: () => ({ __query: "cli-status" }),
       cliLogin: () => ({ __query: "cli-login" }),
@@ -156,6 +157,7 @@ vi.mock("../../state/deploy", () => {
       unlink: makeCommand("unlink"),
       updateAccount: makeCommand("updateAccount"),
       mapProject: makeCommand("mapProject"),
+      linkExisting: makeCommand("linkExisting"),
       start: makeCommand("start"),
       decideApproval: makeCommand("decideApproval"),
       rollback: makeCommand("rollback"),
@@ -196,6 +198,25 @@ vi.mock("../../state/query", () => ({
         data: [{ id: "prj_1", name: "acme-web", kind: "vercel-project" }],
         error: null,
         isPending: false,
+        refresh: () => {},
+      };
+    }
+    if (atom?.__query === "discover") {
+      return {
+        data: {
+          targets: [
+            {
+              accountId: "acc-biz",
+              pluginId: "vercel",
+              project: { id: "prj_found", name: "acme-site", kind: "vercel-project" },
+              match: "repository",
+            },
+          ],
+          failures: [],
+        },
+        error: null,
+        isPending: false,
+        isSuccess: true,
         refresh: () => {},
       };
     }
@@ -899,6 +920,25 @@ describe("DeploySettingsPanel", () => {
       <DeploySettingsPanel preselect={{ projectId: PROJECT, branch: "feature" }} />,
     );
     await expect.element(dialog.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled();
+  });
+
+  it("links an existing app it found without deploying", async () => {
+    setup({ ...OVERVIEW, mappings: {} });
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Acme Web" />,
+      { router: "/settings/deploy" },
+    );
+
+    await expect
+      .element(page.getByText("Existing apps that look like this project:"))
+      .toBeVisible();
+    await expect.element(page.getByText("same Git repository", { exact: false })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Link", exact: true }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "linkExisting",
+      input: { projectId: PROJECT, accountId: "acc-biz", targetId: "prj_found" },
+    });
+    expect(mocks.commandCalls.map((call) => call.name)).not.toContain("start");
   });
 
   it("sends setEnv with environment, secret flag, vars and removals", async () => {
