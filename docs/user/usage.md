@@ -240,8 +240,16 @@ Swipe horizontally with two fingers over the sidebar thread list to cycle throug
 Swiping past the last profile returns to the first. Horizontal scrolling inside a nested
 list stays within that list.
 
-On desktop, right-click a profile to edit it without switching. The **…** button opens
-the active profile's settings, where you can add another profile. Hover over an inactive
+Turn on **Profile shortcuts** in **Settings → Providers → Account profiles** to jump to
+profiles 1–8 or use 9 for the last one. On macOS, hold Control with the number. On Windows
+and Linux, hold Alt+Shift. Use Control+Shift on macOS or Alt+Shift elsewhere with the left
+or right bracket to cycle. Terminal focus suspends these shortcuts. If macOS uses Control
+with numbers for Spaces, rebind the keys in Settings.
+
+On desktop, right-click a profile to edit it without switching. With two profiles, **…**
+opens the active profile's settings. With three or more, **…** or **+N** lists every
+profile and offers **Manage profiles**. When you pick a hidden profile, it appears in the
+third slot so the first two stay in place. Hover over an inactive
 profile for its activity counts. The dot shows the highest priority activity, in order
 of attention needed (amber), failed (red), completed (green), and working (blue).
 

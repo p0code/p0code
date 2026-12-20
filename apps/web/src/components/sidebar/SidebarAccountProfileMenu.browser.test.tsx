@@ -10,15 +10,17 @@ import { SidebarAccountProfileToggle } from "./SidebarAccountProfileMenu";
 const switchProfile = vi.hoisted(() => vi.fn<() => Promise<void>>());
 vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "local" }));
 vi.mock("../../state/accountProfiles", () => ({ setActiveAccountProfile: switchProfile }));
-const fixture = vi.hoisted(() => ({ count: 3 }));
+const fixture = vi.hoisted(() => ({ count: 3, active: "personal" }));
 vi.mock("../../hooks/useSettings", () => ({
   usePrimarySettings: () => ({
     accountProfiles: [
       { id: "personal", name: "Personal" },
       { id: "school", name: "School" },
       { id: "work", name: "Work" },
+      { id: "lab", name: "Research Lab" },
+      { id: "side", name: "Side projects" },
     ].slice(0, fixture.count),
-    activeAccountProfileId: "personal",
+    activeAccountProfileId: fixture.active,
   }),
 }));
 
@@ -41,7 +43,11 @@ it("keeps the confirmed profile selected and prevents overlapping switches", asy
 });
 
 vi.mock("./useProfileActivity", () => ({
-  useProfileActivity: () => new Map([["school", { needsYou: 2, failed: 1, done: 0, working: 3 }]]),
+  useProfileActivity: () =>
+    new Map([
+      ["lab", { needsYou: 3, failed: 0, done: 0, working: 0 }],
+      ["school", { needsYou: 2, failed: 1, done: 0, working: 3 }],
+    ]),
 }));
 vi.mock("./ProfileEditor", () => ({
   default: ({ profileId }: { profileId: string }) => <div>Editing {profileId}</div>,
@@ -98,5 +104,60 @@ it("keeps both profiles visible and double clicks out of the editor", async () =
     expect(switchProfile).toHaveBeenCalledExactlyOnceWith("local", "school");
   } finally {
     fixture.count = 3;
+  }
+});
+
+it("offers every profile in the menu when the sidebar is narrow", async () => {
+  switchProfile.mockReset().mockResolvedValue(undefined);
+  await using _screen = await render(
+    <div style={{ width: 200 }}>
+      <SidebarAccountProfileToggle />
+    </div>,
+  );
+  await page.getByRole("button", { name: "Switch account profile" }).click();
+  await page.getByRole("menuitemradio", { name: "Work" }).click();
+  expect(switchProfile).toHaveBeenCalledExactlyOnceWith("local", "work");
+});
+
+it("keeps the fifth profile visible and reports hidden activity", async () => {
+  fixture.count = 5;
+  fixture.active = "side";
+  try {
+    switchProfile.mockReset().mockResolvedValue(undefined);
+    await using _screen = await render(<SidebarAccountProfileToggle />);
+    await expect
+      .element(page.getByRole("button", { name: "Side projects" }))
+      .toHaveAttribute("aria-pressed", "true");
+    const more = page.getByRole("button", { name: /Switch account profile .*2 more/ });
+    await expect
+      .element(more)
+      .toHaveAttribute("aria-description", "3 need you, 0 failed, 0 done, 0 working");
+    await more.click();
+    const lab = page.getByRole("menuitemradio", { name: "Research Lab" });
+    await expect
+      .element(lab)
+      .toHaveAttribute("aria-description", "3 need you, 0 failed, 0 done, 0 working");
+    await lab.click();
+    expect(switchProfile).toHaveBeenCalledExactlyOnceWith("local", "lab");
+  } finally {
+    fixture.count = 3;
+    fixture.active = "personal";
+  }
+});
+
+it("retains keyboard focus when cycling away from a hidden profile", async () => {
+  fixture.count = 5;
+  fixture.active = "side";
+  try {
+    await using screen = await render(<SidebarAccountProfileToggle />);
+    const side = page.getByRole("button", { name: "Side projects" });
+    (side.element() as HTMLElement).focus();
+    await expect.element(side).toHaveFocus();
+    fixture.active = "personal";
+    await screen.rerender(<SidebarAccountProfileToggle />);
+    await expect.element(page.getByRole("button", { name: "Personal" })).toHaveFocus();
+  } finally {
+    fixture.count = 3;
+    fixture.active = "personal";
   }
 });
