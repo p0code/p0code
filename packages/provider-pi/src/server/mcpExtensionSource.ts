@@ -24,12 +24,6 @@ export const PI_T3_COMPACTION_POINT_STATUS = "t3-compaction-point";
 export const PI_T3_COMPACTION_POINT_COMMAND = "t3-compaction-point";
 // Pi's built-in compaction.reserveTokens.
 const PI_DEFAULT_COMPACTION_RESERVE_TOKENS = 16_384;
-// Anthropic models with fast mode (the \`speed\` field, no beta header); Pi's catalog lists no tiers for them.
-export const PI_ANTHROPIC_FAST_MODE_MODELS = [
-  "claude-fable-5-2",
-  "claude-mythos-5-2",
-  "claude-opus-5-5",
-] as const;
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
