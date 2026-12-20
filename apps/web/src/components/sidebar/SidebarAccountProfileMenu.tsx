@@ -30,6 +30,10 @@ export function SidebarAccountProfileToggle({
   const enabled = usePrimarySettings((settings) => settings.accountProfiles.length > 0);
   return enabled ? <ProfileSwitches contentRef={contentRef} /> : null;
 }
+// A keyboard switch can replace the third shortcut. Leave focus outside the group alone.
+function focusActiveProfile(node: HTMLElement | null) {
+  if (node?.parentElement?.contains(document.activeElement)) node.focus({ preventScroll: true });
+}
 function ProfileSwitches({
   contentRef,
 }: {
@@ -45,6 +49,7 @@ function ProfileSwitches({
     activeAccountProfileId: settings.activeAccountProfileId,
   }));
   const activity = useProfileActivity(accountProfiles);
+
   const select = (id: AccountProfileId) => {
     if (!environmentId || switching.current || id === activeAccountProfileId) return;
     switching.current = true;
@@ -106,15 +111,16 @@ function ProfileSwitches({
           if (profile) select(profile.id);
         }}
       >
-        {visible.map((profile) => {
+        {visible.map((profile, index) => {
           const { color, summary } = status(profile);
           return (
             <SharedTooltipTrigger
-              key={profile.id}
+              key={index === 2 ? "slot:third" : "profile:" + profile.id}
               label={summary ? profile.name + " · " + summary : profile.name}
               render={
                 <Toggle
                   value={profile.id}
+                  ref={profile.id === activeAccountProfileId ? focusActiveProfile : undefined}
                   aria-description={summary}
                   onContextMenu={(event) => {
                     event.preventDefault();

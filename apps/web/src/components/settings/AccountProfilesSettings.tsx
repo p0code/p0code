@@ -320,7 +320,7 @@ function ProfileShortcutsRow() {
     <SettingsRow
       {...setting("account-profile-shortcuts")}
       devicePreference
-      description={gt`Switch profiles from the keyboard, like browser tabs. Off by default; tabs, threads, the terminal and your custom shortcuts keep their keys.`}
+      description={gt`Jump to a profile by number or cycle through profiles. Your custom shortcuts take priority.`}
       control={
         <Switch
           checked={enabled}

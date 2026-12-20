@@ -144,3 +144,20 @@ it("keeps the fifth profile visible and reports hidden activity", async () => {
     fixture.active = "personal";
   }
 });
+
+it("retains keyboard focus when cycling away from a hidden profile", async () => {
+  fixture.count = 5;
+  fixture.active = "side";
+  try {
+    await using screen = await render(<SidebarAccountProfileToggle />);
+    const side = page.getByRole("button", { name: "Side projects" });
+    (side.element() as HTMLElement).focus();
+    await expect.element(side).toHaveFocus();
+    fixture.active = "personal";
+    await screen.rerender(<SidebarAccountProfileToggle />);
+    await expect.element(page.getByRole("button", { name: "Personal" })).toHaveFocus();
+  } finally {
+    fixture.count = 3;
+    fixture.active = "personal";
+  }
+});
