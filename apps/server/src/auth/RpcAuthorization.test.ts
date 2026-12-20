@@ -972,6 +972,7 @@ it.effect(
         WS_METHODS.pluginsSetEnabled,
         WS_METHODS.pluginsInvoke,
         WS_METHODS.pluginsSubscribe,
+        WS_METHODS.deployProviderChanges,
         WS_METHODS.dataRestorePending,
         WS_METHODS.dataRestoreApprove,
         WS_METHODS.dataRestoreCancel,
@@ -1013,6 +1014,7 @@ it.effect(
         [WS_METHODS.pluginsSetEnabled]: () => Effect.succeed(snapshot),
         [WS_METHODS.pluginsInvoke]: () => Effect.succeed("invoked"),
         [WS_METHODS.pluginsSubscribe]: () => Stream.make(snapshot),
+        [WS_METHODS.deployProviderChanges]: () => Stream.make("revision"),
         [WS_METHODS.dataRestorePending]: () => Stream.make(null),
         [WS_METHODS.dataRestoreApprove]: () => Effect.void,
         [WS_METHODS.dataRestoreCancel]: () => Effect.void,
@@ -1021,6 +1023,10 @@ it.effect(
         RpcTest.makeClient(group).pipe(
           Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
         );
+      const reader = yield* clientWith([AuthOrchestrationReadScope]);
+      expect(yield* reader[WS_METHODS.deployProviderChanges]({}).pipe(Stream.runCollect)).toEqual([
+        "revision",
+      ]);
       const id = { id: "example" };
       const remove = { id: "example", purgeData: false };
       const install = { source: "example" };

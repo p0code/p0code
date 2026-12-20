@@ -26,8 +26,17 @@ const pluginsSupportedAtom = Atom.family((environmentId: EnvironmentId) =>
   ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`web-deploy:plugins-supported:${environmentId}`)),
 );
 
+const providerChangesSupported = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment?.capabilities
+        ?.deployProviderChanges === true,
+  ).pipe(Atom.setIdleTTL(0)),
+);
+
 export const deployEnvironment = createDeployEnvironmentAtoms(connectionAtomRuntime, {
-  overviewRefreshTrigger: (environmentId) => activeProfileAtom(environmentId),
+  overviewRefreshTrigger: activeProfileAtom,
+  providerChangesSupported,
 });
 
 export function refreshDeployServerHosts(registry: AtomRegistry.AtomRegistry, key: string): void {

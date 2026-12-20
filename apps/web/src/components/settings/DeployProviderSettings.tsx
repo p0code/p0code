@@ -339,7 +339,7 @@ function AddDeployProviderDialog({
   // Only plugin providers that are off need the plugin list, to say why and offer to turn them on.
   const someOff = providers.some((entry) => entry.origin === "plugin" && !entry.running);
   const pluginsQuery = useEnvironmentQuery(
-    someOff ? serverEnvironment.plugins({ environmentId, input: {} }) : null,
+    someOff && canEnablePlugins ? serverEnvironment.plugins({ environmentId, input: {} }) : null,
   );
   const plugins = pluginsQuery.data?.plugins ?? [];
   const [turningOn, setTurningOn] = useState(false);
@@ -597,14 +597,14 @@ function offPluginState(
       canTurnOn: bundled && canEnable,
     };
   }
+  if (!canEnable)
+    return {
+      reason: gt`Turned off. Ask someone who can manage plugins to turn it on.`,
+      canTurnOn: false,
+    };
   if (plugin === undefined) return { reason: gt`Not running. Check Plugins.`, canTurnOn: false };
   if (!bundled) return { reason: gt`Turned off in Plugins.`, canTurnOn: false };
-  return canEnable
-    ? { reason: gt`Turned off. Select it to turn it on.`, canTurnOn: true }
-    : {
-        reason: gt`Turned off. Ask someone who can manage plugins to turn it on.`,
-        canTurnOn: false,
-      };
+  return { reason: gt`Turned off. Select it to turn it on.`, canTurnOn: true };
 }
 
 /** Docker needs no sign-in: linking checks that Docker Engine answers and turns Docker deploys on. */

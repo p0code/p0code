@@ -909,6 +909,7 @@ export const WS_METHODS = {
   t3ConnectPair: "t3Connect.pair",
 
   deployOverview: "deploy.overview",
+  deployProviderChanges: "deploy.providerChanges",
   deployLink: "deploy.link",
   deployCliStatus: "deploy.cliStatus",
   deployCliLogin: "deploy.cliLogin",
@@ -1876,6 +1877,12 @@ const WsDeployCliInstallRpc = Rpc.make(WS_METHODS.deployCliInstall, {
   payload: DeployCliInput,
   success: DeployCliStatus,
   error: DeployRpcError,
+});
+const WsDeployProviderChangesRpc = Rpc.make(WS_METHODS.deployProviderChanges, {
+  payload: Schema.Struct({}),
+  success: Schema.String,
+  error: EnvironmentAuthorizationError,
+  stream: true,
 });
 const WsDeployOverviewRpc = Rpc.make(WS_METHODS.deployOverview, {
   payload: Schema.Struct({ includeOtherProfiles: Schema.optionalKey(Schema.Boolean) }),
@@ -3525,6 +3532,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsT3ConnectListDevicesRpc,
   WsT3ConnectPairRpc,
   WsDeployOverviewRpc,
+  WsDeployProviderChangesRpc,
   WsDeployLinkRpc,
   WsDeployCliStatusRpc,
   WsDeployCliLoginRpc,

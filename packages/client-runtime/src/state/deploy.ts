@@ -13,7 +13,7 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Stream from "effect/Stream";
 
 import {
@@ -38,6 +38,7 @@ const MAX_LOG_LINES = 2_000;
 export function createDeployEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
   options?: {
+    readonly providerChangesSupported?: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
     /** Refreshes the overview when a profile switch changes what accounts are visible. */
     readonly overviewRefreshTrigger?: (
       environmentId: EnvironmentId,
@@ -53,10 +54,26 @@ export function createDeployEnvironmentAtoms<R, E>(
     refreshIntervalMs: 15 * 60_000,
     refreshTrigger: ({ environmentId }) => overviewRefreshTrigger?.(environmentId),
   });
+  const providerChanges = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:deploy:provider-changes",
+    tag: WS_METHODS.deployProviderChanges,
+    idleTtlMs: 0,
+  });
+  const overviewSignal = Atom.family((environmentId: EnvironmentId) => {
+    const profile = overviewRefreshTrigger?.(environmentId);
+    const supported = options?.providerChangesSupported?.(environmentId);
+    return Atom.make((get) => {
+      const providerKey =
+        supported && get(supported)
+          ? AsyncResult.getOrElse(get(providerChanges({ environmentId, input: {} })), () => null)
+          : null;
+      return JSON.stringify([profile && get(profile), providerKey]);
+    }).pipe(Atom.setIdleTTL(0));
+  });
   const overview = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:deploy:overview",
     tag: WS_METHODS.deployOverview,
-    refreshTrigger: ({ environmentId }) => overviewRefreshTrigger?.(environmentId),
+    refreshTrigger: ({ environmentId }) => overviewSignal(environmentId),
   });
   const refreshOverview = {
     onSettled: (

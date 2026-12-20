@@ -3829,6 +3829,27 @@ export const layerWsRpc = (
         [WS_METHODS.t3ConnectInvoke]: (input) => t3Connect.invoke(input),
         [WS_METHODS.t3ConnectListDevices]: () => t3Connect.listDevices,
         [WS_METHODS.t3ConnectPair]: ({ environmentId }) => t3Connect.pair(environmentId),
+        // Deploy readers get only a stable key built from public provider metadata.
+        [WS_METHODS.deployProviderChanges]: () =>
+          pluginHost.changes.pipe(
+            Stream.map(({ plugins }) =>
+              JSON.stringify(
+                plugins
+                  .filter(({ manifest }) => manifest.capabilities.includes("deploy:provider"))
+                  .map(({ manifest, state }) =>
+                    JSON.stringify([
+                      manifest.id,
+                      manifest.name,
+                      manifest.version,
+                      manifest.description,
+                      state === "running",
+                    ]),
+                  )
+                  .sort(),
+              ),
+            ),
+            Stream.changesWith((a, b) => a === b),
+          ),
         [WS_METHODS.deployOverview]: (input) =>
           input.includeOtherProfiles ? deploy.overviewWithOtherProfiles : deploy.overview,
         [WS_METHODS.deployLink]: (input) => deploy.link(input),

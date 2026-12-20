@@ -96,6 +96,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   connectionProbe: Schema.optionalKey(Schema.Boolean),
   selfRelay: Schema.optionalKey(Schema.Boolean),
   plugins: Schema.optionalKey(Schema.Boolean),
+  deployProviderChanges: Schema.optionalKey(Schema.Boolean),
   t3Connect: Schema.optionalKey(Schema.Boolean),
   threadLimitRecoveryPreference: Schema.optionalKey(Schema.Boolean),
   threadOpenEndedSnooze: Schema.optionalKey(Schema.Boolean),
