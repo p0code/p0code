@@ -14,8 +14,9 @@ import type {
   DeployProviderSummary,
   DeployWarning,
   EnvironmentId,
+  PluginInfo,
 } from "@t3tools/contracts";
-import { isProviderAvailable } from "@t3tools/contracts";
+import { DOCKER_DEPLOY_PROVIDER_ID, isProviderAvailable } from "@t3tools/contracts";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
@@ -34,7 +35,8 @@ import { ProviderInstancesLayout, type ProviderInstanceListRow } from "./Provide
 import { isWebUrl } from "../../browser/webUrl";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import { ensureLocalApi } from "../../localApi";
 import { deployEnvironment } from "../../state/deploy";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -325,18 +327,66 @@ function AddDeployProviderDialog({
     readonly label: string;
     readonly existing: boolean;
   } | null>(null);
-  const provider = providers.find((candidate) => candidate.pluginId === id && candidate.running);
+  const canEnablePlugins = useAtomValue(
+    serverEnvironment.pluginsSetEnabled.permissionAtom(environmentId),
+  );
+  const setPluginEnabled = useAtomCommand(serverEnvironment.pluginsSetEnabled, {
+    reportFailure: false,
+  });
+  const { refresh: refreshOverview } = useEnvironmentQueryRefresh(
+    deployEnvironment.overview({ environmentId, input: {} }),
+  );
+  // Only plugin providers that are off need the plugin list, to say why and offer to turn them on.
+  const someOff = providers.some((entry) => entry.origin === "plugin" && !entry.running);
+  const pluginsQuery = useEnvironmentQuery(
+    someOff ? serverEnvironment.plugins({ environmentId, input: {} }) : null,
+  );
+  const plugins = pluginsQuery.data?.plugins ?? [];
+  const [turningOn, setTurningOn] = useState(false);
+  const [turnOnError, setTurnOnError] = useState<string | null>(null);
+  const selected = providers.find((candidate) => candidate.pluginId === id);
+  const provider = selected?.running ? selected : undefined;
+  const offPlugin = (candidate: DeployProviderSummary | undefined) =>
+    offPluginState(gt, candidate, plugins, canEnablePlugins);
+  const selectedOff = offPlugin(selected);
+
+  const turnOn = async (target: DeployProviderSummary) => {
+    setTurningOn(true);
+    setTurnOnError(null);
+    const result = await setPluginEnabled({
+      environmentId,
+      input: { pluginId: target.pluginId, enabled: true },
+    });
+    setTurningOn(false);
+    if (result._tag === "Failure") {
+      setTurnOnError(failureText(result, gt`Could not turn on ${{ name: target.label }}.`));
+      return;
+    }
+    const started = result.value.plugins.find((info) => info.manifest.id === target.pluginId);
+    if (started?.state === "failed") {
+      setTurnOnError(started.message ?? gt`${{ name: target.label }} did not start.`);
+      return;
+    }
+    // The overview reports the provider as running once it reloads; Next then turns on.
+    refreshOverview();
+  };
+
   const option = (id: string, label: string, icon?: string | null) => {
     const candidate = providers.find((entry) => entry.pluginId === id);
     const linked = accounts.some((account) => account.pluginId === id);
+    const off = offPlugin(candidate);
     return {
       id,
       label,
       icon: <DeployProviderIcon id={id} icon={icon ?? candidate?.icon ?? null} />,
-      disabled: candidate?.running !== true || (candidate?.singleAccount === true && linked),
+      // A turned-off bundled plugin stays selectable when this person can turn it on here.
+      disabled:
+        (candidate?.running !== true && off?.canTurnOn !== true) ||
+        (candidate?.singleAccount === true && linked),
       ...(linked ? { badgeLabel: gt`Linked` } : {}),
       hint:
         candidate?.unavailableReason ??
+        off?.reason ??
         (linked
           ? candidate?.singleAccount
             ? gt`Already linked`
@@ -352,7 +402,7 @@ function AddDeployProviderDialog({
     ...providers
       .filter(
         (provider) =>
-          !["vercel", "cloudflare", "p0server", "docker", "p0deploy"].includes(provider.pluginId) &&
+          !["vercel", "cloudflare", "p0server", "p0deploy"].includes(provider.pluginId) &&
           !provider.retired,
       )
       .map((provider) => option(provider.pluginId, provider.label, provider.icon)),
@@ -391,10 +441,36 @@ function AddDeployProviderDialog({
               <ProviderOptionGrid
                 options={options}
                 value={id}
-                onValueChange={setId}
-                disabled={false}
+                onValueChange={(next) => {
+                  setId(next);
+                  setTurnOnError(null);
+                }}
+                disabled={turningOn}
                 aria-label={gt`Deploy providers`}
               />
+              {selected && selectedOff?.canTurnOn ? (
+                <SettingsGroup className="mt-3">
+                  <SettingsRow
+                    title={selected.label}
+                    description={
+                      selected.pluginId === DOCKER_DEPLOY_PROVIDER_ID
+                        ? gt`Docker is included with p0code but turned off. Turning it on lets p0code build and run apps with Docker Engine on this machine.`
+                        : gt`${{ name: selected.label }} is included with p0code but turned off. Turn it on to link an account.`
+                    }
+                  >
+                    <div className="space-y-2 py-3">
+                      <Button size="sm" disabled={turningOn} onClick={() => void turnOn(selected)}>
+                        {turningOn ? gt`Turning on…` : gt`Turn on ${{ name: selected.label }}`}
+                      </Button>
+                      {turnOnError ? (
+                        <p role="alert" className="text-sm text-destructive">
+                          {turnOnError}
+                        </p>
+                      ) : null}
+                    </div>
+                  </SettingsRow>
+                </SettingsGroup>
+              ) : null}
               <p className="mt-3 text-xs text-muted-foreground">
                 <T>
                   Manage plugin-provided deploy providers in{" "}
@@ -417,7 +493,14 @@ function AddDeployProviderDialog({
           ) : provider ? (
             <div className="space-y-3">
               <SettingsGroup>
-                {provider.agentDriver ? (
+                {provider.pluginId === DOCKER_DEPLOY_PROVIDER_ID ? (
+                  <DeployDockerLink
+                    environmentId={environmentId}
+                    provider={provider}
+                    onLinked={finishLink}
+                    onBusyChange={setBusy}
+                  />
+                ) : provider.agentDriver ? (
                   <DeployAgentSignIn
                     environmentId={environmentId}
                     provider={provider}
@@ -441,10 +524,11 @@ function AddDeployProviderDialog({
                   />
                 )}
               </SettingsGroup>
-              {!provider.agentDriver ? (
+              {!provider.agentDriver && provider.pluginId !== DOCKER_DEPLOY_PROVIDER_ID ? (
                 <Button
                   size="xs"
                   variant="ghost-muted"
+                  className="ms-1 sm:ms-2"
                   disabled={busy}
                   aria-expanded={advanced}
                   onClick={() => setAdvanced(!advanced)}
@@ -457,7 +541,13 @@ function AddDeployProviderDialog({
         </WizardPanel>
         <WizardFooter>
           {linked ? (
-            <Button size="sm" onClick={onClose}>
+            <Button
+              size="sm"
+              onClick={() => {
+                refreshOverview();
+                onClose();
+              }}
+            >
               <T>Done</T>
             </Button>
           ) : (
@@ -487,6 +577,91 @@ function AddDeployProviderDialog({
         </WizardFooter>
       </WizardPopup>
     </Dialog>
+  );
+}
+
+/** Why a plugin provider is off, and whether this person can turn it on from the wizard. */
+function offPluginState(
+  gt: ReturnType<typeof useGT>,
+  provider: DeployProviderSummary | undefined,
+  plugins: ReadonlyArray<PluginInfo>,
+  canEnable: boolean,
+): { readonly reason: string; readonly canTurnOn: boolean } | null {
+  if (provider === undefined || provider.origin !== "plugin" || provider.running) return null;
+  const plugin = plugins.find((info) => info.manifest.id === provider.pluginId);
+  if (plugin?.state === "starting") return { reason: gt`Starting…`, canTurnOn: false };
+  const bundled = plugin?.origin === "bundled";
+  if (plugin?.state === "failed") {
+    return {
+      reason: plugin.message ?? gt`Failed to start. Check Plugins.`,
+      canTurnOn: bundled && canEnable,
+    };
+  }
+  if (plugin === undefined) return { reason: gt`Not running. Check Plugins.`, canTurnOn: false };
+  if (!bundled) return { reason: gt`Turned off in Plugins.`, canTurnOn: false };
+  return canEnable
+    ? { reason: gt`Turned off. Select it to turn it on.`, canTurnOn: true }
+    : {
+        reason: gt`Turned off. Ask someone who can manage plugins to turn it on.`,
+        canTurnOn: false,
+      };
+}
+
+/** Docker needs no sign-in: linking checks that Docker Engine answers and turns Docker deploys on. */
+function DeployDockerLink({
+  environmentId,
+  provider,
+  onLinked,
+  onBusyChange,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly provider: DeployProviderSummary;
+  readonly onLinked: OnLinked;
+  readonly onBusyChange: (busy: boolean) => void;
+}) {
+  const gt = useGT();
+  const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
+  const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  return (
+    <ProviderAccountRow
+      description={gt`Uses Docker Engine on this machine. No sign-in needed: p0code checks that Docker answers.`}
+    >
+      <div className="space-y-2 py-3">
+        <Button
+          size="sm"
+          disabled={!canLink || busy}
+          onClick={async () => {
+            setBusy(true);
+            onBusyChange(true);
+            setFailure(null);
+            const result = await link({ environmentId, input: { pluginId: provider.pluginId } });
+            setBusy(false);
+            onBusyChange(false);
+            if (result._tag === "Failure") {
+              setFailure(failureText(result, gt`Docker is not available.`));
+            } else if (result.value.result._tag === "linked") {
+              onLinked(
+                result.value.accountId,
+                result.value.result.accountLabel,
+                result.value.result.warnings,
+                result.value.existing,
+              );
+            } else {
+              setFailure(gt`Docker did not link. Try again.`);
+            }
+          }}
+        >
+          {busy ? gt`Linking…` : gt`Link Docker`}
+        </Button>
+        {failure ? (
+          <p role="alert" className="text-sm text-destructive">
+            {failure}
+          </p>
+        ) : null}
+      </div>
+    </ProviderAccountRow>
   );
 }
 

@@ -223,7 +223,7 @@ export function DeployCliSignIn({
         : unavailable
           ? gt`Could not check the ${{ cli }} CLI on the deploy host.`
           : signedIn
-            ? gt`Signed in as ${{ account: detected.label }}`
+            ? gt`The ${{ cli }} CLI is signed in as ${{ account: detected.label }} on the deploy host.`
             : detected?.state === "signed-out"
               ? gt`Sign in on the deploy host.`
               : gt`Checking the ${{ cli }} CLI…`;
@@ -263,7 +263,7 @@ export function DeployCliSignIn({
                     disabled={linking}
                     onClick={() => void linkSession()}
                   >
-                    <T>Use this account</T>
+                    {accountId ? gt`Reconnect with this account` : gt`Use this account`}
                   </Button>
                 ) : null}
                 <Button
@@ -280,15 +280,19 @@ export function DeployCliSignIn({
         ) : undefined
       }
     >
-      {signedIn && detected.teamId ? (
-        <p className="py-1 text-xs text-muted-foreground">
-          {gt`Team: ${{ team: detected.teamId }}`}
-        </p>
-      ) : null}
-      {error ? (
-        <p role="alert" className="py-1 text-sm text-destructive">
-          {error}
-        </p>
+      {(signedIn && detected.teamId) || error ? (
+        <>
+          {signedIn && detected.teamId ? (
+            <p className="py-1 text-xs text-muted-foreground">
+              {gt`Team: ${{ team: detected.teamId }}`}
+            </p>
+          ) : null}
+          {error ? (
+            <p role="alert" className="py-1 text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+        </>
       ) : null}
     </ProviderAccountRow>
   );
