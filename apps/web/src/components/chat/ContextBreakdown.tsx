@@ -213,7 +213,7 @@ export function BreakdownPending({ error }: { readonly error: string | null }) {
 }
 
 /** A share of the window, such as `22.1%`. */
-export function formatBreakdownPercent(
+function formatBreakdownPercent(
   tokens: number,
   data: ContextBreakdownData,
   locale: string,

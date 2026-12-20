@@ -65,7 +65,7 @@ const BUNDLED_ROW_PREFIX = "bundled:";
 const LINKS_ON_SETUP: ReadonlySet<string> = new Set(["docker"]);
 
 /** Deploy providers that ship with p0code: never in the shop catalog, but people look for them there. */
-export function bundledDeployPlugins(
+function bundledDeployPlugins(
   plugins: ReadonlyArray<PluginInfo>,
   filters: { readonly search: string; readonly category: string | null },
 ): ReadonlyArray<PluginInfo> {
