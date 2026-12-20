@@ -486,13 +486,15 @@ export const createDokployDeployProvider = Effect.fn("Dokploy.createProvider")(f
           initialize = !saved.initialized;
         } else {
           // Never make a second app with a name Dokploy already has; link the existing one.
-          const duplicate = projects.flatMap((item) =>
-            item.environments.flatMap((env) =>
-              env.applications
-                .filter((app) => app.name === appName)
-                .map(() => `${item.name} / ${env.name} / ${appName}`),
-            ),
-          )[0];
+          const duplicate = projects
+            .filter((item) => item.projectId === owned?.projectId || item.name === name)
+            .flatMap((item) =>
+              item.environments.flatMap((env) =>
+                env.applications
+                  .filter((app) => app.name === appName)
+                  .map(() => `${item.name} / ${env.name} / ${appName}`),
+              ),
+            )[0];
           if (duplicate !== undefined)
             return yield* new PluginError({
               message: `Dokploy already has an application named ${duplicate}. Link it as this project's target instead of creating another.`,

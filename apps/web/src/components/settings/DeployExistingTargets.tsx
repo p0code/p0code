@@ -59,7 +59,13 @@ export function DeployExistingTargets({
       </span>
     );
   }
-  if (targets.length === 0) return null;
+  const problems = query.data?.failures ?? [];
+  const notice =
+    query.error ??
+    (problems.length
+      ? gt`Some accounts could not be checked. Check their connection in Deploy settings.`
+      : null);
+  if (targets.length === 0) return notice ? <span role="status">{notice}</span> : null;
 
   const link = async (target: DeployDiscoveredTarget) => {
     setBusy(true);
@@ -113,6 +119,11 @@ export function DeployExistingTargets({
           );
         })}
       </span>
+      {notice && (
+        <span role="status" className="block text-xs">
+          {notice}
+        </span>
+      )}
       {error ? (
         <span role="alert" className="block text-xs text-destructive">
           {error}

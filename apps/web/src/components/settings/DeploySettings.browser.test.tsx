@@ -922,6 +922,16 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled();
   });
 
+  it("finds projects directly in Deploy settings without starting a deploy", async () => {
+    setup({ ...OVERVIEW, mappings: {} });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("combobox", { name: "Choose project" }));
+    await userEvent.click(page.getByRole("option", { name: "Acme Web" }));
+    await expect.element(page.getByTestId("deploy-existing-targets")).toBeVisible();
+    expect(mocks.commandCalls.map((call) => call.name)).not.toContain("start");
+  });
   it("links an existing app it found without deploying", async () => {
     setup({ ...OVERVIEW, mappings: {} });
     await using _screen = await render(

@@ -13,7 +13,7 @@ through SSH, choose **Remote server (SSH)** instead.
 **Docker on this machine** is the bundled **Docker** plugin. Find it in **Settings → Plugins →
 Shop** under **Included with p0code** and choose **Set up**: p0code turns the plugin on, links this
 machine's Docker Engine as one Docker account, and opens Settings → Deploy. Setting it up again
-reuses that account. Accounts linked before keep their apps and deploy targets once the plugin is
+reuses that account. Previously enabled Docker accounts migrate automatically unless you turned the plugin off. New accounts require you to turn the plugin
 on. While the plugin is off, Docker deploys, the local Docker API and agent tools refuse to run;
 turn it off in Settings → Plugins to stop them.
 

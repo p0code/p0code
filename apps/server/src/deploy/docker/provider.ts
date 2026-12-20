@@ -243,7 +243,7 @@ export const makeDockerPlugin: Effect.Effect<
       id: DOCKER_DEPLOY_PROVIDER_ID,
       name: "Docker",
       version: "1.0.0",
-      unofficial: true,
+      unofficial: false,
       description:
         "Build each project's Dockerfile and run it as a container on this machine's Docker Engine, reachable on 127.0.0.1.",
       externalServices: [],

@@ -1,5 +1,5 @@
 /**
- * Settings → Deploy host service. Provider ids resolve to a built-in (Vercel, Cloudflare, Docker,
+ * Settings → Deploy host service. Provider ids resolve to a built-in (Vercel, Cloudflare, p0server,
  * a p0deploy SSH server or an AI-hosted page) first, then a `deploy:provider` plugin. Accounts are
  * profile-scoped; non-full-access threads need approval.
  */
@@ -876,6 +876,7 @@ const make = Effect.gen(function* () {
             (candidate) => candidate.pluginId === input.pluginId,
           );
           if (existing !== undefined) {
+            if (input.pluginId === DOCKER_DEPLOY_PROVIDER_ID) yield* requireAccount(existing.id);
             const result = yield* provider
               .link({ account: refOf(existing) })
               .pipe(Effect.mapError(providerFailed()));
@@ -1068,7 +1069,7 @@ const make = Effect.gen(function* () {
     linkExisting: Effect.fn("DeployService.linkExisting")(function* (input) {
       const { account, ref, provider } = yield* requireAccountProvider(input.accountId);
       const existing = yield* store.getMapping(input.projectId);
-      if (existing !== null) {
+      if (existing !== null && (yield* store.getAccount(existing.accountId)) !== null) {
         // Another profile's mapping stays out of reach.
         yield* requireAccount(existing.accountId);
         if (existing.accountId === account.id && existing.targetId === input.targetId)
