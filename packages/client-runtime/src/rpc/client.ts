@@ -100,7 +100,8 @@ export type EnvironmentStreamCommandRpcTag =
   | typeof WS_METHODS.deployCliLogin
   | typeof WS_METHODS.chatGptHandoffSubscribe
   | typeof WS_METHODS.serverUpdateServerWithProgress
-  | typeof WS_METHODS.gitRunStackedAction;
+  | typeof WS_METHODS.gitRunStackedAction
+  | typeof WS_METHODS.screenShareSubscribe;
 
 export type EnvironmentStreamRpcTag =
   | EnvironmentSubscriptionRpcTag

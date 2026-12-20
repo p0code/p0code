@@ -2,6 +2,7 @@
 // @effect-diagnostics globalTimers:off -- Hard deadline independent of the sharing renderer.
 import { BrowserWindow, desktopCapturer, session, type DesktopCapturerSource } from "electron";
 import { shareControl, type Controller } from "./ShareControl.ts";
+import { screenSharePairing } from "./ScreenSharePairing.ts";
 
 let controller: Controller | undefined;
 let registration: symbol | undefined;
@@ -73,12 +74,19 @@ export function openShare(preload: string) {
     },
   });
   const wc = win.webContents;
+  let relaySubscriptionId: string | undefined;
+  const closeRelay = () => {
+    const subscriptionId = relaySubscriptionId;
+    relaySubscriptionId = undefined;
+    if (subscriptionId !== undefined) screenSharePairing.unsubscribePanel(subscriptionId);
+  };
   const control =
     controller &&
     shareControl(controller, () => {
       if (!wc.isDestroyed()) wc.send("share-revoked");
     });
   const stop = () => {
+    closeRelay();
     control?.close();
     if (!win.isDestroyed()) win.destroy();
   };
@@ -88,6 +96,7 @@ export function openShare(preload: string) {
   const deadline = setTimeout(stop, 10 * 60_000);
   win.once("closed", () => {
     clearTimeout(deadline);
+    closeRelay();
     control?.close();
     isolated.setDisplayMediaRequestHandler(null);
     isolated.protocol.unhandle("https");
@@ -136,6 +145,40 @@ export function openShare(preload: string) {
   wc.ipc.handle("share-request", (_, raw: unknown) =>
     !win.isDestroyed() ? control?.request(raw) : undefined,
   );
+  wc.ipc.handle("share-relay-subscribe", (_, raw: unknown) => {
+    if (win.isDestroyed()) return { ok: false, message: "The sharing panel is closed." };
+    closeRelay();
+    let subscriptionId: string | undefined;
+    const result = screenSharePairing.subscribePanel(raw, {
+      deliver: (delivery) => {
+        if (!wc.isDestroyed()) wc.send("share-relay-delivery", delivery);
+      },
+      close: (message) => {
+        if (subscriptionId !== undefined && relaySubscriptionId === subscriptionId) {
+          relaySubscriptionId = undefined;
+        }
+        if (!wc.isDestroyed()) wc.send("share-relay-closed", message);
+      },
+    });
+    if (result.ok) {
+      subscriptionId = result.subscriptionId;
+      relaySubscriptionId = result.subscriptionId;
+    }
+    return result.ok ? { ok: true as const } : { ok: false as const, message: result.message };
+  });
+  wc.ipc.handle("share-relay-send", (_, raw: unknown) => {
+    if (win.isDestroyed()) return { ok: false, message: "The sharing panel is closed." };
+    return screenSharePairing.send(raw).then(
+      () => ({ ok: true as const }),
+      (error: unknown) => ({
+        ok: false as const,
+        message: error instanceof Error ? error.message : "Could not send pairing signal.",
+      }),
+    );
+  });
+  wc.ipc.handle("share-relay-close", () => {
+    closeRelay();
+  });
   wc.ipc.on("share-stop", stop);
   void win.loadURL(url).catch(stop);
 }

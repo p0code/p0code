@@ -135,6 +135,20 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return () => ipcRenderer.removeListener(IpcChannels.COMPUTER_ACTIVITY_CHANNEL, handler);
   },
   stopComputerUse: (threadId) => ipcRenderer.send(IpcChannels.COMPUTER_STOP_CHANNEL, threadId),
+  screenShareRelay: {
+    setReady: (ready) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_RELAY_READY_CHANNEL, ready),
+    emit: (event) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_RELAY_EVENT_CHANNEL, event),
+    onCommand: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, command: unknown) => {
+        if (typeof command !== "object" || command === null) return;
+        listener(command as Parameters<typeof listener>[0]);
+      };
+      ipcRenderer.on(IpcChannels.SCREEN_SHARE_RELAY_COMMAND_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.SCREEN_SHARE_RELAY_COMMAND_CHANNEL, wrappedListener);
+      };
+    },
+  },
   onTrackpadScrollBegin: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_BEGIN_CHANNEL, handler);

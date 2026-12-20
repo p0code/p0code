@@ -163,6 +163,17 @@ it("requires access management to change either account switching permission", (
   }
 });
 
+it("keeps signed-in screen-share pairing off by default and behind access scope", () => {
+  expect(decodeServerSettings({}).screenShareEnabled).toBe(false);
+  expect(decodeServerSettings({ screenShareEnabled: true }).screenShareEnabled).toBe(true);
+  expect(decodeServerSettingsPatch({ screenShareEnabled: true })).toEqual({
+    screenShareEnabled: true,
+  });
+  expect(requiredScopesForServerSettingsPatch({ screenShareEnabled: true })).toContain(
+    "access:write",
+  );
+});
+
 it("defaults to linked environments with guest links and background compaction off", () => {
   expect(decodeServerSettings({})).toMatchObject({
     guestSharingEnabled: false,

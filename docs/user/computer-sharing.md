@@ -1,6 +1,21 @@
 # Share a computer between two desktop clients
 
-Open **View → Share computer…** on both computers. Sharing starts off. Use a private channel where you know the other person's identity. Pairing codes include network addresses and identify a WebRTC endpoint. Anyone who substitutes a code could become your peer.
+Open **View → Share computer…** on both computers. Sharing starts off. This uses direct WebRTC with no STUN or TURN service; try a reachable LAN if pairing fails. The p0code relay carries pairing signals, never media. The host needs OS screen recording permission and, for control, accessibility access. Web and mobile clients do not expose this desktop menu.
+
+## Pair through your signed-in environment
+
+Both desktop clients must be signed in to the same environment, and the environment's owner turns on **Settings → Labs → Screen sharing**. This is opt-in and off by default.
+
+1. On the host, choose **Host with sign-in** and send the short share code to the viewer.
+2. On the viewer, enter the share code and a name under **Join with sign-in** and choose **Join with sign-in**.
+3. The host sees the request with the viewer's name and a short tag for their signed-in session. Choose **Accept viewer** to continue, or **Decline**. Nothing is shared until the host accepts.
+4. The host selects a window or screen and clicks **Allow viewing**, then optionally grants control as described below.
+
+The server only relays the pairing signals between the two signed-in sessions; screen video and control still flow directly between the clients. Turning **Settings → Labs → Screen sharing** off ends active signed-in pairings as well as refusing new ones. Closing the panel, losing the connection, or either side leaving also ends the pairing.
+
+## Pair manually with exchange codes
+
+Manual pairing works independently of the signed-in environment and the Labs setting. Use a private channel where you know the other person's identity. Pairing codes include network addresses and identify a WebRTC endpoint. Anyone who substitutes a code could become your peer.
 
 1. The host chooses **Create host offer** and sends the entire selected code to the viewer.
 2. The viewer chooses **Join as viewer**, pastes the offer, accepts it and returns the answer. The host pastes and accepts that answer.
@@ -9,8 +24,6 @@ Open **View → Share computer…** on both computers. Sharing starts off. Use a
 5. The viewer can request a snapshot or use a listed control ID to press, fill or scroll. The host approves each request locally. Request a fresh snapshot after an action.
 
 The native bar's **Stop** ends control but leaves the sharing panel open; choose **Grant control…** again for a new grant. The sharing window's **Stop** ends both video and control. A declined action or 90 seconds of control inactivity ends native access. Closing or hiding the panel, losing the connection, or reaching ten minutes after the panel opens ends sharing. Pairing times out three minutes after the panel opens.
-
-This uses direct WebRTC with no STUN or TURN service. Try a reachable LAN if pairing fails. The p0code relay does not carry media. The host needs OS screen recording permission and, for control, accessibility access. Web and mobile clients do not expose this desktop menu.
 
 ## Remote agent integration
 

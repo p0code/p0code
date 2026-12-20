@@ -156,6 +156,12 @@ import {
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
 import {
+  ScreenShareDelivery,
+  ScreenShareRelayError,
+  ScreenShareSendInput,
+  ScreenShareSubscribeInput,
+} from "./screenShare.ts";
+import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
   ChatGptImportProfileInput,
@@ -793,6 +799,8 @@ export const WS_METHODS = {
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
+  screenShareSubscribe: "screenShare.subscribe",
+  screenShareSend: "screenShare.send",
   threadHandoffOptions: "threadHandoff.options",
   threadHandoffStart: "threadHandoff.start",
   threadHandoffCancel: "threadHandoff.cancel",
@@ -1426,6 +1434,19 @@ const WsPeerLinksPairLinkRpc = Rpc.make(WS_METHODS.peerLinksPairLink, {
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
   payload: PeerLinkRequestAnswerInput,
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
+});
+
+// Screen-share signalling: the stream ends when the session does, or when sharing is disabled.
+const WsScreenShareSubscribeRpc = Rpc.make(WS_METHODS.screenShareSubscribe, {
+  payload: ScreenShareSubscribeInput,
+  success: ScreenShareDelivery,
+  error: Schema.Union([ScreenShareRelayError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsScreenShareSendRpc = Rpc.make(WS_METHODS.screenShareSend, {
+  payload: ScreenShareSendInput,
+  error: Schema.Union([ScreenShareRelayError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetSettingsRpc = Rpc.make(WS_METHODS.serverGetSettings, {
@@ -3435,6 +3456,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,
   WsPeerLinksAnswerRequestRpc,
+  WsScreenShareSubscribeRpc,
+  WsScreenShareSendRpc,
   WsPeerLinksSubscribeThreadRpc,
   WsPeerLinksThreadHistoryPageRpc,
   WsPeerLinksThreadItemRpc,

@@ -1,4 +1,4 @@
-import { beforeAll, expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => {
   const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -19,13 +19,28 @@ vi.mock("electron", () => ({
 
 import "./share-preload.ts";
 
+let lastConnection:
+  | {
+      addTransceiver: ReturnType<typeof vi.fn>;
+      setRemoteDescription: ReturnType<typeof vi.fn>;
+      getSenders: ReturnType<typeof vi.fn>;
+      close: ReturnType<typeof vi.fn>;
+    }
+  | undefined;
+
 function element<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
   if (!node) throw new Error(`Missing element #${id}`);
   return node as T;
 }
 
-beforeAll(() => {
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.listeners.clear();
+  state.invoke.mockReset();
+  state.invoke.mockResolvedValue(undefined);
+  state.send.mockClear();
+  state.peerSend.mockClear();
   const channel = {
     onclose: null as (() => void) | null,
     onerror: null as (() => void) | null,
@@ -40,14 +55,25 @@ beforeAll(() => {
     class {
       connectionState = "new";
       iceConnectionState = "new";
+      iceGatheringState = "complete";
       sctp = { maxMessageSize: 65535 };
+      localDescription: { type: string; sdp: string } | null = null;
       onconnectionstatechange: (() => void) | null = null;
       oniceconnectionstatechange: (() => void) | null = null;
       ontrack: ((event: { track: unknown }) => void) | null = null;
+      addTransceiver = vi.fn();
+      setRemoteDescription = vi.fn(async () => undefined);
+      setLocalDescription = vi.fn(async () => {
+        this.localDescription = { type: "offer", sdp: "local-sdp" };
+      });
+      getSenders = vi.fn(() => [{ track: null, replaceTrack: vi.fn(async () => undefined) }]);
+      close = vi.fn();
+      constructor() {
+        lastConnection = this;
+      }
       createDataChannel() {
         return channel;
       }
-      close() {}
     },
   );
   vi.useFakeTimers();
@@ -82,4 +108,144 @@ it("re-enables Grant control when native control stops", () => {
     JSON.stringify({ ok: false, message: "The host ended control." }),
   );
   expect(notice.textContent).toBe("Control ended. Grant control again to allow requests.");
+});
+
+it("keeps manual pairing independent of the signed-in relay", async () => {
+  element<HTMLButtonElement>("host").click();
+  await vi.waitFor(() =>
+    expect(element<HTMLTextAreaElement>("out").value).toContain('"type":"offer"'),
+  );
+  expect(state.invoke).not.toHaveBeenCalledWith("share-relay-subscribe", expect.anything());
+  expect(element<HTMLElement>("signedin").hidden).toBe(true);
+
+  state.listeners.get("share-relay-closed")?.({}, "The connection closed.");
+  expect(state.send).not.toHaveBeenCalledWith("share-stop");
+});
+
+it("hosts signed-in pairing and waits for explicit acceptance before offering", async () => {
+  state.invoke.mockResolvedValue({ ok: true });
+  element<HTMLButtonElement>("relay-host").click();
+  await vi.waitFor(() =>
+    expect(state.invoke).toHaveBeenCalledWith("share-relay-subscribe", expect.any(Object)),
+  );
+  const subscribeCall = state.invoke.mock.calls.find(
+    ([channel]) => channel === "share-relay-subscribe",
+  );
+  expect(subscribeCall?.[1]).toMatchObject({
+    role: "host",
+    sessionId: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+  });
+  expect(element<HTMLElement>("relay-outbox").hidden).toBe(false);
+  expect(lastConnection?.addTransceiver).not.toHaveBeenCalled();
+
+  state.listeners.get("share-relay-delivery")?.(
+    {},
+    {
+      fromSession: "client-2",
+      signal: { type: "join", viewerName: "Sam" },
+    },
+  );
+  expect(element<HTMLElement>("relay-request").hidden).toBe(false);
+  expect(element<HTMLElement>("relay-status").textContent).toContain("Sam (client-2)");
+  expect(lastConnection?.addTransceiver).not.toHaveBeenCalled();
+
+  element<HTMLButtonElement>("relay-accept").click();
+  await vi.waitFor(() =>
+    expect(state.invoke).toHaveBeenCalledWith("share-relay-send", {
+      sessionId: (subscribeCall?.[1] as { sessionId: string } | undefined)?.sessionId,
+      to: "viewer",
+      signal: { type: "offer", sdp: "local-sdp" },
+    }),
+  );
+  expect(lastConnection?.addTransceiver).toHaveBeenCalledWith("video", {
+    direction: "sendonly",
+  });
+});
+
+it("joins signed-in pairing as a viewer and answers the host offer", async () => {
+  state.invoke.mockResolvedValue({ ok: true });
+  element<HTMLInputElement>("relay-code-in").value = "abcdefghijklmnopqrstuv";
+  element<HTMLInputElement>("relay-name").value = "Sam";
+  element<HTMLButtonElement>("relay-join").click();
+  await vi.waitFor(() =>
+    expect(state.invoke).toHaveBeenCalledWith("share-relay-subscribe", {
+      sessionId: "abcdefghijklmnopqrstuv",
+      role: "viewer",
+    }),
+  );
+  state.listeners.get("share-relay-delivery")?.(
+    {},
+    { fromSession: "relay", signal: { type: "ready" } },
+  );
+  await vi.waitFor(() =>
+    expect(state.invoke).toHaveBeenCalledWith("share-relay-send", {
+      sessionId: "abcdefghijklmnopqrstuv",
+      to: "host",
+      signal: { type: "join", viewerName: "Sam" },
+    }),
+  );
+
+  state.listeners.get("share-relay-delivery")?.(
+    {},
+    { fromSession: "client-1", signal: { type: "offer", sdp: "host-offer" } },
+  );
+  await vi.waitFor(() =>
+    expect(state.invoke).toHaveBeenCalledWith("share-relay-send", {
+      sessionId: "abcdefghijklmnopqrstuv",
+      to: "host",
+      signal: { type: "answer", sdp: "local-sdp" },
+    }),
+  );
+  expect(lastConnection?.setRemoteDescription).toHaveBeenCalledWith({
+    type: "offer",
+    sdp: "host-offer",
+  });
+});
+
+it("reports a refused signed-in subscription and leaves the manual flow available", async () => {
+  state.invoke.mockResolvedValueOnce({
+    ok: false,
+    message: "Screen sharing is off on this environment. Turn it on in Settings → Labs.",
+  });
+  element<HTMLButtonElement>("relay-host").click();
+  await vi.waitFor(() =>
+    expect(element<HTMLElement>("relay-status").textContent).toBe(
+      "Screen sharing is off on this environment. Turn it on in Settings → Labs.",
+    ),
+  );
+  expect(element<HTMLButtonElement>("relay-host").hidden).toBe(false);
+  expect(element<HTMLButtonElement>("relay-join").hidden).toBe(false);
+  expect(element<HTMLButtonElement>("host").hidden).toBe(false);
+});
+
+it("returns to manual choices when a signed-in subscription is refused before ready", async () => {
+  state.invoke.mockResolvedValue({ ok: true });
+  element<HTMLButtonElement>("relay-host").click();
+  await vi.waitFor(() =>
+    expect(state.invoke).toHaveBeenCalledWith("share-relay-subscribe", expect.any(Object)),
+  );
+  state.listeners.get("share-relay-closed")?.({}, "Screen sharing is off on this environment.");
+  expect(state.send).not.toHaveBeenCalledWith("share-stop");
+  expect(element<HTMLElement>("relay-status").textContent).toBe(
+    "Screen sharing is off on this environment.",
+  );
+  expect(element<HTMLButtonElement>("relay-host").hidden).toBe(false);
+  expect(element<HTMLButtonElement>("host").hidden).toBe(false);
+});
+
+it("stops signed-in sharing when the authenticated connection closes after ready", async () => {
+  state.invoke.mockResolvedValue({ ok: true });
+  element<HTMLButtonElement>("relay-host").click();
+  await vi.waitFor(() =>
+    expect(state.invoke).toHaveBeenCalledWith("share-relay-subscribe", expect.any(Object)),
+  );
+  state.listeners.get("share-relay-delivery")?.(
+    {},
+    { fromSession: "relay", signal: { type: "ready" } },
+  );
+  state.listeners.get("share-relay-closed")?.({}, "Screen sharing is off on this environment.");
+  expect(state.send).toHaveBeenCalledWith("share-stop");
+  expect(element<HTMLElement>("relay-status").textContent).toBe(
+    "Screen sharing is off on this environment.",
+  );
 });

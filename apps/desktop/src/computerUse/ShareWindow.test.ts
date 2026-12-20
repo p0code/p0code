@@ -2,6 +2,7 @@ import { expect, it, vi, beforeEach } from "vite-plus/test";
 import type { ComputerUseReply, ComputerUseRequest } from "@t3tools/contracts";
 import type { Controller } from "./ShareControl.ts";
 import { openShare, registerShareController, stopBackendShare } from "./ShareWindow.ts";
+import { screenSharePairing } from "./ScreenSharePairing.ts";
 
 type Listener = (...args: unknown[]) => void;
 type IpcHandler = (event: unknown, ...args: unknown[]) => unknown;
@@ -285,5 +286,41 @@ it("ends video on backend disconnect and keeps the controller available for a ne
     expect(electron.windows[1]!.destroyed).toBe(true);
   } finally {
     unregister();
+  }
+});
+
+it("forwards share-panel relay signals to the main renderer and unsubscribes on close", async () => {
+  const commands: Array<{ type: string; subscriptionId?: string }> = [];
+  const detach = screenSharePairing.attachRenderer((command) => commands.push(command));
+  try {
+    openShare("/preload.cjs");
+    const win = electron.windows[0]!;
+    const wc = win.webContents;
+    const subscribed = await wc.ipc.handlers.get("share-relay-subscribe")?.(
+      {},
+      { sessionId: "abcdefghijklmnopqrstuv", role: "host" },
+    );
+    expect(subscribed).toEqual({ ok: true });
+    const command = commands.find((entry) => entry.type === "subscribe");
+    expect(command).toBeDefined();
+    if (command?.subscriptionId === undefined) return;
+
+    screenSharePairing.receive({
+      type: "delivery",
+      subscriptionId: command.subscriptionId,
+      delivery: { fromSession: "client-2", signal: { type: "join", viewerName: "Sam" } },
+    });
+    expect(wc.sent).toHaveBeenCalledWith("share-relay-delivery", {
+      fromSession: "client-2",
+      signal: { type: "join", viewerName: "Sam" },
+    });
+
+    win.destroy();
+    expect(commands.at(-1)).toEqual({
+      type: "unsubscribe",
+      subscriptionId: command.subscriptionId,
+    });
+  } finally {
+    detach();
   }
 });

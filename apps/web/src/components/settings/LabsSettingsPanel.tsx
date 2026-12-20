@@ -25,6 +25,7 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
+import { ScreenShareSettingsRow } from "../screenShare/ScreenShareSettingsRow";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -45,6 +46,7 @@ export function LabsSettingsPanel() {
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <ScreenShareSettingsRow />
       </SettingsSection>
     </SettingsPageContainer>
   );

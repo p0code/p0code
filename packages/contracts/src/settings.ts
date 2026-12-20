@@ -1681,6 +1681,7 @@ export const ServerSettings = Schema.Struct({
   projectsRoot: Schema.NullOr(TrimmedString).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  screenShareEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
   previousWorktreesDirectories: Schema.Array(TrimmedString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -2488,6 +2489,7 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   projectsRoot: Schema.optionalKey(Schema.NullOr(TrimmedString)),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
+  screenShareEnabled: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
 
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
@@ -2708,6 +2710,7 @@ export function requiredScopesForServerSettingsPatch(
     if (
       key === "requireConnectDeviceApproval" ||
       key === "enablePreviewTunnel" ||
+      key === "screenShareEnabled" ||
       key === "agentAccountSwitchingEnabled" ||
       key === "agentAccountSwitchingForOutsideClientsEnabled"
     ) {

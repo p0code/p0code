@@ -169,3 +169,6 @@ export const IS_CUSTOM_FRONTEND_CHANNEL = "desktop:is-custom-frontend";
 export const RESTORE_BUNDLED_FRONTEND_CHANNEL = "desktop:restore-bundled-frontend";
 export const COMPUTER_ACTIVITY_CHANNEL = "desktop:computer-activity";
 export const COMPUTER_STOP_CHANNEL = "desktop:computer-stop";
+export const SCREEN_SHARE_RELAY_READY_CHANNEL = "desktop:screen-share-relay-ready";
+export const SCREEN_SHARE_RELAY_COMMAND_CHANNEL = "desktop:screen-share-relay-command";
+export const SCREEN_SHARE_RELAY_EVENT_CHANNEL = "desktop:screen-share-relay-event";
