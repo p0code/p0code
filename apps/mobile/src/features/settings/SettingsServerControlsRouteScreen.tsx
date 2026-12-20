@@ -212,6 +212,9 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     targets.length > 0 &&
     targets.every((target) => writableEnvironments.has(target.environment.environmentId));
   const displayTargets = pendingWrites > 0 && pendingTargets !== null ? pendingTargets : targets;
+  const reviewerReady = displayTargets.every(
+    (t) => t.environment.serverConfig.environment.capabilities.permissionReviewer === true,
+  );
   const hasConnectedSelection = targets.length > 0;
   const reference = displayTargets[0] ?? null;
   const uniform = <K extends keyof ServerSettings>(key: K) =>
@@ -395,6 +398,29 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
+                {!projectSelected &&
+                displayTargets.length > 0 &&
+                displayTargets.every(
+                  (t) =>
+                    t.environment.serverConfig.environment.capabilities.permissionReviewer !==
+                    undefined,
+                ) ? (
+                  <SettingsSection title={gt`Approvals`}>
+                    <SettingsSwitchRow
+                      icon="checkmark.circle"
+                      label={gt`Custom permission reviewer`}
+                      subtitle={managedSubtitle(
+                        "permissionReviewerEnabled",
+                        reviewerReady
+                          ? gt`In Auto mode, send approval prompts to the server’s reviewer. It can approve once or leave the decision to you.`
+                          : gt`Set P0CODE_PERMISSION_REVIEWER to a trusted executable on the server and restart it.`,
+                      )}
+                      value={reviewerReady ? uniform("permissionReviewerEnabled") : false}
+                      disabled={!reviewerReady || disabledFor("permissionReviewerEnabled")}
+                      onValueChange={(value) => write({ permissionReviewerEnabled: value })}
+                    />
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection title={gt`Preview browser`}>
                   <SettingsSwitchRow
                     icon="globe"

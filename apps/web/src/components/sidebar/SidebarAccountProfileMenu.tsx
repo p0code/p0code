@@ -1,5 +1,4 @@
 import { useGT } from "gt-react";
-import { CheckIcon, LoaderCircleIcon } from "lucide-react";
 import { useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -22,6 +21,7 @@ export function SidebarAccountProfileToggle() {
       <ToggleGroup
         aria-label={gt`Account profile`}
         variant="segmented"
+        fill
         aria-busy={pendingId !== null}
         size="sm"
         className="w-full"
@@ -40,14 +40,8 @@ export function SidebarAccountProfileToggle() {
             key={profile.id}
             value={profile.id}
             title={profile.name}
-            variant="emphasized"
             className="min-w-0 flex-1"
           >
-            {pendingId === profile.id ? (
-              <LoaderCircleIcon aria-hidden className="size-3.5 motion-safe:animate-spin" />
-            ) : activeAccountProfileId === profile.id ? (
-              <CheckIcon aria-hidden className="size-3.5 opacity-100" strokeWidth={3} />
-            ) : null}
             <span className="truncate">{profile.name}</span>
           </Toggle>
         ))}

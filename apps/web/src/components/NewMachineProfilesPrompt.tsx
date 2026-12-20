@@ -1,4 +1,8 @@
-import { type AccountProfile, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthSettingsWriteScope,
+  type AccountProfile,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import {
   addEnvironmentToProfiles,
   profilesMissingEnvironment,
@@ -6,7 +10,8 @@ import {
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
-import { useUpdatePrimarySettings } from "../hooks/useSettings";
+import { useEnvironmentScope } from "../state/session";
+import { usePrimarySettings, useUpdatePrimarySettings } from "../hooks/useSettings";
 import { readEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -27,17 +32,15 @@ import {
 export function NewMachineProfilesPrompt() {
   const { isReady, environments } = useEnvironments();
   const primaryId = usePrimaryEnvironmentId();
-  const updatePrimarySettings = useUpdatePrimarySettings();
+  const canWrite = useEnvironmentScope(primaryId, AuthSettingsWriteScope);
+  const profiles = usePrimarySettings((settings) => settings.accountProfiles);
   // Machines already saved when the catalog loaded were set up before; only later ones ask.
   const [known, setKnown] = useState<ReadonlySet<EnvironmentId> | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<EnvironmentId>>(new Set());
   if (isReady && known === null) {
     setKnown(new Set(environments.map((environment) => environment.environmentId)));
   }
-  const profiles =
-    environments.find((environment) => environment.environmentId === primaryId)?.serverConfig
-      ?.settings.accountProfiles ?? null;
-  if (known === null || profiles === null) return null;
+  if (known === null || !canWrite) return null;
   const added = environments.find(
     (environment) =>
       environment.environmentId !== primaryId &&
@@ -48,42 +51,49 @@ export function NewMachineProfilesPrompt() {
   if (added === undefined) return null;
   const finish = () => setAnswered((current) => new Set([...current, added.environmentId]));
   return (
-    <ProfilesDialog
+    <MachineProfilesDialog
       key={added.environmentId}
       label={added.label}
       missing={profilesMissingEnvironment(profiles, added.environmentId)}
-      onConfirm={(profileIds) => {
-        if (profileIds.length > 0) {
-          // The profiles as they are now, so edits made while the dialog was open are kept.
-          const latest =
-            (primaryId === null ? null : readEnvironment(primaryId))?.serverConfig?.settings
-              .accountProfiles ?? profiles;
-          void updatePrimarySettings({
-            accountProfiles: addEnvironmentToProfiles(latest, profileIds, added.environmentId),
-          });
-        }
-        finish();
-      }}
-      onSkip={finish}
+      environmentId={added.environmentId}
+      onClose={finish}
     />
   );
 }
 
-function ProfilesDialog(props: {
+export function MachineProfilesDialog(props: {
+  readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly missing: ReadonlyArray<AccountProfile>;
-  readonly onConfirm: (profileIds: ReadonlyArray<AccountProfile["id"]>) => void;
-  readonly onSkip: () => void;
+  readonly onClose: () => void;
 }) {
+  const primaryId = usePrimaryEnvironmentId();
+  const updatePrimarySettings = useUpdatePrimarySettings();
   const gt = useGT();
   const [chosen, setChosen] = useState<ReadonlySet<AccountProfile["id"]>>(
     () => new Set(props.missing.map((profile) => profile.id)),
   );
+  const profiles = usePrimarySettings((settings) => settings.accountProfiles);
+  const confirm = () => {
+    // Keep edits made while the dialog was open and only add visible selections.
+    const latest =
+      (primaryId ? readEnvironment(primaryId)?.serverConfig?.settings.accountProfiles : null) ??
+      profiles;
+    const selected = props.missing
+      .filter((profile) => chosen.has(profile.id))
+      .map((profile) => profile.id);
+    if (selected.length > 0) {
+      void updatePrimarySettings({
+        accountProfiles: addEnvironmentToProfiles(latest, selected, props.environmentId),
+      });
+    }
+    props.onClose();
+  };
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) props.onSkip();
+        if (!open) props.onClose();
       }}
     >
       <DialogPopup className="sm:max-w-md">
@@ -95,8 +105,8 @@ function ProfilesDialog(props: {
           </DialogTitle>
           <DialogDescription>
             <T>
-              These profiles only show the machines they list. Its projects and threads stay hidden
-              in the ones you leave unticked.
+              Select where to show this machine’s projects and threads. You can add it later from
+              the machine’s menu in Settings → Environments.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -122,10 +132,13 @@ function ProfilesDialog(props: {
           </div>
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" onClick={props.onSkip}>
+          <Button variant="ghost" onClick={props.onClose}>
             {gt`Not now`}
           </Button>
-          <Button onClick={() => props.onConfirm([...chosen])}>{gt`Add`}</Button>
+          <Button
+            disabled={!props.missing.some((profile) => chosen.has(profile.id))}
+            onClick={confirm}
+          >{gt`Add`}</Button>
         </DialogFooter>
       </DialogPopup>
     </Dialog>
