@@ -4290,6 +4290,8 @@ export const OrchestrationV2Command = Schema.Union([
         selection: ModelSelection,
         updatedAt: Schema.DateTimeUtc,
         projectId: ProjectId,
+        /** A direct outside MCP client made the switch, so Labs outside-client consent is required too. */
+        outsideClient: Schema.optionalKey(Schema.Boolean),
       }),
     ),
   }),

@@ -220,7 +220,7 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
 
 const ThreadSwitchAccountTool = Tool.make("t3_thread_switch_account", {
   description:
-    "Switch another idle local thread to an exact provider instance ID. Requires Labs permission and full access. Claude, Codex and Antigravity only. Keeps the same driver, model ID and options.",
+    "Switch an idle local Claude, Codex or Antigravity account. Preserve model and options. Requires full access and Labs consent, plus outside-client consent for direct MCP clients.",
   parameters: Schema.Struct({ threadId: ThreadId, accountId: ProviderInstanceId }),
   success: Schema.Struct({ threadId: ThreadId, accountId: ProviderInstanceId }),
   failure: OrchestratorMcpFailure,
@@ -232,9 +232,9 @@ const ThreadSwitchAccountTool = Tool.make("t3_thread_switch_account", {
   ],
 })
   .annotate(Tool.Title, "Switch thread account")
+  .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.Idempotent, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(Tool.Idempotent, false);
 
 export const ProjectToolkit = Toolkit.make(
   ThreadSwitchAccountTool,

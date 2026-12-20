@@ -623,6 +623,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta MCP provider account permission")],
   },
   {
+    id: "agent-account-switching-outside-clients",
+    title: msg("Agent account switching for outside clients"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("beta MCP outside external client agent account switching permission")],
+  },
+  {
     id: "thread-groups",
     title: msg("Thread groups"),
     to: "/settings/labs",
