@@ -30,9 +30,17 @@ import {
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { T, useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
-import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { accountProfileShortcutLabel } from "../../accountProfileShortcuts";
+import {
+  updateClientSettings,
+  useClientSettings,
+  useEnvironmentSettings,
+  useUpdateEnvironmentSettings,
+} from "../../hooks/useSettings";
+import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -44,6 +52,7 @@ import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
+import { Kbd, KbdGroup } from "../ui/kbd";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -153,6 +162,7 @@ export function AccountProfilesSettings({
           </Select>
         }
       />
+      <ProfileShortcutsRow />
       {editing ? (
         <>
           {profiles.length > 1 ? (
@@ -284,6 +294,67 @@ export function AccountProfilesSettings({
         </>
       ) : null}
     </SettingsSection>
+  );
+}
+
+/** The opt-in for browser-style profile keys. Saved on this device, so it works on any machine. */
+function ProfileShortcutsRow() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const enabled = useClientSettings((settings) => settings.accountProfileShortcutsEnabled);
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const label = (command: Parameters<typeof accountProfileShortcutLabel>[1]) =>
+    accountProfileShortcutLabel(keybindings, command);
+  const shortcuts = [
+    {
+      title: gt`Previous and next`,
+      keys: [label("accountProfile.previous"), label("accountProfile.next")],
+    },
+    {
+      title: gt`Profiles 1 to 8`,
+      keys: [label("accountProfile.jump.1"), label("accountProfile.jump.8")],
+    },
+    { title: gt`Last profile`, keys: [label("accountProfile.jump.last")] },
+  ];
+  return (
+    <SettingsRow
+      {...setting("account-profile-shortcuts")}
+      devicePreference
+      description={gt`Switch profiles from the keyboard, like browser tabs. Off by default; tabs, threads, the terminal and your custom shortcuts keep their keys.`}
+      control={
+        <Switch
+          checked={enabled}
+          aria-label={gt`Profile shortcuts`}
+          onCheckedChange={(checked) =>
+            void updateClientSettings({ accountProfileShortcutsEnabled: checked })
+          }
+        />
+      }
+    >
+      <dl
+        className={cn(
+          "mt-2 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-xs text-muted-foreground",
+          !enabled && "opacity-60",
+        )}
+      >
+        {shortcuts.map((shortcut) => (
+          <div key={shortcut.title} className="contents">
+            <dt>{shortcut.title}</dt>
+            <dd>
+              <KbdGroup>
+                {shortcut.keys
+                  .filter((key) => key !== null)
+                  .map((key) => (
+                    <Kbd key={key} variant="outline">
+                      {key}
+                    </Kbd>
+                  ))}
+              </KbdGroup>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </SettingsRow>
   );
 }
 

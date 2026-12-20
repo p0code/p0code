@@ -1290,6 +1290,15 @@ const SETTINGS_SEARCH_ITEMS = [
     providerSettingsOnly: true,
   },
   {
+    id: "account-profile-shortcuts",
+    title: msg("Profile shortcuts"),
+    to: "/settings/providers",
+    searchTerms: [
+      msg("keyboard shortcuts hotkeys switch profile next previous number browser tabs"),
+    ],
+    providerSettingsOnly: true,
+  },
+  {
     id: "usage-providers",
     title: msg("Usage providers"),
     to: "/settings/providers",
