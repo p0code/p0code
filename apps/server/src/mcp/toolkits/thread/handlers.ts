@@ -272,9 +272,21 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           threads,
           projection: { thread },
         } = yield* readThread(input.threadId);
+        const context = yield* readCaller();
+        if (
+          context.caller?.id !== thread.id &&
+          (thread.providerInstanceId !== modelSelection.instanceId ||
+            thread.modelSelection.model !== modelSelection.model)
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message:
+              "Only the thread itself can change its model. Use t3_thread_switch_account locally to change another thread's account.",
+          });
+        }
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
         yield* refuseAgentModePick({
-          callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
+          callerRuntimeMode: context.limits.runtimeMode,
           picked: modelSelection.options,
           descriptors: providerOptionDescriptors(
             providers.find((provider) => provider.instanceId === modelSelection.instanceId),

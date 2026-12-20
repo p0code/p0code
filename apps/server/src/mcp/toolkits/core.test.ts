@@ -607,7 +607,11 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const picks: Array<unknown> = [];
-    const configure = (access: "approval-required" | "full-access", mode: string) =>
+    const configure = (
+      access: "approval-required" | "full-access",
+      mode: string,
+      model = "default",
+    ) =>
       server
         .callTool({
           name: "t3_thread_configure",
@@ -615,7 +619,7 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
             threadId: "agent-thread",
             modelSelection: {
               instanceId: "acp-agent",
-              model: "default",
+              model,
               options: [{ id: "_t3/session-mode", value: mode }],
             },
           },
@@ -661,6 +665,11 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
 
     expect(declaredFailure(yield* configure("approval-required", "yolo"))).toMatchObject({
       code: "runtime_mode_escalation_denied",
+    });
+    expect(picks).toEqual([]);
+
+    expect(declaredFailure(yield* configure("full-access", "ask", "other-model"))).toMatchObject({
+      code: "capability_denied",
     });
     expect(picks).toEqual([]);
 
