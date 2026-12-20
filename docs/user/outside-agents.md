@@ -183,7 +183,11 @@ control labels and visible text from that app's windows with the agent.
 These can contain private information. Close sensitive windows first.
 
 The floating bar shows the provider, app and current or last action.
-Drag it out of the way or click **Stop** to revoke access. Each press,
+Drag it out of the way or click **Stop** to revoke access. You can also
+stop the session above the composer in the active thread. A separate
+click-through pointer shows the target when the app reports its position.
+You can keep using your mouse while a request waits for approval. The
+target app itself may still change focus when a control is activated. Each press,
 field replacement or scroll needs local confirmation. Stopping prevents
 further actions. An action already sent to the app may still complete.
 Access ends when the thread's turn ends or after 90 seconds of inactivity.

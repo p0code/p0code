@@ -16,6 +16,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { publishComputerActivity } from "../computerUse/ComputerActivity.ts";
 import { desktopComputerUse } from "../computerUse/ComputerUseBar.ts";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import {
@@ -1009,7 +1010,11 @@ export const make = Effect.gen(function* () {
     if (tabs.has(keyOf(key))) emit({ type: "loadFailed", ...key, ...failure });
   };
 
-  const computer = desktopComputerUse();
+  const computer = desktopComputerUse((activity) =>
+    publishComputerActivity(activity, () => {
+      if (activity) computer.endTurn(activity.threadId);
+    }),
+  );
   yield* Effect.addFinalizer(() => Effect.sync(computer.stop));
   const handleCommandLine = (line: string) =>
     Effect.sync(() => {

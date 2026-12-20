@@ -1,3 +1,5 @@
+import { createAgentCursor } from "./AgentCursor.ts";
+import { confirmComputerAction } from "./ComputerApproval.ts";
 import { makeComputerUse } from "./ComputerUse.ts";
 import * as Electron from "electron";
 
@@ -14,27 +16,18 @@ a{-webkit-app-region:no-drag;background:#562d38;color:#ffdee3;padding:8px 14px;b
 a:hover{background:#823445}
 </style></head><body><main><i></i><section><b></b><span></span></section><a href="https://stop.invalid/">Stop</a></main></body></html>`;
 
-export function desktopComputerUse() {
+export type ComputerUseActivity = { threadId: string; title: string; action: string };
+
+export function desktopComputerUse(onActivity?: (state: ComputerUseActivity | null) => void) {
   return makeComputerUse({
     async find(name) {
       const { App } = await import("@crowecawcaw/xa11y");
       const matches = (await App.list()).filter((app) => app.name === name);
       return matches.length === 1 ? matches[0] : undefined;
     },
-    async confirm(message, detail, signal) {
-      const { response } = await Electron.dialog.showMessageBox({
-        title: "p0code · Computer use",
-        type: "question",
-        message,
-        detail,
-        buttons: ["Deny", "Allow"],
-        defaultId: 0,
-        cancelId: 0,
-        signal,
-      });
-      return response === 1;
-    },
-    bar(title, stop) {
+    confirm: confirmComputerAction,
+    cursor: createAgentCursor,
+    bar(title, stop, threadId) {
       const area = Electron.screen.getPrimaryDisplay().workArea;
       const width = Math.min(area.width, 420);
       const window = new Electron.BrowserWindow({
@@ -80,12 +73,14 @@ export function desktopComputerUse() {
           );
           if (!window.isVisible()) window.showInactive();
           if (!window.isVisible()) throw new Error("Computer use indicator unavailable");
+          onActivity?.({ threadId, title, action });
         },
         close() {
           window.removeListener("closed", stop);
           window.removeListener("hide", stop);
           contents.removeListener("render-process-gone", stop);
           if (!window.isDestroyed()) window.destroy();
+          onActivity?.(null);
         },
       };
     },

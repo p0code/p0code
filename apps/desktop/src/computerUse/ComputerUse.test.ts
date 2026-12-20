@@ -10,6 +10,12 @@ function setup() {
     visible: true,
     enabled: true,
     editable: true,
+    bounds: { x: 100, y: 200, width: 80, height: 20 } as {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    } | null,
     children: async () => [],
     press: vi.fn(async () => {}),
     setValue: vi.fn(async () => {}),
@@ -25,8 +31,19 @@ function setup() {
     ]),
   };
   const bar = { show: vi.fn(async (_action: string) => {}), close: vi.fn() };
-  const confirm = vi.fn(async () => true);
-  const client = makeComputerUse({ find: async () => app, bar: () => bar, confirm });
+  const confirm = vi.fn(async (_title: string, _detail: string, _signal: AbortSignal) => true);
+  const cursor = {
+    point: vi.fn(async (_bounds: unknown, _action: string) => {}),
+    click: vi.fn(async () => {}),
+    close: vi.fn(),
+  };
+  const host = {
+    find: async () => app,
+    bar: vi.fn((_title: string, _stop: () => void, _threadId: string) => bar),
+    cursor: vi.fn((_name: string) => cursor),
+    confirm,
+  };
+  const client = makeComputerUse(host);
   let id = 0;
   const call = (input: ComputerUseRequest["input"], overrides: Partial<ComputerUseRequest> = {}) =>
     client.handle({
@@ -39,7 +56,7 @@ function setup() {
       ...overrides,
     });
   const start = () => call({ action: "start", app: "Example" });
-  return { app, bar, control, client, confirm, call, start };
+  return { app, bar, control, client, confirm, cursor, host, call, start };
 }
 afterEach(() => {
   vi.useRealTimers();
@@ -103,4 +120,52 @@ it("closes on turn end, cancellation and idle expiry", async () => {
   await vi.advanceTimersByTimeAsync(90001);
   expect(bar.close).toHaveBeenCalledTimes(2);
   expect((await call({ action: "snapshot" })).ok).toBe(false);
+});
+it("points the agent cursor at the control before approval and before acting", async () => {
+  const { call, start, cursor, host, control, confirm, client } = setup();
+  confirm.mockResolvedValueOnce(false);
+  await start();
+  expect(host.cursor).not.toHaveBeenCalled();
+  await start();
+  expect(host.bar).toHaveBeenCalledWith("codex · Example", expect.any(Function), "thread");
+  expect(host.cursor).toHaveBeenCalledWith("codex");
+  const order: string[] = [];
+  cursor.point.mockImplementation(async (_bounds, action) => void order.push("point " + action));
+  cursor.click.mockImplementation(async () => void order.push("click"));
+  confirm.mockImplementation(async () => {
+    order.push("confirm");
+    return true;
+  });
+  control.press.mockImplementation(async () => void order.push("press"));
+  expect((await call({ action: "press", ref: "c1" })).ok).toBe(true);
+  expect(order).toEqual(["point Awaiting approval", "confirm", "point Press", "click", "press"]);
+  expect(cursor.point).toHaveBeenCalledWith(control.bounds, "Press");
+  client.stop();
+  expect(cursor.close).toHaveBeenCalledOnce();
+});
+it("never lets the cursor block, fail or bypass an action", async () => {
+  vi.useFakeTimers();
+  const { call, start, cursor, control } = setup();
+  await start();
+  cursor.point.mockRejectedValue(new Error("overlay gone"));
+  cursor.click.mockReturnValue(new Promise<void>(() => {}));
+  Object.defineProperty(control, "bounds", {
+    get() {
+      throw new Error("AX error");
+    },
+  });
+  const press = call({ action: "press", ref: "c1" });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect((await press).ok).toBe(true);
+  expect(control.press).toHaveBeenCalledOnce();
+  expect(cursor.point).toHaveBeenCalledWith(null, "Press");
+});
+it("checks the target after the cursor animation", async () => {
+  const { call, start, cursor, control } = setup();
+  await start();
+  cursor.click.mockImplementationOnce(async () => {
+    control.enabled = false;
+  });
+  expect((await call({ action: "press", ref: "c1" })).ok).toBe(false);
+  expect(control.press).not.toHaveBeenCalled();
 });

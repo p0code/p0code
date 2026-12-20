@@ -1198,7 +1198,17 @@ export const DesktopConnectionCatalogReadResult = Schema.Struct({
 });
 export type DesktopConnectionCatalogReadResult = typeof DesktopConnectionCatalogReadResult.Type;
 
+export interface DesktopComputerUseActivity {
+  readonly threadId: string;
+  readonly title: string;
+  readonly action: string;
+}
+
 export interface DesktopBridge {
+  onComputerUseActivity?: (
+    listener: (activity: DesktopComputerUseActivity | null) => void,
+  ) => () => void;
+  stopComputerUse?: (threadId: string) => void;
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   getAppBranding: () => DesktopAppBranding | null;

@@ -1,6 +1,7 @@
 // @effect-diagnostics globalTimers:off -- Desktop idle timeout spans independent IPC calls outside Effect fibers.
 import type { ComputerUseRequest, ComputerUseReply } from "@t3tools/contracts";
 import type { Element } from "@crowecawcaw/xa11y";
+import type { AgentCursor, Rect } from "./AgentCursor.ts";
 
 type Control = Pick<
   Element,
@@ -13,19 +14,21 @@ type Control = Pick<
   | "press"
   | "scrollIntoView"
   | "setValue"
-> & { children(): Promise<Control[]> };
+> & { readonly bounds?: Rect | null; children(): Promise<Control[]> };
 type Target = { name: string; pid: number | null; children(): Promise<Control[]> };
 type Bar = { show: (action: string) => Promise<void>; close: () => void };
 interface Host {
   find(name: string): Promise<Target | undefined>;
   confirm(title: string, detail: string, signal: AbortSignal): Promise<boolean>;
-  bar(title: string, stop: () => void): Bar;
+  bar(title: string, stop: () => void, threadId: string): Bar;
+  cursor(name: string): AgentCursor;
 }
 type Grant = {
   owner: string;
   threadId: string;
   app: Target;
   bar: Bar;
+  cursor: AgentCursor;
   refs: Map<string, { control: Control; label: string }>;
 };
 const clean = (text: string) =>
@@ -40,6 +43,29 @@ function sensitive(label: string) {
   return /password|passcode|secure.?text|secret|token|private.?key|api.?key|one.?time.?code/i.test(
     label,
   );
+}
+/** Reading bounds is a native call; a control without readable bounds just gets no pointer. */
+function boundsOf(control: Control): Rect | null {
+  try {
+    return control.bounds ?? null;
+  } catch {
+    return null;
+  }
+}
+/** The cursor is decoration only: it must never block, delay forever or fail an approved action. */
+async function show(animation: () => Promise<void>) {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      animation(),
+      new Promise((resolve) => {
+        timeout = setTimeout(resolve, 1500);
+      }),
+    ]);
+  } catch {
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 class Refused {
   readonly message: string;
@@ -62,6 +88,7 @@ export function makeComputerUse(host: Host) {
     grant = undefined;
     old?.refs.clear();
     old?.bar.close();
+    old?.cursor.close();
   }
   function renew() {
     clearTimeout(timer);
@@ -122,8 +149,8 @@ export function makeComputerUse(host: Host) {
       );
       signal.throwIfAborted();
       if (!allowed) throw new Refused("Computer use declined. Do not retry.");
-      const bar = host.bar(title, stop);
-      grant = { owner, threadId, app, bar, refs: new Map() };
+      const bar = host.bar(title, stop, threadId);
+      grant = { owner, threadId, app, bar, cursor: host.cursor(clean(provider)), refs: new Map() };
     }
     const active = grant;
     if (!active || owner !== active.owner)
@@ -152,6 +179,8 @@ export function makeComputerUse(host: Host) {
       input.action === "press" ? "Press" : input.action === "fill" ? "Fill" : "Scroll to";
     await active.bar.show("Awaiting approval · " + action);
     signal.throwIfAborted();
+    await show(() => active.cursor.point(boundsOf(control), "Awaiting approval"));
+    signal.throwIfAborted();
     const allowed = await host.confirm(
       action + " in " + clean(active.app.name) + "?",
       label + (input.action === "fill" ? "\n\nReplacement text\n" + JSON.stringify(text) : ""),
@@ -160,6 +189,9 @@ export function makeComputerUse(host: Host) {
     signal.throwIfAborted();
     if (!allowed) throw new Refused("Action declined. Do not retry.");
     await active.bar.show(action + " · " + clean(control.role));
+    signal.throwIfAborted();
+    await show(() => active.cursor.point(boundsOf(control), action));
+    if (input.action !== "scroll_into_view") await show(() => active.cursor.click());
     signal.throwIfAborted();
     if (
       !control.visible ||
