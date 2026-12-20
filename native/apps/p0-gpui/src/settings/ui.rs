@@ -571,7 +571,7 @@ fn ghost(
 }
 
 /// The web's `Input` at the settings size.
-pub(crate) fn input(state: &Entity<InputState>, width: f32) -> impl IntoElement {
+pub(crate) fn input(state: &Entity<InputState>, width: f32) -> gpui_kit::Div {
     div()
         .w(px(width))
         .max_w_full()
