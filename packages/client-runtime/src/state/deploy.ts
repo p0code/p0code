@@ -48,6 +48,8 @@ export function createDeployEnvironmentAtoms<R, E>(
   const serverHosts = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:deploy:server-hosts",
     tag: WS_METHODS.deployServerHosts,
+    // Also notice server upgrades when the desktop is already current.
+    refreshIntervalMs: 15 * 60_000,
     refreshTrigger: ({ environmentId }) => overviewRefreshTrigger?.(environmentId),
   });
   const overview = createEnvironmentRpcQueryAtomFamily(runtime, {

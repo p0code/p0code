@@ -5,6 +5,10 @@ machine. That machine must stay running and reachable while you work.
 
 ## Self-hosted relay
 
+**A relay is optional.** To pair directly, paste a pairing link in **Settings → Environments → Add**. If you only want to deploy, paste the `p0s connect` link in **Settings → Deploy → Add → Your server**.
+
+Need a relay? [Install it with one command](../operations/02_relay-setup.md#quick-start).
+
 A self-hosted relay makes an environment behind your network reachable at a public HTTPS
 address, so phones, browsers, and the hosted web app can pair and connect from anywhere. It is an
 encrypted pipe: TLS for your environment's address ends on your machine. To protect traffic against

@@ -5508,6 +5508,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           readonly nativeItemId: string;
           readonly nativeRequestId: string;
           readonly requestKind: ProviderRequestKind;
+          readonly manualReviewOnly?: boolean;
           readonly prompt?: string | null;
           readonly reason?: string | null | undefined;
           readonly appName?: string;
@@ -5592,6 +5593,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             type: "approval_request",
             requestId,
             requestKind: input.requestKind,
+            ...(input.manualReviewOnly ? { manualReviewOnly: true } : {}),
             ...(input.prompt === null || input.prompt === undefined
               ? {}
               : { prompt: input.prompt }),
@@ -6912,6 +6914,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               nativeItemId: payload.itemId,
               nativeRequestId,
               requestKind: "command",
+              manualReviewOnly:
+                !payload.command?.trim() ||
+                payload.networkApprovalContext != null ||
+                !!payload.proposedNetworkPolicyAmendments?.length,
               prompt: codexCommandApprovalPrompt(payload) ?? null,
               reason: payload.reason,
             });

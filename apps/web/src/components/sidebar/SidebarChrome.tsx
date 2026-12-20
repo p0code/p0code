@@ -1,13 +1,7 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ChartNoAxesColumnIcon,
-  SettingsIcon,
-  SquareKanbanIcon,
-} from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import type { ReactNode, RefObject } from "react";
 import { memo } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -240,11 +234,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
-  const handleBoardClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/board" });
-  };
-
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -289,13 +278,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
-          {!hiddenEntries.includes("board") ? (
-            <SidebarUtilityItem
-              icon={<SquareKanbanIcon />}
-              label={gt`Agents board`}
-              onClick={handleBoardClick}
-            />
-          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />
@@ -304,7 +286,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   );
 });
 
-export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+export const SidebarChromeFooter = memo(function SidebarChromeFooter({
+  contentRef,
+}: {
+  contentRef: RefObject<HTMLDivElement | null>;
+}) {
   return (
     <SidebarFooter>
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
@@ -315,7 +301,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
         <SidebarUpdateArchitectureWarning />
         <SidebarWrappedNudge />
       </div>
-      <SidebarAccountProfileToggle />
+      <SidebarAccountProfileToggle contentRef={contentRef} />
       <SidebarUtilityMenu />
     </SidebarFooter>
   );

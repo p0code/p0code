@@ -1,3 +1,4 @@
+import { RelayOriginPicker } from "./RelayOriginPicker";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -5,6 +6,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  type EnvironmentId,
   type DesktopDiscoveredSshHost,
   type DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
@@ -74,6 +76,7 @@ const sshHostSuggestionValue = (target: DesktopDiscoveredSshHost) =>
 
 export function AddEnvironmentDialog({
   open,
+  relayEnvironmentId,
   prefill = null,
   routeTarget,
   error,
@@ -83,6 +86,7 @@ export function AddEnvironmentDialog({
 }: {
   readonly open: boolean;
   /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
+  readonly relayEnvironmentId?: EnvironmentId | null;
   readonly prefill?: AddEnvironmentPrefill | null;
   readonly routeTarget: EnvironmentPresentation | null;
   readonly error: string | null;
@@ -416,6 +420,18 @@ export function AddEnvironmentDialog({
 
   const renderRemoteFields = () => (
     <div className="space-y-3">
+      {open && relayEnvironmentId && !prefill && !routeTarget && (
+        <RelayOriginPicker
+          environmentId={relayEnvironmentId}
+          kind="peerOrigins"
+          value={savedBackendHost}
+          disabled={isAddingSavedBackend}
+          onChange={(host) => {
+            setSavedBackendHost(host);
+            setSavedBackendPairingCode("");
+          }}
+        />
+      )}
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-foreground">

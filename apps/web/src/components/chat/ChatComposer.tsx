@@ -175,6 +175,7 @@ import { ReadAloudBar } from "./ReadAloudBar";
 import { composerMainSurfaceClassName } from "./ComposerSurface";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
+import { ComputerUseActivityStrip } from "./ComputerUseActivityStrip";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
   classifyComposerAttachmentFile,
@@ -4481,6 +4482,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ComposerBanner.Column>
             <ComposerBannerStack items={shelfItems} />
             <ReadAloudBar />
+            <ComputerUseActivityStrip activeThreadId={activeThreadId} />
             {showComposerTopDrawer ? (
               <ComposerBanner.Attachment>
                 <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">

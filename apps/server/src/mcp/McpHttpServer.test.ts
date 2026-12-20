@@ -1,3 +1,5 @@
+import { DesktopBrowserChannel } from "../preview/DesktopBrowserChannel.ts";
+import * as ComputerUse from "./toolkits/computerUse.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -2105,4 +2107,76 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("routes native computer use across providers and only to approved direct clients", () =>
+  Effect.gen(function* () {
+    const calls: string[] = [];
+    const registration = McpHttpServer.toolkitRegistration(
+      ComputerUse.toolkit,
+      ComputerUse.layer,
+    ).pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provide(
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: (id) =>
+            Effect.succeed({
+              ...McpToolAccessTestkit.liveThreadShell(id),
+              providerInstanceId: ProviderInstanceId.make(id),
+            }),
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(DesktopBrowserChannel)({
+          available: true,
+          isShown: () => false,
+          loadFailure: () => undefined,
+          computerUse: ({ provider }) =>
+            Effect.sync(() => {
+              calls.push(provider);
+              return {
+                type: "computerUseResult" as const,
+                requestId: "1",
+                ok: true,
+                message: "Stopped.",
+              };
+            }),
+        }),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (scope: McpInvocationContext.McpInvocationScope) =>
+        server
+          .callTool({ name: "computer_use", arguments: { action: "stop" } })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+            Effect.option,
+          );
+      const base = { ...invocation, capabilities: new Set(["orchestration"] as const) };
+      for (const provider of ["codex", "claude", "antigravity"]) {
+        yield* call({
+          ...base,
+          thread: {
+            ...base.thread,
+            threadId: ThreadId.make(provider),
+            providerInstanceId: ProviderInstanceId.make(provider),
+          },
+        });
+      }
+      yield* call(base); // Stale provider for this thread.
+      const outside = {
+        ...base,
+        thread: undefined,
+        client: { label: "OpenClaw", sessionId: "outside", access: "full-access" as const },
+      };
+      yield* call({ ...outside, client: { ...outside.client, access: "read-only" } });
+      yield* call({ ...outside, client: { ...outside.client, access: "auto" } });
+      yield* call({ ...outside, client: { ...outside.client, linked: true } });
+      yield* call({ ...outside, runtimeModeCeiling: "approval-required" });
+      yield* call(outside);
+      expect(calls).toEqual(["codex", "claude", "antigravity", "External MCP · OpenClaw"]);
+    }).pipe(Effect.provide(registration));
+  }),
 );

@@ -1,6 +1,8 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
+import * as ReviewerProcess from "../processRunner.ts";
+import * as PermissionReviewer from "./PermissionReviewer.ts";
 import * as AccountProfileThreadFiling from "./AccountProfileThreadFiling.ts";
 import * as HiddenAutoArchiveWorker from "./HiddenAutoArchiveWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -486,6 +488,10 @@ export const layerProduction = Layer.mergeAll(
         layerOrchestratorProvided,
       ),
     ),
+  ),
+  PermissionReviewer.layer.pipe(
+    Layer.provide(ReviewerProcess.layer),
+    Layer.provide(Layer.merge(ProjectionStore.layer, layerOrchestratorProvided)),
   ),
   AccountProfileThreadFiling.layer.pipe(
     Layer.provide(Layer.merge(layerOrchestratorProvided, layerManagedProjectFoldersProvided)),

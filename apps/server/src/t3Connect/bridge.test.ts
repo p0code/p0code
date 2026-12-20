@@ -281,6 +281,13 @@ describe("link refusals", () => {
     assert.include(mismatch, "environment_key_mismatch");
     assert.include(mismatch, "trace-1");
     assert.notInclude(messages[5], "different key");
+    const rejected = describeRefusal({
+      _tag: "RelayAuthInvalidError",
+      reason: "invalid_bearer",
+      traceId: "trace-2",
+    });
+    assert.include(rejected, "Sign in again");
+    assert.include(rejected, "trace-2");
     const unknown = describeRefusal({ _tag: "RelayBadRequestError", reason: "new_reason" });
     assert.include(unknown, "RelayBadRequestError");
     assert.include(unknown, "new_reason");

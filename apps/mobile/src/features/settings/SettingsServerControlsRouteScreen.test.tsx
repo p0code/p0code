@@ -159,7 +159,11 @@ function environment(environmentId: string, label: string) {
         sidebarAutoSettleOnMerge: false,
       },
       environment: {
-        capabilities: { projectSettingsOverrides: true, threadAutoSettlement: true },
+        capabilities: {
+          permissionReviewer: true,
+          projectSettingsOverrides: true,
+          threadAutoSettlement: true,
+        },
       },
     },
   };
@@ -203,6 +207,31 @@ describe("SettingsServerControlsRouteScreen", () => {
         patch: { branchNamingMode: "custom", branchNameInstructions: "Use issue IDs." },
       },
     });
+  });
+
+  it("enables the host reviewer only on the selected machine", async () => {
+    mocks.targets = [environment("remote", "Remote")];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    const reviewer = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+      (b) => b.textContent === "Custom permission reviewer",
+    )!;
+    expect(reviewer.getAttribute("aria-checked")).toBe("false");
+    await act(async () => reviewer.click());
+    expect(mocks.updateSettings).toHaveBeenCalledWith({
+      environmentId: "remote",
+      input: { patch: { permissionReviewerEnabled: true } },
+    });
+  });
+
+  it("does not enable review when the server has no executable", () => {
+    const target = environment("remote", "Remote");
+    target.serverConfig.environment.capabilities.permissionReviewer = false;
+    mocks.targets = [target];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    const reviewer = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+      (b) => b.textContent === "Custom permission reviewer",
+    )!;
+    expect(reviewer.disabled).toBe(true);
   });
 
   it("disables auto-settle when a selected environment cannot save settings", () => {

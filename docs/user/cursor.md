@@ -8,9 +8,8 @@ Run Cursor's local agent in p0code using your paid Cursor account or `CURSOR_API
 - A **paid Cursor plan** via browser sign-in or `CURSOR_API_KEY`.
 - Open **Settings → Providers → Cursor** and choose **Sign in** (works on remote environments and configured mobile instances too).
 
-The adapter currently uses the SDK's local-agent runtime so runs operate in the selected p0code
-workspace. Cursor cloud agents need repository and cloud-environment configuration that p0code does
-not expose yet.
+Regular threads use the local SDK and run in your selected workspace. To run a task remotely,
+use [Cloud agents](#cloud-agents).
 
 Custom Cursor MCP servers and plugins are not configured in p0code. They load from the environment
 machine's Cursor config when the agent opens: project `.cursor/mcp.json`, user `~/.cursor/mcp.json`,
@@ -101,3 +100,20 @@ pnpm --filter p0 record:cursor-replay --scenario simple
 ```
 
 After adding or changing skills, plugins, or MCP logins, run **Restart agent session** from the command palette.
+
+## Cloud agents
+
+In the web or desktop app, open **Settings → Providers → Cloud agents**. Choose your Grok Build
+(Cursor) instance and select **Refresh**. Check the account shown before sending a prompt.
+You need provider management access to view these agents and orchestration operate access to
+start runs or send follow-ups.
+
+Enter a prompt and, if needed, the repository URL and starting branch. The provider must already
+have access to the repository. Leave **Open a pull request when it finishes** off unless you want
+the provider to publish a PR. **Launch cloud agent** sends the task to the provider’s hosted
+environment and may incur charges. Uncommitted work on your computer stays local.
+
+Use **Status** to fetch the latest run and its result. **Send follow-up** continues on the same
+provider account. Switching accounts changes the list. Sign back into the original account to
+continue its agents. If the provider does not identify the account, p0code binds the agent to
+that specific API key. Rotating such a key can make the agent unavailable in p0code.

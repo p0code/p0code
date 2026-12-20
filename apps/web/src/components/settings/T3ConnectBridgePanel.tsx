@@ -116,7 +116,7 @@ export function T3ConnectBridgePanel({ environmentId }: { readonly environmentId
         size="sm"
         variant="outline"
         disabled={busy}
-        onClick={() => void run({ action: "signOut" })}
+        onClick={() => void run({ action: "cancelSignIn" })}
       >
         <T>Cancel</T>
       </Button>
@@ -127,6 +127,14 @@ export function T3ConnectBridgePanel({ environmentId }: { readonly environmentId
     </Button>
   ) : (
     <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={busy}
+        onClick={() => void run({ action: "signIn" })}
+      >
+        <T>Sign in again</T>
+      </Button>
       {status.linked ? (
         <Button
           size="sm"

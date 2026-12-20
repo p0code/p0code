@@ -84,6 +84,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.dockerDeploy]: AuthDeployOperateScope,
   [WS_METHODS.dockerAction]: AuthDeployOperateScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
+  // Launching and following up spend the provider account's cloud work, as operating a thread does.
+  [WS_METHODS.cloudAgentsLaunch]: AuthOrchestrationOperateScope,
+  [WS_METHODS.cloudAgentsFollowUp]: AuthOrchestrationOperateScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
   [WS_METHODS.mcpGatewaySignInStart]: AuthProvidersManageScope,
@@ -199,6 +202,8 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.cloudAgentsLaunch || method === WS_METHODS.cloudAgentsFollowUp)
+    return [AuthProvidersManageScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.serverRelayLink || method === WS_METHODS.serverRelayUnlink)
     return [AuthAccessWriteScope, AuthRelayWriteScope, AuthRelayConfigureScope];
   if (method === WS_METHODS.serverExposePort)
@@ -226,7 +231,7 @@ export function clientRpcRequiredScopes(
 
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
-    if (payload.mode === "worktree" && payload.threadId !== undefined)
+    if (payload.mode !== "local" && payload.threadId !== undefined)
       return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
   }
   if (method === WS_METHODS.gitRunStackedAction && input !== undefined) {

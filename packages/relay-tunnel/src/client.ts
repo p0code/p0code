@@ -39,6 +39,8 @@ export interface RelayInfo {
   features: readonly string[];
   /** Domain that `<name>-<slug>` hostnames live under, when not the relay host. */
   publicDomain?: string;
+  peers?: readonly string[];
+  deployOrigins?: readonly string[];
 }
 export class RelayTunnelClient extends NodeEvents.EventEmitter {
   /** Set while connected; undefined before the first authentication. */
@@ -242,5 +244,32 @@ function parseRelayInfo(value: object): RelayInfo {
     (typeof publicDomain !== "string" || !/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/.test(publicDomain))
   )
     throw new Error("Invalid relay public domain");
-  return { features, ...(publicDomain ? { publicDomain } : {}) };
+  const peers =
+    "peers" in value && Array.isArray(value.peers)
+      ? value.peers
+          .slice(0, 64)
+          .filter(
+            (slug: unknown): slug is string =>
+              typeof slug === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(slug),
+          )
+      : [];
+  const deployOrigins =
+    "deployOrigins" in value && Array.isArray(value.deployOrigins)
+      ? value.deployOrigins
+          .slice(0, 32)
+          .filter(
+            (origin: unknown): origin is string =>
+              typeof origin === "string" &&
+              origin.length <= 256 &&
+              origin.startsWith("https://") &&
+              URL.canParse(origin) &&
+              new URL(origin).origin === origin,
+          )
+      : [];
+  return {
+    features,
+    ...(publicDomain ? { publicDomain } : {}),
+    ...(peers.length ? { peers } : {}),
+    ...(deployOrigins.length ? { deployOrigins } : {}),
+  };
 }

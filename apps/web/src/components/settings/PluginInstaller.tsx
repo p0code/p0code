@@ -2,11 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type EnvironmentId,
+  type PluginInfo,
   type PluginInstallRecord,
   type PluginManifest,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -18,7 +19,8 @@ import { readPreparedConnection } from "../../state/session";
 import { folderDropTarget, resolveLocalFilePath } from "../chat/folderDrop";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Badge } from "../ui/badge";
+import { PlusIcon, RefreshCwIcon, UploadIcon } from "lucide-react";
+import { InstalledPluginsList } from "./InstalledPluginsList";
 import {
   Dialog,
   DialogPopup,
@@ -40,9 +42,11 @@ import {
 export function PluginInstaller({
   environmentId,
   nativeTarget = null,
+  plugins,
   onChange,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly plugins?: readonly PluginInfo[] | undefined;
   readonly nativeTarget?: string | null;
   readonly onChange?: () => void;
 }) {
@@ -59,30 +63,6 @@ export function PluginInstaller({
       ? serverEnvironment.pluginsShopList({ environmentId, input: { installedOnly: true } })
       : null,
   );
-  /**
-   * Hide Update only when the catalog positively says there is nothing newer to install. While the
-   * catalog is loading or unreachable, keep the button: the server still checks before installing.
-   */
-  const catalogHasNothingNewer = (record: PluginInstallRecord) => {
-    // A stale or failed fetch may predate the newest release, so it can't rule an update out. A failed
-    // query keeps its last data, so check the query's own error too.
-    if (
-      !shopState.data ||
-      shopState.error !== null ||
-      shopState.data.stale ||
-      shopState.data.error !== null
-    )
-      return false;
-    const state = shopState.data.entries.find((item) => item.entry.id === record.id);
-    if (state === undefined) return false;
-    const selected = state.selectedVersion?.version;
-    // A staged or rolled-back release is already on disk; Update would only fail.
-    return (
-      !state.updateAvailable ||
-      selected === undefined ||
-      record.versions.some((version) => version.version === selected)
-    );
-  };
   const install = useAtomCommand(serverEnvironment.pluginsInstall, { reportFailure: false });
   const setEnabled = useAtomCommand(serverEnvironment.pluginsSetEnabled, { reportFailure: false });
   const update = useAtomCommand(serverEnvironment.pluginsUpdate, { reportFailure: false });
@@ -265,17 +245,45 @@ export function PluginInstaller({
         <SettingsSection
           title={gt`Installed plugins`}
           headerAction={
-            <Button
-              size="sm"
-              disabled={!allowed || busy}
-              onClick={() => {
-                setError(null);
-                setUpdateId(null);
-                setMode("github");
-              }}
-            >
-              <T>Add plugin</T>
-            </Button>
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="icon-sm"
+                aria-label={gt`Refresh plugins`}
+                title={gt`Refresh plugins`}
+                variant="ghost"
+                disabled={busy || !allowed}
+                onClick={async () => {
+                  refresh();
+                  // Re-fetch the catalog too, so a release published in the last few minutes shows.
+                  // A failed fetch marks the catalog stale, which keeps Update visible.
+                  setBusy(true);
+                  setError(null);
+                  setNotice(null);
+                  const result = await refreshCatalog({ environmentId, input: {} });
+                  if (result._tag === "Failure") fail(result.cause);
+                  shopState.refresh();
+                  setBusy(false);
+                }}
+              >
+                <RefreshCwIcon
+                  aria-hidden
+                  className={busy ? "motion-safe:animate-spin" : undefined}
+                />
+              </Button>
+              <Button
+                size="sm"
+                disabled={!allowed || busy}
+                onClick={() => {
+                  setError(null);
+                  setUpdateId(null);
+                  setSource("");
+                  setMode("github");
+                }}
+              >
+                <PlusIcon aria-hidden />
+                <T>Add plugin</T>
+              </Button>
+            </div>
           }
         >
           <div className="space-y-4 px-4 py-3 text-sm">
@@ -294,7 +302,8 @@ export function PluginInstaller({
                 {notice}
               </p>
             ) : null}
-            <p className="text-muted-foreground">
+            <p className="flex items-center gap-2 text-xs text-muted-foreground">
+              <UploadIcon aria-hidden className="size-3.5 shrink-0" />
               <T>Drop a plugin folder or .zip here to add it.</T>
             </p>
             {busy && !dialogOpen ? (
@@ -302,169 +311,61 @@ export function PluginInstaller({
                 <T>Working…</T>
               </p>
             ) : null}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || !allowed}
-              onClick={async () => {
-                refresh();
-                // Re-fetch the catalog too, so a release published in the last few minutes shows.
-                // A failed fetch marks the catalog stale, which keeps Update visible.
-                setBusy(true);
-                await refreshCatalog({ environmentId, input: {} });
-                shopState.refresh();
-                setBusy(false);
-              }}
-            >
-              <T>Refresh plugins</T>
-            </Button>
-            {installed?.installations
-              .filter((record) => record.versions.length > 0)
-              .map((record) => {
-                const active = record.versions.find(
-                  (version) => version.version === record.activeVersion,
-                );
-                const staged = installed.stagedManifests.find(
-                  (manifest) => manifest.id === record.id,
-                );
-                const manifest =
-                  installed.snapshot.plugins.find((plugin) => plugin.manifest.id === record.id)
-                    ?.manifest ?? staged;
-                const origin = active?.source ?? record.versions.at(-1)?.source;
-                return (
-                  <div key={record.id} className="space-y-3 rounded-lg border p-3">
-                    <div className="flex flex-wrap items-center gap-2 font-mono">
-                      <span>{record.id}</span>
-                      <Badge variant="outline">{record.activeVersion ?? gt`Inactive`}</Badge>
-                      <Badge variant="secondary">
-                        {origin?.kind === "github"
-                          ? gt`GitHub`
-                          : origin?.kind === "catalog"
-                            ? gt`Catalog`
-                            : gt`Local`}
-                      </Badge>
-                    </div>
-                    {manifest ? (
-                      <div className="flex flex-wrap gap-1">
-                        {manifest.capabilities.map((capability) => (
-                          <Badge key={capability} variant="outline">
-                            {capability}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : null}
-                    {record.stagedVersion ? (
-                      <div role="status" className="space-y-2 border-l-2 border-warning pl-3">
-                        <p>
-                          <T>
-                            Version <Var>{record.stagedVersion}</Var> is staged and waiting for
-                            consent. The active version has not changed.
-                          </T>
-                        </p>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!allowed || busy || !staged}
-                          onClick={() => {
-                            setError(null);
-                            if (staged && record.stagedVersion)
-                              setReview({
-                                manifest: staged,
-                                source: sourceText(record, record.stagedVersion),
-                              });
-                          }}
-                        >
-                          <T>Review and activate</T>
-                        </Button>
-                      </div>
-                    ) : null}
-                    <div className="flex flex-wrap gap-2">
-                      {origin?.kind === "catalog" && catalogHasNothingNewer(record) ? null : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!allowed || busy}
-                          onClick={() => {
-                            setError(null);
-                            if (origin?.kind === "github") {
-                              setUpdateId(record.id);
-                              setSource(origin.url);
-                              setMode("github");
-                            } else if (origin?.kind === "local" && !origin.path) {
-                              setUpdateId(record.id);
-                              setMode("local");
-                            } else if (origin?.kind === "catalog")
-                              void run(() =>
-                                shopUpdate({ environmentId, input: { id: record.id } }),
-                              );
-                            else
-                              void run(() => update({ environmentId, input: { id: record.id } }));
-                          }}
-                        >
-                          <T>Update</T>
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!allowed || busy || !record.previousVersion}
-                        onClick={() =>
-                          void run(() => rollback({ environmentId, input: { id: record.id } }))
-                        }
-                      >
-                        <T>Roll back</T>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={
-                          !allowed ||
-                          busy ||
-                          !installed.snapshot.plugins.some(
-                            (plugin) => plugin.manifest.id === record.id,
-                          )
-                        }
-                        onClick={async () => {
-                          const enabled =
-                            installed.snapshot.plugins.find(
-                              (plugin) => plugin.manifest.id === record.id,
-                            )?.enabled !== true;
-                          setError(null);
-                          setNotice(null);
-                          setBusy(true);
-                          const result = await setEnabled({
-                            environmentId,
-                            input: { pluginId: record.id, enabled },
-                          });
-                          if (result._tag === "Failure") fail(result.cause);
-                          refresh();
-                          setBusy(false);
-                        }}
-                      >
-                        {installed.snapshot.plugins.find(
-                          (plugin) => plugin.manifest.id === record.id,
-                        )?.enabled === true ? (
-                          <T>Disable</T>
-                        ) : (
-                          <T>Enable</T>
-                        )}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        disabled={!allowed || busy}
-                        onClick={() => {
-                          setError(null);
-                          setPurge(false);
-                          setRemoving(record);
-                        }}
-                      >
-                        <T>Remove</T>
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
+
+            {installed ? (
+              <InstalledPluginsList
+                environmentId={environmentId}
+                data={installed}
+                plugins={plugins ?? installed.snapshot.plugins}
+                catalog={shopState.data}
+                catalogError={shopState.error !== null}
+                disabled={!allowed || busy}
+                sourceText={sourceText}
+                onReview={(record, manifest) => {
+                  setError(null);
+                  setReview({ manifest, source: sourceText(record, manifest.version) });
+                }}
+                onUpdate={(record, origin) => {
+                  setError(null);
+                  if (origin.kind === "github") {
+                    setUpdateId(record.id);
+                    setSource(origin.url);
+                    setMode("github");
+                  } else if (origin.kind === "local" && !origin.path) {
+                    setUpdateId(record.id);
+                    setMode("local");
+                  } else if (origin.kind === "catalog") {
+                    void run(() => shopUpdate({ environmentId, input: { id: record.id } }));
+                  } else {
+                    void run(() => update({ environmentId, input: { id: record.id } }));
+                  }
+                }}
+                onToggle={async (record, enabled) => {
+                  setError(null);
+                  setNotice(null);
+                  setBusy(true);
+                  const result = await setEnabled({
+                    environmentId,
+                    input: { pluginId: record.id, enabled },
+                  });
+                  if (result._tag === "Failure") fail(result.cause);
+                  refresh();
+                  setBusy(false);
+                }}
+                onRollback={(record) =>
+                  void run(() => rollback({ environmentId, input: { id: record.id } }))
+                }
+                onRemove={(record) => {
+                  setError(null);
+                  setPurge(false);
+                  setRemoving(record);
+                }}
+              />
+            ) : installations.isPending ? (
+              <p role="status">
+                <T>Loading plugins…</T>
+              </p>
+            ) : null}
           </div>
         </SettingsSection>
       </div>
