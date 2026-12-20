@@ -1,4 +1,13 @@
-import { registerShareController, stopBackendShare } from "../computerUse/ShareWindow.ts";
+// @effect-diagnostics cryptoRandomUUID:off -- Synchronous request identifiers on the desktop pipe.
+// @effect-diagnostics globalTimers:off -- Bounded request waits on the private desktop pipe.
+import {
+  cancelShareAgentStep,
+  endShareAgentGrant,
+  forwardShareAgentStep,
+  registerShareController,
+  registerShareRemoteTransport,
+  stopBackendShare,
+} from "../computerUse/ShareWindow.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 // @effect-diagnostics nodeBuiltinImport:off - Names download files on the shared disk.
 /** The manager owns the single debugger attachment; the relay shares it. */
@@ -7,6 +16,8 @@ import {
   DesktopBrowserEvent,
   type DesktopBrowserEvent as DesktopBrowserEventType,
   type PreviewAutomationLoadError,
+  type RemoteComputerGrantResult,
+  type RemoteComputerThreadsResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as NodePath from "node:path";
@@ -1012,6 +1023,107 @@ export const make = Effect.gen(function* () {
     if (tabs.has(keyOf(key))) emit({ type: "loadFailed", ...key, ...failure });
   };
 
+  const pendingRemoteThreads = new Map<
+    string,
+    {
+      readonly timer: ReturnType<typeof setTimeout>;
+      readonly resolve: (result: RemoteComputerThreadsResult) => void;
+    }
+  >();
+  const pendingRemoteGrant = new Map<
+    string,
+    {
+      readonly timer: ReturnType<typeof setTimeout>;
+      readonly resolve: (result: RemoteComputerGrantResult) => void;
+    }
+  >();
+  const requestRemoteThreads = (requestId: string) =>
+    new Promise<RemoteComputerThreadsResult>((resolve) => {
+      const timer = setTimeout(() => {
+        pendingRemoteThreads.delete(requestId);
+        resolve({
+          type: "remoteComputerThreadsResult",
+          requestId,
+          ok: false,
+          message: "Timed out listing local agent threads.",
+          threads: [],
+        });
+      }, 5_000);
+      pendingRemoteThreads.set(requestId, { timer, resolve });
+      emit({ type: "remoteComputerThreadsRequest", requestId });
+    });
+  const requestRemoteGrant = (input: {
+    readonly requestId: string;
+    readonly threadId: string;
+    readonly peerId: string;
+    readonly sessionId: string;
+    readonly grantId: string;
+  }) =>
+    new Promise<RemoteComputerGrantResult>((resolve) => {
+      const timer = setTimeout(() => {
+        pendingRemoteGrant.delete(input.requestId);
+        resolve({
+          type: "remoteComputerGrantResult",
+          requestId: input.requestId,
+          ok: false,
+          message: "Timed out allowing that agent thread.",
+        });
+      }, 5_000);
+      pendingRemoteGrant.set(input.requestId, { timer, resolve });
+      emit({
+        type: "remoteComputerGrant",
+        requestId: input.requestId,
+        threadId: input.threadId,
+        peerId: input.peerId,
+        sessionId: input.sessionId,
+        grantId: input.grantId,
+      });
+    });
+  const unregisterShareTransport = registerShareRemoteTransport({
+    async listThreads() {
+      const result = await requestRemoteThreads(crypto.randomUUID());
+      return { ok: result.ok, message: result.message, threads: result.threads };
+    },
+    async grant(input) {
+      const result = await requestRemoteGrant({ ...input, requestId: crypto.randomUUID() });
+      return { ok: result.ok, message: result.message };
+    },
+    revoke: (binding) => {
+      emit({
+        type: "remoteComputerRevoke",
+        peerId: binding.peerId,
+        sessionId: binding.sessionId,
+        grantId: binding.grantId,
+      });
+    },
+    emit: (event) => emit(event),
+  });
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      unregisterShareTransport();
+      for (const [requestId, pending] of pendingRemoteThreads) {
+        clearTimeout(pending.timer);
+        pending.resolve({
+          type: "remoteComputerThreadsResult",
+          requestId,
+          ok: false,
+          message: "The desktop backend disconnected.",
+          threads: [],
+        });
+      }
+      pendingRemoteThreads.clear();
+      for (const [requestId, pending] of pendingRemoteGrant) {
+        clearTimeout(pending.timer);
+        pending.resolve({
+          type: "remoteComputerGrantResult",
+          requestId,
+          ok: false,
+          message: "The desktop backend disconnected.",
+        });
+      }
+      pendingRemoteGrant.clear();
+    }),
+  );
   const computer = desktopComputerUse(yield* HostProcess.isWindows, (activity) =>
     publishComputerActivity(activity, () => {
       if (activity) computer.endTurn(activity.threadId);
@@ -1038,6 +1150,41 @@ export const make = Effect.gen(function* () {
       }
       if (message.type === "cancelComputerUse") {
         computer.cancel(message.requestId);
+        return;
+      }
+      if (message.type === "remoteComputerThreadsResult") {
+        const pending = pendingRemoteThreads.get(message.requestId);
+        if (!pending) return;
+        pendingRemoteThreads.delete(message.requestId);
+        clearTimeout(pending.timer);
+        pending.resolve(message);
+        return;
+      }
+      if (message.type === "remoteComputerGrantResult") {
+        const pending = pendingRemoteGrant.get(message.requestId);
+        if (!pending) return;
+        pendingRemoteGrant.delete(message.requestId);
+        clearTimeout(pending.timer);
+        pending.resolve(message);
+        return;
+      }
+      if (message.type === "remoteComputerGrantEnded") {
+        endShareAgentGrant(
+          {
+            peerId: message.peerId,
+            sessionId: message.sessionId,
+            grantId: message.grantId,
+          },
+          message.message,
+        );
+        return;
+      }
+      if (message.type === "remoteComputerStep") {
+        forwardShareAgentStep(message, emit);
+        return;
+      }
+      if (message.type === "remoteComputerCancel") {
+        cancelShareAgentStep(message.requestId);
         return;
       }
       if (message.type === "turn") {

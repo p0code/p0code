@@ -1140,4 +1140,30 @@ describe("DesktopBrowserHost", () => {
         expect(debuggee.methods).not.toContain("Page.handleJavaScriptDialog");
       }).pipe(Effect.scoped),
   );
+
+  it.effect("refuses viewer agent steps when no paired viewer panel is live", () =>
+    Effect.gen(function* () {
+      const host = yield* DesktopBrowserHost.make;
+      const events = yield* takeEvents(host, 1).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
+      yield* host.handleCommandLine(
+        encodeJson({
+          type: "remoteComputerStep",
+          requestId: "step-1",
+          peerId: "peer",
+          sessionId: "session",
+          grantId: "grant",
+          step: { action: "snapshot" },
+        }),
+      );
+      expect(yield* Fiber.join(events)).toEqual([
+        {
+          type: "remoteComputerStepResult",
+          requestId: "step-1",
+          ok: false,
+          message: "Shared computer is not connected.",
+        },
+      ]);
+    }),
+  );
 });

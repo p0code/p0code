@@ -486,6 +486,8 @@ const dependencies = Layer.mergeAll(
   }),
   Layer.succeed(DesktopChannel.DesktopBrowserChannel, {
     computerUse: () => Effect.undefined,
+    remoteComputerEvents: Stream.empty,
+    sendRemoteComputerCommand: () => Effect.void,
     available: true,
     awaitAttached: (key, timeout) =>
       !desktopAttachesLate || desktopRenders(key.tabId)

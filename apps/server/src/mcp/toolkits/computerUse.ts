@@ -8,6 +8,7 @@ import { Tool, Toolkit } from "effect/ai";
 import { DesktopBrowserChannel } from "../../preview/DesktopBrowserChannel.ts";
 import * as Invocation from "../McpInvocationContext.ts";
 import * as Access from "../McpToolAccess.ts";
+import * as RemoteComputer from "../RemoteComputerUseBroker.ts";
 import { loadCaller, unavailable } from "../threadAccess.ts";
 
 export const toolkit = Toolkit.make(
@@ -39,91 +40,179 @@ const planModeDenied = () =>
     "This thread is in Plan mode, so computer use may only start, snapshot and stop. Ask the user to switch to Default mode before pressing, filling or scrolling.",
   );
 
-export const layer = Access.toLayer(toolkit, {
-  computer_use: Access.writes(
-    (input) =>
-      Effect.gen(function* () {
-        const scope = yield* Invocation.McpInvocationContext;
-        const { thread, client } = scope;
-        const modes = Invocation.clientModeCeiling(client);
-        if (
-          client?.linked ||
-          (!thread &&
-            (!client ||
-              modes.runtimeMode !== "full-access" ||
-              modes.interactionMode !== "default" ||
-              (scope.runtimeModeCeiling && scope.runtimeModeCeiling !== "full-access")))
-        ) {
-          return yield* denied(
-            "Computer use requires a local thread or a directly connected full-access MCP client.",
-          );
-        }
-        // Plan mode investigates without acting, in desktop apps as in files. A step can wait
-        // minutes for local approval, so a switch to Plan mode meanwhile cancels it.
-        let authorize: Effect.Effect<void, OrchestratorMcpFailure> = Effect.void;
-        let enteredPlanMode: Effect.Effect<never, OrchestratorMcpFailure> = Effect.never;
-        if (thread && !READ_ONLY_ACTIONS.has(input.action)) {
-          const threads = yield* ThreadManagementService;
-          // Read the sequence before the mode so no switch falls between the check and the watch.
-          const afterSequence = yield* threads
-            .getThreadEventSequence(thread.threadId)
-            .pipe(Effect.mapError(unavailable));
-          // Re-run the live read after approval even if the mode event has not arrived.
-          authorize = loadCaller().pipe(
-            Effect.flatMap(({ limits }) =>
-              limits.interactionMode === "plan" ? Effect.fail(planModeDenied()) : Effect.void,
-            ),
-            Effect.provideService(ThreadManagementService, threads),
-            Effect.provideService(Invocation.McpInvocationContext, scope),
-          );
-          yield* authorize;
-          enteredPlanMode = threads
-            .streamStoredEventsFrom({
-              threadId: thread.threadId,
-              afterSequence,
-              eventType: "thread.interaction-mode-updated",
-            })
-            .pipe(
-              Stream.filter(
-                ({ event }) =>
-                  event.type === "thread.interaction-mode-updated" &&
-                  event.threadId === thread.threadId &&
-                  event.payload.interactionMode === "plan",
-              ),
-              Stream.runHead,
-              // The live stream only ends or fails when the watch is lost; stop the step then too.
-              Effect.mapError(unavailable),
-              Effect.flatMap((event) =>
-                Effect.fail(Option.isSome(event) ? planModeDenied() : unavailable()),
-              ),
+const remoteDenied = (message: string) => denied(message);
+
+export const layer = Access.toLayer(
+  toolkit,
+  Effect.gen(function* () {
+    const remote = yield* RemoteComputer.make;
+    return {
+      computer_use: Access.writes((input) =>
+        Effect.gen(function* () {
+          const scope = yield* Invocation.McpInvocationContext;
+          const { thread, client } = scope;
+          const modes = Invocation.clientModeCeiling(client);
+          if (
+            client?.linked ||
+            (!thread &&
+              (!client ||
+                modes.runtimeMode !== "full-access" ||
+                modes.interactionMode !== "default" ||
+                (scope.runtimeModeCeiling && scope.runtimeModeCeiling !== "full-access")))
+          ) {
+            return yield* denied(
+              "Computer use requires a local thread or a directly connected full-access MCP client.",
             );
-        }
-        const caller = thread
-          ? {
-              threadId: thread.threadId,
-              provider: thread.providerInstanceId,
-              session: thread.providerSessionId,
+          }
+          const remoteAvailability =
+            thread && !client ? yield* remote.availability(scope) : ({ kind: "none" } as const);
+          if (remoteAvailability.kind === "ended") {
+            return yield* remoteDenied(remoteAvailability.message);
+          }
+          if (remoteAvailability.kind === "active") {
+            if (!thread) return yield* denied("Missing caller.");
+            if (input.action === "start") {
+              return yield* remoteDenied(
+                "The host chooses the app for a shared computer and grants control locally. Call snapshot to see its controls, then press, fill or scroll_into_view.",
+              );
             }
-          : client
-            ? {
-                threadId: "external-mcp",
-                provider: "External MCP · " + client.label,
-                session: client.sessionId,
+            if (input.action === "stop") {
+              yield* remote.revokeForThread(scope);
+              return { message: "Stopped shared computer access." };
+            }
+            const live = yield* loadCaller();
+            if (live.limits.runtimeMode !== "full-access") {
+              return yield* remoteDenied(
+                "Shared computer access requires a live full-access/default agent thread.",
+              );
+            }
+            const mutation = input.action !== "snapshot";
+            let enteredPlanMode: Effect.Effect<never, OrchestratorMcpFailure> = Effect.never;
+            if (mutation) {
+              const threads = yield* ThreadManagementService;
+              const afterSequence = yield* threads
+                .getThreadEventSequence(thread.threadId)
+                .pipe(Effect.mapError(unavailable));
+              if (live.limits.interactionMode === "plan") {
+                return yield* remoteDenied(
+                  "Plan mode permits snapshots only on the shared computer. Switch to Default mode before pressing, filling or scrolling.",
+                );
               }
-            : undefined;
-        if (!caller) return yield* denied("Missing caller.");
-        const channel = yield* DesktopBrowserChannel;
-        // Interrupting the request tells the desktop to drop its approval prompt.
-        const result = yield* Effect.raceFirst(
-          channel.computerUse({ ...caller, input }, authorize),
-          enteredPlanMode,
-        );
-        if (!result?.ok)
-          return yield* denied(
-            result?.message ?? "Desktop unavailable or timed out. Check the app before retrying.",
+              enteredPlanMode = threads
+                .streamStoredEventsFrom({
+                  threadId: thread.threadId,
+                  afterSequence,
+                  eventType: "thread.interaction-mode-updated",
+                })
+                .pipe(
+                  Stream.filter(
+                    ({ event }) =>
+                      event.type === "thread.interaction-mode-updated" &&
+                      event.threadId === thread.threadId &&
+                      event.payload.interactionMode === "plan",
+                  ),
+                  Stream.runHead,
+                  Effect.mapError(unavailable),
+                  Effect.flatMap((event) =>
+                    Effect.fail(
+                      Option.isSome(event)
+                        ? remoteDenied(
+                            "This thread switched to Plan mode, so shared computer control stopped. Only snapshots remain available.",
+                          )
+                        : unavailable(),
+                    ),
+                  ),
+                );
+            }
+            const run = Effect.tryPromise({
+              try: (signal) =>
+                remoteAvailability.run(input, {
+                  mode: live.limits.interactionMode === "plan" ? "plan" : "default",
+                  cancelled: signal,
+                  enteredPlan: signal,
+                }),
+              catch: (error) =>
+                remoteDenied(
+                  error instanceof Error && error.message.trim()
+                    ? error.message
+                    : "Shared computer step failed.",
+                ),
+            });
+            const result = mutation ? yield* Effect.raceFirst(run, enteredPlanMode) : yield* run;
+            if (!result.ok) {
+              return yield* remoteDenied(
+                result.message || "The shared computer declined or ended control.",
+              );
+            }
+            return { message: result.message };
+          }
+          const channel = yield* DesktopBrowserChannel;
+          // Plan mode investigates without acting, in desktop apps as in files. A step can wait
+          // minutes for local approval, so a switch to Plan mode meanwhile cancels it.
+          let authorize: Effect.Effect<void, OrchestratorMcpFailure> = Effect.void;
+          let enteredPlanMode: Effect.Effect<never, OrchestratorMcpFailure> = Effect.never;
+          if (thread && !READ_ONLY_ACTIONS.has(input.action)) {
+            const threads = yield* ThreadManagementService;
+            // Read the sequence before the mode so no switch falls between the check and the watch.
+            const afterSequence = yield* threads
+              .getThreadEventSequence(thread.threadId)
+              .pipe(Effect.mapError(unavailable));
+            // Re-run the live read after approval even if the mode event has not arrived.
+            authorize = loadCaller().pipe(
+              Effect.flatMap(({ limits }) =>
+                limits.interactionMode === "plan" ? Effect.fail(planModeDenied()) : Effect.void,
+              ),
+              Effect.provideService(ThreadManagementService, threads),
+              Effect.provideService(Invocation.McpInvocationContext, scope),
+            );
+            yield* authorize;
+            enteredPlanMode = threads
+              .streamStoredEventsFrom({
+                threadId: thread.threadId,
+                afterSequence,
+                eventType: "thread.interaction-mode-updated",
+              })
+              .pipe(
+                Stream.filter(
+                  ({ event }) =>
+                    event.type === "thread.interaction-mode-updated" &&
+                    event.threadId === thread.threadId &&
+                    event.payload.interactionMode === "plan",
+                ),
+                Stream.runHead,
+                // The live stream only ends or fails when the watch is lost; stop the step then too.
+                Effect.mapError(unavailable),
+                Effect.flatMap((event) =>
+                  Effect.fail(Option.isSome(event) ? planModeDenied() : unavailable()),
+                ),
+              );
+          }
+          const caller = thread
+            ? {
+                threadId: thread.threadId,
+                provider: thread.providerInstanceId,
+                session: thread.providerSessionId,
+              }
+            : client
+              ? {
+                  threadId: "external-mcp",
+                  provider: "External MCP · " + client.label,
+                  session: client.sessionId,
+                }
+              : undefined;
+          if (!caller) return yield* denied("Missing caller.");
+          // Interrupting the request tells the desktop to drop its approval prompt.
+          const result = yield* Effect.raceFirst(
+            channel.computerUse({ ...caller, input }, authorize),
+            enteredPlanMode,
           );
-        return { message: result.message };
-      }),
-    { operation: "use this computer" },
-  ),
-});
+          if (!result?.ok)
+            return yield* denied(
+              result?.message ?? "Desktop unavailable or timed out. Check the app before retrying.",
+            );
+          return { message: result.message };
+        }),
+      ),
+    };
+  }),
+);
