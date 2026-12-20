@@ -1,4 +1,9 @@
-import { EnvironmentId, type PluginShopEntryState, type PluginShopList } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type PluginInfo,
+  type PluginShopEntryState,
+  type PluginShopList,
+} from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
@@ -6,30 +11,40 @@ import "~/index.css";
 
 const state = vi.hoisted(() => ({
   list: null as PluginShopList | null,
+  plugins: [] as Array<PluginInfo>,
   commands: {} as Record<string, ReturnType<typeof vi.fn>>,
 }));
 vi.mock("../../state/query", () => ({
-  useEnvironmentQuery: () => ({ data: state.list, refresh: vi.fn(), isPending: false }),
+  useEnvironmentQuery: (query: { readonly kind: string } | null) => ({
+    data: query?.kind === "plugins" ? { plugins: state.plugins } : state.list,
+    refresh: vi.fn(),
+    isPending: false,
+  }),
 }));
+vi.mock("../../state/deploy", () => ({ deployEnvironment: { link: { name: "deployLink" } } }));
 vi.mock("../../state/server", async () => {
   const { Atom } = await import("effect/reactivity");
   const allowed = Atom.make(true);
   return {
     // The shared tooltip loads the theme, which reads published themes.
     themeServerEnvironmentThemesAtom: Atom.make(null),
-    serverEnvironment: Object.fromEntries(
-      [
+    serverEnvironment: Object.fromEntries([
+      ["plugins", () => ({ kind: "plugins" })],
+      ...[
         "pluginsShopList",
         "pluginsShopRefresh",
         "pluginsShopInstall",
         "pluginsShopUpdate",
         "pluginsShopUninstall",
         "pluginsConsent",
+        "pluginsSetEnabled",
       ].map((name) => [
         name,
-        name === "pluginsShopList" ? () => undefined : { name, permissionAtom: () => allowed },
+        name === "pluginsShopList"
+          ? () => ({ kind: "shop" })
+          : { name, permissionAtom: () => allowed },
       ]),
-    ),
+    ]),
   };
 });
 vi.mock("../../state/use-atom-command", () => ({
@@ -78,7 +93,25 @@ const entry = (
   };
 };
 
+const bundledPlugin = (id: string, name: string, enabled = false): PluginInfo => ({
+  manifest: {
+    id,
+    name,
+    description: `${name} deploys projects.`,
+    version: "1.0.0",
+    unofficial: true,
+    externalServices: [],
+    capabilities: ["deploy:provider", "process:spawn"],
+    httpRoutes: [],
+  },
+  origin: "bundled",
+  enabled,
+  state: enabled ? "running" : "disabled",
+  message: null,
+});
+
 function reset() {
+  state.plugins = [];
   state.list = {
     entries: [
       entry("tokscale-auto-publish", "Tokscale auto-publish", {}, true),
@@ -110,6 +143,20 @@ function reset() {
     pluginsShopUninstall: vi.fn(ok),
     pluginsShopRefresh: vi.fn(ok),
     pluginsConsent: vi.fn(ok),
+    pluginsSetEnabled: vi.fn(async ({ input }: { input: { pluginId: string } }) => ({
+      _tag: "Success",
+      value: {
+        plugins: state.plugins.map((plugin) =>
+          plugin.manifest.id === input.pluginId
+            ? { ...plugin, enabled: true, state: "running" }
+            : plugin,
+        ),
+      },
+    })),
+    deployLink: vi.fn(async () => ({
+      _tag: "Success",
+      value: { accountId: "docker-account", result: { _tag: "linked", accountLabel: "Docker" } },
+    })),
   };
 }
 
@@ -190,4 +237,76 @@ it("spins on the Install button until the install finishes", async () => {
   await expect.element(screen.getByRole("status", { name: "Loading" })).toBeVisible();
   finish();
   await expect.element(screen.getByRole("status", { name: "Loading" })).not.toBeInTheDocument();
+});
+
+it("lists bundled deploy plugins once and sets Docker up from the shop", async () => {
+  reset();
+  state.plugins = [
+    bundledPlugin("docker", "Docker"),
+    bundledPlugin("dokploy", "Dokploy", true),
+    {
+      ...bundledPlugin("backup", "Backup"),
+      manifest: { ...bundledPlugin("backup", "Backup").manifest, capabilities: ["data:backup"] },
+    },
+  ];
+  const list = state.list;
+  if (!list) throw new Error("reset() sets the list");
+  // A catalog entry with a bundled plugin's id would only offer an Install the server refuses.
+  state.list = { ...list, entries: [...list.entries, entry("docker", "Docker from the shop")] };
+  await page.viewport(1280, 900);
+  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+
+  await expect
+    .element(screen.getByRole("option", { name: "Docker, included with p0code" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect
+    .element(screen.getByRole("option", { name: "Dokploy, included with p0code" }))
+    .toBeVisible();
+  expect(screen.getByRole("option", { name: /Backup/ }).elements()).toHaveLength(0);
+  expect(screen.getByRole("option", { name: "Docker from the shop" }).elements()).toHaveLength(0);
+  await expect.element(screen.getByText("Run programs on the server")).toBeVisible();
+
+  await screen.getByRole("button", { name: "Set up Docker" }).click();
+  await expect.poll(() => screen.router?.state.location.pathname).toBe("/settings/deploy");
+  expect(state.commands.pluginsSetEnabled).toHaveBeenCalledWith({
+    environmentId: "local",
+    input: { pluginId: "docker", enabled: true },
+  });
+  expect(state.commands.deployLink).toHaveBeenCalledWith({
+    environmentId: "local",
+    input: { pluginId: "docker" },
+  });
+});
+
+it("sets up a running bundled plugin without turning it on again or linking it", async () => {
+  reset();
+  state.plugins = [bundledPlugin("dokploy", "Dokploy", true)];
+  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await screen.getByRole("button", { name: "Set up Dokploy" }).click();
+  await expect.poll(() => screen.router?.state.location.pathname).toBe("/settings/deploy");
+  expect(state.commands.pluginsSetEnabled).not.toHaveBeenCalled();
+  expect(state.commands.deployLink).not.toHaveBeenCalled();
+});
+
+it("stays on the shop and says why when Docker cannot be linked", async () => {
+  reset();
+  state.plugins = [bundledPlugin("docker", "Docker", true)];
+  state.commands.deployLink = vi.fn(async () => {
+    const { Cause } = await import("effect");
+    return { _tag: "Failure", cause: Cause.fail(new Error("Docker is not available.")) };
+  });
+  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await screen.getByRole("button", { name: "Set up Docker" }).click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Docker is not available.");
+  expect(screen.router?.state.location.pathname).not.toBe("/settings/deploy");
+});
+
+it("hides bundled plugins that do not match the search", async () => {
+  reset();
+  state.plugins = [bundledPlugin("docker", "Docker")];
+  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await screen.getByRole("textbox", { name: "Search the shop" }).fill("tokscale");
+  await expect
+    .element(screen.getByRole("option", { name: "Docker, included with p0code" }))
+    .not.toBeInTheDocument();
 });

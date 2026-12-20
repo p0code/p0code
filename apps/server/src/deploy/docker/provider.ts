@@ -1,7 +1,8 @@
 /**
- * The built-in `docker` deploy provider: Docker Engine on this machine, in the shape Settings →
- * Deploy and project mappings already use. Linking only checks that Docker answers; it stores no
- * credential. A project mapped to a Docker app builds that project's Dockerfile.
+ * The bundled `docker` plugin: a deploy provider for Docker Engine on this machine, in the shape
+ * Settings → Deploy and project mappings already use. Linking only checks that Docker answers; it
+ * stores no credential. A project mapped to a Docker app builds that project's Dockerfile. Docker
+ * stays off everywhere (HTTP, RPC, MCP) while the plugin is turned off.
  */
 import {
   DOCKER_DEPLOY_PROVIDER_ID,
@@ -10,23 +11,26 @@ import {
   DockerAppName,
   type DockerDeployError,
 } from "@t3tools/contracts";
-import { checkDeployProvider, type DeployProvider, PluginError } from "@t3tools/plugin-api";
+import {
+  type DeployProvider,
+  type DeployProviderDescriptor,
+  defineDeployProvider,
+  type Plugin,
+  PluginError,
+} from "@t3tools/plugin-api";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
 import { makeDockerfileFor } from "../dockerfile.ts";
 import { DockerDeploy } from "./DockerDeploy.ts";
 
-export const DOCKER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
+export const DOCKER_PROVIDER_DESCRIPTOR: DeployProviderDescriptor = {
   id: DOCKER_DEPLOY_PROVIDER_ID,
   label: "Docker",
   icon: "container",
-  version: "1.0.0",
-  description: "Run apps as containers on this machine's Docker Engine.",
   supportedOperations: [
     "link",
     "unlink",
@@ -56,7 +60,11 @@ const stateOf = (app: DockerApp): DeploymentState => {
   return app.state === "created" || app.state === "restarting" ? "building" : "error";
 };
 
-export const makeDockerDeployProvider = Effect.gen(function* () {
+export const makeDockerDeployProvider: Effect.Effect<
+  DeployProvider,
+  never,
+  DockerDeploy | Path.Path | FileSystem.FileSystem
+> = Effect.gen(function* () {
   const docker = yield* DockerDeploy;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
@@ -219,12 +227,35 @@ export const makeDockerDeployProvider = Effect.gen(function* () {
         }),
       ),
   };
-  return checkDeployProvider(
-    {
-      id: DOCKER_PROVIDER_INFO.id,
-      label: DOCKER_PROVIDER_INFO.label,
-      icon: DOCKER_PROVIDER_INFO.icon,
+  return provider;
+});
+
+/** Bundled with the server, so it is built where `DockerDeploy` is in context. */
+export const makeDockerPlugin: Effect.Effect<
+  Plugin,
+  never,
+  DockerDeploy | Path.Path | FileSystem.FileSystem
+> = Effect.gen(function* () {
+  const docker = yield* DockerDeploy;
+  const deploy = yield* makeDockerDeployProvider;
+  return defineDeployProvider({
+    manifest: {
+      id: DOCKER_DEPLOY_PROVIDER_ID,
+      name: "Docker",
+      version: "1.0.0",
+      unofficial: false,
+      description:
+        "Build each project's Dockerfile and run it as a container on this machine's Docker Engine, reachable on 127.0.0.1.",
+      externalServices: [],
+      capabilities: ["deploy:provider", "process:spawn"],
+      httpRoutes: [],
     },
-    provider,
-  );
+    provider: DOCKER_PROVIDER_DESCRIPTOR,
+    start: Effect.gen(function* () {
+      yield* Effect.acquireRelease(docker.setPluginActive(true), () =>
+        docker.setPluginActive(false),
+      );
+      return { deploy };
+    }),
+  });
 });

@@ -6,6 +6,7 @@ import {
 import { CursorSettings } from "../settings.ts";
 import type { SDKModel } from "@cursor/sdk";
 import * as Effect from "effect/Effect";
+import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -38,6 +39,7 @@ import { probeCursorSkills } from "./skills.ts";
 import { makeCursorAuth } from "./auth.ts";
 import * as CursorCredentialStore from "./credentialStore.ts";
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
+import { makeCursorCloudAgents } from "./cloudAgents.ts";
 import * as CursorSdk from "./CursorSdk.ts";
 import * as CursorUsageAccounts from "./CursorUsageAccounts.ts";
 
@@ -52,6 +54,7 @@ const MAINTENANCE_CAPABILITIES = makeManualOnlyProviderMaintenanceCapabilities({
 
 export type CursorDriverEnv =
   | CursorAdapterV2DriverEnv
+  | Digest.Digest
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
   | Path.Path
@@ -155,6 +158,19 @@ export const CursorDriver: ProviderDriver<
           ),
         ),
     });
+    const cloudAgents = yield* makeCursorCloudAgents({
+      getApiKey: auth.requireApiKey,
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProviderDriverError({
+            driver: DRIVER_KIND,
+            instanceId,
+            detail: "Failed to build Grok Build cloud agents.",
+            cause,
+          }),
+      ),
+    );
     const stampSnapshot: typeof stampIdentity = (draft) =>
       stampIdentity({
         ...draft,
@@ -351,6 +367,7 @@ export const CursorDriver: ProviderDriver<
             ]).pipe(Effect.map(([machineSnapshot, skills]) => ({ ...machineSnapshot, skills }))),
       orchestrationAdapter,
       textGeneration,
+      cloudAgents,
     } satisfies ProviderInstance;
   }),
 };

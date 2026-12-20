@@ -127,6 +127,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
   },
+  onComputerUseActivity: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, activity: Parameters<typeof listener>[0]) =>
+      listener(activity);
+    ipcRenderer.on(IpcChannels.COMPUTER_ACTIVITY_CHANNEL, handler);
+    ipcRenderer.send(IpcChannels.COMPUTER_ACTIVITY_CHANNEL);
+    return () => ipcRenderer.removeListener(IpcChannels.COMPUTER_ACTIVITY_CHANNEL, handler);
+  },
+  stopComputerUse: (threadId) => ipcRenderer.send(IpcChannels.COMPUTER_STOP_CHANNEL, threadId),
   onTrackpadScrollBegin: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_BEGIN_CHANNEL, handler);

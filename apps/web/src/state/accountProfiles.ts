@@ -15,6 +15,7 @@ import {
   threadAccountProfileMove,
 } from "@t3tools/shared/accountProfiles";
 
+import { createAccountProfileShortcutSwitcher } from "../accountProfileShortcuts";
 import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "./environments";
@@ -34,17 +35,31 @@ function readPrimaryAccountProfiles() {
   return environmentId === null || settings == null ? null : { environmentId, settings };
 }
 
+const switchingEnvironments = new Set<EnvironmentId>();
+
 export async function setActiveAccountProfile(
   environmentId: EnvironmentId,
   activeAccountProfileId: AccountProfileId,
 ) {
-  await runAtomCommand(
-    appAtomRegistry,
-    serverEnvironment.updateSettings,
-    { environmentId, input: { patch: { activeAccountProfileId } } },
-    { label: "switch account profile", reportFailure: true },
-  );
+  if (switchingEnvironments.has(environmentId)) return;
+  switchingEnvironments.add(environmentId);
+  try {
+    await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.updateSettings,
+      { environmentId, input: { patch: { activeAccountProfileId } } },
+      { label: "switch account profile", reportFailure: true },
+    );
+  } finally {
+    switchingEnvironments.delete(environmentId);
+  }
 }
+
+/** Browser-style profile shortcuts (previous/next, 1-8, last); the same switch as the sidebar menu. */
+export const accountProfileShortcutSwitcher = createAccountProfileShortcutSwitcher({
+  read: readPrimaryAccountProfiles,
+  select: setActiveAccountProfile,
+});
 
 export function cycleAccountProfile() {
   const current = readPrimaryAccountProfiles();

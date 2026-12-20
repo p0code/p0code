@@ -3823,7 +3823,20 @@ export default function ChatView(props: ChatViewProps) {
         {hasQueuedTurns ? queuedRunsControl : null}
         {missingWorkspace !== null && activeThreadRef !== null ? (
           <MissingWorkspaceWarning
+            key={JSON.stringify([
+              activeThreadRef.environmentId,
+              activeThreadRef.threadId,
+              missingWorkspace.path,
+            ])}
             thread={activeThreadRef}
+            projectRoot={activeProject?.isScratch ? null : activeProjectCwd}
+            pullRequests={
+              visiblePullRequests.length
+                ? visiblePullRequests
+                : linkedThreadPullRequest
+                  ? [linkedThreadPullRequest]
+                  : []
+            }
             {...missingWorkspace}
             checking={workspaceRecovery.isPending}
             onCheck={workspaceRecovery.refresh}

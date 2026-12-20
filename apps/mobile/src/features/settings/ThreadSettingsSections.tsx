@@ -1,11 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  backgroundCompactionDescription,
+  managedCapabilityDenial,
+} from "@t3tools/client-runtime/contract-labels";
+import {
   AuthSettingsWriteScope,
   isManagedSettingPath,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 import type { ComponentProps } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +37,7 @@ import {
 } from "./settings-scoped-server";
 
 export function SettingsLabsRouteScreen() {
+  const m = useMessages();
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const savePreferences = useAtomCommand(saveMobilePreferences);
@@ -64,26 +69,25 @@ export function SettingsLabsRouteScreen() {
             {gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
           </Text>
         </View>
-        <MachineBetaSection
+        <MachineSection
           title={gt`Thread groups`}
           icon="square.grid.2x2"
           capability="threadGroups"
           setting="threadGroupsEnabled"
           description={gt`Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop.`}
         />
-        <MachineBetaSection
-          title={gt`Linked environments`}
-          icon="link"
-          capability="peerLinks"
-          setting="linkedEnvironmentsEnabled"
-          description={gt`Let agents on a machine work on your other machines, and theirs on it. Turn it on for each machine. While off, nothing new starts over a link; running tasks finish.`}
-        />
-        <MachineBetaSection
+        <MachineSection
           title={gt`Fast worktree checkout`}
           icon="bolt.circle"
           capability="fastWorktreeCheckout"
           setting="fastWorktreeCheckout"
           description={gt`On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
+        />
+        <MachineSection
+          title={gt`Background compaction`}
+          icon="arrow.down.right.and.arrow.up.left"
+          setting="backgroundCompactionEnabled"
+          description={m(backgroundCompactionDescription)}
         />
       </ScrollView>
     </SettingsScreen>
@@ -309,15 +313,17 @@ export function NewThreadSettingsSection() {
   );
 }
 
-type MachineBetaSetting =
+type MachineSetting =
   | "linkedEnvironmentsEnabled"
   | "fastWorktreeCheckout"
-  | "threadGroupsEnabled";
+  | "threadGroupsEnabled"
+  | "backgroundCompactionEnabled"
+  | "guestSharingEnabled";
 
 /** One choice list per connected machine that offers it, since each machine's own setting decides. */
 
-/** One switch per connected machine that offers the beta, since each machine's own setting decides. */
-function MachineBetaSection({
+/** One switch per connected machine that supports the setting, since each machine's own setting decides. */
+export function MachineSection({
   title,
   icon,
   capability,
@@ -326,29 +332,43 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability: "peerLinks" | "fastWorktreeCheckout" | "threadGroups";
-  readonly setting: MachineBetaSetting;
+  readonly capability?: "peerLinks" | "fastWorktreeCheckout" | "threadGroups";
+  readonly setting: MachineSetting;
   readonly description: string;
 }) {
   const gt = useGT();
   const { environments } = useEnvironments();
+  const m = useMessages();
   const supported = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" &&
-      environment.serverConfig?.environment.capabilities[capability] === true,
+      environment.serverConfig != null &&
+      (capability === undefined ||
+        environment.serverConfig.environment.capabilities[capability] === true),
   );
   const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
-    label: `${setting} beta update`,
+    label: `${setting} update`,
     reportFailure: true,
   });
   if (supported.length === 0) return null;
   return (
     <View className="gap-3">
-      <SettingsSection title={gt`Beta: ${{ feature: title }}`}>
+      <SettingsSection
+        title={
+          setting === "linkedEnvironmentsEnabled" || setting === "guestSharingEnabled"
+            ? title
+            : gt`Beta: ${{ feature: title }}`
+        }
+      >
         {supported.map((environment) => {
           const policy = environment.serverConfig?.managedPolicy;
-          const managed = isManagedSettingPath(policy, setting);
+          const denial =
+            setting === "guestSharingEnabled" &&
+            !environment.serverConfig?.settings.guestSharingEnabled
+              ? managedCapabilityDenial(policy, "connect", m)
+              : undefined;
+          const managed = isManagedSettingPath(policy, setting) || Boolean(denial);
           return (
             <SettingsSwitchRow
               key={environment.environmentId}
@@ -356,7 +376,7 @@ function MachineBetaSection({
               label={environment.label}
               {...(managed
                 ? {
-                    subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
+                    subtitle: denial ?? gt`Managed by ${{ organization: policy?.organization }}.`,
                   }
                 : {})}
               value={environment.serverConfig?.settings[setting] === true}

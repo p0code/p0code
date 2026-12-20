@@ -7,6 +7,15 @@ environment.
 Plugins run inside the server with your user's rights. The capabilities you approve tell you what a
 plugin says it does; they are not a sandbox. Only install plugins you trust.
 
+## Find and inspect installed plugins
+
+Search by name, ID, version, source type, permission or external service. Use **Needs review**
+to find pending approvals or **Updates** to see confirmed catalog updates. GitHub and local
+plugins can be updated manually. **Refresh plugins** checks the catalog again.
+
+Select a plugin’s name to see its permissions, external services and version history.
+The switch controls the current version. A staged version still needs your approval.
+
 ## Add a plugin
 
 Choose **Add plugin**, then one of:
@@ -52,7 +61,10 @@ capabilities it asks for and where that version came from. Choose **Confirm and 
 
 - **Update** gets a newer version from where the plugin came from. A new version waits for your
   approval like a new plugin, and the active version keeps running until then.
-- **Roll back** returns to the previous version.
+
+Select the plugin’s name to expand these actions.
+
+- **Roll back** returns to the previous version shown on the button.
 - **Remove** deletes the plugin's code. Its data and secrets stay unless you tick **Also
   permanently delete plugin data and secrets**.
 

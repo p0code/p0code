@@ -13,7 +13,12 @@ import { toastManager } from "../components/ui/toast";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { m } from "../i18n/messages";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
-import { cycleAccountProfile } from "../state/accountProfiles";
+import {
+  ACCOUNT_PROFILE_SHORTCUT_COMMANDS,
+  type AccountProfileShortcutCommand,
+} from "../accountProfileShortcuts";
+import { getClientSettings } from "../hooks/useSettings";
+import { accountProfileShortcutSwitcher, cycleAccountProfile } from "../state/accountProfiles";
 import { isRightPanelOpen } from "../rightPanelStore";
 import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -31,6 +36,18 @@ function isImeComposing(event: KeyboardEvent): boolean {
 function isCommandPaletteShortcutEvent(event: KeyboardEvent): boolean {
   return isCommandPaletteMounted() && !isImeComposing(event);
 }
+
+const switchAccountProfile =
+  (command: AccountProfileShortcutCommand): CommandHandler =>
+  (event) => {
+    consume(event);
+    if (event.repeat) return;
+    accountProfileShortcutSwitcher.run(command);
+  };
+
+const accountProfileShortcutHandlers = Object.fromEntries(
+  ACCOUNT_PROFILE_SHORTCUT_COMMANDS.map((command) => [command, switchAccountProfile(command)]),
+);
 
 const toggleOverlay =
   (command: Parameters<typeof overlayModeForCommand>[0]): CommandHandler =>
@@ -102,6 +119,7 @@ export function installCommandPaletteCommands(
         if (event.repeat) return;
         cycleAccountProfile();
       },
+      ...accountProfileShortcutHandlers,
       "theme.select": (event) => {
         consume(event);
         if (event.repeat) return;
@@ -118,17 +136,6 @@ export function installCommandPaletteCommands(
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
         void router.navigate({ to: "/usage" });
-      },
-      "board.open": (event) => {
-        consume(event);
-        if (event.repeat) return;
-        dispatchCommandPalette({ _tag: "SetOpen", open: false });
-        if (router.state.location.pathname === "/board") {
-          if (router.state.location.state.__TSR_index > 0) window.history.back();
-          else void router.navigate({ to: "/" });
-          return;
-        }
-        void router.navigate({ to: "/board" });
       },
       "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),
@@ -154,6 +161,7 @@ export function installCommandPaletteCommands(
             : false,
           usagePageOpen: router.state.location.pathname === "/usage",
           draftThreadRoute: target?.kind === "draft",
+          accountProfileShortcuts: getClientSettings().accountProfileShortcutsEnabled,
         };
       },
     },

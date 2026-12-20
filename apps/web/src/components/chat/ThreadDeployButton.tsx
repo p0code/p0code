@@ -1,4 +1,8 @@
-import { deployUrlHost, projectDeploySummary } from "@t3tools/client-runtime/state/deploy";
+import {
+  canDiscoverDeployTargets,
+  deployUrlHost,
+  projectDeploySummary,
+} from "@t3tools/client-runtime/state/deploy";
 import type { DeploymentState, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -11,6 +15,7 @@ import { deployEnvironment, useDeployOverview } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { cn } from "~/lib/utils";
+import { DeployExistingTargets } from "../settings/DeployExistingTargets";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 
@@ -139,9 +144,13 @@ export function ThreadDeployButton({
       ),
   );
   const serverAccount = overview === null ? undefined : linkedServerAccount(overview);
+  const canDiscover = summary === null && canDiscoverDeployTargets(overview);
   if (
     overview === null ||
-    (summary === null && dockerProvider === undefined && serverAccount === undefined)
+    (summary === null &&
+      dockerProvider === undefined &&
+      serverAccount === undefined &&
+      !canDiscover)
   ) {
     return null;
   }
@@ -273,9 +282,18 @@ export function ThreadDeployButton({
               ) : null}
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">
-              <T>This project has no deploy target yet.</T>
-            </p>
+            <>
+              <p className="text-xs text-muted-foreground">
+                <T>This project has no deploy target yet.</T>
+              </p>
+              {canDiscover ? (
+                <DeployExistingTargets
+                  environmentId={environmentId}
+                  projectId={projectId}
+                  overview={overview}
+                />
+              ) : null}
+            </>
           )}
           <div className="flex flex-wrap gap-2">
             {summary ? (
@@ -373,7 +391,7 @@ export function ThreadDeployButton({
               deploymentId={latest.deploymentId}
             />
           ) : null}
-          {summary === null ? (
+          {summary === null && (serverAccount || dockerProvider) ? (
             <p className="text-xs text-muted-foreground">
               {serverAccount ? (
                 <T>

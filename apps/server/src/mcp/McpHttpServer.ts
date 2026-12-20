@@ -110,6 +110,8 @@ import { DockerToolkit } from "./toolkits/docker/tools.ts";
 import * as DeployHandlers from "./toolkits/deploy/handlers.ts";
 import { DeployToolkit } from "./toolkits/deploy/tools.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
+import * as ComputerUse from "./toolkits/computerUse.ts";
+import { DesktopBrowserChannel } from "../preview/DesktopBrowserChannel.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
 import {
   DeviceScreenshotTool,
@@ -321,11 +323,12 @@ const withLinkLabel = (
     : { ...invocation, client: { ...invocation.client, label } };
 };
 
-// The Linked environments beta is off here: links wait until it is on again.
+// The Linked environments setting is off here: links wait until it is on again.
 const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
   {
     error: "linked_environments_off",
-    message: "Linked environments is off on this machine. Turn it on in its Settings → Labs.",
+    message:
+      "Linked environments is off on this machine. Turn it on in its Settings → Sharing & access.",
   },
   { status: 403, headers: { "cache-control": "no-store" } },
 );
@@ -1442,6 +1445,15 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
+  Layer.unwrap(
+    DesktopBrowserChannel.pipe(
+      Effect.map((channel) =>
+        channel.available
+          ? toolkitRegistration(ComputerUse.toolkit, ComputerUse.layer)
+          : Layer.empty,
+      ),
+    ),
+  ),
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,

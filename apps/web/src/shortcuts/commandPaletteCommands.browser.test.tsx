@@ -1,10 +1,13 @@
-import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
 import { useCommandPaletteMount, useCommandPaletteStore } from "../commandPaletteStore";
 import { useThemeEditorStore } from "../components/settings/themeEditorStore";
+import { __setClientSettingsForTests } from "../hooks/useSettings";
+import { accountProfileShortcutSwitcher } from "../state/accountProfiles";
 import { installCommandPaletteCommands } from "./commandPaletteCommands";
 
 const keybindings = compileResolvedKeybindingsConfig([
@@ -49,5 +52,39 @@ describe("command palette shortcuts", () => {
 
     await screen.rerender(<div />);
     expect(useCommandPaletteStore.getState().open).toBe(false);
+  });
+});
+
+describe("profile shortcuts", () => {
+  function profileKey() {
+    // Alt+Shift+2 on Windows and Linux.
+    return new KeyboardEvent("keydown", {
+      key: "@",
+      code: "Digit2",
+      altKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+  }
+
+  it.each([false, true])("switch profiles only when turned on (%s)", async (enabled) => {
+    setup();
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      accountProfileShortcutsEnabled: enabled,
+    });
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    using run = vi.spyOn(accountProfileShortcutSwitcher, "run").mockReturnValue(true);
+    await using screen = await render(<MountedPalette />, { router: "/" });
+    using commands = new DisposableStack();
+    const defaults = compileResolvedKeybindingsConfig(DEFAULT_KEYBINDINGS);
+    commands.defer(installCommandPaletteCommands(screen.router!, { keybindings: () => defaults }));
+
+    const event = profileKey();
+    document.body.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(enabled);
+    expect(run.mock.calls).toEqual(enabled ? [["accountProfile.jump.2"]] : []);
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   });
 });

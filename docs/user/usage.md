@@ -236,6 +236,23 @@ always wins. Once an environment has two or more profiles, switch profiles from 
 profile toggle, the command palette (**Switch account profile**), `mod+alt+shift+p`, or
 **Settings → Providers** on mobile.
 
+Swipe horizontally with two fingers over the sidebar thread list to cycle through profiles.
+Swiping past the last profile returns to the first. Horizontal scrolling inside a nested
+list stays within that list.
+
+Turn on **Profile shortcuts** in **Settings → Providers → Account profiles** to jump to
+profiles 1–8 or use 9 for the last one. On macOS, hold Control with the number. On Windows
+and Linux, hold Alt+Shift. Use Control+Shift on macOS or Alt+Shift elsewhere with the left
+or right bracket to cycle. Terminal focus suspends these shortcuts. If macOS uses Control
+with numbers for Spaces, rebind the keys in Settings.
+
+On desktop, right-click a profile to edit it without switching. With two profiles, **…**
+opens the active profile's settings. With three or more, **…** or **+N** lists every
+profile and offers **Manage profiles**. When you pick a hidden profile, it appears in the
+third slot so the first two stay in place. Hover over an inactive
+profile for its activity counts. The dot shows the highest priority activity, in order
+of attention needed (amber), failed (red), completed (green), and working (blue).
+
 With two or more profiles, profiles also separate projects and threads. Existing projects and
 threads belong to your first profile until you move them; a new project belongs to the active
 profile, and only that profile lists it and its threads. Right-click a project folder and pick

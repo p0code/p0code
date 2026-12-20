@@ -9,7 +9,8 @@ import { FolderXIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { m } from "../../i18n/messages";
-import { useProject, useProjects, useThreadShell } from "../../state/entities";
+import { usePreparePullRequestThreadAction } from "../../state/sourceControlActions";
+import { readThreadShell, useProject, useProjects, useThreadShell } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import {
   closeThreadWorkspaceDialog,
@@ -36,6 +37,8 @@ import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 export function MissingWorkspaceWarning({
   thread,
   path,
+  projectRoot,
+  pullRequests,
   changeProject,
   canMove,
   checking,
@@ -43,12 +46,64 @@ export function MissingWorkspaceWarning({
 }: {
   readonly thread: ScopedThreadRef;
   readonly path: string;
+  readonly projectRoot: string | null;
+  readonly pullRequests: ReadonlyArray<{
+    readonly number: number;
+    readonly url: string;
+    readonly repository: string;
+  }>;
   readonly changeProject: boolean;
   readonly canMove: boolean;
   readonly checking: boolean;
   readonly onCheck: () => void;
 }) {
   const gt = useGT();
+  const prepare = usePreparePullRequestThreadAction({
+    environmentId: thread.environmentId,
+    cwd: projectRoot,
+  });
+  const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
+  const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canRestore =
+    canMove && !changeProject && projectRoot && prepare.isAllowed && pullRequests.length > 0;
+  const restore = async (reference: string) => {
+    if (!canRestore || restoring || prepare.isPending) return;
+    setRestoring(true);
+    setError(null);
+    try {
+      const result = await prepare.run({ reference, mode: "restore" });
+      if (result._tag === "Failure") {
+        setError(
+          errorDisplayMessage(squashAtomCommandFailure(result), m) ??
+            gt`Could not restore the pull request.`,
+        );
+        return;
+      }
+      const folder = result.value.worktreePath;
+      if (!folder || !result.value.isOnPullRequestHead) {
+        setError(gt`Could not restore the pull request.`);
+        return;
+      }
+      if (readThreadShell(thread)?.worktreePath !== path) return;
+      const moved = await move({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.threadId, target: { type: "directory", path: folder } },
+      });
+      if (moved._tag === "Failure") {
+        setError(
+          (errorDisplayMessage(squashAtomCommandFailure(moved), m) ??
+            gt`Could not change the workspace.`) +
+            " " +
+            folder,
+        );
+        return;
+      }
+      toastManager.add({ type: "success", title: gt`Thread workspace updated` });
+    } catch (cause) {
+      setError(errorDisplayMessage(cause, m) ?? gt`Could not restore the pull request.`);
+    }
+  };
   return (
     <div className="chat-content-lane py-3">
       <Alert variant="warning" size="compact" controlAlignment="first-line">
@@ -58,11 +113,43 @@ export function MissingWorkspaceWarning({
         </AlertTitle>
         <AlertDescription>
           <code className="break-all">{path}</code>
+          {canRestore ? (
+            <p>
+              <T>
+                Restore pushed commits in a new worktree. Local edits cannot be recovered from the
+                provider.
+              </T>
+            </p>
+          ) : null}
+          {error ? (
+            <p role="alert" className="break-all">
+              {error}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-1.5">
+            {canRestore
+              ? pullRequests.map((pr) => (
+                  <Button
+                    key={pr.url}
+                    size="xs"
+                    className="max-w-full"
+                    title={pr.url}
+                    disabled={restoring || prepare.isPending}
+                    onClick={() => void restore(pr.url).finally(() => setRestoring(false))}
+                  >
+                    <span className="truncate">
+                      <T>Restore from PR</T> {pullRequests.length > 1 ? pr.repository : ""}#
+                      {pr.number}
+                    </span>
+                  </Button>
+                ))
+              : null}
             {canMove ? (
               <>
                 <Button
                   size="xs"
+                  disabled={restoring}
+                  variant={canRestore ? "outline" : "default"}
                   onClick={() =>
                     openThreadWorkspaceDialog(
                       thread,
@@ -75,13 +162,14 @@ export function MissingWorkspaceWarning({
                 <Button
                   size="xs"
                   variant="outline"
+                  disabled={restoring}
                   onClick={() => openThreadWorkspaceDialog(thread, "scratch")}
                 >
                   <T>Continue without project</T>
                 </Button>
               </>
             ) : null}
-            <Button size="xs" variant="ghost" disabled={checking} onClick={onCheck}>
+            <Button size="xs" variant="ghost" disabled={checking || restoring} onClick={onCheck}>
               {checking ? gt`Checking…` : gt`Check again`}
             </Button>
           </div>

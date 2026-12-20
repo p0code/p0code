@@ -1,6 +1,8 @@
 import {
   ArrowLeft,
   Box,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   FileUp,
@@ -10,11 +12,13 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  Search,
   Square,
   Trash2,
   Undo2,
+  X,
 } from "lucide-react";
-import { type ClipboardEvent, useState } from "react";
+import { type ClipboardEvent, useRef, useState } from "react";
 
 import {
   api,
@@ -23,13 +27,25 @@ import {
   type AppStatus,
   type AppView,
   type Build,
+  buildRunning,
   type Logs,
   type Session,
-  usePoll,
   useBuilds,
+  usePoll,
 } from "../api";
-import { BuildList, headline } from "../builds";
-import { bytes, envKeyProblem, imageLabel, parseEnv, percent, splitLogLine } from "../format";
+import { BuildDialog, BuildList, headline } from "../builds";
+import {
+  bytes,
+  envKeyProblem,
+  envValueProblem,
+  formatEnv,
+  imageLabel,
+  imageProblem,
+  parseEnv,
+  percent,
+  subdomainProblem,
+} from "../format";
+import { buildDiagnosticsReport, diagnoseApp } from "../troubleshoot";
 import {
   Address,
   Ago,
@@ -37,6 +53,7 @@ import {
   Badge,
   Button,
   Card,
+  CopyButton,
   CopyField,
   cx,
   Empty,
@@ -48,7 +65,6 @@ import {
   Modal,
   Note,
   Status,
-  STOP_SIGNALS,
   useAction,
   useFeedback,
   usePageTitle,
@@ -92,17 +108,25 @@ export function AppDetailPage({
   usePageTitle(name);
   const tab: Tab = TABS.find((t) => t.id === rawTab)?.id ?? "";
   const path = `${APPS}/${encodeURIComponent(name)}`;
+  const [logLines, setLogLines] = useState(500);
+  const [logsPaused, setLogsPaused] = useState(false);
+  const [watchingBuild, setWatchingBuild] = useState<Build>();
   const status = usePoll<AppStatus>(path);
   // Other tabs only need the last lines, for the crash summary.
   const logs = usePoll<Logs>(
-    `${path}/logs?lines=${tab === "" ? 500 : 20}`,
+    `${path}/logs?lines=${tab === "" ? logLines : 30}`,
     tab === "" ? 3000 : 15000,
+    undefined,
+    tab === "" && logsPaused,
   );
   const detail = usePoll<AppDetail>(`/api/portal/apps/${encodeURIComponent(name)}`, 0);
   const { builds, reload: reloadBuilds } = useBuilds(name);
-  const { busy, run } = useAction();
+  const { busy, failure, clearFailure, run } = useAction();
   const { confirm } = useFeedback();
   const app = status.data?.app;
+  const activeBuild = builds?.find(buildRunning);
+  const openBuild =
+    watchingBuild && (builds?.find((b) => b.image === watchingBuild.image) ?? watchingBuild);
 
   const refresh = () => {
     status.reload();
@@ -178,6 +202,8 @@ export function AppDetailPage({
 
   const state = app ? appState(app, status.data?.exitCode) : undefined;
   const running = app?.state === "running";
+  const failedBuild = app ? failedDeploy(builds, app) : undefined;
+  const envCount = detail.data ? Object.keys(detail.data.env).length : undefined;
 
   return (
     <>
@@ -226,33 +252,65 @@ export function AppDetailPage({
           </div>
         ) : null}
       </div>
-      <ErrorNote message={status.error} />
+      <ErrorNote message={status.error} onRetry={refresh} />
+      {failure ? (
+        <ErrorNote message={failure.message} output={failure.output} onDismiss={clearFailure} />
+      ) : null}
+      {activeBuild ? (
+        <Note
+          tone="info"
+          title={
+            activeBuild.state === "queued"
+              ? "A new deployment is queued"
+              : activeBuild.state === "deploying"
+                ? "Starting the new deployment…"
+                : "Building a new deployment…"
+          }
+          action={
+            <Button variant="secondary" onClick={() => setWatchingBuild(activeBuild)}>
+              Watch live output
+            </Button>
+          }
+        >
+          Started <Ago at={activeBuild.at} />. Traffic stays on the current container until the new
+          version passes readiness checks.
+        </Note>
+      ) : null}
       {app && status.data ? (
         <Trouble
           app={app}
           status={status.data}
           logs={logs.data?.lines}
+          latestBuild={builds?.[0]}
           onShowLogs={tab !== ""}
-          name={name}
+          busy={busy}
+          onStart={() => void act("start")}
+          onRedeploy={() => void redeploy()}
+          onRollback={() => void rollback()}
         />
       ) : null}
 
-      {app && failedDeploy(builds, app) ? (
+      {app && failedBuild ? (
         <Note
           tone="warn"
           title="The last deploy failed"
           action={
-            tab === "deployments" ? undefined : (
-              <a
-                href={`#/apps/${name}/deployments`}
-                className="font-medium text-accent hover:underline"
-              >
-                See why
-              </a>
-            )
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" onClick={() => setWatchingBuild(failedBuild)}>
+                View output
+              </Button>
+              {tab !== "deployments" ? (
+                <a
+                  href={`#/apps/${encodeURIComponent(name)}/deployments`}
+                  className="text-[13px] font-medium text-accent hover:underline"
+                >
+                  Deployments
+                </a>
+              ) : null}
+            </div>
           }
         >
-          {failedHeadline(failedDeploy(builds, app)) ?? "The build or its first start failed."}{" "}
+          {failedHeadline(failedBuild) ?? "The build or its first start failed."}{" "}
           {app.state === "running" ? "The previous version is still live." : null}
         </Note>
       ) : null}
@@ -266,7 +324,7 @@ export function AppDetailPage({
         {TABS.map((t) => (
           <a
             key={t.id}
-            href={`#/apps/${name}${t.id ? `/${t.id}` : ""}`}
+            href={`#/apps/${encodeURIComponent(name)}${t.id ? `/${t.id}` : ""}`}
             aria-current={tab === t.id ? "page" : undefined}
             className={cx(
               "-mb-px border-b-2 px-3 py-2 font-medium whitespace-nowrap",
@@ -276,8 +334,10 @@ export function AppDetailPage({
             )}
           >
             {t.label}
-            {t.id === "deployments" &&
-            builds?.some((b) => b.state !== "ready" && b.state !== "failed") ? (
+            {t.id === "environment" && envCount !== undefined && envCount > 0 ? (
+              <span className="ml-1.5 text-xs text-muted">({envCount})</span>
+            ) : null}
+            {t.id === "deployments" && activeBuild ? (
               <span className="ml-1.5 inline-block size-1.5 rounded-full bg-warn align-middle" />
             ) : null}
           </a>
@@ -295,12 +355,20 @@ export function AppDetailPage({
               ? "The app hasn't printed anything yet."
               : "No output. Start the app to see its logs."
           }
+          downloadName={`${name}.log`}
+          paused={logsPaused}
+          onTogglePause={() => setLogsPaused((value) => !value)}
+          onRefresh={() => logs.reload()}
+          refreshing={logs.fetching}
+          lineLimit={logLines}
+          onLineLimitChange={(next) => setLogLines(next)}
         />
       ) : tab === "deployments" ? (
         <Deployments
           app={app}
           detail={detail.data}
           detailError={detail.error}
+          onRetryDetail={detail.reload}
           builds={builds}
           busy={busy}
           onRedeploy={redeploy}
@@ -315,19 +383,30 @@ export function AppDetailPage({
             onSaved={refresh}
           />
         ) : detail.error ? (
-          <ErrorNote message={detail.error} />
+          <ErrorNote message={detail.error} onRetry={detail.reload} />
         ) : (
           <Card>
             <Loading />
           </Card>
         )
       ) : app ? (
-        <AppSettings app={app} name={name} session={session} busy={busy} act={act} />
+        <AppSettings
+          key={`${app.subdomain}:${app.port ?? ""}:${app.image}`}
+          app={app}
+          name={name}
+          session={session}
+          busy={busy}
+          act={act}
+          onUpdated={refresh}
+        />
       ) : (
         <Card>
           <Loading />
         </Card>
       )}
+      {openBuild ? (
+        <BuildDialog build={openBuild} onClose={() => setWatchingBuild(undefined)} />
+      ) : null}
     </>
   );
 }
@@ -352,68 +431,132 @@ function BackLink() {
   );
 }
 
-/** Says plainly when an app is down, with the last thing it printed. */
+/** Diagnoses unhealthy, crashing, restarting, stopped or unpublished apps with recovery actions. */
 function Trouble({
   app,
   status,
   logs,
+  latestBuild,
   onShowLogs,
-  name,
+  busy,
+  onStart,
+  onRedeploy,
+  onRollback,
 }: {
   app: AppView;
   status: AppStatus;
   logs: string[] | undefined;
+  latestBuild: Build | undefined;
   onShowLogs: boolean;
-  name: string;
+  busy: string | undefined;
+  onStart: () => void;
+  onRedeploy: () => void;
+  onRollback: () => void;
 }) {
-  const crashing = app.state === "restarting";
-  const crashed = app.state === "exited" && !!status.exitCode && !STOP_SIGNALS.has(status.exitCode);
-  const unhealthy = app.state === "running" && app.health === "unhealthy";
-  const missing = app.state === "dead";
-  const dockerError = !!status.error;
-  if (!crashing && !crashed && !unhealthy && !missing && !dockerError) return null;
+  const [showAllChecks, setShowAllChecks] = useState(false);
+  const diagnosis = diagnoseApp(app, status, logs);
+  if (!diagnosis) return null;
 
-  const tail = (logs ?? [])
-    .map((line) => splitLogLine(line).text)
-    .filter((line) => line.trim())
-    .slice(-4);
-  const check = status.healthChecks?.[0];
-  const title = missing
-    ? `${name}'s container is gone`
-    : crashing
-      ? `${name} keeps crashing`
-      : crashed
-        ? `${name} stopped with exit code ${status.exitCode}`
-        : unhealthy
-          ? `${name} is failing its health check`
-          : `Docker couldn't run ${name}`;
-  const hint = missing
-    ? "Docker no longer has it. Redeploy to create it again."
-    : unhealthy
-      ? "Docker's health check reports a problem."
-      : `It ${crashing ? `has restarted ${app.restartCount} times` : "exited"}. Usually a missing environment variable or a startup error; its last lines:`;
+  const checks = status.healthChecks ?? [];
+  const visibleChecks = showAllChecks ? checks : checks.slice(0, 1);
+  const showDiagnosticsCopy = diagnosis.kind !== "stopped" && diagnosis.kind !== "no-address";
+  const showRollback =
+    app.canRollback &&
+    (diagnosis.kind === "crashing" ||
+      diagnosis.kind === "crashed" ||
+      diagnosis.kind === "unhealthy" ||
+      diagnosis.kind === "restarted");
+  const showEnvLink =
+    diagnosis.kind === "crashing" || diagnosis.kind === "crashed" || diagnosis.kind === "unhealthy";
+
+  const report = showDiagnosticsCopy ? buildDiagnosticsReport(app, status, latestBuild) : "";
 
   return (
-    <Note
-      title={title}
-      action={
-        onShowLogs && !missing ? (
-          <a href={`#/apps/${name}`} className="font-medium text-accent hover:underline">
-            Open logs
-          </a>
-        ) : undefined
-      }
-    >
-      <p>{status.error ?? hint}</p>
-      {unhealthy && check?.output ? (
-        <pre className="mt-2 max-h-28 overflow-auto rounded-lg bg-[#0b0c0e] px-3 py-2 font-mono text-xs whitespace-pre-wrap text-[#d5d8de]">
-          {check.output.trim()}
-        </pre>
-      ) : !missing && !unhealthy && tail.length ? (
-        <pre className="mt-2 max-h-28 overflow-auto rounded-lg bg-[#0b0c0e] px-3 py-2 font-mono text-xs whitespace-pre-wrap text-[#d5d8de]">
-          {tail.join("\n")}
+    <Note tone={diagnosis.tone} title={diagnosis.title}>
+      <p>{diagnosis.summary}</p>
+      {diagnosis.hints.length ? (
+        <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs">
+          {diagnosis.hints.map((hint) => (
+            <li key={hint}>{hint}</li>
+          ))}
+        </ul>
+      ) : null}
+      {diagnosis.kind === "unhealthy" && visibleChecks.length ? (
+        <div className="mt-2 space-y-1.5">
+          {visibleChecks.map((check) => (
+            <div
+              key={`${check.at}-${check.exitCode}`}
+              className="rounded-lg bg-[#0b0c0e] px-3 py-2"
+            >
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8d939e]">
+                <span>Health check exited {check.exitCode}</span>
+                {check.at ? <Ago at={check.at} /> : null}
+              </div>
+              <pre className="max-h-28 overflow-auto font-mono text-xs whitespace-pre-wrap text-[#d5d8de]">
+                {check.output.trim() || "(no output)"}
+              </pre>
+            </div>
+          ))}
+          {checks.length > 1 ? (
+            <Button variant="ghost" small onClick={() => setShowAllChecks((value) => !value)}>
+              {showAllChecks ? (
+                <>
+                  <ChevronUp className="size-3" />
+                  Hide earlier checks
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="size-3" />
+                  Show all {checks.length} health checks
+                </>
+              )}
+            </Button>
+          ) : null}
+        </div>
+      ) : diagnosis.logExcerpt.length ? (
+        <pre className="mt-2 max-h-32 overflow-auto rounded-lg bg-[#0b0c0e] px-3 py-2 font-mono text-xs whitespace-pre-wrap text-[#d5d8de]">
+          {diagnosis.logExcerpt.join("\n")}
         </pre>
       ) : null}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {diagnosis.kind === "stopped" ? (
+          <Button variant="primary" small busy={busy === "start"} onClick={onStart}>
+            {busy === "start" ? null : <Play className="size-3" />}
+            Start app
+          </Button>
+        ) : null}
+        {diagnosis.kind === "missing" ? (
+          <Button variant="primary" small busy={busy === "redeploy"} onClick={onRedeploy}>
+            {busy === "redeploy" ? null : <RotateCcw className="size-3" />}
+            Redeploy
+          </Button>
+        ) : null}
+        {showRollback ? (
+          <Button variant="secondary" small busy={busy === "rollback"} onClick={onRollback}>
+            {busy === "rollback" ? null : <Undo2 className="size-3" />}
+            Roll back
+          </Button>
+        ) : null}
+        {onShowLogs && showDiagnosticsCopy && diagnosis.kind !== "missing" ? (
+          <a
+            href={`#/apps/${encodeURIComponent(app.name)}`}
+            className="text-xs font-medium text-accent hover:underline"
+          >
+            Open logs
+          </a>
+        ) : null}
+        {showEnvLink ? (
+          <a
+            href={`#/apps/${encodeURIComponent(app.name)}/environment`}
+            className="text-xs font-medium text-accent hover:underline"
+          >
+            Check environment
+          </a>
+        ) : null}
+        {showDiagnosticsCopy ? (
+          <CopyButton text={report} label="Copy diagnostics" showLabel small />
+        ) : null}
+      </div>
     </Note>
   );
 }
@@ -455,6 +598,7 @@ function Deployments({
   app,
   detail,
   detailError,
+  onRetryDetail,
   builds,
   busy,
   onRedeploy,
@@ -463,6 +607,7 @@ function Deployments({
   app: AppView | undefined;
   detail: AppDetail | undefined;
   detailError: string | undefined;
+  onRetryDetail: () => void;
   builds: ReturnType<typeof useBuilds>["builds"];
   busy: string | undefined;
   onRedeploy: () => void;
@@ -484,13 +629,8 @@ function Deployments({
                 {app.port ? ` · container port ${app.port}` : null}
               </p>
             </div>
-            <div className="flex gap-2">
-              <Button
-                disabled={!app.canRollback}
-
-                busy={busy === "rollback"}
-                onClick={onRollback}
-              >
+            <div className="flex flex-wrap items-center gap-2">
+              <Button disabled={!app.canRollback} busy={busy === "rollback"} onClick={onRollback}>
                 {busy === "rollback" ? null : <Undo2 className="size-3.5" />}
                 Roll back
               </Button>
@@ -500,6 +640,11 @@ function Deployments({
               </Button>
             </div>
           </div>
+          {!app.canRollback ? (
+            <p className="border-t border-line px-4 py-2 text-xs text-muted">
+              Roll back becomes available after a second deployment or environment change.
+            </p>
+          ) : null}
         </Card>
       ) : null}
       {builds?.length ? (
@@ -538,7 +683,9 @@ function Deployments({
             })}
           </ol>
         ) : detailError ? (
-          <ErrorNote message={detailError} />
+          <div className="p-4">
+            <ErrorNote message={detailError} onRetry={onRetryDetail} />
+          </div>
         ) : detail ? (
           <Empty>Deploys, rollbacks and restarts show up here.</Empty>
         ) : (
@@ -564,11 +711,15 @@ function EnvEditor({
   env: Record<string, string>;
   onSaved: () => void;
 }) {
-  const initial = Object.entries(env).map(([key, value], id) => ({ id, key, value }));
+  const initial = Object.entries(env)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value], id) => ({ id, key, value }));
   const [rows, setRows] = useState<Row[]>(initial);
   const [reveal, setReveal] = useState(false);
   const [importing, setImporting] = useState(false);
-  const { busy, run } = useAction();
+  const [query, setQuery] = useState("");
+  const lastAddedId = useRef<number | null>(null);
+  const { busy, failure, clearFailure, run } = useAction();
   const { confirm } = useFeedback();
   const fresh = (vars: Record<string, string>, base = Math.max(-1, ...rows.map((r) => r.id)) + 1) =>
     Object.entries(vars).map(([key, value], index) => ({ id: base + index, key, value }));
@@ -579,18 +730,26 @@ function EnvEditor({
   const problem = (row: Row) =>
     !row.key && !row.value
       ? undefined
-      : (envKeyProblem(row.key) ?? ((counts.get(row.key) ?? 0) > 1 ? "Listed twice." : undefined));
+      : (envKeyProblem(row.key) ??
+        envValueProblem(row.value) ??
+        ((counts.get(row.key) ?? 0) > 1 ? "Listed twice." : undefined));
   const invalid = filled.some((row) => problem(row));
   const next = Object.fromEntries(filled.map((row) => [row.key, row.value]));
   const sorted = (vars: Record<string, string>) => JSON.stringify(Object.entries(vars).sort());
   const changed = sorted(next) !== sorted(env);
 
+  const needle = query.trim().toLowerCase();
+  const visibleRows = needle ? rows.filter((row) => row.key.toLowerCase().includes(needle)) : rows;
+
   const merge = (vars: Record<string, string>) => {
     const kept = rows.filter((row) => (row.key || row.value) && !Object.hasOwn(vars, row.key));
     setRows([...kept, ...fresh(vars)]);
+    clearFailure();
   };
-  const update = (id: number, patch: Partial<Row>) =>
+  const update = (id: number, patch: Partial<Row>) => {
     setRows(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+    if (failure) clearFailure();
+  };
 
   // Pasting KEY=value lines into a name field adds them all.
   const pasteLines = (event: ClipboardEvent<HTMLInputElement>, id: number) => {
@@ -602,15 +761,24 @@ function EnvEditor({
       event.preventDefault();
       const rest = rows.filter((row) => row.id !== id || row.value);
       setRows([...rest.filter((row) => !Object.hasOwn(vars, row.key)), ...fresh(vars)]);
+      clearFailure();
     } catch {
       // Not an env file; let the paste happen as typed text.
     }
   };
 
+  const addVariable = () => {
+    const created = fresh({ "": "" });
+    const createdRow = created[0];
+    if (createdRow) lastAddedId.current = createdRow.id;
+    setQuery("");
+    setRows([...rows, ...created]);
+  };
+
   const save = async () => {
     const ok = await confirm({
       title: "Apply environment variables?",
-      body: `${name} is recreated from the same image with these variables, so it restarts.`,
+      body: `${name} is recreated from the same image with these variables, so it restarts. If startup fails, p0server keeps the previous container running.`,
       action: "Apply and restart",
     });
     if (!ok) return;
@@ -621,18 +789,20 @@ function EnvEditor({
         onSaved();
       },
       `Applied. ${name} restarted with the new variables.`,
+      { silentErrorToast: true },
     );
   };
 
   return (
     <Card
-      title="Environment variables"
+      title={`Environment variables${filled.length ? ` (${filled.length})` : ""}`}
       action={
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           <Button variant="ghost" onClick={() => setImporting(true)}>
             <FileUp className="size-3.5" />
             Import .env
           </Button>
+          {filled.length ? <CopyButton text={formatEnv(next)} label="Copy .env" showLabel /> : null}
           <Button variant="ghost" onClick={() => setReveal(!reveal)} aria-pressed={reveal}>
             {reveal ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
             {reveal ? "Hide values" : "Show values"}
@@ -645,19 +815,49 @@ function EnvEditor({
           Set at runtime, such as <code className="font-mono text-xs">DATABASE_URL</code>. Deploys
           from p0code keep them, unless the deploy brings its own set.
         </p>
-        {rows.length ? (
+        <ErrorNote message={failure?.message} output={failure?.output} onDismiss={clearFailure} />
+        {rows.length >= 6 ? (
+          <div className="relative mb-3 max-w-xs">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted" />
+            <input
+              type="search"
+              aria-label="Filter variables"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter by variable name…"
+              className="h-8 w-full rounded-lg border border-line bg-page pr-7 pl-8 text-xs text-ink placeholder:text-muted/70"
+            />
+            {query ? (
+              <button
+                type="button"
+                aria-label="Clear filter"
+                onClick={() => setQuery("")}
+                className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted hover:text-ink"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {visibleRows.length ? (
           <div className="space-y-2">
             <div className="hidden gap-2 text-xs font-medium text-muted sm:flex">
               <span className="flex-2">Name</span>
               <span className="flex-3">Value</span>
-              <span className="w-8" />
+              <span className="w-[4.25rem]" />
             </div>
-            {rows.map((row) => {
+            {visibleRows.map((row) => {
               const error = problem(row);
               return (
                 <div key={row.id}>
                   <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                     <input
+                      ref={(node) => {
+                        if (node && lastAddedId.current === row.id) {
+                          node.focus();
+                          lastAddedId.current = null;
+                        }
+                      }}
                       aria-label="Name"
                       aria-invalid={error ? true : undefined}
                       className={`${inputClass} font-mono text-xs max-sm:basis-full sm:flex-2`}
@@ -678,33 +878,52 @@ function EnvEditor({
                       placeholder="value"
                       onChange={(e) => update(row.id, { value: e.target.value })}
                     />
-                    <Button
-                      variant="ghost"
-                      square
-                      aria-label={`Delete ${row.key || "variable"}`}
-                      onClick={() => setRows(rows.filter((r) => r.id !== row.id))}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <CopyButton
+                        text={row.value}
+                        label={`Copy value of ${row.key || "variable"}`}
+                      />
+                      <Button
+                        variant="ghost"
+                        square
+                        aria-label={`Delete ${row.key || "variable"}`}
+                        onClick={() => setRows(rows.filter((r) => r.id !== row.id))}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
                   </div>
                   {error ? <p className="mt-1 text-xs text-bad">{error}</p> : null}
                 </div>
               );
             })}
           </div>
+        ) : rows.length ? (
+          <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-muted">
+            No variables matching “{query}”.
+          </p>
         ) : (
           <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-muted">
-            No variables yet. Add one, or import an .env file.
+            No variables yet. Add one, paste KEY=value lines, or import an .env file.
           </p>
         )}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <Button variant="ghost" onClick={() => setRows([...rows, ...fresh({ "": "" })])}>
+          <Button variant="ghost" onClick={addVariable}>
             <Plus className="size-3.5" />
             Add variable
           </Button>
           <div className="flex items-center gap-2">
             {changed ? <span className="text-xs text-muted">Unsaved changes</span> : null}
-            {changed ? <Button onClick={() => setRows(initial)}>Discard</Button> : null}
+            {changed ? (
+              <Button
+                onClick={() => {
+                  setRows(initial);
+                  clearFailure();
+                }}
+              >
+                Discard
+              </Button>
+            ) : null}
             <Button
               variant="primary"
               disabled={!changed || invalid}
@@ -787,14 +1006,72 @@ function AppSettings({
   session,
   busy,
   act,
+  onUpdated,
 }: {
   app: AppView;
   name: string;
   session: Session;
   busy: string | undefined;
   act: (action: string, body?: object) => Promise<boolean>;
+  onUpdated: () => void;
 }) {
   const { confirm } = useFeedback();
+  const { busy: saveBusy, failure, clearFailure, run } = useAction();
+  const imageInfo = imageLabel(app.image);
+  const rawDigestImage = app.image.startsWith("sha256:");
+  const canEditImage = !imageInfo.built && !rawDigestImage;
+
+  const [subdomain, setSubdomain] = useState(app.subdomain);
+  const [port, setPort] = useState(app.port ? String(app.port) : "");
+  const [image, setImage] = useState(app.image);
+
+  const trimmedSubdomain = subdomain.trim().toLowerCase();
+  const trimmedPort = port.trim();
+  const trimmedImage = image.trim();
+  const parsedPort = trimmedPort ? Number(trimmedPort) : null;
+
+  const subdomainErr = !trimmedSubdomain
+    ? "Enter a subdomain."
+    : subdomainProblem(trimmedSubdomain);
+  const portErr =
+    parsedPort === null
+      ? app.port
+        ? "Enter a port or keep the current value."
+        : undefined
+      : !Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535
+        ? "Port must be a whole number between 1 and 65535."
+        : undefined;
+  const imageErr = canEditImage ? imageProblem(trimmedImage) : undefined;
+
+  const configChanged =
+    trimmedSubdomain !== app.subdomain ||
+    (parsedPort ?? null) !== (app.port ?? null) ||
+    (canEditImage && trimmedImage !== app.image);
+
+  const saveConfig = async () => {
+    if (subdomainErr || portErr || imageErr || !configChanged) return;
+    const ok = await confirm({
+      title: `Update ${name}?`,
+      body: "Recreates the container with the updated settings. Current environment variables are kept; traffic switches once the new container is ready.",
+      action: "Update and restart",
+    });
+    if (!ok) return;
+    await run(
+      "update-config",
+      async () => {
+        await api(APPS, {
+          name,
+          source: { _tag: "image", image: canEditImage ? trimmedImage : app.image },
+          ...(trimmedSubdomain !== app.subdomain ? { subdomain: trimmedSubdomain } : {}),
+          ...(parsedPort !== null && parsedPort !== app.port ? { port: parsedPort } : {}),
+        });
+        onUpdated();
+      },
+      `Updated ${name}.`,
+      { silentErrorToast: true },
+    );
+  };
+
   const toggleSignIn = async () => {
     if (app.requireSignIn) {
       const ok = await confirm({
@@ -832,7 +1109,121 @@ function AppSettings({
 
   return (
     <div className="space-y-4">
-      <Card title="Address">
+      <Card title="Routing & deployment">
+        <form
+          className="space-y-4 p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveConfig();
+          }}
+        >
+          <ErrorNote message={failure?.message} output={failure?.output} onDismiss={clearFailure} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              label="Subdomain"
+              error={subdomainErr}
+              hint={
+                session.baseDomain
+                  ? `Public address: https://${trimmedSubdomain || app.subdomain}.${session.baseDomain}`
+                  : "Set a base domain on the server to publish over HTTPS."
+              }
+            >
+              <input
+                className={inputClass}
+                value={subdomain}
+                aria-invalid={subdomainErr ? true : undefined}
+                onChange={(event) => {
+                  setSubdomain(event.target.value.toLowerCase());
+                  if (failure) clearFailure();
+                }}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+            <Field
+              label="Container port"
+              error={portErr}
+              hint="Internal HTTP port the app listens on inside the container."
+            >
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                className={inputClass}
+                value={port}
+                aria-invalid={portErr ? true : undefined}
+                onChange={(event) => {
+                  setPort(event.target.value);
+                  if (failure) clearFailure();
+                }}
+                placeholder="Auto-detected"
+              />
+            </Field>
+          </div>
+          {canEditImage ? (
+            <Field
+              label="Docker image"
+              error={imageErr}
+              hint="Change the image or tag (for example, to upgrade or pin a version)."
+            >
+              <input
+                className={`${inputClass} font-mono text-xs`}
+                value={image}
+                aria-invalid={imageErr ? true : undefined}
+                onChange={(event) => {
+                  setImage(event.target.value);
+                  if (failure) clearFailure();
+                }}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+          ) : (
+            <Field
+              label="Image"
+              hint={
+                imageInfo.built
+                  ? "Built from an uploaded project. Deploy from p0code to ship new code."
+                  : undefined
+              }
+            >
+              <CopyField value={app.image} label="Copy image" />
+            </Field>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+            <span className="text-xs text-muted">
+              {configChanged
+                ? "Saving recreates the container and updates Caddy routes."
+                : "Environment variables are preserved when updating settings."}
+            </span>
+            <div className="flex items-center gap-2">
+              {configChanged ? (
+                <Button
+                  onClick={() => {
+                    setSubdomain(app.subdomain);
+                    setPort(app.port ? String(app.port) : "");
+                    setImage(app.image);
+                    clearFailure();
+                  }}
+                >
+                  Discard
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={
+                  !configChanged || Boolean(subdomainErr || portErr || imageErr) || rawDigestImage
+                }
+                busy={saveBusy === "update-config"}
+              >
+                {saveBusy === "update-config" ? "Updating…" : "Save and restart"}
+              </Button>
+            </div>
+          </div>
+        </form>
+      </Card>
+      <Card title="Addresses">
         <div className="space-y-3 p-4">
           <Field label="Public address">
             <CopyField value={app.url || "No base domain set"} label="Copy address" />
@@ -842,9 +1233,6 @@ function AppSettings({
               <CopyField value={app.localUrl} label="Copy local address" />
             </Field>
           ) : null}
-          <Field label="Image">
-            <CopyField value={app.image} label="Copy image" />
-          </Field>
         </div>
       </Card>
       <Card title="Access">
@@ -860,11 +1248,25 @@ function AppSettings({
                 {app.requireSignIn ? "Visitors must sign in" : "Public"}
               </p>
               <p className="text-muted">
-                {app.requireSignIn
-                  ? "Only the app visitors listed in Settings can open it."
-                  : session.signInReady
-                    ? "Anyone with the address can open it."
-                    : "Anyone with the address can open it. Set up a sign-in provider in Settings to restrict it."}
+                {app.requireSignIn ? (
+                  <>
+                    Only the app visitors listed in{" "}
+                    <a href="#/settings" className="text-accent hover:underline">
+                      Settings
+                    </a>{" "}
+                    can open it.
+                  </>
+                ) : session.signInReady ? (
+                  "Anyone with the address can open it."
+                ) : (
+                  <>
+                    Anyone with the address can open it.{" "}
+                    <a href="#/settings" className="text-accent hover:underline">
+                      Set up a sign-in provider in Settings
+                    </a>{" "}
+                    to restrict access.
+                  </>
+                )}
               </p>
             </div>
           </div>

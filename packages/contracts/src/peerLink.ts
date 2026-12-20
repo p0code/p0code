@@ -210,7 +210,7 @@ export const PeerLinkClientPairingResult = Schema.Union([
       "link_access",
       /** The linked environment runs a version from before this. */
       "version",
-      /** The linked environment refused: the beta is off there, or its policy forbids pairing. */
+      /** The linked environment refused: the linked environments setting is off there, or its policy forbids pairing. */
       "refused",
       /** This environment could not reach the linked one; the client still might. */
       "unreachable",

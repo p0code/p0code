@@ -13,6 +13,7 @@
 #   P0CODE_REF         branch or tag to install (default: main)
 # Setup notes: docs/operations/02_relay-setup.md
 set -euo pipefail
+export LC_ALL=C.UTF-8
 
 REPO="${P0CODE_REPO:-https://github.com/p0code/p0code}"
 REF="${P0CODE_REF:-main}"
@@ -45,7 +46,7 @@ command -v systemctl >/dev/null || die "systemd is required."
 say "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils >/dev/null
+apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils libatomic1 >/dev/null
 
 install_node() {
   local arch
@@ -77,6 +78,7 @@ install_node() {
   rm -rf "$tmp"
 }
 install_node
+/usr/local/bin/node --version || die "Node could not start. Check its shared libraries with ldd /usr/local/bin/node."
 
 if [ ! -f "$ENV_FILE" ]; then
   [ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname"
@@ -88,12 +90,16 @@ if [ ! -f "$ENV_FILE" ]; then
       ;;
   esac
   [ -n "${RELAY_ACME_EMAIL+set}" ] || ask RELAY_ACME_EMAIL "ACME email for its certificate (optional)"
+  [[ "$RELAY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]] || die "Invalid relay hostname."
+  [[ "${RELAY_ACME_EMAIL:-}" =~ ^[a-zA-Z0-9_.+@%-]*$ ]] || die "Invalid certificate email."
+  [[ -z "${RELAY_DEPLOY_SERVERS:-}" || "$RELAY_DEPLOY_SERVERS" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || die "Invalid deploy server origin."
   say "Writing $ENV_FILE"
   umask 077
   cat >"$ENV_FILE" <<EOF
 # p0code relay settings. Restart after changes: systemctl restart $SERVICE
 # All options: docs/operations/02_relay-setup.md
 RELAY_HOST=$RELAY_HOST
+RELAY_DEPLOY_SERVERS=${RELAY_DEPLOY_SERVERS:-}
 RELAY_ACME_EMAIL=${RELAY_ACME_EMAIL:-}
 RELAY_STATE=$DATA/state.sqlite
 RELAY_CERT_DIR=$DATA/certs
@@ -252,7 +258,7 @@ Before environments can link:
   1. DNS: point A records for $RELAY_HOST and *.$RELAY_HOST at your public IP.
   2. Router: forward TCP 80 and 443 straight to this machine (${addresses:-its LAN address}).
      No reverse proxy or CDN in front: TLS must reach the relay untouched.
-  3. In p0code: Settings → Connections → Self-hosted relay → Link relay, with https://$RELAY_HOST
+  3. In p0code: Settings → Sharing & access → Self-hosted relay → Link relay, with https://$RELAY_HOST
      and your relay account.
 EOF
 if [ "$started" != true ]; then

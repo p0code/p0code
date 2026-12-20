@@ -11,6 +11,7 @@ import {
   Field,
   inputClass,
   Loading,
+  Note,
   PageHeader,
   useAction,
   useFeedback,
@@ -18,6 +19,9 @@ import {
 } from "../ui";
 
 const PATH = "/api/auth/provider";
+const TOKEN_CREATE_COMMAND = "sudo -u p0server p0s token create";
+const TOKEN_LIST_COMMAND = "sudo -u p0server p0s token list";
+const SERVICE_LOGS_COMMAND = "journalctl -u p0server -n 80 --no-pager";
 
 const toText = (list: string[] | null) => (list ?? []).join("\n");
 const toList = (text: string) =>
@@ -32,15 +36,16 @@ export function SettingsPage({ session, onSaved }: { session: Session; onSaved: 
   return (
     <>
       <PageHeader title="Settings" />
-      <ErrorNote message={error} />
+      <ErrorNote message={error} onRetry={reload} />
       <div className="mb-4 grid items-start gap-4 lg:grid-cols-2">
         <Card title="Connect p0code">
           <div className="p-4">
-            <ConnectSteps />
+            <ConnectSteps baseDomain={session.baseDomain} />
           </div>
         </Card>
         <div className="space-y-4">
           <McpCard url={session.mcpUrl} />
+          <DiagnosticsCard />
           <AccountCard who={session.who} />
         </div>
       </div>
@@ -73,12 +78,33 @@ function McpCard({ url }: { url: string }) {
     <Card title="MCP">
       <div className="space-y-3 p-4">
         <p className="text-muted">
-          Any MCP client can deploy, inspect, read logs and control the same apps as this panel.
-          Authenticate with a token from{" "}
-          <code className="font-mono text-xs">sudo -u p0server p0s token create</code>.
+          Any MCP client can deploy, inspect, read logs and control the same apps as this panel
+          using a Bearer API token.
         </p>
         <Field label="Streamable HTTP URL">
           <CopyField value={url} label="Copy MCP URL" />
+        </Field>
+        <Field label="Create an API token on the server">
+          <CopyField value={TOKEN_CREATE_COMMAND} label="Copy token command" />
+        </Field>
+      </div>
+    </Card>
+  );
+}
+
+function DiagnosticsCard() {
+  return (
+    <Card title="Server troubleshooting">
+      <div className="space-y-3 p-4">
+        <p className="text-muted">
+          Useful commands to run over SSH if the panel, Caddy routes, or deployments aren't behaving
+          as expected.
+        </p>
+        <Field label="View p0server daemon logs">
+          <CopyField value={SERVICE_LOGS_COMMAND} label="Copy log command" />
+        </Field>
+        <Field label="List active API tokens">
+          <CopyField value={TOKEN_LIST_COMMAND} label="Copy token list command" />
         </Field>
       </div>
     </Card>
@@ -111,7 +137,7 @@ function AccountCard({ who }: { who: string }) {
 }
 
 function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () => void }) {
-  const [form, setForm] = useState({
+  const initial = {
     type: provider.type,
     issuer: provider.issuer,
     clientId: provider.clientId,
@@ -121,12 +147,32 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
     usernames: toText(provider.usernames),
     adminEmails: toText(provider.admins.emails),
     adminUsernames: toText(provider.admins.usernames),
-  });
-  const { busy, run } = useAction();
+  };
+  const [form, setForm] = useState(initial);
+  const { busy, failure, clearFailure, run } = useAction();
   const { confirm } = useFeedback();
-  const set = (key: keyof typeof form) => (event: { target: { value: string } }) =>
+  const set = (key: keyof typeof form) => (event: { target: { value: string } }) => {
     setForm({ ...form, [key]: event.target.value });
+    if (failure) clearFailure();
+  };
   const github = form.type === "github";
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+
+  const clientIdError =
+    form.type && !form.clientId.trim() ? "Enter the OAuth client ID." : undefined;
+  const issuerError =
+    form.type === "oidc" && !form.issuer.trim()
+      ? "Enter your OpenID Connect issuer URL."
+      : undefined;
+  const noAdmins =
+    Boolean(form.type) &&
+    toList(form.adminEmails).length === 0 &&
+    (!github || toList(form.adminUsernames).length === 0);
+  const noVisitors =
+    Boolean(form.type) &&
+    toList(form.emails).length === 0 &&
+    toList(form.domains).length === 0 &&
+    (!github || toList(form.usernames).length === 0);
 
   const list = (key: keyof typeof form, label: string, hint: string) => (
     <Field label={label} hint={hint}>
@@ -145,6 +191,7 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
       className="space-y-3"
       onSubmit={async (event) => {
         event.preventDefault();
+        if (clientIdError || issuerError) return;
         if (provider.type && !form.type) {
           const ok = await confirm({
             title: "Turn off the sign-in provider?",
@@ -159,8 +206,8 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
           async () => {
             await api(PATH, {
               type: form.type,
-              issuer: form.issuer,
-              clientId: form.clientId,
+              issuer: form.issuer.trim(),
+              clientId: form.clientId.trim(),
               clientSecret: form.clientSecret,
               emails: toList(form.emails),
               domains: toList(form.domains),
@@ -173,9 +220,11 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
             onSaved();
           },
           "Settings saved.",
+          { silentErrorToast: true },
         );
       }}
     >
+      <ErrorNote message={failure?.message} onDismiss={clearFailure} />
       <Card title="Provider">
         <div className="space-y-3 p-4">
           <Field label="Callback URL" hint="Register this as the redirect URI with your provider.">
@@ -190,11 +239,12 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
               </select>
             </Field>
             {form.type === "oidc" ? (
-              <Field label="Issuer URL">
+              <Field label="Issuer URL" error={issuerError}>
                 <input
                   type="url"
                   className={inputClass}
                   value={form.issuer}
+                  aria-invalid={issuerError ? true : undefined}
                   onChange={set("issuer")}
                   placeholder="https://accounts.google.com"
                 />
@@ -202,8 +252,13 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
             ) : null}
             {form.type ? (
               <>
-                <Field label="Client ID">
-                  <input className={inputClass} value={form.clientId} onChange={set("clientId")} />
+                <Field label="Client ID" error={clientIdError}>
+                  <input
+                    className={inputClass}
+                    value={form.clientId}
+                    aria-invalid={clientIdError ? true : undefined}
+                    onChange={set("clientId")}
+                  />
                 </Field>
                 <Field label="Client secret" hint="Leave blank to keep the saved secret.">
                   <input
@@ -226,6 +281,12 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
               <p className="text-muted">
                 These accounts get full control of the server. Pair codes keep working.
               </p>
+              {noAdmins ? (
+                <Note tone="warn" title="No panel administrators listed" className="mb-0">
+                  Add at least one {github ? "GitHub username or " : ""}email to sign into this
+                  panel with {github ? "GitHub" : "SSO"}.
+                </Note>
+              ) : null}
               {github ? list("adminUsernames", "GitHub usernames", "One per line.") : null}
               {list("adminEmails", "Emails", "One per line. Must be verified by the provider.")}
             </div>
@@ -235,6 +296,12 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
               <p className="text-muted">
                 Who may open apps that require sign-in. An empty list admits nobody.
               </p>
+              {noVisitors ? (
+                <Note tone="info" title="No app visitors listed yet" className="mb-0">
+                  Apps with “Require sign-in” enabled will deny everyone until you list allowed
+                  accounts or domains here.
+                </Note>
+              ) : null}
               {github ? list("usernames", "GitHub usernames", "One per line.") : null}
               {list("emails", "Emails", "One per line.")}
               {list("domains", "Email domains", "Anyone with an address at these domains.")}
@@ -242,8 +309,24 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
           </Card>
         </div>
       ) : null}
-      <div className="flex justify-end">
-        <Button type="submit" variant="primary" busy={busy === "save"}>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {dirty ? <span className="text-xs text-muted">Unsaved changes</span> : null}
+        {dirty ? (
+          <Button
+            onClick={() => {
+              setForm(initial);
+              clearFailure();
+            }}
+          >
+            Discard
+          </Button>
+        ) : null}
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!dirty || Boolean(clientIdError || issuerError)}
+          busy={busy === "save"}
+        >
           Save settings
         </Button>
       </div>

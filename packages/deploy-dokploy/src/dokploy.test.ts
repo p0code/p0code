@@ -163,6 +163,63 @@ describe("Dokploy deploy provider", () => {
   });
 
   it.effect(
+    "lists existing apps for linking and never creates one with the same name in the same project",
+    () => {
+      const writes: string[] = [];
+      const test = fixture((request) => {
+        const route = new URL(request.url).pathname;
+        if (route === "/api/project.all")
+          return json([
+            {
+              projectId: "site",
+              name: "site",
+              environments: [
+                {
+                  environmentId: "prod",
+                  name: "production",
+                  isDefault: true,
+                  applications: [{ applicationId: "app-site", name: "site" }],
+                },
+              ],
+            },
+          ]);
+        writes.push(route);
+        return json(true);
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        yield* fs.writeFileString(path.join(root, "index.html"), "site");
+        const provider = yield* createDokployDeployProvider({ storage: test.storage });
+        yield* provider.link({ account, token });
+        const projects = yield* provider.listProjects(account);
+        assert.deepEqual(projects, [
+          {
+            id: "p0code:create",
+            name: "Create an application for this project",
+            kind: "docker-app",
+            createsNew: true,
+          },
+          { id: "app-site", name: "site / production / site", appName: "site", kind: "docker-app" },
+        ]);
+        const result = yield* provider
+          .deploy({
+            account,
+            target: { kind: "docker-app", id: "p0code:create" },
+            source: { kind: "local-build", projectRoot: root, projectName: "site" },
+            environment: "production",
+          })
+          .pipe(Effect.result);
+        assert.equal(result._tag, "Failure");
+        if (result._tag === "Failure")
+          assert.include(result.failure.message, "site / production / site");
+        assert.deepEqual(writes, []);
+      }).pipe(Effect.scoped, Effect.provide(test.layer));
+    },
+  );
+
+  it.effect(
     "uploads the working tree, reuses the application, and follows the exact deployment and its domain/logs",
     () => {
       let uploaded: string[] = [];

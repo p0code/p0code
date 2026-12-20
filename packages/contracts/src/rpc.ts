@@ -67,6 +67,9 @@ import {
   DeployOverview,
   DeployPendingApproval,
   DeployProjectInput,
+  DeployProjectMapping,
+  DeployDiscoverResult,
+  DeployLinkExistingInput,
   DeployProjectRollbackInput,
   DeployProviderProject,
   DeployRecord,
@@ -551,6 +554,19 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import {
+  CloudAgentAccountInput,
+  CloudAgentAccountResult,
+  CloudAgentDetail,
+  CloudAgentFollowUpInput,
+  CloudAgentFollowUpResult,
+  CloudAgentGetInput,
+  CloudAgentLaunchInput,
+  CloudAgentListInput,
+  CloudAgentListResult,
+  CloudAgentOperationError,
+  CloudAgentSummary,
+} from "./cloudAgent.ts";
+import {
   UsageDetails,
   UsageDetailsInput,
   ProjectCost,
@@ -702,6 +718,11 @@ export const WS_METHODS = {
   providerInstallCancel: "provider.install.cancel",
   providerInstallSubscribe: "provider.install.subscribe",
   providerInstallRemove: "provider.install.remove",
+  cloudAgentsAccount: "cloudAgents.account",
+  cloudAgentsList: "cloudAgents.list",
+  cloudAgentsLaunch: "cloudAgents.launch",
+  cloudAgentsGet: "cloudAgents.get",
+  cloudAgentsFollowUp: "cloudAgents.followUp",
 
   vcsPull: "vcs.pull",
   vcsRefreshStatus: "vcs.refreshStatus",
@@ -902,6 +923,8 @@ export const WS_METHODS = {
   deployLogs: "deploy.logs",
   deployRollback: "deploy.rollback",
   deployDomains: "deploy.domains",
+  deployDiscover: "deploy.discover",
+  deployLinkExisting: "deploy.linkExisting",
   deploySetEnv: "deploy.setEnv",
   deployServerHosts: "deploy.serverHosts",
   deployUpdateServerHost: "deploy.updateServerHost",
@@ -1169,6 +1192,38 @@ const WsProviderInstallRemoveRpc = Rpc.make(WS_METHODS.providerInstallRemove, {
   payload: ProviderSetupInput,
   success: ProviderInstallState,
   error: ProviderSetupRpcError,
+});
+
+const CloudAgentRpcError = Schema.Union([CloudAgentOperationError, EnvironmentAuthorizationError]);
+
+const WsCloudAgentsAccountRpc = Rpc.make(WS_METHODS.cloudAgentsAccount, {
+  payload: CloudAgentAccountInput,
+  success: CloudAgentAccountResult,
+  error: CloudAgentRpcError,
+});
+
+const WsCloudAgentsListRpc = Rpc.make(WS_METHODS.cloudAgentsList, {
+  payload: CloudAgentListInput,
+  success: CloudAgentListResult,
+  error: CloudAgentRpcError,
+});
+
+const WsCloudAgentsLaunchRpc = Rpc.make(WS_METHODS.cloudAgentsLaunch, {
+  payload: CloudAgentLaunchInput,
+  success: CloudAgentSummary,
+  error: CloudAgentRpcError,
+});
+
+const WsCloudAgentsGetRpc = Rpc.make(WS_METHODS.cloudAgentsGet, {
+  payload: CloudAgentGetInput,
+  success: CloudAgentDetail,
+  error: CloudAgentRpcError,
+});
+
+const WsCloudAgentsFollowUpRpc = Rpc.make(WS_METHODS.cloudAgentsFollowUp, {
+  payload: CloudAgentFollowUpInput,
+  success: CloudAgentFollowUpResult,
+  error: CloudAgentRpcError,
 });
 
 const WsServerGetNpmReleaseRpc = Rpc.make(WS_METHODS.serverGetNpmRelease, {
@@ -1889,6 +1944,18 @@ const WsDeployRollbackRpc = Rpc.make(WS_METHODS.deployRollback, {
 const WsDeployDomainsRpc = Rpc.make(WS_METHODS.deployDomains, {
   payload: DeployProjectInput,
   success: Schema.Array(DeployDomain),
+  error: DeployRpcError,
+});
+/** Existing apps in the active profile's accounts that look like this project's; read only. */
+const WsDeployDiscoverRpc = Rpc.make(WS_METHODS.deployDiscover, {
+  payload: DeployProjectInput,
+  success: DeployDiscoverResult,
+  error: DeployRpcError,
+});
+/** Maps the project to an existing app after checking the account lists it; never deploys. */
+const WsDeployLinkExistingRpc = Rpc.make(WS_METHODS.deployLinkExisting, {
+  payload: DeployLinkExistingInput,
+  success: DeployProjectMapping,
   error: DeployRpcError,
 });
 const WsDeploySetEnvRpc = Rpc.make(WS_METHODS.deploySetEnv, {
@@ -3328,6 +3395,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderInstallCancelRpc,
   WsProviderInstallSubscribeRpc,
   WsProviderInstallRemoveRpc,
+  WsCloudAgentsAccountRpc,
+  WsCloudAgentsListRpc,
+  WsCloudAgentsLaunchRpc,
+  WsCloudAgentsGetRpc,
+  WsCloudAgentsFollowUpRpc,
   WsServerUpdateServerRpc,
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,
@@ -3467,6 +3539,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeployLogsRpc,
   WsDeployRollbackRpc,
   WsDeployDomainsRpc,
+  WsDeployDiscoverRpc,
+  WsDeployLinkExistingRpc,
   WsDeploySetEnvRpc,
   WsDeployServerHostsRpc,
   WsDeployUpdateServerHostRpc,

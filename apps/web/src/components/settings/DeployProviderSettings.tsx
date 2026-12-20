@@ -1,3 +1,4 @@
+import { RelayOriginPicker } from "./RelayOriginPicker";
 import { useAtomValue } from "@effect/atom-react";
 import { deployAccountDisplayName } from "@t3tools/client-runtime/state/deploy";
 import {
@@ -634,6 +635,7 @@ function DeployCredentialSignIn({
   const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
   const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
   const [teamId, setTeamId] = useState(account?.teamId ?? "");
+  const [relayOrigin, setRelayOrigin] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -644,6 +646,12 @@ function DeployCredentialSignIn({
   const withToken = advanced || connectionLine || provider.link !== undefined;
 
   const submit = async () => {
+    if (connectionLine && relayOrigin && !token.trim().startsWith(relayOrigin + "/#token=")) {
+      setFailure(
+        gt`Paste the full p0s connect link for the selected server, or choose Bring your own.`,
+      );
+      return;
+    }
     setBusy(true);
     onBusyChange?.(true);
     setFailure(null);
@@ -710,6 +718,17 @@ function DeployCredentialSignIn({
     >
       {connectionLine ? (
         <div className="py-2">
+          <RelayOriginPicker
+            environmentId={environmentId}
+            kind="deployOrigins"
+            value={relayOrigin}
+            disabled={!canLink || busy}
+            onChange={(origin) => {
+              setRelayOrigin(origin);
+              setToken("");
+              setFailure(null);
+            }}
+          />
           <Input
             type="password"
             autoComplete="off"
@@ -717,7 +736,7 @@ function DeployCredentialSignIn({
             size="sm"
             value={token}
             disabled={!canLink || busy}
-            placeholder="https://p0s.example.com/#token=…"
+            placeholder={(relayOrigin || "https://p0s.example.com") + "/#token=…"}
             aria-label={gt`Connection line from p0s connect`}
             onChange={(event) => setToken(event.target.value)}
             onKeyDown={(event) => {

@@ -2061,6 +2061,9 @@ export function ThreadsSettingsPanel() {
     (environment?.serverConfig
       ? providersByEnvironment.get(environment.environmentId)
       : undefined) ?? EMPTY_SERVER_PROVIDERS;
+  const reviewerReady = connectedEnvironments.every(
+    (target) => target.serverConfig?.environment.capabilities.permissionReviewer === true,
+  );
   const supportsAutoSettlementScope = connectedEnvironments.every(
     (target) => target.serverConfig?.environment.capabilities.threadAutoSettlementScope === true,
   );
@@ -2113,6 +2116,35 @@ export function ThreadsSettingsPanel() {
       <TeamSettingsSection />
       <JudgesSettingsSection />
       <BlockedSubagentsSettingsSection />
+      {!isProjectScope &&
+      hasServerTargets &&
+      connectedEnvironments.every(
+        (target) => target.serverConfig?.environment.capabilities.permissionReviewer !== undefined,
+      ) ? (
+        <SettingsSection id="permission-review" title={gt`Approvals`}>
+          <SettingsRow
+            serverScoped
+            {...setting("permission-reviewer")}
+            settingKeys={["permissionReviewerEnabled"]}
+            description={
+              reviewerReady
+                ? gt`In Auto mode, send approval prompts to the server’s reviewer. It can approve once or leave the decision to you.`
+                : gt`Set P0CODE_PERMISSION_REVIEWER to a trusted executable on the server and restart it.`
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["permissionReviewerEnabled"]}
+                checked={reviewerReady && settings.permissionReviewerEnabled}
+                disabled={!reviewerReady}
+                onCheckedChange={(value) =>
+                  updateSettings({ permissionReviewerEnabled: Boolean(value) })
+                }
+                aria-label={gt`Custom permission reviewer`}
+              />
+            }
+          />
+        </SettingsSection>
+      ) : null}
       <SettingsSection id="new-projects" title={gt`New projects`}>
         <NewProjectLocationSetting />
         <SettingsRow

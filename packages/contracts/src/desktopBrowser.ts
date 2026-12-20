@@ -2,12 +2,37 @@ import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+// Native computer use travels on the same private desktop pipes as preview commands.
+export const ComputerUseInput = Schema.Struct({
+  action: Schema.Literals(["start", "snapshot", "press", "fill", "scroll_into_view", "stop"]),
+  app: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+  ref: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  text: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
+});
+export const ComputerUseRequest = Schema.Struct({
+  type: Schema.Literal("computerUse"),
+  requestId: TrimmedNonEmptyString,
+  threadId: TrimmedNonEmptyString,
+  provider: TrimmedNonEmptyString,
+  session: TrimmedNonEmptyString,
+  input: ComputerUseInput,
+});
+export type ComputerUseRequest = typeof ComputerUseRequest.Type;
+export const ComputerUseReply = Schema.Struct({
+  type: Schema.Literal("computerUseResult"),
+  requestId: TrimmedNonEmptyString,
+  ok: Schema.Boolean,
+  message: Schema.String,
+});
+export type ComputerUseReply = typeof ComputerUseReply.Type;
+
 const TabKey = {
   threadId: TrimmedNonEmptyString,
   tabId: TrimmedNonEmptyString,
 };
 
 export const DesktopBrowserEvent = Schema.Union([
+  ComputerUseReply,
   Schema.Struct({ type: Schema.Literal("attached"), ...TabKey }),
   /** Its `<webview>` went away: closed, crashed, swapped, or devtools took the debugger. */
   Schema.Struct({ type: Schema.Literal("detached"), ...TabKey }),
@@ -29,6 +54,8 @@ export const DesktopBrowserEvent = Schema.Union([
 export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 
 export const DesktopBrowserCommand = Schema.Union([
+  ComputerUseRequest,
+  Schema.Struct({ type: Schema.Literal("cancelComputerUse"), requestId: TrimmedNonEmptyString }),
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),
   Schema.Struct({ type: Schema.Literal("release"), ...TabKey }),
   Schema.Struct({

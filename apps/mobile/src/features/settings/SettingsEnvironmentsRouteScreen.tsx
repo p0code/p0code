@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 
+import { MachineSection } from "./ThreadSettingsSections";
 import { SettingsScreen } from "./components/SettingsScreen";
 
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
@@ -140,6 +141,19 @@ export function SettingsEnvironmentsRouteScreen() {
           </View>
         ) : null}
 
+        <MachineSection
+          title={gt`Linked environments`}
+          icon="link"
+          capability="peerLinks"
+          setting="linkedEnvironmentsEnabled"
+          description={gt`Let agents work across machines you link. Turning this off blocks new work over links. Running tasks finish.`}
+        />
+        <MachineSection
+          title={gt`Guest links`}
+          icon="person.2"
+          setting="guestSharingEnabled"
+          description={gt`Guests can watch shared threads live and send messages you approve. Turning this off pauses all guest links.`}
+        />
         <PullRequestRoutingSettings />
       </ScrollView>
     </SettingsScreen>

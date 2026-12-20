@@ -1,3 +1,7 @@
+import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { profilesMissingEnvironment } from "@t3tools/shared/accountProfiles";
+import { MachineProfilesDialog } from "../NewMachineProfilesPrompt";
+import { usePrimarySettings } from "../../hooks/useSettings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SessionPermissions } from "./SessionPermissions";
 import {
@@ -7,6 +11,7 @@ import {
   PinIcon,
   PinOffIcon,
   RouteIcon,
+  UsersIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -24,7 +29,7 @@ import { useState } from "react";
 import { plural, part } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 
-import { usePreparedConnection } from "~/state/session";
+import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
 import {
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
@@ -51,7 +56,7 @@ import { EnvironmentRow, environmentTransportLabel } from "./EnvironmentRow";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { APP_VERSION } from "~/branding";
 import { environmentCatalog } from "~/connection/catalog";
-import { type EnvironmentPresentation } from "~/state/environments";
+import { type EnvironmentPresentation, usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -154,6 +159,12 @@ export function SavedBackendListRow({
   const [diagnosisOpen, setDiagnosisOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const environmentId = environment.environmentId;
+  const [profilesOpen, setProfilesOpen] = useState(false);
+  const primaryId = usePrimaryEnvironmentId();
+  const canWriteProfiles = useEnvironmentScope(primaryId, AuthSettingsWriteScope);
+  const profiles = usePrimarySettings((settings) => settings.accountProfiles);
+  const missing = profilesMissingEnvironment(profiles, environmentId);
+  const showProfiles = canWriteProfiles && missing.length > 0;
   const unsupported = environment.connection.phase === "unsupported";
   const blocked = unsupported && !hasSavedBearerRoute(environment.entry);
   const enabled = environment.entry.enabled && !unsupported;
@@ -459,6 +470,12 @@ export function SavedBackendListRow({
             environmentId={environmentId}
             serverConfig={environment.serverConfig}
           />
+          {showProfiles && (
+            <MenuItem onClick={() => setProfilesOpen(true)}>
+              <UsersIcon />
+              <T>Add to profiles…</T>
+            </MenuItem>
+          )}
           <MenuItem onClick={() => setRenameOpen(true)}>
             <PencilIcon />
             <T>Rename…</T>
@@ -483,6 +500,14 @@ export function SavedBackendListRow({
           </MenuItem>
         </MenuPopup>
       </Menu>
+      {showProfiles && profilesOpen && (
+        <MachineProfilesDialog
+          environmentId={environmentId}
+          label={environment.label}
+          missing={missing}
+          onClose={() => setProfilesOpen(false)}
+        />
+      )}
       <RenameEnvironmentDialog
         open={renameOpen}
         onOpenChange={setRenameOpen}
