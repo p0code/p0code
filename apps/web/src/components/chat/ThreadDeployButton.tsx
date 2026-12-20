@@ -117,6 +117,7 @@ export function ThreadDeployButton({
   const canRollback = useAtomValue(deployEnvironment.rollback.permissionAtom(environmentId));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [popoverOpen, setPopoverOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
   const [hiddenFailureLog, setHiddenFailureLog] = useState<string | null>(null);
 
@@ -131,6 +132,22 @@ export function ThreadDeployButton({
           input: { accountId: latest.accountId, deploymentId: latest.deploymentId },
         })
       : null,
+  );
+  // Docker rollback restores the previous image, so a ready provider is not enough: only the
+  // mapped app's own canRollback says there is one (a first deploy has none to restore). That
+  // list is polled, so fetch it only for this project's Docker app, in a ready/failed state,
+  // and only while the popover is open.
+  const isDockerDeployment =
+    summary !== null &&
+    latest !== null &&
+    latest.pluginId === "docker" &&
+    summary.account?.pluginId === "docker" &&
+    summary.mapping.targetKind === "docker-app";
+  const liveState = status.data?.state ?? latest?.state ?? null;
+  const needsDockerApps =
+    popoverOpen && isDockerDeployment && (liveState === "ready" || liveState === "error");
+  const dockerApps = useEnvironmentQuery(
+    needsDockerApps ? deployEnvironment.dockerApps({ environmentId, input: {} }) : null,
   );
   const dockerProvider = overview?.providers.find(
     (provider) =>
@@ -168,6 +185,19 @@ export function ThreadDeployButton({
   const supportsRollback = summary?.provider?.supportedOperations?.includes("rollback") ?? true;
   // Docker and p0server keep only the previous image, so they cannot restore a chosen deployment.
   const targetsDeployment = !["docker", "p0server"].includes(summary?.account?.pluginId ?? "");
+  // The mapped app alone decides Docker rollback. While its list is still pending (or it
+  // failed to load) there is no app to read, so Docker rollback stays hidden rather than
+  // falling back to the provider flag that also shows on a first deploy.
+  const dockerApp =
+    summary !== null && isDockerDeployment
+      ? (dockerApps.data?.apps.find((app) => app.name === summary.mapping.targetId) ?? null)
+      : null;
+  const showRollback =
+    latest !== null &&
+    supportsRollback &&
+    (isDockerDeployment
+      ? (state === "ready" || state === "error") && (dockerApp?.canRollback ?? false)
+      : state === "ready");
 
   const uploading = (server: string | null) =>
     server === null
@@ -223,7 +253,7 @@ export function ThreadDeployButton({
   };
 
   return (
-    <Popover>
+    <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
       <PopoverTrigger
         render={
           <button
@@ -349,7 +379,7 @@ export function ThreadDeployButton({
                 <T>Logs</T>
               </Button>
             ) : null}
-            {latest && state === "ready" && supportsRollback ? (
+            {showRollback ? (
               <Button
                 size="xs"
                 variant="outline"
