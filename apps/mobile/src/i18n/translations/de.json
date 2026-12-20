@@ -9959,6 +9959,7 @@
   "ee3624f690dee81b": "Jetzt ausführen",
   "fd18f42dccbb6610": "Aufgabe löschen?",
   "8e922e5211799412": ["Aktionen für ", ["title"]],
+  "3b3e92c2b7d50036": "Vorlage verwenden",
   "8dcb8bfee463ca18": [
     "Filter ",
     {
@@ -9985,6 +9986,7 @@
       "v": "v"
     }
   ],
+  "a36c546f930bd744": "Mit einem Beispiel beginnen",
   "ad3fe30b154b130f": "Threads",
   "e6535d88f90039cc": "Übernehmen",
   "daf7725a67ee91fe": "Die t3.json des Repositorys verwenden oder rekursiv initialisieren.",
@@ -10361,6 +10363,15 @@
     ]
   ],
   "bbc2ccfdd524131e": ["Nächste Ausführung am ", ["date"], " um ", ["time"]],
+  "e28153207f21dbf5": "Täglich um 02:00",
+  "c7ad0565a997b609": "Nächtliche Abhängigkeitsprüfung",
+  "a9578aef80c2bf95": "Veraltete Abhängigkeiten aktualisieren und einen PR öffnen, wenn die Tests bestehen.",
+  "e8026bc1ecebaeb9": "Werktags um 09:30",
+  "6e3e60deba762662": "Neue Issues sichten",
+  "4d9fd9a664938601": "Seit gestern eröffnete Issues labeln und zusammenfassen.",
+  "3a213909e52af774": "Alle 6 Stunden",
+  "6cb54d08789d796f": "Instabile Tests beobachten",
+  "0b56144cfba079e9": "Die instabile Testsuite erneut ausführen und Tests melden, die zweimal fehlgeschlagen sind.",
   "d29aa6295b2ed960": "anmelden",
   "15368ca423bc9cd5": "abmelden",
   "d84e696bb1658803": "Anmeldung",
@@ -11256,7 +11267,6 @@
   "5280dada1f877583": "Antwort teilen",
   "da64789fe051c23a": "Datei",
   "bd1803359fc85c16": "Der Anhang konnte nicht geöffnet werden.",
-  "3b3e92c2b7d50036": "Vorlage verwenden",
   "e67d305ddecc3b56": ["Vorlage ", ["name"], " verwenden"],
   "299fe7df5e9340cb": "Zitat ist zu lang",
   "217aeae84f7e91da": ["Wähle bis zu ", ["max"], " Zeichen zum Zitieren aus."],

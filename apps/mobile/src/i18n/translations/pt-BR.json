@@ -9957,6 +9957,7 @@
   "ee3624f690dee81b": "Executar agora",
   "fd18f42dccbb6610": "Excluir tarefa?",
   "8e922e5211799412": ["Ações de ", ["title"]],
+  "3b3e92c2b7d50036": "Usar modelo",
   "8dcb8bfee463ca18": [
     "Filtro ",
     {
@@ -9983,6 +9984,7 @@
       "v": "v"
     }
   ],
+  "a36c546f930bd744": "Começar com um exemplo",
   "ad3fe30b154b130f": "Threads",
   "e6535d88f90039cc": "Herdar",
   "daf7725a67ee91fe": "Usa o t3.json do repositório ou inicializa recursivamente.",
@@ -10358,6 +10360,15 @@
     ]
   ],
   "bbc2ccfdd524131e": ["Próxima execução em ", ["date"], " às ", ["time"]],
+  "e28153207f21dbf5": "Diariamente às 02:00",
+  "c7ad0565a997b609": "Verificação noturna de dependências",
+  "a9578aef80c2bf95": "Atualiza as dependências desatualizadas e abre um PR se os testes passarem.",
+  "e8026bc1ecebaeb9": "Dias úteis às 09:30",
+  "6e3e60deba762662": "Triar novas issues",
+  "4d9fd9a664938601": "Adiciona rótulos e resume as issues abertas desde ontem.",
+  "3a213909e52af774": "A cada 6 horas",
+  "6cb54d08789d796f": "Monitorar testes instáveis",
+  "0b56144cfba079e9": "Executa de novo a suíte instável e informa os testes que falharam duas vezes.",
   "d29aa6295b2ed960": "entrar",
   "15368ca423bc9cd5": "sair",
   "d84e696bb1658803": "entrar",
@@ -11241,7 +11252,6 @@
   "5280dada1f877583": "Compartilhar resposta",
   "da64789fe051c23a": "Arquivo",
   "bd1803359fc85c16": "Não foi possível abrir o anexo.",
-  "3b3e92c2b7d50036": "Usar modelo",
   "e67d305ddecc3b56": ["Usar o template ", ["name"]],
   "299fe7df5e9340cb": "A citação é longa demais",
   "217aeae84f7e91da": ["Selecione até ", ["max"], " caracteres para citar."],

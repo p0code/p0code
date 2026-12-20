@@ -9994,6 +9994,7 @@
   "ee3624f690dee81b": "Exécuter maintenant",
   "fd18f42dccbb6610": "Supprimer la tâche ?",
   "8e922e5211799412": ["Actions pour ", ["title"]],
+  "3b3e92c2b7d50036": "Utiliser le modèle",
   "8dcb8bfee463ca18": [
     "Filtre ",
     {
@@ -10020,6 +10021,7 @@
       "v": "v"
     }
   ],
+  "a36c546f930bd744": "Partir d’un exemple",
   "ad3fe30b154b130f": "Conversations",
   "e6535d88f90039cc": "Hériter",
   "daf7725a67ee91fe": "Utilise le t3.json du dépôt, ou initialise de façon récursive.",
@@ -10391,6 +10393,15 @@
     ]
   ],
   "bbc2ccfdd524131e": ["Prochaine exécution le ", ["date"], " à ", ["time"]],
+  "e28153207f21dbf5": "Tous les jours à 02:00",
+  "c7ad0565a997b609": "Vérification nocturne des dépendances",
+  "a9578aef80c2bf95": "Mettre à jour les dépendances obsolètes et ouvrir une PR si les tests passent.",
+  "e8026bc1ecebaeb9": "En semaine à 09:30",
+  "6e3e60deba762662": "Trier les nouvelles issues",
+  "4d9fd9a664938601": "Étiqueter et résumer les issues ouvertes depuis hier.",
+  "3a213909e52af774": "Toutes les 6 heures",
+  "6cb54d08789d796f": "Surveiller les tests instables",
+  "0b56144cfba079e9": "Relancer la suite instable et signaler les tests qui ont échoué deux fois.",
   "d29aa6295b2ed960": "se connecter",
   "15368ca423bc9cd5": "se déconnecter",
   "d84e696bb1658803": "identifiant",
@@ -11267,7 +11278,6 @@
   "5280dada1f877583": "Partager la réponse",
   "da64789fe051c23a": "Fichier",
   "bd1803359fc85c16": "La pièce jointe n’a pas pu être ouverte.",
-  "3b3e92c2b7d50036": "Utiliser le modèle",
   "e67d305ddecc3b56": ["Utiliser le modèle ", ["name"]],
   "299fe7df5e9340cb": "La citation est trop longue",
   "217aeae84f7e91da": ["Sélectionnez au maximum ", ["max"], " caractères à citer."],

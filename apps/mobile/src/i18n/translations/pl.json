@@ -10968,6 +10968,7 @@
   "ee3624f690dee81b": "Uruchom teraz",
   "fd18f42dccbb6610": "Usunąć zadanie?",
   "8e922e5211799412": ["Akcje dla ", ["title"]],
+  "3b3e92c2b7d50036": "Użyj szablonu",
   "8dcb8bfee463ca18": [
     "Filtr ",
     {
@@ -10994,6 +10995,7 @@
       "v": "v"
     }
   ],
+  "a36c546f930bd744": "Zacznij od przykładu",
   "ad3fe30b154b130f": "Wątki",
   "e6535d88f90039cc": "Dziedzicz",
   "daf7725a67ee91fe": "Użyj t3.json repozytorium albo zainicjuj rekurencyjnie.",
@@ -11379,6 +11381,15 @@
     ]
   ],
   "bbc2ccfdd524131e": ["Następne uruchomienie ", ["date"], " o ", ["time"]],
+  "e28153207f21dbf5": "Codziennie o 02:00",
+  "c7ad0565a997b609": "Nocne sprawdzanie zależności",
+  "a9578aef80c2bf95": "Zaktualizuj przestarzałe zależności i otwórz PR, jeśli testy przejdą.",
+  "e8026bc1ecebaeb9": "W dni robocze o 09:30",
+  "6e3e60deba762662": "Przejrzyj nowe zgłoszenia",
+  "4d9fd9a664938601": "Oznacz etykietami i podsumuj zgłoszenia otwarte od wczoraj.",
+  "3a213909e52af774": "Co 6 godzin",
+  "6cb54d08789d796f": "Obserwuj niestabilne testy",
+  "0b56144cfba079e9": "Uruchom ponownie niestabilny zestaw i zgłoś testy, które zawiodły dwa razy.",
   "d29aa6295b2ed960": "zaloguj się",
   "15368ca423bc9cd5": "wyloguj się",
   "d84e696bb1658803": "logowanie",
@@ -12281,7 +12292,6 @@
   "5280dada1f877583": "Udostępnij odpowiedź",
   "da64789fe051c23a": "Plik",
   "bd1803359fc85c16": "Nie udało się otworzyć załącznika.",
-  "3b3e92c2b7d50036": "Użyj szablonu",
   "e67d305ddecc3b56": ["Użyj szablonu ", ["name"]],
   "299fe7df5e9340cb": "Cytat jest za długi",
   "217aeae84f7e91da": ["Zaznacz do ", ["max"], " znaków do zacytowania."],
