@@ -4,15 +4,8 @@ import { useGT, useLocale } from "gt-react";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
-const languageNamesByLocale = new Map<string, Intl.DisplayNames>();
-export function languageLabel(code: string, locale = "en"): string {
-  let languageNames = languageNamesByLocale.get(locale);
-  if (!languageNames) {
-    languageNames = new Intl.DisplayNames([locale], { type: "language" });
-    languageNamesByLocale.set(locale, languageNames);
-  }
-  return languageNames.of(code) ?? code;
-}
+import { languageLabel } from "./speechLanguageLabel";
+export { languageLabel } from "./speechLanguageLabel";
 
 export function compareLanguageLabels(left: string, right: string, locale: string): number {
   return languageLabel(left, locale).localeCompare(languageLabel(right, locale), locale);
