@@ -8825,6 +8825,14 @@
   ],
   "2ce5b965862599cc": "コミットされていない変更があります。変更は別のブランチに引き継がれます。競合する場合は切り替えがブロックされます。",
   "c4280e2f9ff0e319": "ブランチを切り替え",
+  "6d79b18dcb04431b": "Roll back to before this message?",
+  "12d883dbdc5ce455": "This message and every message and reply after it are removed from the chat. Use Edit from here if you want to keep this prompt in the composer.",
+  "4e940e8665c584ea": "“Roll back repositories too” discards edits since this message, including your own, in worktrees with a saved checkpoint. Other repositories and files in the project folder stay as they are.",
+  "1d4d14ca788f692b": "Files can’t be rolled back here, so they stay as they are.",
+  "af525bd0016c375b": "“Roll back files too” discards file edits since this message, including your own.",
+  "15f307190d5aafa8": "Roll back repositories too",
+  "58eb600f291f7e3b": "Roll back files too",
+  "4d7f92e03d5f35c1": "Roll back chat only",
   "2369e92930d2d529": "ここから編集しますか？",
   "987f9aa263ef7cfd": "このメッセージの前までチャットを巻き戻します。プロンプトと添付ファイルは入力欄に戻ります。「リポジトリも元に戻す」を選ぶと、このスレッドのリポジトリワークツリーで自分が行った編集も元に戻ります。プロジェクトフォルダー自体のファイルはそのまま残ります。",
   "2028c02df18f2ccd": "このメッセージの前までチャットを巻き戻します。プロンプトと添付ファイルは入力欄に戻ります。「ファイルも元に戻す」を選ぶと、自分で行った編集も元に戻ります。",
@@ -10341,8 +10349,10 @@
   "5661986afecc9e5e": "軌道修正 · 読み取り待ち",
   "b580951304b9f103": "軌道修正 · 未読",
   "7aed2deab99c1f43": "軌道修正",
+  "fca094ea8be13a0d": "Taking back…",
   "2ae96252907eb500": "取り消す",
   "6e597eeb80483dda": "ここから編集",
+  "3bf1f1af1dc792bd": "Roll back to before this message",
   "5b30ae788fdc4fd0": "送信しています…",
   "835b802a3c6cb7ef": [
     {
@@ -10352,6 +10362,7 @@
     " をダウンロード"
   ],
   "31c5a7eb89641aba": "ここから編集",
+  "14e15cbe9990be55": "Roll back to before this message",
   "918cd5477d0c0e9b": "メッセージ全体を表示",
   "b11d48e47593e6a3": ["ツールの入力\n", ["input"]],
   "7a9c5b35707022e9": [
@@ -10653,8 +10664,6 @@
   "4cc80e7eebc431d7": [["model"], " を開始できませんでした"],
   "bfc21e2e57c739c5": "再試行を許可",
   "63add4da61975ae9": "前のリクエストがすでに実行中の可能性があります。まずそのスレッドを確認してください。重複したスレッドが作成される可能性がありますが、もう一度送信しますか？",
-  "a715ce72da3d53da": "巻き戻す前に、添付ファイルの準備が終わるまでお待ちください。",
-  "980cff31e6185c9d": "巻き戻す前に、このメッセージの添付ファイルを入れられるよう入力欄に空きを作ってください。",
   "102105bfd68eab6e": "一部のリポジトリは巻き戻されませんでした",
   "e93f78005207c7b9": [
     [
@@ -10669,6 +10678,8 @@
     ]
   ],
   "9148aa99d92e4736": "スレッドの状態を元に戻せませんでした。",
+  "a715ce72da3d53da": "巻き戻す前に、添付ファイルの準備が終わるまでお待ちください。",
+  "980cff31e6185c9d": "巻き戻す前に、このメッセージの添付ファイルを入れられるよう入力欄に空きを作ってください。",
   "c1432981b7df3abf": [["model"], " のプロバイダーを利用できません。"],
   "bce2fc5cb332bb18": ["添付ファイル '", ["name"], "' をアップロードできませんでした。"],
   "bb01141792e41958": "引用された応答を読み込めませんでした",

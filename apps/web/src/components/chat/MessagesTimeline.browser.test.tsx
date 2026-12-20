@@ -331,7 +331,118 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   await edits.first().click();
   await expect.element(page.getByRole("button", { name: "Revert files too" })).toBeDisabled();
   await page.getByRole("button", { name: "Revert and keep changes" }).click();
-  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false);
+  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false, "edit");
+});
+
+describe("Roll back on user prompts", () => {
+  function renderRollback(options: {
+    conversationOnly: boolean;
+    isRevertingCheckpoint?: boolean;
+    onConfirm: (...args: unknown[]) => void;
+  }) {
+    const props = baseProps();
+    const runs = ["first", "destination", "later"].map((id) => RunId.make(id));
+    const entries = runs.map((runId) =>
+      message(runId, { runId, inputIntent: "turn_start" }, runId),
+    );
+    const projection = {
+      checkpointScopes: [],
+      checkpoints: [
+        {
+          id: CheckpointId.make("before-destination"),
+          scopeId: CheckpointScopeId.make("root"),
+          threadId: ThreadId.make("thread"),
+          runId: null,
+          nodeId: NodeId.make("destination"),
+          parentCheckpointId: null,
+          ordinalWithinScope: 1,
+          // A file snapshot is matched by app run; a conversation-only one by ordinal.
+          appRunOrdinal: options.conversationOnly ? null : 1,
+          ref: CheckpointRef.make("refs/t3/baseline"),
+          status: "ready" as const,
+          files: [],
+          capturedAt: DateTime.makeUnsafe(CREATED_AT),
+          ...(options.conversationOnly ? { conversationOnly: true as const } : {}),
+        },
+      ],
+    };
+    return renderElement(
+      <RegistryContext value={appAtomRegistry}>
+        <MessagesTimeline
+          {...props}
+          timelineEntries={entries}
+          supportsConversationRollback
+          isRevertingCheckpoint={options.isRevertingCheckpoint ?? false}
+          availableRevertTurnCounts={new Map(runs.map((id, index) => [id, index + 1]))}
+          onRevertToTurnCount={(turnCount, messageId, intent) =>
+            openRevertConfirm(props.routeThreadKey, {
+              turnCount,
+              messageId,
+              ...(intent === undefined ? {} : { intent }),
+            })
+          }
+        />
+        <RevertConfirmHost
+          threadKey={props.routeThreadKey}
+          environmentId={ENVIRONMENT_ID}
+          projection={projection}
+          worktreePath="/worktree"
+          taskFolderPath={null}
+          onConfirm={options.onConfirm}
+        />
+      </RegistryContext>,
+    );
+  }
+
+  it("is a separate action from Edit from here and warns before rolling back files", async () => {
+    const onConfirm = vi.fn();
+    await using screen = await renderRollback({ conversationOnly: false, onConfirm });
+    const rollbacks = screen.getByRole("button", { name: "Roll back to before this message" });
+    const edits = screen.getByRole("button", { name: "Edit from here" });
+    await expect.element(rollbacks.nth(1)).toBeEnabled();
+    expect(rollbacks.elements().length).toBe(edits.elements().length);
+    expect(rollbacks.elements()).not.toContain(edits.first().element());
+
+    await rollbacks.first().click();
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog.getByText("Roll back to before this message?")).toBeVisible();
+    await expect
+      .element(dialog.getByText(/every message and reply after it are removed from the chat/))
+      .toBeVisible();
+    await expect
+      .element(dialog.getByText(/Edit from here if you want to keep this prompt/))
+      .toBeVisible();
+
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await rollbacks.first().click();
+    await page.getByRole("button", { name: "Roll back files too" }).click();
+    expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), true, "rollback");
+  });
+
+  it("rolls back only the chat when files cannot be restored", async () => {
+    const onConfirm = vi.fn();
+    await using screen = await renderRollback({ conversationOnly: true, onConfirm });
+    await screen.getByRole("button", { name: "Roll back to before this message" }).nth(1).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog.getByText(/Files can’t be rolled back here/)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Roll back files too" }).elements()).toHaveLength(0);
+    await dialog.getByRole("button", { name: "Roll back chat only" }).click();
+    expect(onConfirm).toHaveBeenCalledWith(2, MessageId.make("later"), false, "rollback");
+  });
+
+  it("is disabled while a checkpoint revert is in progress", async () => {
+    await using screen = await renderRollback({
+      conversationOnly: false,
+      isRevertingCheckpoint: true,
+      onConfirm: vi.fn(),
+    });
+    await expect
+      .element(screen.getByRole("button", { name: "Roll back to before this message" }).first())
+      .toBeDisabled();
+  });
 });
 
 describe("MessagesTimeline work rows", () => {

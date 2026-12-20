@@ -47,8 +47,7 @@ import {
   Clock3Icon,
   MessageSquareIcon,
   CircleMinusIcon,
-  LoaderCircleIcon,
-  Undo2Icon,
+  HistoryIcon,
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
@@ -427,7 +426,13 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
             />
             <div className="flex items-center gap-0.5">
               {typeof revertTurnCount === "number" && (
-                <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+                <>
+                  <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+                  <RollbackUserMessageButton
+                    turnCount={revertTurnCount}
+                    messageId={row.message.id}
+                  />
+                </>
               )}
               <MessageCopyButton text={text} variant="ghost" />
               {promptLink !== null && (
@@ -943,7 +948,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </SharedTooltipTrigger>
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
         {typeof revertTurnCount === "number" && (
-          <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+          <>
+            <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+            <RollbackUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+          </>
         )}
         {copyText && (
           <MessageCopyButton
@@ -1208,7 +1216,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
 const ACTIONS_REVEAL_CLASS_NAME =
   "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
 
-function UserMessageIntentMarker({
+export function UserMessageIntentMarker({
   intent,
   status,
   messageId,
@@ -1222,13 +1230,10 @@ function UserMessageIntentMarker({
   const dropped = status === "cancelled";
   const StatusIcon = unread ? Clock3Icon : dropped ? CircleMinusIcon : MessageSquareIcon;
   return (
-    <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+    <div className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1 pe-1 text-xs leading-none text-muted-foreground">
       <SharedTooltipTrigger
         render={
-          <div
-            className="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground"
-            data-user-message-intent={intent}
-          />
+          <div className="flex items-center justify-end gap-1" data-user-message-intent={intent} />
         }
         label={
           unread
@@ -1259,21 +1264,20 @@ function RetractSteerButton({ messageId }: { readonly messageId: MessageId }) {
   const threadRef = ctx.threadRef;
   if (!canRetract || threadRef === null) return null;
   return (
-    <Button
-      variant="outline"
-      size="xs"
-      type="button"
-      aria-busy={retracting}
-      disabled={retracting}
-      onClick={() => void retractSteer(threadRef.threadId, messageId)}
-    >
-      {retracting ? (
-        <LoaderCircleIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
-      ) : (
-        <Undo2Icon aria-hidden="true" className="size-3.5 rtl:-scale-x-100" />
-      )}
-      {gt({ context: "button: withdraw a steer the agent has not read" })`Take back`}
-    </Button>
+    <>
+      <span aria-hidden="true">·</span>
+      <InlineButton
+        tone="muted"
+        touchTarget="padded"
+        aria-busy={retracting || undefined}
+        disabled={retracting}
+        onClick={() => void retractSteer(threadRef.threadId, messageId)}
+      >
+        {retracting
+          ? gt({ context: "button: withdrawing a steer the agent has not read" })`Taking back…`
+          : gt({ context: "button: withdraw a steer the agent has not read" })`Take back`}
+      </InlineButton>
+    </>
   );
 }
 
@@ -1307,6 +1311,37 @@ function RevertUserMessageButton({
       }
     >
       <PencilIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+/** Discards this prompt and everything after it; the confirm dialog explains the consequences. */
+function RollbackUserMessageButton({
+  turnCount,
+  messageId,
+}: {
+  turnCount: number;
+  messageId: MessageId;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const activity = use(TimelineRowActivityCtx);
+  const gt = useGT();
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={activity.isRevertingCheckpoint || activity.isWorking}
+          onClick={() => ctx.onRevertToTurnCount(turnCount, messageId, "rollback")}
+          aria-label={gt`Roll back to before this message`}
+        />
+      }
+      label={<T>Roll back to before this message</T>}
+    >
+      <HistoryIcon aria-hidden="true" className="size-3" />
     </SharedTooltipTrigger>
   );
 }

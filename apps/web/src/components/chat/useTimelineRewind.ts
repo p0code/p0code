@@ -34,7 +34,8 @@ import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
-import { rewindToMessage } from "./chatViewSend";
+import { rewindToMessage, rollbackToMessage } from "./chatViewSend";
+import type { TimelineRevertIntent } from "./timelineRowContext";
 import { makeThreadErrorSetter } from "../ChatView.logic";
 interface TimelineRewindInput {
   readonly environmentId: EnvironmentId;
@@ -97,6 +98,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
   const onRevertToTurnCount = async (
     turnCount: number,
     messageId: MessageId,
+    intent: TimelineRevertIntent,
     restoreFiles?: boolean,
   ) => {
     const localApi = readLocalApi();
@@ -138,28 +140,42 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       return;
     }
     if (restoreFiles === undefined) {
-      openRevertConfirm(routeThreadKey, { turnCount, messageId });
+      openRevertConfirm(routeThreadKey, { turnCount, messageId, intent });
       return;
     }
-
     useComposerDraftStore.setState((store) => ({
       rewindingThreadKeys: new Set(store.rewindingThreadKeys).add(routeThreadKey),
     }));
     setThreadError(activeThread.id, null);
-    const rewind = await rewindToMessage({
-      message,
-      environmentId,
-      routeThreadRef,
-      threadId: activeThread.id,
-      turnCount,
-      restoreFiles,
-      // Keep the live checkpoint identity when command context refetches a bounded window.
-      checkpoint: findRevertCheckpoint(serverProjection, turnCount),
-      draftTarget: composerDraftTarget,
-      composerHasPendingAttachments: composerRef.current?.hasPendingAttachments() === true,
-      createAssetUrl: createAttachmentAssetUrl,
-      revertThreadCheckpoint,
-    });
+    const checkpoint = findRevertCheckpoint(serverProjection, turnCount);
+    const rewind =
+      intent === "rollback"
+        ? {
+            prompt: null,
+            error: await rollbackToMessage({
+              environmentId,
+              routeThreadRef,
+              threadId: activeThread.id,
+              turnCount,
+              restoreFiles,
+              checkpoint,
+              revertThreadCheckpoint,
+            }),
+          }
+        : await rewindToMessage({
+            message,
+            environmentId,
+            routeThreadRef,
+            threadId: activeThread.id,
+            turnCount,
+            restoreFiles,
+            // Keep the live checkpoint identity when command context refetches a bounded window.
+            checkpoint,
+            draftTarget: composerDraftTarget,
+            composerHasPendingAttachments: composerRef.current?.hasPendingAttachments() === true,
+            createAssetUrl: createAttachmentAssetUrl,
+            revertThreadCheckpoint,
+          });
     useComposerDraftStore.setState((store) => {
       const remaining = new Set(store.rewindingThreadKeys);
       remaining.delete(routeThreadKey);
@@ -169,7 +185,8 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       setThreadError(activeThread.id, rewind.error);
       return;
     }
-    if (currentRouteThreadKeyRef.current === routeThreadKey) {
+    // A rollback discards the prompt, so the composer stays as it is.
+    if (typeof rewind.prompt === "string" && currentRouteThreadKeyRef.current === routeThreadKey) {
       const nextPrompt = rewind.prompt;
       promptRef.current = nextPrompt;
       composerRef.current?.resetCursorState({ prompt: nextPrompt, cursor: nextPrompt.length });
@@ -179,8 +196,13 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     }
   };
   const onRevertToTurnCountStable = useStableCallback(onRevertToTurnCount);
-  const onConfirmRevert = (turnCount: number, messageId: MessageId, restoreFiles: boolean) => {
-    void onRevertToTurnCount(turnCount, messageId, restoreFiles);
+  const onConfirmRevert = (
+    turnCount: number,
+    messageId: MessageId,
+    restoreFiles: boolean,
+    intent: TimelineRevertIntent,
+  ) => {
+    void onRevertToTurnCount(turnCount, messageId, intent, restoreFiles);
   };
   const onConfirmRevertStable = useStableCallback(onConfirmRevert);
 
@@ -231,8 +253,12 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     });
   };
   const onForkFromRunStable = useStableCallback(onForkFromRun);
-  const onRevertTimelineTurn = (targetTurnCount: number, messageId: MessageId) => {
-    void onRevertToTurnCountStable(targetTurnCount, messageId);
+  const onRevertTimelineTurn = (
+    targetTurnCount: number,
+    messageId: MessageId,
+    intent: TimelineRevertIntent = "edit",
+  ) => {
+    void onRevertToTurnCountStable(targetTurnCount, messageId, intent);
   };
   const onRevertTimelineTurnStable = useStableCallback(onRevertTimelineTurn);
   return {
