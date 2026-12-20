@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   fileRefresh: vi.fn(),
   optimistic: null as ProjectReadFileResult | null,
   writeFile: vi.fn(),
+  localDocument: false,
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
   assetUrlForRevision: null as
     | ((revision: string | null | undefined) => import("~/assets/assetUrls").AssetUrlState)
@@ -60,7 +61,8 @@ vi.mock(import("~/state/server"), async (original) => {
 });
 vi.mock(import("~/remoteOpen"), async (original) => ({
   ...(await original()),
-  useRemoteOpenState: () => ({ mode: "local-exec" }) as never,
+  useRemoteOpenState: () =>
+    state.localDocument ? { mode: "local-exec" as const } : { mode: "remote-unavailable" as const },
   useRemoteOpenResolution: () => ({ state: { mode: "local-exec" }, isResolved: true }) as never,
 }));
 vi.mock(import("~/hooks/useTheme"), async (original) => ({
@@ -195,6 +197,7 @@ function setup() {
   const previous = keys.map((key) => localStorage.getItem(key));
   localStorage.setItem(keys[0]!, "false");
   localStorage.setItem(keys[1]!, "true");
+  state.localDocument = false;
   state.file = null;
   state.readError = null;
   state.fileRefresh.mockReset();
@@ -247,7 +250,7 @@ function filePreview(
       threadRef={thread}
       composerDraftTarget={thread}
       keybindings={[]}
-      availableEditors={[]}
+      availableEditors={["file-manager"]}
       openInShortcutEnabled={false}
       revealLine={reveal?.line ?? null}
       revealRequestId={reveal?.requestId ?? 0}
@@ -704,6 +707,28 @@ describe("rendered Markdown task saves", () => {
 });
 
 describe("workspace document previews", () => {
+  it.each(["投影片 (2).PPTX", "report.docx", "notes.pdf", "old.ppt", "old.doc"])(
+    "opens %s in its default app without revealing it",
+    async (relativePath) => {
+      using _settings = setup();
+      state.localDocument = true;
+      await using screen = await render(filePreview(relativePath));
+      await userEvent.click(screen.getByRole("button", { name: "Open in default app" }));
+      expect(state.writeFile).toHaveBeenCalledWith({
+        environmentId,
+        input: { cwd: "/workspace/" + relativePath, editor: "file-manager" },
+      });
+    },
+  );
+  it("does not offer default app for remote documents or other file types", async () => {
+    using _settings = setup();
+    await using screen = await render(filePreview("slides.pptx"));
+    const action = screen.getByRole("button", { name: "Open in default app" });
+    await expect.element(action).not.toBeInTheDocument();
+    state.localDocument = true;
+    await screen.rerender(filePreview("notes.pdf.txt"));
+    await expect.element(action).not.toBeInTheDocument();
+  });
   it("keeps an unchanged document loaded when another workspace change lands", async () => {
     using _settings = setup();
     await using screen = await render(documentPreview("mutation-1", "revision-1"));

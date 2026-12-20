@@ -4737,6 +4737,53 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     return { repoDir, manager, providerCalls, firstCommit, pullHead };
   });
 
+  it.effect("restores the published PR commit without touching the dirty local PR checkout", () =>
+    Effect.gen(function* () {
+      const {
+        repoDir: source,
+        manager,
+        pullHead,
+        firstCommit,
+      } = yield* setUpLocalCheckoutPullRequest();
+      yield* runGit(source, ["push", "origin", "feature/pr-safe"]);
+      const remote = (yield* runGit(source, ["remote", "get-url", "origin"])).stdout.trim();
+      const repoDir = yield* makeTempDir("t3code-restore-");
+      yield* runGit(source, [
+        "clone",
+        "--no-local",
+        "--single-branch",
+        "-b",
+        "feature/pr-safe",
+        remote,
+        repoDir,
+      ]);
+      NodeFS.writeFileSync(NodePath.join(repoDir, "pr.txt"), "unpublished");
+      const result = yield* preparePullRequestThread(manager, {
+        cwd: repoDir,
+        reference: "91",
+        mode: "restore",
+      });
+      expect(result.branch).toMatch(/^t3\/restore-pr-91-/);
+      expect(result.isOnPullRequestHead).toBe(true);
+      expect((yield* runGit(result.worktreePath!, ["rev-parse", "HEAD"])).stdout.trim()).toBe(
+        pullHead,
+      );
+      expect((yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim()).toBe(firstCommit);
+      expect(NodeFS.readFileSync(NodePath.join(repoDir, "pr.txt"), "utf8")).toBe("unpublished");
+    }),
+  );
+
+  it.effect("does not guess a branch when the provider omits the PR commit", () =>
+    Effect.gen(function* () {
+      const { repoDir, manager } = yield* setUpLocalCheckoutPullRequest(() => undefined);
+      const error = yield* preparePullRequestThread(manager, {
+        cwd: repoDir,
+        reference: "91",
+        mode: "restore",
+      }).pipe(Effect.flip);
+      expect(error.message).toContain("did not report the pull request commit");
+    }),
+  );
   it.effect.each(["switch", "create-and-switch", "feature-branch", "commit"] as const)(
     "local PR checkout excludes a concurrent %s from a nested project with an alternate root",
     (operation) =>

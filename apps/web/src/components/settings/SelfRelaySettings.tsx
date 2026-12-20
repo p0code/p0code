@@ -99,6 +99,27 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
       summary={status.data?.linked ? status.data.slug : null}
     >
       <div className="space-y-4 px-3 py-3 sm:px-4">
+        {!status.data?.linked && (
+          <details className="space-y-2 text-sm">
+            <summary className="cursor-pointer">
+              <T>Set up a relay with Docker</T>
+            </summary>
+            <p>
+              <T>
+                Direct pairing and deployments work without a relay. For remote access, point your
+                relay hostname and its wildcard DNS record at a Docker server with ports 80 and 443
+                free. Run this on that server.
+              </T>
+            </p>
+            <pre className="select-all whitespace-pre-wrap break-all rounded-md bg-muted p-2 text-xs">
+              curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install.sh
+              | bash
+            </pre>
+            <p>
+              <T>When the installer says Ready, enter the relay URL and admin login below.</T>
+            </p>
+          </details>
+        )}
         <p className="text-sm text-muted-foreground">
           <T>
             Pin the ACME account with CAA to protect traffic from a relay without DNS control. A DNS

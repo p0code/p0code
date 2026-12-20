@@ -1836,6 +1836,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             <AddEnvironmentDialog
               key={addPrefill?.environmentId ?? "any"}
               open={addBackendDialogOpen || addPrefill !== null}
+              relayEnvironmentId={
+                primaryEnvironment?.serverConfig?.environment.capabilities.selfRelay
+                  ? primaryEnvironmentId
+                  : null
+              }
               prefill={addPrefill}
               routeTarget={routeTarget}
               error={savedBackendError}

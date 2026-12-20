@@ -228,20 +228,31 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
 
   const publishStatus = ctx.reportStatus;
 
-  const validToken = Effect.gen(function* () {
-    const stored = yield* readJson(KEYS.token, StoredToken);
-    if (Option.isNone(stored)) {
-      return yield* new BridgeError({ message: "Sign in to T3 Connect first." });
-    }
-    const config = yield* readConfig;
-    const fresh = yield* refreshIfNeeded(config, stored.value);
-    if (Option.isNone(fresh)) {
-      yield* ctx.storage.remove(KEYS.token);
-      return yield* new BridgeError({ message: "The T3 Connect sign-in expired. Sign in again." });
-    }
-    if (fresh.value !== stored.value) yield* writeJson(KEYS.token, StoredToken, fresh.value);
-    return fresh.value;
-  });
+  const tokenLock = yield* Semaphore.make(1);
+  const readValidToken = (rejected?: string) =>
+    tokenLock.withPermits(1)(
+      Effect.gen(function* () {
+        const stored = yield* readJson(KEYS.token, StoredToken);
+        if (Option.isNone(stored)) {
+          return yield* new BridgeError({ message: "Sign in to T3 Connect first." });
+        }
+        const config = yield* readConfig;
+        const fresh = yield* refreshIfNeeded(
+          config,
+          stored.value,
+          rejected === stored.value.accessToken,
+        );
+        if (Option.isNone(fresh)) {
+          yield* ctx.storage.remove(KEYS.token);
+          return yield* new BridgeError({
+            message: "The T3 Connect sign-in expired. Sign in again.",
+          });
+        }
+        if (fresh.value !== stored.value) yield* writeJson(KEYS.token, StoredToken, fresh.value);
+        return fresh.value;
+      }),
+    );
+  const validToken = readValidToken();
 
   const stopTunnel = Effect.gen(function* () {
     const scope = tunnelScope;
@@ -562,6 +573,9 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
       relayUrl,
       relayIssuer: storedLink?.relayIssuer ?? relayUrl,
       cloudToken: token.accessToken,
+      refreshCloudToken: readValidToken(token.accessToken).pipe(
+        Effect.map((fresh) => fresh.accessToken),
+      ),
       environmentId,
       key,
       label: descriptor.label,
@@ -784,6 +798,7 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
     actions: {
       status: () => provided(status),
       signIn: () => withStatus(signIn),
+      cancelSignIn: () => withStatus(cancelSignIn),
       signOut: () => withStatus(signOut),
       link: () => withStatus(linkWithRetry),
       unlink: () => withStatus(unlink),

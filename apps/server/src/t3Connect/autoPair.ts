@@ -142,6 +142,7 @@ export const pairThroughRelay = Effect.fn("bridge.pairThroughRelay")(function* (
   readonly relayUrl: string;
   readonly relayIssuer: string;
   readonly cloudToken: string;
+  readonly refreshCloudToken: Effect.Effect<string, BridgeError, HttpClient.HttpClient>;
   readonly environmentId: EnvironmentId;
   readonly key: DpopKey;
   /** How the paired machine lists this one among its clients. */
@@ -152,21 +153,31 @@ export const pairThroughRelay = Effect.fn("bridge.pairThroughRelay")(function* (
     new BridgeError({ message: error.message });
 
   const tokenUrl = `${input.relayUrl}/v1/client/dpop-token`;
-  const relayToken = yield* relayRequest({
-    method: "POST",
-    url: tokenUrl,
-    headers: { dpop: yield* dpopProof(key, { method: "POST", url: tokenUrl }) },
-    form: {
-      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-      subject_token: input.cloudToken,
-      subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
-      requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
-      resource: input.relayIssuer,
-      scope: "environment:connect",
-      client_id: "t3-web",
-    },
-    schema: RelayDpopToken,
-  }).pipe(Effect.mapError(relayFailed));
+  const exchange = Effect.fn("bridge.exchange")(function* (cloudToken: string) {
+    return yield* relayRequest({
+      method: "POST",
+      url: tokenUrl,
+      headers: { dpop: yield* dpopProof(key, { method: "POST", url: tokenUrl }) },
+      form: {
+        grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+        subject_token: cloudToken,
+        subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+        requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        resource: input.relayIssuer,
+        scope: "environment:connect",
+        client_id: "t3-web",
+      },
+      schema: RelayDpopToken,
+    });
+  });
+  // Retry only the initial OAuth exchange, never an operation on the target machine.
+  const relayToken = yield* exchange(input.cloudToken).pipe(
+    Effect.catchIf(
+      (error) => error.rejection === "unauthorized",
+      () => input.refreshCloudToken.pipe(Effect.flatMap(exchange)),
+    ),
+    Effect.mapError(relayFailed),
+  );
 
   const connectUrl = `${input.relayUrl}/v1/environments/${encodeURIComponent(input.environmentId)}/connect`;
   const connected = yield* relayRequest({

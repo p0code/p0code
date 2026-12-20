@@ -1518,8 +1518,8 @@ export const make = Effect.gen(function* () {
   // at the commit the host recorded, not at a tip. The host's head ref carries that commit until
   // the host drops the ref (GitLab does, 14 days on); the source branch still does unless it was
   // rewritten or deleted.
-  const materializeSettledPullRequestHead = Effect.fn(
-    "GitManager.materializeSettledPullRequestHead",
+  const materializeRecordedPullRequestHead = Effect.fn(
+    "GitManager.materializeRecordedPullRequestHead",
   )(function* (
     cwd: string,
     pullRequest: ResolvedPullRequest & PullRequestHeadRemoteInfo,
@@ -1560,7 +1560,7 @@ export const make = Effect.gen(function* () {
       return yield* new GitManagerError({
         operation: "preparePullRequestThread",
         cwd,
-        detail: `Pull request #${pullRequest.number} is no longer open, and the commit it ended on is gone from its host, so it can't be checked out.`,
+        detail: `Pull request #${pullRequest.number} could not be restored at its recorded commit. Refresh the pull request and try again.`,
         cause: new AggregateError(fetchFailures),
       });
     }
@@ -4250,10 +4250,12 @@ export const make = Effect.gen(function* () {
               .filter((name) => name.length > 0),
           )
         : new Set<string>();
-      const localPullRequestBranch = resolvePullRequestWorktreeLocalBranchName(
-        pullRequestWithRemoteInfo,
-        localBranches,
-      );
+      // A missing workspace can leave a stale Git registration or unpublished commits.
+      // Never reuse the original branch or checkout during recovery.
+      const localPullRequestBranch =
+        input.mode === "restore"
+          ? `t3/restore-pr-${pullRequest.number}-${yield* randomUUIDv4(input.cwd)}`
+          : resolvePullRequestWorktreeLocalBranchName(pullRequestWithRemoteInfo, localBranches);
 
       // Git refuses to move checked-out branches; advance reused checkouts from inside their worktree.
       const reuseExistingWorktree = Effect.fn("reuseExistingWorktree")(function* (
@@ -4500,6 +4502,36 @@ export const make = Effect.gen(function* () {
         );
       });
 
+      if (input.mode === "restore") {
+        const sha = pullRequestSummary.headSha;
+        if (!sha || !isCommitSha(sha)) {
+          return yield* new GitManagerError({
+            operation: "preparePullRequestThread",
+            cwd: input.cwd,
+            detail:
+              "The provider did not report the pull request commit. Cannot safely restore this workspace.",
+          });
+        }
+        const expected = yield* materializeRecordedPullRequestHead(
+          input.cwd,
+          pullRequestWithRemoteInfo,
+          sha,
+          localPullRequestBranch,
+        );
+        const { worktree } = yield* createPullRequestWorktree();
+        yield* configurePullRequestHeadUpstream(
+          worktree.path,
+          pullRequestWithRemoteInfo,
+          worktree.refName,
+        );
+        const head = yield* gitCore.resolveCommit({ cwd: worktree.path, revision: "HEAD" });
+        return {
+          pullRequest,
+          branch: worktree.refName,
+          worktreePath: worktree.path,
+          isOnPullRequestHead: head.commitSha === expected,
+        };
+      }
       const existingBranchBeforeFetch = yield* findLocalHeadBranch(input.cwd);
       const existingBranchBeforeFetchPath = existingBranchBeforeFetch?.worktreePath
         ? yield* canonicalizeExistingPath(existingBranchBeforeFetch.worktreePath)
@@ -4552,7 +4584,7 @@ export const make = Effect.gen(function* () {
       const settledHeadCommit =
         settledHeadSha === null
           ? null
-          : yield* materializeSettledPullRequestHead(
+          : yield* materializeRecordedPullRequestHead(
               input.cwd,
               pullRequestWithRemoteInfo,
               settledHeadSha,

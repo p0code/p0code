@@ -59,7 +59,7 @@ export class RelayState {
   constructor(path: string) {
     NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true, mode: 0o700 });
     this.db = new NodeSqlite.DatabaseSync(path);
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS environments (slug TEXT PRIMARY KEY, publicKey TEXT NOT NULL, createdAt INTEGER NOT NULL, userId TEXT);
       CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS blocked_labels (label TEXT PRIMARY KEY, createdAt INTEGER NOT NULL);
@@ -259,6 +259,15 @@ export class RelayState {
     return this.db.prepare("SELECT * FROM environments WHERE slug = ?").get(slug) as
       | EnrolledEnvironment
       | undefined;
+  }
+  peersFor(environment: EnrolledEnvironment): string[] {
+    if (environment.userId === null) return [];
+    const rows = this.db
+      .prepare(
+        "SELECT slug FROM environments WHERE userId = ? AND slug <> ? ORDER BY slug LIMIT 64",
+      )
+      .all(environment.userId, environment.slug);
+    return rows.map((row) => String(row.slug));
   }
   list(): EnrolledEnvironment[] {
     return this.db
