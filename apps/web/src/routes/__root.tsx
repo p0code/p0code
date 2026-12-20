@@ -50,6 +50,7 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
+import { ScreenShareRelayCoordinator } from "../components/desktop/ScreenShareRelayCoordinator";
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
@@ -230,6 +231,7 @@ function RootRouteBranch() {
         <DesktopWebLinkCoordinator />
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
+      {isElectron ? <ScreenShareRelayCoordinator /> : null}
 
       <SshPasswordPromptDialog />
       <SnapShotCoordinator />

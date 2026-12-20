@@ -8,7 +8,10 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 import { isClientHostEnvironment } from "./clientHostEnvironment";
 
-import { createLocalEnvironmentIdAtom } from "./primaryEnvironment";
+import {
+  createLocalEnvironmentIdAtom,
+  resolveConnectedHostEnvironmentId,
+} from "./primaryEnvironment";
 
 const PRIMARY = EnvironmentId.make("primary");
 const SERVICE = EnvironmentId.make("service");
@@ -32,6 +35,42 @@ describe("localEnvironmentIdAtom", () => {
     expect(localEnvironmentId({ primary: null, host: "service", catalog: [REMOTE, SERVICE] })).toBe(
       SERVICE,
     );
+  });
+});
+
+describe("resolveConnectedHostEnvironmentId", () => {
+  it("follows primary changes for new host codes", () => {
+    expect(
+      resolveConnectedHostEnvironmentId({
+        primaryEnvironmentId: PRIMARY,
+        localEnvironmentId: SERVICE,
+        connectedEnvironmentIds: [PRIMARY, SERVICE],
+      }),
+    ).toBe(PRIMARY);
+    expect(
+      resolveConnectedHostEnvironmentId({
+        primaryEnvironmentId: REMOTE,
+        localEnvironmentId: SERVICE,
+        connectedEnvironmentIds: [REMOTE, SERVICE],
+      }),
+    ).toBe(REMOTE);
+  });
+
+  it("uses connected local service only without a primary, never falls back to another connected environment", () => {
+    expect(
+      resolveConnectedHostEnvironmentId({
+        primaryEnvironmentId: null,
+        localEnvironmentId: SERVICE,
+        connectedEnvironmentIds: [SERVICE, REMOTE],
+      }),
+    ).toBe(SERVICE);
+    expect(
+      resolveConnectedHostEnvironmentId({
+        primaryEnvironmentId: PRIMARY,
+        localEnvironmentId: SERVICE,
+        connectedEnvironmentIds: [SERVICE, REMOTE],
+      }),
+    ).toBeNull();
   });
 });
 

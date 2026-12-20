@@ -117,6 +117,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
   // Names only, so a client that reads threads can open a linked environment's.
   [WS_METHODS.peerLinksNames]: AuthOrchestrationReadScope,
+  // Pairing signals between signed-in clients; the host's panel still approves every viewer.
+  [WS_METHODS.screenShareSubscribe]: AuthPreviewOperateScope,
+  [WS_METHODS.screenShareSend]: AuthPreviewOperateScope,
   // A linked environment's thread is read as this one's own are.
   [WS_METHODS.peerLinksSubscribeThread]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksThreadHistoryPage]: AuthOrchestrationReadScope,

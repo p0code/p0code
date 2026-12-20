@@ -45,6 +45,16 @@ export function readHostEnvironmentId(): string | null {
   return appAtomRegistry.get(hostEnvironmentIdAtom);
 }
 
+/** Picks the connected environment a new host share code pins to; no fallback to other environments. */
+export function resolveConnectedHostEnvironmentId(input: {
+  readonly primaryEnvironmentId: EnvironmentId | null;
+  readonly localEnvironmentId: EnvironmentId | null;
+  readonly connectedEnvironmentIds: ReadonlyArray<EnvironmentId>;
+}): EnvironmentId | null {
+  const candidate = input.primaryEnvironmentId ?? input.localEnvironmentId;
+  return candidate !== null && input.connectedEnvironmentIds.includes(candidate) ? candidate : null;
+}
+
 export function startHostEnvironmentLookup(): void {
   void window.desktopBridge
     ?.getHostEnvironmentId?.()

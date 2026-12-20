@@ -745,6 +745,15 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "screen-share",
+    title: msg("Screen sharing"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("beta screen share webrtc remote view control computer use viewer host stream sign in"),
+    ],
+  },
+  {
     id: "worktree-fast-checkout",
     title: msg("Fast worktree checkout"),
     to: "/settings/labs",
