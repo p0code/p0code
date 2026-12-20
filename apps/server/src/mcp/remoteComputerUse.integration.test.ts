@@ -334,6 +334,7 @@ it.effect("keeps Plan snapshots, denies Plan mutations and cancels a pending ste
         type: "remoteComputerStep",
         step: { action: "press", ref: "c1" },
       });
+      test.setMode("plan");
       yield* Queue.offer(test.planEvents, interactionModeUpdated("plan"));
       const cancelled = yield* Fiber.join(pending);
       expect(JSON.stringify(cancelled)).toContain("Plan mode");
@@ -342,6 +343,11 @@ it.effect("keeps Plan snapshots, denies Plan mutations and cancels a pending ste
         type: "remoteComputerCancel",
         requestId: requestIdOf(step),
       });
+      expect(yield* test.nextCommand()).toMatchObject({
+        type: "remoteComputerGrantEnded",
+        ...binding,
+      });
+      expect(yield* test.result({ action: "snapshot" })).toContain("ended");
       expect(test.localComputerUse).not.toHaveBeenCalled();
     }).pipe(Effect.provide(test.registration));
   }),
@@ -387,6 +393,44 @@ it.effect("revokes immediately on Stop/disconnect and never falls back to local 
       const ended = yield* test.result({ action: "snapshot" });
       expect(ended).toContain("ended");
       expect(test.localComputerUse).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(test.registration));
+  }),
+);
+
+it.effect("keeps a replacement grant after late revocation of the previous grant", () =>
+  Effect.gen(function* () {
+    const test = yield* setup();
+    yield* Effect.gen(function* () {
+      for (const grantId of ["old", "new"]) {
+        yield* test.sendEvent({
+          type: "remoteComputerGrant",
+          threadId,
+          ...binding,
+          grantId,
+          requestId: grantId,
+        });
+        if (grantId === "new")
+          expect(yield* test.nextCommand()).toMatchObject({
+            type: "remoteComputerGrantEnded",
+            grantId: "old",
+          });
+        expect(yield* test.nextCommand()).toMatchObject({
+          type: "remoteComputerGrantResult",
+          ok: true,
+        });
+      }
+      yield* test.sendEvent({ type: "remoteComputerRevoke", ...binding, grantId: "old" });
+      yield* test.flush();
+      const pending = yield* test.forkResult({ action: "snapshot" });
+      const step = yield* test.nextCommand();
+      expect(step).toMatchObject({ type: "remoteComputerStep", grantId: "new" });
+      yield* test.sendEvent({
+        type: "remoteComputerStepResult",
+        requestId: requestIdOf(step),
+        ok: true,
+        message: "new snapshot",
+      });
+      expect(JSON.stringify(yield* Fiber.join(pending))).toContain("new snapshot");
     }).pipe(Effect.provide(test.registration));
   }),
 );

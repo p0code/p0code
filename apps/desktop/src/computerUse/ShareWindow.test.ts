@@ -402,13 +402,13 @@ it("scopes viewer agent grants to the live panel and revokes them on Stop, close
     wc.ipc.listeners.get("share-agent-step-result")?.(event, {
       requestId: "step-1",
       ok: true,
-      message: "c1 Button",
+      message: "c1 Button".repeat(700),
     });
     expect(emitted).toContainEqual({
       type: "remoteComputerStepResult",
       requestId: "step-1",
       ok: true,
-      message: "c1 Button",
+      message: "c1 Button".repeat(700),
     });
 
     forwardShareAgentStep(
@@ -446,6 +446,37 @@ it("scopes viewer agent grants to the live panel and revokes them on Stop, close
     win.emit("hide");
     expect(win.destroyed).toBe(true);
     expect(remote.revoke).toHaveBeenCalledWith({ ...binding, grantId: "grant-3" });
+  } finally {
+    unregisterTransport();
+    unregisterController();
+  }
+});
+
+it("revokes a grant if the panel closes before approval arrives", async () => {
+  const approval = Promise.withResolvers<{ ok: boolean; message: string }>();
+  const remote = {
+    listThreads: vi.fn(),
+    grant: vi.fn(() => approval.promise),
+    revoke: vi.fn(),
+    emit: vi.fn(),
+  } satisfies ShareRemoteTransport;
+  const unregisterController = registerShareController(makeController().controller);
+  const unregisterTransport = registerShareRemoteTransport(remote);
+  try {
+    openShare("/preload.cjs");
+    const win = electron.windows[0]!;
+    const wc = win.webContents;
+    const binding = { peerId: "peer", sessionId: "session", grantId: "late" };
+    const result = wc.ipc.handlers.get("share-agent-grant")?.(
+      { senderFrame: wc.mainFrame },
+      { threadId: "thread", ...binding },
+    );
+    expect(remote.grant).toHaveBeenCalledOnce();
+    win.emit("hide");
+    expect(remote.revoke).toHaveBeenCalledWith(binding);
+    approval.resolve({ ok: true, message: "Approved" });
+    await expect(result).resolves.toMatchObject({ ok: false });
+    expect(remote.revoke).toHaveBeenLastCalledWith(binding);
   } finally {
     unregisterTransport();
     unregisterController();

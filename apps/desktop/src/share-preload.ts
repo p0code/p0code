@@ -147,6 +147,17 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     button("agentStop").hidden = !agentGrant;
     button("agentStop").disabled = !agentGrant;
   };
+  const cancelHostStep = () => {
+    if (host || stopped || channel.readyState !== "open") return;
+    hostControl = false;
+    form.hidden = true;
+    refreshAgent();
+    try {
+      channel.send(JSON.stringify({ action: "cancel" }));
+    } catch {
+      stop();
+    }
+  };
   const revokeAgent = (message?: string) => {
     const binding = agentGrant;
     agentGrant = undefined;
@@ -154,6 +165,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     const pending = pendingAgentStep;
     pendingAgentStep = undefined;
     if (pending) {
+      cancelHostStep();
       ipc.send("share-agent-step-result", {
         requestId: pending,
         ok: false,
@@ -369,6 +381,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     const pending = pendingAgentStep;
     pendingAgentStep = undefined;
     if (pending) {
+      cancelHostStep();
       ipc.send("share-agent-step-result", {
         requestId: pending,
         ok: false,
@@ -388,12 +401,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
         : undefined;
     if (requestId === undefined || requestId !== pendingAgentStep) return;
     pendingAgentStep = undefined;
-    if (stopped || channel.readyState !== "open") return;
-    try {
-      channel.send(JSON.stringify({ action: "cancel" }));
-    } catch {
-      stop();
-    }
+    cancelHostStep();
   });
   ipc.on("share-agent-step", (_event: unknown, raw: unknown) => {
     const requestId =
@@ -463,6 +471,10 @@ Choose what the viewer can see. Everything visible there will be shared, includi
         typeof result.message === "string"
           ? result.message
           : undefined;
+      if (ok && !hostControl) {
+        ipc.send("share-agent-revoke", { peerId, sessionId, grantId });
+        return;
+      }
       if (ok) {
         agentGrant = { peerId, sessionId, grantId };
         agentNotice(message || "The thread may request steps. The host approves each step.");
@@ -581,7 +593,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
           ipc.send("share-agent-step-result", {
             requestId: pending,
             ok,
-            message: result.message.slice(0, 4000),
+            message: result.message.slice(0, 65_535),
           });
         }
         if (!ok) {

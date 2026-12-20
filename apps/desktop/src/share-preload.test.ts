@@ -368,6 +368,14 @@ it("connects viewer consent to the selected thread and revokes steps on Stop, ho
     ([channel]) => channel === "share-agent-grant",
   )[1]?.[1] as { readonly grantId: string };
   state.send.mockClear();
+  state.peerSend.mockClear();
+  state.listeners.get("share-agent-step")?.(
+    {},
+    { requestId: "pending", step: { action: "press", ref: "c1" } },
+  );
+  stopAgent.click();
+  expect(state.peerSend).toHaveBeenLastCalledWith(JSON.stringify({ action: "cancel" }));
+  expect(allow.disabled).toBe(true);
   element<HTMLButtonElement>("stop").click();
   expect(state.send).toHaveBeenCalledWith("share-agent-revoke", {
     peerId: binding.peerId,

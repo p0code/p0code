@@ -77,22 +77,24 @@ export const layer = Access.toLayer(
               );
             }
             if (input.action === "stop") {
-              yield* remote.revokeForThread(scope);
+              yield* remoteAvailability.revoke("The agent stopped using the shared computer.");
               return { message: "Stopped shared computer access." };
             }
+            const mutation = input.action !== "snapshot";
+            const threads = yield* ThreadManagementService;
+            const afterSequence = mutation
+              ? yield* threads
+                  .getThreadEventSequence(thread.threadId)
+                  .pipe(Effect.mapError(unavailable))
+              : 0;
             const live = yield* loadCaller();
             if (live.limits.runtimeMode !== "full-access") {
               return yield* remoteDenied(
                 "Shared computer access requires a live full-access/default agent thread.",
               );
             }
-            const mutation = input.action !== "snapshot";
             let enteredPlanMode: Effect.Effect<never, OrchestratorMcpFailure> = Effect.never;
             if (mutation) {
-              const threads = yield* ThreadManagementService;
-              const afterSequence = yield* threads
-                .getThreadEventSequence(thread.threadId)
-                .pipe(Effect.mapError(unavailable));
               if (live.limits.interactionMode === "plan") {
                 return yield* remoteDenied(
                   "Plan mode permits snapshots only on the shared computer. Switch to Default mode before pressing, filling or scrolling.",
@@ -117,7 +119,7 @@ export const layer = Access.toLayer(
                     Effect.fail(
                       Option.isSome(event)
                         ? remoteDenied(
-                            "This thread switched to Plan mode, so shared computer control stopped. Only snapshots remain available.",
+                            "This thread switched to Plan mode, so shared computer control stopped. Ask the host and viewer to grant access again before taking another snapshot.",
                           )
                         : unavailable(),
                     ),
@@ -138,7 +140,15 @@ export const layer = Access.toLayer(
                     : "Shared computer step failed.",
                 ),
             });
-            const result = mutation ? yield* Effect.raceFirst(run, enteredPlanMode) : yield* run;
+            const result = mutation
+              ? yield* Effect.raceFirst(run, enteredPlanMode).pipe(
+                  Effect.onError(() =>
+                    remoteAvailability.revoke(
+                      "Shared computer action interrupted. Grant access again to continue.",
+                    ),
+                  ),
+                )
+              : yield* run;
             if (!result.ok) {
               return yield* remoteDenied(
                 result.message || "The shared computer declined or ended control.",

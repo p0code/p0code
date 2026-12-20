@@ -1062,6 +1062,12 @@ export const make = Effect.gen(function* () {
     new Promise<RemoteComputerGrantResult>((resolve) => {
       const timer = setTimeout(() => {
         pendingRemoteGrant.delete(input.requestId);
+        emit({
+          type: "remoteComputerRevoke",
+          peerId: input.peerId,
+          sessionId: input.sessionId,
+          grantId: input.grantId,
+        });
         resolve({
           type: "remoteComputerGrantResult",
           requestId: input.requestId,

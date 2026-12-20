@@ -41,6 +41,7 @@ export type RemoteComputerAvailability =
   | { readonly kind: "ended"; readonly message: string }
   | {
       readonly kind: "active";
+      readonly revoke: (reason: string) => Effect.Effect<void>;
       readonly run: (
         input: unknown,
         policy: RemoteComputerPolicy,
@@ -87,7 +88,6 @@ const truncatedTitle = (title: string) => {
 
 export interface RemoteComputerUseBrokerService {
   readonly availability: (scope: McpInvocationScope) => Effect.Effect<RemoteComputerAvailability>;
-  readonly revokeForThread: (scope: McpInvocationScope) => Effect.Effect<boolean>;
 }
 
 class RemoteComputerUseBroker extends Context.Service<
@@ -111,6 +111,7 @@ export const make = Effect.gen(function* () {
       : Effect.void;
 
   const endGrant = Effect.fn("RemoteComputerUseBroker.endGrant")(function* (
+    expected: RemoteComputerBinding,
     reason: string,
     notifyDesktop: boolean,
     deferAbort = false,
@@ -118,7 +119,8 @@ export const make = Effect.gen(function* () {
     const old = yield* SynchronizedRef.modify(
       state,
       (current): readonly [ActiveGrant | undefined, BrokerState] => {
-        if (current.active === undefined) return [undefined, current] as const;
+        if (current.active === undefined || !sameBinding(current.active.binding, expected))
+          return [undefined, current] as const;
         const ended = new Set(current.endedThreads);
         ended.add(current.active.threadId);
         return [current.active, { active: undefined, endedThreads: ended }] as const;
@@ -172,7 +174,9 @@ export const make = Effect.gen(function* () {
         message: "Choose a local full-access/default agent thread that is not archived.",
       });
     }
-    yield* endGrant("The viewer selected another agent thread.", true);
+    const previous = (yield* SynchronizedRef.get(state)).active;
+    if (previous)
+      yield* endGrant(previous.binding, "The viewer selected another agent thread.", true);
     const binding: RemoteComputerBinding = {
       peerId: input.peerId,
       sessionId: input.sessionId,
@@ -205,7 +209,7 @@ export const make = Effect.gen(function* () {
   ) {
     const current = yield* SynchronizedRef.get(state);
     if (current.active === undefined || !sameBinding(current.active.binding, binding)) return;
-    yield* endGrant(reason, notifyDesktop);
+    yield* endGrant(binding, reason, notifyDesktop);
   });
 
   const sendStep: RemoteComputerTransport = (request, signal) => {
@@ -312,7 +316,7 @@ export const make = Effect.gen(function* () {
       } as const;
     }
     if (wallClockNow() >= active.expiresAt) {
-      yield* endGrant("The shared computer grant expired.", true);
+      yield* endGrant(active.binding, "The shared computer grant expired.", true);
       return {
         kind: "ended",
         message: "The shared computer grant expired. Ask the user to allow the thread again.",
@@ -328,7 +332,11 @@ export const make = Effect.gen(function* () {
       shell.runtimeMode !== "full-access" ||
       shell.providerInstanceId !== active.providerInstanceId
     ) {
-      yield* endGrant("The selected thread is no longer a live full-access agent thread.", true);
+      yield* endGrant(
+        active.binding,
+        "The selected thread is no longer a live full-access agent thread.",
+        true,
+      );
       return {
         kind: "ended",
         message:
@@ -371,7 +379,7 @@ export const make = Effect.gen(function* () {
           } as const;
         }
         if (latest.active.handle === undefined) {
-          yield* endGrant("The shared computer grant ended.", true);
+          yield* endGrant(active.binding, "The shared computer grant ended.", true);
           return {
             kind: "ended",
             message: "The shared computer grant ended. Ask the user to allow the thread again.",
@@ -382,7 +390,11 @@ export const make = Effect.gen(function* () {
         handle = bound;
       }
       const pinned = yield* SynchronizedRef.get(state);
-      if (pinned.active?.ownerKey !== ownerKey || pinned.active.handle === undefined) {
+      if (
+        pinned.active?.binding !== active.binding ||
+        pinned.active.ownerKey !== ownerKey ||
+        pinned.active.handle === undefined
+      ) {
         return {
           kind: "ended",
           message: "This shared computer grant belongs to another agent session.",
@@ -394,6 +406,7 @@ export const make = Effect.gen(function* () {
     const binding: RemoteComputerBinding = active.binding;
     return {
       kind: "active",
+      revoke: (reason: string) => endGrant(binding, reason, true),
       run: (input: unknown, policy: RemoteComputerPolicy) =>
         boundHandle.run(scope, binding, input, policy).then((result) => ({
           ok: result.ok,
@@ -468,7 +481,12 @@ export const make = Effect.gen(function* () {
     if (!event.ok) {
       const current = yield* SynchronizedRef.get(state);
       if (current.active !== undefined && sameBinding(current.active.binding, pending.binding)) {
-        yield* endGrant(event.message.trim() || "The shared computer ended control.", true, true);
+        yield* endGrant(
+          pending.binding,
+          event.message.trim() || "The shared computer ended control.",
+          true,
+          true,
+        );
       }
     }
   });
@@ -484,13 +502,5 @@ export const make = Effect.gen(function* () {
 
   return RemoteComputerUseBroker.of({
     availability,
-    revokeForThread: Effect.fn("RemoteComputerUseBroker.revokeForThread")(function* (scope) {
-      const current = yield* SynchronizedRef.get(state);
-      if (current.active === undefined || current.active.threadId !== scope.thread?.threadId) {
-        return false;
-      }
-      yield* endGrant("The agent stopped using the shared computer.", true);
-      return true;
-    }),
   });
 });

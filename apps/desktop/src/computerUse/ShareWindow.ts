@@ -94,7 +94,7 @@ function parseStepResult(
   }
   const message = stringField(raw, "message");
   if (requestId === undefined || message === undefined) return undefined;
-  return { requestId, ok: raw.ok, message: message.slice(0, 4_000) };
+  return { requestId, ok: raw.ok, message: message.slice(0, 65_535) };
 }
 
 /** Stop this backend's sharing session without unregistering it on a transient disconnect. */
@@ -257,7 +257,12 @@ export function openShare(preload: string) {
       });
     }
   };
+  let pendingGrant: RemoteComputerBinding | undefined;
   const revokeAgent = (notifyServer: boolean, message: string) => {
+    if (pendingGrant) {
+      shareTransport?.revoke(pendingGrant);
+      pendingGrant = undefined;
+    }
     const binding = agentState.binding;
     agentState.binding = undefined;
     if (notifyServer && binding !== undefined) shareTransport?.revoke(binding);
@@ -389,6 +394,8 @@ export function openShare(preload: string) {
     if (!trusted(event) || win.isDestroyed() || shareTransport === undefined) {
       return { ok: false, message: "Local agent control unavailable." };
     }
+    const transport = shareTransport;
+    if (pendingGrant) return { ok: false, message: "Already allowing an agent." };
     const parsed = parseGrantPayload(raw);
     if (parsed === undefined) return { ok: false, message: "Invalid local agent selection." };
     if (agentState.binding !== undefined) {
@@ -397,18 +404,28 @@ export function openShare(preload: string) {
       shareTransport.revoke(previous);
       failPending("The viewer changed the agent selection.");
     }
+    const binding = { peerId: parsed.peerId, sessionId: parsed.sessionId, grantId: parsed.grantId };
+    pendingGrant = binding;
     try {
-      const result = await shareTransport.grant(parsed);
-      if (result.ok && !win.isDestroyed() && agentPanel === agentState) {
-        agentState.binding = {
-          peerId: parsed.peerId,
-          sessionId: parsed.sessionId,
-          grantId: parsed.grantId,
-        };
+      const result = await transport.grant(parsed);
+      if (result.ok) {
+        if (
+          pendingGrant !== binding ||
+          win.isDestroyed() ||
+          agentPanel !== agentState ||
+          shareTransport !== transport
+        ) {
+          transport.revoke(binding);
+          return { ok: false, message: "Sharing ended." };
+        }
+        agentState.binding = binding;
       }
       return { ok: result.ok, message: result.message };
     } catch {
+      transport.revoke(binding);
       return { ok: false, message: "Could not allow that agent thread." };
+    } finally {
+      if (pendingGrant === binding) pendingGrant = undefined;
     }
   });
   wc.ipc.on("share-agent-revoke", (event, raw: unknown) => {
