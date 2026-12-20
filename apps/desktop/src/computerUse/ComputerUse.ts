@@ -87,6 +87,7 @@ export function makeComputerUse(host: Host) {
     | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let serial = 0;
+  const stopListeners = new Set<() => void>();
   function stop() {
     clearTimeout(timer);
     pending?.abort.abort();
@@ -95,6 +96,7 @@ export function makeComputerUse(host: Host) {
     old?.refs.clear();
     old?.bar.close();
     old?.cursor.close();
+    if (old) for (const listener of stopListeners) listener();
   }
   function renew() {
     clearTimeout(timer);
@@ -291,6 +293,12 @@ export function makeComputerUse(host: Host) {
     },
     endTurn: (id: string) => {
       if (grant?.threadId === id || pending?.threadId === id) stop();
+    },
+    onStop: (listener: () => void) => {
+      stopListeners.add(listener);
+      return () => {
+        stopListeners.delete(listener);
+      };
     },
   };
 }

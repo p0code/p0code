@@ -1,6 +1,6 @@
 import { assert, describe, it } from "vite-plus/test";
 
-import { verifyPreloadBundle } from "./verify-preload-bundle.mjs";
+import { verifyPreloadBundle, verifySharePreloadBundle } from "./verify-preload-bundle.mjs";
 
 const validPreload = `
   const electron = require("electron");
@@ -38,6 +38,21 @@ describe("desktop preload bundle verifier", () => {
   it("rejects unsupported require calls with comments before the opening parenthesis", () => {
     assert.throws(
       () => verifyPreloadBundle(`${validPreload}\nrequire /* @__PURE__ */ ("node:fs");`),
+      /unsupported sandbox imports: node:fs/,
+    );
+  });
+
+  it("verifies the share preload executes with the sandbox IPC bridge", () => {
+    const validSharePreload = `
+      const electron = require("electron");
+      electron.ipcRenderer.send("share-stop");
+      window.addEventListener("DOMContentLoaded", () => {
+        electron.ipcRenderer.on("share-revoked", () => undefined);
+      });
+    `;
+    verifySharePreloadBundle(validSharePreload);
+    assert.throws(
+      () => verifySharePreloadBundle(`${validSharePreload}\nrequire("node:fs");`),
       /unsupported sandbox imports: node:fs/,
     );
   });

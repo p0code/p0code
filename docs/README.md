@@ -26,6 +26,7 @@
 - [Secrets](./user/secrets.md)
 - [Remote access](./user/remote-access.md)
 - [Guest links](./user/guest-links.md)
+- [Share a computer](./user/computer-sharing.md)
 - [Outside agents (MCP)](./user/outside-agents.md)
 - [Running in the background](./user/background-service.md)
 - [Updating p0code](./user/updating.md)

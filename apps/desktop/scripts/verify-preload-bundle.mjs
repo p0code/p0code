@@ -61,6 +61,7 @@ const createSandboxModules = (exposedGlobals) => {
     invoke: () => Promise.resolve(undefined),
     on: () => undefined,
     removeListener: () => undefined,
+    send: () => undefined,
     sendSync: () => undefined,
   };
   const electron = {
@@ -86,7 +87,7 @@ const createSandboxModules = (exposedGlobals) => {
   ]);
 };
 
-const executeBundle = (source, sandboxModules) => {
+const executeBundle = (source, sandboxModules, filename) => {
   const sandboxProcess = {
     contextIsolated: true,
     // oxlint-disable-next-line t3code/no-global-process-runtime -- This standalone CI verifier supplies the preload's host platform without loading Effect.
@@ -115,13 +116,13 @@ const executeBundle = (source, sandboxModules) => {
       window,
     },
     {
-      filename: "desktop-preload.cjs",
+      filename,
       timeout: preloadExecutionTimeoutMs,
     },
   );
 };
 
-export const verifyPreloadBundle = (source) => {
+const validateBundle = (source, filename) => {
   const runtimeImports = inspectBundle(source);
   const exposedGlobals = new Map();
   const sandboxModules = createSandboxModules(exposedGlobals);
@@ -135,7 +136,12 @@ export const verifyPreloadBundle = (source) => {
     );
   }
 
-  executeBundle(source, sandboxModules);
+  executeBundle(source, sandboxModules, filename);
+  return exposedGlobals;
+};
+
+export const verifyPreloadBundle = (source) => {
+  const exposedGlobals = validateBundle(source, "desktop-preload.cjs");
 
   const desktopBridge = exposedGlobals.get("desktopBridge");
   const missingApis = expectedDesktopBridgeApis.filter(
@@ -148,8 +154,13 @@ export const verifyPreloadBundle = (source) => {
   }
 };
 
+export const verifySharePreloadBundle = (source) => {
+  validateBundle(source, "desktop-share-preload.cjs");
+};
+
 if (process.argv[1] && NodeURL.pathToFileURL(process.argv[1]).href === import.meta.url) {
   const preloadUrl = new URL("../dist-electron/preload.cjs", import.meta.url);
-  const source = await NodeFSP.readFile(preloadUrl, "utf8");
-  verifyPreloadBundle(source);
+  verifyPreloadBundle(await NodeFSP.readFile(preloadUrl, "utf8"));
+  const sharePreloadUrl = new URL("../dist-electron/share-preload.cjs", import.meta.url);
+  verifySharePreloadBundle(await NodeFSP.readFile(sharePreloadUrl, "utf8"));
 }

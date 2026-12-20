@@ -1,3 +1,4 @@
+import { registerShareController, stopBackendShare } from "../computerUse/ShareWindow.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 // @effect-diagnostics nodeBuiltinImport:off - Names download files on the shared disk.
 /** The manager owns the single debugger attachment; the relay shares it. */
@@ -1017,6 +1018,8 @@ export const make = Effect.gen(function* () {
     }),
   );
   yield* Effect.addFinalizer(() => Effect.sync(computer.stop));
+  const unregisterShare = registerShareController(computer);
+  yield* Effect.addFinalizer(() => Effect.sync(unregisterShare));
   const handleCommandLine = (line: string) =>
     Effect.sync(() => {
       const command = decodeCommand(line);
@@ -1110,6 +1113,7 @@ export const make = Effect.gen(function* () {
       // The backend that asked for these sizes has gone.
       Stream.ensuring(
         Effect.sync(() => {
+          stopBackendShare(computer);
           computer.stop();
           for (const tab of tabs.values()) setViewerSize(tab, null);
         }),
