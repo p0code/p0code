@@ -21584,7 +21584,7 @@
   "872bcf0a8d4da9f4": "Visa användningsgränser",
   "88e0bb26bc52a0b5": "Managing plugins requires owner access on this environment.",
   "c0827280c32cea24": "Det gick inte att bygga det här insticksprogrammet från källkod. Servern behöver git, Node och pnpm; serverloggen har detaljerna.",
-  "460a8b5e5b26daa1": "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",
+  "e9afea4b54bd1838": "The plugin shop is unavailable. Check the server's internet connection, then Refresh.",
   "ed9c01993d390106": "This plugin is already up to date.",
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "Kontrollsumman stämmer inte. Hämta igen eller kontakta författaren. Inget har aktiverats.",

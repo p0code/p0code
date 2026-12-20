@@ -20783,7 +20783,7 @@
   "872bcf0a8d4da9f4": "使用量の上限を表示",
   "88e0bb26bc52a0b5": "Managing plugins requires owner access on this environment.",
   "c0827280c32cea24": "このプラグインをソースからビルドできませんでした。サーバーには git、Node、pnpm が必要です。詳細はサーバーログを確認してください。",
-  "460a8b5e5b26daa1": "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",
+  "e9afea4b54bd1838": "The plugin shop is unavailable. Check the server's internet connection, then Refresh.",
   "ed9c01993d390106": "This plugin is already up to date.",
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "チェックサムが一致しません。再ダウンロードするか、作者に連絡してください。何も有効化されていません。",

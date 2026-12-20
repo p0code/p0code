@@ -21727,7 +21727,7 @@
   "872bcf0a8d4da9f4": "Nutzungslimits anzeigen",
   "88e0bb26bc52a0b5": "Managing plugins requires owner access on this environment.",
   "c0827280c32cea24": "Dieses Plugin konnte nicht aus dem Quellcode gebaut werden. Der Server braucht git, Node und pnpm; Details stehen im Serverprotokoll.",
-  "460a8b5e5b26daa1": "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",
+  "e9afea4b54bd1838": "The plugin shop is unavailable. Check the server's internet connection, then Refresh.",
   "ed9c01993d390106": "This plugin is already up to date.",
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "Prüfsumme stimmt nicht überein. Lade erneut herunter oder kontaktiere den Autor. Es wurde nichts aktiviert.",

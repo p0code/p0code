@@ -158,6 +158,7 @@ export function PluginSourceDialog({
             <Button
               size="sm"
               variant={mode === "local" ? "default" : "outline"}
+              aria-pressed={mode === "local"}
               disabled={working}
               onClick={() => {
                 onError(null);
@@ -169,6 +170,7 @@ export function PluginSourceDialog({
             <Button
               size="sm"
               variant={mode === "github" ? "default" : "outline"}
+              aria-pressed={mode === "github"}
               disabled={working}
               onClick={() => {
                 onError(null);

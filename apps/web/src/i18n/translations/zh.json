@@ -20324,7 +20324,7 @@
   "872bcf0a8d4da9f4": "显示用量限制",
   "88e0bb26bc52a0b5": "Managing plugins requires owner access on this environment.",
   "c0827280c32cea24": "无法从源代码构建此插件。服务器需要 git、Node 和 pnpm；详细信息请查看服务器日志。",
-  "460a8b5e5b26daa1": "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",
+  "e9afea4b54bd1838": "The plugin shop is unavailable. Check the server's internet connection, then Refresh.",
   "ed9c01993d390106": "This plugin is already up to date.",
   "32e9f189c896217e": "The shop entry does not match the manifest it downloads. Nothing was activated; ask the author to refresh the entry.",
   "6b6da36678b439e6": "校验和不匹配。请重新下载或联系插件作者。未启用任何内容。",

@@ -384,7 +384,7 @@ it("offers Add local plugin even when the shop catalog is offline and opens on l
   await expect
     .element(screen.getByRole("alert"))
     .toHaveTextContent(
-      "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",
+      "The plugin shop is unavailable. Check the server's internet connection, then Refresh.",
     );
   await expect
     .element(
