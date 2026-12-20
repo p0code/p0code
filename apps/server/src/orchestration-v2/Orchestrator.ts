@@ -5284,7 +5284,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.expectedSelection !== undefined &&
         !Equal.equals(thread.modelSelection, command.expectedSelection)) ||
       (expected &&
-        (thread.archivedAt !== null ||
+        ((thread.handoff !== undefined && thread.handoff.state !== "failed") ||
+          thread.archivedAt !== null ||
           thread.projectId !== expected.projectId ||
           !Equal.equals(thread.updatedAt, expected.updatedAt) ||
           !Equal.equals(thread.modelSelection, expected.selection) ||

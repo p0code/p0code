@@ -35,6 +35,7 @@ type Target = Pick<
   | "pendingRuntimeRequest"
   | "pendingBackgroundTasks"
   | "runningSubagentCount"
+  | "handoff"
   | "archivedAt"
   | "deletedAt"
 >;
@@ -49,6 +50,7 @@ export function accountSelection(
   const selection = target.modelSelection;
   if (
     !settings.agentAccountSwitchingEnabled ||
+    (target.handoff !== undefined && target.handoff.state !== "failed") ||
     target.deletedAt !== null ||
     target.archivedAt !== null ||
     target.activeRunId !== null ||

@@ -79,6 +79,19 @@ it.each(["codex", "claudeAgent", "antigravity"])("changes only the instance for 
   });
 });
 
+it("refuses pending moves and read-only local copies but allows a failed move", () => {
+  const { settings, source, destination } = fixture();
+  const move = { handoffId: "move", environmentId: EnvironmentId.make("remote"), label: "Remote" };
+  const select = (handoff: OrchestrationV2ThreadShell["handoff"]) =>
+    accountSelection(settings, { ...target, handoff }, second, [source, destination], 0);
+  expect(select({ ...move, state: "pending" })).toBeNull();
+  expect(select({ ...move, state: "departing" })).toBeNull();
+  expect(
+    select({ ...move, state: "departed", threadId: ThreadId.make("remote-thread") }),
+  ).toBeNull();
+  expect(select({ ...move, state: "failed", lastError: "offline" })?.instanceId).toBe(second);
+});
+
 it("requires opt-in, an idle target and an allowlisted driver", () => {
   for (const kind of ["codex", "cursor"]) {
     const { settings, source, destination } = fixture(kind);
