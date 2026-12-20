@@ -2,6 +2,7 @@ import {
   type ScreenShareDelivery,
   ScreenShareRelayError,
   type ScreenShareRole,
+  type ScreenShareSendInput,
   ScreenShareSessionId,
 } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
@@ -156,7 +157,7 @@ it.effect("ends active sessions when sharing is disabled and refuses later peers
 
     const gone = yield* failureReason(
       relay.send(
-        { sessionId, to: "viewer", signal: { type: "end", reason: "host-stopped" } },
+        { sessionId, to: "viewer", signal: { type: "end", reason: "host-declined" } },
         "host-auth",
       ),
     );
@@ -179,5 +180,60 @@ it.effect("limits how many signals one session may carry", () =>
     );
     for (let i = 0; i < ScreenShareRelay.MAX_SIGNALS_PER_SESSION; i++) yield* send;
     assert.strictEqual(yield* failureReason(send), "rate-limited");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("forbids peers from forging relay-only end reasons", () =>
+  Effect.gen(function* () {
+    const relay = yield* ScreenShareRelay.make;
+    const host = yield* listen(relay, "host", "host-auth");
+    yield* listen(relay, "viewer", "viewer-auth");
+    for (const reason of [
+      "host-stopped",
+      "viewer-disconnected",
+      "relay-closed",
+      "sharing-disabled",
+    ] as const) {
+      const forged = {
+        sessionId,
+        to: "host",
+        signal: { type: "end", reason },
+      } as unknown as ScreenShareSendInput;
+      assert.strictEqual(yield* failureReason(relay.send(forged, "viewer-auth")), "invalid-signal");
+    }
+    yield* relay.send(
+      { sessionId, to: "host", signal: { type: "end", reason: "viewer-left" } },
+      "viewer-auth",
+    );
+    const delivered = yield* Queue.take(host.received);
+    assert.deepStrictEqual(delivered.signal, { type: "end", reason: "viewer-left" });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("resets the signal budget when the viewer leaves for the next viewer", () =>
+  Effect.gen(function* () {
+    const relay = yield* ScreenShareRelay.make;
+    const host = yield* listen(relay, "host", "host-auth");
+    const viewer = yield* listen(relay, "viewer", "viewer-auth");
+    const join: ScreenShareSendInput = {
+      sessionId,
+      to: "host",
+      signal: { type: "join", viewerName: "Sam" },
+    };
+    for (let i = 0; i < ScreenShareRelay.MAX_SIGNALS_PER_SESSION; i++) {
+      yield* relay.send(join, "viewer-auth");
+      yield* Queue.take(host.received);
+    }
+    assert.strictEqual(yield* failureReason(relay.send(join, "viewer-auth")), "rate-limited");
+
+    yield* Fiber.interrupt(viewer.fiber);
+    const dropped = yield* Queue.take(host.received);
+    assert.deepStrictEqual(dropped.signal, { type: "end", reason: "viewer-disconnected" });
+
+    const again = yield* listen(relay, "viewer", "viewer-auth");
+    yield* relay.send(join, "viewer-auth");
+    const delivered = yield* Queue.take(host.received);
+    assert.deepStrictEqual(delivered.signal, { type: "join", viewerName: "Sam" });
+    yield* Fiber.interrupt(again.fiber);
   }).pipe(Effect.scoped),
 );

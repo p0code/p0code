@@ -338,6 +338,11 @@ export function openShare(preload: string) {
   wc.ipc.handle("share-request", (_, raw: unknown) =>
     !win.isDestroyed() ? control?.request(raw) : undefined,
   );
+  wc.ipc.handle("share-relay-host", () => {
+    if (win.isDestroyed()) return { ok: false, message: "The sharing panel is closed." };
+    closeRelay();
+    return screenSharePairing.createHostCode();
+  });
   wc.ipc.handle("share-relay-subscribe", (_, raw: unknown) => {
     if (win.isDestroyed()) return { ok: false, message: "The sharing panel is closed." };
     closeRelay();

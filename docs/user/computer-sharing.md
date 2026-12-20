@@ -6,8 +6,8 @@ Open **View → Share computer…** on both computers. Sharing starts off. This 
 
 Both desktop clients must be signed in to the same environment, and the environment's owner turns on **Settings → Labs → Screen sharing**. This is opt-in and off by default.
 
-1. On the host, choose **Host with sign-in** and send the short share code to the viewer.
-2. On the viewer, enter the share code and a name under **Join with sign-in** and choose **Join with sign-in**.
+1. On the host, choose **Host with sign-in** and send the short share code to the viewer. The code names the host's environment.
+2. On the viewer, make sure that environment is already connected on this computer, then enter the share code and a name under **Join with sign-in** and choose **Join with sign-in**. Other connected environments are never tried as a fallback.
 3. The host sees the request with the viewer's name and a short tag for their signed-in session. Choose **Accept viewer** to continue, or **Decline**. Nothing is shared until the host accepts.
 4. The host selects a window or screen and clicks **Allow viewing**, then optionally grants control as described below.
 
@@ -42,4 +42,4 @@ Use only IDs from the latest snapshot. Fill accepts up to 2,000 UTF-16 code unit
 
 After the host grants control, the viewer panel can optionally choose one local full-access/default p0code agent thread and click **Allow agent**. This is viewer consent for that thread only; it does not approve any action on the host. The thread's `computer_use` tool then sends `snapshot`, `press`, `fill` and `scroll_into_view` steps to the host through the paired viewer, and the host asks locally for every action as above. The thread cannot start or stop host control, choose the host app, or switch to another app.
 
-Plan mode permits only snapshots. Switching to Plan while a mutation is pending cancels the request and ends control. The host and viewer must approve access again before the agent can take another snapshot. **Stop agent**, the viewer's **Stop** or closing the panel, the host ending control, and any disconnect revoke the grant immediately; late replies are discarded. Until the viewer backend restarts, a thread whose shared-computer grant ended does not fall back to the viewer's own desktop controls. Choose the thread again after the host grants control to allow it once more.
+Plan mode permits only snapshots. Switching to Plan while a mutation is pending cancels the request and ends control. Return the thread to Default mode, then ask the host and viewer to approve access again. **Stop agent**, the viewer's **Stop** or closing the panel, the host ending control, and any disconnect revoke the grant immediately; late replies are discarded. Until the viewer backend restarts, a thread whose shared-computer grant ended does not fall back to the viewer's own desktop controls. Choose the thread again after the host grants control to allow it once more.

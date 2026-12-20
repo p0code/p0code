@@ -1,5 +1,11 @@
 import { expect, it, vi, beforeEach } from "vite-plus/test";
-import type { ComputerUseReply, ComputerUseRequest } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ComputerUseReply,
+  type ComputerUseRequest,
+  type ScreenShareRelayCommand,
+} from "@t3tools/contracts";
+import { decodeScreenShareCode } from "./ScreenShareCode.ts";
 import type { Controller } from "./ShareControl.ts";
 import {
   cancelShareAgentStep,
@@ -300,7 +306,8 @@ it("ends video on backend disconnect and keeps the controller available for a ne
 });
 
 it("forwards share-panel relay signals to the main renderer and unsubscribes on close", async () => {
-  const commands: Array<{ type: string; subscriptionId?: string }> = [];
+  const environmentId = EnvironmentId.make("environment-secondary");
+  const commands: ScreenShareRelayCommand[] = [];
   const detach = screenSharePairing.attachRenderer((command) => commands.push(command));
   try {
     openShare("/preload.cjs");
@@ -308,12 +315,38 @@ it("forwards share-panel relay signals to the main renderer and unsubscribes on 
     const wc = win.webContents;
     const subscribed = await wc.ipc.handlers.get("share-relay-subscribe")?.(
       {},
-      { sessionId: "abcdefghijklmnopqrstuv", role: "host" },
+      {
+        sessionId: "abcdefghijklmnopqrstuv",
+        role: "host",
+        environmentId,
+      },
     );
     expect(subscribed).toEqual({ ok: true });
     const command = commands.find((entry) => entry.type === "subscribe");
-    expect(command).toBeDefined();
-    if (command?.subscriptionId === undefined) return;
+    expect(command).toMatchObject({
+      type: "subscribe",
+      environmentId,
+      input: { sessionId: "abcdefghijklmnopqrstuv", role: "host" },
+    });
+    if (command?.type !== "subscribe") return;
+
+    const sent = wc.ipc.handlers.get("share-relay-send")?.(
+      {},
+      {
+        sessionId: "abcdefghijklmnopqrstuv",
+        to: "viewer",
+        signal: { type: "offer", sdp: "v=0" },
+      },
+    );
+    const sendCommand = commands.find((entry) => entry.type === "send");
+    expect(sendCommand).toMatchObject({ type: "send", environmentId });
+    if (sendCommand?.type !== "send") return;
+    screenSharePairing.receive({
+      type: "send-result",
+      requestId: sendCommand.requestId,
+      ok: true,
+    });
+    await expect(sent).resolves.toEqual({ ok: true });
 
     screenSharePairing.receive({
       type: "delivery",
@@ -331,6 +364,39 @@ it("forwards share-panel relay signals to the main renderer and unsubscribes on 
       subscriptionId: command.subscriptionId,
     });
   } finally {
+    detach();
+  }
+});
+
+it("issues a host share code for the connected environment chosen by the renderer", async () => {
+  const environmentId = EnvironmentId.make("environment-secondary");
+  const commands: ScreenShareRelayCommand[] = [];
+  const detach = screenSharePairing.attachRenderer((command) => commands.push(command));
+  try {
+    openShare("/preload.cjs");
+    const win = electron.windows[0]!;
+    const wc = win.webContents;
+    const pending = wc.ipc.handlers.get("share-relay-host")?.({}) as Promise<{
+      ok: boolean;
+      code?: string;
+      environmentId?: string;
+    }>;
+    const command = commands[0];
+    expect(command?.type).toBe("host-environment");
+    if (command?.type !== "host-environment") return;
+    screenSharePairing.receive({
+      type: "host-environment-result",
+      requestId: command.requestId,
+      environmentId,
+    });
+    const issued = await pending;
+    expect(issued.ok).toBe(true);
+    expect(issued.environmentId).toBe(environmentId);
+    expect(issued.code).toBeDefined();
+    const decoded = decodeScreenShareCode(issued.code ?? "");
+    expect(decoded?.environmentId).toBe(environmentId);
+  } finally {
+    electron.windows[0]?.destroy();
     detach();
   }
 });

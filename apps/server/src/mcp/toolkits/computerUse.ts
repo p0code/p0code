@@ -119,7 +119,7 @@ export const layer = Access.toLayer(
                     Effect.fail(
                       Option.isSome(event)
                         ? remoteDenied(
-                            "This thread switched to Plan mode, so shared computer control stopped. Ask the host and viewer to grant access again before taking another snapshot.",
+                            "This thread switched to Plan mode, so shared computer control stopped. Return to Default mode and ask the host and viewer to grant access again.",
                           )
                         : unavailable(),
                     ),
