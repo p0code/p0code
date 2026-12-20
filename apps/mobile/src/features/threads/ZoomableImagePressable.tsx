@@ -30,15 +30,15 @@ type ZoomableImagePressableProps = Omit<ComponentProps<typeof Pressable>, "child
 };
 
 /**
- * Inline chat image that pinch-zooms in place on iOS. Key it by image source so a
+ * Inline chat image that pinch-zooms in place on iOS and Android. Key it by image source so a
  * new source starts at fit; ordinary rerenders keep the zoom and offset.
  */
 export function ZoomableImagePressable(props: ZoomableImagePressableProps) {
-  if (Platform.OS !== "ios") return <Pressable {...props} />;
-  return <IosZoomableImagePressable {...props} />;
+  if (Platform.OS !== "ios" && Platform.OS !== "android") return <Pressable {...props} />;
+  return <NativeZoomableImagePressable {...props} />;
 }
 
-function IosZoomableImagePressable({
+function NativeZoomableImagePressable({
   children,
   onTouchStart,
   onPress,

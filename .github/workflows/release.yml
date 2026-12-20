@@ -535,6 +535,78 @@ jobs:
       resource_key: linux-arm64
       cli_archive: true
 
+  build_android:
+    name: Build signed Android APK
+    needs: [preflight]
+    if: ${{ vars.ANDROID_SIGNING_CERT_SHA256 != '' && !cancelled() && needs.preflight.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.preflight.outputs.ref }}
+          submodules: true
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-deps
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+      # Android-only screens (pairing, T3 Connect, Termux) are skipped by the
+      # iOS-platform mobile tests in the Test job.
+      - name: Test Android pairing screens
+        working-directory: apps/mobile
+        env:
+          T3_MOBILE_TEST_PLATFORM: android
+        run: >-
+          vp test run src/features/connection src/features/local-agent
+          src/features/keyboard/keyboardControllerState.test.tsx
+      - name: Build and test the shared mobile client
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          P0CODE_BUILD_NUMBER="$GITHUB_RUN_NUMBER" apps/mobile/scripts/build-apk.sh
+      - name: Sign and verify APK
+        working-directory: apps/mobile
+        env:
+          SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/p0code.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "${ANDROID_KEYSTORE_BASE64:?Missing Android release key}" | base64 --decode > "$key"
+          apk="p0code-$RELEASE_VERSION.apk"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          signer="$tools/apksigner"
+          "$signer" sign --ks "$key" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
+          # Uncompressed native libraries in the final signed APK must sit on
+          # 16 KB boundaries to load on 16 KB page-size devices.
+          "$tools/zipalign" -c -P 16 4 "$apk" || {
+            echo "::error::Release APK is not 16 KB aligned"
+            exit 1
+          }
+          certs=$("$signer" verify --verbose --print-certs "$apk")
+          grep -qx "Number of signers: 1" <<< "$certs"
+          digest=$(sed -n 's/^.* certificate SHA-256 digest: //p' <<< "$certs")
+          [[ "$digest" =~ ^[[:xdigit:]]{64}$ && "${digest,,}" == "${SIGNING_CERT_SHA256,,}" ]] || {
+            echo "::error::APK certificate differs from ANDROID_SIGNING_CERT_SHA256"
+            exit 1
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-apk
+          path: apps/mobile/p0code-*.apk
+          if-no-files-found: error
+
   build_p0server:
     name: Build p0server Linux binaries
     needs: [preflight]
@@ -606,8 +678,9 @@ jobs:
         desktop_linux_x64,
         desktop_linux_arm64,
         build_p0server,
+        build_android,
       ]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.build_p0server.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.build_p0server.result == 'success' && (needs.build_android.result == 'success' || (vars.ANDROID_SIGNING_CERT_SHA256 == '' && needs.build_android.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -647,6 +720,13 @@ jobs:
           merge-multiple: true
           path: release-assets
 
+      - name: Download signed Android APK
+        if: needs.build_android.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-apk
+          path: release-assets
+
       - name: Download p0server assets
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -683,7 +763,7 @@ jobs:
             echo "No CLI archives were produced." >&2
             exit 1
           fi
-          sha256sum "${archives[@]}" p0s-linux-*.tar.gz p0s-install.sh *.dmg *.zip *.AppImage *.deb *.rpm > SHA256SUMS
+          sha256sum "${archives[@]}" p0s-linux-*.tar.gz p0s-install.sh *.dmg *.zip *.AppImage *.deb *.rpm *.apk > SHA256SUMS
           cat SHA256SUMS
 
       # Updater manifests (`latest*.yml` / `nightly*.yml`) and blockmaps are
@@ -700,6 +780,7 @@ jobs:
             echo 'release-assets/*.AppImage'
             echo 'release-assets/*.deb'
             echo 'release-assets/*.rpm'
+            if compgen -G 'release-assets/*.apk' > /dev/null; then echo 'release-assets/*.apk'; fi
             echo 'release-assets/*.blockmap'
             echo 'release-assets/*.yml'
             echo 'release-assets/*.tar.gz'

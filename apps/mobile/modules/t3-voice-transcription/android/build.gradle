@@ -31,3 +31,9 @@ tasks.withType(Test).configureEach {
     languageVersion = JavaLanguageVersion.of(21)
   }
 }
+
+// ML Kit alpha2 carries Kotlin 2.4 metadata while Expo SDK 58 pins 2.2.
+// Keep this workaround local to the speech module until Expo catches up.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+  compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
+}

@@ -105,7 +105,6 @@ import {
 } from "react";
 import {
   AppState,
-  Keyboard,
   Platform,
   useWindowDimensions,
   View,
@@ -118,6 +117,7 @@ import {
   useKeyboardState,
   useReanimatedKeyboardAnimation,
 } from "react-native-keyboard-controller";
+import { dismissKeyboard } from "../keyboard/dismissKeyboard";
 import Animated, {
   Easing,
   FadeInDown,
@@ -498,7 +498,7 @@ function ThreadDetailBody(
     enabled: deviceSupportEnabled,
   });
   const openDevicePreview = () => {
-    Keyboard.dismiss();
+    dismissKeyboard();
     if (
       openInspector(
         { environmentId: props.environmentId, threadId: props.selectedThread.id },
@@ -519,7 +519,7 @@ function ThreadDetailBody(
     enabled: serverBrowserEnabled,
   });
   const openBrowserPreview = (tabId?: string) => {
-    Keyboard.dismiss();
+    dismissKeyboard();
     navigation.navigate("ThreadBrowserPreview", {
       environmentId: props.environmentId,
       threadId: props.selectedThread.id,
@@ -855,7 +855,7 @@ function ThreadDetailBody(
         .map((item) => item.label)
         .join(", ")}`,
       onOpen: () => {
-        Keyboard.dismiss();
+        dismissKeyboard();
         navigation.navigate("ThreadBackgroundWork", {
           environmentId: props.environmentId,
           threadId: props.selectedThread.id,
@@ -1000,7 +1000,7 @@ function ThreadDetailBody(
           ? gt`Open approval from ${{ title: childInput.title }}`
           : gt`Open question from ${{ title: childInput.title }}`,
         onPress: () => {
-          Keyboard.dismiss();
+          dismissKeyboard();
           openLinkedThread({ environmentId: childInput.environmentId, threadId: childInput.id });
         },
       };
@@ -1030,7 +1030,7 @@ function ThreadDetailBody(
             ? `${goalPresentation.title}: ${goalPresentation.objective}`
             : `${goalPresentation.title}, ${goalPresentation.usage}: ${goalPresentation.objective}`,
         onPress: () => {
-          Keyboard.dismiss();
+          dismissKeyboard();
           setGoalSheetThreadKey(selectedThreadKey);
         },
         actions: goalActions,
@@ -1357,7 +1357,7 @@ function ThreadDetailBody(
     if (userInputCollapsed) {
       setUserInputToggle({ requestId: activeUserInputRequestId, collapsed: false });
     } else {
-      Keyboard.dismiss();
+      dismissKeyboard();
       setUserInputToggle({ requestId: activeUserInputRequestId, collapsed: true });
     }
   };
@@ -1878,7 +1878,7 @@ function ThreadDetailBody(
                     onScrollToEnd={handleScrollToEnd}
                     agents={agentsSegment}
                     onOpenAgents={() => {
-                      Keyboard.dismiss();
+                      dismissKeyboard();
                       if (props.onOpenAgentsInspector) {
                         props.onOpenAgentsInspector();
                         return;
@@ -1890,7 +1890,7 @@ function ThreadDetailBody(
                     }}
                     queuedCount={queuedCount}
                     onOpenQueue={() => {
-                      Keyboard.dismiss();
+                      dismissKeyboard();
                       navigation.navigate("ThreadQueue", {
                         environmentId: props.environmentId,
                         threadId: props.selectedThread.id,

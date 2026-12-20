@@ -46,6 +46,7 @@ import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
+import { useModalDismissal } from "./useModalDismissal";
 import { useServerConfigs, useThreadShell } from "../../state/entities";
 import {
   useProfileProjects,
@@ -254,9 +255,7 @@ export function CommandPalette(props: {
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
   const [now] = useState(() => Date.now());
   const [selection, setSelection] = useState<string | null>(null);
-  const [visible, setVisible] = useState(true);
-  const pendingAction = useRef<(() => void) | null>(null);
-  const closing = useRef(false);
+  const { visible, close, onDismiss } = useModalDismissal(props.onClose);
   const inputRef = useRef<TextInputInstance>(null);
   const listRef = useRef<LegendListRef>(null);
   const { width, height } = useWindowDimensions();
@@ -655,34 +654,6 @@ export function CommandPalette(props: {
     }
   }, [selectedIndex, selectedKey]);
 
-  const dismissed = useRef(false);
-  const dismissFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handleDismissed = () => {
-    if (dismissFallback.current !== null) clearTimeout(dismissFallback.current);
-    dismissFallback.current = null;
-    if (dismissed.current) return;
-    dismissed.current = true;
-    // Present navigation sheets only after UIKit has dismissed this modal.
-    props.onClose();
-    pendingAction.current?.();
-  };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the dismiss fallback timer on unmount
-  useEffect(
-    () => () => {
-      if (dismissFallback.current !== null) clearTimeout(dismissFallback.current);
-    },
-    [],
-  );
-
-  function close(run?: () => void) {
-    if (closing.current) return;
-    closing.current = true;
-    pendingAction.current = run ?? null;
-    setVisible(false);
-    // iOS may drop onDismiss during presentation or competing sheets; a fallback clears stale palette state.
-    dismissFallback.current = setTimeout(handleDismissed, 400);
-  }
-
   function onCommand(command: HardwareKeyboardCommand) {
     if (command === "commandPalette" || command === "paletteDismiss") {
       close();
@@ -704,7 +675,7 @@ export function CommandPalette(props: {
       animationType="fade"
       onShow={() => inputRef.current?.focus()}
       onRequestClose={() => close()}
-      onDismiss={handleDismissed}
+      onDismiss={onDismiss}
     >
       <GestureHandlerRootView className="flex-1">
         <T3KeyboardCommands enabledCommands={PALETTE_COMMANDS} onCommand={onCommand}>

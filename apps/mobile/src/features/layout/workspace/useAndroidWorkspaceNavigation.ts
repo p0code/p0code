@@ -1,3 +1,4 @@
+import { dismissKeyboard } from "../../keyboard/dismissKeyboard";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { useCallback } from "react";
 import { BackHandler, Keyboard, Platform } from "react-native";
@@ -18,7 +19,7 @@ export function useAndroidWorkspaceBack() {
     useCallback(() => {
       if (Platform.OS !== "android") return;
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-        if (Keyboard.isVisible()) Keyboard.dismiss();
+        if (Keyboard.isVisible()) dismissKeyboard();
         else goBack();
         return true;
       });

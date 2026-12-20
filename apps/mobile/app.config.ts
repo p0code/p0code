@@ -15,6 +15,14 @@ Object.assign(process.env, repoEnv);
 process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
+const apk = repoEnv.P0CODE_APK;
+if (apk !== undefined && (APP_VARIANT !== "production" || !["debug", "release"].includes(apk))) {
+  throw new Error("P0CODE_APK must be debug or release on the production variant.");
+}
+const apkBuild = Number(repoEnv.P0CODE_BUILD_NUMBER);
+if (apk && (!Number.isSafeInteger(apkBuild) || apkBuild < 1 || apkBuild > 2100000000)) {
+  throw new Error("Set P0CODE_BUILD_NUMBER to a positive Android version code.");
+}
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
@@ -374,7 +382,12 @@ const config: ExpoConfig = {
   },
   android: {
     icon: variant.assets.appIcon,
-    package: appIdentifiers.androidPackage,
+    package: apk
+      ? apk === "debug"
+        ? "dev.p0code.mobile.debug"
+        : "dev.p0code.mobile"
+      : appIdentifiers.androidPackage,
+    ...(apk ? { versionCode: apkBuild, allowBackup: false } : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
@@ -407,6 +420,7 @@ const config: ExpoConfig = {
     favicon: variant.assets.appIcon,
   },
   plugins: [
+    ...(apk ? ["./plugins/withStandaloneApk.cjs"] : []),
     "expo-asset",
     [
       "expo-font",
