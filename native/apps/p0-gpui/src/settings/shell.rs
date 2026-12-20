@@ -589,6 +589,13 @@ impl P0App {
             if searching && !rail && !named {
                 let hits = self.setting_hits(section, query);
                 let mut found = div()
+                    .id(SharedString::from(format!("settings-hits-{target}")))
+                    .cursor_pointer()
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.select_settings_section(target, cx)),
+                    )
+                    .hover(|style| style.bg(palette.sidebar_row_hover))
+                    .rounded(px(tokens::CONTROL_RADIUS))
                     .flex()
                     .flex_col()
                     .pl(px(tokens::SIDEBAR_ROW_CONTENT_INSET + 24.0))
