@@ -58,7 +58,23 @@ host kernel.
    there. Confirm you can follow the thread from the second device before turning
    off the original computer. Existing local turns stay on the original host.
 
-## Get changes back
+## Monitor sandboxes
+
+List sandboxes on a host, check container, server and relay readiness, or inspect
+container logs without dropping to raw Docker commands:
+
+```sh
+scripts/sandbox.sh workers list
+scripts/sandbox.sh workers status demo
+scripts/sandbox.sh workers logs demo --tail 100
+scripts/sandbox.sh workers logs demo --follow
+```
+
+`status` reports the container state, source commit, restart count or OOM/exit
+code when stopped, whether the inner p0code server answers health checks, and the
+relay status JSON (including `publicOrigin`).
+
+## Get changes back and clean up
 
 Pause edits first. Export includes everything in the project folder, including
 new secrets and generated files. Save the archive privately and review it in a
@@ -71,6 +87,19 @@ scripts/sandbox.sh workers stop demo
 ```
 
 Stopping preserves the home volume. Start again with `scripts/sandbox.sh workers start demo`.
-Before permanently removing the container and its anonymous volume, back up work,
-unlink the relay in Sharing & access and sign out of providers. Removing the volume
-also deletes the sandbox's threads. The Docker container name is `p0-sandbox-demo`.
+
+To disconnect the relay without deleting the sandbox, run:
+
+```sh
+scripts/sandbox.sh workers unlink demo
+```
+
+Before permanently removing a sandbox and its anonymous home volume, export your
+work and sign out of providers in `shell`. Removing the volume also deletes the
+sandbox's threads and project copy. `remove` unlinks the relay if running, asks
+for confirmation (or accepts `--yes`), and deletes the container and its anonymous
+volume (`p0-sandbox-demo`):
+
+```sh
+scripts/sandbox.sh workers remove demo
+```
