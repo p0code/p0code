@@ -1995,7 +1995,13 @@ describe("DeployService", () => {
         {
           ...shadowingBuiltin,
           cli: {
-            status: () => Effect.succeed({ state: "signed-out" }),
+            status: (subject) =>
+              Effect.succeed({
+                state: "signed-in",
+                label: "Test Team",
+                teamId: "team_test",
+                matchesAccount: subject === "test-subject",
+              }),
             install: () => Effect.void,
             login: (onAuthorize) =>
               Effect.sync(() => onAuthorize("https://vercel.com/oauth/device?user_code=TEST-CODE")),
@@ -2050,6 +2056,13 @@ describe("DeployService", () => {
             (yield* deploy.overviewWithOtherProfiles).otherProfileAccounts?.[0]?.profileIds,
             [WORK],
           );
+          assert.deepStrictEqual(yield* deploy.cliStatus("fake-deploy", account.id), {
+            state: "signed-in",
+            label: "Test Team",
+            teamId: "team_test",
+            matchesAccount: true,
+          });
+
           yield* setActiveProfile(null);
           assert.notInclude(JSON.stringify({ account, events }), TOKEN);
         }),

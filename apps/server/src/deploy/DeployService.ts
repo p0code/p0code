@@ -103,7 +103,10 @@ export class DeployService extends Context.Service<
   {
     readonly overview: Effect.Effect<DeployOverview, DeployError>;
     readonly overviewWithOtherProfiles: Effect.Effect<DeployOverview, DeployError>;
-    readonly cliStatus: (pluginId: string) => Effect.Effect<DeployCliStatus, DeployError>;
+    readonly cliStatus: (
+      pluginId: string,
+      accountId?: string,
+    ) => Effect.Effect<DeployCliStatus, DeployError>;
     readonly cliInstall: (pluginId: string) => Effect.Effect<DeployCliStatus, DeployError>;
     readonly cliLogin: (
       input: DeployCliLoginInput,
@@ -810,9 +813,13 @@ const make = Effect.gen(function* () {
   });
 
   return DeployService.of({
-    cliStatus: Effect.fn("DeployService.cliStatus")(function* (pluginId) {
+    cliStatus: Effect.fn("DeployService.cliStatus")(function* (pluginId, accountId) {
       const cli = yield* requireCli(pluginId);
-      return yield* cli.status();
+      const account = yield* requireCliAccount({
+        pluginId,
+        ...(accountId === undefined ? {} : { accountId }),
+      });
+      return yield* cli.status(account?.cliSubject);
     }),
     cliInstall: Effect.fn("DeployService.cliInstall")(function* (pluginId) {
       const cli = yield* requireCli(pluginId);

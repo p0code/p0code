@@ -51,7 +51,10 @@ export function DeployCliSignIn({
   const [linkFailed, setLinkFailed] = useState(false);
   const status = useEnvironmentQuery(
     canLink && attemptId === null
-      ? deployEnvironment.cliStatus({ environmentId, input: { pluginId } })
+      ? deployEnvironment.cliStatus({
+          environmentId,
+          input: { pluginId, ...(accountId === undefined ? {} : { accountId }) },
+        })
       : null,
   );
   const login = useEnvironmentQuery(
@@ -94,7 +97,7 @@ export function DeployCliSignIn({
     onActiveChange?.(false);
   };
 
-  const linkSession = async () => {
+  const linkSession = async (reconnect: boolean) => {
     setLinking(true);
     setLinkFailed(false);
     onActiveChange?.(true);
@@ -103,7 +106,7 @@ export function DeployCliSignIn({
       input: {
         pluginId,
         auth: "cli",
-        ...(accountId === undefined ? {} : { accountId }),
+        ...(reconnect && accountId !== undefined ? { accountId } : {}),
       },
     });
     setLinking(false);
@@ -214,6 +217,7 @@ export function DeployCliSignIn({
 
   const unavailable = status.error || detected?.state === "error" || detected?.state === "missing";
   const signedIn = detected?.state === "signed-in";
+  const identityMismatch = accountId !== undefined && signedIn && detected.matchesAccount === false;
   const description = !canLink
     ? gt`This connection can view deploy accounts but cannot change them.`
     : installing
@@ -222,11 +226,13 @@ export function DeployCliSignIn({
         ? gt`${{ cli }} isn't installed on the deploy host.`
         : unavailable
           ? gt`Could not check the ${{ cli }} CLI on the deploy host.`
-          : signedIn
-            ? gt`The ${{ cli }} CLI is signed in as ${{ account: detected.label }} on the deploy host.`
-            : detected?.state === "signed-out"
-              ? gt`Sign in on the deploy host.`
-              : gt`Checking the ${{ cli }} CLI…`;
+          : signedIn && identityMismatch
+            ? gt`The ${{ cli }} CLI is signed in as ${{ account: detected.label }}, not the account linked here.`
+            : signedIn
+              ? gt`The ${{ cli }} CLI is signed in as ${{ account: detected.label }} on the deploy host.`
+              : detected?.state === "signed-out"
+                ? gt`Sign in on the deploy host.`
+                : gt`Checking the ${{ cli }} CLI…`;
 
   return (
     <ProviderAccountRow
@@ -259,6 +265,24 @@ export function DeployCliSignIn({
                   <T>Check again</T>
                 </Button>
               </>
+            ) : signedIn && identityMismatch ? (
+              <>
+                <Button
+                  size="sm"
+                  disabled={!canLogin || detected === null || linking}
+                  onClick={signIn}
+                >
+                  {gt`Sign in to the linked account`}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={linking}
+                  onClick={() => void linkSession(false)}
+                >
+                  {gt`Add as separate account`}
+                </Button>
+              </>
             ) : (
               <>
                 {signedIn ? (
@@ -266,7 +290,7 @@ export function DeployCliSignIn({
                     size="sm"
                     variant="outline"
                     disabled={linking}
-                    onClick={() => void linkSession()}
+                    onClick={() => void linkSession(true)}
                   >
                     {accountId ? gt`Reconnect with this account` : gt`Use this account`}
                   </Button>
@@ -277,7 +301,7 @@ export function DeployCliSignIn({
                   disabled={!canLogin || detected === null || linking}
                   onClick={signIn}
                 >
-                  {signedIn ? gt`Change account` : gt`Sign in`}
+                  {signedIn ? (accountId ? gt`Sign in again` : gt`Change account`) : gt`Sign in`}
                 </Button>
               </>
             )}
