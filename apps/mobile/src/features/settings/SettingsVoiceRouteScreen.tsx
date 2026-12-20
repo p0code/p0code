@@ -33,7 +33,7 @@ import {
   voiceGrantAtom,
   hasEnvironmentVoiceCapture,
 } from "../voice-input/voiceDestination";
-import { LocalModelChoice } from "./VoiceModelSection";
+import { LocalModelChoice, ModelMemorySection } from "./VoiceModelSection";
 import { CloudVoiceChoice } from "./CloudVoiceSection";
 import type { VoiceGrant } from "../voice-input/voiceGrantStorage";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -329,14 +329,20 @@ export function SettingsVoiceRouteScreen() {
           ) : null}
         </SettingsSection>
         {hasEnvironmentVoiceCapture && methodEnvironment ? (
-          <EnvironmentMethodSection
-            environment={methodEnvironment}
-            grant={grant}
-            cloudOpen={cloudSheet === methodEnvironment.environmentId}
-            onCloudOpenChange={(open) =>
-              setCloudSheet(open ? methodEnvironment.environmentId : null)
-            }
-          />
+          <>
+            <EnvironmentMethodSection
+              environment={methodEnvironment}
+              grant={grant}
+              cloudOpen={cloudSheet === methodEnvironment.environmentId}
+              onCloudOpenChange={(open) =>
+                setCloudSheet(open ? methodEnvironment.environmentId : null)
+              }
+            />
+            <ModelMemorySection
+              environmentId={methodEnvironment.environmentId}
+              label={methodEnvironment.label}
+            />
+          </>
         ) : null}
         {!grant && transcriber === null ? (
           <Text className="px-2 text-sm text-foreground-muted">{m(UNAVAILABLE_EXPLANATION)}</Text>
