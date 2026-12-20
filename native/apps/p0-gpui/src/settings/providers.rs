@@ -725,14 +725,13 @@ impl P0App {
                     .into_any_element(),
             ],
         );
-        let runtime = divided(
-            palette,
-            vec![
-                self.row(palette, "Binary path", "")
-                    .control(ui::input(&binary, 224.0))
-                    .into_any_element(),
-            ],
-        );
+        let mut runtime_rows = vec![
+            self.row(palette, "Binary path", "")
+                .control(ui::input(&binary, 224.0))
+                .into_any_element(),
+        ];
+        runtime_rows.extend(self.usage_access_row(provider, settings, palette, cx));
+        let runtime = divided(palette, runtime_rows);
 
         let mut models: Vec<AnyElement> = provider
             .models

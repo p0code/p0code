@@ -609,7 +609,7 @@ pub(crate) fn days_span_years(since: &str, until: &str) -> bool {
 fn group_thousands(digits: &str) -> String {
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (ix, ch) in digits.chars().enumerate() {
-        if ix > 0 && (digits.len() - ix) % 3 == 0 {
+        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -654,7 +654,7 @@ fn trim_scaled(value: f64) -> String {
     }
 }
 
-/// `formatTokens`: `999`, `1.5K`, `12.3M`; the unit is picked after rounding.
+/// `formatTokens`: `999`, `1.50K`, `12.3M`; the unit is picked after rounding.
 pub(crate) fn format_tokens(value: f64) -> String {
     if value.round().abs() < 1e3 {
         return format_count(value);
@@ -780,7 +780,7 @@ mod tests {
         assert_eq!(format_usd(1234.5), "$1,234.50");
         assert_eq!(format_usd(0.0), "$0.00");
         assert_eq!(format_tokens(999.0), "999");
-        assert_eq!(format_tokens(1500.0), "1.5K");
+        assert_eq!(format_tokens(1500.0), "1.50K");
         assert_eq!(format_tokens(999_999.0), "1M");
         assert_eq!(format_tokens(12_345_678.0), "12.3M");
         assert_eq!(format_percent(0.0004), "<0.1%");

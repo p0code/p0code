@@ -234,6 +234,8 @@ impl P0App {
                 // A held Escape that closed a menu inside must not close the page too.
                 if event.keystroke.key == "escape" && !event.is_held {
                     this.close_modal(cx);
+                } else if this.view == View::Usage && !event.is_held {
+                    this.usage_shortcut(event, cx);
                 }
             }))
             .child(content);

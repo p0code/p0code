@@ -19,7 +19,7 @@ use super::view::{segment_option, segmented, text_size};
 use crate::app::P0App;
 use crate::composer::provider_icon;
 use crate::motion::{self, Hint as _};
-use crate::settings::{ui, web_control, web_url};
+use crate::settings::ui;
 use crate::theme::AppPalette;
 
 /// The plot's height (`h-56`).
@@ -207,27 +207,11 @@ impl P0App {
             };
             return page.child(muted(text).w_full().py(px(48.0)).flex().justify_center());
         };
-        if loaded
-            .summary
-            .access_requests
-            .as_ref()
-            .is_some_and(|r| !r.is_empty())
+        let mut page = page;
+        if let Some(requests) = &loaded.summary.access_requests
+            && let Some(access) = self.usage_access(requests, palette, cx)
         {
-            let url = web_url(self.bridge.server(), "/usage");
-            return page.child(
-                div()
-                    .w_full()
-                    .py(px(48.0))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(heading(self.text("Show agent usage?")))
-                    .child(web_control(url, |url| {
-                        ui::button(palette, "usage-access-web", self.text("Open in browser"))
-                            .on_click(move |_, _, cx| crate::external::open(&url, cx))
-                    })),
-            );
+            page = page.child(access);
         }
         let merged = match &loaded.merged {
             Ok(merged) => merged,
@@ -983,7 +967,7 @@ impl P0App {
                     .iter()
                     .filter_map(|(at, t)| Some((totals::parse_instant(at)?, t)))
                     .collect();
-                rows.sort_by(|a, b| b.0.cmp(&a.0));
+                rows.sort_by_key(|a| std::cmp::Reverse(a.0));
                 rows.into_iter()
                     .map(|(at, t)| {
                         let label = match (first, last) {

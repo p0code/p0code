@@ -1,6 +1,7 @@
 //! Usage: the web's `/usage` modal. Limits, Cost and Tokens are native; Details is not yet, and
 //! says so.
 
+mod access;
 mod costs;
 mod pools;
 mod totals;
@@ -51,6 +52,7 @@ pub struct UsageUiState {
     refreshed: Option<Instant>,
     refreshing: bool,
     costs: CostsState,
+    saving_access: bool,
 }
 
 /// One period's summary, merged once when it lands.
@@ -121,6 +123,46 @@ impl P0App {
         self.open_modal(View::Usage, cx);
     }
 
+    pub(crate) fn usage_shortcut(
+        &mut self,
+        event: &gpui_kit::KeyDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::Modifiers;
+        let key = &event.keystroke;
+        let period_modifiers = if cfg!(target_os = "macos") {
+            Modifiers::command_shift()
+        } else {
+            Modifiers::control_shift()
+        };
+        if key.modifiers == Modifiers::default() {
+            let tab = match key.key.as_str() {
+                "c" => UsageTab::Cost,
+                "t" => UsageTab::Tokens,
+                "l" => UsageTab::Limits,
+                _ => return,
+            };
+            self.select_usage_tab(tab, cx);
+        } else if self.usage_ui.tab.charted()
+            && (key.modifiers == period_modifiers
+                || (key.modifiers == Modifiers::secondary_key(cx)
+                    && matches!(key.key.as_str(), "!" | "@" | "#" | "$" | "%")))
+        {
+            let index = match key.key.as_str() {
+                "1" | "!" => 0,
+                "2" | "@" => 1,
+                "3" | "#" => 2,
+                "4" | "$" => 3,
+                "5" | "%" => 4,
+                _ => return,
+            };
+            self.select_usage_period(totals::PERIODS[index].0, cx);
+        } else {
+            return;
+        }
+        cx.stop_propagation();
+    }
+
     fn select_usage_tab(&mut self, tab: UsageTab, cx: &mut Context<Self>) {
         self.usage_ui.tab = tab;
         if tab == UsageTab::Limits {
@@ -142,7 +184,7 @@ impl P0App {
 
     /// Reads the chosen period unless what it holds still covers today and is recent.
     fn ensure_usage_loaded(&mut self, cx: &mut Context<Self>) {
-        let costs = &self.usage_ui.costs;
+        let costs = &mut self.usage_ui.costs;
         if costs.loading && costs.loading_period == costs.period {
             return;
         }
@@ -151,7 +193,12 @@ impl P0App {
             .loaded
             .get(&costs.period)
             .is_some_and(|loaded| loaded.window == window && loaded.at.elapsed() < REFRESH_AFTER);
-        if !current {
+        if current {
+            costs.generation += 1;
+            costs.loading = false;
+            costs.shown = Some(costs.period);
+            costs.error = None;
+        } else {
             self.load_usage(false, cx);
         }
     }
