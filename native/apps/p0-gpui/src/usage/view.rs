@@ -17,6 +17,7 @@ use super::pools::{
     collect_notices, collect_pools, cursor_details, display_percent, display_windows, driver_label,
     external_links, millis, pace_display_percent,
 };
+use super::totals::Metric;
 use crate::app::{P0App, USAGE_SIZE};
 use crate::composer::provider_icon;
 use crate::motion::{self, Hint as _};
@@ -31,7 +32,7 @@ const LABEL_COLUMN: f32 = 176.0;
 /// Below this a bar's segments are numbered and described underneath (`@2xl/pool`).
 const WIDE_BAR: f32 = 672.0;
 
-fn text_size(el: Div, size: tokens::TextSize) -> Div {
+pub(super) fn text_size(el: Div, size: tokens::TextSize) -> Div {
     el.text_size(px(size.size))
         .line_height(px(size.line_height))
 }
@@ -459,6 +460,46 @@ fn segment(
         .into_any_element()
 }
 
+/// The web's segmented `ToggleGroup`.
+pub(super) fn segmented(palette: &AppPalette) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .gap(px(2.0))
+        .p(px(2.0))
+        .rounded(px(tokens::RADIUS_LG))
+        .bg(palette.input.opacity(0.4))
+}
+
+/// One option of [`segmented`]; the caller gives it an id and a click.
+pub(super) fn segment_option(palette: &AppPalette, selected: bool) -> Div {
+    let palette = *palette;
+    text_size(div(), tokens::TEXT_XS)
+        .h(px(24.0))
+        .px(px(10.0))
+        .flex()
+        .items_center()
+        .rounded(px(tokens::RADIUS_MD))
+        .cursor_pointer()
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
+        .text_color(if selected {
+            palette.foreground
+        } else {
+            palette.muted_foreground
+        })
+        .when(selected, |d| {
+            d.bg(if palette.dark {
+                palette.input.opacity(0.72)
+            } else {
+                palette.background
+            })
+        })
+        .when(!selected, |d| {
+            d.hover(|s| s.bg(palette.background.opacity(0.55)))
+        })
+}
+
 fn rgb_u32(rgba: u32) -> Hsla {
     gpui_kit::rgba(rgba).into()
 }
@@ -842,58 +883,35 @@ impl P0App {
         page
     }
 
-    fn usage_header(&mut self, palette: &AppPalette, cx: &mut Context<Self>) -> Div {
+    fn usage_header(&mut self, palette: &AppPalette, width: f32, cx: &mut Context<Self>) -> Div {
         let current = self.usage_ui.tab;
-        let mut tabs = div()
-            .flex_none()
-            .flex()
-            .gap(px(2.0))
-            .p(px(2.0))
-            .rounded(px(tokens::RADIUS_LG))
-            .bg(palette.input.opacity(0.4));
+        let mut tabs = segmented(palette);
         for (tab, label) in UsageTab::ALL {
             let selected = tab == current;
             tabs = tabs.child(
-                text_size(div(), tokens::TEXT_XS)
+                segment_option(palette, selected)
                     .id(SharedString::from(format!("usage-tab-{label}")))
-                    .h(px(24.0))
-                    .px(px(10.0))
-                    .flex()
-                    .items_center()
-                    .rounded(px(tokens::RADIUS_MD))
-                    .cursor_pointer()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if selected {
-                        palette.foreground
-                    } else {
-                        palette.muted_foreground
-                    })
-                    .when(selected, |d| {
-                        d.bg(if palette.dark {
-                            palette.input.opacity(0.72)
-                        } else {
-                            palette.background
-                        })
-                    })
-                    .when(!selected, |d| {
-                        d.hover(|s| s.bg(palette.background.opacity(0.55)))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.usage_ui.tab = tab;
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_usage_tab(tab, cx)))
                     .child(self.text(label)),
             );
         }
-        let refreshing = self.bridge.providers_refreshing();
-        let refresh_label = self.text("Refresh limits");
-        let mut actions = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(tabs);
-        if current == UsageTab::Limits {
+        let charted = current.charted();
+        let (refreshing, refresh_label) = if charted {
+            (self.usage_ui.costs.loading, self.text("Refresh usage"))
+        } else {
+            (
+                self.bridge.providers_refreshing(),
+                self.text("Refresh limits"),
+            )
+        };
+        let mut actions = div().flex_none().flex().items_center().gap(px(8.0));
+        // The period sits before the views so showing it never moves them, and Limits are
+        // always current, so they have none.
+        if charted {
+            actions = actions.child(self.usage_period_picker(palette, width, cx));
+        }
+        actions = actions.child(tabs);
+        if current != UsageTab::Details {
             let tip = refresh_label.clone();
             actions = actions.child(
                 div()
@@ -912,11 +930,7 @@ impl P0App {
                         }
                     })
                     .hint(tip)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.usage_ui.now = chrono::Utc::now().timestamp_millis();
-                        this.refresh_limits();
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh_usage(cx)))
                     .child(motion::spinning_icon(
                         "refresh-cw",
                         14.0,
@@ -963,10 +977,12 @@ impl P0App {
         let bounds = self.modal_bounds(window, USAGE_SIZE);
         let gutter = if bounds.sheet { 20.0 } else { 24.0 };
         let width = bounds.width.min(PAGE_MAX_WIDTH) - 2.0 * gutter;
-        let header = self.usage_header(palette, cx);
+        let header = self.usage_header(palette, bounds.width, cx);
         let body = match self.usage_ui.tab {
             UsageTab::Limits => self.usage_limits(palette, width, cx),
-            _ => {
+            UsageTab::Cost => self.usage_costs(palette, width, Metric::Cost, cx),
+            UsageTab::Tokens => self.usage_costs(palette, width, Metric::Tokens, cx),
+            UsageTab::Details => {
                 let url = web_url(self.bridge.server(), "/usage");
                 div()
                     .w_full()
