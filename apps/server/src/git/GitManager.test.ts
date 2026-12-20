@@ -60,6 +60,11 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
 import * as GitWorkflowService from "./GitWorkflowService.ts";
+import {
+  withGitCheckoutLease,
+  withWorkspaceLease,
+  withTurnStartLease,
+} from "../workspace/workspaceLease.ts";
 import type {
   SourceControlProvider,
   SourceControlRefSelector,
@@ -2626,6 +2631,62 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       }),
   );
 
+  it.effect(
+    "allows worktree turn startup after checkout while push still excludes branch changes and cleanup",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.realPath(yield* makeTempDir("t3code-git-manager-"));
+        yield* initRepo(cwd);
+        yield* runGit(cwd, ["remote", "add", "origin", yield* createBareRemote()]);
+        yield* fs.writeFileString(NodePath.join(cwd, "feature.txt"), "feature\n");
+        const gate = {
+          matches: (args: ReadonlyArray<string>) => args.includes("push"),
+          reached: yield* Deferred.make<void>(),
+          release: yield* Deferred.make<void>(),
+        };
+        const { manager } = yield* makeManager({ gitSpawnGate: gate });
+        const workflow = yield* GitWorkflowService.make.pipe(
+          Effect.provideService(GitManager.GitManager, manager),
+          Effect.provide(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer))),
+        );
+
+        const events: string[] = [];
+        const record = (name: string) => Effect.sync(() => events.push(name));
+        const action = yield* workflow
+          .runStackedAction(
+            { cwd, actionId: "publish", action: "commit_push", featureBranch: true },
+            {
+              beforeCheckout: Effect.gen(function* () {
+                yield* withTurnStartLease(cwd, record("start")).pipe(
+                  Effect.forkChild({ startImmediately: true }),
+                );
+                events.push("checkout");
+              }),
+            },
+          )
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(gate.reached);
+        const checkout = yield* withGitCheckoutLease(cwd, record("switch")).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        const later = yield* withTurnStartLease(cwd, record("later")).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        const cleanup = yield* withWorkspaceLease(cwd, record("cleanup")).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        const duringPush = [...events];
+        yield* Deferred.succeed(gate.release, undefined);
+        expect((yield* Fiber.join(action)).push.status).toBe("pushed");
+        yield* Fiber.join(checkout);
+        yield* Fiber.join(later);
+        yield* Fiber.join(cleanup);
+        expect(duringPush).toEqual(["checkout", "start"]);
+        expect(events.indexOf("switch")).toBeLessThan(events.indexOf("later"));
+      }),
+  );
+
   it.effect("pushes existing commits without committing dirty worktree changes", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -3764,6 +3825,40 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       expect(actions).toMatchObject([
         { repository: "pingdotgg/codething-mvp", number: 7, action: "draft" },
       ]);
+
+      // An open PR into another base is not the one asked for: a new PR opens, the old is untouched.
+      // A host without its own probe reads one PR by default, which could hide the match.
+      const intoDevelop = {
+        ...open,
+        number: 8,
+        url: "https://github.com/pingdotgg/codething-mvp/pull/8",
+        baseRefName: "develop",
+      };
+      const otherBaseActions: Array<PullRequestActionInput> = [];
+      const otherBase = yield* makeManager({
+        providerScenario: { prListSequence: [[open], [open, intoDevelop]], headBranchProbe: null },
+        pullRequests: {
+          runAction: (action) => Effect.sync(() => void otherBaseActions.push(action)),
+        },
+      });
+      expect(
+        yield* otherBase.manager.createPullRequest({
+          cwd: repoDir,
+          projectId: ProjectId.make("project-1"),
+          title: "Feature",
+          body: "Body",
+          baseBranch: "develop",
+          draft: true,
+        }),
+      ).toMatchObject({ status: "created", number: 8, baseBranch: "develop" });
+      expect(created(otherBase.providerCalls)).toMatchObject([{ baseRefName: "develop" }]);
+      expect(otherBase.providerCalls).toContainEqual({
+        operation: "listChangeRequests",
+        headSelector: "feature/unpushed",
+        state: "open",
+        limit: 20,
+      });
+      expect(otherBaseActions).toEqual([]);
 
       // A draft of a PR the host does not list yet is still an opened PR, with the reason.
       const unlisted = yield* makeManager({

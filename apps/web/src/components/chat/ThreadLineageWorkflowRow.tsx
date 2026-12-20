@@ -22,6 +22,7 @@ import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadRelationshipIcon } from "./ThreadRelationshipIcon";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { cn } from "../../lib/utils";
+import { textDirection } from "~/textDirection";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { CollapsibleSectionHeader, SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
@@ -115,7 +116,9 @@ function WorkflowMemberRow({
             status={member.status}
             onTooltipOpenChange={setRingTooltipOpen}
           />
-          <span className="min-w-0 flex-1 truncate">{member.title}</span>
+          <span className="min-w-0 flex-1 truncate text-left" dir={textDirection(member.title)}>
+            {member.title}
+          </span>
           <span className="sr-only">{member.status}</span>
           <SubagentContextRing usage={contextUsage} onTooltipOpenChange={setRingTooltipOpen} />
           {member.startedAt ? (
