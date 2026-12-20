@@ -2,7 +2,18 @@ import { KeyRound } from "lucide-react";
 import { useState } from "react";
 
 import { api, usePoll } from "../api";
-import { Button, CopyField, Field, inputClass, Logo, Note, useAction, usePageTitle } from "../ui";
+import { normalizePairCode } from "../format";
+import {
+  Button,
+  CopyField,
+  ErrorNote,
+  Field,
+  inputClass,
+  Logo,
+  Note,
+  useAction,
+  usePageTitle,
+} from "../ui";
 
 const PAIR_COMMAND = "sudo -u p0server p0s pair";
 
@@ -16,9 +27,10 @@ export function LoginPage({
   usePageTitle("Sign in");
   const methods = usePoll<{ oauth: "" | "github" | "oidc" }>("/api/auth/methods", 0);
   const [code, setCode] = useState("");
-  const { busy, run } = useAction();
+  const { busy, failure, clearFailure, run } = useAction();
   const oauth = methods.data?.oauth;
   const signin = new URLSearchParams(window.location.search).get("signin");
+  const trimmedCode = code.trim();
 
   return (
     <main className="grid min-h-screen place-items-center p-4">
@@ -40,8 +52,10 @@ export function LoginPage({
           </Note>
         ) : null}
         {openedConnectLink ? (
-          <Note tone="info" title="That link is for p0code">
-            It holds an API token. Paste it in p0code under Settings → Deploy → Add → Your server.
+          <Note tone="info" title="That link is for p0code, not your browser">
+            It holds an API token. Paste it in p0code under{" "}
+            <b className="font-medium text-ink">Settings → Deploy → Add → Your server (p0server)</b>
+            . To open this panel in your browser, sign in below.
           </Note>
         ) : null}
         <div className="rounded-xl border border-line bg-panel p-5">
@@ -62,26 +76,46 @@ export function LoginPage({
               </div>
             </>
           ) : null}
+          <ErrorNote message={failure?.message} onDismiss={clearFailure} />
           <form
             className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();
-              void run("login", async () => {
-                await api("/api/auth/login", { code: code.trim() });
-                window.history.replaceState(null, "", "/");
-                onSignedIn();
-              });
+              if (!trimmedCode) return;
+              void run(
+                "login",
+                async () => {
+                  await api("/api/auth/login", { code: trimmedCode });
+                  window.history.replaceState(null, "", "/");
+                  onSignedIn();
+                },
+                undefined,
+                { silentErrorToast: true },
+              );
             }}
           >
             <Field label="Pair code">
               <input
                 className={`${inputClass} h-10 text-center font-mono text-base tracking-widest uppercase`}
                 value={code}
-                onChange={(event) => setCode(event.target.value.toUpperCase())}
+                onChange={(event) => {
+                  setCode(event.target.value.toUpperCase());
+                  if (failure) clearFailure();
+                }}
+                onPaste={(event) => {
+                  const pasted = event.clipboardData.getData("text");
+                  const normalized = normalizePairCode(pasted);
+                  if (normalized !== pasted.toUpperCase()) {
+                    event.preventDefault();
+                    setCode(normalized);
+                    if (failure) clearFailure();
+                  }
+                }}
                 placeholder="XXXX-XXXX-XXXX"
                 autoComplete="one-time-code"
                 autoCapitalize="characters"
                 spellCheck={false}
+                autoFocus={methods.loaded && !oauth}
                 required
               />
             </Field>
@@ -89,6 +123,7 @@ export function LoginPage({
               type="submit"
               variant={oauth ? "secondary" : "primary"}
               className="h-10 w-full"
+              disabled={!trimmedCode}
               busy={busy === "login"}
             >
               Sign in
@@ -96,7 +131,7 @@ export function LoginPage({
           </form>
           <div className="mt-4 border-t border-line pt-4 text-xs text-muted">
             <p className="mb-2">
-              Get a code by running this on the server. It works once, for 10 minutes.
+              Get a code by running this over SSH on the server. It works once, for 10 minutes.
             </p>
             <CopyField value={PAIR_COMMAND} label="Copy command" />
           </div>

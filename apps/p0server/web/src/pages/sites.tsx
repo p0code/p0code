@@ -1,12 +1,18 @@
-import { ExternalLink, Globe } from "lucide-react";
+import { ExternalLink, Globe, RefreshCw } from "lucide-react";
 
 import { type Site, usePoll } from "../api";
+import { BASE_DOMAIN_COMMAND } from "../connect";
+import { describeCertificateProblem } from "../troubleshoot";
 import {
   Badge,
+  Button,
   Card,
+  CopyField,
+  cx,
   Empty,
   ErrorNote,
   Loading,
+  Note,
   PageHeader,
   Status,
   type Tone,
@@ -25,20 +31,52 @@ function certificate(site: Site): { tone: Tone; text: string } {
 
 export function SitesPage() {
   usePageTitle("Sites");
-  const { data, error } = usePoll<Site[]>("/api/portal/sites", 60000);
+  const { data, error, fetching, reload } = usePoll<Site[]>("/api/portal/sites", 60000);
+  const certIssues =
+    data?.filter((site) => {
+      const state = certificate(site);
+      return state.tone === "bad";
+    }) ?? [];
+
   return (
     <>
       <PageHeader
         title="Sites and domains"
         subtitle="Every name Caddy serves on this server, and the certificate it presents."
-      />
-      <ErrorNote message={error} />
+      >
+        <Button onClick={reload} disabled={fetching}>
+          <RefreshCw className={cx("size-3.5", fetching && "animate-spin")} />
+          Recheck certificates
+        </Button>
+      </PageHeader>
+      <ErrorNote message={error} onRetry={reload} />
+      {certIssues.length ? (
+        <Note
+          tone="warn"
+          title={`${certIssues.length === 1 ? "1 site is" : `${certIssues.length} sites are`} missing a valid HTTPS certificate`}
+        >
+          <p>
+            Caddy requests Let's Encrypt certificates automatically when a domain is first
+            configured. If a certificate fails, confirm:
+          </p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">
+            <li>
+              Your DNS <code className="font-mono text-ink">A</code> /{" "}
+              <code className="font-mono text-ink">AAAA</code> record (or wildcard{" "}
+              <code className="font-mono text-ink">*.base-domain</code>) points to this server's
+              public IP.
+            </li>
+            <li>Ports 80 and 443 are open in your firewall / cloud security group.</li>
+            <li>Wait 15–30 seconds after DNS propagates, then click “Recheck certificates”.</li>
+          </ul>
+        </Note>
+      ) : null}
       <Card>
         {data?.length ? (
           <ul className="divide-y divide-line">
             <li
               aria-hidden="true"
-              className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_minmax(0,1.3fr)] gap-4 px-4 py-2 text-xs font-medium text-muted md:grid"
+              className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_minmax(0,1.5fr)] gap-4 px-4 py-2 text-xs font-medium text-muted md:grid"
             >
               <span>Domain</span>
               <span>Managed by</span>
@@ -47,10 +85,13 @@ export function SitesPage() {
             </li>
             {data.map((site) => {
               const cert = certificate(site);
+              const guidance = site.certificate?.message
+                ? describeCertificateProblem(site.certificate.message)
+                : undefined;
               return (
                 <li
                   key={site.host}
-                  className="grid gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_minmax(0,1.3fr)] md:items-start"
+                  className="grid gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_minmax(0,1.5fr)] md:items-start"
                 >
                   <div className="min-w-0">
                     {site.host.includes("*") ? (
@@ -71,7 +112,10 @@ export function SitesPage() {
                     {site.owner === "portal" ? (
                       <Badge>This panel</Badge>
                     ) : site.owner ? (
-                      <a href={`#/apps/${site.owner}`} className="text-accent hover:underline">
+                      <a
+                        href={`#/apps/${encodeURIComponent(site.owner)}`}
+                        className="text-accent hover:underline"
+                      >
                         App {site.owner}
                       </a>
                     ) : (
@@ -89,8 +133,11 @@ export function SitesPage() {
                   </div>
                   <div className="min-w-0">
                     <Status tone={cert.tone}>{cert.text}</Status>
+                    {guidance ? <p className="mt-1 text-xs text-muted">{guidance}</p> : null}
                     {site.certificate?.message ? (
-                      <div className="truncate text-xs text-muted">{site.certificate.message}</div>
+                      <p className="mt-0.5 font-mono text-[11px] break-words text-muted/85">
+                        {site.certificate.message}
+                      </p>
                     ) : null}
                   </div>
                 </li>
@@ -99,8 +146,11 @@ export function SitesPage() {
           </ul>
         ) : data ? (
           <Empty icon={Globe} title="No named sites">
-            Caddy doesn't serve any names yet. Set a base domain with{" "}
-            <code className="font-mono text-xs">p0s config set base-domain</code>.
+            <p className="mb-3">
+              Caddy doesn't serve any names yet. Set a base domain on the server to publish apps
+              with automatic HTTPS:
+            </p>
+            <CopyField value={BASE_DOMAIN_COMMAND} label="Copy base-domain command" />
           </Empty>
         ) : error ? null : (
           <Loading>Checking certificates…</Loading>

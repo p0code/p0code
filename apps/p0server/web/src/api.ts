@@ -118,11 +118,54 @@ export interface Provider {
   redirectUri: string;
 }
 
+/** Structured error from a failed p0server HTTP response, preserving startup logs when present. */
+export interface ApiError extends Error {
+  readonly status: number;
+  readonly output?: string;
+  readonly reason?: string;
+}
+
+function createApiError(
+  message: string,
+  status: number,
+  output?: string,
+  reason?: string,
+): ApiError {
+  return Object.assign(new Error(message), {
+    status,
+    ...(output !== undefined ? { output } : {}),
+    ...(reason !== undefined ? { reason } : {}),
+  });
+}
+
 /** The HTTP status of a failed `api` call, when it got that far. */
 export const errorStatus = (error: unknown): number | undefined =>
   error instanceof Error && "status" in error && typeof error.status === "number"
     ? error.status
     : undefined;
+
+/** Container startup or health-check output returned by a failed deploy/action, if any. */
+export const errorOutput = (error: unknown): string | undefined =>
+  error instanceof Error && "output" in error && typeof error.output === "string" && error.output
+    ? error.output
+    : undefined;
+
+function readErrorBody(data: unknown): {
+  message?: string;
+  output?: string;
+  reason?: string;
+} {
+  if (!data || typeof data !== "object") return {};
+  const record = data as Record<string, unknown>;
+  const message = typeof record.message === "string" && record.message ? record.message : undefined;
+  const output = typeof record.output === "string" && record.output ? record.output : undefined;
+  const reason = typeof record.reason === "string" && record.reason ? record.reason : undefined;
+  return {
+    ...(message !== undefined ? { message } : {}),
+    ...(output !== undefined ? { output } : {}),
+    ...(reason !== undefined ? { reason } : {}),
+  };
+}
 
 /** GET without a body, POST with one. A 401 returns the app to the sign-in page. */
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -141,10 +184,13 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     if (response.status === 401 && path !== "/api/auth/login") {
       window.dispatchEvent(new Event("signed-out"));
     }
-    const message = (data as { message?: string } | null)?.message;
-    throw Object.assign(new Error(message ?? (response.statusText || `HTTP ${response.status}`)), {
-      status: response.status,
-    });
+    const parsed = readErrorBody(data);
+    throw createApiError(
+      parsed.message ?? (response.statusText || `HTTP ${response.status}`),
+      response.status,
+      parsed.output,
+      parsed.reason,
+    );
   }
   return data as T;
 }
@@ -152,8 +198,14 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
 /**
  * Fetches `path`, then again `every` ms after each answer, so slow requests never pile up.
  * `hurry` shortens the wait to 2 s while it holds for the last answer; pass a stable function.
+ * Set `paused` to freeze background refreshes while keeping the last loaded answer visible.
  */
-export function usePoll<T>(path: string, every = 5000, hurry?: (data: T) => boolean) {
+export function usePoll<T>(
+  path: string,
+  every = 5000,
+  hurry?: (data: T) => boolean,
+  paused = false,
+) {
   const [state, setState] = useState<{
     path: string;
     data?: T | undefined;
@@ -161,12 +213,15 @@ export function usePoll<T>(path: string, every = 5000, hurry?: (data: T) => bool
     status?: number | undefined;
   }>({ path });
   const [round, setRound] = useState(0);
+  const [fetching, setFetching] = useState(false);
 
   useEffect(() => {
+    if (paused) return;
     let stopped = false;
     let timer: number | undefined;
     const load = async () => {
       let wait = every;
+      setFetching(true);
       try {
         const data = await api<T>(path);
         if (hurry?.(data)) wait = Math.min(every, 2000);
@@ -182,6 +237,8 @@ export function usePoll<T>(path: string, every = 5000, hurry?: (data: T) => bool
             status,
           }));
         }
+      } finally {
+        if (!stopped) setFetching(false);
       }
       if (!stopped && every > 0) timer = window.setTimeout(load, wait);
     };
@@ -191,7 +248,7 @@ export function usePoll<T>(path: string, every = 5000, hurry?: (data: T) => bool
       window.clearTimeout(timer);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `round` restarts the poll.
-  }, [path, every, hurry, round]);
+  }, [path, every, hurry, paused, round]);
 
   const reload = useCallback(() => setRound((n) => n + 1), []);
   const current = state.path === path ? state : undefined;
@@ -200,6 +257,7 @@ export function usePoll<T>(path: string, every = 5000, hurry?: (data: T) => bool
     error: current?.error,
     status: current?.status,
     loaded: current?.data !== undefined || current?.error !== undefined,
+    fetching,
     reload,
   };
 }
