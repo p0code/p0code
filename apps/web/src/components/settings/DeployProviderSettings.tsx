@@ -878,7 +878,15 @@ function DeployAccountCard({
     <ProviderInstanceSettingsCard
       title={name}
       icon={<DeployProviderIcon id={account.pluginId} icon={provider?.icon ?? null} />}
-      status={error ? <span role="alert">{error}</span> : status}
+      status={
+        error ? (
+          <span role="alert">{error}</span>
+        ) : running && enabled && account.auth === "cli" && account.status.state === "error" ? (
+          (account.status.message ?? status)
+        ) : (
+          status
+        )
+      }
       headerAction={
         <div className="flex items-center gap-2">
           {canUnlink ? (

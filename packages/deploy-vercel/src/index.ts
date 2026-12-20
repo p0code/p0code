@@ -38,6 +38,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { collectLocalBuildFiles, toUploadedFileRefs } from "./localBuild.ts";
@@ -148,6 +149,7 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
   HttpClient.HttpClient | FileSystem.FileSystem | Path.Path
 > {
   const { storage } = options;
+  const credentials = yield* Semaphore.make(1);
   const httpClient = yield* HttpClient.HttpClient;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -191,9 +193,31 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
     (ref: DeployAccountRef, token: string, extraSecrets: ReadonlyArray<string> = []) =>
     (error: VercelClientError) => {
       if (isAuthExpired(error)) {
-        return (ref.cliSubject === undefined ? markExpired(ref) : Effect.void).pipe(
-          Effect.andThen(Effect.fail(new PluginError({ message: EXPIRED_TOKEN_MESSAGE }))),
-        );
+        if (ref.cliSubject !== undefined) {
+          return Effect.fail(
+            new PluginError({
+              message:
+                "Vercel rejected the CLI session for this account or team. Check the host sign-in and team access.",
+            }),
+          );
+        }
+        // A project or team can refuse an otherwise valid account. Never replay the operation.
+        return Effect.gen(function* () {
+          const identity = yield* client.getUser(token).pipe(Effect.result);
+          if (identity._tag === "Failure" && isAuthExpired(identity.failure)) {
+            yield* credentials.withPermits(1)(
+              Effect.gen(function* () {
+                // A concurrent reconnect may already have replaced the rejected token.
+                if ((yield* readToken(ref)) === token) yield* markExpired(ref);
+              }),
+            );
+            return yield* new PluginError({ message: EXPIRED_TOKEN_MESSAGE });
+          }
+          return yield* new PluginError({
+            message:
+              "Vercel refused this request. Check the account and team permissions. Your saved sign-in was kept.",
+          });
+        });
       }
       return Effect.fail(
         new PluginError({ message: redactSecrets(error.message, token, extraSecrets) }),
@@ -233,7 +257,7 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
       const current = yield* options.cliSession(ref).pipe(Effect.result);
       return current._tag === "Success"
         ? { state: "linked", accountLabel: current.success.label, message: null }
-        : { state: "expired", accountLabel: null, message: current.failure.message };
+        : { state: "error", accountLabel: null, message: current.failure.message };
     }
     const token = yield* readToken(ref);
     const account = yield* readAccount(ref);
@@ -295,14 +319,18 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
       }),
     );
     const now = yield* Clock.currentTimeMillis;
-    yield* storage.set(storageKey(input.account, TOKEN_STORAGE_KEY), token);
-    yield* writeAccount(input.account, {
-      accountLabel: user.accountLabel,
-      userId: user.id,
-      linkedAt: now,
-      expired: false,
-      ...(input.account.teamId ? { teamId: input.account.teamId } : {}),
-    });
+    yield* credentials.withPermits(1)(
+      Effect.gen(function* () {
+        yield* storage.set(storageKey(input.account, TOKEN_STORAGE_KEY), token);
+        yield* writeAccount(input.account, {
+          accountLabel: user.accountLabel,
+          userId: user.id,
+          linkedAt: now,
+          expired: false,
+          ...(input.account.teamId ? { teamId: input.account.teamId } : {}),
+        });
+      }),
+    );
     return {
       _tag: "linked" as const,
       accountLabel: user.accountLabel,
@@ -316,7 +344,7 @@ export const createVercelDeployProvider = Effect.fn("createVercelDeployProvider"
   ) {
     yield* storage.remove(storageKey(ref, TOKEN_STORAGE_KEY));
     yield* storage.remove(storageKey(ref, ACCOUNT_STORAGE_KEY));
-  });
+  }, credentials.withPermits(1));
 
   const listProjects: DeployProvider["listProjects"] = Effect.fn(
     "VercelDeployProvider.listProjects",
