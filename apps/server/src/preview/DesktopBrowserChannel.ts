@@ -3,12 +3,15 @@
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import {
+  type ComputerUseRequest,
+  type ComputerUseReply,
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
   type PreviewAutomationLoadError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -40,6 +43,9 @@ export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
   {
     readonly available: boolean;
+    readonly computerUse: (
+      request: Omit<ComputerUseRequest, "requestId" | "type">,
+    ) => Effect.Effect<ComputerUseReply | undefined>;
     /** Subscribe before checking so concurrent attaches cannot be missed. */
     readonly awaitAttached: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     readonly detached: Stream.Stream<DesktopTabKey>;
@@ -81,6 +87,7 @@ const make = Effect.gen(function* () {
   if (inputFd === undefined || controlFd === undefined) {
     return DesktopBrowserChannel.of({
       available: false,
+      computerUse: Effect.fn("DesktopBrowserChannel.computerUse")(() => Effect.undefined),
       awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function () {
         return Effect.succeed(false);
       }),
@@ -109,6 +116,7 @@ const make = Effect.gen(function* () {
     });
   }
 
+  const pending = new Map<string, Deferred.Deferred<ComputerUseReply>>();
   const command = (message: DesktopBrowserCommandType) =>
     writeLock.withPermits(1)(
       encodeCommand(message).pipe(
@@ -134,6 +142,10 @@ const make = Effect.gen(function* () {
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if (event.type === "computerUseResult") {
+        const waiter = pending.get(event.requestId);
+        return waiter ? Deferred.succeed(waiter, event).pipe(Effect.asVoid) : Effect.void;
+      }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
@@ -241,6 +253,23 @@ const make = Effect.gen(function* () {
 
   return DesktopBrowserChannel.of({
     available: true,
+    computerUse: Effect.fn("DesktopBrowserChannel.computerUse")(function* (request) {
+      const requestId = NodeCrypto.randomUUID();
+      const waiter = yield* Deferred.make<ComputerUseReply>();
+      pending.set(requestId, waiter);
+      return yield* command({ ...request, requestId, type: "computerUse" }).pipe(
+        Effect.andThen(Deferred.await(waiter)),
+        Effect.timeoutOption("60 seconds"),
+        Effect.map(Option.getOrUndefined),
+        Effect.ensuring(
+          Effect.gen(function* () {
+            pending.delete(requestId);
+            if (!(yield* Deferred.isDone(waiter)))
+              yield* command({ type: "cancelComputerUse", requestId });
+          }),
+        ),
+      );
+    }),
     awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function (key, timeout) {
       return Effect.scoped(
         Effect.gen(function* () {
