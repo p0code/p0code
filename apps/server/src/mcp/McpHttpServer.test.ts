@@ -2180,3 +2180,74 @@ it.effect("routes native computer use across providers and only to approved dire
     }).pipe(Effect.provide(registration));
   }),
 );
+
+it.effect("lets a Plan-mode thread read a desktop app with computer use but not act in it", () =>
+  Effect.gen(function* () {
+    const actions: string[] = [];
+    const registration = McpHttpServer.toolkitRegistration(
+      ComputerUse.toolkit,
+      ComputerUse.layer,
+    ).pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provide(
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: (id) =>
+            Effect.succeed({
+              ...McpToolAccessTestkit.liveThreadShell(id, {
+                interactionMode: id === "planner" ? "plan" : "default",
+              }),
+              providerInstanceId: ProviderInstanceId.make("opencode"),
+            }),
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(DesktopBrowserChannel)({
+          available: true,
+          isShown: () => false,
+          loadFailure: () => undefined,
+          computerUse: ({ input }) =>
+            Effect.sync(() => {
+              actions.push(input.action);
+              return {
+                type: "computerUseResult" as const,
+                requestId: "1",
+                ok: true,
+                message: "Done.",
+              };
+            }),
+        }),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (thread: string, args: Record<string, string>) =>
+        server.callTool({ name: "computer_use", arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...invocation,
+            capabilities: new Set(["orchestration"] as const),
+            thread: {
+              ...invocation.thread,
+              threadId: ThreadId.make(thread),
+              providerInstanceId: ProviderInstanceId.make("opencode"),
+            },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.result,
+        );
+      for (const args of [
+        { action: "start", app: "Calculator" },
+        { action: "snapshot" },
+        { action: "press", ref: "c1" },
+        { action: "fill", ref: "c2", text: "1" },
+        { action: "scroll_into_view", ref: "c3" },
+        { action: "stop" },
+      ]) {
+        yield* call("planner", args);
+      }
+      const refused = yield* call("planner", { action: "press", ref: "c1" });
+      expect(JSON.stringify(refused)).toContain("Plan mode");
+      yield* call("builder", { action: "press", ref: "c1" });
+      expect(actions).toEqual(["start", "snapshot", "stop", "press"]);
+    }).pipe(Effect.provide(registration));
+  }),
+);

@@ -192,6 +192,13 @@ field replacement or scroll needs local confirmation. Stopping prevents
 further actions. An action already sent to the app may still complete.
 Access ends when the thread's turn ends or after 90 seconds of inactivity.
 
+Every provider that runs with p0code's MCP tools can use it, including
+Claude, OpenCode models such as DeepSeek, and ACP agents. Agents that load
+tools on demand find it with `tool_search`. The work log shows each call as
+**Use a desktop app**. A thread in Plan mode may start a session, take
+snapshots and stop, but cannot press, fill or scroll until you switch it
+back to Default mode.
+
 For an outside agent such as OpenClaw, use the direct MCP connection above
 if the client supports it. Only a directly connected full-access client can
 request computer use. Full access grants other permissions across the

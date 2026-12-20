@@ -242,7 +242,6 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Incidencias",
   "883cb1fd1467ce6f": "Uso",
-  "59b68434b5ee3609": "Panel de agentes",
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],
@@ -1765,6 +1764,26 @@
       {
         "one": ["Intentó usar los controles del dispositivo ", ["count"], " vez"],
         "other": ["Intentó usar los controles del dispositivo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "9f69d8b638325ac3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used a desktop app ", ["count"], " time"],
+        "other": ["Used a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
+  "557e30ec61b39cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use a desktop app ", ["count"], " time"],
+        "other": ["Tried to use a desktop app ", ["count"], " times"]
       }
     ]
   ],
@@ -4674,6 +4693,20 @@
       }
     ]
   ],
+  "aebb56ab8078f782": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Used a desktop app",
+        "declined": "Declined to use a desktop app",
+        "failed": "Failed to use a desktop app",
+        "inProgress": "Using a desktop app",
+        "other": "Using a desktop app",
+        "stopped": "Stopped using a desktop app"
+      }
+    ]
+  ],
   "b2f4351a8bff7cff": [
     [
       "status",
@@ -5549,6 +5582,7 @@
   "e302d19ce54a659b": "Abrir un dispositivo en el panel Dispositivo",
   "23556f5bd5185c9e": "Hacer una captura de pantalla del dispositivo",
   "0cc9f1ce3cd262ed": "Cerrar un dispositivo",
+  "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Ejecutar una tarea programada",
   "98523561eba124b7": "Gestionar mensajes en cola",
   "d2979ed0d123c217": "Gestionar preguntas pendientes",
