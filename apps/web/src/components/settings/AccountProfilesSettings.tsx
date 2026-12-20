@@ -52,11 +52,13 @@ import { useSearchableSetting } from "./settingsSearch";
 
 /** Named priority orders over this environment's accounts, and which one new threads follow. */
 export function AccountProfilesSettings({
+  initialProfileId,
   environmentId,
   providers,
   readOnly,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly initialProfileId?: AccountProfileId;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly readOnly: boolean;
 }) {
@@ -71,7 +73,7 @@ export function AccountProfilesSettings({
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
-  const [editingId, setEditingId] = useState<AccountProfileId | null>(null);
+  const [editingId, setEditingId] = useState<AccountProfileId | null>(initialProfileId ?? null);
   const profiles = settings.accountProfiles;
   const editing =
     profiles.find((profile) => profile.id === (editingId ?? settings.activeAccountProfileId)) ??

@@ -35,3 +35,22 @@ it("keeps the confirmed profile selected and prevents overlapping switches", asy
   pending.resolve();
   await expect.element(page.getByRole("group")).toHaveAttribute("aria-busy", "false");
 });
+
+vi.mock("./useProfileActivity", () => ({
+  useProfileActivity: () => new Map([["school", { needsYou: 2, failed: 1, done: 0, working: 3 }]]),
+}));
+vi.mock("./ProfileEditor", () => ({
+  default: ({ profileId }: { profileId: string }) => <div>Editing {profileId}</div>,
+}));
+
+it("shows other profiles' activity and lets you edit one without switching", async () => {
+  switchProfile.mockClear();
+  await using _screen = await render(<SidebarAccountProfileToggle />);
+  const school = page.getByRole("button", { name: "School" });
+  await expect
+    .element(school)
+    .toHaveAttribute("aria-description", "2 need you, 1 failed, 0 done, 3 working");
+  await school.click({ button: "right" });
+  await expect.element(page.getByText("Editing school")).toBeVisible();
+  expect(switchProfile).not.toHaveBeenCalled();
+});

@@ -20615,6 +20615,18 @@
   "5d79960ab601b701": "选择快捷键",
   "069b4d60e4854cdd": ["p0code ", ["version"], " 已推出。"],
   "14b65b222493ea40": "查看更新",
+  "e6d6c3a0791912ee": "Manage profiles",
+  "76bd6a235c028afc": [
+    ["needsYou"],
+    " need you, ",
+    ["failed"],
+    " failed, ",
+    ["done"],
+    " done, ",
+    ["working"],
+    " working"
+  ],
+  "cf25ac2917f8c741": "Manage profiles",
   "2fbd421139ce3c29": "后退",
   "c4828c33d09ed09c": "前进",
   "9192568540b5a6c4": [["provider"], "（", ["account"], "）上的部署：", ["state"], "，", ["host"]],
