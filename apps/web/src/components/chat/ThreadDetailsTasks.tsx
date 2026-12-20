@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import { TaskStepRow } from "./TaskStepRow";
 import { useState } from "react";
 
+import { textDirection } from "~/textDirection";
 import { cn } from "../../lib/utils";
 import { type TaskListPlan } from "../../session-logic";
 import { Button } from "../ui/button";
@@ -35,6 +36,7 @@ export function ThreadDetailsTasks({
   );
 
   if (compact) {
+    const label = current?.text ?? gt`All done`;
     return (
       <ThreadDetailsSection
         headingId="thread-details-tasks-heading"
@@ -44,8 +46,11 @@ export function ThreadDetailsTasks({
       >
         <div className="flex h-6 min-w-0 items-center gap-2 px-2.5 text-xs">
           <span className="shrink-0 text-muted-foreground">{gt`Tasks`}</span>
-          <span className="min-w-0 flex-1 truncate text-foreground/80">
-            {current?.text ?? gt`All done`}
+          <span
+            className="min-w-0 flex-1 truncate text-left text-foreground/80"
+            dir={textDirection(label)}
+          >
+            {label}
           </span>
           {count}
         </div>
