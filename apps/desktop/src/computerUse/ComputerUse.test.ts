@@ -44,19 +44,23 @@ function setup() {
     confirm,
   };
   const client = makeComputerUse(host);
+  const ready = vi.fn((id: string) => client.authorize(id));
   let id = 0;
   const call = (input: ComputerUseRequest["input"], overrides: Partial<ComputerUseRequest> = {}) =>
-    client.handle({
-      type: "computerUse",
-      provider: "codex",
-      session: "s1",
-      threadId: "thread",
-      requestId: String(++id),
-      input,
-      ...overrides,
-    });
+    client.handle(
+      {
+        type: "computerUseV2",
+        provider: "codex",
+        session: "s1",
+        threadId: "thread",
+        requestId: String(++id),
+        input,
+        ...overrides,
+      },
+      ready,
+    );
   const start = () => call({ action: "start", app: "Example" });
-  return { app, bar, control, client, confirm, cursor, host, call, start };
+  return { ready, app, bar, control, client, confirm, cursor, host, call, start };
 }
 afterEach(() => {
   vi.useRealTimers();
@@ -79,6 +83,26 @@ it("isolates provider, thread and session, filters labels and consumes each ref 
   expect(control.setValue).toHaveBeenCalledWith("personal draft");
   expect(JSON.stringify(bar.show.mock.calls)).not.toContain("personal draft");
   expect((await call({ action: "press", ref: "c1" })).ok).toBe(false);
+  expect(control.press).not.toHaveBeenCalled();
+});
+it("waits for matching server authorization after approval and honors cancellation", async () => {
+  const { call, start, confirm, client, ready, control } = setup();
+  await start();
+  const approval = Promise.withResolvers<boolean>();
+  confirm.mockReturnValueOnce(approval.promise);
+  ready.mockImplementationOnce(() => {});
+  const press = call({ action: "press", ref: "c1" });
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+  expect(ready).not.toHaveBeenCalled();
+  client.authorize("2");
+  approval.resolve(true);
+  await vi.waitFor(() => expect(ready).toHaveBeenCalledWith("2"));
+  client.authorize("stale");
+  await Promise.resolve();
+  expect(control.press).not.toHaveBeenCalled();
+  client.cancel("2");
+  client.authorize("2");
+  expect((await press).ok).toBe(false);
   expect(control.press).not.toHaveBeenCalled();
 });
 it("revokes access during confirmation and blocks concurrent input", async () => {

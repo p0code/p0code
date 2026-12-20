@@ -1711,6 +1711,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "computer-use": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Used a desktop app ${{ count }} time`,
+                other: part`Used a desktop app ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to use a desktop app ${{ count }} time`,
+                other: part`Tried to use a desktop app ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "capabilities": {
       const count = selected.length;
       label = done

@@ -49,3 +49,21 @@ describe("resolveT3McpSummaryAction", () => {
     expect(resolveT3McpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");
   });
 });
+
+describe("computer_use", () => {
+  it("presents p0code's desktop app control as a T3 tool for every provider's naming", () => {
+    for (const name of [
+      "mcp__t3-code__computer_use",
+      "t3-code_computer_use",
+      "t3-code-0123456789abcdef_computer_use",
+      "computer_use",
+    ]) {
+      expect(resolveT3McpToolPresentation(name, { action: "press" }), name).toEqual({
+        displayName: "Use a desktop app",
+        logo: "t3-code",
+      });
+      expect(resolveT3McpSummaryAction(name, { action: "snapshot" }), name).toBe("computer-use");
+    }
+    expect(resolveT3McpToolPresentation("mcp__computer-use__computer_use")).toBeNull();
+  });
+});
