@@ -5280,17 +5280,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Recheck after serialization so a concurrent edit or queued turn cannot be overwritten.
     const expected = command.type === "provider.switch" ? command.accountSwitchFrom : undefined;
     if (
-      expected &&
-      (thread.archivedAt !== null ||
-        thread.projectId !== expected.projectId ||
-        !Equal.equals(thread.updatedAt, expected.updatedAt) ||
-        !Equal.equals(thread.modelSelection, expected.selection) ||
-        !(yield* serverSettings.getSettings.pipe(Effect.orDie)).agentAccountSwitchingEnabled)
+      (command.type === "thread.model-selection.set" &&
+        command.expectedSelection !== undefined &&
+        !Equal.equals(thread.modelSelection, command.expectedSelection)) ||
+      (expected &&
+        (thread.archivedAt !== null ||
+          thread.projectId !== expected.projectId ||
+          !Equal.equals(thread.updatedAt, expected.updatedAt) ||
+          !Equal.equals(thread.modelSelection, expected.selection) ||
+          !(yield* serverSettings.getSettings.pipe(Effect.orDie)).agentAccountSwitchingEnabled))
     ) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "Account switch is no longer applicable.",
+        cause: "The requested configuration change is no longer applicable.",
       });
     }
     const providerSwitchPlan =

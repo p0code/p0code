@@ -611,6 +611,7 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
       access: "approval-required" | "full-access",
       mode: string,
       model = "default",
+      optionId = "_t3/session-mode",
     ) =>
       server
         .callTool({
@@ -620,7 +621,7 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
             modelSelection: {
               instanceId: "acp-agent",
               model,
-              options: [{ id: "_t3/session-mode", value: mode }],
+              options: [{ id: optionId, value: mode }],
             },
           },
         })
@@ -669,6 +670,13 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
     expect(picks).toEqual([]);
 
     expect(declaredFailure(yield* configure("full-access", "ask", "other-model"))).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(picks).toEqual([]);
+
+    expect(
+      declaredFailure(yield* configure("full-access", "different", "default", "provider")),
+    ).toMatchObject({
       code: "capability_denied",
     });
     expect(picks).toEqual([]);

@@ -4036,6 +4036,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.model-selection.set"),
+    expectedSelection: Schema.optionalKey(ModelSelection),
     commandId: CommandId,
     threadId: ThreadId,
     modelSelection: ModelSelection,

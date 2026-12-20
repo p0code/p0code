@@ -7,3 +7,7 @@ Use a local provider instance ID from `orchestrator_capabilities`. For example, 
 The caller and target must be visible in the same profile. Both projects must allow the accounts. Linked calls, outside clients, native subagents, archived targets, active or queued turns and background work are refused. The server requires the same Claude, Codex or Antigravity driver and an exact, non-custom model ID in both catalogs. An alias or missing catalog cannot trigger a fallback. Destination health and sign-in come from the server’s provider snapshots.
 
 Switching preserves the target’s model and options. It starts no turn. The normal account change releases the old session and opens a new one on the next turn. Where supported, the provider can resume native history. This does not clear the conversation.
+
+## Compatibility with outside MCP clients
+
+Outside clients can still read a thread with `t3_thread_configure`. They can no longer replace its provider, model or non-mode options, even with full access. This also applies when a local thread configures another thread. To change session mode with full access, read the selection first and preserve the exact provider ID, model ID and other options. Substituting a model alias is refused. Only eligible local threads can use `t3_thread_switch_account`.
