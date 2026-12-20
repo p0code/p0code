@@ -207,6 +207,21 @@ if (command === "enroll") {
   const relay = new RelayServer({
     relayHost,
     state,
+    deployOrigins: (process.env.RELAY_DEPLOY_SERVERS ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((value) => {
+        const url = new URL(value);
+        if (
+          url.protocol !== "https:" ||
+          url.origin !== value.replace(/\/$/, "") ||
+          value.length > 256
+        )
+          throw new Error("RELAY_DEPLOY_SERVERS requires comma-separated HTTPS origins");
+        return url.origin;
+      })
+      .slice(0, 32),
     publicHosts,
     ...(publicDomain ? { publicDomain } : {}),
     allowSignup,

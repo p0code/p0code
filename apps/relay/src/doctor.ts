@@ -78,6 +78,10 @@ export async function runRelayDoctor(options: RelayDoctorOptions): Promise<boole
     report(problem === undefined, problem ?? `Port ${port} at ${options.relayHost} is reachable.`);
   }
 
+  if (!hostProblem && !dnsProblem) {
+    const route = await challengeRouteProblem(options.relayHost, options.httpPort);
+    report(!route, route ?? "HTTP-01 reaches the relay without redirection.");
+  }
   const certificate = await checkCertificate(options);
   report(certificate.ok, certificate.message);
 
@@ -87,4 +91,25 @@ export async function runRelayDoctor(options: RelayDoctorOptions): Promise<boole
   }
   console.log("\nDNS, ports and certificate look ready.");
   return true;
+}
+
+// An open TCP port may be an unrelated proxy. Exercise the same HTTP-01 path
+// as the CA without following a redirect back to a not-yet-issued certificate.
+export async function challengeRouteProblem(
+  host: string,
+  port: number,
+): Promise<string | undefined> {
+  const url = `http://${host}:${port}/.well-known/acme-challenge/p0code-${NodeCrypto.randomUUID()}`;
+  try {
+    const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+    await response.body?.cancel();
+    if (response.status === 404 && response.headers.get("x-p0code-relay") === "http-01") return;
+    const reason =
+      response.status >= 300 && response.status < 400
+        ? "redirected"
+        : "answered by another service";
+    return `HTTP-01 for ${host} was ${reason} (HTTP ${response.status}). Route the relay and its subdomains directly to relay port 80 before any HTTPS redirect. Use TLS passthrough on 443.`;
+  } catch {
+    return `The HTTP-01 route for ${host} on port ${port} did not answer. Check forwarding and NAT loopback.`;
+  }
 }

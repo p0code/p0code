@@ -34,6 +34,21 @@ export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
 export type ModelPickerJumpKeybindingCommand =
   (typeof MODEL_PICKER_JUMP_KEYBINDING_COMMANDS)[number];
 
+/** Browser-style profile slots: 1-8 by position, then the last profile (like a browser's 9th tab). */
+export const ACCOUNT_PROFILE_JUMP_KEYBINDING_COMMANDS = [
+  "accountProfile.jump.1",
+  "accountProfile.jump.2",
+  "accountProfile.jump.3",
+  "accountProfile.jump.4",
+  "accountProfile.jump.5",
+  "accountProfile.jump.6",
+  "accountProfile.jump.7",
+  "accountProfile.jump.8",
+  "accountProfile.jump.last",
+] as const;
+export type AccountProfileJumpKeybindingCommand =
+  (typeof ACCOUNT_PROFILE_JUMP_KEYBINDING_COMMANDS)[number];
+
 const THREAD_KEYBINDING_COMMANDS = [
   "thread.stop",
   "thread.steerQueuedMessage",
@@ -88,10 +103,12 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "filePicker.toggle",
   "projectSearch.toggle",
   "usage.open",
-  "board.open",
   "theme.select",
   "appearance.cycle",
   "accountProfile.cycle",
+  "accountProfile.previous",
+  "accountProfile.next",
+  ...ACCOUNT_PROFILE_JUMP_KEYBINDING_COMMANDS,
   "themeEditor.toggle",
   "composer.stash",
   "composer.sendAlternate",

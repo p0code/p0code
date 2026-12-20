@@ -4689,7 +4689,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter />
+      <SidebarChromeFooter contentRef={sidebarContentRef} />
     </SidebarFolderDrop>
   );
 }

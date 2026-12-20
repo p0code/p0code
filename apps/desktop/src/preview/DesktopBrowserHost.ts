@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 // @effect-diagnostics nodeBuiltinImport:off - Names download files on the shared disk.
 /** The manager owns the single debugger attachment; the relay shares it. */
 import {
@@ -16,6 +17,8 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { publishComputerActivity } from "../computerUse/ComputerActivity.ts";
+import { desktopComputerUse } from "../computerUse/ComputerUseBar.ts";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import {
   type FrameDetachWatch,
@@ -1008,32 +1011,49 @@ export const make = Effect.gen(function* () {
     if (tabs.has(keyOf(key))) emit({ type: "loadFailed", ...key, ...failure });
   };
 
+  const computer = desktopComputerUse(yield* HostProcess.isWindows, (activity) =>
+    publishComputerActivity(activity, () => {
+      if (activity) computer.endTurn(activity.threadId);
+    }),
+  );
+  yield* Effect.addFinalizer(() => Effect.sync(computer.stop));
   const handleCommandLine = (line: string) =>
     Effect.sync(() => {
       const command = decodeCommand(line);
       if (Option.isNone(command)) return;
-      if (command.value.type === "turn") {
-        if (command.value.active) agentTurns.add(command.value.threadId);
-        else endAgentTurn(command.value.threadId);
+      const message = command.value;
+      if (message.type === "computerUse") {
+        // A local approval must never block turn-end notifications or the preview IPC loop.
+        void computer.handle(message).then(emit);
         return;
       }
-      const tab = tabs.get(keyOf(command.value));
+      if (message.type === "cancelComputerUse") {
+        computer.cancel(message.requestId);
+        return;
+      }
+      if (message.type === "turn") {
+        if (!message.active) computer.endTurn(message.threadId);
+        if (message.active) agentTurns.add(message.threadId);
+        else endAgentTurn(message.threadId);
+        return;
+      }
+      const tab = tabs.get(keyOf(message));
       if (!tab) return;
-      if (command.value.type === "pointer") {
-        const { threadId, tabId, phase, x, y } = command.value;
+      if (message.type === "pointer") {
+        const { threadId, tabId, phase, x, y } = message;
         runFork(PubSub.publish(pointers, { key: { threadId, tabId }, phase, x, y }));
         return;
       }
-      if (command.value.type === "release") {
+      if (message.type === "release") {
         dropRelay(tab);
         return;
       }
-      if (command.value.type === "viewerSize") {
-        setViewerSize(tab, command.value.size);
+      if (message.type === "viewerSize") {
+        setViewerSize(tab, message.size);
         return;
       }
-      if (AGENT_INPUT_COMMAND.test(command.value.message)) tab.agentInputAt = performance.now();
-      relayFor(tab).receive(command.value.message);
+      if (AGENT_INPUT_COMMAND.test(message.message)) tab.agentInputAt = performance.now();
+      relayFor(tab).receive(message.message);
     });
 
   const humanStartedDownload = (source: Electron.WebContents) => {
@@ -1084,6 +1104,7 @@ export const make = Effect.gen(function* () {
       // The backend that asked for these sizes has gone.
       Stream.ensuring(
         Effect.sync(() => {
+          computer.stop();
           for (const tab of tabs.values()) setViewerSize(tab, null);
         }),
       ),

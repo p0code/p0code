@@ -584,17 +584,16 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "${ANDROID_KEYSTORE_BASE64:?Missing Android release key}" | base64 --decode > "$key"
           apk="p0code-$RELEASE_VERSION.apk"
-          unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
           tools="$ANDROID_HOME/build-tools/37.0.0"
           signer="$tools/apksigner"
-          # apksigner keeps the layout it is given. Uncompressed native libraries
-          # must sit on 16 KB boundaries to load on 16 KB page-size devices.
-          "$tools/zipalign" -c -P 16 4 "$unsigned" || {
+          "$signer" sign --ks "$key" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
+          # Uncompressed native libraries in the final signed APK must sit on
+          # 16 KB boundaries to load on 16 KB page-size devices.
+          "$tools/zipalign" -c -P 16 4 "$apk" || {
             echo "::error::Release APK is not 16 KB aligned"
             exit 1
           }
-          "$signer" sign --ks "$key" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --out "$apk" "$unsigned"
           certs=$("$signer" verify --verbose --print-certs "$apk")
           grep -qx "Number of signers: 1" <<< "$certs"
           digest=$(sed -n 's/^.* certificate SHA-256 digest: //p' <<< "$certs")

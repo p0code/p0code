@@ -22,6 +22,8 @@ private const val CLIENT_ID = "hzxSgY2cH10sDU2r"
 class DeviceCode(val display: String, val link: String, val code: String, val interval: Long, val ttl: Long)
 class T3Machine(val id: String, val label: String, val origin: String)
 class ApprovalPending : Exception()
+class PairingCodeRequired(cause: Throwable? = null) : Exception(cause)
+private class RelayAuthInvalid : Exception()
 
 // This object and its proof key live only for the sign-in screen. Custom relays
 // use direct pairing and never participate in this account exchange.
@@ -65,6 +67,15 @@ class T3Account(client: OkHttpClient = OkHttpClient()) {
         }
     }
 
+    private fun checkError(response: Response, result: JSONObject, polling: Boolean) {
+        if (result.string("error") == "connect_approval_pending" ||
+            result.string("code") == "connect_approval_pending") throw ApprovalPending()
+        if (result.string("_tag") == "RelayAuthInvalidError" &&
+            result.string("reason") == "invalid_bearer") throw RelayAuthInvalid()
+        check(polling && response.code == 400 && result.string("error") in
+            listOf("authorization_pending", "slow_down"))
+    }
+
     private fun decode(response: Response, polling: Boolean): JSONObject {
         if (polling && (response.code in 500..599 || response.code == 408 || response.code == 429)) {
             throw IOException("Temporary authorization failure")
@@ -75,12 +86,7 @@ class T3Account(client: OkHttpClient = OkHttpClient()) {
             if (polling && response.isSuccessful) throw IOException("Malformed authorization response", e)
             throw e
         }
-        if (!response.isSuccessful) {
-            if (result.string("error") == "connect_approval_pending" ||
-                result.string("code") == "connect_approval_pending") throw ApprovalPending()
-            check(polling && response.code == 400 && result.string("error") in
-                listOf("authorization_pending", "slow_down"))
-        }
+        if (!response.isSuccessful) checkError(response, result, polling)
         return result
     }
 
@@ -145,13 +151,17 @@ class T3Account(client: OkHttpClient = OkHttpClient()) {
 
     suspend fun pair(machine: T3Machine): Pairing {
         check(accountToken.isNotBlank())
-        val relayToken = request("$RELAY/v1/client/dpop-token", FormBody.Builder()
-            .add("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange")
-            .add("subject_token", accountToken)
-            .add("subject_token_type", "urn:ietf:params:oauth:token-type:jwt")
-            .add("requested_token_type", "urn:ietf:params:oauth:token-type:access_token")
-            .add("resource", RELAY).add("scope", "environment:connect").add("client_id", "t3-web")
-            .build(), dpop = true).getString("access_token")
+        val relayToken = try {
+            request("$RELAY/v1/client/dpop-token", FormBody.Builder()
+                .add("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange")
+                .add("subject_token", accountToken)
+                .add("subject_token_type", "urn:ietf:params:oauth:token-type:jwt")
+                .add("requested_token_type", "urn:ietf:params:oauth:token-type:access_token")
+                .add("resource", RELAY).add("scope", "environment:connect").add("client_id", "t3-web")
+                .build(), dpop = true).getString("access_token")
+        } catch (e: RelayAuthInvalid) {
+            throw PairingCodeRequired(e)
+        }
         val target = "$RELAY/v1/environments".toHttpUrl().newBuilder().addPathSegment(machine.id)
             .addPathSegment("connect").build().toString()
         val connected = request(target, json("clientProofKeyThumbprint" to key.computeThumbprint().toString()).body(),

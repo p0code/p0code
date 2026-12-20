@@ -1,7 +1,9 @@
+import { DeployStore } from "../deploy/DeployStore.ts";
 import { makeAgentActivity } from "../orchestration-v2/AgentActivity.ts";
 import { DataBackup } from "../persistence/DataBackup.ts";
 import {
   AuthStandardClientScopes,
+  DOCKER_DEPLOY_PROVIDER_ID,
   type PluginCapability,
   type PluginManifest,
   type UsageBucket,
@@ -74,6 +76,7 @@ function toDailyTotals(buckets: ReadonlyArray<UsageBucket>): Array<UsageDailyTot
 export const layer = Layer.effect(
   PluginHostBindings,
   Effect.gen(function* () {
+    const deployStore = yield* DeployStore;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const config = yield* ServerConfig.ServerConfig;
     const environment = yield* ServerEnvironment.ServerEnvironment;
@@ -281,6 +284,22 @@ export const layer = Layer.effect(
     const migrateLegacyData = Effect.fn("PluginHostBindings.migrateLegacyData")(function* (
       settings: ServerSettings.ServerSettingsService["Service"],
     ) {
+      // Honor an explicit plugin preference, including a subsequent opt-out.
+      yield* Effect.gen(function* () {
+        const saved = yield* settings.getSettings;
+        if (Object.hasOwn(saved.plugins, DOCKER_DEPLOY_PROVIDER_ID)) return;
+        const accounts = yield* deployStore.listAccounts;
+        if (
+          accounts.some(
+            (account) =>
+              account.pluginId === DOCKER_DEPLOY_PROVIDER_ID && account.enabled !== false,
+          )
+        ) {
+          yield* settings.updateSettings({
+            plugins: { [DOCKER_DEPLOY_PROVIDER_ID]: { enabled: true } },
+          });
+        }
+      }).pipe(Effect.catch(() => Effect.logWarning("Could not migrate existing Docker accounts")));
       yield* migrateObsidianSharedMemory({
         stateDir: config.stateDir,
         fileSystem,

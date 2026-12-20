@@ -130,6 +130,12 @@ export const DeployProviderProject = Schema.Struct({
   name: TrimmedNonEmptyString,
   kind: DeployTargetKind,
   url: Schema.optionalKey(Schema.String),
+  /** The app's own name when `name` is a longer path, e.g. "shop / production / web". */
+  appName: Schema.optionalKey(TrimmedNonEmptyString),
+  /** `owner/repo` of the Git repository the app builds from, when the provider knows it. */
+  repository: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Not an existing app: choosing it creates a new one on the first deploy. */
+  createsNew: Schema.optionalKey(Schema.Boolean),
 });
 export type DeployProviderProject = typeof DeployProviderProject.Type;
 
@@ -503,6 +509,39 @@ export type DeployLogsInput = typeof DeployLogsInput.Type;
 
 export const DeployProjectInput = Schema.Struct({ projectId: ProjectId });
 export type DeployProjectInput = typeof DeployProjectInput.Type;
+
+/** Providers whose existing apps Deploy looks for, so a project can link one instead of creating it. */
+export const DEPLOY_DISCOVERY_PROVIDER_IDS: ReadonlyArray<string> = ["vercel", "dokploy"];
+
+/** Why discovery thinks a provider app is the project's: a `vercel link`, the Git repo, or its name. */
+export const DeployDiscoveryMatch = Schema.Literals(["vercel-link", "repository", "name"]);
+export type DeployDiscoveryMatch = typeof DeployDiscoveryMatch.Type;
+
+/** An existing app in one linked account that the project could deploy to. */
+export const DeployDiscoveredTarget = Schema.Struct({
+  accountId: DeployAccountId,
+  pluginId: PluginId,
+  project: DeployProviderProject,
+  match: DeployDiscoveryMatch,
+});
+export type DeployDiscoveredTarget = typeof DeployDiscoveredTarget.Type;
+
+/** Matches across the active profile's enabled accounts, best first; accounts that failed say why. */
+export const DeployDiscoverResult = Schema.Struct({
+  targets: Schema.Array(DeployDiscoveredTarget),
+  failures: Schema.Array(Schema.Struct({ accountId: DeployAccountId, message: Schema.String })),
+});
+export type DeployDiscoverResult = typeof DeployDiscoverResult.Type;
+
+/** Maps the project to an app that already exists in the account; it never deploys or creates. */
+export const DeployLinkExistingInput = Schema.Struct({
+  projectId: ProjectId,
+  accountId: DeployAccountId,
+  targetId: TrimmedNonEmptyString,
+  /** Absent uses production for Docker apps and preview otherwise. */
+  defaultEnvironment: Schema.optionalKey(DeployEnvironment),
+});
+export type DeployLinkExistingInput = typeof DeployLinkExistingInput.Type;
 
 export const DeployProjectRollbackInput = Schema.Struct({
   projectId: ProjectId,

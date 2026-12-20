@@ -24,7 +24,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 
-/** How soon an open stream ends after its link is revoked here or the beta is turned off. */
+/** How soon an open stream ends after its link is revoked here or the linked environments setting is turned off. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -40,7 +40,7 @@ const refusal = (status: number, error: string) =>
 
 /**
  * Admits a peer link's session, as `/mcp` does: no browser origin, the link's own bearer, and the
- * Linked environments beta on here. Every access level may read, as each reads through `/mcp`.
+ * Linked environments setting on here. Every access level may read, as each reads through `/mcp`.
  */
 const admitLink = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -70,7 +70,7 @@ const admitLink = Effect.gen(function* () {
     threadId: shell.value.id,
     params,
     linkExpiresAt: client.value.linkExpiresAt,
-    /** Completes once the link's session or the beta no longer admits it. */
+    /** Completes once the link's session or the linked environments setting no longer admits it. */
     revoked: Effect.all([verify, linksEnabled]).pipe(
       Effect.repeat({
         schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),

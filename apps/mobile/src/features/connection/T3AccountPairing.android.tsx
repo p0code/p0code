@@ -8,11 +8,15 @@ import type { T3AccountPairingProps } from "./T3AccountPairing";
 
 type Challenge = { readonly display: string; readonly link: string };
 type Machine = { readonly label: string; readonly id: string; readonly origin: string };
+type PairResult =
+  | { readonly status: "paired"; readonly origin: string; readonly code: string }
+  | { readonly status: "approval_pending" }
+  | { readonly status: "pairing_code_required" };
 type Connect = {
   start(): string;
   begin(id: string): Promise<Challenge>;
   signIn(id: string): Promise<ReadonlyArray<Machine>>;
-  pair(id: string, machine: string): Promise<{ origin: string; code: string } | null>;
+  pair(id: string, machine: string): Promise<PairResult>;
   cancel(id: string): void;
 };
 
@@ -74,10 +78,18 @@ export function T3AccountPairing({ disabled, onPair }: T3AccountPairingProps) {
     try {
       const result = await connect.pair(id, machine.id);
       if (attempt.current !== id) return;
-      if (!result) {
+      if (result.status === "approval_pending") {
         pairing.current = false;
         setBusy(false);
         setMessage(gt`Approve this phone on the computer, then select it again.`);
+        return;
+      }
+      if (result.status === "pairing_code_required") {
+        pairing.current = false;
+        setBusy(false);
+        setMessage(
+          gt`T3 Connect rejected automatic pairing for this sign-in. Use a pairing code or pairing link from ${{ machine: machine.label }} instead.`,
+        );
         return;
       }
       const connected = await onPair(result.origin, result.code);

@@ -285,7 +285,7 @@ export function usePreparePullRequestThreadAction(scope: SourceControlActionScop
   });
   const action = async (input: {
     reference: string;
-    mode: "local" | "worktree";
+    mode: "local" | "worktree" | "restore";
     threadId?: ThreadId;
   }) => {
     const target = resolveScope(scope);
@@ -301,7 +301,7 @@ export function usePreparePullRequestThreadAction(scope: SourceControlActionScop
       );
     }
     if (
-      input.mode === "worktree" &&
+      input.mode !== "local" &&
       input.threadId !== undefined &&
       !readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
     ) {

@@ -44,7 +44,11 @@ import {
   type LucideIcon,
   MessagesSquareIcon,
   MonitorUpIcon,
-  Redo2Icon,
+  Clock3Icon,
+  MessageSquareIcon,
+  CircleMinusIcon,
+  LoaderCircleIcon,
+  Undo2Icon,
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
@@ -1216,8 +1220,9 @@ function UserMessageIntentMarker({
   const gt = useGT();
   const unread = status === "pending";
   const dropped = status === "cancelled";
+  const StatusIcon = unread ? Clock3Icon : dropped ? CircleMinusIcon : MessageSquareIcon;
   return (
-    <div className="flex items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
       <SharedTooltipTrigger
         render={
           <div
@@ -1235,7 +1240,7 @@ function UserMessageIntentMarker({
                 : gt`Steered the active turn`
         }
       >
-        <Redo2Icon aria-hidden="true" className="size-3" />
+        <StatusIcon aria-hidden="true" className="size-3.5 shrink-0" />
         {unread
           ? gt`Steer · waiting to be read`
           : dropped
@@ -1254,13 +1259,21 @@ function RetractSteerButton({ messageId }: { readonly messageId: MessageId }) {
   const threadRef = ctx.threadRef;
   if (!canRetract || threadRef === null) return null;
   return (
-    <InlineButton
-      tone="muted"
+    <Button
+      variant="outline"
+      size="xs"
+      type="button"
+      aria-busy={retracting}
       disabled={retracting}
       onClick={() => void retractSteer(threadRef.threadId, messageId)}
     >
+      {retracting ? (
+        <LoaderCircleIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
+      ) : (
+        <Undo2Icon aria-hidden="true" className="size-3.5 rtl:-scale-x-100" />
+      )}
       {gt({ context: "button: withdraw a steer the agent has not read" })`Take back`}
-    </InlineButton>
+    </Button>
   );
 }
 

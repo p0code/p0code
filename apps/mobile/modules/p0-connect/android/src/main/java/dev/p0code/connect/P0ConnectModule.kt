@@ -67,9 +67,11 @@ class P0ConnectModule : Module() {
                 val machine = attempt.machines.single { it.id == machineId }
                 try {
                     val pairing = attempt.account.pair(machine)
-                    mapOf("origin" to pairing.origin, "code" to pairing.token)
+                    mapOf("status" to "paired", "origin" to pairing.origin, "code" to pairing.token)
                 } catch (_: ApprovalPending) {
-                    null
+                    mapOf("status" to "approval_pending")
+                } catch (_: PairingCodeRequired) {
+                    mapOf("status" to "pairing_code_required")
                 }
             }
         }

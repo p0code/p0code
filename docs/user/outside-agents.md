@@ -14,7 +14,7 @@ app and follow the step for that app. Assistants like
 Poke and Claude run in the cloud, so the environment needs a public HTTPS
 address—a [self-hosted relay](./remote-access.md#self-hosted-relay) or another
 origin agents can reach from the internet. To reach your other machines through
-the same connection, turn on **Linked environments** in Labs and
+the same connection, turn on **Linked environments** in Sharing & access and
 [link them](./remote-access.md#link-another-environment).
 
 When the app opens the sign-in page, choose what it may do and approve it. On an
@@ -173,3 +173,32 @@ p0 thread list
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
+
+## Computer use on the desktop
+
+Open the target app first. In a p0code thread with MCP tools, try “Use
+`computer_use` to show me the buttons in Calculator, then stop.” Use the
+exact name of the running application. The desktop asks before sharing
+control labels and visible text from that app's windows with the agent.
+These can contain private information. Close sensitive windows first.
+
+The floating bar shows the provider, app and current or last action.
+Drag it out of the way or click **Stop** to revoke access. You can also
+stop the session above the composer in the active thread. A separate
+click-through pointer shows the target when the app reports its position.
+You can keep using your mouse while a request waits for approval. The
+target app itself may still change focus when a control is activated. Each press,
+field replacement or scroll needs local confirmation. Stopping prevents
+further actions. An action already sent to the app may still complete.
+Access ends when the thread's turn ends or after 90 seconds of inactivity.
+
+For an outside agent such as OpenClaw, use the direct MCP connection above
+if the client supports it. Only a directly connected full-access client can
+request computer use. Full access grants other permissions across the
+environment, so reserve it for trusted clients. Outside clients need fresh
+approval for each snapshot and should call `stop` when done.
+
+This requires the local desktop backend and OS accessibility access.
+The tool uses native accessibility controls. Apps that only draw pixels
+or do not expose labeled controls may have limited support. It does not
+provide screenshots, global keystrokes or arbitrary mouse coordinates.

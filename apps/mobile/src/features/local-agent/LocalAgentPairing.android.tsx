@@ -99,9 +99,8 @@ export function LocalAgentPairing({ disabled, onPair }: LocalAgentPairingProps) 
       await run(isCurrent);
     } catch (error) {
       if (isCurrent()) setMessage(error instanceof Error ? error.message : String(error));
-    } finally {
-      if (isCurrent()) setBusy(null);
     }
+    if (isCurrent()) setBusy(null);
   };
 
   const grant = () =>

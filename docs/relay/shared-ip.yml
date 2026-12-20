@@ -1,0 +1,57 @@
+# Run on the proxy host or a separate machine. Publish spare ports for testing
+# before changing the router's public TCP 80/443 destinations.
+name: p0code-shared-ip
+services:
+  router:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    ports:
+      - "${EDGE_HTTP_PORT:-8080}:8080"
+      - "${EDGE_TLS_PORT:-8443}:8443"
+    configs:
+      - source: routing
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+configs:
+  routing:
+    content: |
+      defaults
+        timeout connect 5s
+        timeout client 1h
+        timeout server 1h
+
+      frontend http_in
+        mode http
+        bind :8080
+        acl relay hdr(host),field(1,:) -i ${RELAY_HOST:?Set RELAY_HOST}
+        acl relay hdr(host),field(1,:) -m end -i .${RELAY_HOST}
+        use_backend relay_http if relay
+        default_backend existing_http
+
+      backend relay_http
+        mode http
+        server relay ${RELAY_IP:?Set RELAY_IP}:80
+
+      backend existing_http
+        mode http
+        server proxy ${PROXY_IP:?Set PROXY_IP}:80
+
+      frontend tls_in
+        mode tcp
+        bind :8443
+        tcp-request inspect-delay 5s
+        tcp-request content accept if { req.ssl_hello_type 1 }
+        acl relay req.ssl_sni -i ${RELAY_HOST}
+        acl relay req.ssl_sni -m end -i .${RELAY_HOST}
+        use_backend relay_tls if relay
+        default_backend existing_tls
+
+      backend relay_tls
+        mode tcp
+        server relay ${RELAY_IP}:443
+
+      backend existing_tls
+        mode tcp
+        server proxy ${PROXY_IP}:443

@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_PROFILE_JUMP_KEYBINDING_COMMANDS,
   canonicalJsonDigest,
   type KeybindingRule,
   type KeybindingShortcut,
@@ -59,6 +60,38 @@ type WhenToken =
   | { type: "lparen" }
   | { type: "rparen" };
 
+/** Off until Settings → Account profiles → Profile shortcuts turns it on. */
+const ACCOUNT_PROFILE_SHORTCUTS_WHEN = "accountProfileShortcuts && !terminalFocus";
+
+/**
+ * Browser-tab-style profile switching, opt-in. The browser's own tab keys (Cmd/Ctrl+1-9,
+ * Ctrl+Tab) stay with tabs and thread jumps, so profiles take a sibling modifier that types no
+ * text: Control on Mac (where Command owns tabs), Alt+Shift on Windows and Linux (where Ctrl owns
+ * tabs and Ctrl+Alt is AltGr).
+ */
+const ACCOUNT_PROFILE_SHORTCUT_KEYS: ReadonlyArray<
+  readonly [command: KeybindingRule["command"], suffix: string]
+> = [
+  ["accountProfile.previous", "["],
+  ["accountProfile.next", "]"],
+  ...ACCOUNT_PROFILE_JUMP_KEYBINDING_COMMANDS.map(
+    (command, index) => [command, String(index + 1)] as const,
+  ),
+];
+
+const ACCOUNT_PROFILE_SHORTCUT_BINDINGS: ReadonlyArray<KeybindingRule> =
+  ACCOUNT_PROFILE_SHORTCUT_KEYS.flatMap(([command, suffix]) => {
+    const shift = suffix === "[" || suffix === "]" ? "shift+" : "";
+    return [
+      {
+        key: `ctrl+${shift}${suffix}`,
+        command,
+        when: `${ACCOUNT_PROFILE_SHORTCUTS_WHEN} && isMac`,
+      },
+      { key: `alt+shift+${suffix}`, command, when: `${ACCOUNT_PROFILE_SHORTCUTS_WHEN} && !isMac` },
+    ];
+  });
+
 export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+b", command: "sidebar.toggle" },
   { key: "f6", command: "workspace.focusNext" },
@@ -95,10 +128,10 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+p", command: "filePicker.toggle", when: "!terminalFocus" },
   { key: "mod+shift+f", command: "projectSearch.toggle", when: "!terminalFocus" },
   { key: "mod+u", command: "usage.open", when: "!terminalFocus" },
-  { key: "mod+alt+shift+b", command: "board.open", when: "!terminalFocus" },
   { key: "mod+alt+a", command: "theme.select", when: "!terminalFocus" },
   { key: "mod+alt+shift+a", command: "appearance.cycle", when: "!terminalFocus" },
   { key: "mod+alt+shift+p", command: "accountProfile.cycle", when: "!terminalFocus" },
+  ...ACCOUNT_PROFILE_SHORTCUT_BINDINGS,
   { key: "mod+alt+shift+t", command: "themeEditor.toggle" },
   { key: "mod+s", command: "composer.stash", when: "!terminalFocus" },
   { key: "mod+shift+enter", command: "thread.steerQueuedMessage", when: "!terminalFocus" },
