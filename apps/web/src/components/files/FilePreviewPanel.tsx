@@ -1,6 +1,14 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
-import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
+import {
+  ExternalLinkIcon,
+  DownloadIcon,
+  CopyIcon,
+  CheckIcon,
+  Code2Icon,
+  EyeIcon,
+  Table2Icon,
+} from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -9,6 +17,7 @@ import { Spinner } from "~/components/ui/spinner";
 import {
   type AssetResource,
   AuthPreviewOperateScope,
+  AuthOrchestrationOperateScope,
   type EditorId,
   type EnvironmentId,
   type ProjectId,
@@ -95,6 +104,7 @@ import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/envi
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { previewEnvironment } from "~/state/preview";
 import { serverEnvironment } from "~/state/server";
+import { shellEnvironment } from "~/state/shell";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
@@ -1368,6 +1378,8 @@ function FilePreviewPanelContent({
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? defaultWordWrap;
+  const canOpenDocument = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const openDocument = useAtomCommand(shellEnvironment.openInEditor, "open in default app");
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
@@ -1766,6 +1778,27 @@ function FilePreviewPanelContent({
               compact
               fileManagerAction={fileManagerAction}
             />
+          ) : null}
+          {absolutePath &&
+          file.isFile &&
+          !isFolder &&
+          canReadFiles &&
+          canOpenDocument &&
+          remoteOpenState.mode === "local-exec" &&
+          availableEditors.includes("file-manager") &&
+          /\.(?:docx?|pptx?|pdf)$/i.test(absolutePath) ? (
+            <FileSurfaceAction
+              label={gt`Open in default app`}
+              onPress={() => {
+                // Without reveal the file manager opens the file through its OS association.
+                void openDocument({
+                  environmentId,
+                  input: { cwd: absolutePath, editor: "file-manager" },
+                });
+              }}
+            >
+              <ExternalLinkIcon className="size-3.5" />
+            </FileSurfaceAction>
           ) : null}
           {showsRawText ? (
             <FileSurfaceAction
