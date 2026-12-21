@@ -64,6 +64,7 @@ const models: readonly EnvironmentSpeechModel[] = [
 
 it("combines text, all selected languages, and completed downloads without retaining the active model", () => {
   const options = {
+    locale: "en",
     search: "  LOCAL  ",
     languages: ["en", "fr"],
     downloadedOnly: true,
@@ -76,4 +77,22 @@ it("combines text, all selected languages, and completed downloads without retai
     filterSpeechModels(models, { ...options, search: "fast" }).map((entry) => entry.id),
   ).toEqual(["fast"]);
   expect(filterSpeechModels(models, { ...options, search: "small" })).toEqual([]);
+});
+it("matches a supported language by its localized name", () => {
+  const options = {
+    languages: [],
+    downloadedOnly: false,
+    sort: "size",
+    accuracyLanguage: "en",
+    benchmarkTier: "accelerated",
+  } as const;
+  const english = [{ ...model, languages: ["en"] }];
+  expect(filterSpeechModels(models, { ...options, search: "fr", locale: "en" })).toHaveLength(3);
+  expect(filterSpeechModels(models, { ...options, search: "French", locale: "en" })).toHaveLength(
+    3,
+  );
+  expect(filterSpeechModels(models, { ...options, search: "français", locale: "fr" })).toHaveLength(
+    3,
+  );
+  expect(filterSpeechModels(english, { ...options, search: "French", locale: "en" })).toEqual([]);
 });

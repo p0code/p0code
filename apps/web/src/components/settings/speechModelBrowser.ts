@@ -1,3 +1,5 @@
+import { foldSearchText } from "@t3tools/shared/path";
+import { languageLabel } from "./speechLanguageLabel";
 import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@t3tools/contracts";
 import { recommendSpeechModels } from "@t3tools/shared/speech";
 
@@ -14,6 +16,7 @@ export function filterSpeechModels(
   models: readonly EnvironmentSpeechModel[],
   options: {
     readonly search: string;
+    readonly locale: string;
     readonly languages: readonly string[];
     readonly downloadedOnly: boolean;
     readonly sort: SpeechModelSort;
@@ -22,7 +25,7 @@ export function filterSpeechModels(
   },
   recommendations = recommendSpeechModels(models, options.languages, options.benchmarkTier),
 ) {
-  const query = options.search.trim().toLocaleLowerCase();
+  const query = foldSearchText(options.search.trim());
   const ranks = new Map([...recommendations.keys()].map((id, index) => [id, index]));
   const score = (model: EnvironmentSpeechModel) => {
     switch (options.sort) {
@@ -43,7 +46,14 @@ export function filterSpeechModels(
       (model) =>
         options.languages.every((language) => model.languages.includes(language)) &&
         (!options.downloadedOnly || model.state === "installed") &&
-        (!query || (model.name + " " + model.description).toLocaleLowerCase().includes(query)),
+        (!query ||
+          foldSearchText(
+            [
+              model.name,
+              model.description,
+              ...model.languages.flatMap((code) => [code, languageLabel(code, options.locale)]),
+            ].join(" "),
+          ).includes(query)),
     )
     .toSorted(
       (left, right) => score(left) - score(right) || modelSortOrder(left) - modelSortOrder(right),
