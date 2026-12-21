@@ -10067,6 +10067,7 @@
   "75aebd806f505fd2": "Could not download the model",
   "2a1064967909956d": "Could not select the model",
   "d3d4ee48c1a1c271": "Could not cancel the download",
+  "eeb001ea5e6cefc8": "Could not unload the model",
   "43585b71a2f6edd2": "Verifying download…",
   "97e8846a95676d83": [["percent"], "% downloaded · Tap to cancel"],
   "ad4b2266be8e33a7": [["model"], " download progress"],
@@ -10076,6 +10077,11 @@
   "d43bc620c41b02e2": ["Local model · ", ["size"]],
   "267814be0b7b15ce": "No model installed · Choose one to download",
   "782933c101bfbfda": ["No model installed · Add one using ", ["product"], " on ", ["environment"]],
+  "dc6f407ba5e69d41": "Model memory",
+  "4e571ddcd370f1fc": "Unload now",
+  "64b7380f4187297c": "The speech engine is busy.",
+  "0f9626425493a0bf": "No speech model is loaded.",
+  "7a04546cd84a02fd": "The model reloads the next time you transcribe.",
   "9a31254219130c6a": [
     {
       "i": 1,
@@ -11501,6 +11507,7 @@
   "106be1e8dc6f2be8": "Steer",
   "c09ec4b564598a2f": "Restart",
   "1c536540feb64924": "Update queued message",
+  "0a669d9783403000": "Open diff",
   "3d99040e64e890ed": "Shows the full Pi status",
   "fb9c21fffbf9a7a4": ["Open agents, ", ["agents"]],
   "da53e8b2e6b0f117": "Opens this turn's subagents",
@@ -12792,11 +12799,5 @@
   "729aee320c60dae6": "Hide all",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "eeb001ea5e6cefc8": "Could not unload the model",
-  "dc6f407ba5e69d41": "Model memory",
-  "64b7380f4187297c": "The speech engine is busy.",
-  "0f9626425493a0bf": "No speech model is loaded.",
-  "7a04546cd84a02fd": "The model reloads the next time you transcribe.",
-  "4e571ddcd370f1fc": "Unload now"
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }

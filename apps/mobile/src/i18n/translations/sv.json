@@ -10129,6 +10129,7 @@
   "75aebd806f505fd2": "Kunde inte ladda ned modellen",
   "2a1064967909956d": "Kunde inte välja modellen",
   "d3d4ee48c1a1c271": "Kunde inte avbryta nedladdningen",
+  "eeb001ea5e6cefc8": "Det gick inte att frigöra modellen",
   "43585b71a2f6edd2": "Verifierar nedladdningen…",
   "97e8846a95676d83": [["percent"], " % nedladdat · Tryck för att avbryta"],
   "ad4b2266be8e33a7": ["Nedladdningsförlopp för ", ["model"]],
@@ -10143,6 +10144,11 @@
     " på ",
     ["environment"]
   ],
+  "dc6f407ba5e69d41": "Modell i minnet",
+  "4e571ddcd370f1fc": "Frigör nu",
+  "64b7380f4187297c": "Taligenkänningen är upptagen.",
+  "0f9626425493a0bf": "Ingen taligenkänningsmodell är inläst.",
+  "7a04546cd84a02fd": "Modellen läses in igen nästa gång du transkriberar.",
   "9a31254219130c6a": [
     {
       "i": 1,
@@ -11571,6 +11577,7 @@
   "106be1e8dc6f2be8": "Styr om",
   "c09ec4b564598a2f": "Starta om",
   "1c536540feb64924": "Uppdatera köat meddelande",
+  "0a669d9783403000": "Open diff",
   "3d99040e64e890ed": "Visar hela Pi-statusen",
   "fb9c21fffbf9a7a4": ["Öppna agenter, ", ["agents"]],
   "da53e8b2e6b0f117": "Öppnar omgångens subagenter",
@@ -12835,11 +12842,5 @@
   "729aee320c60dae6": "Dölj alla",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "eeb001ea5e6cefc8": "Det gick inte att frigöra modellen",
-  "dc6f407ba5e69d41": "Modell i minnet",
-  "64b7380f4187297c": "Taligenkänningen är upptagen.",
-  "0f9626425493a0bf": "Ingen taligenkänningsmodell är inläst.",
-  "7a04546cd84a02fd": "Modellen läses in igen nästa gång du transkriberar.",
-  "4e571ddcd370f1fc": "Frigör nu"
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }
