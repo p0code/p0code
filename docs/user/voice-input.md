@@ -16,7 +16,7 @@ substitutes another environment.
 In **Settings → Voice → Transcription**, filter by language, download a model, and select **Use model** (reuses matching files from Handy or the Hugging Face cache, or link an existing file via **Use existing**—Core ML/ONNX/MLX builds aren't supported).
 
 - **Advanced**: Configure GPU/CPU (**Auto** falls back to CPU once on GPU error), idle unload timeout, and **Streaming transcription** (disable if live preview lags).
-- **Unload now** in **Advanced** frees the loaded model from memory while the engine is idle. The model stays downloaded and selected and loads again when you next transcribe.
+- **Unload now** in **Advanced** (on mobile, **Settings → Voice → Model memory**) frees the loaded model from memory while the engine is idle. The model stays downloaded and selected and loads again when you next transcribe.
 
 ## Dictate and shortcuts
 
