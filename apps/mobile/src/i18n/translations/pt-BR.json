@@ -10012,6 +10012,8 @@
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "9e55b6c92558a29b": "In Auto mode, send approval prompts to the server’s reviewer. It can approve once or leave the decision to you.",
   "365cb102c8574698": "Set P0CODE_PERMISSION_REVIEWER to a trusted executable on the server and restart it.",
+  "ab8c13ed56c1c28b": "Suggest next prompt",
+  "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "Navegador de pré-visualização",
   "cc274ca68179cb42": "Acesso dos agentes ao navegador",
   "f10b70ce3d236ea6": "Permite que os agentes usem o navegador de pré-visualização do app.",
@@ -10168,6 +10170,8 @@
   "eaa192350a5a77de": "Checkout rápido de worktree",
   "852caba091be79ab": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta T3 home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
   "bfe8496c33b2169d": "Background compaction",
+  "889c35cc22f62748": "Gateway MCP",
+  "62fc2b448b386860": "Os agentes acessam servidores MCP HTTP pelo p0code, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
   "053874d81eaeaa89": "Limites de uso",
   "0b9bf3c26e587da8": "Retomar após limites de uso",
   "537b13fd9a0e132a": "Retoma as threads automaticamente quando os limites de uso delas forem redefinidos. Você pode cancelar a retomada automática em cada thread.",
@@ -10473,6 +10477,9 @@
   "be92b27f88d00bca": "streaming de respostas",
   "42fe2a15ae1a545c": "navegador de pré-visualização",
   "1bc077d73c9484de": "acesso ao navegador",
+  "df8a013dbb54d56e": "suggest next prompt",
+  "a68b70b8c6e78dfc": "tab complete",
+  "04e194d3cc7ae81e": "autocomplete",
   "9ee8326c8132871d": "concluir automaticamente",
   "04999b7c7a17727c": "concluir",
   "fdd539ba2fe4dd04": "adiar",
@@ -12947,7 +12954,5 @@
   "729aee320c60dae6": "Ocultar todas",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "889c35cc22f62748": "Gateway MCP",
-  "62fc2b448b386860": "Os agentes acessam servidores MCP HTTP pelo p0code, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }

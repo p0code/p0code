@@ -421,6 +421,21 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   </SettingsSection>
                 ) : null}
+                {projectSelected ? null : (
+                  <SettingsSection>
+                    <SettingsSwitchRow
+                      icon="text.bubble"
+                      label={gt`Suggest next prompt`}
+                      subtitle={managedSubtitle(
+                        "promptSuggestionsEnabled",
+                        gt`Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.`,
+                      )}
+                      value={uniform("promptSuggestionsEnabled")}
+                      disabled={disabledFor("promptSuggestionsEnabled")}
+                      onValueChange={(value) => write({ promptSuggestionsEnabled: value })}
+                    />
+                  </SettingsSection>
+                )}
                 <SettingsSection title={gt`Preview browser`}>
                   <SettingsSwitchRow
                     icon="globe"
