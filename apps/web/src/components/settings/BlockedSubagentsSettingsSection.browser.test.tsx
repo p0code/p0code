@@ -37,7 +37,15 @@ const claude: ServerProvider = {
   enabled: false,
   models: [],
 };
+const oc = {
+  ...codex,
+  instanceId: ProviderInstanceId.make("oc-work"),
+  driver: ProviderDriverKind.make("opencode"),
+  displayName: "My OpenCode",
+  models: [{ slug: "openrouter/vendor/free", name: "Free", isCustom: false, capabilities: null }],
+};
 const state = vi.hoisted(() => ({
+  sourceBlocked: false,
   blocked: [] as BlockedSubagentModel[],
   updateSettings: vi.fn<(patch: ScopedSettingsPatch) => void>(),
 }));
@@ -47,6 +55,7 @@ vi.mock(import("./useScopedSettings"), async (original) => ({
   useScopedSettings: (() => ({
     ...DEFAULT_UNIFIED_SETTINGS,
     blockedSubagentModels: state.blocked,
+    blockedOpenCodeSources: state.sourceBlocked ? [{ source: "openrouter", exceptions: [] }] : [],
   })) as never,
   useUpdateScopedSettings: () => state.updateSettings,
 }));
@@ -59,7 +68,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
 }));
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironmentProviders: () => new Map([[environmentId, [codex, claude]]]),
+  useEnvironmentProviders: () => new Map([[environmentId, [codex, claude, oc]]]),
 }));
 vi.mock(import("./settingsLayout"), async (original) => ({
   ...(await original()),
@@ -123,4 +132,31 @@ describe("BlockedSubagentsSettingsSection", () => {
     });
     await expect.element(page.getByRole("option", { name: /GPT-6/ })).not.toBeInTheDocument();
   });
+});
+
+it("blocks all OpenRouter accounts and allows an exact exception", async () => {
+  state.blocked = [];
+  state.sourceBlocked = false;
+  const rule = { source: "openrouter", exceptions: [] };
+  {
+    await using _screen = await render(<BlockedSubagentsSettingsSection />);
+    await page.getByRole("switch", { name: "Block OpenRouter across OpenCode accounts" }).click();
+    expect(state.updateSettings).toHaveBeenLastCalledWith({ blockedOpenCodeSources: [rule] });
+  }
+  state.sourceBlocked = true;
+  try {
+    await using _screen = await render(<BlockedSubagentsSettingsSection />);
+    await page.getByRole("button", { name: /Allowed exceptions/ }).click();
+    await page.getByRole("checkbox", { name: /openrouter\/vendor\/free/ }).click();
+    expect(state.updateSettings).toHaveBeenLastCalledWith({
+      blockedOpenCodeSources: [
+        {
+          ...rule,
+          exceptions: [{ providerInstanceId: oc.instanceId, model: "openrouter/vendor/free" }],
+        },
+      ],
+    });
+  } finally {
+    state.sourceBlocked = false;
+  }
 });

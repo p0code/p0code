@@ -1865,7 +1865,13 @@ const make = Effect.gen(function* () {
     );
     // A replay starts no work, so a block added since does not undo it.
     const blocked = (id: string, model?: string) =>
-      input.skipProjectEnablementFilter !== true && isBlockedForSubagents(settings, id, model);
+      input.skipProjectEnablementFilter !== true &&
+      isBlockedForSubagents(
+        settings,
+        id,
+        model,
+        input.providers.find((p) => p.instanceId === id)?.driver,
+      );
     let instanceId = requestedInstanceId;
 
     if (instanceId === undefined && requestedDriver !== undefined) {
@@ -1899,6 +1905,21 @@ const make = Effect.gen(function* () {
             instanceId: candidate.instanceId,
           }));
         if (enabledForProject) {
+          // Keep the first candidate for the usual error if none can run this model.
+          instanceId ??= candidate.instanceId;
+          if (candidate.driver === "opencode" && !input.skipProjectEnablementFilter) {
+            const requested = input.target?.model;
+            if (requested !== undefined) {
+              const advertised = advertisedModel(candidate, requested);
+              if (
+                !advertised ||
+                blocked(candidate.instanceId, requested) ||
+                blocked(candidate.instanceId, advertised.slug)
+              )
+                continue;
+            } else if (!candidate.models.some((m) => !blocked(candidate.instanceId, m.slug)))
+              continue;
+          }
           instanceId = candidate.instanceId;
           break;
         }
@@ -3089,13 +3110,18 @@ const make = Effect.gen(function* () {
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         providers: providers.map((provider) => {
+          const allowedModels = provider.models.filter(
+            (model) =>
+              !isBlockedForSubagents(settings, provider.instanceId, model.slug, provider.driver),
+          );
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const constraints = [
             ...providerConstraints(
               enabledForCaller(provider) ? provider : { ...provider, enabled: false },
               orchestrationCapableInstanceIds.has(provider.instanceId),
             ),
-            ...(isBlockedForSubagents(settings, provider.instanceId)
+            ...(isBlockedForSubagents(settings, provider.instanceId) ||
+            (provider.models.length > 0 && allowedModels.length === 0)
               ? [blockedForSubagentsMessage(provider.instanceId)]
               : []),
           ];
@@ -3107,9 +3133,7 @@ const make = Effect.gen(function* () {
           const { listed, omitted } = listCapabilityModels({
             provider: {
               ...provider,
-              models: provider.models.filter(
-                (model) => !isBlockedForSubagents(settings, provider.instanceId, model.slug),
-              ),
+              models: allowedModels,
             },
             preferences: settings.providerModelPreferences?.[provider.instanceId],
             searchTerms,

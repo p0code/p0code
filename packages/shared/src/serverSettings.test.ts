@@ -80,6 +80,38 @@ describe("fallbackTextGenerationModelSelection", () => {
 });
 
 describe("serverSettings helpers", () => {
+  it("blocks OpenCode sources on all accounts except exact model and account pairs", () => {
+    const providerInstanceId = ProviderInstanceId.make("oc-work");
+    const model = "openrouter/vendor/free";
+    const settings = applyServerSettingsPatch(
+      DEFAULT_SERVER_SETTINGS,
+      decodeServerSettingsPatch({
+        blockedOpenCodeSources: [
+          { source: "openrouter", exceptions: [{ providerInstanceId, model }] },
+        ],
+      }),
+    );
+    expect(decodeServerSettings({}).blockedOpenCodeSources).toEqual([]);
+    expect(isBlockedForSubagents(settings, providerInstanceId, model, "opencode")).toBe(false);
+    expect(isBlockedForSubagents(settings, "oc-new", model, "opencode")).toBe(true);
+    expect(
+      isBlockedForSubagents(settings, providerInstanceId, "OpenRouter/vendor/new", "opencode"),
+    ).toBe(true);
+    expect(
+      isBlockedForSubagents(settings, "oc-new", "openrouter-other/vendor/free", "opencode"),
+    ).toBe(false);
+    expect(isBlockedForSubagents(settings, "oc-new", model, "other")).toBe(false);
+    for (const block of [{ providerInstanceId }, { providerInstanceId, model }]) {
+      expect(
+        isBlockedForSubagents(
+          { ...settings, blockedSubagentModels: [block] },
+          providerInstanceId,
+          model,
+          "opencode",
+        ),
+      ).toBe(true);
+    }
+  });
   it("saves, decodes and replaces models blocked for subagents", () => {
     const codex = ProviderInstanceId.make("codex");
     const blocked = [{ providerInstanceId: codex, model: "gpt-6" }, { providerInstanceId: codex }];

@@ -1617,6 +1617,14 @@ export const BlockedSubagentModel = Schema.Struct({
   model: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type BlockedSubagentModel = typeof BlockedSubagentModel.Type;
+const OpenCodeSourceBlocks = Schema.Array(
+  Schema.Struct({
+    source: TrimmedNonEmptyString,
+    exceptions: Schema.Array(
+      Schema.Struct({ providerInstanceId: ProviderInstanceId, model: TrimmedNonEmptyString }),
+    ),
+  }),
+);
 const DEFAULT_JUDGE_INSTRUCTIONS =
   "Review independently for correctness bugs, security vulnerabilities, missed surfaces, and missing tests that would catch real regressions. Inspect the actual code. Report only actionable findings with severity (P0/P1/P2/P3), concrete file:line locations, impact, and evidence. No style nits. Do not edit files, commit, or run commands that modify the project. If no issues are found, say so explicitly.";
 export const DEFAULT_JUDGES: ReadonlyArray<JudgeMember> = [
@@ -1665,6 +1673,7 @@ export const ServerSettings = Schema.Struct({
   judgeRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed<RuntimeMode>("auto")),
   ),
+  blockedOpenCodeSources: OpenCodeSourceBlocks.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   blockedSubagentModels: Schema.Array(BlockedSubagentModel).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -2632,6 +2641,7 @@ export const ServerSettingsPatch = Schema.Struct({
   judgeInstructions: Schema.optionalKey(Schema.String),
   judgeDefaultScope: Schema.optionalKey(Schema.String),
   judgeRuntimeMode: Schema.optionalKey(RuntimeMode),
+  blockedOpenCodeSources: Schema.optionalKey(OpenCodeSourceBlocks),
   blockedSubagentModels: Schema.optionalKey(Schema.Array(BlockedSubagentModel)),
   reviewGuidesEnabled: Schema.optionalKey(Schema.Boolean),
   reviewGuideModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),

@@ -1,5 +1,5 @@
-import type { BlockedSubagentModel } from "@t3tools/contracts";
-import { isBlockedForSubagents } from "@t3tools/shared/serverSettings";
+import type { BlockedSubagentModel, ServerSettings } from "@t3tools/contracts";
+import { isBlockedForSubagents, openCodeModelSource } from "@t3tools/shared/serverSettings";
 import { BanIcon, ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
@@ -16,8 +16,126 @@ import { getDisplayModelName } from "../chat/providerIconUtils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { Input } from "../ui/input";
+import { Checkbox } from "../ui/checkbox";
 import { Switch } from "../ui/switch";
 import { SettingsSection } from "./settingsLayout";
+
+type SourceRule = ServerSettings["blockedOpenCodeSources"][number];
+type Exception = SourceRule["exceptions"][number];
+
+function SourceRow({
+  source,
+  rule,
+  options,
+  settings,
+  save,
+}: {
+  source: string;
+  rule: SourceRule | undefined;
+  options: ReadonlyMap<string, Exception & { account: string }>;
+  settings: Pick<ServerSettings, "blockedSubagentModels">;
+  save: (rule: SourceRule | null) => void;
+}) {
+  const gt = useGT();
+  const [search, setSearch] = useState("");
+  const name = source === "openrouter" ? "OpenRouter" : source;
+  const allowed = new Set(rule?.exceptions.map(exceptionKey));
+  const rows = new Map(options);
+  for (const item of rule?.exceptions ?? []) {
+    const key = exceptionKey(item);
+    if (!rows.has(key)) rows.set(key, { ...item, account: item.providerInstanceId });
+  }
+  const filtered = Array.from(rows).filter(([, item]) =>
+    (item.account + " " + item.model).toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  return (
+    <div className="space-y-2 rounded-lg border border-border/70 bg-background/40 p-2.5">
+      <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
+        <span className="min-w-0 break-all">{name}</span>
+        <Switch
+          checked={!!rule}
+          aria-label={gt`Block ${{ name }} across OpenCode accounts`}
+          onCheckedChange={(checked) => {
+            setSearch("");
+            save(checked ? { source, exceptions: [] } : null);
+          }}
+        />
+      </label>
+      {rule ? (
+        <Collapsible>
+          <CollapsibleTrigger className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+            <ChevronRightIcon className="size-3.5 in-aria-expanded:rotate-90" />
+            <T>Allowed exceptions</T>
+            <Badge variant="secondary" size="sm">
+              {allowed.size}
+            </Badge>
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="space-y-2 pt-2">
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  Check a model to allow it on that account. Separate account and model blocks still
+                  apply.
+                </T>
+              </p>
+              <Input
+                aria-label={gt`Search ${{ name }} models`}
+                placeholder={gt`Search by account or model`}
+                value={search}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+              />
+              <div className="max-h-64 divide-y divide-border/50 overflow-y-auto">
+                {filtered.length === 0 ? (
+                  <p className="py-2 text-xs text-muted-foreground">
+                    <T>No matching models.</T>
+                  </p>
+                ) : null}
+                {filtered.map(([key, { providerInstanceId, model, account }]) => {
+                  const explicit = isBlockedForSubagents(settings, providerInstanceId, model);
+                  return (
+                    <label
+                      key={key}
+                      className="flex cursor-pointer items-center gap-2 py-2 text-xs"
+                    >
+                      <Checkbox
+                        checked={allowed.has(key)}
+                        disabled={explicit && !allowed.has(key)}
+                        onCheckedChange={(checked) =>
+                          save({
+                            ...rule,
+                            exceptions: checked
+                              ? [...rule.exceptions, { providerInstanceId, model }]
+                              : rule.exceptions.filter((item) => exceptionKey(item) !== key),
+                          })
+                        }
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-all">{model}</span>
+                        <span className="text-muted-foreground">{account}</span>
+                      </span>
+                      {explicit ? (
+                        <Badge variant="error" size="sm">
+                          <T>Already blocked</T>
+                        </Badge>
+                      ) : !options.has(key) ? (
+                        <Badge variant="warning" size="sm">
+                          <T>Not in catalog</T>
+                        </Badge>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
+      ) : null}
+    </div>
+  );
+}
+const exceptionKey = ({ providerInstanceId, model }: Exception) =>
+  JSON.stringify([providerInstanceId, model]);
 
 const isSame = (left: BlockedSubagentModel, right: BlockedSubagentModel) =>
   left.providerInstanceId === right.providerInstanceId && left.model === right.model;
@@ -58,6 +176,28 @@ export function BlockedSubagentsSettingsSection() {
   );
   const disabled = !environment || scope.kind === "project" || scope.kind === "checkout";
   const blocked = settings.blockedSubagentModels;
+  const rules = settings.blockedOpenCodeSources ?? [];
+  const sources = new Map<string, Map<string, Exception & { account: string }>>();
+  sources.set("openrouter", new Map());
+  for (const rule of rules) sources.set(rule.source, new Map());
+  for (const entry of entries) {
+    if (entry.driverKind !== "opencode") continue;
+    for (const { slug } of [...entry.models, ...(modelOptions.get(entry.instanceId) ?? [])]) {
+      const source = openCodeModelSource(slug);
+      if (!source) continue;
+      const models = sources.get(source) ?? new Map<string, Exception & { account: string }>();
+      const item = {
+        providerInstanceId: entry.instanceId,
+        model: slug,
+        account:
+          entry.displayName === entry.instanceId
+            ? entry.displayName
+            : entry.displayName + " · " + entry.instanceId,
+      };
+      models.set(exceptionKey(item), item);
+      sources.set(source, models);
+    }
+  }
   const save = (next: ReadonlyArray<BlockedSubagentModel>) =>
     update({ blockedSubagentModels: next });
   const toggle = (entry: BlockedSubagentModel) =>
@@ -124,7 +264,12 @@ export function BlockedSubagentsSettingsSection() {
               triggerIcon={<PlusIcon aria-hidden className="size-4" />}
               triggerClassName="border-input bg-popover text-foreground shadow-xs/5 dark:bg-input/32"
               getModelDisabledReason={(providerInstanceId, model) =>
-                isBlockedForSubagents(settings, providerInstanceId, model)
+                isBlockedForSubagents(
+                  settings,
+                  providerInstanceId,
+                  model,
+                  entries.find((entry) => entry.instanceId === providerInstanceId)?.driverKind,
+                )
                   ? gt`Already blocked`
                   : null
               }
@@ -135,7 +280,7 @@ export function BlockedSubagentsSettingsSection() {
             />
           ) : null}
         </div>
-        {blocked.length === 0 ? (
+        {blocked.length === 0 && rules.length > 0 ? null : blocked.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-center text-xs text-muted-foreground">
             <T>Nothing blocked. Agents can use any account or model.</T>
           </p>
@@ -206,6 +351,30 @@ export function BlockedSubagentsSettingsSection() {
             })}
           </ul>
         )}
+      </fieldset>
+      <fieldset disabled={disabled} className="min-w-0 space-y-2 px-3 py-3 sm:px-4">
+        <h3 className="text-sm font-medium">
+          <T>Block OpenCode sources</T>
+        </h3>
+        <p className="text-xs text-muted-foreground">
+          <T>
+            Block every model from a source across all OpenCode accounts in this environment,
+            including future models and accounts. Turning a block off clears its exceptions.
+          </T>
+        </p>
+        {Array.from(sources, ([source, options]) => (
+          <SourceRow
+            key={JSON.stringify([environment?.environmentId, source])}
+            source={source}
+            options={options}
+            settings={settings}
+            rule={rules.find((rule) => rule.source === source)}
+            save={(next) => {
+              const others = rules.filter((rule) => rule.source !== source);
+              update({ blockedOpenCodeSources: next ? [...others, next] : others });
+            }}
+          />
+        ))}
       </fieldset>
       <fieldset disabled={disabled} className="min-w-0 space-y-2.5 px-3 py-3 sm:px-4">
         <div className="space-y-0.5">
