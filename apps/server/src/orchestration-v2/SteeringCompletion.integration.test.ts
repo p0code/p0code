@@ -380,6 +380,7 @@ it.effect.each(
           providerThreadId: turn.providerThreadId,
           providerTurnId: turn.id,
           runOrdinal: first.runOrdinal,
+          failureItemOrdinal: 2,
           status: "failed",
           failure: {
             class: "provider_error",
