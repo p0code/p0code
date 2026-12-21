@@ -10012,6 +10012,8 @@
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "9e55b6c92558a29b": "In Auto mode, send approval prompts to the server’s reviewer. It can approve once or leave the decision to you.",
   "365cb102c8574698": "Set P0CODE_PERMISSION_REVIEWER to a trusted executable on the server and restart it.",
+  "ab8c13ed56c1c28b": "Suggest next prompt",
+  "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "Vorschau-Browser",
   "cc274ca68179cb42": "Browserzugriff für Agenten",
   "f10b70ce3d236ea6": "Agenten den In-App-Vorschau-Browser nutzen lassen.",
@@ -10168,6 +10170,8 @@
   "eaa192350a5a77de": "Schneller Worktree-Checkout",
   "852caba091be79ab": "Auf einem Mac neue Worktrees aus einem im T3-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "bfe8496c33b2169d": "Background compaction",
+  "889c35cc22f62748": "MCP-Gateway",
+  "62fc2b448b386860": "Agenten erreichen HTTP-MCP-Server über p0code, das sie anmeldet und die Anmeldung aus der Konfiguration des Agenten heraushält. Anderswo angemeldete Server werden hier neu angemeldet. Offene Threads wechseln, sobald ihr Agent neu startet.",
   "053874d81eaeaa89": "Nutzungslimits",
   "0b9bf3c26e587da8": "Nach Nutzungslimits fortsetzen",
   "537b13fd9a0e132a": "Threads automatisch fortsetzen, wenn ihre Nutzungslimits zurückgesetzt werden. Du kannst das automatische Fortsetzen in jedem Thread abbrechen.",
@@ -10202,6 +10206,7 @@
   "75aebd806f505fd2": "Das Modell konnte nicht heruntergeladen werden",
   "2a1064967909956d": "Das Modell konnte nicht ausgewählt werden",
   "d3d4ee48c1a1c271": "Der Download konnte nicht abgebrochen werden",
+  "eeb001ea5e6cefc8": "Das Modell konnte nicht entladen werden",
   "43585b71a2f6edd2": "Download wird verifiziert…",
   "97e8846a95676d83": [["percent"], " % heruntergeladen · Zum Abbrechen tippen"],
   "ad4b2266be8e33a7": ["Downloadfortschritt von ", ["model"]],
@@ -10217,6 +10222,11 @@
     ["environment"],
     " hinzu"
   ],
+  "dc6f407ba5e69d41": "Modell im Speicher",
+  "4e571ddcd370f1fc": "Jetzt entladen",
+  "64b7380f4187297c": "Die Spracherkennung ist gerade beschäftigt.",
+  "0f9626425493a0bf": "Es ist kein Sprachmodell geladen.",
+  "7a04546cd84a02fd": "Das Modell wird bei der nächsten Transkription erneut geladen.",
   "9a31254219130c6a": [
     {
       "i": 1,
@@ -10465,6 +10475,9 @@
   "be92b27f88d00bca": "antwort-streaming",
   "42fe2a15ae1a545c": "vorschau-browser",
   "1bc077d73c9484de": "browserzugriff",
+  "df8a013dbb54d56e": "suggest next prompt",
+  "a68b70b8c6e78dfc": "tab complete",
+  "04e194d3cc7ae81e": "autocomplete",
   "9ee8326c8132871d": "automatisch erledigen",
   "04999b7c7a17727c": "erledigen",
   "fdd539ba2fe4dd04": "zurückstellen",
@@ -11665,6 +11678,7 @@
   "106be1e8dc6f2be8": "Umlenken",
   "c09ec4b564598a2f": "Neu starten",
   "1c536540feb64924": "Nachricht in der Warteschlange aktualisieren",
+  "0a669d9783403000": "Open diff",
   "3d99040e64e890ed": "Zeigt den vollständigen Pi-Status",
   "fb9c21fffbf9a7a4": ["Agenten öffnen, ", ["agents"]],
   "da53e8b2e6b0f117": "Öffnet die Subagenten dieser Runde",
@@ -12969,6 +12983,5 @@
   "729aee320c60dae6": "Alle ausblenden",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "0a669d9783403000": "Diff öffnen"
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

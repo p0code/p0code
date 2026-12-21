@@ -89,6 +89,12 @@ export function SettingsLabsRouteScreen() {
           setting="backgroundCompactionEnabled"
           description={m(backgroundCompactionDescription)}
         />
+        <MachineSection
+          title={gt`MCP gateway`}
+          icon="server.rack"
+          setting="mcpGatewayEnabled"
+          description={gt`Agents reach HTTP MCP servers through p0code, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.`}
+        />
       </ScrollView>
     </SettingsScreen>
   );
@@ -318,6 +324,7 @@ type MachineSetting =
   | "fastWorktreeCheckout"
   | "threadGroupsEnabled"
   | "backgroundCompactionEnabled"
+  | "mcpGatewayEnabled"
   | "guestSharingEnabled";
 
 /** One choice list per connected machine that offers it, since each machine's own setting decides. */
