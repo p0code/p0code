@@ -9818,6 +9818,7 @@
   "ee3624f690dee81b": "Run now",
   "fd18f42dccbb6610": "Delete task?",
   "8e922e5211799412": ["Actions for ", ["title"]],
+  "3b3e92c2b7d50036": "Use template",
   "8dcb8bfee463ca18": [
     "Filter ",
     {
@@ -9844,6 +9845,7 @@
       "v": "v"
     }
   ],
+  "a36c546f930bd744": "Start from an example",
   "ad3fe30b154b130f": "Threads",
   "e6535d88f90039cc": "Inherit",
   "daf7725a67ee91fe": "Use the repository's t3.json, or initialize recursively.",
@@ -10210,6 +10212,15 @@
     ]
   ],
   "bbc2ccfdd524131e": ["Next run ", ["date"], " at ", ["time"]],
+  "e28153207f21dbf5": "Daily at 02:00",
+  "c7ad0565a997b609": "Nightly dependency check",
+  "a9578aef80c2bf95": "Update outdated dependencies and open a PR if tests pass.",
+  "e8026bc1ecebaeb9": "Weekdays at 09:30",
+  "6e3e60deba762662": "Triage new issues",
+  "4d9fd9a664938601": "Label and summarize issues opened since yesterday.",
+  "3a213909e52af774": "Every 6 hours",
+  "6cb54d08789d796f": "Watch flaky tests",
+  "0b56144cfba079e9": "Rerun the flaky suite and report tests that failed twice.",
   "d29aa6295b2ed960": "sign in",
   "15368ca423bc9cd5": "sign out",
   "d84e696bb1658803": "login",
@@ -11077,7 +11088,6 @@
   "5280dada1f877583": "Share response",
   "da64789fe051c23a": "File",
   "bd1803359fc85c16": "The attachment could not be opened.",
-  "3b3e92c2b7d50036": "Use template",
   "e67d305ddecc3b56": ["Use ", ["name"], " template"],
   "299fe7df5e9340cb": "Quote is too long",
   "217aeae84f7e91da": ["Select up to ", ["max"], " characters to cite."],
