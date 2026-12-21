@@ -371,10 +371,22 @@ function AddDeployProviderDialog({
     refreshOverview();
   };
 
+  const destinations: Readonly<Record<string, string>> = {
+    vercel: gt`Deploy a site or app to a Vercel project`,
+    cloudflare: gt`Deploy to Cloudflare with Wrangler`,
+    p0server: gt`Paste the connection line from p0s connect`,
+    p0deploy: gt`Use SSH hosts defined in p0deploy.json`,
+    docker: gt`Run containers on ${{ environment: environmentLabel }}`,
+    dokploy: gt`Connect to your Dokploy dashboard`,
+    "claude-artifacts": gt`Publish an artifact with Claude`,
+    "chatgpt-sites": gt`Publish a site with ChatGPT`,
+  };
+  const sections = [gt`Hosting services`, gt`Servers and containers`, gt`Already linked`] as const;
   const option = (id: string, label: string, icon?: string | null) => {
     const candidate = providers.find((entry) => entry.pluginId === id);
     const linked = accounts.some((account) => account.pluginId === id);
     const off = offPlugin(candidate);
+    const group = linked ? 2 : ["p0deploy", "p0server", "docker", "dokploy"].includes(id) ? 1 : 0;
     return {
       id,
       label,
@@ -383,15 +395,16 @@ function AddDeployProviderDialog({
       disabled:
         (candidate?.running !== true && off?.canTurnOn !== true) ||
         (candidate?.singleAccount === true && linked),
-      ...(linked ? { badgeLabel: gt`Linked` } : {}),
+      group,
+      section: sections[group],
       hint:
         candidate?.unavailableReason ??
         off?.reason ??
         (linked
           ? candidate?.singleAccount
-            ? gt`Already linked`
+            ? gt`Only one connection is supported`
             : gt`Add another account`
-          : undefined),
+          : (destinations[id] ?? candidate?.description)),
     };
   };
   const options = [
@@ -406,11 +419,7 @@ function AddDeployProviderDialog({
           !provider.retired,
       )
       .map((provider) => option(provider.pluginId, provider.label, provider.icon)),
-  ].sort(
-    (a, b) =>
-      Number(accounts.some((account) => account.pluginId === a.id)) -
-      Number(accounts.some((account) => account.pluginId === b.id)),
-  );
+  ].sort((a, b) => a.group - b.group);
   const finishLink: OnLinked = (accountId, label, warnings, existing) => {
     setLinked({ label: label ?? provider?.label ?? id, existing: existing === true });
     onLinked(accountId, label, warnings, existing);
@@ -427,10 +436,10 @@ function AddDeployProviderDialog({
       <WizardPopup size="wide" initialFocus={cancelButton}>
         <WizardHeader
           title={gt`Add deploy provider`}
-          description={gt`Add an account on ${{ environment: environmentLabel }}.`}
+          description={gt`Choose where to deploy from ${{ environment: environmentLabel }}.`}
         >
           <WizardSteps
-            steps={[gt({ context: "wizard step" })`Provider`, gt`Sign in`, gt`Done`]}
+            steps={[gt({ context: "wizard step" })`Provider`, gt`Connect`, gt`Done`]}
             currentStep={step === 0 ? 0 : linked ? 2 : 1}
             summaries={[provider?.label ?? null]}
           />
@@ -473,7 +482,7 @@ function AddDeployProviderDialog({
               ) : null}
               <p className="mt-3 text-xs text-muted-foreground">
                 <T>
-                  Manage plugin-provided deploy providers in{" "}
+                  Find more providers in{" "}
                   <Link to="/settings/plugins" className="underline" onClick={onClose}>
                     Plugins
                   </Link>
@@ -568,8 +577,14 @@ function AddDeployProviderDialog({
                 {step === 0 ? gt`Cancel` : gt`Back`}
               </Button>
               {step === 0 ? (
-                <Button size="sm" disabled={!provider} onClick={() => setStep(1)}>
-                  <T>Next</T>
+                <Button
+                  size="sm"
+                  disabled={
+                    !provider || turningOn || options.find((option) => option.id === id)?.disabled
+                  }
+                  onClick={() => setStep(1)}
+                >
+                  {provider ? gt`Next with ${{ name: provider.label }}` : gt`Next`}
                 </Button>
               ) : null}
             </>

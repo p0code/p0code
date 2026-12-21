@@ -456,7 +456,7 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("link", { name: "Plugins" })).toBeVisible();
   });
 
-  it("does not preselect a linked provider, marks it Linked, and disables single-account ones", async () => {
+  it("does not preselect a linked provider, groups existing connections separately, and disables single-account ones", async () => {
     setup({
       ...EMPTY_OVERVIEW,
       activeProfileId: WORK,
@@ -494,12 +494,19 @@ describe("DeploySettingsPanel", () => {
     expect(indexOf("Cloudflare")).toBeGreaterThan(-1);
     expect(indexOf("Cloudflare")).toBeLessThan(indexOf("Vercel"));
     await expect.element(dialog.getByRole("radio", { name: /Vercel/ })).toBeEnabled();
-    await expect.element(dialog.getByText("Linked").first()).toBeVisible();
+    await expect.element(dialog.getByRole("heading", { name: "Hosting services" })).toBeVisible();
+    await expect.element(dialog.getByRole("heading", { name: "Already linked" })).toBeVisible();
+    await expect.element(dialog.getByText("Deploy to Cloudflare with Wrangler")).toBeVisible();
+    expect(dialog.getByText("Linked", { exact: true }).elements()).toHaveLength(0);
+    await userEvent.click(dialog.getByRole("radio", { name: /Cloudflare/ }));
+    await expect
+      .element(dialog.getByRole("button", { name: "Next with Cloudflare" }))
+      .toBeEnabled();
     await expect.element(dialog.getByText("Add another account")).toBeVisible();
     await expect
       .element(dialog.getByRole("radio", { name: /Remote server \(SSH\)/ }))
       .toBeDisabled();
-    await expect.element(dialog.getByText("Already linked")).toBeVisible();
+    await expect.element(dialog.getByText("Only one connection is supported")).toBeVisible();
   });
 
   it("marks a provider linked only in another profile when Show all is on", async () => {
@@ -551,7 +558,7 @@ describe("DeploySettingsPanel", () => {
     await expect
       .element(dialog.getByRole("radio", { name: /Remote server \(SSH\)/ }))
       .toBeDisabled();
-    await expect.element(dialog.getByText("Already linked")).toBeVisible();
+    await expect.element(dialog.getByText("Only one connection is supported")).toBeVisible();
   });
 
   it("explains a turned-off bundled plugin and turns it on from the wizard", async () => {
@@ -631,7 +638,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Docker/ }));
     expect(dialog.getByRole("button", { name: "Advanced" }).elements()).toHaveLength(0);
     await userEvent.click(dialog.getByRole("button", { name: "Link Docker" }));
     await expect.element(dialog.getByRole("button", { name: "Done" })).toBeVisible();
@@ -653,7 +660,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Docker/ }));
     await userEvent.click(dialog.getByRole("button", { name: "Link Docker" }));
     await expect.element(dialog.getByRole("alert")).toHaveTextContent("Docker is not running.");
   });
@@ -683,7 +690,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Dokploy" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Dokploy/ }));
     await expect.element(dialog.getByText("Enter your Dokploy URL and API key.")).toBeVisible();
     await expect.element(dialog.getByRole("button", { name: "Link", exact: true })).toBeDisabled();
     await userEvent.fill(dialog.getByLabelText("Dokploy URL"), "https://dokploy.example.com");
@@ -733,7 +740,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Dokploy" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Dokploy/ }));
     await userEvent.fill(dialog.getByLabelText("Dokploy URL"), "https://dokploy.example.com");
     await userEvent.fill(dialog.getByLabelText("API key"), "fixture-key");
     await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
@@ -794,7 +801,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Cloudflare" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Cloudflare/ }));
     await expect
       .element(dialog.getByText("wrangler isn't installed on the deploy host."))
       .toBeVisible();
@@ -839,7 +846,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Vercel/ }));
     const signIn = dialog.getByRole("button", { name: "Sign in", exact: true });
     await expect.element(dialog.getByRole("button", { name: "Check again" })).toBeVisible();
     await userEvent.click(signIn);
@@ -872,7 +879,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Vercel/ }));
     const signIn = dialog.getByRole("button", { name: "Sign in", exact: true });
     await userEvent.click(signIn);
     await expect
@@ -917,7 +924,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Vercel/ }));
     await expect
       .element(dialog.getByText("The vercel CLI is signed in as Example Team on the deploy host."))
       .toBeVisible();
