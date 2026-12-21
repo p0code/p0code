@@ -495,6 +495,11 @@ const launchesThread = McpToolAccess.startsThreads(
           message:
             "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
         });
+      const launchProvider = replaying
+        ? undefined
+        : (yield* (yield* ProviderRegistry.ProviderRegistry).getProviders).find(
+            (provider) => provider.instanceId === modelSelection.instanceId,
+          );
       // An agent's launch, or a task delegated here from a linked environment, starts an
       // agent the owner may have kept off this account. A replay starts no new work.
       if (
@@ -507,6 +512,7 @@ const launchesThread = McpToolAccess.startsThreads(
           ),
           modelSelection.instanceId,
           modelSelection.model,
+          launchProvider?.driver,
         )
       )
         return yield* new OrchestratorMcpFailure({
@@ -520,12 +526,9 @@ const launchesThread = McpToolAccess.startsThreads(
             )
           : runtimeMode;
       if (!replaying) {
-        const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
         startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
           modelSelection,
-          supportedRuntimeModes: providers.find(
-            (provider) => provider.instanceId === modelSelection.instanceId,
-          )?.supportedRuntimeModes,
+          supportedRuntimeModes: launchProvider?.supportedRuntimeModes,
         });
       }
       const result = yield* ThreadMessageIntake.launchThread({

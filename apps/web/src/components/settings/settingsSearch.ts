@@ -595,7 +595,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "blocked-subagents",
     title: msg("Blocked for subagents"),
     to: "/settings/threads",
-    searchTerms: [msg("block deny delegate subagents models accounts providers")],
+    searchTerms: [
+      msg(
+        "block deny delegate subagents models accounts providers OpenCode OpenRouter allowlist exceptions",
+      ),
+    ],
   },
   {
     id: "auto-resume-limited-threads",

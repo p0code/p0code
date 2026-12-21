@@ -138,7 +138,8 @@ const withConfigured = (member: JudgeMember, configured: ReadonlyArray<JudgeMemb
 export function resolveJudges(
   members: ReadonlyArray<JudgeMember>,
   providers: ReadonlyArray<ServerProvider>,
-  settings: Pick<ServerSettings, "blockedSubagentModels"> = { blockedSubagentModels: [] },
+  settings: Pick<ServerSettings, "blockedSubagentModels"> &
+    Partial<Pick<ServerSettings, "blockedOpenCodeSources">> = { blockedSubagentModels: [] },
 ) {
   return members
     .filter((member) => member.enabled)
@@ -153,7 +154,7 @@ export function resolveJudges(
       );
       const blocked =
         provider !== undefined &&
-        isBlockedForSubagents(settings, provider.instanceId, member.model);
+        isBlockedForSubagents(settings, provider.instanceId, member.model, provider.driver);
       return {
         member,
         unavailableReason: blocked

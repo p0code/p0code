@@ -1865,7 +1865,13 @@ const make = Effect.gen(function* () {
     );
     // A replay starts no work, so a block added since does not undo it.
     const blocked = (id: string, model?: string) =>
-      input.skipProjectEnablementFilter !== true && isBlockedForSubagents(settings, id, model);
+      input.skipProjectEnablementFilter !== true &&
+      isBlockedForSubagents(
+        settings,
+        id,
+        model,
+        input.providers.find((p) => p.instanceId === id)?.driver,
+      );
     let instanceId = requestedInstanceId;
 
     if (instanceId === undefined && requestedDriver !== undefined) {
@@ -3108,7 +3114,13 @@ const make = Effect.gen(function* () {
             provider: {
               ...provider,
               models: provider.models.filter(
-                (model) => !isBlockedForSubagents(settings, provider.instanceId, model.slug),
+                (model) =>
+                  !isBlockedForSubagents(
+                    settings,
+                    provider.instanceId,
+                    model.slug,
+                    provider.driver,
+                  ),
               ),
             },
             preferences: settings.providerModelPreferences?.[provider.instanceId],
