@@ -2482,6 +2482,7 @@ describe("OrchestratorMcpService provider resolution", () => {
   describe("models blocked for subagents", () => {
     const altInstanceId = ProviderInstanceId.make("codex-alt");
     const thirdInstanceId = ProviderInstanceId.make("codex-third");
+    const codexBlocked = ProviderInstanceId.make("codex-blocked");
     const ocBlocked = ProviderInstanceId.make("opencode-blocked");
     const oc = ProviderInstanceId.make("opencode-work");
     const codexDriver = ProviderDriverKind.make("codex");
@@ -2524,12 +2525,14 @@ describe("OrchestratorMcpService provider resolution", () => {
                     { providerInstanceId: codexInstanceId, model: "gpt-5.4" },
                     { providerInstanceId: altInstanceId },
                     { providerInstanceId: thirdInstanceId, model: "gpt-5.4" },
+                    { providerInstanceId: codexBlocked, model: "gpt-6" },
                   ],
                 }),
                 providerRegistryLayer([
                   withModels(codexInstanceId, ["gpt-5.4", "gpt-6"]),
                   withModels(altInstanceId, ["gpt-5.4"]),
                   withModels(thirdInstanceId, ["gpt-5.4", "gpt-6"]),
+                  withModels(codexBlocked, ["gpt-6"]),
                   {
                     ...withModels(ocBlocked, ["openrouter/vendor/free"]),
                     driver: ProviderDriverKind.make("opencode"),
@@ -2547,6 +2550,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                   codexInstanceId,
                   altInstanceId,
                   thirdInstanceId,
+                  codexBlocked,
                   ocBlocked,
                   oc,
                 ]),
@@ -2658,9 +2662,13 @@ describe("OrchestratorMcpService provider resolution", () => {
           providers.find((p) => p.providerInstanceId === oc)?.models.map((m) => m.id),
           ["openrouter/vendor/free", "zen/other"],
         );
-        const unavailable = providers.find((p) => p.providerInstanceId === ocBlocked);
-        assert.isFalse(unavailable?.canRunChildTask);
-        assert.deepEqual(unavailable?.models, []);
+        for (const id of [ocBlocked, codexBlocked]) {
+          const unavailable = providers.find((p) => p.providerInstanceId === id);
+          assert.isFalse(unavailable?.canRunChildTask);
+          assert.isFalse(unavailable?.canRunCrossProviderChildTask);
+          assert.deepEqual(unavailable?.models, []);
+          assert.include(unavailable?.constraints.join(" "), "blocked in Settings");
+        }
         assert.isFalse(alt?.canRunChildTask);
         assert.deepEqual(alt?.models, []);
         assert.include(alt?.constraints.join(" "), "codex-alt is blocked in Settings");

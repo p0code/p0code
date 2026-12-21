@@ -3121,9 +3121,7 @@ const make = Effect.gen(function* () {
               orchestrationCapableInstanceIds.has(provider.instanceId),
             ),
             ...(isBlockedForSubagents(settings, provider.instanceId) ||
-            (provider.driver === "opencode" &&
-              provider.models.length > 0 &&
-              allowedModels.length === 0)
+            (provider.models.length > 0 && allowedModels.length === 0)
               ? [blockedForSubagentsMessage(provider.instanceId)]
               : []),
           ];
