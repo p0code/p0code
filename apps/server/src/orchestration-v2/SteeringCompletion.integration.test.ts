@@ -381,7 +381,12 @@ it.effect.each(
           providerTurnId: turn.id,
           runOrdinal: first.runOrdinal,
           status: "failed",
-          failure: { class: "provider_error", message: "provider disconnected", code: null },
+          failure: {
+            class: "provider_error",
+            message: "provider disconnected",
+            code: null,
+            retryable: null,
+          },
           threadDisposition: "reusable",
         });
         yield* Fiber.join(failed);
