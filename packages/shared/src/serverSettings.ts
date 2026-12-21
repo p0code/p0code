@@ -66,15 +66,37 @@ export function isModelSelectionProviderEnabled(
  * Without a model, only a block on the whole instance counts.
  */
 export function isBlockedForSubagents(
-  settings: Pick<ServerSettings, "blockedSubagentModels">,
+  settings: Pick<ServerSettings, "blockedSubagentModels"> &
+    Partial<Pick<ServerSettings, "blockedOpenCodeSources">>,
   instanceId: string,
   model?: string,
+  driver?: string,
 ): boolean {
-  return settings.blockedSubagentModels.some(
-    (entry) =>
-      entry.providerInstanceId === instanceId &&
-      (entry.model === undefined || entry.model === model),
+  if (
+    settings.blockedSubagentModels.some(
+      (entry) =>
+        entry.providerInstanceId === instanceId &&
+        (entry.model === undefined || entry.model === model),
+    )
+  )
+    return true;
+  if (driver !== "opencode" || !model) return false;
+  const source = openCodeModelSource(model);
+  return (
+    settings.blockedOpenCodeSources?.some(
+      (rule) =>
+        rule.source.toLowerCase() === source &&
+        !rule.exceptions.some(
+          (entry) => entry.providerInstanceId === instanceId && entry.model === model,
+        ),
+    ) ?? false
   );
+}
+
+// Both OpenCode APIs emit providerID/modelID. The model ID can contain more slashes.
+export function openCodeModelSource(slug: string) {
+  const split = slug.indexOf("/");
+  return split > 0 ? slug.slice(0, split).trim().toLowerCase() : null;
 }
 
 export const blockedForSubagentsMessage = (instanceId: string, model?: string) =>
