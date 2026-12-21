@@ -12,7 +12,11 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId } from "../composerDraftStore";
 import { primaryServerKeybindingsAtom, primaryServerSettingsAtom } from "../state/server";
 import { filesystemEnvironment } from "../state/filesystem";
-import { projectEnvironment, profileHiddenEnvironmentIdsAtom } from "../state/projects";
+import {
+  projectEnvironment,
+  profileHiddenEnvironmentIdsAtom,
+  profileHiddenProjectKeysAtom,
+} from "../state/projects";
 import { sourceControlEnvironment } from "../state/sourceControl";
 
 const createdProject = {
@@ -64,7 +68,7 @@ vi.mock("@effect/atom-react", async (original) => ({
       ? DEFAULT_RESOLVED_KEYBINDINGS
       : atom === primaryServerSettingsAtom
         ? DEFAULT_SERVER_SETTINGS
-        : atom === profileHiddenEnvironmentIdsAtom
+        : atom === profileHiddenEnvironmentIdsAtom || atom === profileHiddenProjectKeysAtom
           ? new Set()
           : [],
 }));
