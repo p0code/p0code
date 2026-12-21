@@ -2482,6 +2482,7 @@ describe("OrchestratorMcpService provider resolution", () => {
   describe("models blocked for subagents", () => {
     const altInstanceId = ProviderInstanceId.make("codex-alt");
     const thirdInstanceId = ProviderInstanceId.make("codex-third");
+    const ocBlocked = ProviderInstanceId.make("opencode-blocked");
     const oc = ProviderInstanceId.make("opencode-work");
     const codexDriver = ProviderDriverKind.make("codex");
     const withModels = (instanceId: ProviderInstanceId, slugs: ReadonlyArray<string>) => ({
@@ -2530,6 +2531,10 @@ describe("OrchestratorMcpService provider resolution", () => {
                   withModels(altInstanceId, ["gpt-5.4"]),
                   withModels(thirdInstanceId, ["gpt-5.4", "gpt-6"]),
                   {
+                    ...withModels(ocBlocked, ["openrouter/vendor/free"]),
+                    driver: ProviderDriverKind.make("opencode"),
+                  },
+                  {
                     ...withModels(oc, [
                       "openrouter/vendor/paid",
                       "openrouter/vendor/free",
@@ -2538,7 +2543,13 @@ describe("OrchestratorMcpService provider resolution", () => {
                     driver: ProviderDriverKind.make("opencode"),
                   },
                 ]),
-                adapterRegistryLayer([codexInstanceId, altInstanceId, thirdInstanceId, oc]),
+                adapterRegistryLayer([
+                  codexInstanceId,
+                  altInstanceId,
+                  thirdInstanceId,
+                  ocBlocked,
+                  oc,
+                ]),
                 Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
                 Layer.mock(SecretRequests.SecretRequests)({}),
                 Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -2604,6 +2615,31 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
     );
 
+    it.effect("selects the later OpenCode account with the source exception", () =>
+      Effect.gen(function* () {
+        const dispatched: Array<unknown> = [];
+        yield* withBlocks(
+          Effect.flatMap(OrchestratorMcpService.OrchestratorMcpService, (service) =>
+            service.delegateTask(scope, {
+              task: "Summarize the diff.",
+              target: {
+                driverKind: ProviderDriverKind.make("opencode"),
+                model: "openrouter/vendor/free",
+              },
+              mode: "async",
+            }),
+          ).pipe(Effect.exit),
+          dispatched,
+        );
+        assert.lengthOf(dispatched, 1);
+        assert.deepInclude(
+          (dispatched[0] as { modelSelection: { instanceId: string; model: string } })
+            .modelSelection,
+          { instanceId: oc, model: "openrouter/vendor/free" },
+        );
+      }),
+    );
+
     it.effect("orchestrator_capabilities hides blocked models and marks a blocked account", () =>
       Effect.gen(function* () {
         const { providers } = yield* withBlocks(
@@ -2622,6 +2658,9 @@ describe("OrchestratorMcpService provider resolution", () => {
           providers.find((p) => p.providerInstanceId === oc)?.models.map((m) => m.id),
           ["openrouter/vendor/free", "zen/other"],
         );
+        const unavailable = providers.find((p) => p.providerInstanceId === ocBlocked);
+        assert.isFalse(unavailable?.canRunChildTask);
+        assert.deepEqual(unavailable?.models, []);
         assert.isFalse(alt?.canRunChildTask);
         assert.deepEqual(alt?.models, []);
         assert.include(alt?.constraints.join(" "), "codex-alt is blocked in Settings");

@@ -144,7 +144,7 @@ export function resolveJudges(
   return members
     .filter((member) => member.enabled)
     .map((member) => {
-      const provider = providers.find(
+      const candidates = providers.filter(
         (provider) =>
           provider.enabled &&
           (member.providerInstanceId
@@ -152,6 +152,17 @@ export function resolveJudges(
             : provider.driver === member.driverKind &&
               !isBlockedForSubagents(settings, provider.instanceId)),
       );
+      const provider =
+        (!member.providerInstanceId && member.driverKind === "opencode"
+          ? candidates.find(
+              (p) =>
+                p.installed &&
+                p.status !== "error" &&
+                p.auth.status !== "unauthenticated" &&
+                p.models.some((m) => m.slug === member.model) &&
+                !isBlockedForSubagents(settings, p.instanceId, member.model, p.driver),
+            )
+          : undefined) ?? candidates[0];
       const blocked =
         provider !== undefined &&
         isBlockedForSubagents(settings, provider.instanceId, member.model, provider.driver);

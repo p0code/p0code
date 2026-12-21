@@ -102,6 +102,31 @@ it("resolves unpinned drivers to the first enabled instance, preserves pins, and
   ).toBeUndefined();
 });
 
+it("resolves an OpenCode source exception only on its allowed account", () => {
+  const driverKind = ProviderDriverKind.make("opencode");
+  const model = "openrouter/vendor/free";
+  const first = ProviderInstanceId.make("first");
+  const second = ProviderInstanceId.make("second");
+  const judges = resolveJudges(
+    [
+      { driverKind, model, enabled: true },
+      { providerInstanceId: first, model, enabled: true },
+    ],
+    [first, second].map((id) => ({
+      ...provider(id),
+      driver: driverKind,
+      models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
+    })),
+    {
+      blockedSubagentModels: [],
+      blockedOpenCodeSources: [
+        { source: "openrouter", exceptions: [{ providerInstanceId: second, model }] },
+      ],
+    },
+  );
+  expect(judges.map((j) => j.target?.providerInstanceId)).toEqual([second, undefined]);
+});
+
 it("skips judges on an account or model blocked for subagents, trying the driver's next account", () => {
   const members = [
     { driverKind: ProviderDriverKind.make("codex"), model: "gpt-6.1-sol", enabled: true },

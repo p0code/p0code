@@ -47,6 +47,7 @@ import { ProjectToolkit } from "./tools.ts";
 const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly linked?: boolean;
+  readonly forwardedAgent?: boolean;
   readonly defaultRuntimeMode?: RuntimeMode;
   readonly newWorktreesStartFromOrigin?: boolean;
   readonly defaultThreadEnvMode?: "local" | "worktree";
@@ -124,6 +125,15 @@ const clientLaunchHarness = (input: {
               sessionId: "session-1",
               label: "Claude Code",
               access: input.runtimeModeCeiling,
+              ...(input.forwardedAgent
+                ? {
+                    senderThread: {
+                      environmentId: EnvironmentId.make("environment:other"),
+                      threadId: ThreadId.make("thread:other"),
+                      title: "Agent",
+                    },
+                  }
+                : {}),
               ...(input.linked ? { linked: true } : {}),
               hostedAppUrl: input.hostedAppUrl,
             }
@@ -532,6 +542,32 @@ it.effect("a launch with a model its provider does not advertise creates no thre
       modelSelection: { instanceId: "codex", model: "folder-local" },
     });
     expect(launched).toHaveLength(2);
+  }),
+);
+
+it.effect("applies local blocks to linked agent launches without delegation metadata", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "auto",
+      linked: true,
+      forwardedAgent: true,
+      launched,
+      blockedSubagentModels: [{ providerInstanceId: ProviderInstanceId.make("claudeAgent") }],
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const result = yield* toolkit
+      .handle("t3_thread_launch", { title: "Fix", projectId, modelSelection })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    expect(result.at(-1)?.result).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("blocked in Settings"),
+    });
+    expect(launched).toHaveLength(0);
   }),
 );
 

@@ -504,7 +504,9 @@ const launchesThread = McpToolAccess.startsThreads(
       // agent the owner may have kept off this account. A replay starts no new work.
       if (
         !replaying &&
-        (caller !== undefined || input.delegatedFrom !== undefined) &&
+        (caller !== undefined ||
+          scope.client?.senderThread !== undefined ||
+          input.delegatedFrom !== undefined) &&
         isBlockedForSubagents(
           yield* ServerSettings.ServerSettingsService.pipe(
             Effect.flatMap((settings) => settings.getSettings),
