@@ -153,6 +153,7 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       // Deploy the working tree when the provider can take it; otherwise its Git connection.
       const sourceKind = kinds?.includes("local-build") === false ? "git" : "local-build";
       return yield* deploy.start({
+        ...(input.appName === undefined ? {} : { appName: input.appName }),
         projectId: input.projectId,
         accountId: mapping.accountId,
         ...(input.environment === undefined ? {} : { environment: input.environment }),

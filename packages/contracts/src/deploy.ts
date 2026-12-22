@@ -468,6 +468,8 @@ export const DeployMapProjectInput = Schema.Struct({
 export type DeployMapProjectInput = typeof DeployMapProjectInput.Type;
 
 export const DeployStartInput = Schema.Struct({
+  /** Exact app name requested for the first No project deployment. */
+  appName: Schema.optionalKey(TrimmedNonEmptyString),
   projectId: ProjectId,
   /** The account the deploy targets; it must be the one the project is mapped to. */
   accountId: DeployAccountId,

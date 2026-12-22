@@ -387,11 +387,38 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     title: string,
     providerTargets: ReadonlyArray<string>,
+    requested?: string,
   ) {
+    const existing = yield* store.getThreadTarget(accountId, threadId);
+    if (existing !== null) {
+      if (requested !== undefined && requested !== existing)
+        return yield* fail(
+          "not-mapped",
+          "This thread already deploys to " + existing + ". Use a new thread for another app.",
+        );
+      return existing;
+    }
+    if (
+      requested !== undefined &&
+      (requested === "scratch" || !/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(requested))
+    ) {
+      return yield* fail(
+        "not-mapped",
+        "Choose a name other than scratch using 1–48 lowercase letters, digits or internal hyphens.",
+      );
+    }
     const taken = new Set(providerTargets);
     for (const mapping of yield* store.listMappings) {
       if (mapping.accountId === accountId && mapping.projectId !== projectId)
         taken.add(mapping.targetId);
+    }
+    if (requested !== undefined) {
+      if (
+        !taken.has(requested) &&
+        (yield* store.reserveThreadTarget(accountId, threadId, requested)) === requested
+      )
+        return requested;
+      return yield* fail("not-mapped", "That app name is in use. Choose a different name.");
     }
     while (true) {
       const candidate = threadAppName(title, threadId, taken);
@@ -404,12 +431,23 @@ const make = Effect.gen(function* () {
   /** Resolves a project mapping, giving each No project thread on Docker/p0server its own app. */
   const resolveMappingFor = Effect.fn("DeployService.resolveMappingFor")(function* (
     projectId: ProjectId,
-    identity: { readonly threadId?: ThreadId; readonly sourceThreadId?: ThreadId },
+    identity: {
+      readonly appName?: string;
+      readonly threadId?: ThreadId;
+      readonly sourceThreadId?: ThreadId;
+    },
     requireEnabled = true,
   ) {
     const resolved = yield* requireMapping(projectId, requireEnabled);
     const { mapping, account, ref, provider } = resolved;
-    if (!(yield* isThreadScopedScratchMapping(projectId, mapping, account))) return resolved;
+    if (!(yield* isThreadScopedScratchMapping(projectId, mapping, account))) {
+      if (identity.appName !== undefined)
+        return yield* fail(
+          "not-mapped",
+          "An app name can only be set for a No project Docker or p0server deployment.",
+        );
+      return resolved;
+    }
     const threadId = identity.sourceThreadId ?? identity.threadId;
     if (threadId === undefined) {
       return yield* fail(
@@ -438,6 +476,7 @@ const make = Effect.gen(function* () {
       threadId,
       title,
       providerTargets,
+      identity.appName,
     );
     return {
       ...resolved,
@@ -563,10 +602,7 @@ const make = Effect.gen(function* () {
     providerConfigHash?: string,
     resolvedSource?: { readonly projectRoot: string; readonly directory: string },
   ) {
-    const { mapping, account, ref, provider } = yield* resolveMappingFor(input.projectId, {
-      ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-      ...(input.sourceThreadId === undefined ? {} : { sourceThreadId: input.sourceThreadId }),
-    });
+    const { mapping, account, ref, provider } = yield* resolveMappingFor(input.projectId, input);
     if (input.accountId !== account.id) {
       return yield* fail(
         "account-mismatch",
@@ -1270,10 +1306,7 @@ const make = Effect.gen(function* () {
     }),
     start: Effect.fn("DeployService.start")(function* (input) {
       // Refuse early, so an approval never asks about a deploy that cannot run.
-      const { mapping, account } = yield* resolveMappingFor(input.projectId, {
-        ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-        ...(input.sourceThreadId === undefined ? {} : { sourceThreadId: input.sourceThreadId }),
-      });
+      const { mapping, account } = yield* resolveMappingFor(input.projectId, input);
       if (input.accountId !== account.id) {
         return yield* fail(
           "account-mismatch",

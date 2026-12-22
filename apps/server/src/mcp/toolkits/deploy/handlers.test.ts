@@ -410,9 +410,13 @@ it.effect("auto-maps a No project thread to its own app named from the thread ti
       });
 
       const before = mapped.length;
-      const again = yield* callTool("deploy_project", { projectId: SCRATCH_PROJECT });
+      const again = yield* callTool("deploy_project", {
+        projectId: SCRATCH_PROJECT,
+        appName: mapping?.targetId,
+      });
       expect(again.isError).toBe(false);
       expect(mapped).toHaveLength(before);
+      expect(started.at(-1)).toMatchObject({ appName: mapping?.targetId });
       expect(started.at(-1)).toMatchObject({ projectId: SCRATCH_PROJECT, threadId });
     }).pipe(Effect.ensuring(resetScratch)),
   ).pipe(Effect.provide(layerTest)),

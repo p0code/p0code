@@ -2755,7 +2755,29 @@ describe("DeployService", () => {
             defaultEnvironment: "production",
           });
 
+          const request = {
+            projectId: SCRATCH_PROJECT,
+            accountId,
+            sourceKind: "local-build" as const,
+            threadId: SCRATCH_A,
+          };
+          p0serverApps.push({ id: "pickleball", name: "pickleball", kind: "docker-app" });
+          for (const appName of [
+            "scratch",
+            "bad.name",
+            "pickleball",
+            "-bad",
+            "bad-",
+            "a".repeat(49),
+          ]) {
+            assert.strictEqual(
+              yield* reasonOf(deploy.start({ ...request, appName })),
+              "not-mapped",
+            );
+          }
+          assert.strictEqual(p0serverDeploys.length, 0);
           const startedA = yield* deploy.start({
+            appName: "gb10",
             projectId: SCRATCH_PROJECT,
             accountId,
             sourceKind: "local-build",
@@ -2764,7 +2786,15 @@ describe("DeployService", () => {
           assert.strictEqual(startedA._tag, "started");
           if (startedA._tag !== "started") return;
           const targetA = startedA.deployment.targetName;
-          assert.match(targetA, /^fix-login-bug-[a-z0-9]{1,8}$/);
+          assert.strictEqual(targetA, "gb10");
+          assert.strictEqual(
+            yield* reasonOf(deploy.start({ ...request, appName: "different" })),
+            "not-mapped",
+          );
+          assert.strictEqual(
+            yield* reasonOf(deploy.start({ ...request, threadId: SCRATCH_B, appName: "gb10" })),
+            "not-mapped",
+          );
           assert.notStrictEqual(targetA, "scratch");
           assert.strictEqual(p0serverDeploys.at(-1)?.target.id, targetA);
           // The old shared mapping stays untouched instead of being reused or overwritten.
