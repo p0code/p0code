@@ -119,12 +119,15 @@ function EnvironmentDeploy({
   const gt = useGT();
   const query = useEnvironmentQuery(deployEnvironment.overview({ environmentId, input: {} }));
   const [closed, setClosed] = useState(false);
-  const projects = useProfileProjects(useProjects()).filter(
+  const allProjects = useProfileProjects(useProjects()).filter(
     (p) => p.environmentId === environmentId && !p.archivedAt,
   );
+  const projects = allProjects.filter((p) => !p.isScratch);
   const [chosen, setChosen] = useState<string | null>(preselect.projectId ?? null);
   const selected = projects.find((p) => p.id === chosen);
-  const project = projects.find((p) => p.id === preselect.projectId);
+  const project = allProjects.find(
+    (p) => p.id === preselect.projectId && (!p.isScratch || preselect.threadId !== undefined),
+  );
   const overview = query.data;
   if (overview === null) {
     return (
@@ -177,11 +180,23 @@ function EnvironmentDeploy({
         environmentLabel={environmentLabel}
         overview={overview}
       />
+      {allProjects
+        .filter((p) => p.isScratch)
+        .map((p) => (
+          <ProjectDeploySettings
+            key={p.id}
+            environmentId={environmentId}
+            projectId={p.id}
+            projectTitle={p.title}
+            scratch
+          />
+        ))}
       {project && !closed ? (
         <DeployDialog
           environmentId={environmentId}
           projectId={project.id}
           projectTitle={project.title}
+          scratch={project.isScratch === true}
           overview={overview}
           {...(preselect.branch === undefined ? {} : { branch: preselect.branch })}
           {...(preselect.threadId === undefined ? {} : { threadId: preselect.threadId })}
@@ -196,7 +211,9 @@ export function ProjectDeploySettings({
   environmentId,
   projectId,
   projectTitle,
+  scratch = false,
 }: {
+  readonly scratch?: boolean;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly projectTitle: string;
@@ -226,17 +243,19 @@ export function ProjectDeploySettings({
 
   return (
     <>
-      <SettingsSection title={gt`Deploy`}>
-        <ProjectRow
-          title={gt`Target`}
-          projectTitle={projectTitle}
-          environmentId={environmentId}
-          projectId={projectId}
-          overview={overview}
-          onDeploy={() => setDialog("deploy")}
-          {...(canEditEnv ? { onEditEnv: () => setDialog("env") } : {})}
-        />
-      </SettingsSection>
+      {!scratch && (
+        <SettingsSection title={gt`Deploy`}>
+          <ProjectRow
+            title={gt`Target`}
+            projectTitle={projectTitle}
+            environmentId={environmentId}
+            projectId={projectId}
+            overview={overview}
+            onDeploy={() => setDialog("deploy")}
+            {...(canEditEnv ? { onEditEnv: () => setDialog("env") } : {})}
+          />
+        </SettingsSection>
+      )}
       {approvals.length > 0 ? (
         <SettingsSection title={gt`Waiting for approval`}>
           {approvals.map((approval) => (
@@ -257,13 +276,18 @@ export function ProjectDeploySettings({
               key={JSON.stringify([deployment.accountId, deployment.deploymentId])}
               environmentId={environmentId}
               deployment={deployment}
+              scratch={scratch}
               supportsRollback={
-                overview.providers
+                (!scratch ||
+                  (deployment.threadId !== null &&
+                    deployment.targetName !== "scratch" &&
+                    mappedAccount?.id === deployment.accountId)) &&
+                (overview.providers
                   .find((provider) => provider.pluginId === deployment.pluginId)
                   ?.supportedOperations?.includes("rollback") ??
-                !["claude-artifacts", "chatgpt-sites"].includes(deployment.pluginId)
+                  !["claude-artifacts", "chatgpt-sites"].includes(deployment.pluginId))
               }
-              projectTitle={projectTitle}
+              projectTitle={scratch ? deployment.targetName : projectTitle}
               accountName={accountName(deployment.accountId)}
             />
           ))}
@@ -290,6 +314,62 @@ export function ProjectDeploySettings({
   );
 }
 
+function ScratchDeploySetup({
+  environmentId,
+  projectId,
+  overview,
+  threadId,
+  onClose,
+}: ComponentProps<typeof DeployRunDialog>) {
+  const setup = useDockerDeploySetup();
+  const canMap = useAtomValue(deployEnvironment.mapProject.permissionAtom(environmentId));
+  const canDeploy = useAtomValue(deployEnvironment.start.permissionAtom(environmentId));
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const accounts = overview.accounts.filter(
+    (a) =>
+      (a.pluginId === "docker" || a.pluginId === "p0server") &&
+      isDeployAccountReady(a, overview.providers.find((p) => p.pluginId === a.pluginId) ?? null),
+  );
+  if (!threadId || !accounts.length)
+    return (
+      <T>
+        Link or enable an account in{" "}
+        <Link to="/settings/deploy" search={{ environmentId }} className="underline">
+          Deploy settings
+        </Link>
+        .
+      </T>
+    );
+  return (
+    <div className="space-y-2">
+      {accounts.map((account) => (
+        <Button
+          key={account.id}
+          disabled={busy || !canMap || !canDeploy}
+          onClick={async () => {
+            setBusy(true);
+            const result = await setup({
+              environmentId,
+              projectId,
+              projectTitle: threadId,
+              threadId,
+              overview,
+              serverAccountId: account.id,
+            });
+            setBusy(false);
+            if (result._tag === "failed") setFailure(result.message);
+            else onClose();
+          }}
+        >
+          <T>Deploy</T> · {deployAccountDisplayName(account)}
+        </Button>
+      ))}
+      {failure ? <p role="alert">{failure}</p> : null}
+    </div>
+  );
+}
+
 function DeployDialog(props: ComponentProps<typeof DeployRunDialog>) {
   const gt = useGT();
   const target = deployTargetFor(props.overview, props.projectId);
@@ -309,13 +389,17 @@ function DeployDialog(props: ComponentProps<typeof DeployRunDialog>) {
           <DialogDescription>{gt`Choose a deploy target for this project.`}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <ProjectRow
-            title={gt`Target`}
-            projectTitle={props.projectTitle}
-            environmentId={props.environmentId}
-            projectId={props.projectId}
-            overview={props.overview}
-          />
+          {props.scratch ? (
+            <ScratchDeploySetup {...props} />
+          ) : (
+            <ProjectRow
+              title={gt`Target`}
+              projectTitle={props.projectTitle}
+              environmentId={props.environmentId}
+              projectId={props.projectId}
+              overview={props.overview}
+            />
+          )}
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" onClick={props.onClose}>
@@ -703,7 +787,9 @@ function DeploymentRow({
   projectTitle,
   accountName,
   supportsRollback,
+  scratch,
 }: {
+  readonly scratch: boolean;
   readonly environmentId: EnvironmentId;
   readonly deployment: DeployRecord;
   readonly projectTitle: string;
@@ -778,6 +864,7 @@ function DeploymentRow({
                   environmentId,
                   input: {
                     projectId: deployment.projectId,
+                    ...(scratch && deployment.threadId ? { threadId: deployment.threadId } : {}),
                     ...(targetsDeployment ? { deploymentId: deployment.deploymentId } : {}),
                   },
                 });
@@ -873,6 +960,7 @@ function DeployRunDialog({
   projectId,
   projectTitle,
   overview,
+  scratch = false,
   branch: initialBranch,
   threadId,
   onClose,
@@ -881,6 +969,7 @@ function DeployRunDialog({
   readonly projectId: ProjectId;
   readonly projectTitle: string;
   readonly overview: DeployOverview;
+  readonly scratch?: boolean;
   readonly branch?: string;
   readonly threadId?: ThreadId;
   readonly onClose: () => void;
@@ -958,7 +1047,9 @@ function DeployRunDialog({
             </T>
           </DialogTitle>
           <DialogDescription>
-            {target ? (
+            {scratch ? (
+              target?.accountName
+            ) : target ? (
               <T>
                 To <Var>{target.mapping.targetName}</Var> via <Var>{target.accountName}</Var> on{" "}
                 <Var>{target.providerLabel}</Var>.

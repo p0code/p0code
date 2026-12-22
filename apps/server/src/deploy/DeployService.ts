@@ -68,6 +68,7 @@ import * as P0Deploy from "@t3tools/p0deploy";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { PluginHost } from "../plugins/PluginHost.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import { ProjectService } from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BuiltinDeployProviders } from "./BuiltinDeployProviders.ts";
@@ -86,9 +87,12 @@ export class DeployWorkspace extends Context.Service<
       readonly runtimeMode: RuntimeMode;
       readonly projectId: ProjectId;
       readonly worktreePath: string | null;
+      readonly title?: string;
     } | null>;
     /** The project's folder on this machine; null when the project is unknown. */
     readonly projectRoot: (projectId: ProjectId) => Effect.Effect<string | null>;
+    /** Whether the project is the shared No project workspace whose threads each have a folder. */
+    readonly isScratchProject?: (projectId: ProjectId) => Effect.Effect<boolean>;
   }
 >()("p0/deploy/DeployService/DeployWorkspace") {}
 
@@ -148,6 +152,9 @@ export class DeployService extends Context.Service<
     readonly usesDocker: (...refs: ReadonlyArray<DeployRef>) => Effect.Effect<boolean, DeployError>;
     /** The project's folder on this server, when it knows it. */
     readonly projectRoot: (projectId: ProjectId) => Effect.Effect<string | null>;
+    readonly getThreadTarget: DeployStore["Service"]["getThreadTarget"];
+    /** Whether the project is the shared No project workspace. */
+    readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
   }
 >()("p0/deploy/DeployService") {}
 
@@ -156,6 +163,46 @@ const UNLINKED: DeployProviderStatus = { state: "unlinked", accountLabel: null, 
 /** Removes a secret the caller just handed over from any text going back out. */
 export const redact = (text: string, secret: string | undefined): string =>
   secret === undefined || secret.length < 4 ? text : text.split(secret).join("[redacted]");
+
+const APP_NAME_MAX = 48;
+
+const appSlug = (text: string): string =>
+  text
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "app";
+
+const threadIdPart = (threadId: ThreadId): string => {
+  const normalized = threadId.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (normalized !== "") return normalized.slice(-8);
+  let hash = 2_166_136_261;
+  for (let index = 0; index < threadId.length; index += 1) {
+    hash = Math.imul(hash ^ threadId.charCodeAt(index), 16_777_619);
+  }
+  return (hash >>> 0).toString(36).padStart(7, "0").slice(-6);
+};
+
+/**
+ * A Docker/p0server app name for one No project thread: its title slug plus a stable suffix from
+ * its thread id. `taken` names owned by someone else get a deterministic number after the suffix.
+ */
+export const threadAppName = (
+  title: string,
+  threadId: ThreadId,
+  taken: ReadonlySet<string> = new Set(),
+): string => {
+  const slug = appSlug(title);
+  const suffix = threadIdPart(threadId);
+  for (let attempt = 1; ; attempt += 1) {
+    const tail = attempt === 1 ? suffix : `${suffix}-${attempt}`;
+    const room = APP_NAME_MAX - tail.length - 1;
+    const head = slug.slice(0, Math.max(1, room)).replace(/-+$/g, "") || "app";
+    const candidate = `${head}-${tail}`.slice(0, APP_NAME_MAX);
+    if (!taken.has(candidate)) return candidate;
+  }
+};
 
 const refOf = (account: DeployAccount): DeployAccountRef => ({
   accountId: account.id,
@@ -197,6 +244,11 @@ const make = Effect.gen(function* () {
 
   const fail = (reason: DeployError["reason"], message: string) =>
     Effect.fail(new DeployError({ reason, message }));
+
+  const isScratchProject = (projectId: ProjectId): Effect.Effect<boolean> =>
+    (workspace.isScratchProject?.(projectId) ?? Effect.succeed(false)).pipe(
+      Effect.orElseSucceed(() => false),
+    );
 
   const providerFailed =
     (secret?: string, extraSecrets: ReadonlyArray<string> = []) =>
@@ -297,6 +349,131 @@ const make = Effect.gen(function* () {
       return yield* fail("not-mapped", "Choose a deploy target for this project first.");
     }
     return { mapping, ...(yield* requireAccountProvider(mapping.accountId, requireEnabled)) };
+  });
+
+  const isThreadScopedScratchMapping = (
+    projectId: ProjectId,
+    mapping: DeployProjectMapping,
+    account: DeployAccount,
+  ): Effect.Effect<boolean> =>
+    isScratchProject(projectId).pipe(
+      Effect.map(
+        (scratch) =>
+          scratch &&
+          mapping.targetKind === "docker-app" &&
+          (account.pluginId === DOCKER_DEPLOY_PROVIDER_ID ||
+            account.pluginId === P0SERVER_PROVIDER_ID),
+      ),
+    );
+
+  const requireThreadScopedAllowed = Effect.fn("DeployService.requireThreadScopedAllowed")(
+    function* (
+      projectId: ProjectId,
+      mapping: DeployProjectMapping,
+      account: DeployAccount,
+      action: string,
+    ) {
+      if (!(yield* isThreadScopedScratchMapping(projectId, mapping, account))) return;
+      return yield* fail(
+        "not-mapped",
+        `No project threads each deploy to their own app, so ${action} belongs to a thread. Move the thread to a project to manage its target here.`,
+      );
+    },
+  );
+
+  const threadTargetFor = Effect.fn("DeployService.threadTarget")(function* (
+    projectId: ProjectId,
+    accountId: string,
+    threadId: ThreadId,
+    title: string,
+    providerTargets: ReadonlyArray<string>,
+    requested?: string,
+  ) {
+    const existing = yield* store.getThreadTarget(accountId, threadId);
+    if (existing !== null) {
+      if (requested !== undefined && requested !== existing)
+        return yield* fail(
+          "not-mapped",
+          "This thread already deploys to " + existing + ". Use a new thread for another app.",
+        );
+      return existing;
+    }
+    if (
+      requested !== undefined &&
+      (requested === "scratch" || !/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(requested))
+    ) {
+      return yield* fail(
+        "not-mapped",
+        "Choose a name other than scratch using 1–48 lowercase letters, digits or internal hyphens.",
+      );
+    }
+    const taken = new Set(providerTargets);
+    for (const mapping of yield* store.listMappings) {
+      if (mapping.accountId === accountId && mapping.projectId !== projectId)
+        taken.add(mapping.targetId);
+    }
+    for (const name of yield* store.listThreadTargets(accountId)) taken.add(name);
+    if (requested === undefined) return threadAppName(title, threadId, taken);
+    if (taken.has(requested))
+      return yield* fail("not-mapped", "That app name is in use. Choose a different name.");
+    return requested;
+  });
+
+  /** Resolves a project mapping, giving each No project thread on Docker/p0server its own app. */
+  const resolveMappingFor = Effect.fn("DeployService.resolveMappingFor")(function* (
+    projectId: ProjectId,
+    identity: {
+      readonly appName?: string;
+      readonly threadId?: ThreadId;
+      readonly sourceThreadId?: ThreadId;
+    },
+    requireEnabled = true,
+  ) {
+    const resolved = yield* requireMapping(projectId, requireEnabled);
+    const { mapping, account, ref, provider } = resolved;
+    if (!(yield* isThreadScopedScratchMapping(projectId, mapping, account))) {
+      if (identity.appName !== undefined)
+        return yield* fail(
+          "not-mapped",
+          "An app name can only be set for a No project Docker or p0server deployment.",
+        );
+      return { ...resolved, scratchThreadId: undefined };
+    }
+    const threadId = identity.sourceThreadId ?? identity.threadId;
+    if (threadId === undefined) {
+      return yield* fail(
+        "not-mapped",
+        "No project threads each deploy to their own app. Start the deploy from the thread that should deploy.",
+      );
+    }
+    const thread = yield* workspace.thread(threadId);
+    if (thread === null || thread.projectId !== projectId || !thread.worktreePath) {
+      return yield* fail(
+        "unknown-project",
+        "This thread is not in the No project workspace that owns this deploy target.",
+      );
+    }
+    const providerTargets = yield* provider.listProjects(ref).pipe(
+      Effect.map((projects) => projects.map((project) => project.id)),
+      Effect.mapError(providerFailed()),
+    );
+    const title =
+      thread.title?.trim() ||
+      thread.worktreePath?.split(/[\\/]/).findLast((part) => part !== "") ||
+      "app";
+    const targetId = yield* threadTargetFor(
+      projectId,
+      account.id,
+      threadId,
+      title,
+      providerTargets,
+      identity.appName,
+    );
+    return {
+      ...resolved,
+      scratchThreadId: threadId,
+      mapping: { ...mapping, targetId, targetName: targetId },
+    };
   });
 
   /**
@@ -417,7 +594,10 @@ const make = Effect.gen(function* () {
     providerConfigHash?: string,
     resolvedSource?: { readonly projectRoot: string; readonly directory: string },
   ) {
-    const { mapping, account, ref, provider } = yield* requireMapping(input.projectId);
+    const { mapping, account, ref, provider, scratchThreadId } = yield* resolveMappingFor(
+      input.projectId,
+      input,
+    );
     if (input.accountId !== account.id) {
       return yield* fail(
         "account-mismatch",
@@ -429,6 +609,17 @@ const make = Effect.gen(function* () {
       (yield* workspace.projectRoot(input.projectId)) ?? projectRoot,
     );
     const environment = input.environment ?? mapping.defaultEnvironment;
+    // Preflight and approval are read-only. Claim exactly the reviewed name just before dispatch.
+    if (
+      scratchThreadId !== undefined &&
+      (yield* store.reserveThreadTarget(account.id, scratchThreadId, mapping.targetId)) !==
+        mapping.targetId
+    ) {
+      return yield* fail(
+        "not-mapped",
+        "The app name was claimed by another deployment. Start the deploy again.",
+      );
+    }
     const result = yield* provider
       .deploy({
         account: ref,
@@ -723,7 +914,10 @@ const make = Effect.gen(function* () {
   const runRollback = Effect.fn("DeployService.runRollback")(function* (
     input: DeployProjectRollbackInput,
   ) {
-    const { mapping, account, ref, provider } = yield* requireMapping(input.projectId);
+    const { mapping, account, ref, provider } = yield* resolveMappingFor(
+      input.projectId,
+      input.threadId === undefined ? {} : { threadId: input.threadId },
+    );
     const result = yield* provider
       .rollback({
         account: ref,
@@ -1075,6 +1269,16 @@ const make = Effect.gen(function* () {
     }),
     linkExisting: Effect.fn("DeployService.linkExisting")(function* (input) {
       const { account, ref, provider } = yield* requireAccountProvider(input.accountId);
+      if (
+        (yield* isScratchProject(input.projectId)) &&
+        (account.pluginId === DOCKER_DEPLOY_PROVIDER_ID ||
+          account.pluginId === P0SERVER_PROVIDER_ID)
+      ) {
+        return yield* fail(
+          "not-mapped",
+          "No project threads each deploy to their own app. Move the thread to a project to link an existing app here.",
+        );
+      }
       const existing = yield* store.getMapping(input.projectId);
       if (existing !== null && (yield* store.getAccount(existing.accountId)) !== null) {
         // Another profile's mapping stays out of reach.
@@ -1108,7 +1312,10 @@ const make = Effect.gen(function* () {
     }),
     start: Effect.fn("DeployService.start")(function* (input) {
       // Refuse early, so an approval never asks about a deploy that cannot run.
-      const { mapping, account } = yield* requireMapping(input.projectId);
+      const { mapping, account, scratchThreadId } = yield* resolveMappingFor(
+        input.projectId,
+        input,
+      );
       if (input.accountId !== account.id) {
         return yield* fail(
           "account-mismatch",
@@ -1119,7 +1326,13 @@ const make = Effect.gen(function* () {
       if (input.threadId !== undefined && thread?.runtimeMode !== "full-access") {
         return {
           _tag: "approval-required" as const,
-          approval: yield* hold(input, input.threadId, mapping, account, directory),
+          approval: yield* hold(
+            scratchThreadId === undefined ? input : { ...input, appName: mapping.targetId },
+            input.threadId,
+            mapping,
+            account,
+            directory,
+          ),
         };
       }
       return { _tag: "started" as const, deployment: yield* runDeploy(input) };
@@ -1138,7 +1351,7 @@ const make = Effect.gen(function* () {
       if ("rollback" in held) return yield* runRollback(held.rollback);
       if (held.approval.configHash !== undefined) {
         const savedDirectory = held.approval.directory;
-        const { mapping, account } = yield* requireMapping(held.request.projectId);
+        const { mapping, account } = yield* resolveMappingFor(held.request.projectId, held.request);
         if (account.id !== held.approval.accountId) {
           return yield* fail(
             "account-mismatch",
@@ -1216,9 +1429,16 @@ const make = Effect.gen(function* () {
         ),
       ),
     rollback: Effect.fn("DeployService.rollback")(function* (input) {
-      const { mapping, account } = yield* requireMapping(input.projectId);
+      const { mapping, account } = yield* resolveMappingFor(
+        input.projectId,
+        input.threadId === undefined ? {} : { threadId: input.threadId },
+      );
+      const threadScoped = yield* isThreadScopedScratchMapping(input.projectId, mapping, account);
       if (input.deploymentId !== undefined) {
-        yield* requireRecord(account.id, input.deploymentId, input.projectId);
+        const record = yield* requireRecord(account.id, input.deploymentId, input.projectId);
+        if (threadScoped && record.threadId !== input.threadId) {
+          return yield* fail("not-mapped", "This deployment belongs to another No project thread.");
+        }
       }
       if (input.threadId !== undefined) {
         const thread = yield* workspace.thread(input.threadId);
@@ -1233,7 +1453,14 @@ const make = Effect.gen(function* () {
       return yield* runRollback(input);
     }),
     domains: Effect.fn("DeployService.domains")(function* (projectId) {
-      const { mapping, ref, provider } = yield* requireMapping(projectId, false);
+      const resolved = yield* requireMapping(projectId, false);
+      yield* requireThreadScopedAllowed(
+        projectId,
+        resolved.mapping,
+        resolved.account,
+        "listing its domains",
+      );
+      const { mapping, ref, provider } = resolved;
       return yield* provider
         .listDomains({
           account: ref,
@@ -1244,6 +1471,8 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(providerFailed()));
     }),
     projectRoot: workspace.projectRoot,
+    getThreadTarget: store.getThreadTarget,
+    isScratchProject,
     serverHosts: Effect.gen(function* () {
       const activeProfileId = yield* activeProfile;
       const accounts = (yield* store.listAccounts).filter(
@@ -1320,7 +1549,14 @@ const make = Effect.gen(function* () {
       return false;
     }),
     setEnv: Effect.fn("DeployService.setEnv")(function* (input) {
-      const { mapping, ref, provider } = yield* requireMapping(input.projectId);
+      const resolved = yield* requireMapping(input.projectId);
+      yield* requireThreadScopedAllowed(
+        input.projectId,
+        resolved.mapping,
+        resolved.account,
+        "setting its variables",
+      );
+      const { mapping, ref, provider } = resolved;
       const isSecret = Object.hasOwn(input, "secret") && input.secret === true;
       yield* provider
         .setEnv({
@@ -1346,6 +1582,7 @@ export const layerWorkspace = Layer.effect(
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projects = yield* ProjectService;
+    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
     return DeployWorkspace.of({
       thread: Effect.fn("DeployWorkspace.thread")((threadId) =>
         orchestrator.getThreadShell(threadId).pipe(
@@ -1356,6 +1593,7 @@ export const layerWorkspace = Layer.effect(
                   runtimeMode: shell.runtimeMode,
                   projectId: shell.projectId,
                   worktreePath: shell.worktreePath,
+                  title: shell.title,
                 },
           ),
           Effect.orElseSucceed(() => null),
@@ -1369,6 +1607,7 @@ export const layerWorkspace = Layer.effect(
           Effect.orElseSucceed(() => null),
         ),
       ),
+      isScratchProject: folders.isScratchProject,
     });
   }),
 );

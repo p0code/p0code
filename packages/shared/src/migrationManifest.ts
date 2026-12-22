@@ -149,6 +149,7 @@ export const migrationManifest: Array<readonly [number, string]> = [
   [138, "WorkflowRunResultPreviews"],
   [139, "DropCommandReceiptSequenceIndex"],
   [140, "StripStoredToolOutputImageBytes"],
+  [141, "DeployThreadTargets"],
 ];
 
 export const FIRST_V2_MIGRATION_ID = 55;
