@@ -341,6 +341,7 @@ function ProjectDetail({
     environments.map((environment) => [environment.environmentId, environment]),
   );
   const deployCheckouts = group.memberProjects.filter((member) => {
+    if (member.isScratch) return false;
     const environment = environmentById.get(member.environmentId);
     return (
       environment?.connection.phase === "connected" &&

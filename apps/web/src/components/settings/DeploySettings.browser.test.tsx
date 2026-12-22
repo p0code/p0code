@@ -334,6 +334,7 @@ vi.mock("../../state/environments", async (importOriginal) => ({
 vi.mock("../../state/entities", () => ({
   useProfileProjects: <T,>(projects: ReadonlyArray<T>) => projects,
   useProjects: () => [
+    { id: "scratch", environmentId: ENV, title: "No project", isScratch: true, archivedAt: null },
     {
       id: PROJECT,
       environmentId: ENV,
@@ -1274,6 +1275,7 @@ describe("DeploySettingsPanel", () => {
       router: "/settings/deploy",
     });
     await userEvent.click(page.getByRole("combobox", { name: "Choose project" }));
+    await expect.element(page.getByRole("option", { name: "No project" })).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("option", { name: "Acme Web" }));
     await expect.element(page.getByTestId("deploy-existing-targets")).toBeVisible();
     expect(mocks.commandCalls.map((call) => call.name)).not.toContain("start");

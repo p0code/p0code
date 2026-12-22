@@ -120,7 +120,7 @@ function EnvironmentDeploy({
   const query = useEnvironmentQuery(deployEnvironment.overview({ environmentId, input: {} }));
   const [closed, setClosed] = useState(false);
   const projects = useProfileProjects(useProjects()).filter(
-    (p) => p.environmentId === environmentId && !p.archivedAt,
+    (p) => p.environmentId === environmentId && !p.archivedAt && !p.isScratch,
   );
   const [chosen, setChosen] = useState<string | null>(preselect.projectId ?? null);
   const selected = projects.find((p) => p.id === chosen);
