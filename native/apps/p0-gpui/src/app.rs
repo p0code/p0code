@@ -1460,6 +1460,8 @@ fn watch_for_links(
 pub fn run_gui(bridge: Arc<AppBridge>, initial_link: Option<String>) {
     let on_quit = bridge.clone();
     gpui_kit::application()
+        // This single-window client holds the profile lock until the process quits.
+        .with_quit_mode(gpui_kit::QuitMode::LastWindowClosed)
         .with_assets(crate::assets::AppAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
