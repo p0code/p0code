@@ -1,3 +1,4 @@
+import { PluginHost } from "../../../plugins/PluginHost.ts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
@@ -39,6 +40,7 @@ const P0CodeTool = Tool.make(P0_CODE_TOOL, {
     ServerSettingsService.ServerSettingsService,
     PublicTunnels.PublicTunnels,
     PluginInstaller.PluginInstaller,
+    PluginHost,
   ],
 })
   // p0.tunnels and p0.plugins can change things; their write methods check the caller per call.

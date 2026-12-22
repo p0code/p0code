@@ -1,3 +1,4 @@
+import { PluginHost } from "../plugins/PluginHost.ts";
 import { PluginInstaller } from "../plugins/installer.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -129,6 +130,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(DeployService)({}),
   Layer.mock(DockerDeploy)({}),
   Layer.mock(PluginInstaller)({}),
+  Layer.mock(PluginHost)({}),
   Layer.mock(ThreadLaunchService)({}),
   Layer.mock(ThreadImportService)({}),
   HandoffTestkit.layerUnused,

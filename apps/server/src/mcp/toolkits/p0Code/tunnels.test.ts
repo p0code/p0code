@@ -1,3 +1,4 @@
+import { PluginHost } from "../../../plugins/PluginHost.ts";
 // Agents publishing tunnels through `p0_code`: approval per mode, refusals, own-thread scoping.
 // @effect-diagnostics nodeBuiltinImport:off
 import * as PluginInstaller from "../../../plugins/installer.ts";
@@ -149,6 +150,9 @@ const harness = (workspaceRoot: string, options: Options = {}) => {
         Layer.mock(UsageLimitSources.UsageLimitSources)({}),
         Layer.mock(ProjectCostService.ProjectCostService)({}),
         Layer.mock(PluginInstaller.PluginInstaller)({}),
+        Layer.mock(PluginHost)({
+          invoke: () => Effect.succeed({ ids: [123], cores: 1, memoryMiB: 512, diskGiB: 4 }),
+        }),
       ),
     ),
   );
