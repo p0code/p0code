@@ -208,6 +208,11 @@ request computer use. Full access grants other permissions across the
 environment, so reserve it for trusted clients. Outside clients need fresh
 approval for each snapshot and should call `stop` when done.
 
+On Linux Wayland, run p0code Desktop and the target app in the same
+graphical session with AT-SPI accessibility enabled. The compositor places
+the approval and Stop windows. Use the control label in each prompt to
+verify the target since there is no pointer overlay on Wayland.
+
 This requires the local desktop backend and OS accessibility access.
 The tool uses native accessibility controls. Apps that only draw pixels
 or do not expose labeled controls may have limited support. It does not

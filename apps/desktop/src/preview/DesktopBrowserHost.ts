@@ -1130,7 +1130,7 @@ export const make = Effect.gen(function* () {
       pendingRemoteGrant.clear();
     }),
   );
-  const computer = desktopComputerUse(yield* HostProcess.isWindows, (activity) =>
+  const computer = desktopComputerUse(yield* HostProcess.Platform, (activity) =>
     publishComputerActivity(activity, () => {
       if (activity) computer.endTurn(activity.threadId);
     }),
