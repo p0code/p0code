@@ -93,23 +93,19 @@ describe("searchSettings", () => {
     }
   });
 
-  it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
-    for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
-      const searchPaths = searchSettings(
-        "mcp",
-        filterAvailableSettingsSearchItems({
-          hasCloudPublicConfig: false,
-          hasEnvironment: true,
-          hasProviderSettingsEnvironment: true,
-          canManageLocalBackend: false,
-          isWslSettingsRowVisible: false,
-          hasThreadAutoSettlement: false,
-          hasMcpGatewayEnvironment: enabled,
-        }),
-      ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(enabled);
-      expect(searchPaths.includes("/settings/tools")).toBe(enabled);
+  it("keeps MCP settings discoverable without the Labs gateway", () => {
+    const navPaths = settingsNavGroups(false).flatMap((group) => group.paths);
+    expect(navPaths).toContain("/settings/tools");
+    const items = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    });
+    for (const query of ["mcp", "opencode"]) {
+      expect(searchSettings(query, items).map((item) => item.to)).toContain("/settings/tools");
     }
   });
 
@@ -125,7 +121,7 @@ describe("searchSettings", () => {
       hasPluginsEnvironment: false,
       catalogUnavailable: true,
     };
-    const navPaths = settingsNavGroups(false, false, false, true).flatMap((group) => group.paths);
+    const navPaths = settingsNavGroups(false, false, true).flatMap((group) => group.paths);
     expect(navPaths).toContain("/settings/secrets");
     expect(navPaths).toContain("/settings/plugins");
 
@@ -208,7 +204,6 @@ describe("searchSettings", () => {
       hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
-      hasMcpGatewayEnvironment: true,
     }).filter((item) => item.to === "/settings/labs");
 
     const blockedInAllScope = labsItems

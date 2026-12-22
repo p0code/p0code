@@ -4,10 +4,22 @@ T3 Code can add MCP servers to the agent sessions on an environment and hide ski
 agents. Add, edit and remove servers in **Settings → Tools**, or ask an agent to add one: it asks you
 for any key in a private card. Either way, a value marked **Secret** goes to T3 Code's secret store,
 never into settings.json. You can also edit the environment's `<t3-home>/userdata/settings.json`
-(`~/.t3/userdata/settings.json` by default) yourself. T3 Code reads the file as soon as it's saved.
+(`~/.p0code/userdata/settings.json` by default) yourself. T3 Code reads the file as soon as it's saved.
 Agent sessions get the change when they next start.
 
-**Found in your agents** in Settings → Tools lists the servers Claude, Codex, Grok Build, Kiro,
+You can use **Settings → Tools** with the MCP gateway off. Select the machine that runs
+the agent. **Refresh** rereads its configuration files. The default locations are
+
+- Codex uses `~/.codex/config.toml` under `mcp_servers`.
+- Claude uses `~/.claude.json` under `mcpServers`, including entries saved for individual projects.
+- OpenCode uses `mcp` in `~/.config/opencode/opencode.json`, `opencode.jsonc` or `config.json`.
+
+Discovery checks enabled accounts in the active profile. Account home overrides and
+`OPENCODE_CONFIG_DIR` replace the default search directories. It shows file
+entries, so project files, inline configuration and servers supplied by a remote agent
+may differ from what appears here.
+
+**Found in your agents** in Settings → Tools lists the servers Claude, Codex, OpenCode, Grok Build, Kiro,
 Antigravity and fx load from their own config files on that environment. **Add** copies one
 into T3 Code's list, so every agent gets it. `${NAME}` references come along; keys and other values
 written into the agent's config don't, so the form asks for them again. T3 Code never changes those

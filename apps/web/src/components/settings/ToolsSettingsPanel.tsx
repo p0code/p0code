@@ -806,7 +806,21 @@ function AgentMcpServerRows({
           their files.
         </T>
       }
-      headerAction={filter}
+      headerAction={
+        query.data === null ? undefined : (
+          <div className="flex items-center gap-2">
+            {filter}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={query.isPending}
+              onClick={() => query.refresh()}
+            >
+              <T>Refresh</T>
+            </Button>
+          </div>
+        )
+      }
     >
       {children}
     </SettingsSection>
@@ -859,7 +873,10 @@ function AgentMcpServerRows({
       <SettingsRow
         title={<T>No MCP servers found</T>}
         description={
-          <T>None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.</T>
+          <T>
+            None of Claude, Codex, OpenCode, Grok Build, Kiro, Antigravity or fx names one in its
+            config.
+          </T>
         }
       />,
     );
@@ -965,7 +982,17 @@ function AgentMcpServerRows({
                   className="whitespace-pre-line"
                 >
                   <AgentIcons sources={server.sources} dimmed={quiet} />
-                  <span className="truncate">{compactSources}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate">{compactSources}</span>
+                    {[...new Set(server.sources.map((source) => source.file))].map((file) => (
+                      <span
+                        key={file}
+                        className="block truncate font-mono text-2xs text-muted-foreground"
+                      >
+                        {file}
+                      </span>
+                    ))}
+                  </span>
                 </SharedTooltipTrigger>
               </div>
 

@@ -19,7 +19,6 @@ vi.mock("./useAvailableSettingsSearchItems", () => ({
   useHasSecretProvidersEnvironment: () => false,
   useHasPluginsEnvironment: () => false,
   useSettingsCatalogUnavailable: () => false,
-  useHasMcpGatewayEnvironment: () => false,
 }));
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
 

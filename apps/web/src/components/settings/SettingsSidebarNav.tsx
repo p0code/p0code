@@ -69,7 +69,6 @@ import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import {
   useAvailableSettingsSearchItems,
   useHasPluginsEnvironment,
-  useHasMcpGatewayEnvironment,
   useHasSecretProvidersEnvironment,
   useSettingsCatalogUnavailable,
 } from "./useAvailableSettingsSearchItems";
@@ -153,7 +152,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const catalogUnavailable = useSettingsCatalogUnavailable();
   const navGroups = settingsNavGroups(
     useHasSecretProvidersEnvironment(),
-    useHasMcpGatewayEnvironment(),
     useHasPluginsEnvironment(),
     catalogUnavailable,
   );
