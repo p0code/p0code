@@ -24,7 +24,6 @@ export type ThreadActionMenuId =
   | "unpin"
   | "settle"
   | "unsettle"
-  | "auto-settle"
   | "auto-settle:enabled"
   | "auto-settle:disabled"
   | "snooze"
@@ -406,21 +405,13 @@ export function buildThreadActionMenuItems(
     ...(state.supports.autoSettleOptOut
       ? [
           {
-            id: "auto-settle" as const,
-            label: resolve(msg("Auto-settle behavior")),
+            id: state.autoSettleEnabled
+              ? ("auto-settle:disabled" as const)
+              : ("auto-settle:enabled" as const),
+            label: state.autoSettleEnabled
+              ? resolve(msg("Mark as long-running"))
+              : resolve(msg("Resume auto-settle")),
             icon: "timer",
-            children: [
-              {
-                id: "auto-settle:enabled" as const,
-                label: resolve(msg("Follow settings")),
-                checked: state.autoSettleEnabled,
-              },
-              {
-                id: "auto-settle:disabled" as const,
-                label: resolve(msg({ context: "auto-settle never" })`Never`),
-                checked: !state.autoSettleEnabled,
-              },
-            ],
           },
         ]
       : []),

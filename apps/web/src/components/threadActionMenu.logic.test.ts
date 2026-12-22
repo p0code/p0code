@@ -27,6 +27,23 @@ const baseState: ThreadActionMenuState = {
 };
 
 describe("buildThreadActionMenuItems", () => {
+  it("offers a direct long-running toggle without disabling manual settlement", () => {
+    const items = buildThreadActionMenuItems(baseState);
+    expect(items.find((item) => item.id === "auto-settle:disabled")?.label).toBe(
+      "Mark as long-running",
+    );
+    const marked = buildThreadActionMenuItems({ ...baseState, autoSettleEnabled: false });
+    expect(marked.find((item) => item.id === "auto-settle:enabled")?.label).toBe(
+      "Resume auto-settle",
+    );
+    expect(marked.some((item) => item.id === "settle" && !item.disabled)).toBe(true);
+    const legacy = buildThreadActionMenuItems({
+      ...baseState,
+      supports: { ...baseState.supports, autoSettleOptOut: false },
+    });
+    expect(legacy.some((item) => item.id.startsWith("auto-settle:"))).toBe(false);
+  });
+
   it.each([false, true])(
     "disables both lifecycle directions without permission (reversed: %s)",
     (reversed) => {
@@ -45,7 +62,7 @@ describe("buildThreadActionMenuItems", () => {
             "unsnooze",
             "rename",
             "regenerate-title",
-            "auto-settle",
+            "auto-settle:disabled",
             "archive",
             "delete",
           ]
@@ -56,7 +73,7 @@ describe("buildThreadActionMenuItems", () => {
             "snooze",
             "rename",
             "regenerate-title",
-            "auto-settle",
+            "auto-settle:disabled",
             "archive",
             "delete",
           ];

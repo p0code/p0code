@@ -1472,21 +1472,15 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       props.autoSettleOptOutSupported
         ? [
             {
-              id: "auto-settle",
-              title: gt`Auto-settle behavior`,
+              id:
+                thread.autoSettleDisabledAt == null
+                  ? "auto-settle:disabled"
+                  : "auto-settle:enabled",
+              title:
+                thread.autoSettleDisabledAt == null
+                  ? gt`Mark as long-running`
+                  : gt`Resume auto-settle`,
               image: "timer",
-              subactions: [
-                {
-                  id: "auto-settle:enabled",
-                  title: gt`Follow settings`,
-                  state: thread.autoSettleDisabledAt == null ? "on" : "off",
-                },
-                {
-                  id: "auto-settle:disabled",
-                  title: gt({ context: "never auto-settle this thread" })`Never`,
-                  state: thread.autoSettleDisabledAt == null ? "off" : "on",
-                },
-              ],
             } satisfies MenuAction,
           ]
         : [],
