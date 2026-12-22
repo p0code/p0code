@@ -1,9 +1,10 @@
 //! The Usage modal, laid out like the web's `UsagePage` and `UsageLimitsPooled`.
 
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    Anchor, AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     hsla, pattern_slash, px, relative, rgb,
 };
@@ -17,7 +18,7 @@ use super::pools::{
     collect_notices, collect_pools, cursor_details, display_percent, display_windows, driver_label,
     external_links, millis, pace_display_percent,
 };
-use super::totals::Metric;
+use super::totals::{Metric, PROVIDERS};
 use crate::app::{P0App, USAGE_SIZE};
 use crate::composer::provider_icon;
 use crate::motion::{self, Hint as _};
@@ -793,8 +794,19 @@ fn notice_text(notice: &LimitNotice, i18n: &Catalog) -> String {
 impl P0App {
     fn usage_limits(&self, palette: &AppPalette, width: f32, cx: &mut Context<Self>) -> Div {
         let config = self.bridge.server_config();
-        let providers = config.as_ref().map_or(&[][..], |c| &c.providers);
-        let sources = self.bridge.usage_sources();
+        let filter = self.prefs.usage_filter;
+        let providers = config
+            .iter()
+            .flat_map(|c| &c.providers)
+            .filter(|p| filter.includes_driver(&p.driver));
+        let mut sources = self.bridge.usage_sources();
+        sources.retain_mut(|source| {
+            let had_accounts = !source.accounts.is_empty();
+            source
+                .accounts
+                .retain(|a| filter.includes_driver(&a.driver));
+            !had_accounts || !source.accounts.is_empty()
+        });
         let beside = width >= 600.0;
         // The card's border and padding, and its label column when beside the bar.
         let bar_width = width - 34.0 - if beside { LABEL_COLUMN + 24.0 } else { 0.0 };
@@ -807,12 +819,12 @@ impl P0App {
             beside,
             wide_bar: bar_width >= WIDE_BAR,
         };
-        let pools = collect_pools(collect_accounts(providers, &sources), card.now);
+        let pools = collect_pools(collect_accounts(providers.clone(), &sources), card.now);
         let quota: Vec<&UsageLimitSource> = sources
             .iter()
             .filter(|s| s.kind == "http" && !s.quota_accounts.is_empty())
             .collect();
-        let notices = collect_notices(providers, &sources);
+        let notices = collect_notices(providers.clone(), &sources);
         let links = external_links(providers);
 
         let mode = self.select_of(
@@ -883,8 +895,72 @@ impl P0App {
         page
     }
 
+    fn usage_provider_picker(
+        &self,
+        palette: &AppPalette,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let filter = self.prefs.usage_filter;
+        let all = self.text("All providers");
+        let visible: Vec<_> = PROVIDERS
+            .iter()
+            .filter(|p| filter.includes(p.kind))
+            .collect();
+        let label = match visible.as_slice() {
+            [] => self.text("No providers"),
+            [provider] => SharedString::from(provider.label),
+            _ if filter.all() => all.clone(),
+            _ => SharedString::from(format!(
+                "{} ({}/{})",
+                self.text("Providers"),
+                visible.len(),
+                PROVIDERS.len()
+            )),
+        };
+        let button = if width < 720.0 {
+            ui::icon_button(palette, "usage-provider", "list-filter", label)
+        } else {
+            ui::button(palette, "usage-provider", label).child(ui::icon(
+                "chevron-down",
+                14.0,
+                palette.icon_muted,
+            ))
+        };
+        let view = cx.entity();
+        button
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+                let item = |label: SharedString, index: Option<usize>| {
+                    let view = view.clone();
+                    PopupMenuItem::new(label)
+                        .checked(index.map_or_else(|| filter.all(), |ix| !filter.hidden[ix]))
+                        .on_click(move |_, _, cx| {
+                            view.update(cx, |app, cx| {
+                                app.prefs.usage_filter.toggle(index);
+                                app.prefs.save();
+                                for loaded in app.usage_ui.costs.loaded.values_mut() {
+                                    loaded.merged.take();
+                                }
+                                cx.notify();
+                            });
+                        })
+                };
+                menu = menu
+                    .min_w(px(220.0))
+                    .max_h(px(320.0))
+                    .scrollable(true)
+                    .item(item(all.clone(), None))
+                    .separator();
+                for (ix, provider) in PROVIDERS.iter().enumerate() {
+                    menu = menu.item(item(SharedString::from(provider.label), Some(ix)));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
     fn usage_header(&mut self, palette: &AppPalette, width: f32, cx: &mut Context<Self>) -> Div {
-        let current = self.usage_ui.tab;
+        let current = self.prefs.usage_tab;
         let mut tabs = segmented(palette);
         for (tab, label) in UsageTab::ALL {
             let selected = tab == current;
@@ -905,10 +981,13 @@ impl P0App {
             )
         };
         let mut actions = div().flex_none().flex().items_center().gap(px(8.0));
+        if current != UsageTab::Details {
+            actions = actions.child(self.usage_provider_picker(palette, width, cx));
+        }
         // The period sits before the views so showing it never moves them, and Limits are
         // always current, so they have none.
         if charted {
-            actions = actions.child(self.usage_period_picker(palette, width, cx));
+            actions = actions.child(self.usage_period_picker(palette, width - 160.0, cx));
         }
         actions = actions.child(tabs);
         if current != UsageTab::Details {
@@ -978,7 +1057,7 @@ impl P0App {
         let gutter = if bounds.sheet { 20.0 } else { 24.0 };
         let width = bounds.width.min(PAGE_MAX_WIDTH) - 2.0 * gutter;
         let header = self.usage_header(palette, bounds.width, cx);
-        let body = match self.usage_ui.tab {
+        let body = match self.prefs.usage_tab {
             UsageTab::Limits => self.usage_limits(palette, width, cx),
             UsageTab::Cost => self.usage_costs(palette, width, Metric::Cost, cx),
             UsageTab::Tokens => self.usage_costs(palette, width, Metric::Tokens, cx),

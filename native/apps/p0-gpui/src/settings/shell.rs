@@ -79,6 +79,9 @@ fn nav_path(path: &str) -> &str {
 fn device_defaults(prefs: &LocalPrefs) -> LocalPrefs {
     LocalPrefs {
         sidebar_hidden: prefs.sidebar_hidden,
+        usage_tab: prefs.usage_tab,
+        usage_filter: prefs.usage_filter,
+        usage_period: prefs.usage_period,
         details_card_hidden: prefs.details_card_hidden,
         settled_expanded: prefs.settled_expanded,
         snoozed_expanded: prefs.snoozed_expanded,

@@ -212,6 +212,9 @@ pub struct LocalPrefs {
     /// A supported locale code; `None` follows the system.
     pub language: Option<String>,
     pub sidebar_hidden: bool,
+    pub(crate) usage_tab: crate::usage::UsageTab,
+    pub(crate) usage_period: u16,
+    pub(crate) usage_filter: crate::usage::ProviderFilter,
     /// The thread details card is closed where it would dock.
     pub details_card_hidden: bool,
     /// The sidebar's Settled, Snoozed and Hidden shelves are open.
@@ -288,6 +291,9 @@ impl Default for LocalPrefs {
             applied_default_appearance: None,
             language: None,
             sidebar_hidden: false,
+            usage_tab: Default::default(),
+            usage_filter: Default::default(),
+            usage_period: crate::usage::DEFAULT_PERIOD,
             details_card_hidden: false,
             settled_expanded: false,
             snoozed_expanded: false,
@@ -345,6 +351,12 @@ impl LocalPrefs {
                 .map(Self::for_a_new_home)
                 .unwrap_or_default()
         };
+        if !crate::usage::PERIODS
+            .iter()
+            .any(|&(days, _)| days == prefs.usage_period)
+        {
+            prefs.usage_period = crate::usage::DEFAULT_PERIOD;
+        }
         prefs.file = Some(file);
         prefs
     }
@@ -355,6 +367,9 @@ impl LocalPrefs {
         let fresh = Self::default();
         Self {
             sidebar_hidden: fresh.sidebar_hidden,
+            usage_tab: fresh.usage_tab,
+            usage_filter: fresh.usage_filter,
+            usage_period: fresh.usage_period,
             details_card_hidden: fresh.details_card_hidden,
             settled_expanded: fresh.settled_expanded,
             snoozed_expanded: fresh.snoozed_expanded,

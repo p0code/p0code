@@ -7,6 +7,7 @@ mod pools;
 mod totals;
 mod view;
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -14,20 +15,23 @@ use gpui_kit::Context;
 use p0_protocol::{RPC_SERVER_GET_USAGE_SUMMARY, UsageSummary, UsageSummaryInput};
 
 use crate::app::{P0App, View};
-use totals::{ContractMismatch, DEFAULT_PERIOD, Merged, Zone};
+use totals::{ContractMismatch, Merged, Zone};
+pub(crate) use totals::{DEFAULT_PERIOD, PERIODS, ProviderFilter};
 
 /// How long an automatic refresh of the limits is not repeated, as on the web.
 const REFRESH_AFTER: Duration = Duration::from_secs(5 * 60);
 /// How old a scan the server may answer an automatic read with (`USAGE_MAX_STALE_MS`).
 const USAGE_MAX_STALE_MS: u64 = 60_000;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) enum UsageTab {
     Cost,
     Tokens,
-    #[default]
-    Limits,
     Details,
+    #[default]
+    #[serde(other)]
+    Limits,
 }
 
 impl UsageTab {
@@ -45,7 +49,6 @@ impl UsageTab {
 
 #[derive(Default)]
 pub struct UsageUiState {
-    tab: UsageTab,
     /// What countdowns and pace are measured from. It moves on opening and refreshing, so an
     /// open page does not repaint by itself.
     now: i64,
@@ -55,20 +58,20 @@ pub struct UsageUiState {
     saving_access: bool,
 }
 
-/// One period's summary, merged once when it lands.
+/// Merge each cached period only when shown, once per provider selection.
 pub(crate) struct LoadedUsage {
     window: UsageSummaryInput,
     zone: Zone,
     summary: UsageSummary,
-    merged: Result<Merged, ContractMismatch>,
+    merged: OnceCell<Result<Merged, ContractMismatch>>,
     /// More is coming: a source still answers from a cached scan.
     partial: bool,
     at: Instant,
 }
 
 /// The Cost and Tokens views: the chosen period and what each period last read.
+#[derive(Default)]
 pub(crate) struct CostsState {
-    period: u16,
     by_time: bool,
     loaded: HashMap<u16, LoadedUsage>,
     /// The period whose figures are on screen, which lags `period` while it loads.
@@ -78,21 +81,6 @@ pub(crate) struct CostsState {
     loading_period: u16,
     error: Option<String>,
     generation: u64,
-}
-
-impl Default for CostsState {
-    fn default() -> Self {
-        Self {
-            period: DEFAULT_PERIOD,
-            by_time: false,
-            loaded: HashMap::new(),
-            shown: None,
-            loading: false,
-            loading_period: DEFAULT_PERIOD,
-            error: None,
-            generation: 0,
-        }
-    }
 }
 
 /// A `notModified` reply keeps the buckets of the summary it was checked against.
@@ -108,8 +96,13 @@ fn hydrate(mut reply: UsageSummary, base: Option<&UsageSummary>) -> UsageSummary
 
 impl P0App {
     pub(crate) fn open_usage(&mut self, cx: &mut Context<Self>) {
+        self.prepare_usage_tab(cx);
+        self.open_modal(View::Usage, cx);
+    }
+
+    fn prepare_usage_tab(&mut self, cx: &mut Context<Self>) {
         self.usage_ui.now = chrono::Utc::now().timestamp_millis();
-        if self.usage_ui.tab == UsageTab::Limits
+        if self.prefs.usage_tab == UsageTab::Limits
             && self
                 .usage_ui
                 .refreshed
@@ -117,10 +110,9 @@ impl P0App {
         {
             self.refresh_limits();
         }
-        if self.usage_ui.tab.charted() {
+        if self.prefs.usage_tab.charted() {
             self.ensure_usage_loaded(cx);
         }
-        self.open_modal(View::Usage, cx);
     }
 
     pub(crate) fn usage_shortcut(
@@ -143,7 +135,7 @@ impl P0App {
                 _ => return,
             };
             self.select_usage_tab(tab, cx);
-        } else if self.usage_ui.tab.charted()
+        } else if self.prefs.usage_tab.charted()
             && (key.modifiers == period_modifiers
                 || (key.modifiers == Modifiers::secondary_key(cx)
                     && matches!(key.key.as_str(), "!" | "@" | "#" | "$" | "%")))
@@ -164,19 +156,18 @@ impl P0App {
     }
 
     fn select_usage_tab(&mut self, tab: UsageTab, cx: &mut Context<Self>) {
-        self.usage_ui.tab = tab;
-        if tab == UsageTab::Limits {
-            self.usage_ui.now = chrono::Utc::now().timestamp_millis();
+        if self.prefs.usage_tab != tab {
+            self.prefs.usage_tab = tab;
+            self.prefs.save();
         }
-        if tab.charted() {
-            self.ensure_usage_loaded(cx);
-        }
+        self.prepare_usage_tab(cx);
         cx.notify();
     }
 
     fn select_usage_period(&mut self, period: u16, cx: &mut Context<Self>) {
-        if self.usage_ui.costs.period != period {
-            self.usage_ui.costs.period = period;
+        if self.prefs.usage_period != period {
+            self.prefs.usage_period = period;
+            self.prefs.save();
             self.ensure_usage_loaded(cx);
         }
         cx.notify();
@@ -185,18 +176,18 @@ impl P0App {
     /// Reads the chosen period unless what it holds still covers today and is recent.
     fn ensure_usage_loaded(&mut self, cx: &mut Context<Self>) {
         let costs = &mut self.usage_ui.costs;
-        if costs.loading && costs.loading_period == costs.period {
+        if costs.loading && costs.loading_period == self.prefs.usage_period {
             return;
         }
-        let (window, _) = totals::make_window(costs.period, chrono::Utc::now());
+        let (window, _) = totals::make_window(self.prefs.usage_period, chrono::Utc::now());
         let current = costs
             .loaded
-            .get(&costs.period)
+            .get(&self.prefs.usage_period)
             .is_some_and(|loaded| loaded.window == window && loaded.at.elapsed() < REFRESH_AFTER);
         if current {
             costs.generation += 1;
             costs.loading = false;
-            costs.shown = Some(costs.period);
+            costs.shown = Some(self.prefs.usage_period);
             costs.error = None;
         } else {
             self.load_usage(false, cx);
@@ -208,7 +199,7 @@ impl P0App {
     /// read skips the provisional answer and any reuse.
     fn load_usage(&mut self, forced: bool, cx: &mut Context<Self>) {
         let costs = &mut self.usage_ui.costs;
-        let period = costs.period;
+        let period = self.prefs.usage_period;
         let (window, zone) = totals::make_window(period, chrono::Utc::now());
         costs.generation += 1;
         costs.loading = true;
@@ -289,7 +280,6 @@ impl P0App {
         }
         match summary {
             Ok(summary) => {
-                let merged = totals::merge(&summary);
                 let partial = !summary.settled() && !done;
                 costs.loaded.insert(
                     period,
@@ -297,7 +287,7 @@ impl P0App {
                         window: window.clone(),
                         zone,
                         summary,
-                        merged,
+                        merged: OnceCell::new(),
                         partial,
                         at: Instant::now(),
                     },
@@ -318,7 +308,7 @@ impl P0App {
     }
 
     fn refresh_usage(&mut self, cx: &mut Context<Self>) {
-        if self.usage_ui.tab.charted() {
+        if self.prefs.usage_tab.charted() {
             if !self.usage_ui.costs.loading {
                 self.load_usage(true, cx);
             }

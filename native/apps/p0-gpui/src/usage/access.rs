@@ -102,24 +102,24 @@ impl P0App {
                 row = row.below(ui::note(palette, request.paths.join("\n")));
             }
             if !self.usage_ui.saving_access {
+                let subject = self.text("Usage access");
                 let mut actions = div().flex().gap(px(6.0));
                 for (allow, title) in [(false, "Don't allow"), (true, "Allow")] {
+                    let title = self.text(title);
+                    let accessible = format!("{title}, {subject}, {label}");
                     let request = request.clone();
                     actions = actions.child(
-                        ui::button(
-                            palette,
-                            ("usage-choice", i * 2 + usize::from(allow)),
-                            self.text(title),
-                        )
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            app.answer_usage_access(
-                                request.instance_id.clone(),
-                                request.driver.clone(),
-                                allow,
-                                true,
-                                cx,
-                            )
-                        })),
+                        ui::button(palette, ("usage-choice", i * 2 + usize::from(allow)), title)
+                            .accessibility_label(accessible)
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                app.answer_usage_access(
+                                    request.instance_id.clone(),
+                                    request.driver.clone(),
+                                    allow,
+                                    true,
+                                    cx,
+                                )
+                            })),
                     );
                 }
                 row = row.control(actions);
@@ -189,7 +189,7 @@ impl P0App {
                         costs.shown = None;
                         costs.loading = false;
                         costs.generation += 1;
-                        if app.view == crate::app::View::Usage && app.usage_ui.tab.charted() {
+                        if app.view == crate::app::View::Usage && app.prefs.usage_tab.charted() {
                             app.load_usage(true, cx);
                         }
                     }

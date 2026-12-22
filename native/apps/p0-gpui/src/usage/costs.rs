@@ -158,7 +158,7 @@ impl P0App {
         width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let current = self.usage_ui.costs.period;
+        let current = self.prefs.usage_period;
         if width < WIDE_HEADER {
             return self.select_of(
                 palette,
@@ -213,7 +213,11 @@ impl P0App {
         {
             page = page.child(access);
         }
-        let merged = match &loaded.merged {
+        let filter = self.prefs.usage_filter;
+        let merged = match loaded
+            .merged
+            .get_or_init(|| totals::merge(&loaded.summary, filter))
+        {
             Ok(merged) => merged,
             Err(mismatch) => {
                 let environment = self.text("This environment");
@@ -230,13 +234,18 @@ impl P0App {
                 return page.child(muted(text.into()).py(px(48.0)));
             }
         };
-        let kept = costs.shown != Some(costs.period);
+        let kept = costs.shown != Some(self.prefs.usage_period);
         let loading = kept || costs.loading || loaded.partial;
         let hour12 = self.prefs.timestamp_format != "24-hour";
         let active = merged.active_providers();
         let ranked = totals::rank_providers(merged, &active, metric);
 
-        let sources: Vec<_> = loaded.summary.sources.iter().collect();
+        let sources: Vec<_> = loaded
+            .summary
+            .sources
+            .iter()
+            .filter(|s| filter.includes(&s.fingerprint.provider))
+            .collect();
         let mut page = page.children(
             totals::source_messages(&sources)
                 .into_iter()

@@ -81,6 +81,61 @@ pub(crate) fn provider_index(kind: &str) -> Option<usize> {
     PROVIDERS.iter().position(|p| p.kind == kind)
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(from = "Vec<String>", into = "Vec<String>")]
+pub(crate) struct ProviderFilter {
+    pub hidden: [bool; PROVIDERS.len()],
+}
+
+// Store stable provider names so reordering the menu cannot hide a different provider.
+impl From<Vec<String>> for ProviderFilter {
+    fn from(names: Vec<String>) -> Self {
+        let mut filter = Self::default();
+        for name in names {
+            if let Some(ix) = provider_index(&name) {
+                filter.hidden[ix] = true;
+            }
+        }
+        filter
+    }
+}
+
+impl From<ProviderFilter> for Vec<String> {
+    fn from(filter: ProviderFilter) -> Self {
+        PROVIDERS
+            .iter()
+            .filter(|p| !filter.includes(p.kind))
+            .map(|p| p.kind.to_owned())
+            .collect()
+    }
+}
+
+impl ProviderFilter {
+    pub fn includes(&self, kind: &str) -> bool {
+        provider_index(kind).is_none_or(|ix| !self.hidden[ix])
+    }
+
+    pub fn includes_driver(&self, driver: &str) -> bool {
+        PROVIDERS
+            .iter()
+            .position(|p| p.driver == driver)
+            .is_none_or(|ix| !self.hidden[ix])
+    }
+
+    pub fn all(&self) -> bool {
+        !self.hidden.contains(&true)
+    }
+
+    pub fn toggle(&mut self, index: Option<usize>) {
+        if let Some(ix) = index {
+            self.hidden[ix] = !self.hidden[ix];
+        } else {
+            let all = self.all();
+            self.hidden.fill(all);
+        }
+    }
+}
+
 /// The web's `WINDOW_OPTIONS`.
 pub(crate) const PERIODS: [(u16, &str); 5] = [
     (1, "Past 24h"),
@@ -254,7 +309,10 @@ fn source_keys(sources: &[&UsageScanSource]) -> Vec<String> {
 }
 
 /// `mergeUsage` for one environment: each directory counts once, its best reading winning.
-pub(crate) fn merge(summary: &UsageSummary) -> Result<Merged, ContractMismatch> {
+pub(super) fn merge(
+    summary: &UsageSummary,
+    filter: ProviderFilter,
+) -> Result<Merged, ContractMismatch> {
     let version = summary.contract_version;
     if version < USAGE_MERGE_COMPATIBLE_SINCE {
         return Err(ContractMismatch::ServerBehind);
@@ -280,6 +338,9 @@ pub(crate) fn merge(summary: &UsageSummary) -> Result<Merged, ContractMismatch> 
             continue;
         }
         let provider = source.fingerprint.provider.as_str();
+        if !filter.includes(provider) {
+            continue;
+        }
         owned_providers.insert(provider);
         owned_sources.insert((provider, source.fingerprint.resolved_home_path.as_str()));
         merged.sessions += source.distinct_sessions;
@@ -747,17 +808,20 @@ mod tests {
 
     #[test]
     fn a_missing_source_contributes_nothing_and_sessions_count_by_directory() {
-        let merged = merge(&summary(
-            json!([
-                source("codex", "/a", "ok", 3),
-                source("claude", "/b", "missing", 9),
-            ]),
-            json!([
-                bucket("codex", "gpt-5", "2026-01-01", Some("/a"), 1.0, 50),
-                bucket("codex", "gpt-5", "2026-01-02", None, 2.0, 50),
-                bucket("claude", "opus", "2026-01-01", Some("/b"), 5.0, 50),
-            ]),
-        ))
+        let merged = merge(
+            &summary(
+                json!([
+                    source("codex", "/a", "ok", 3),
+                    source("claude", "/b", "missing", 9),
+                ]),
+                json!([
+                    bucket("codex", "gpt-5", "2026-01-01", Some("/a"), 1.0, 50),
+                    bucket("codex", "gpt-5", "2026-01-02", None, 2.0, 50),
+                    bucket("claude", "opus", "2026-01-01", Some("/b"), 5.0, 50),
+                ]),
+            ),
+            ProviderFilter::default(),
+        )
         .unwrap();
         assert_eq!(merged.amount.cost_usd, 3.0);
         assert_eq!(merged.amount.tokens, 300.0);
@@ -769,10 +833,41 @@ mod tests {
     }
 
     #[test]
+    fn filtering_recalculates_sessions_models_and_days_from_the_same_scan() {
+        let scan = summary(
+            json!([
+                source("codex", "/a", "ok", 3),
+                source("claude", "/b", "ok", 9)
+            ]),
+            json!([
+                bucket("codex", "gpt-5", "2026-01-01", Some("/a"), 1.0, 50),
+                bucket("claude", "opus", "2026-01-02", None, 5.0, 50),
+            ]),
+        );
+        let mut filter = ProviderFilter::default();
+        filter.toggle(Some(provider_index("claude").unwrap()));
+        assert!(!filter.includes_driver("claudeAgent"));
+        let visible = merge(&scan, filter).unwrap();
+        assert_eq!(visible.sessions, 3);
+        assert_eq!(visible.amount.cost_usd, 1.0);
+        assert_eq!(visible.amount.tokens, 150.0);
+        assert_eq!(visible.models.len(), 1);
+        assert_eq!(visible.daily.len(), 1);
+        assert_eq!(visible.providers[0].cost_share, 1.0);
+        filter.toggle(None);
+        assert_eq!(merge(&scan, filter).unwrap().amount.cost_usd, 6.0);
+        filter.toggle(None);
+        assert_eq!(merge(&scan, filter).unwrap().sessions, 0);
+    }
+
+    #[test]
     fn a_newer_contract_is_not_merged() {
         let mut s = summary(json!([]), json!([]));
         s.contract_version = 7;
-        assert_eq!(merge(&s).unwrap_err(), ContractMismatch::ClientBehind);
+        assert_eq!(
+            merge(&s, ProviderFilter::default()).unwrap_err(),
+            ContractMismatch::ClientBehind
+        );
     }
 
     #[test]

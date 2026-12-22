@@ -46,10 +46,10 @@ pub(crate) enum Notice {
     Message(&'static str),
 }
 
-pub(crate) fn providers_with_limits(
-    providers: &[ServerProvider],
-) -> impl Iterator<Item = (&ServerProvider, &UsageLimits)> {
-    providers.iter().filter_map(|provider| {
+pub(crate) fn providers_with_limits<'a>(
+    providers: impl IntoIterator<Item = &'a ServerProvider>,
+) -> impl Iterator<Item = (&'a ServerProvider, &'a UsageLimits)> {
+    providers.into_iter().filter_map(|provider| {
         let available = provider.enabled
             && provider.installed
             && provider.availability.as_deref() != Some("unavailable");
@@ -203,10 +203,10 @@ fn hub_account_name(id: &str) -> &str {
 }
 
 fn all_reports<'a>(
-    providers: &'a [ServerProvider],
+    providers: impl IntoIterator<Item = &'a ServerProvider>,
     sources: &'a [UsageLimitSource],
 ) -> Vec<Report<'a>> {
-    let native = providers.iter().filter(|p| p.enabled).filter_map(|p| {
+    let native = providers.into_iter().filter(|p| p.enabled).filter_map(|p| {
         p.usage_limits
             .as_ref()
             .map(|limits| native_report(p, limits))
@@ -262,16 +262,16 @@ pub(crate) fn driver_label(driver: &str) -> &str {
 }
 
 /// One row per account; a login this machine reads and a hub also reports is one row.
-pub(crate) fn collect_accounts(
-    providers: &[ServerProvider],
-    sources: &[UsageLimitSource],
+pub(crate) fn collect_accounts<'a>(
+    providers: impl IntoIterator<Item = &'a ServerProvider> + Clone,
+    sources: &'a [UsageLimitSource],
 ) -> Vec<Account> {
     struct Merged {
         account: Account,
         plan_read_at: i64,
         credits_read_at: i64,
     }
-    let resolver = Resolver::new(&all_reports(providers, sources));
+    let resolver = Resolver::new(&all_reports(providers.clone(), sources));
     let mut rows: Vec<Merged> = Vec::new();
     let mut by_key: HashMap<String, usize> = HashMap::new();
     let mut merge = |key: String, next: Account| {
@@ -858,11 +858,11 @@ pub(crate) enum LimitNotice {
 }
 
 /// Why accounts or hubs show no bars (`collectLimitNotices`).
-pub(crate) fn collect_notices(
-    providers: &[ServerProvider],
-    sources: &[UsageLimitSource],
+pub(crate) fn collect_notices<'a>(
+    providers: impl IntoIterator<Item = &'a ServerProvider> + Clone,
+    sources: &'a [UsageLimitSource],
 ) -> Vec<LimitNotice> {
-    let resolver = Resolver::new(&all_reports(providers, sources));
+    let resolver = Resolver::new(&all_reports(providers.clone(), sources));
     let mut notices: Vec<LimitNotice> = Vec::new();
     let mut add = |notice: LimitNotice| {
         if !notices.contains(&notice) {
@@ -958,7 +958,9 @@ pub(crate) struct ExternalLink {
 }
 
 /// Accounts whose limits are only readable on the vendor's own page.
-pub(crate) fn external_links(providers: &[ServerProvider]) -> Vec<ExternalLink> {
+pub(crate) fn external_links<'a>(
+    providers: impl IntoIterator<Item = &'a ServerProvider>,
+) -> Vec<ExternalLink> {
     let mut links: Vec<ExternalLink> = Vec::new();
     for (provider, limits) in providers_with_limits(providers) {
         let signed_in = provider
