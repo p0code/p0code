@@ -26,6 +26,38 @@ pub enum RelayCredential {
     Token(Zeroizing<String>),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct SettingsPermissions {
+    pub manage_providers: bool,
+    pub write_settings: bool,
+}
+
+impl SettingsPermissions {
+    // Match sessionGrantsScope: permissions are authoritative, and only legacy
+    // servers let orchestration:operate stand in for the two narrower scopes.
+    fn from_session(session: &Value) -> Self {
+        let grants = |scope: &str| {
+            if session["authenticated"] != true {
+                return false;
+            }
+            if let Some(permissions) = session.get("permissions") {
+                return permissions
+                    .as_array()
+                    .is_some_and(|scopes| scopes.iter().any(|s| s == scope));
+            }
+            session["scopes"].as_array().is_some_and(|scopes| {
+                scopes.iter().any(|s| s == scope)
+                    || (session["auth"].get("serverUpdateScope").is_none()
+                        && scopes.iter().any(|s| s == "orchestration:operate"))
+            })
+        };
+        Self {
+            manage_providers: grants("providers:manage"),
+            write_settings: grants("settings:write"),
+        }
+    }
+}
+
 impl RpcClient {
     /// `relay_url` asks an unlinked server whether that relay offers sign-up.
     pub async fn relay_status(
@@ -124,14 +156,21 @@ impl RpcClient {
             .map(drop)
     }
 
-    pub async fn settings_session(&self) -> Result<Value, ClientError> {
+    pub async fn settings_permissions(&self) -> Result<SettingsPermissions, ClientError> {
+        if self.server_address().socket().is_some() {
+            return Ok(SettingsPermissions {
+                manage_providers: true,
+                write_settings: true,
+            });
+        }
         let (server, bearer, timeout) = self.http_session();
         let client = server.client_builder().timeout(timeout).build()?;
         let mut request = client.get(server.http_url("/api/auth/session"));
         if let Some(token) = bearer {
             request = request.bearer_auth(token);
         }
-        Ok(request.send().await?.error_for_status()?.json().await?)
+        let session = request.send().await?.error_for_status()?.json().await?;
+        Ok(SettingsPermissions::from_session(&session))
     }
 
     pub(crate) async fn post_json<R: DeserializeOwned>(
@@ -156,5 +195,30 @@ impl RpcClient {
             return Err(ClientError::Rpc { message, error });
         }
         Ok(response.json().await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_permissions_override_legacy_scopes_for_usage_consent() {
+        let mut session = json!({"authenticated":true,"scopes":["orchestration:operate"]});
+        assert!(SettingsPermissions::from_session(&session).manage_providers);
+        session["auth"] = json!({"serverUpdateScope":"environment:maintain"});
+        assert!(!SettingsPermissions::from_session(&session).manage_providers);
+        session["permissions"] = json!(["settings:write"]);
+        assert_eq!(
+            SettingsPermissions::from_session(&session),
+            SettingsPermissions {
+                manage_providers: false,
+                write_settings: true
+            }
+        );
+        session["permissions"] = json!(["providers:manage"]);
+        assert!(SettingsPermissions::from_session(&session).manage_providers);
+        session["authenticated"] = json!(false);
+        assert!(!SettingsPermissions::from_session(&session).manage_providers);
     }
 }

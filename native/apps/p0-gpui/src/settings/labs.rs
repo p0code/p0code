@@ -65,6 +65,30 @@ impl P0App {
         let mut rows = vec![
             self.server_switch_row(
                 palette,
+                "agentAccountSwitchingEnabled",
+                "Agent account switching",
+                "Allow all local full-access agents to switch the account of other idle threads, including unrelated threads in the same profile. The model and options stay the same. The new account may receive conversation history and incur charges.",
+                settings["agentAccountSwitchingEnabled"].as_bool().unwrap_or(false),
+                cx,
+            ),
+            self.server_switch_row(
+                palette,
+                "agentAccountSwitchingForOutsideClientsEnabled",
+                "Agent account switching for outside clients",
+                "Also allow directly connected full-access MCP clients outside p0code to switch the account of other idle local threads in the same profile. Requires Agent account switching. The model and options stay the same. The new account may receive conversation history and incur charges.",
+                settings["agentAccountSwitchingForOutsideClientsEnabled"].as_bool().unwrap_or(false),
+                cx,
+            ),
+            self.server_switch_row(
+                palette,
+                "screenShareEnabled",
+                "Screen sharing",
+                "Let signed-in desktop clients pair from View → Share computer… through this environment. You still approve each viewer; manual codes still work. Turning it off ends active pairings.",
+                settings["screenShareEnabled"].as_bool().unwrap_or(false),
+                cx,
+            ),
+            self.server_switch_row(
+                palette,
                 "mcpGatewayEnabled",
                 "MCP gateway",
                 "Agents reach HTTP MCP servers through p0code, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",

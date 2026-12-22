@@ -202,6 +202,7 @@ impl P0App {
         };
         let popup = div()
             .id("app-modal")
+            .role(gpui_kit::Role::Dialog)
             .aria_label(label)
             .absolute()
             .left(px(bounds.x))

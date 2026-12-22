@@ -37,6 +37,7 @@ pub fn view(
     let keyboard = input.clone();
     div()
         .id("remote-preview-frame")
+        .role(gpui_kit::Role::Group)
         .relative()
         .flex_1()
         .min_h_0()

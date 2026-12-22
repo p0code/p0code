@@ -231,6 +231,7 @@ impl P0App {
         }
         let mut drawer = div()
             .id("terminal-drawer")
+            .role(gpui_kit::Role::Terminal)
             .key_context("Terminal")
             .track_focus(focus)
             .flex_none()

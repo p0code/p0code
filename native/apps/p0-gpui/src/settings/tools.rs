@@ -154,23 +154,9 @@ impl P0App {
             .bridge
             .query_local::<_, Gateway>("mcpGateway.servers", json!({}));
         let agents = self.bridge.call(|client| async move {
-            let (manage, write) = if client.server_address().socket().is_some() {
-                (true, true)
-            } else {
-                let session = client.settings_session().await?;
-                let grants = |scope: &str| {
-                    let permissions = session["permissions"].as_array();
-                    let scopes = permissions
-                        .map(Vec::as_slice)
-                        .unwrap_or_else(|| array(&session["scopes"]));
-                    session["authenticated"] == true
-                        && (scopes.iter().any(|s| s == scope)
-                            || (permissions.is_none()
-                                && session["auth"]["serverUpdateScope"].is_null()
-                                && scopes.iter().any(|s| s == "orchestration:operate")))
-                };
-                (grants("providers:manage"), grants("settings:write"))
-            };
+            let permissions = client.settings_permissions().await?;
+            let manage = permissions.manage_providers;
+            let write = permissions.write_settings;
             let list = if manage {
                 client
                     .request::<_, Agents>("tools.agentMcpServers", &json!({}))

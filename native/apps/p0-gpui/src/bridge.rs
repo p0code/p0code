@@ -97,6 +97,8 @@ pub struct AppBridge {
     config: SharedConfig,
     usage_sources: Arc<Mutex<Vec<UsageLimitSource>>>,
     providers_refreshing: Arc<AtomicBool>,
+    shutting_down: Arc<AtomicBool>,
+    manage_providers: Arc<AtomicBool>,
     settings: Arc<Mutex<Option<Value>>>,
     archived_snapshot: Arc<Mutex<Option<ArchivedShellSnapshot>>>,
     peer_links: Arc<Mutex<Option<Vec<PeerLinkSummary>>>>,
@@ -229,6 +231,8 @@ impl AppBridge {
             config,
             usage_sources: Arc::new(Mutex::new(Vec::new())),
             providers_refreshing: Arc::default(),
+            shutting_down: Arc::default(),
+            manage_providers: Arc::default(),
             settings: Arc::new(Mutex::new(None)),
             archived_snapshot: Arc::new(Mutex::new(None)),
             peer_links: Arc::new(Mutex::new(None)),
@@ -332,6 +336,7 @@ impl AppBridge {
         let config = self.config.clone();
         let settings = self.settings.clone();
         let usage_sources = self.usage_sources.clone();
+        let shutting_down = self.shutting_down.clone();
         let changed = self.changed.clone();
         self.rt.spawn(run_durable_stream(
             self.client.clone(),
@@ -348,8 +353,39 @@ impl AppBridge {
                 }
                 changed.notify_one();
             },
-            |err| warn!(error = %err, "the server config stream failed"),
+            move |err| {
+                if !shutting_down.load(Ordering::Acquire) {
+                    warn!(error = %err, "the server config stream failed");
+                }
+            },
         ));
+
+        let client = self.client.clone();
+        let manage = self.manage_providers.clone();
+        let changed = self.changed.clone();
+        self.rt.spawn(async move {
+            let mut state = client.subscribe_connection_state();
+            loop {
+                if matches!(*state.borrow_and_update(), ConnectionState::Connected) {
+                    tokio::select! {
+                        biased;
+                        next = state.changed() => {
+                            if next.is_err() { return; }
+                            continue;
+                        },
+                        result = client.settings_permissions() => {
+                            manage.store(result.is_ok_and(|p| p.manage_providers), Ordering::Release);
+                            changed.notify_one();
+                        }
+                    }
+                }
+                if state.changed().await.is_err() {
+                    return;
+                }
+                manage.store(false, Ordering::Release);
+                changed.notify_one();
+            }
+        });
 
         // Config and settings are also fetched on every (re)connect.
         let client = self.client.clone();
@@ -400,6 +436,11 @@ impl AppBridge {
 
     pub fn server(&self) -> &ServerAddress {
         &self.server
+    }
+
+    pub fn can_manage_providers(&self) -> bool {
+        self.manage_providers.load(Ordering::Acquire)
+            && matches!(self.connection_state(), ConnectionState::Connected)
     }
 
     pub fn connection_state(&self) -> ConnectionState {
@@ -1966,6 +2007,7 @@ impl AppBridge {
 
     /// Stops a `p0d` this app started. An attached one keeps running for its other clients.
     pub fn shutdown(&self) {
+        self.shutting_down.store(true, Ordering::Release);
         let client = self.client.clone();
         let p0d = self.p0d.clone();
         self.rt.block_on(async move {

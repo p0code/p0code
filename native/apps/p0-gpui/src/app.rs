@@ -1282,6 +1282,8 @@ impl Render for P0App {
         let mut root =
             div()
                 .id("p0-root")
+                .role(gpui_kit::Role::Application)
+                .aria_label("p0Code")
                 .key_context("P0App")
                 .track_focus(&self.focus)
                 .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| {

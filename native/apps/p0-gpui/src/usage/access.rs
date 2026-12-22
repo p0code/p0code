@@ -6,6 +6,20 @@ use crate::app::{P0App, readable_rpc_error};
 use crate::settings::ui;
 use crate::theme::AppPalette;
 
+fn usage_locked(config: &p0_protocol::ServerConfig, id: &str) -> bool {
+    let path = format!("providerInstances.{id}.usageAccess");
+    config.managed_policy["lockedSettings"]
+        .as_array()
+        .is_some_and(|locked| {
+            locked.iter().filter_map(Value::as_str).any(|key| {
+                key == path
+                    || path
+                        .strip_prefix(key)
+                        .is_some_and(|rest| rest.starts_with('.'))
+            })
+        })
+}
+
 fn reads_label(driver: &str) -> &'static str {
     match driver {
         "claudeAgent" | "grok" | "antigravity" => "Session history and sign-in",
@@ -24,7 +38,10 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::AnyElement> {
         use gpui_kit::IntoElement as _;
-        if !provider.enabled
+        let config = self.bridge.server_config()?;
+        if !self.bridge.can_manage_providers()
+            || usage_locked(&config, &provider.instance_id)
+            || !provider.enabled
             || !super::totals::PROVIDERS
                 .iter()
                 .any(|source| source.driver == provider.driver)
@@ -57,6 +74,9 @@ impl P0App {
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
+        if !self.bridge.can_manage_providers() {
+            return None;
+        }
         let config = self.bridge.server_config()?;
         let mut section = self.section(palette, "Show agent usage?");
         let mut any = false;
@@ -69,7 +89,9 @@ impl P0App {
             else {
                 continue;
             };
-            if !config.settings["providerInstances"][id]["usageAccess"].is_null() {
+            if usage_locked(&config, id)
+                || !config.settings["providerInstances"][id]["usageAccess"].is_null()
+            {
                 continue;
             }
             any = true;
@@ -115,12 +137,20 @@ impl P0App {
         unanswered_only: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.usage_ui.saving_access {
+        if self.usage_ui.saving_access || !self.bridge.can_manage_providers() {
             return;
         }
         self.usage_ui.saving_access = true;
         let save = self.bridge.call(move |client| async move {
+            if !client.settings_permissions().await?.manage_providers {
+                return Err(p0_client::ClientError::Auth(
+                    "This connection cannot change provider settings.".into(),
+                ));
+            }
             let config = client.get_config().await?;
+            if usage_locked(&config, &id) {
+                return Ok(());
+            }
             let saved = &config.settings["providerInstances"][&id];
             if config
                 .providers
