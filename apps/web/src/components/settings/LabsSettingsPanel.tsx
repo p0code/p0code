@@ -25,6 +25,7 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
+import { ScreenShareSettingsRow } from "../screenShare/ScreenShareSettingsRow";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -35,6 +36,8 @@ export function LabsSettingsPanel() {
         <BoringSidebarRow />
 
         <ThreadGroupsRow />
+        <AgentAccountSwitchingRow />
+        <AgentAccountSwitchingForOutsideClientsRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
@@ -43,6 +46,7 @@ export function LabsSettingsPanel() {
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <ScreenShareSettingsRow />
       </SettingsSection>
     </SettingsPageContainer>
   );
@@ -72,6 +76,58 @@ function BoringSidebarRow() {
         </div>
       ) : null}
     </SettingsRow>
+  );
+}
+
+function AgentAccountSwitchingRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("agent-account-switching")}
+      settingKeys={["agentAccountSwitchingEnabled"]}
+      description={gt`Allow all local full-access agents to switch the account of other idle threads, including unrelated threads in the same profile. The model and options stay the same. The new account may receive conversation history and incur charges.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["agentAccountSwitchingEnabled"]}
+          checked={settings.agentAccountSwitchingEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ agentAccountSwitchingEnabled: Boolean(checked) })
+          }
+          aria-label={gt`Agent account switching`}
+        />
+      }
+    />
+  );
+}
+
+function AgentAccountSwitchingForOutsideClientsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("agent-account-switching-outside-clients")}
+      settingKeys={["agentAccountSwitchingForOutsideClientsEnabled"]}
+      description={gt`Also allow directly connected full-access MCP clients outside p0code to switch the account of other idle local threads in the same profile. Requires Agent account switching. The model and options stay the same. The new account may receive conversation history and incur charges.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["agentAccountSwitchingForOutsideClientsEnabled"]}
+          checked={settings.agentAccountSwitchingForOutsideClientsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({
+              agentAccountSwitchingForOutsideClientsEnabled: Boolean(checked),
+            })
+          }
+          aria-label={gt`Agent account switching for outside clients`}
+        />
+      }
+    />
   );
 }
 

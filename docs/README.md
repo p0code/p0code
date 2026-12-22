@@ -26,6 +26,7 @@
 - [Secrets](./user/secrets.md)
 - [Remote access](./user/remote-access.md)
 - [Guest links](./user/guest-links.md)
+- [Share a computer](./user/computer-sharing.md)
 - [Outside agents (MCP)](./user/outside-agents.md)
 - [Running in the background](./user/background-service.md)
 - [Updating p0code](./user/updating.md)
@@ -63,6 +64,7 @@ anything.
 - [15 · Testing](./internals/15_testing.md)
 - [16 · Performance regression checks](./internals/16_performance-regressions.md)
 - [17 · Scripts](./internals/17_scripts.md)
+- [19 · Screen sharing](./internals/19_screen-share.md)
 
 ### Runbooks
 

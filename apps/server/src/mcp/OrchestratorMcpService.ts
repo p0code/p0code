@@ -1123,6 +1123,7 @@ function listItemFromShell(
     parentThreadId: shell.lineage.parentThreadId,
     relationshipToParent: shell.lineage.relationshipToParent,
     ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
+    ...(shell.archivedAt == null ? {} : { archivedAt: DateTime.formatIso(shell.archivedAt) }),
     itemCount: shell.visibleItemCount,
     createdAt: DateTime.formatIso(shell.createdAt),
     updatedAt: DateTime.formatIso(shell.updatedAt),
@@ -1865,7 +1866,13 @@ const make = Effect.gen(function* () {
     );
     // A replay starts no work, so a block added since does not undo it.
     const blocked = (id: string, model?: string) =>
-      input.skipProjectEnablementFilter !== true && isBlockedForSubagents(settings, id, model);
+      input.skipProjectEnablementFilter !== true &&
+      isBlockedForSubagents(
+        settings,
+        id,
+        model,
+        input.providers.find((p) => p.instanceId === id)?.driver,
+      );
     let instanceId = requestedInstanceId;
 
     if (instanceId === undefined && requestedDriver !== undefined) {
@@ -1899,6 +1906,21 @@ const make = Effect.gen(function* () {
             instanceId: candidate.instanceId,
           }));
         if (enabledForProject) {
+          // Keep the first candidate for the usual error if none can run this model.
+          instanceId ??= candidate.instanceId;
+          if (candidate.driver === "opencode" && !input.skipProjectEnablementFilter) {
+            const requested = input.target?.model;
+            if (requested !== undefined) {
+              const advertised = advertisedModel(candidate, requested);
+              if (
+                !advertised ||
+                blocked(candidate.instanceId, requested) ||
+                blocked(candidate.instanceId, advertised.slug)
+              )
+                continue;
+            } else if (!candidate.models.some((m) => !blocked(candidate.instanceId, m.slug)))
+              continue;
+          }
           instanceId = candidate.instanceId;
           break;
         }
@@ -2429,13 +2451,14 @@ const make = Effect.gen(function* () {
       providerInstanceId: task.providerInstanceId,
       model: task.model,
       executedModel: task.executedModel ?? null,
+      options: task.modelSelection?.options ?? [],
       summary: task.result,
       resultContextTransferId: null,
       latestTerminalRunId: null,
       latestTerminalStatus: terminal
         ? (status as OrchestratorMcpDelegateTaskResult["latestTerminalStatus"])
         : null,
-      latestTerminalSummary: terminal ? task.result : null,
+      latestTerminalSummary: null,
       latestTerminalResultContextTransferId: null,
       // Its questions and approvals are answered in the environment it runs in.
       hasPendingQuestion: false,
@@ -3088,13 +3111,18 @@ const make = Effect.gen(function* () {
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         providers: providers.map((provider) => {
+          const allowedModels = provider.models.filter(
+            (model) =>
+              !isBlockedForSubagents(settings, provider.instanceId, model.slug, provider.driver),
+          );
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const constraints = [
             ...providerConstraints(
               enabledForCaller(provider) ? provider : { ...provider, enabled: false },
               orchestrationCapableInstanceIds.has(provider.instanceId),
             ),
-            ...(isBlockedForSubagents(settings, provider.instanceId)
+            ...(isBlockedForSubagents(settings, provider.instanceId) ||
+            (provider.models.length > 0 && allowedModels.length === 0)
               ? [blockedForSubagentsMessage(provider.instanceId)]
               : []),
           ];
@@ -3106,9 +3134,7 @@ const make = Effect.gen(function* () {
           const { listed, omitted } = listCapabilityModels({
             provider: {
               ...provider,
-              models: provider.models.filter(
-                (model) => !isBlockedForSubagents(settings, provider.instanceId, model.slug),
-              ),
+              models: allowedModels,
             },
             preferences: settings.providerModelPreferences?.[provider.instanceId],
             searchTerms,
@@ -3827,8 +3853,10 @@ const make = Effect.gen(function* () {
       }
       const listFailure = (error: unknown) =>
         failure("orchestration_error", `Unable to list threads: ${errorMessage(error)}`);
+      const archived = input.archived === true;
       const projectThreads = yield* threadManagement
         .listProjectThreads({
+          archived,
           projectId: projectId ?? undefined,
           includeSubagents: input.includeSubagents !== false,
         })
@@ -3843,6 +3871,7 @@ const make = Effect.gen(function* () {
       // A live status needs a source the index's mayBeLive covers, so a live-only filter
       // skips building shells for every thread that cannot match.
       const mayBeLiveIds =
+        !archived &&
         statuses !== null &&
         [...statuses].every((status) => LIVE_LISTED_THREAD_STATUSES.has(status))
           ? new Set(
@@ -3875,10 +3904,18 @@ const make = Effect.gen(function* () {
         threads.length === 0
           ? Effect.succeed([])
           : threadManagement
-              .getShellSnapshot({ location: "active", threadIds: threads.map(({ id }) => id) })
+              .getShellSnapshot({
+                location: archived ? "archive" : "active",
+                threadIds: threads.map(({ id }) => id),
+              })
               .pipe(
                 Effect.map((snapshot) => {
-                  const shellsById = new Map(snapshot.threads.map((shell) => [shell.id, shell]));
+                  const shellsById = new Map(
+                    (archived ? snapshot.archivedThreads : snapshot.threads).map((shell) => [
+                      shell.id,
+                      shell,
+                    ]),
+                  );
                   return threads.flatMap(({ id }) => shellsById.get(id) ?? []);
                 }),
                 Effect.mapError(listFailure),

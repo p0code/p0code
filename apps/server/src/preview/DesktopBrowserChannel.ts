@@ -4,11 +4,21 @@ import * as NodeStream from "@effect/platform-node/NodeStream";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import {
   type ComputerUseRequest,
+  type OrchestratorMcpFailure,
   type ComputerUseReply,
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
   type PreviewAutomationLoadError,
+  type RemoteComputerCancel,
+  type RemoteComputerGrantEnded,
+  type RemoteComputerGrantEvent,
+  type RemoteComputerGrantResult,
+  type RemoteComputerRevokeEvent,
+  type RemoteComputerStepEvent,
+  type RemoteComputerStepResult,
+  type RemoteComputerThreadsRequest,
+  type RemoteComputerThreadsResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -32,6 +42,19 @@ import { writeAllToFileDescriptor } from "../resourceTelemetry/DesktopTelemetryR
 const decodeEvent = Schema.decodeUnknownEffect(DesktopBrowserEvent);
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(DesktopBrowserCommand));
 
+export type RemoteComputerDesktopEvent =
+  | RemoteComputerThreadsRequest
+  | RemoteComputerGrantEvent
+  | RemoteComputerRevokeEvent
+  | RemoteComputerStepResult;
+
+export type RemoteComputerDesktopCommand =
+  | RemoteComputerThreadsResult
+  | RemoteComputerGrantResult
+  | RemoteComputerGrantEnded
+  | RemoteComputerStepEvent
+  | RemoteComputerCancel;
+
 export interface DesktopTabKey {
   readonly threadId: string;
   readonly tabId: string;
@@ -45,7 +68,13 @@ export class DesktopBrowserChannel extends Context.Service<
     readonly available: boolean;
     readonly computerUse: (
       request: Omit<ComputerUseRequest, "requestId" | "type">,
-    ) => Effect.Effect<ComputerUseReply | undefined>;
+      authorize: Effect.Effect<void, OrchestratorMcpFailure>,
+    ) => Effect.Effect<ComputerUseReply | undefined, OrchestratorMcpFailure>;
+    /** Viewer-side remote-agent grant requests and results from the desktop share panel. */
+    readonly remoteComputerEvents: Stream.Stream<RemoteComputerDesktopEvent>;
+    readonly sendRemoteComputerCommand: (
+      command: RemoteComputerDesktopCommand,
+    ) => Effect.Effect<void>;
     /** Subscribe before checking so concurrent attaches cannot be missed. */
     readonly awaitAttached: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     readonly detached: Stream.Stream<DesktopTabKey>;
@@ -82,12 +111,17 @@ const make = Effect.gen(function* () {
   const shownReports = yield* PubSub.unbounded<string>();
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
+  const remoteComputer = yield* PubSub.unbounded<RemoteComputerDesktopEvent>();
   const writeLock = yield* Semaphore.make(1);
 
   if (inputFd === undefined || controlFd === undefined) {
     return DesktopBrowserChannel.of({
       available: false,
       computerUse: Effect.fn("DesktopBrowserChannel.computerUse")(() => Effect.undefined),
+      remoteComputerEvents: Stream.empty,
+      sendRemoteComputerCommand: Effect.fn("DesktopBrowserChannel.sendRemoteComputerCommand")(
+        () => Effect.void,
+      ),
       awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function () {
         return Effect.succeed(false);
       }),
@@ -116,7 +150,10 @@ const make = Effect.gen(function* () {
     });
   }
 
-  const pending = new Map<string, Deferred.Deferred<ComputerUseReply>>();
+  const pending = new Map<
+    string,
+    { result: Deferred.Deferred<ComputerUseReply>; ready: Deferred.Deferred<void> }
+  >();
   const command = (message: DesktopBrowserCommandType) =>
     writeLock.withPermits(1)(
       encodeCommand(message).pipe(
@@ -142,9 +179,21 @@ const make = Effect.gen(function* () {
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if (event.type === "computerUseReady") {
+        const ready = pending.get(event.requestId)?.ready;
+        return ready ? Deferred.succeed(ready, undefined).pipe(Effect.asVoid) : Effect.void;
+      }
       if (event.type === "computerUseResult") {
-        const waiter = pending.get(event.requestId);
+        const waiter = pending.get(event.requestId)?.result;
         return waiter ? Deferred.succeed(waiter, event).pipe(Effect.asVoid) : Effect.void;
+      }
+      if (
+        event.type === "remoteComputerThreadsRequest" ||
+        event.type === "remoteComputerGrant" ||
+        event.type === "remoteComputerRevoke" ||
+        event.type === "remoteComputerStepResult"
+      ) {
+        return PubSub.publish(remoteComputer, event).pipe(Effect.asVoid);
       }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
@@ -253,12 +302,19 @@ const make = Effect.gen(function* () {
 
   return DesktopBrowserChannel.of({
     available: true,
-    computerUse: Effect.fn("DesktopBrowserChannel.computerUse")(function* (request) {
+    computerUse: Effect.fn("DesktopBrowserChannel.computerUse")(function* (request, authorize) {
       const requestId = NodeCrypto.randomUUID();
       const waiter = yield* Deferred.make<ComputerUseReply>();
-      pending.set(requestId, waiter);
-      return yield* command({ ...request, requestId, type: "computerUse" }).pipe(
-        Effect.andThen(Deferred.await(waiter)),
+      const ready = yield* Deferred.make<void>();
+      pending.set(requestId, { result: waiter, ready });
+      // Run in the caller's fiber tree so cancellation also interrupts the final mode read.
+      const grant = Deferred.await(ready).pipe(
+        Effect.andThen(authorize),
+        Effect.andThen(command({ type: "authorizeComputerUse", requestId })),
+        Effect.andThen(Effect.never),
+      );
+      return yield* command({ ...request, requestId, type: "computerUseV2" }).pipe(
+        Effect.andThen(Effect.raceFirst(Deferred.await(waiter), grant)),
         Effect.timeoutOption("60 seconds"),
         Effect.map(Option.getOrUndefined),
         Effect.ensuring(
@@ -270,6 +326,12 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
+    remoteComputerEvents: Stream.fromPubSub(remoteComputer),
+    sendRemoteComputerCommand: Effect.fn("DesktopBrowserChannel.sendRemoteComputerCommand")(
+      function (message) {
+        return command(message);
+      },
+    ),
     awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function (key, timeout) {
       return Effect.scoped(
         Effect.gen(function* () {

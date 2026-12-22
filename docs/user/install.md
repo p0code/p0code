@@ -158,13 +158,17 @@ folder paths, so in the web app use **Add project** instead.
 
 ## Mobile app
 
-Install p0code from the
+For the p0code Android app based on the T3 Code mobile client, download the `p0code-<version>.apk` asset from [GitHub Releases](https://github.com/p0code/p0code/releases) on a release that includes it. Scan a pairing QR or paste a link from Sharing & access. Use a trusted HTTPS host or self-hosted relay. [Android setup and supported features](../../apps/mobile/README.md).
+
+The p0code APK supports 64-bit ARM (arm64-v8a) and x86_64. It cannot run on 32-bit Android. If both apps are installed, Android may ask which app should handle a T3 pairing link.
+
+The upstream T3 Code app is distributed separately through the
 [App Store](https://apps.apple.com/us/app/p0-code-remote-claude-more/id6787819824) or
 [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code).
 The phone connects to a server on another machine. Follow
 [remote access](./remote-access.md) to connect using a pairing URL over a direct connection or self-hosted relay.
 
-- Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
+- Store builds work with both Stable and Nightly servers. Upstream Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
 ## Providers

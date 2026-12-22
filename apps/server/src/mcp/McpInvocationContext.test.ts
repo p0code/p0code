@@ -64,6 +64,58 @@ it.effect("refuses thread-owned capabilities to a caller signed in from outside 
   });
 });
 
+it("recognizes only directly connected full-access outside clients in default interaction mode", () => {
+  const base: McpInvocationContext.McpInvocationScope = {
+    environmentId: EnvironmentId.make("environment-1"),
+    requestNamespace: "client:session-1",
+    thread: undefined,
+    client: { sessionId: "session-1", label: "OpenClaw", access: "full-access" },
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 1,
+  };
+  expect(McpInvocationContext.isDirectFullAccessOutsideClient(base)).toBe(true);
+  expect(
+    McpInvocationContext.isDirectFullAccessOutsideClient({
+      ...base,
+      client: {
+        ...base.client!,
+        narrowedTo: { runtimeMode: "full-access", interactionMode: "default" },
+      },
+    }),
+  ).toBe(true);
+  for (const scope of [
+    { ...base, client: { ...base.client!, linked: true } },
+    { ...base, client: { ...base.client!, access: "auto" as const } },
+    { ...base, client: { ...base.client!, access: "read-only" as const } },
+    {
+      ...base,
+      client: {
+        ...base.client!,
+        narrowedTo: { runtimeMode: "auto" as const, interactionMode: "default" as const },
+      },
+    },
+    {
+      ...base,
+      client: {
+        ...base.client!,
+        narrowedTo: { runtimeMode: "full-access" as const, interactionMode: "plan" as const },
+      },
+    },
+    { ...base, runtimeModeCeiling: "auto" as const },
+    { ...base, client: undefined },
+    {
+      ...base,
+      thread: {
+        threadId: ThreadId.make("thread-1"),
+        providerSessionId: "provider-session-1",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+    },
+  ] satisfies ReadonlyArray<McpInvocationContext.McpInvocationScope>) {
+    expect(McpInvocationContext.isDirectFullAccessOutsideClient(scope)).toBe(false);
+  }
+});
+
 it("acts at an administrator's ceiling for a client approved above it", () => {
   const scope = (
     access: McpInvocationContext.McpClientCaller["access"],

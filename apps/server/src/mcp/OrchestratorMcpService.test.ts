@@ -2482,6 +2482,9 @@ describe("OrchestratorMcpService provider resolution", () => {
   describe("models blocked for subagents", () => {
     const altInstanceId = ProviderInstanceId.make("codex-alt");
     const thirdInstanceId = ProviderInstanceId.make("codex-third");
+    const codexBlocked = ProviderInstanceId.make("codex-blocked");
+    const ocBlocked = ProviderInstanceId.make("opencode-blocked");
+    const oc = ProviderInstanceId.make("opencode-work");
     const codexDriver = ProviderDriverKind.make("codex");
     const withModels = (instanceId: ProviderInstanceId, slugs: ReadonlyArray<string>) => ({
       ...providerSnapshot({ instanceId, driver: codexDriver }),
@@ -2512,18 +2515,45 @@ describe("OrchestratorMcpService provider resolution", () => {
                     ),
                 }),
                 ServerSettings.layerTest({
+                  blockedOpenCodeSources: [
+                    {
+                      source: "openrouter",
+                      exceptions: [{ providerInstanceId: oc, model: "openrouter/vendor/free" }],
+                    },
+                  ],
                   blockedSubagentModels: [
                     { providerInstanceId: codexInstanceId, model: "gpt-5.4" },
                     { providerInstanceId: altInstanceId },
                     { providerInstanceId: thirdInstanceId, model: "gpt-5.4" },
+                    { providerInstanceId: codexBlocked, model: "gpt-6" },
                   ],
                 }),
                 providerRegistryLayer([
                   withModels(codexInstanceId, ["gpt-5.4", "gpt-6"]),
                   withModels(altInstanceId, ["gpt-5.4"]),
                   withModels(thirdInstanceId, ["gpt-5.4", "gpt-6"]),
+                  withModels(codexBlocked, ["gpt-6"]),
+                  {
+                    ...withModels(ocBlocked, ["openrouter/vendor/free"]),
+                    driver: ProviderDriverKind.make("opencode"),
+                  },
+                  {
+                    ...withModels(oc, [
+                      "openrouter/vendor/paid",
+                      "openrouter/vendor/free",
+                      "zen/other",
+                    ]),
+                    driver: ProviderDriverKind.make("opencode"),
+                  },
                 ]),
-                adapterRegistryLayer([codexInstanceId, altInstanceId, thirdInstanceId]),
+                adapterRegistryLayer([
+                  codexInstanceId,
+                  altInstanceId,
+                  thirdInstanceId,
+                  codexBlocked,
+                  ocBlocked,
+                  oc,
+                ]),
                 Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
                 Layer.mock(SecretRequests.SecretRequests)({}),
                 Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -2547,6 +2577,10 @@ describe("OrchestratorMcpService provider resolution", () => {
     it.effect("refuses an inherited, named or driver-picked target that Settings blocks", () =>
       Effect.gen(function* () {
         for (const [target, message] of [
+          [
+            { providerInstanceId: oc, model: "openrouter/vendor/paid" },
+            "openrouter/vendor/paid is blocked",
+          ],
           [undefined, "codex/gpt-5.4 is blocked in Settings"],
           [{ model: "gpt-5.4" }, "codex/gpt-5.4 is blocked in Settings"],
           [
@@ -2585,6 +2619,31 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
     );
 
+    it.effect("selects the later OpenCode account with the source exception", () =>
+      Effect.gen(function* () {
+        const dispatched: Array<unknown> = [];
+        yield* withBlocks(
+          Effect.flatMap(OrchestratorMcpService.OrchestratorMcpService, (service) =>
+            service.delegateTask(scope, {
+              task: "Summarize the diff.",
+              target: {
+                driverKind: ProviderDriverKind.make("opencode"),
+                model: "openrouter/vendor/free",
+              },
+              mode: "async",
+            }),
+          ).pipe(Effect.exit),
+          dispatched,
+        );
+        assert.lengthOf(dispatched, 1);
+        assert.deepInclude(
+          (dispatched[0] as { modelSelection: { instanceId: string; model: string } })
+            .modelSelection,
+          { instanceId: oc, model: "openrouter/vendor/free" },
+        );
+      }),
+    );
+
     it.effect("orchestrator_capabilities hides blocked models and marks a blocked account", () =>
       Effect.gen(function* () {
         const { providers } = yield* withBlocks(
@@ -2599,6 +2658,17 @@ describe("OrchestratorMcpService provider resolution", () => {
           ["gpt-6"],
         );
         assert.isTrue(codex?.canRunChildTask);
+        assert.deepEqual(
+          providers.find((p) => p.providerInstanceId === oc)?.models.map((m) => m.id),
+          ["openrouter/vendor/free", "zen/other"],
+        );
+        for (const id of [ocBlocked, codexBlocked]) {
+          const unavailable = providers.find((p) => p.providerInstanceId === id);
+          assert.isFalse(unavailable?.canRunChildTask);
+          assert.isFalse(unavailable?.canRunCrossProviderChildTask);
+          assert.deepEqual(unavailable?.models, []);
+          assert.include(unavailable?.constraints.join(" "), "blocked in Settings");
+        }
         assert.isFalse(alt?.canRunChildTask);
         assert.deepEqual(alt?.models, []);
         assert.include(alt?.constraints.join(" "), "codex-alt is blocked in Settings");
@@ -3070,6 +3140,7 @@ describe("OrchestratorMcpService provider resolution", () => {
     (placement) =>
       Effect.gen(function* () {
         const driver = ProviderDriverKind.make("codex");
+        const options = [{ id: "reasoningEffort", value: "medium" }];
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           {
             instanceId: codexInstanceId,
@@ -3176,7 +3247,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             threadId: parentThreadId,
             projectId,
             title: "MCP parent",
-            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4", options },
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
@@ -3212,6 +3283,8 @@ describe("OrchestratorMcpService provider resolution", () => {
           assert.equal(task?.status, "running");
           assert.equal(task?.title, "Review change");
           if (placement === "remote") assert.equal(task?.remoteChild?.title, "Review change");
+          // Local and linked tasks both report the options they were launched with.
+          assert.deepEqual((yield* service.taskStatus(scope, task!.id)).options, options);
           assert.equal(
             task?.completionWake,
             "always",
@@ -4383,6 +4456,10 @@ describe("OrchestratorMcpService thread list", () => {
         { taskId: "sleep-600", kind: "command" as const, awaited: true as const },
       ],
     },
+    {
+      ...shell("thread:a-archived", "project:a", false),
+      archivedAt: DateTime.makeUnsafe("2026-01-03T00:00:00Z"),
+    },
   ];
   const shellRequests: Array<ReadonlyArray<ThreadId>> = [];
   const service = layerOrchestratorService.pipe(
@@ -4394,7 +4471,9 @@ describe("OrchestratorMcpService thread list", () => {
           listProjectThreads: (input) =>
             Effect.succeed(
               shells.filter(
-                (thread) => input.projectId === undefined || thread.projectId === input.projectId,
+                (thread) =>
+                  (input.projectId === undefined || thread.projectId === input.projectId) &&
+                  (thread.archivedAt != null) === (input.archived === true),
               ),
             ),
           listActiveShellIndex: () =>
@@ -4409,7 +4488,15 @@ describe("OrchestratorMcpService thread list", () => {
             const threadIds = options?.threadIds ?? shells.map((thread) => thread.id);
             shellRequests.push(threadIds);
             return Effect.succeed({
-              threads: shells.filter((thread) => threadIds.includes(thread.id)),
+              threads: shells.filter(
+                (thread) => thread.archivedAt == null && threadIds.includes(thread.id),
+              ),
+              archivedThreads:
+                options?.location === "archive"
+                  ? shells.filter(
+                      (thread) => thread.archivedAt != null && threadIds.includes(thread.id),
+                    )
+                  : [],
             } as never);
           },
         }),
@@ -4438,6 +4525,20 @@ describe("OrchestratorMcpService thread list", () => {
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       ),
     ),
+  );
+
+  it.effect("lists archived threads only when asked", () =>
+    Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const archived = yield* mcp.listThreads(client, { allProjects: true, archived: true });
+      assert.equal(archived.total, 1);
+      assert.deepStrictEqual(
+        archived.threads.map((thread) => [thread.threadId, thread.archivedAt]),
+        [["thread:a-archived", "2026-01-03T00:00:00.000Z"]],
+      );
+      const active = yield* mcp.listThreads(client, { allProjects: true });
+      assert.isFalse(active.threads.some((thread) => thread.threadId === "thread:a-archived"));
+    }).pipe(Effect.provide(service)),
   );
 
   it.effect("lists snoozed threads across every project with allProjects", () =>

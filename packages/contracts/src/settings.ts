@@ -480,6 +480,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
   inAppNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  notificationsOnlyWhenNeeded: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
@@ -1614,6 +1617,14 @@ export const BlockedSubagentModel = Schema.Struct({
   model: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type BlockedSubagentModel = typeof BlockedSubagentModel.Type;
+const OpenCodeSourceBlocks = Schema.Array(
+  Schema.Struct({
+    source: TrimmedNonEmptyString,
+    exceptions: Schema.Array(
+      Schema.Struct({ providerInstanceId: ProviderInstanceId, model: TrimmedNonEmptyString }),
+    ),
+  }),
+);
 const DEFAULT_JUDGE_INSTRUCTIONS =
   "Review independently for correctness bugs, security vulnerabilities, missed surfaces, and missing tests that would catch real regressions. Inspect the actual code. Report only actionable findings with severity (P0/P1/P2/P3), concrete file:line locations, impact, and evidence. No style nits. Do not edit files, commit, or run commands that modify the project. If no issues are found, say so explicitly.";
 export const DEFAULT_JUDGES: ReadonlyArray<JudgeMember> = [
@@ -1662,6 +1673,7 @@ export const ServerSettings = Schema.Struct({
   judgeRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed<RuntimeMode>("auto")),
   ),
+  blockedOpenCodeSources: OpenCodeSourceBlocks.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   blockedSubagentModels: Schema.Array(BlockedSubagentModel).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -1681,6 +1693,7 @@ export const ServerSettings = Schema.Struct({
   projectsRoot: Schema.NullOr(TrimmedString).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  screenShareEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
   previousWorktreesDirectories: Schema.Array(TrimmedString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -1831,6 +1844,16 @@ export const ServerSettings = Schema.Struct({
    * groups and refuses agent edits; threads keep their group.
    */
   threadGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  agentAccountSwitchingEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  /**
+   * Beta: also allow directly connected full-access outside MCP clients to switch another idle
+   * local thread's account. Requires `agentAccountSwitchingEnabled`.
+   */
+  agentAccountSwitchingForOutsideClientsEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   permissionReviewerEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: durable workflows from the workflows folder of the T3 home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -2478,6 +2501,7 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   projectsRoot: Schema.optionalKey(Schema.NullOr(TrimmedString)),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
+  screenShareEnabled: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
 
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
@@ -2566,6 +2590,8 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
+  agentAccountSwitchingEnabled: Schema.optionalKey(Schema.Boolean),
+  agentAccountSwitchingForOutsideClientsEnabled: Schema.optionalKey(Schema.Boolean),
   permissionReviewerEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
@@ -2615,6 +2641,7 @@ export const ServerSettingsPatch = Schema.Struct({
   judgeInstructions: Schema.optionalKey(Schema.String),
   judgeDefaultScope: Schema.optionalKey(Schema.String),
   judgeRuntimeMode: Schema.optionalKey(RuntimeMode),
+  blockedOpenCodeSources: Schema.optionalKey(OpenCodeSourceBlocks),
   blockedSubagentModels: Schema.optionalKey(Schema.Array(BlockedSubagentModel)),
   reviewGuidesEnabled: Schema.optionalKey(Schema.Boolean),
   reviewGuideModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
@@ -2693,7 +2720,13 @@ export function requiredScopesForServerSettingsPatch(
   let changesRelayConfigure = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (
+      key === "requireConnectDeviceApproval" ||
+      key === "enablePreviewTunnel" ||
+      key === "screenShareEnabled" ||
+      key === "agentAccountSwitchingEnabled" ||
+      key === "agentAccountSwitchingForOutsideClientsEnabled"
+    ) {
       changesAccess = true;
     } else if (key === "publicTunnels") {
       const publicTunnels = value as NonNullable<ServerSettingsPatch["publicTunnels"]>;
@@ -2778,6 +2811,7 @@ export function requiredScopesForProjectMutation(
 export const ClientSettingsPatch = Schema.Struct({
   notificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
+  notificationsOnlyWhenNeeded: Schema.optionalKey(Schema.Boolean),
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
   chatWidth: Schema.optionalKey(ChatWidth),
   htmlPreviewWidth: Schema.optionalKey(HtmlPreviewWidth),

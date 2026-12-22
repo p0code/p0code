@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 
-import { classifyAlwaysOn, recordUptime, type UptimeHistory } from "./alwaysOn.ts";
+import * as Effect from "effect/Effect";
+import { saveUptime, classifyAlwaysOn, recordUptime, type UptimeHistory } from "./alwaysOn.ts";
 
 const SLOT = 5 * 60_000;
 const DAY = 288;
@@ -43,3 +44,20 @@ describe("classifyAlwaysOn", () => {
     expect(recordUptime(awake, DAY * 6 * SLOT).slots).toEqual([DAY * 6]);
   });
 });
+
+it.effect("does not overwrite saved uptime when reading it fails", () =>
+  Effect.gen(function* () {
+    let writes = 0;
+    yield* saveUptime({
+      get: () => Effect.die("read failed"),
+      set: () =>
+        Effect.sync(() => {
+          writes++;
+        }),
+      create: () => Effect.void,
+      getOrCreateRandom: () => Effect.die("unexpected random secret"),
+      remove: () => Effect.void,
+    });
+    expect(writes).toBe(0);
+  }),
+);

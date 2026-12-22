@@ -1767,6 +1767,26 @@
       }
     ]
   ],
+  "9f69d8b638325ac3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used a desktop app ", ["count"], " time"],
+        "other": ["Used a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
+  "557e30ec61b39cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use a desktop app ", ["count"], " time"],
+        "other": ["Tried to use a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
   "44ffe89f0d8b4186": [
     [
       "count",
@@ -4675,6 +4695,20 @@
       }
     ]
   ],
+  "aebb56ab8078f782": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Used a desktop app",
+        "declined": "Declined to use a desktop app",
+        "failed": "Failed to use a desktop app",
+        "inProgress": "Using a desktop app",
+        "other": "Using a desktop app",
+        "stopped": "Stopped using a desktop app"
+      }
+    ]
+  ],
   "b2f4351a8bff7cff": [
     [
       "status",
@@ -5550,6 +5584,7 @@
   "e302d19ce54a659b": "Abrir um dispositivo no painel Dispositivo",
   "23556f5bd5185c9e": "Fazer uma captura de tela do dispositivo",
   "0cc9f1ce3cd262ed": "Fechar um dispositivo",
+  "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Executar uma tarefa agendada",
   "98523561eba124b7": "Gerenciar mensagens na fila",
   "d2979ed0d123c217": "Tratar perguntas pendentes",
@@ -6844,9 +6879,12 @@
   "82d9625338708d43": "Abrir Ajustes",
   "01b45ad6a6f25940": "QR code inválido",
   "67fd501fd7aa6a46": "O QR code escaneado não foi reconhecido.",
+  "634c3bf3256ddea8": "Digite o código de pareamento do seu computador.",
+  "877d23da0f53cfc1": "Não foi possível conectar. Confira o endereço do servidor e tente novamente.",
   "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
   "151bdbc3fd1566aa": "Adicionar ambiente",
   "9f6b439458af058c": "Conectando",
+  "7faad0b047fe4aa9": "Escanear QR code",
   "85a52700c61c0ced": "Endereço",
   "0c883e0c85fa0dc2": "Código",
   "1beaf4a85c14844b": "Código de pareamento",
@@ -6855,8 +6893,8 @@
     ["environment"],
     ", em Configurações → Compartilhamento e acesso ou com `p0 auth pairing create`, e insira-o aqui."
   ],
-  "db241d2806290873": "Para máquinas na sua rede local ou tailnet. A máquina mantém as próprias credenciais dos provedores.",
-  "7faad0b047fe4aa9": "Escanear QR code",
+  "9f250ad113f81dc9": "Enter a local address, tailnet address, or your machine’s public HTTPS address on a self-hosted relay.",
+  "54696ff0d5fe1b8e": "Conectar",
   "fe7ed9a799b19956": [
     "Escaneie o código de ",
     ["command"],
@@ -6986,6 +7024,22 @@
   "ce6c43fc58d4ca75": "Fixe a conta ACME com CAA para proteger o tráfego de um relay sem controle do DNS. O operador do DNS pode remover a restrição; o Certificate Transparency revela a emissão. Execute seu próprio relay para evitar terceiros.",
   "3b6aca835ffe83bd": "Compartilhar acesso de agente",
   "0bc1ba89a5ef05c8": "Expor uma porta local",
+  "e50e210f7e31fc0e": "Sign-in failed or expired. Try again or use a pairing link.",
+  "3787f9724b86c44f": "Approve this phone on the computer, then select it again.",
+  "e779db01d77b9a42": [
+    "T3 Connect rejected automatic pairing for this sign-in. Use a pairing code or pairing link from ",
+    ["machine"],
+    " instead."
+  ],
+  "2f2ec070b598e173": "Could not connect. Check that the machine is online.",
+  "bc0516fdf4184f7f": ["Confirm code ", ["code"], " in your browser ↗"],
+  "99ac7f6f34647da3": "Não foi possível abrir o navegador.",
+  "f0685156fe638c7d": "Entrar com o T3 Connect",
+  "55deb73d09aefc3a": "Waiting for approval…",
+  "2972f2817ea47c52": "Connecting…",
+  "417ddc983a78ec9f": "Unofficial T3 Connect",
+  "58da8ea3d3c5db27": "Find machines on your T3 account. This optional route uses Clerk and T3 services. Traffic through Cloudflare is not end-to-end encrypted.",
+  "425a5a565550eb1c": "No machines linked to this account.",
   "6709f3d2bb833134": "Reconectando",
   "6ab64ac5ef3524e8": "O QR code escaneado não continha uma URL de pareamento.",
   "98ea6718b81be04d": ["As permissões de ", ["environment"], " mudaram"],
@@ -7228,6 +7282,9 @@
     ]
   ],
   "8b479a8cc85ec5d8": "Pesquisar threads",
+  "0f972cada173c581": "Conectar ao p0code",
+  "d4159128c376ad8e": "Escaneie um código QR ou digite o endereço do servidor para ver seus projetos e conversas aqui.",
+  "72cc77d395f94972": "Conectar um servidor",
   "265b5694c307f960": "Pesquisando nas mensagens das threads…",
   "0a92a01bc45dbf9e": ["Procurando \"", ["query"], "\" nas mensagens."],
   "4fb8f22ba6bb3b31": "Falha na pesquisa",
@@ -7712,6 +7769,29 @@
   "94085cbbb38a0351": "Alargar painel",
   "d80ba0b64baf79e6": "Estreitar painel",
   "8451b629b604f32b": [["width"], " pontos de largura"],
+  "0625cd2b29ca5f95": "Waiting for permission…",
+  "3c349706fe4ae45a": "Allow it in Android settings under p0code's permissions.",
+  "9d333011719a4edc": "Starting the server in Termux…",
+  "cf24b44d5e8cf8f4": "p0 is not installed in Termux yet. Run the setup command first.",
+  "f58ec0cd8e3ed8a4": "The server did not answer. Its log is p0-local.log in Termux's temporary folder.",
+  "05d63a577f42decc": "The server on port 3773 does not match this Termux installation.",
+  "4d3a72aa54830f8c": "Could not create a pairing code.",
+  "5274e0fdc6fa45c5": "Parando…",
+  "801b6eafa56ebcde": "No running p0code server found.",
+  "d8eca5a03471fa48": "Copying…",
+  "e5dcc7d9380d8589": "Copied. Paste it into Termux and wait for it to finish.",
+  "c3d8d2c3bec5635f": "Set up",
+  "5697b90eeedcc1b5": "Get Termux ↗",
+  "14a554bfd8d3c284": "Copy setup",
+  "cafbbd2ed628cd2c": "Open Termux",
+  "e3a5c7137192203e": "Allow Termux commands",
+  "ead9a84d51529957": "Start and connect",
+  "ca015ca86dc13732": "Stop local server",
+  "12622dfa410835ff": "Run agents on this phone",
+  "446d1512a714699f": "Experimental. Runs the p0code server and its agents inside Termux, in a Debian system from proot-distro. Agents get what Termux can reach, not this app. The server only listens on this phone.",
+  "c23516e9780256a8": "Install Termux from GitHub or F-Droid, then come back here.",
+  "c66250ba9de72a36": "1. Copy the setup command, paste it into Termux, and let it finish. It installs Debian and p0, and enables external commands for apps with Termux permission. Sign in to your provider inside Debian with proot-distro login p0code.",
+  "2a2dd2e67817dc24": "2. Allow p0code to run commands in Termux.",
   "d3f64b38320167b5": "O projeto já existe",
   "cbb42841a3261502": [["title"], " ainda está arquivado. Tente novamente mais tarde."],
   "f5e7433b460e2114": "Projeto não adicionado",
@@ -9732,7 +9812,6 @@
   "0f76020eb2fe072e": ["Entrar no ", ["provider"]],
   "6807a49afa0a3a1a": "Entrar com",
   "d2c60c72dce56502": "Entrar",
-  "54696ff0d5fe1b8e": "Conectar",
   "ee2a86b9e8fc959c": ["Conectar ao ", ["provider"]],
   "19c9f7874920b6af": "Resposta do terminal",
   "589f0207741dde84": "Enviar resposta",
@@ -9878,6 +9957,7 @@
   "ee3624f690dee81b": "Executar agora",
   "fd18f42dccbb6610": "Excluir tarefa?",
   "8e922e5211799412": ["Ações de ", ["title"]],
+  "3b3e92c2b7d50036": "Usar modelo",
   "8dcb8bfee463ca18": [
     "Filtro ",
     {
@@ -9904,6 +9984,7 @@
       "v": "v"
     }
   ],
+  "a36c546f930bd744": "Começar com um exemplo",
   "ad3fe30b154b130f": "Threads",
   "e6535d88f90039cc": "Herdar",
   "daf7725a67ee91fe": "Usa o t3.json do repositório ou inicializa recursivamente.",
@@ -9931,6 +10012,8 @@
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "9e55b6c92558a29b": "In Auto mode, send approval prompts to the server’s reviewer. It can approve once or leave the decision to you.",
   "365cb102c8574698": "Set P0CODE_PERMISSION_REVIEWER to a trusted executable on the server and restart it.",
+  "ab8c13ed56c1c28b": "Suggest next prompt",
+  "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "Navegador de pré-visualização",
   "cc274ca68179cb42": "Acesso dos agentes ao navegador",
   "f10b70ce3d236ea6": "Permite que os agentes usem o navegador de pré-visualização do app.",
@@ -10087,6 +10170,8 @@
   "eaa192350a5a77de": "Checkout rápido de worktree",
   "852caba091be79ab": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta T3 home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
   "bfe8496c33b2169d": "Background compaction",
+  "889c35cc22f62748": "Gateway MCP",
+  "62fc2b448b386860": "Os agentes acessam servidores MCP HTTP pelo p0code, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
   "053874d81eaeaa89": "Limites de uso",
   "0b9bf3c26e587da8": "Retomar após limites de uso",
   "537b13fd9a0e132a": "Retoma as threads automaticamente quando os limites de uso delas forem redefinidos. Você pode cancelar a retomada automática em cada thread.",
@@ -10121,6 +10206,7 @@
   "75aebd806f505fd2": "Não foi possível baixar o modelo",
   "2a1064967909956d": "Não foi possível selecionar o modelo",
   "d3d4ee48c1a1c271": "Não foi possível cancelar o download",
+  "eeb001ea5e6cefc8": "Não foi possível liberar o modelo",
   "43585b71a2f6edd2": "Verificando download…",
   "97e8846a95676d83": [["percent"], "% baixado · Toque para cancelar"],
   "ad4b2266be8e33a7": ["Progresso do download de ", ["model"]],
@@ -10135,6 +10221,11 @@
     " em ",
     ["environment"]
   ],
+  "dc6f407ba5e69d41": "Modelo na memória",
+  "4e571ddcd370f1fc": "Liberar agora",
+  "64b7380f4187297c": "O mecanismo de reconhecimento de fala está ocupado.",
+  "0f9626425493a0bf": "Nenhum modelo de fala está carregado.",
+  "7a04546cd84a02fd": "O modelo será recarregado na próxima transcrição.",
   "9a31254219130c6a": [
     {
       "i": 1,
@@ -10279,6 +10370,15 @@
     ]
   ],
   "bbc2ccfdd524131e": ["Próxima execução em ", ["date"], " às ", ["time"]],
+  "e28153207f21dbf5": "Diariamente às 02:00",
+  "c7ad0565a997b609": "Verificação noturna de dependências",
+  "a9578aef80c2bf95": "Atualiza as dependências desatualizadas e abre um PR se os testes passarem.",
+  "e8026bc1ecebaeb9": "Dias úteis às 09:30",
+  "6e3e60deba762662": "Triar novas issues",
+  "4d9fd9a664938601": "Adiciona rótulos e resume as issues abertas desde ontem.",
+  "3a213909e52af774": "A cada 6 horas",
+  "6cb54d08789d796f": "Monitorar testes instáveis",
+  "0b56144cfba079e9": "Executa de novo a suíte instável e informa os testes que falharam duas vezes.",
   "d29aa6295b2ed960": "entrar",
   "15368ca423bc9cd5": "sair",
   "d84e696bb1658803": "entrar",
@@ -10383,6 +10483,9 @@
   "be92b27f88d00bca": "streaming de respostas",
   "42fe2a15ae1a545c": "navegador de pré-visualização",
   "1bc077d73c9484de": "acesso ao navegador",
+  "df8a013dbb54d56e": "suggest next prompt",
+  "a68b70b8c6e78dfc": "tab complete",
+  "04e194d3cc7ae81e": "autocomplete",
   "9ee8326c8132871d": "concluir automaticamente",
   "04999b7c7a17727c": "concluir",
   "fdd539ba2fe4dd04": "adiar",
@@ -11128,7 +11231,6 @@
   "6f1c7414253a4eeb": "Reabrindo...",
   "172c38e93cdcebc6": "Dispensando...",
   "f65f3bee24798a3c": "Não está respondendo a Parar",
-  "5274e0fdc6fa45c5": "Parando…",
   "382039fd6af12147": "Forçando a parada...",
   "a1af3dde46a1f1f9": "Forçar a parada do agente",
   "53fefcb6e5f1ac2f": "Ele não respondeu a Parar. Forçar parada encerra o turno e mata os processos do agente, a menos que outras threads em andamento os compartilhem.",
@@ -11163,7 +11265,6 @@
   "5280dada1f877583": "Compartilhar resposta",
   "da64789fe051c23a": "Arquivo",
   "bd1803359fc85c16": "Não foi possível abrir o anexo.",
-  "3b3e92c2b7d50036": "Usar modelo",
   "e67d305ddecc3b56": ["Usar o template ", ["name"]],
   "299fe7df5e9340cb": "A citação é longa demais",
   "217aeae84f7e91da": ["Selecione até ", ["max"], " caracteres para citar."],
@@ -11572,6 +11673,7 @@
   "106be1e8dc6f2be8": "Direcionar",
   "c09ec4b564598a2f": "Reiniciar",
   "1c536540feb64924": "Atualizar mensagem na fila",
+  "0a669d9783403000": "Open diff",
   "3d99040e64e890ed": "Mostra o status completo do Pi",
   "fb9c21fffbf9a7a4": ["Abrir agentes, ", ["agents"]],
   "da53e8b2e6b0f117": "Abre os subagentes deste turno",
@@ -11753,9 +11855,8 @@
   ],
   "9e809b8dff8bb280": "Não foi possível reunir os avaliadores",
   "44cce1ae2a0c6181": "Organizar threads…",
-  "662e3aee2fab6995": "Comportamento da conclusão automática",
-  "b342eb56e62beedd": "Seguir as configurações",
-  "14d96e3d6fdce978": "Nunca",
+  "95862f39fbe2b17d": "Marcar como conversa de longa duração",
+  "05455fa0266978c0": "Retomar encerramento automático",
   "675a7f43fe2f3eea": "Renomear",
   "be9c6f9e4e9bd781": "Transformar em projeto",
   "fa50dc5f3097071d": "Reunir avaliadores",

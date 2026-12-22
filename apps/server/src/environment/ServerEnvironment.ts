@@ -233,6 +233,7 @@ export const make = Effect.gen(function* () {
       connectionProbe: true,
       selfRelay: true,
       plugins: true,
+      deployProviderChanges: true,
       t3Connect: true,
       threadLimitRecoveryPreference: true,
       threadOpenEndedSnooze: true,

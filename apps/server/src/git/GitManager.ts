@@ -102,6 +102,7 @@ import { isNonRepositoryGitStderr } from "../vcs/GitVcsDriverCore.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
+import type { WithLocalChanges } from "../workspace/workspaceLease.ts";
 import type { ChangeRequest } from "@t3tools/contracts";
 
 export interface GitActionProgressReporter {
@@ -109,6 +110,7 @@ export interface GitActionProgressReporter {
 }
 
 export interface GitRunStackedActionOptions {
+  readonly withLocalChanges?: WithLocalChanges;
   readonly actionId?: string;
   readonly progressReporter?: GitActionProgressReporter;
   /** Runs right before a feature branch is checked out, after its name is prepared. */
@@ -2535,6 +2537,7 @@ export const make = Effect.gen(function* () {
       | "remoteName"
     >,
     ownerHeadSelector?: string,
+    baseBranch?: string,
   ) {
     const provider = yield* branchChangeRequestProvider(cwd, headContext.remoteName);
     const probe = headBranchProbe(provider, headContext.headSelectors, "open", ownerHeadSelector);
@@ -2543,12 +2546,15 @@ export const make = Effect.gen(function* () {
         cwd,
         headSelector,
         state: "open",
-        limit: probe.limit,
+        // Filtering by base happens after the host's limit, so one result can hide the match.
+        limit: baseBranch === undefined ? probe.limit : Math.max(probe.limit, 20),
       });
       const normalizedPullRequests = pullRequests.map(toPullRequestInfo);
 
-      const firstPullRequest = normalizedPullRequests.find((pullRequest) =>
-        matchesBranchHeadContext(pullRequest, headContext),
+      const firstPullRequest = normalizedPullRequests.find(
+        (pullRequest) =>
+          matchesBranchHeadContext(pullRequest, headContext) &&
+          (baseBranch === undefined || pullRequest.baseRefName === baseBranch),
       );
       if (firstPullRequest) {
         return {
@@ -3077,7 +3083,8 @@ export const make = Effect.gen(function* () {
       pushRemoteRef ? { branch, ...pushRemoteRef } : { branch, upstreamRef: details.upstreamRef },
     );
 
-    const existing = yield* findOpenPr(cwd, headContext);
+    // A head can have open PRs into several bases; only one into the requested base is this PR.
+    const existing = yield* findOpenPr(cwd, headContext, undefined, requestedBase);
     if (existing) {
       return {
         status: "opened_existing" as const,
@@ -3148,7 +3155,7 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)));
 
     // The PR already exists at this point, so a failed lookup only loses its metadata.
-    const created = yield* findOpenPr(cwd, headContext).pipe(
+    const created = yield* findOpenPr(cwd, headContext, undefined, baseBranch).pipe(
       Effect.catch((error) =>
         Effect.logWarning("GitManager.runPrStep lookup after create failed", {
           provider: provider.kind,
@@ -4732,11 +4739,11 @@ export const make = Effect.gen(function* () {
       const progress = yield* createProgressEmitter(input, options);
       const currentPhase = yield* Ref.make<Option.Option<GitActionProgressPhase>>(Option.none());
       const createdBranch = yield* Ref.make<string | undefined>(undefined);
+      const wantsPr = input.action === "create_pr" || input.action === "commit_push_pr";
+      // A feature branch moves the checkout on purpose; otherwise later steps keep the same branch.
+      const stepBranch = input.featureBranch ? undefined : input.expectedBranch;
 
-      const runAction = Effect.fn("runStackedAction.runAction")(function* (): Effect.fn.Return<
-        GitRunStackedActionResult,
-        GitManagerServiceError
-      > {
+      const prepare = Effect.fn("runStackedAction.prepare")(function* () {
         const initialStatus = yield* gitCore.statusDetails(input.cwd);
         const wantsCommit = isCommitAction(input.action);
         const wantsPush =
@@ -4745,7 +4752,6 @@ export const make = Effect.gen(function* () {
           input.action === "commit_push_pr" ||
           (input.action === "create_pr" &&
             (!initialStatus.hasUpstream || (yield* createPrNeedsPush(input.cwd, initialStatus))));
-        const wantsPr = input.action === "create_pr" || input.action === "commit_push_pr";
 
         if (input.featureBranch && !wantsCommit) {
           return yield* new GitManagerError({
@@ -4787,8 +4793,6 @@ export const make = Effect.gen(function* () {
             detail: `${input.expectedBranch} is no longer checked out at ${input.cwd}. Nothing was changed.`,
           });
         }
-        // A feature branch moves the checkout on purpose; otherwise later steps keep the same branch.
-        const stepBranch = input.featureBranch ? undefined : input.expectedBranch;
 
         let branchStep: { status: "created" | "skipped_not_requested"; name?: string };
         let commitMessageForStep = input.commitMessage;
@@ -4879,6 +4883,28 @@ export const make = Effect.gen(function* () {
               ),
             )
           : { status: "skipped_not_requested" as const };
+        return {
+          branchStep,
+          commitStep,
+          currentBranch,
+          wantsPush,
+          changeRequestTerms,
+          textGenerationSettings,
+        };
+      });
+
+      const runAction = Effect.fn("runStackedAction.runAction")(function* (): Effect.fn.Return<
+        GitRunStackedActionResult,
+        GitManagerServiceError
+      > {
+        const {
+          branchStep,
+          commitStep,
+          currentBranch,
+          wantsPush,
+          changeRequestTerms,
+          textGenerationSettings,
+        } = yield* options?.withLocalChanges ? options.withLocalChanges(prepare()) : prepare();
         const { indexSyncFailed, ...commit } = { indexSyncFailed: false, ...commitStep };
 
         const push = wantsPush

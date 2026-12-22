@@ -1319,6 +1319,36 @@ describe("extractMcpToolCallIdentity", () => {
     });
   });
 
+  it("recognizes p0code computer_use calls, direct or through the tool_call proxy", () => {
+    const direct = toolCallFromUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "computer-use-1",
+      kind: "other",
+      title: "mcp__t3-code__computer_use",
+      status: "pending",
+      rawInput: { action: "snapshot" },
+      _meta: { claudeCode: { toolName: "mcp__t3-code__computer_use" } },
+    });
+    expect(extractMcpToolCallIdentity(direct)).toEqual({
+      server: "t3-code",
+      tool: "computer_use",
+    });
+    const proxied = toolCallFromUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "computer-use-2",
+      kind: "other",
+      title: "tool_call",
+      status: "pending",
+      rawInput: { name: "computer_use", arguments: { action: "press", ref: "c1" } },
+      _meta: { serverId: "t3-code", toolName: "tool_call" },
+    });
+    expect(extractMcpToolCallIdentity(proxied)).toEqual({
+      server: "t3-code",
+      tool: "computer_use",
+      input: { action: "press", ref: "c1" },
+    });
+  });
+
   it("unwraps fx tool_call proxy calls to the T3 tool they run", () => {
     // Captured from fx 0.0.20 when it loads T3's tools lazily through tool_search.
     const toolCall = toolCallFromUpdate({
@@ -1480,6 +1510,27 @@ describe("extractMcpToolCallIdentity", () => {
       server: "t3-code",
       tool: "t3_thread_read",
       input: { threadId: "thread-1" },
+    });
+
+    // Agents may nest the proxied call under `tool_input`.
+    expect(
+      extractMcpToolCallIdentity(
+        toolCallFromUpdate({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "toolu_015qVT6pRqPiJ5Q9ajFsmvjB",
+          kind: "other",
+          title: "t3-code__tool_call",
+          rawInput: {
+            variant: "UseTool",
+            tool_name: "t3-code__tool_call",
+            tool_input: { name: "html_render", arguments: htmlArgs },
+          },
+        }),
+      ),
+    ).toEqual({
+      server: "t3-code",
+      tool: "html_render",
+      input: htmlArgs,
     });
 
     // A bare non-T3 `tool_call` title must not be misclassified as a T3 proxy call.

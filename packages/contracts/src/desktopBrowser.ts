@@ -10,7 +10,7 @@ export const ComputerUseInput = Schema.Struct({
   text: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
 });
 export const ComputerUseRequest = Schema.Struct({
-  type: Schema.Literal("computerUse"),
+  type: Schema.Literal("computerUseV2"),
   requestId: TrimmedNonEmptyString,
   threadId: TrimmedNonEmptyString,
   provider: TrimmedNonEmptyString,
@@ -26,6 +26,96 @@ export const ComputerUseReply = Schema.Struct({
 });
 export type ComputerUseReply = typeof ComputerUseReply.Type;
 
+export const RemoteComputerBinding = Schema.Struct({
+  peerId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  sessionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  grantId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+});
+export type RemoteComputerBinding = typeof RemoteComputerBinding.Type;
+
+/** Steps a manually paired WebRTC viewer accepts; host-side grants choose the app. */
+export const RemoteComputerStep = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("snapshot") }),
+  Schema.Struct({
+    action: Schema.Literal("press"),
+    ref: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("scroll_into_view"),
+    ref: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("fill"),
+    ref: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+    text: Schema.String.check(Schema.isMaxLength(2000)),
+  }),
+]);
+export type RemoteComputerStep = typeof RemoteComputerStep.Type;
+
+export const RemoteComputerThread = Schema.Struct({
+  threadId: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  title: Schema.String.check(Schema.isMaxLength(200)),
+});
+export type RemoteComputerThread = typeof RemoteComputerThread.Type;
+
+export const RemoteComputerThreadsRequest = Schema.Struct({
+  type: Schema.Literal("remoteComputerThreadsRequest"),
+  requestId: TrimmedNonEmptyString,
+});
+export const RemoteComputerThreadsResult = Schema.Struct({
+  type: Schema.Literal("remoteComputerThreadsResult"),
+  requestId: TrimmedNonEmptyString,
+  ok: Schema.Boolean,
+  message: Schema.String,
+  threads: Schema.Array(RemoteComputerThread),
+});
+export const RemoteComputerGrantEvent = Schema.Struct({
+  type: Schema.Literal("remoteComputerGrant"),
+  requestId: TrimmedNonEmptyString,
+  threadId: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  ...RemoteComputerBinding.fields,
+});
+export const RemoteComputerGrantResult = Schema.Struct({
+  type: Schema.Literal("remoteComputerGrantResult"),
+  requestId: TrimmedNonEmptyString,
+  ok: Schema.Boolean,
+  message: Schema.String,
+});
+export const RemoteComputerGrantEnded = Schema.Struct({
+  type: Schema.Literal("remoteComputerGrantEnded"),
+  ...RemoteComputerBinding.fields,
+  message: Schema.String,
+});
+export const RemoteComputerRevokeEvent = Schema.Struct({
+  type: Schema.Literal("remoteComputerRevoke"),
+  ...RemoteComputerBinding.fields,
+});
+export const RemoteComputerStepEvent = Schema.Struct({
+  type: Schema.Literal("remoteComputerStep"),
+  requestId: TrimmedNonEmptyString,
+  ...RemoteComputerBinding.fields,
+  step: RemoteComputerStep,
+});
+export const RemoteComputerCancel = Schema.Struct({
+  type: Schema.Literal("remoteComputerCancel"),
+  requestId: TrimmedNonEmptyString,
+});
+export const RemoteComputerStepResult = Schema.Struct({
+  type: Schema.Literal("remoteComputerStepResult"),
+  requestId: TrimmedNonEmptyString,
+  ok: Schema.Boolean,
+  message: Schema.String,
+});
+export type RemoteComputerThreadsRequest = typeof RemoteComputerThreadsRequest.Type;
+export type RemoteComputerThreadsResult = typeof RemoteComputerThreadsResult.Type;
+export type RemoteComputerGrantEvent = typeof RemoteComputerGrantEvent.Type;
+export type RemoteComputerGrantResult = typeof RemoteComputerGrantResult.Type;
+export type RemoteComputerGrantEnded = typeof RemoteComputerGrantEnded.Type;
+export type RemoteComputerRevokeEvent = typeof RemoteComputerRevokeEvent.Type;
+export type RemoteComputerStepEvent = typeof RemoteComputerStepEvent.Type;
+export type RemoteComputerCancel = typeof RemoteComputerCancel.Type;
+export type RemoteComputerStepResult = typeof RemoteComputerStepResult.Type;
+
 const TabKey = {
   threadId: TrimmedNonEmptyString,
   tabId: TrimmedNonEmptyString,
@@ -33,6 +123,11 @@ const TabKey = {
 
 export const DesktopBrowserEvent = Schema.Union([
   ComputerUseReply,
+  RemoteComputerThreadsRequest,
+  RemoteComputerGrantEvent,
+  RemoteComputerRevokeEvent,
+  RemoteComputerStepResult,
+  Schema.Struct({ type: Schema.Literal("computerUseReady"), requestId: TrimmedNonEmptyString }),
   Schema.Struct({ type: Schema.Literal("attached"), ...TabKey }),
   /** Its `<webview>` went away: closed, crashed, swapped, or devtools took the debugger. */
   Schema.Struct({ type: Schema.Literal("detached"), ...TabKey }),
@@ -55,6 +150,12 @@ export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 
 export const DesktopBrowserCommand = Schema.Union([
   ComputerUseRequest,
+  RemoteComputerThreadsResult,
+  RemoteComputerGrantResult,
+  RemoteComputerGrantEnded,
+  RemoteComputerStepEvent,
+  RemoteComputerCancel,
+  Schema.Struct({ type: Schema.Literal("authorizeComputerUse"), requestId: TrimmedNonEmptyString }),
   Schema.Struct({ type: Schema.Literal("cancelComputerUse"), requestId: TrimmedNonEmptyString }),
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),
   Schema.Struct({ type: Schema.Literal("release"), ...TabKey }),

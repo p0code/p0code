@@ -47,14 +47,13 @@ import {
   Clock3Icon,
   MessageSquareIcon,
   CircleMinusIcon,
-  LoaderCircleIcon,
-  Undo2Icon,
+  HistoryIcon,
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
-import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
+import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -275,36 +274,36 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const ctx = use(TimelineRowCtx);
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
+  const note = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
+  const specialRow =
+    ctx.workflowOpening?.messageId === row.message.id ? (
+      <WorkflowOpeningBlock
+        opening={ctx.workflowOpening}
+        environmentId={ctx.activeThreadEnvironmentId}
+        onOpenThread={(threadId, intent) =>
+          ctx.onOpenThread(ThreadId.make(threadId), undefined, intent)
+        }
+      />
+    ) : isThreadMoveMessage(row.message) ? (
+      <ThreadMovedRow
+        fromEnvironmentId={row.message.linkedSender?.environmentId ?? null}
+        toEnvironmentId={ctx.activeThreadEnvironmentId}
+      />
+    ) : null;
   return (
     <>
       {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
-      {modelSwitch ? (
-        <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
-      ) : null}
-      <UserMessageContent row={row} />
+      {specialRow ? (
+        <>
+          {specialRow}
+          {note ? <div className="flex justify-end pe-1 pt-1">{note}</div> : null}
+        </>
+      ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
+        <AutomationMessageRow row={row} note={note} />
+      ) : (
+        <UserTimelineRow row={row} note={note} />
+      )}
     </>
-  );
-}
-
-function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
-  const ctx = use(TimelineRowCtx);
-  return ctx.workflowOpening?.messageId === row.message.id ? (
-    <WorkflowOpeningBlock
-      opening={ctx.workflowOpening}
-      environmentId={ctx.activeThreadEnvironmentId}
-      onOpenThread={(threadId, intent) =>
-        ctx.onOpenThread(ThreadId.make(threadId), undefined, intent)
-      }
-    />
-  ) : isThreadMoveMessage(row.message) ? (
-    <ThreadMovedRow
-      fromEnvironmentId={row.message.linkedSender?.environmentId ?? null}
-      toEnvironmentId={ctx.activeThreadEnvironmentId}
-    />
-  ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
-    <AutomationMessageRow row={row} />
-  ) : (
-    <UserTimelineRow row={row} />
   );
 }
 
@@ -335,9 +334,8 @@ function ThreadMovedRow(props: {
       icon={MonitorUpIcon}
       // A read-only view has no environment of its own to name as the destination.
       label={from !== null && arrives === null ? gt`Thread moved from` : gt`Thread moved`}
-      showDetailSeparator={false}
       detail={
-        <span className="inline-flex min-w-0 flex-wrap items-center justify-center gap-1.5">
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
           {from === null ? gt`from another machine` : endpoint(from)}
           {arrives !== null ? (
             <>
@@ -352,7 +350,13 @@ function ThreadMovedRow(props: {
 }
 
 /** Automation prompts are long, repeated runbooks; a folded bubble keeps them out of the way. */
-function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
+function AutomationMessageRow({
+  row,
+  note,
+}: {
+  row: Extract<TimelineRow, { kind: "message" }>;
+  note: ReactNode;
+}) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
@@ -408,6 +412,7 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
         ) : null}
       </div>
       <UserMessageProjectedStatus row={row} />
+      {note ? <div className="flex max-w-full justify-end pe-1">{note}</div> : null}
       {expanded ? (
         <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
           <div className="flex shrink-0 items-center gap-2">
@@ -427,7 +432,13 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
             />
             <div className="flex items-center gap-0.5">
               {typeof revertTurnCount === "number" && (
-                <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+                <>
+                  <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+                  <RollbackUserMessageButton
+                    turnCount={revertTurnCount}
+                    messageId={row.message.id}
+                  />
+                </>
               )}
               <MessageCopyButton text={text} variant="ghost" />
               {promptLink !== null && (
@@ -517,7 +528,13 @@ function UserMessageProjectedStatus({ row }: { row: Extract<TimelineRow, { kind:
   );
 }
 
-function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
+function UserTimelineRow({
+  row,
+  note,
+}: {
+  row: Extract<TimelineRow, { kind: "message" }>;
+  note: ReactNode;
+}) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
@@ -943,7 +960,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </SharedTooltipTrigger>
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
         {typeof revertTurnCount === "number" && (
-          <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+          <>
+            <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+            <RollbackUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+          </>
         )}
         {copyText && (
           <MessageCopyButton
@@ -969,6 +989,19 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </div>
     </div>
   );
+  const footerActions =
+    !folded || expanded ? (
+      <div
+        className={cn(
+          "flex justify-end",
+          note ? "max-w-full shrink-0" : "w-full max-w-[80%] pe-1",
+          floatActions && "@min-[37rem]:hidden",
+          ACTIONS_REVEAL_CLASS_NAME,
+        )}
+      >
+        {messageActions}
+      </div>
+    ) : null;
   return (
     <div
       className="group @container flex flex-col items-end gap-1"
@@ -1190,17 +1223,14 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ) : null}
       </div>
       <UserMessageProjectedStatus row={row} />
-      {!folded || expanded ? (
-        <div
-          className={cn(
-            "flex w-full max-w-[80%] justify-end pe-1",
-            floatActions && "@min-[37rem]:hidden",
-            ACTIONS_REVEAL_CLASS_NAME,
-          )}
-        >
-          {messageActions}
+      {note ? (
+        <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
+          {footerActions}
+          {note}
         </div>
-      ) : null}
+      ) : (
+        footerActions
+      )}
     </div>
   );
 }
@@ -1208,7 +1238,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
 const ACTIONS_REVEAL_CLASS_NAME =
   "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
 
-function UserMessageIntentMarker({
+export function UserMessageIntentMarker({
   intent,
   status,
   messageId,
@@ -1222,13 +1252,10 @@ function UserMessageIntentMarker({
   const dropped = status === "cancelled";
   const StatusIcon = unread ? Clock3Icon : dropped ? CircleMinusIcon : MessageSquareIcon;
   return (
-    <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+    <div className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1 pe-1 text-xs leading-none text-muted-foreground">
       <SharedTooltipTrigger
         render={
-          <div
-            className="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground"
-            data-user-message-intent={intent}
-          />
+          <div className="flex items-center justify-end gap-1" data-user-message-intent={intent} />
         }
         label={
           unread
@@ -1259,21 +1286,20 @@ function RetractSteerButton({ messageId }: { readonly messageId: MessageId }) {
   const threadRef = ctx.threadRef;
   if (!canRetract || threadRef === null) return null;
   return (
-    <Button
-      variant="outline"
-      size="xs"
-      type="button"
-      aria-busy={retracting}
-      disabled={retracting}
-      onClick={() => void retractSteer(threadRef.threadId, messageId)}
-    >
-      {retracting ? (
-        <LoaderCircleIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
-      ) : (
-        <Undo2Icon aria-hidden="true" className="size-3.5 rtl:-scale-x-100" />
-      )}
-      {gt({ context: "button: withdraw a steer the agent has not read" })`Take back`}
-    </Button>
+    <>
+      <span aria-hidden="true">·</span>
+      <InlineButton
+        tone="muted"
+        touchTarget="padded"
+        aria-busy={retracting || undefined}
+        disabled={retracting}
+        onClick={() => void retractSteer(threadRef.threadId, messageId)}
+      >
+        {retracting
+          ? gt({ context: "button: withdrawing a steer the agent has not read" })`Taking back…`
+          : gt({ context: "button: withdraw a steer the agent has not read" })`Take back`}
+      </InlineButton>
+    </>
   );
 }
 
@@ -1307,6 +1333,37 @@ function RevertUserMessageButton({
       }
     >
       <PencilIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+/** Discards this prompt and everything after it; the confirm dialog explains the consequences. */
+function RollbackUserMessageButton({
+  turnCount,
+  messageId,
+}: {
+  turnCount: number;
+  messageId: MessageId;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const activity = use(TimelineRowActivityCtx);
+  const gt = useGT();
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={activity.isRevertingCheckpoint || activity.isWorking}
+          onClick={() => ctx.onRevertToTurnCount(turnCount, messageId, "rollback")}
+          aria-label={gt`Roll back to before this message`}
+        />
+      }
+      label={<T>Roll back to before this message</T>}
+    >
+      <HistoryIcon aria-hidden="true" className="size-3" />
     </SharedTooltipTrigger>
   );
 }

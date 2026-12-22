@@ -117,6 +117,8 @@ describe("deploy CLI authentication", () => {
             teamId: "team_test",
           };
 
+          expect(yield* cli.status(identity.subject)).toMatchObject({ matchesAccount: true });
+          expect(yield* cli.status("another-subject")).toMatchObject({ matchesAccount: false });
           const api = HttpClient.make((request) =>
             Effect.sync(() => {
               expect(request.headers.authorization).toBe(`Bearer ${token}`);
@@ -161,7 +163,17 @@ describe("deploy CLI authentication", () => {
             state,
             JSON.stringify({ username: "different", email: "other@example.test" }),
           );
-          expect((yield* adapter.status(account)).state).toBe("expired");
+          expect((yield* adapter.status(account)).state).toBe(
+            provider === "vercel" ? "error" : "expired",
+          );
+          if (provider === "vercel") {
+            yield* fs.remove(state);
+            expect((yield* cli.status()).state).toBe("error");
+            expect((yield* adapter.status(account)).state).toBe("error");
+            expect((yield* Effect.flip(cli.session(account))).message).toContain(
+              "signing in again",
+            );
+          }
           const error = yield* Effect.flip(cli.session(account));
           expect(error.message).not.toContain(token);
         }).pipe(Effect.scoped, Effect.provide(platform)),

@@ -1558,6 +1558,26 @@
       }
     ]
   ],
+  "9f69d8b638325ac3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used a desktop app ", ["count"], " time"],
+        "other": ["Used a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
+  "557e30ec61b39cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use a desktop app ", ["count"], " time"],
+        "other": ["Tried to use a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
   "44ffe89f0d8b4186": [
     [
       "count",
@@ -4170,6 +4190,20 @@
       }
     ]
   ],
+  "aebb56ab8078f782": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Used a desktop app",
+        "declined": "Declined to use a desktop app",
+        "failed": "Failed to use a desktop app",
+        "inProgress": "Using a desktop app",
+        "other": "Using a desktop app",
+        "stopped": "Stopped using a desktop app"
+      }
+    ]
+  ],
   "b2f4351a8bff7cff": [
     [
       "status",
@@ -5040,6 +5074,7 @@
   "e302d19ce54a659b": "在“设备”面板中打开设备",
   "23556f5bd5185c9e": "为设备截图",
   "0cc9f1ce3cd262ed": "关闭设备",
+  "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "运行定时任务",
   "98523561eba124b7": "管理排队消息",
   "d2979ed0d123c217": "处理待回答的问题",
@@ -6168,9 +6203,12 @@
   "82d9625338708d43": "打开设置",
   "01b45ad6a6f25940": "二维码无效",
   "67fd501fd7aa6a46": "无法识别扫描的二维码。",
+  "634c3bf3256ddea8": "请输入电脑上的配对码。",
+  "877d23da0f53cfc1": "无法连接。请检查服务器地址后重试。",
   "5cfe84c84ebab779": ["连接到 ", ["environment"]],
   "151bdbc3fd1566aa": "添加环境",
   "9f6b439458af058c": "正在连接",
+  "7faad0b047fe4aa9": "扫描二维码",
   "85a52700c61c0ced": "地址",
   "0c883e0c85fa0dc2": "配对码",
   "1beaf4a85c14844b": "配对码",
@@ -6179,8 +6217,8 @@
     ["environment"],
     " 的设置 → 共享与访问中或使用 `p0 auth pairing create` 创建配对码，然后在此输入。"
   ],
-  "db241d2806290873": "适用于本地网络或 tailnet 中的机器。该机器保留自己的提供方凭据。",
-  "7faad0b047fe4aa9": "扫描二维码",
+  "9f250ad113f81dc9": "输入局域网地址、Tailnet 地址，或自托管中继服务器提供的公开 HTTPS 地址。",
+  "54696ff0d5fe1b8e": "连接",
   "fe7ed9a799b19956": ["扫描 ", ["command"], " 或桌面端“连接”设置中的二维码"],
   "b39cfcc77695cca9": "或手动输入",
   "5aecefdf7630f733": "轻点以扫描",
@@ -6301,6 +6339,22 @@
   "ce6c43fc58d4ca75": "请使用 CAA 绑定 ACME 帐号，防止无法控制 DNS 的中继站窥探流量。DNS 管理者可以移除绑定；凭证透明度纪录可揭露凭证核发情形。自行架设中继站即可避免第三方介入。",
   "3b6aca835ffe83bd": "分享代理程序访问权",
   "0bc1ba89a5ef05c8": "公开本机连接端口",
+  "e50e210f7e31fc0e": "登录失败或已过期。请重试或使用配对链接。",
+  "3787f9724b86c44f": "请在电脑上批准此手机，然后再次选择该电脑。",
+  "e779db01d77b9a42": [
+    "T3 Connect rejected automatic pairing for this sign-in. Use a pairing code or pairing link from ",
+    ["machine"],
+    " instead."
+  ],
+  "2f2ec070b598e173": "无法连接。请确认电脑已上线。",
+  "bc0516fdf4184f7f": ["在浏览器中确认代码 ", ["code"], " ↗"],
+  "99ac7f6f34647da3": "无法打开浏览器。",
+  "f0685156fe638c7d": "使用 T3 Connect 登录",
+  "55deb73d09aefc3a": "等待批准…",
+  "2972f2817ea47c52": "正在连接…",
+  "417ddc983a78ec9f": "非官方 T3 Connect",
+  "58da8ea3d3c5db27": "查找 T3 账号中的电脑。此选项会使用 Clerk 和 T3 服务。经过 Cloudflare 的流量没有端到端加密。",
+  "425a5a565550eb1c": "此账号尚未关联任何电脑。",
   "6709f3d2bb833134": "正在重新连接",
   "6ab64ac5ef3524e8": "扫描的二维码不包含配对 URL。",
   "98ea6718b81be04d": [["environment"], " 的权限已更改"],
@@ -6531,6 +6585,9 @@
     ]
   ],
   "8b479a8cc85ec5d8": "搜索会话",
+  "0f972cada173c581": "连接到 p0code",
+  "d4159128c376ad8e": "扫描二维码或输入服务器地址，即可在这里查看项目和会话。",
+  "72cc77d395f94972": "连接服务器",
   "265b5694c307f960": "正在搜索会话消息…",
   "0a92a01bc45dbf9e": ["正在消息中查找“", ["query"], "”。"],
   "4fb8f22ba6bb3b31": "搜索失败",
@@ -6967,6 +7024,29 @@
   "94085cbbb38a0351": "加宽窗格",
   "d80ba0b64baf79e6": "缩窄窗格",
   "8451b629b604f32b": ["宽 ", ["width"], " 点"],
+  "0625cd2b29ca5f95": "Waiting for permission…",
+  "3c349706fe4ae45a": "Allow it in Android settings under p0code's permissions.",
+  "9d333011719a4edc": "Starting the server in Termux…",
+  "cf24b44d5e8cf8f4": "p0 is not installed in Termux yet. Run the setup command first.",
+  "f58ec0cd8e3ed8a4": "The server did not answer. Its log is p0-local.log in Termux's temporary folder.",
+  "05d63a577f42decc": "The server on port 3773 does not match this Termux installation.",
+  "4d3a72aa54830f8c": "Could not create a pairing code.",
+  "5274e0fdc6fa45c5": "正在停止…",
+  "801b6eafa56ebcde": "No running p0code server found.",
+  "d8eca5a03471fa48": "Copying…",
+  "e5dcc7d9380d8589": "Copied. Paste it into Termux and wait for it to finish.",
+  "c3d8d2c3bec5635f": "Set up",
+  "5697b90eeedcc1b5": "Get Termux ↗",
+  "14a554bfd8d3c284": "Copy setup",
+  "cafbbd2ed628cd2c": "Open Termux",
+  "e3a5c7137192203e": "Allow Termux commands",
+  "ead9a84d51529957": "Start and connect",
+  "ca015ca86dc13732": "Stop local server",
+  "12622dfa410835ff": "Run agents on this phone",
+  "446d1512a714699f": "Experimental. Runs the p0code server and its agents inside Termux, in a Debian system from proot-distro. Agents get what Termux can reach, not this app. The server only listens on this phone.",
+  "c23516e9780256a8": "Install Termux from GitHub or F-Droid, then come back here.",
+  "c66250ba9de72a36": "1. Copy the setup command, paste it into Termux, and let it finish. It installs Debian and p0, and enables external commands for apps with Termux permission. Sign in to your provider inside Debian with proot-distro login p0code.",
+  "2a2dd2e67817dc24": "2. Allow p0code to run commands in Termux.",
   "d3f64b38320167b5": "项目已存在",
   "cbb42841a3261502": [["title"], " 仍处于归档状态。请稍后重试。"],
   "f5e7433b460e2114": "项目未添加",
@@ -8859,7 +8939,6 @@
   "0f76020eb2fe072e": ["登录 ", ["provider"]],
   "6807a49afa0a3a1a": "登录方式",
   "d2c60c72dce56502": "登录",
-  "54696ff0d5fe1b8e": "连接",
   "ee2a86b9e8fc959c": ["连接到 ", ["provider"]],
   "19c9f7874920b6af": "终端响应",
   "589f0207741dde84": "发送响应",
@@ -9005,6 +9084,7 @@
   "ee3624f690dee81b": "立即运行",
   "fd18f42dccbb6610": "删除任务？",
   "8e922e5211799412": [["title"], " 的操作"],
+  "3b3e92c2b7d50036": "使用模板",
   "8dcb8bfee463ca18": [
     "筛选条件 ",
     {
@@ -9031,6 +9111,7 @@
       "v": "v"
     }
   ],
+  "a36c546f930bd744": "从示例开始",
   "ad3fe30b154b130f": "会话",
   "e6535d88f90039cc": "继承",
   "daf7725a67ee91fe": "使用仓库的 t3.json，或递归初始化。",
@@ -9058,6 +9139,8 @@
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "9e55b6c92558a29b": "In Auto mode, send approval prompts to the server’s reviewer. It can approve once or leave the decision to you.",
   "365cb102c8574698": "Set P0CODE_PERMISSION_REVIEWER to a trusted executable on the server and restart it.",
+  "ab8c13ed56c1c28b": "Suggest next prompt",
+  "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "预览浏览器",
   "cc274ca68179cb42": "智能体浏览器访问",
   "f10b70ce3d236ea6": "允许智能体使用应用内预览浏览器。",
@@ -9204,6 +9287,8 @@
   "eaa192350a5a77de": "快速创建工作树",
   "852caba091be79ab": "在 Mac 上，从缓存在 T3 主目录中的工作副本克隆新的工作树，无需逐个写入每个文件。无法使用时改为 Git 的常规检出。关闭后会删除缓存。",
   "bfe8496c33b2169d": "Background compaction",
+  "889c35cc22f62748": "MCP 网关",
+  "62fc2b448b386860": "智能体通过 p0code 访问 HTTP MCP 服务器，由 p0code 登录，并且不把登录信息放进智能体的配置。在别处登录过的服务器需要在这里重新登录。已打开的会话会在其智能体重启后切换。",
   "053874d81eaeaa89": "用量限制",
   "0b9bf3c26e587da8": "用量限制解除后继续",
   "537b13fd9a0e132a": "用量限制重置后自动继续会话。你可以在每个会话中取消自动继续。",
@@ -9233,6 +9318,7 @@
   "75aebd806f505fd2": "无法下载模型",
   "2a1064967909956d": "无法选择模型",
   "d3d4ee48c1a1c271": "无法取消下载",
+  "eeb001ea5e6cefc8": "无法卸载模型",
   "43585b71a2f6edd2": "正在校验下载内容…",
   "97e8846a95676d83": ["已下载 ", ["percent"], "% · 轻点以取消"],
   "ad4b2266be8e33a7": [["model"], " 下载进度"],
@@ -9242,6 +9328,11 @@
   "d43bc620c41b02e2": ["本地模型 · ", ["size"]],
   "267814be0b7b15ce": "未安装模型 · 选择一个进行下载",
   "782933c101bfbfda": ["未安装模型 · 在 ", ["environment"], " 上使用 ", ["product"], " 添加"],
+  "dc6f407ba5e69d41": "模型内存",
+  "4e571ddcd370f1fc": "立即卸载",
+  "64b7380f4187297c": "语音识别引擎正忙。",
+  "0f9626425493a0bf": "未加载语音识别模型。",
+  "7a04546cd84a02fd": "下次转录时会重新加载模型。",
   "9a31254219130c6a": [
     {
       "i": 1,
@@ -9370,6 +9461,15 @@
     ]
   ],
   "bbc2ccfdd524131e": [["date"], ["time"], " 运行"],
+  "e28153207f21dbf5": "每天 02:00",
+  "c7ad0565a997b609": "每晚检查依赖",
+  "a9578aef80c2bf95": "更新过时的依赖，测试通过后创建 PR。",
+  "e8026bc1ecebaeb9": "工作日 09:30",
+  "6e3e60deba762662": "分拣新 issue",
+  "4d9fd9a664938601": "为昨天以来新建的 issue 添加标签并总结。",
+  "3a213909e52af774": "每 6 小时",
+  "6cb54d08789d796f": "关注不稳定的测试",
+  "0b56144cfba079e9": "重新运行不稳定的测试套件，并报告失败两次的测试。",
   "d29aa6295b2ed960": "登录",
   "15368ca423bc9cd5": "退出登录",
   "d84e696bb1658803": "登录",
@@ -9474,6 +9574,9 @@
   "be92b27f88d00bca": "流式响应",
   "42fe2a15ae1a545c": "预览浏览器",
   "1bc077d73c9484de": "浏览器访问",
+  "df8a013dbb54d56e": "suggest next prompt",
+  "a68b70b8c6e78dfc": "tab complete",
+  "04e194d3cc7ae81e": "autocomplete",
   "9ee8326c8132871d": "自动搞定",
   "04999b7c7a17727c": "搞定",
   "fdd539ba2fe4dd04": "稍后处理",
@@ -10184,7 +10287,6 @@
   "6f1c7414253a4eeb": "正在恢复会话…",
   "172c38e93cdcebc6": "正在关闭...",
   "f65f3bee24798a3c": "未响应停止",
-  "5274e0fdc6fa45c5": "正在停止…",
   "382039fd6af12147": "正在强制停止…",
   "a1af3dde46a1f1f9": "强制停止智能体",
   "53fefcb6e5f1ac2f": "它没有响应停止。强制停止会结束本轮次并终止智能体的进程，除非有其他工作中的会话共用这些进程。",
@@ -10219,7 +10321,6 @@
   "5280dada1f877583": "分享回复",
   "da64789fe051c23a": "文件",
   "bd1803359fc85c16": "无法打开附件。",
-  "3b3e92c2b7d50036": "使用模板",
   "e67d305ddecc3b56": ["使用 ", ["name"], " 模板"],
   "299fe7df5e9340cb": "引用过长",
   "217aeae84f7e91da": ["最多可选择 ", ["max"], " 个字符进行引用。"],
@@ -10617,6 +10718,7 @@
   "106be1e8dc6f2be8": "引导当前执行",
   "c09ec4b564598a2f": "重新开始",
   "1c536540feb64924": "更新排队消息",
+  "0a669d9783403000": "Open diff",
   "3d99040e64e890ed": "显示完整的 Pi 状态",
   "fb9c21fffbf9a7a4": ["打开智能体，", ["agents"]],
   "da53e8b2e6b0f117": "打开此轮次的子智能体",
@@ -10784,9 +10886,8 @@
   ],
   "9e809b8dff8bb280": "无法召集审查者",
   "44cce1ae2a0c6181": "整理会话…",
-  "662e3aee2fab6995": "自动标为已搞定",
-  "b342eb56e62beedd": "跟随设置",
-  "14d96e3d6fdce978": "从不",
+  "95862f39fbe2b17d": "标记为长期会话",
+  "05455fa0266978c0": "恢复自动收尾",
   "675a7f43fe2f3eea": "重命名",
   "be9c6f9e4e9bd781": "转换为项目",
   "fa50dc5f3097071d": "召集审查者",

@@ -104,9 +104,12 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 ### Remote, mobile & integrations
 
 - [Remote access](./remote-access.md) — T3 Connect, LAN/Tailscale pairing, desktop SSH, multi-route failover, load balancing, and linked environments.
+- [Remote sandboxes](./sandboxes.md) — copy a Git project to a Docker host and monitor agents through your relay.
 - [T3 Connect troubleshooting](./t3-connect-troubleshooting.md) — Diagnosing tunnel, port 7844, DNS, clock, and account errors.
+- [Run agents on Android](./android-local-agents.md) — Experimental local server through Termux.
 - [Mobile notifications](./mobile-notifications.md) — Push alerts, iOS Live Activities/widgets, and Android Live Updates.
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
+- [Share a computer](./computer-sharing.md) — Desktop-to-desktop WebRTC screen sharing with manual or signed-in pairing and optional, locally approved app control.
 - [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to T3 Code over MCP, plus `t3 thread` host scripting.
 - [Secrets](./secrets.md) — 1Password CLI references and private in-thread agent secret cards.
 - [1Password service account](./secrets-1password-service-account.md) — Headless 1Password setup with a service account token.

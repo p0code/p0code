@@ -1737,6 +1737,26 @@
       }
     ]
   ],
+  "9f69d8b638325ac3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used a desktop app ", ["count"], " time"],
+        "other": ["Used a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
+  "557e30ec61b39cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use a desktop app ", ["count"], " time"],
+        "other": ["Tried to use a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
   "44ffe89f0d8b4186": [
     [
       "count",
@@ -4584,6 +4604,20 @@
       }
     ]
   ],
+  "aebb56ab8078f782": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Used a desktop app",
+        "declined": "Declined to use a desktop app",
+        "failed": "Failed to use a desktop app",
+        "inProgress": "Using a desktop app",
+        "other": "Using a desktop app",
+        "stopped": "Stopped using a desktop app"
+      }
+    ]
+  ],
   "b2f4351a8bff7cff": [
     [
       "status",
@@ -5459,6 +5493,7 @@
   "e302d19ce54a659b": "Open a device in the Device panel",
   "23556f5bd5185c9e": "Take a screenshot of the device",
   "0cc9f1ce3cd262ed": "Close a device",
+  "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Run a scheduled task",
   "98523561eba124b7": "Manage queued messages",
   "d2979ed0d123c217": "Handle pending questions",
@@ -6727,9 +6762,12 @@
   "82d9625338708d43": "Open Settings",
   "01b45ad6a6f25940": "Invalid QR code",
   "67fd501fd7aa6a46": "Scanned QR code was not recognized.",
+  "634c3bf3256ddea8": "Enter the pairing code from your machine.",
+  "877d23da0f53cfc1": "Could not connect. Check the server address and try again.",
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
   "151bdbc3fd1566aa": "Add environment",
   "9f6b439458af058c": "Connecting",
+  "7faad0b047fe4aa9": "Scan QR code",
   "85a52700c61c0ced": "Address",
   "0c883e0c85fa0dc2": "Code",
   "1beaf4a85c14844b": "Pairing code",
@@ -6738,8 +6776,8 @@
     ["environment"],
     ", in its Settings → Sharing & access or with `p0 auth pairing create`, and enter it here."
   ],
-  "db241d2806290873": "For machines on your local network or tailnet. The machine keeps its own provider credentials.",
-  "7faad0b047fe4aa9": "Scan QR code",
+  "9f250ad113f81dc9": "Enter a local address, tailnet address, or your machine’s public HTTPS address on a self-hosted relay.",
+  "54696ff0d5fe1b8e": "Connect",
   "fe7ed9a799b19956": ["Scan the code from ", ["command"], " or desktop Connections settings"],
   "b39cfcc77695cca9": "Or enter it",
   "5aecefdf7630f733": "Tap to scan",
@@ -6866,6 +6904,22 @@
   "ce6c43fc58d4ca75": "Pin the ACME account with CAA to protect traffic from a relay without DNS control. A DNS operator can remove the pin; Certificate Transparency reveals issuance. Run your own relay to avoid a third party.",
   "3b6aca835ffe83bd": "Share agent access",
   "0bc1ba89a5ef05c8": "Expose a local port",
+  "e50e210f7e31fc0e": "Sign-in failed or expired. Try again or use a pairing link.",
+  "3787f9724b86c44f": "Approve this phone on the computer, then select it again.",
+  "e779db01d77b9a42": [
+    "T3 Connect rejected automatic pairing for this sign-in. Use a pairing code or pairing link from ",
+    ["machine"],
+    " instead."
+  ],
+  "2f2ec070b598e173": "Could not connect. Check that the machine is online.",
+  "bc0516fdf4184f7f": ["Confirm code ", ["code"], " in your browser ↗"],
+  "99ac7f6f34647da3": "Could not open the browser.",
+  "f0685156fe638c7d": "Sign in with T3 Connect",
+  "55deb73d09aefc3a": "Waiting for approval…",
+  "2972f2817ea47c52": "Connecting…",
+  "417ddc983a78ec9f": "Unofficial T3 Connect",
+  "58da8ea3d3c5db27": "Find machines on your T3 account. This optional route uses Clerk and T3 services. Traffic through Cloudflare is not end-to-end encrypted.",
+  "425a5a565550eb1c": "No machines linked to this account.",
   "6709f3d2bb833134": "Reconnecting",
   "6ab64ac5ef3524e8": "Scanned QR code did not contain a pairing URL.",
   "98ea6718b81be04d": ["Permissions have changed for ", ["environment"]],
@@ -7103,6 +7157,9 @@
     ]
   ],
   "8b479a8cc85ec5d8": "Search threads",
+  "0f972cada173c581": "Connect to p0code",
+  "d4159128c376ad8e": "Scan a QR code or enter your server address to see your projects and threads here.",
+  "72cc77d395f94972": "Connect a server",
   "265b5694c307f960": "Searching thread messages…",
   "0a92a01bc45dbf9e": ["Looking for \"", ["query"], "\" in messages."],
   "4fb8f22ba6bb3b31": "Search failed",
@@ -7590,6 +7647,29 @@
   "94085cbbb38a0351": "Make pane wider",
   "d80ba0b64baf79e6": "Make pane narrower",
   "8451b629b604f32b": [["width"], " points wide"],
+  "0625cd2b29ca5f95": "Waiting for permission…",
+  "3c349706fe4ae45a": "Allow it in Android settings under p0code's permissions.",
+  "9d333011719a4edc": "Starting the server in Termux…",
+  "cf24b44d5e8cf8f4": "p0 is not installed in Termux yet. Run the setup command first.",
+  "f58ec0cd8e3ed8a4": "The server did not answer. Its log is p0-local.log in Termux's temporary folder.",
+  "05d63a577f42decc": "The server on port 3773 does not match this Termux installation.",
+  "4d3a72aa54830f8c": "Could not create a pairing code.",
+  "5274e0fdc6fa45c5": "Stopping…",
+  "801b6eafa56ebcde": "No running p0code server found.",
+  "d8eca5a03471fa48": "Copying…",
+  "e5dcc7d9380d8589": "Copied. Paste it into Termux and wait for it to finish.",
+  "c3d8d2c3bec5635f": "Set up",
+  "5697b90eeedcc1b5": "Get Termux ↗",
+  "14a554bfd8d3c284": "Copy setup",
+  "cafbbd2ed628cd2c": "Open Termux",
+  "e3a5c7137192203e": "Allow Termux commands",
+  "ead9a84d51529957": "Start and connect",
+  "ca015ca86dc13732": "Stop local server",
+  "12622dfa410835ff": "Run agents on this phone",
+  "446d1512a714699f": "Experimental. Runs the p0code server and its agents inside Termux, in a Debian system from proot-distro. Agents get what Termux can reach, not this app. The server only listens on this phone.",
+  "c23516e9780256a8": "Install Termux from GitHub or F-Droid, then come back here.",
+  "c66250ba9de72a36": "1. Copy the setup command, paste it into Termux, and let it finish. It installs Debian and p0, and enables external commands for apps with Termux permission. Sign in to your provider inside Debian with proot-distro login p0code.",
+  "2a2dd2e67817dc24": "2. Allow p0code to run commands in Termux.",
   "d3f64b38320167b5": "Project already exists",
   "cbb42841a3261502": [["title"], " is still archived. Try again later."],
   "f5e7433b460e2114": "Project not added",
@@ -9593,7 +9673,6 @@
   "0f76020eb2fe072e": ["Sign in to ", ["provider"]],
   "6807a49afa0a3a1a": "Sign in with",
   "d2c60c72dce56502": "Sign in",
-  "54696ff0d5fe1b8e": "Connect",
   "ee2a86b9e8fc959c": ["Connect to ", ["provider"]],
   "19c9f7874920b6af": "Terminal response",
   "589f0207741dde84": "Send response",
@@ -9739,6 +9818,7 @@
   "ee3624f690dee81b": "Run now",
   "fd18f42dccbb6610": "Delete task?",
   "8e922e5211799412": ["Actions for ", ["title"]],
+  "3b3e92c2b7d50036": "Use template",
   "8dcb8bfee463ca18": [
     "Filter ",
     {
@@ -9765,6 +9845,7 @@
       "v": "v"
     }
   ],
+  "a36c546f930bd744": "Start from an example",
   "ad3fe30b154b130f": "Threads",
   "e6535d88f90039cc": "Inherit",
   "daf7725a67ee91fe": "Use the repository's t3.json, or initialize recursively.",
@@ -9792,6 +9873,8 @@
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "9e55b6c92558a29b": "In Auto mode, send approval prompts to the server’s reviewer. It can approve once or leave the decision to you.",
   "365cb102c8574698": "Set P0CODE_PERMISSION_REVIEWER to a trusted executable on the server and restart it.",
+  "ab8c13ed56c1c28b": "Suggest next prompt",
+  "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "Preview browser",
   "cc274ca68179cb42": "Agent browser access",
   "f10b70ce3d236ea6": "Allow agents to use the in-app preview browser.",
@@ -9948,6 +10031,8 @@
   "eaa192350a5a77de": "Fast worktree checkout",
   "852caba091be79ab": "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "bfe8496c33b2169d": "Background compaction",
+  "889c35cc22f62748": "MCP gateway",
+  "62fc2b448b386860": "Agents reach HTTP MCP servers through p0code, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
   "053874d81eaeaa89": "Usage limits",
   "0b9bf3c26e587da8": "Resume after usage limits",
   "537b13fd9a0e132a": "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
@@ -9982,6 +10067,7 @@
   "75aebd806f505fd2": "Could not download the model",
   "2a1064967909956d": "Could not select the model",
   "d3d4ee48c1a1c271": "Could not cancel the download",
+  "eeb001ea5e6cefc8": "Could not unload the model",
   "43585b71a2f6edd2": "Verifying download…",
   "97e8846a95676d83": [["percent"], "% downloaded · Tap to cancel"],
   "ad4b2266be8e33a7": [["model"], " download progress"],
@@ -9991,6 +10077,11 @@
   "d43bc620c41b02e2": ["Local model · ", ["size"]],
   "267814be0b7b15ce": "No model installed · Choose one to download",
   "782933c101bfbfda": ["No model installed · Add one using ", ["product"], " on ", ["environment"]],
+  "dc6f407ba5e69d41": "Model memory",
+  "4e571ddcd370f1fc": "Unload now",
+  "64b7380f4187297c": "The speech engine is busy.",
+  "0f9626425493a0bf": "No speech model is loaded.",
+  "7a04546cd84a02fd": "The model reloads the next time you transcribe.",
   "9a31254219130c6a": [
     {
       "i": 1,
@@ -10131,6 +10222,15 @@
     ]
   ],
   "bbc2ccfdd524131e": ["Next run ", ["date"], " at ", ["time"]],
+  "e28153207f21dbf5": "Daily at 02:00",
+  "c7ad0565a997b609": "Nightly dependency check",
+  "a9578aef80c2bf95": "Update outdated dependencies and open a PR if tests pass.",
+  "e8026bc1ecebaeb9": "Weekdays at 09:30",
+  "6e3e60deba762662": "Triage new issues",
+  "4d9fd9a664938601": "Label and summarize issues opened since yesterday.",
+  "3a213909e52af774": "Every 6 hours",
+  "6cb54d08789d796f": "Watch flaky tests",
+  "0b56144cfba079e9": "Rerun the flaky suite and report tests that failed twice.",
   "d29aa6295b2ed960": "sign in",
   "15368ca423bc9cd5": "sign out",
   "d84e696bb1658803": "login",
@@ -10235,6 +10335,9 @@
   "be92b27f88d00bca": "response streaming",
   "42fe2a15ae1a545c": "preview browser",
   "1bc077d73c9484de": "browser access",
+  "df8a013dbb54d56e": "suggest next prompt",
+  "a68b70b8c6e78dfc": "tab complete",
+  "04e194d3cc7ae81e": "autocomplete",
   "9ee8326c8132871d": "auto-settle",
   "04999b7c7a17727c": "settle",
   "fdd539ba2fe4dd04": "snooze",
@@ -10964,7 +11067,6 @@
   "6f1c7414253a4eeb": "Un-settling...",
   "172c38e93cdcebc6": "Dismissing...",
   "f65f3bee24798a3c": "Not responding to Stop",
-  "5274e0fdc6fa45c5": "Stopping…",
   "382039fd6af12147": "Force stopping...",
   "a1af3dde46a1f1f9": "Force stop the agent",
   "53fefcb6e5f1ac2f": "It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.",
@@ -10999,7 +11101,6 @@
   "5280dada1f877583": "Share response",
   "da64789fe051c23a": "File",
   "bd1803359fc85c16": "The attachment could not be opened.",
-  "3b3e92c2b7d50036": "Use template",
   "e67d305ddecc3b56": ["Use ", ["name"], " template"],
   "299fe7df5e9340cb": "Quote is too long",
   "217aeae84f7e91da": ["Select up to ", ["max"], " characters to cite."],
@@ -11406,6 +11507,7 @@
   "106be1e8dc6f2be8": "Steer",
   "c09ec4b564598a2f": "Restart",
   "1c536540feb64924": "Update queued message",
+  "0a669d9783403000": "Open diff",
   "3d99040e64e890ed": "Shows the full Pi status",
   "fb9c21fffbf9a7a4": ["Open agents, ", ["agents"]],
   "da53e8b2e6b0f117": "Opens this turn's subagents",
@@ -11586,9 +11688,8 @@
   ],
   "9e809b8dff8bb280": "Could not convene judges",
   "44cce1ae2a0c6181": "Arrange threads…",
-  "662e3aee2fab6995": "Auto-settle behavior",
-  "b342eb56e62beedd": "Follow settings",
-  "14d96e3d6fdce978": "Never",
+  "95862f39fbe2b17d": "Mark as long-running",
+  "05455fa0266978c0": "Resume auto-settle",
   "675a7f43fe2f3eea": "Rename",
   "be9c6f9e4e9bd781": "Turn into project",
   "fa50dc5f3097071d": "Convene judges",

@@ -5,6 +5,7 @@ import {
   ModelSelection,
   TrimmedNonEmptyString,
   ThreadId,
+  ProviderInstanceId,
   RunId,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2WorkflowOrigin,
@@ -217,7 +218,26 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
   // A linked environment's handoff calls this; nothing else is offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
+const ThreadSwitchAccountTool = Tool.make("t3_thread_switch_account", {
+  description:
+    "Switch an idle local Claude, Codex or Antigravity account. Preserve model and options. Requires full access and Labs consent, plus outside-client consent for direct MCP clients.",
+  parameters: Schema.Struct({ threadId: ThreadId, accountId: ProviderInstanceId }),
+  success: Schema.Struct({ threadId: ThreadId, accountId: ProviderInstanceId }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    ...shared.dependencies,
+    ProviderRegistry.ProviderRegistry,
+    ManagedProjectFolders.ManagedProjectFolders,
+  ],
+})
+  .annotate(Tool.Title, "Switch thread account")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false);
+
 export const ProjectToolkit = Toolkit.make(
+  ThreadSwitchAccountTool,
   ThreadLaunchTool,
   ThreadImportTool,
   ProjectListTool,

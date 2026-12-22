@@ -1,0 +1,4 @@
+{
+  "platforms": ["android"],
+  "android": { "modules": ["dev.p0code.connect.P0ConnectModule"] }
+}

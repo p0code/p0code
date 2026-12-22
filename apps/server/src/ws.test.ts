@@ -155,6 +155,7 @@ import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
+import * as ScreenShareRelay from "./screenShare/ScreenShareRelay.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
@@ -1151,7 +1152,8 @@ it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
       for (let index = 0; index < filtered; index++) yield* insert(child.id, true);
       let wake = isLiveWake ? 0 : yield* work("Working");
       const highWater = yield* store.latestApplicationSequence;
-      yield* publish(0);
+      // Leave the log cold in the stored-event case, as after a server restart.
+      if (mode !== "events") yield* publish(0);
 
       let again = 0;
       const items = yield* subscribeOrchestrationV2Shell({
@@ -1661,6 +1663,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
+  ScreenShareRelay.layer,
   Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
   Layer.mock(PeerClientPairing.PeerClientPairing)({}),
   Layer.mock(ThreadHandoff.ThreadHandoff)({}),

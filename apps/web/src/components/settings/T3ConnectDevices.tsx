@@ -25,7 +25,7 @@ import { EnvironmentRow } from "./EnvironmentRow";
 /**
  * Rows for the machines on the bridge's T3 Connect account that this app has not saved, shown
  * in the Environments list. Connect has the bridge fetch a pairing code from the machine and
- * redeems it; when that fails the add dialog opens on the machine's address for a code by hand.
+ * redeems it. Manual pairing opens the add dialog only when explicitly selected.
  */
 export function T3ConnectDeviceRows({
   savedEnvironmentIds,
@@ -41,14 +41,17 @@ export function T3ConnectDeviceRows({
   const redeem = useAtomCommand(connectPairing, { reportFailure: false });
   const [connecting, setConnecting] = useState<EnvironmentId | null>(null);
 
+  const [failures, setFailures] = useState<ReadonlyMap<EnvironmentId, string>>(new Map());
+
   const connect = async (device: BridgeDevice) => {
-    const prefill = {
-      environmentId: device.environmentId,
-      label: device.label,
-      host: device.httpBaseUrl,
-    };
-    if (bridgeEnvironmentId === null) return onPair(prefill);
+    if (bridgeEnvironmentId === null) return;
     setConnecting(device.environmentId);
+    setFailures((previous) => {
+      if (!previous.has(device.environmentId)) return previous;
+      const next = new Map(previous);
+      next.delete(device.environmentId);
+      return next;
+    });
     const code = await requestCode({
       environmentId: bridgeEnvironmentId,
       input: { environmentId: device.environmentId },
@@ -64,13 +67,11 @@ export function T3ConnectDeviceRows({
     }
     if (isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
-    toastManager.add({
-      type: "warning",
-      title: gt`Pair with a code instead`,
-      description:
-        failure instanceof Error ? (thrownErrorMessage(failure, m) ?? failure.message) : undefined,
-    });
-    onPair(prefill);
+    const message =
+      failure instanceof Error
+        ? (thrownErrorMessage(failure, m) ?? failure.message)
+        : gt`Automatic pairing failed. Retry or use a pairing code from the other machine.`;
+    setFailures((previous) => new Map(previous).set(device.environmentId, message));
   };
 
   if (!signedIn) return null;
@@ -92,6 +93,13 @@ export function T3ConnectDeviceRows({
         kind={resolveEnvironmentMachineKind(null)}
         label={device.label}
         dimmed={!device.online}
+        detail={
+          failures.has(device.environmentId) && (
+            <p role="alert" className="mt-1 text-xs text-muted-foreground">
+              {failures.get(device.environmentId)}
+            </p>
+          )
+        }
         subtitle={
           <span className="min-w-0 truncate">
             {[
@@ -106,9 +114,29 @@ export function T3ConnectDeviceRows({
           size="xs"
           variant="outline"
           disabled={connecting !== null}
+          onClick={() =>
+            onPair({
+              environmentId: device.environmentId,
+              label: device.label,
+              host: device.httpBaseUrl,
+            })
+          }
+        >
+          {gt`Pair with code`}
+        </Button>
+        <Button
+          size="xs"
+          variant={failures.has(device.environmentId) ? "ghost-muted" : "outline"}
+          disabled={connecting !== null || bridgeEnvironmentId === null}
           onClick={() => void connect(device)}
         >
-          {connecting === device.environmentId ? <Spinner size="sm" /> : gt`Connect`}
+          {connecting === device.environmentId ? (
+            <Spinner size="sm" />
+          ) : failures.has(device.environmentId) ? (
+            gt`Retry`
+          ) : (
+            gt`Connect`
+          )}
         </Button>
       </EnvironmentRow>
     ));

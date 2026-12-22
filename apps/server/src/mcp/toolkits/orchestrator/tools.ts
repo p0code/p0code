@@ -287,8 +287,7 @@ const CreateThreadsTool = Tool.make("create_threads", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ThreadListTool = Tool.make("t3_thread_list", {
-  description:
-    "List threads newest first, in one project or with `allProjects`. Page with `cursor`.",
+  description: "Newest first by project or `allProjects`.",
   parameters: OrchestratorMcpThreadListInput,
   success: OrchestratorMcpThreadListResult,
   failure: OrchestratorMcpFailure,

@@ -331,6 +331,25 @@ describe("resolveAutoSettlementAt", () => {
     ).toEqual(at(-1_000));
   });
 
+  it("keeps a long-running thread open after closure, merge or inactivity", () => {
+    const input = {
+      thread: shell({ autoSettleDisabledAt: at(-50) }),
+      nowMs: NOW_MS + 30 * DAY_MS,
+      autoSettleAfterDays: 1,
+      autoSettleOnMerge: true,
+    };
+    for (const pullRequest of [
+      null,
+      { state: "closed" as const, closedAt: DateTime.formatIso(at(-1)) },
+      { state: "merged" as const, mergedAt: DateTime.formatIso(at(-1)) },
+    ]) {
+      expect(ThreadSettlementService.resolveAutoSettlementAt({ ...input, pullRequest })).toBeNull();
+      expect(
+        ThreadSettlementService.resolveAutoSettlementAt({ ...input, thread: shell(), pullRequest }),
+      ).not.toBeNull();
+    }
+  });
+
   it("settles on merge only after the user's last action and preserves the activity time", () => {
     const thread = shell({
       latestUserMessageAt: at(-2 * 60 * 60 * 1_000),

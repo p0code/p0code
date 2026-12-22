@@ -228,6 +228,20 @@ export const hiddenFromOutsideClients = (): boolean => {
   return scope === undefined || scope.thread !== undefined;
 };
 
+/**
+ * A client signed in from outside a thread that is directly connected (not a linked environment), approved
+ * for full access, with no narrower mode, ceiling or Plan request.
+ */
+export const isDirectFullAccessOutsideClient = (scope: McpInvocationScope): boolean => {
+  const client = scope.client;
+  if (scope.thread !== undefined || client === undefined || client.linked === true) return false;
+  if (scope.runtimeModeCeiling !== undefined && scope.runtimeModeCeiling !== "full-access") {
+    return false;
+  }
+  const modes = clientModeCeiling(client);
+  return modes.runtimeMode === "full-access" && modes.interactionMode === "default";
+};
+
 /** `hiddenFromOutsideClients`, and hidden from a thread whose provider cannot hold for background work. */
 export const hiddenWithoutBackgroundWait = (): boolean => {
   const fiber = Fiber.getCurrent();

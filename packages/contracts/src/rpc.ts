@@ -156,6 +156,12 @@ import {
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
 import {
+  ScreenShareDelivery,
+  ScreenShareRelayError,
+  ScreenShareSendInput,
+  ScreenShareSubscribeInput,
+} from "./screenShare.ts";
+import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
   ChatGptImportProfileInput,
@@ -793,6 +799,8 @@ export const WS_METHODS = {
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
+  screenShareSubscribe: "screenShare.subscribe",
+  screenShareSend: "screenShare.send",
   threadHandoffOptions: "threadHandoff.options",
   threadHandoffStart: "threadHandoff.start",
   threadHandoffCancel: "threadHandoff.cancel",
@@ -909,6 +917,7 @@ export const WS_METHODS = {
   t3ConnectPair: "t3Connect.pair",
 
   deployOverview: "deploy.overview",
+  deployProviderChanges: "deploy.providerChanges",
   deployLink: "deploy.link",
   deployCliStatus: "deploy.cliStatus",
   deployCliLogin: "deploy.cliLogin",
@@ -1427,6 +1436,19 @@ const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, 
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
 });
 
+// Screen-share signalling: the stream ends when the session does, or when sharing is disabled.
+const WsScreenShareSubscribeRpc = Rpc.make(WS_METHODS.screenShareSubscribe, {
+  payload: ScreenShareSubscribeInput,
+  success: ScreenShareDelivery,
+  error: Schema.Union([ScreenShareRelayError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsScreenShareSendRpc = Rpc.make(WS_METHODS.screenShareSend, {
+  payload: ScreenShareSendInput,
+  error: Schema.Union([ScreenShareRelayError, EnvironmentAuthorizationError]),
+});
+
 const WsServerGetSettingsRpc = Rpc.make(WS_METHODS.serverGetSettings, {
   payload: Schema.Struct({}),
   success: ServerSettings,
@@ -1876,6 +1898,12 @@ const WsDeployCliInstallRpc = Rpc.make(WS_METHODS.deployCliInstall, {
   payload: DeployCliInput,
   success: DeployCliStatus,
   error: DeployRpcError,
+});
+const WsDeployProviderChangesRpc = Rpc.make(WS_METHODS.deployProviderChanges, {
+  payload: Schema.Struct({}),
+  success: Schema.String,
+  error: EnvironmentAuthorizationError,
+  stream: true,
 });
 const WsDeployOverviewRpc = Rpc.make(WS_METHODS.deployOverview, {
   payload: Schema.Struct({ includeOtherProfiles: Schema.optionalKey(Schema.Boolean) }),
@@ -3428,6 +3456,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,
   WsPeerLinksAnswerRequestRpc,
+  WsScreenShareSubscribeRpc,
+  WsScreenShareSendRpc,
   WsPeerLinksSubscribeThreadRpc,
   WsPeerLinksThreadHistoryPageRpc,
   WsPeerLinksThreadItemRpc,
@@ -3525,6 +3555,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsT3ConnectListDevicesRpc,
   WsT3ConnectPairRpc,
   WsDeployOverviewRpc,
+  WsDeployProviderChangesRpc,
   WsDeployLinkRpc,
   WsDeployCliStatusRpc,
   WsDeployCliLoginRpc,

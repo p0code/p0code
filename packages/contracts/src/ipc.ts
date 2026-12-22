@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
+import type { ScreenShareRelayCommand, ScreenShareRelayEvent } from "./screenShare.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
 import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -1209,6 +1210,15 @@ export interface DesktopBridge {
     listener: (activity: DesktopComputerUseActivity | null) => void,
   ) => () => void;
   stopComputerUse?: (threadId: string) => void;
+  /**
+   * Screen-share relay signalling between the desktop share panel and this renderer's
+   * authenticated environment connection. Signals only; no credentials cross this bridge.
+   */
+  screenShareRelay?: {
+    setReady: (ready: boolean) => Promise<void>;
+    emit: (event: ScreenShareRelayEvent) => Promise<void>;
+    onCommand: (listener: (command: ScreenShareRelayCommand) => void) => () => void;
+  };
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   getAppBranding: () => DesktopAppBranding | null;

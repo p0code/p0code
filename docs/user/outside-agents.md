@@ -101,6 +101,9 @@ p0code.
   `projectId` or `threadId`.
 - To list threads across projects, call `t3_thread_list` with
   `allProjects: true`, or use `t3_thread_search`.
+- A directly connected full-access client can call `t3_thread_switch_account` only when the
+  machine also enables both account-switching Labs settings. See
+  [Switch another thread’s account](./agent-account-switching.md).
 
 ## Claude Code
 
@@ -192,6 +195,13 @@ field replacement or scroll needs local confirmation. Stopping prevents
 further actions. An action already sent to the app may still complete.
 Access ends when the thread's turn ends or after 90 seconds of inactivity.
 
+Every provider that runs with p0code's MCP tools can use it, including
+Claude, OpenCode models such as DeepSeek, and ACP agents. Agents that load
+tools on demand find it with `tool_search`. The work log shows each call as
+**Use a desktop app**. A thread in Plan mode may start a session, take
+snapshots and stop, but cannot press, fill or scroll until you switch it
+back to Default mode.
+
 For an outside agent such as OpenClaw, use the direct MCP connection above
 if the client supports it. Only a directly connected full-access client can
 request computer use. Full access grants other permissions across the
@@ -202,3 +212,5 @@ This requires the local desktop backend and OS accessibility access.
 The tool uses native accessibility controls. Apps that only draw pixels
 or do not expose labeled controls may have limited support. It does not
 provide screenshots, global keystrokes or arbitrary mouse coordinates.
+To view or control another desktop client through a sharing panel, see
+[Share a computer](./computer-sharing.md).

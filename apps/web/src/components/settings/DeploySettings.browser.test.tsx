@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import * as Cause from "effect/Cause";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import {
   AccountProfileId,
@@ -11,6 +12,7 @@ import {
   ThreadId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type PluginInfo,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -88,8 +90,16 @@ const mocks = vi.hoisted(() => ({
   agentInstances: null as ReadonlyArray<ServerProvider> | null,
   cliStatus: null as DeployCliStatus | null,
   cliLogin: null as DeployCliLoginEvent | null,
+  cliStatusInputs: [] as Array<unknown>,
+  cliLoginInputs: [] as Array<unknown>,
   commandCalls: [] as Array<{ readonly name: string; readonly input: unknown }>,
   refreshCalls: [] as Array<string>,
+  plugins: [] as ReadonlyArray<PluginInfo>,
+  canManagePlugins: true,
+  setEnabledResponse: null as
+    | { readonly _tag: "Success"; readonly value: { readonly plugins: ReadonlyArray<PluginInfo> } }
+    | { readonly _tag: "Failure"; readonly cause: unknown }
+    | null,
   linkResponse: {
     _tag: "Success" as const,
     value: {
@@ -132,6 +142,26 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const allowLink = Atom.make(true);
+const allowPlugins = Atom.make(true);
+const denyPlugins = Atom.make(false);
+
+vi.mock("../../state/server", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../state/server")>();
+  return {
+    ...original,
+    serverEnvironment: {
+      ...original.serverEnvironment,
+      plugins: () => {
+        if (!mocks.canManagePlugins) throw new Error("Unexpected plugin subscription");
+        return { __query: "plugins" };
+      },
+      pluginsSetEnabled: {
+        __name: "pluginsSetEnabled",
+        permissionAtom: () => (mocks.canManagePlugins ? allowPlugins : denyPlugins),
+      },
+    },
+  };
+});
 
 vi.mock("../../state/deploy", () => {
   const makeCommand = (name: string) => ({
@@ -149,8 +179,14 @@ vi.mock("../../state/deploy", () => {
       domains: () => ({ __query: "domains" }),
       discover: () => ({ __query: "discover" }),
       logs: () => ({ __query: "logs" }),
-      cliStatus: () => ({ __query: "cli-status" }),
-      cliLogin: () => ({ __query: "cli-login" }),
+      cliStatus: (arg?: { readonly input?: unknown }) => {
+        mocks.cliStatusInputs.push(arg?.input);
+        return { __query: "cli-status" };
+      },
+      cliLogin: (arg?: { readonly input?: unknown }) => {
+        mocks.cliLoginInputs.push(arg?.input);
+        return { __query: "cli-login" };
+      },
       cliLoginPermissions: makeCommand("cli-login"),
       cliInstall: makeCommand("cli-install"),
       link: makeCommand("link"),
@@ -167,7 +203,10 @@ vi.mock("../../state/deploy", () => {
 });
 
 vi.mock("../../state/query", () => ({
-  useEnvironmentQueryRefresh: () => ({ refresh: () => {}, isPending: () => false }),
+  useEnvironmentQueryRefresh: (atom: { readonly __query?: string } | null) => ({
+    refresh: () => mocks.refreshCalls.push(`${atom?.__query}-refresh`),
+    isPending: () => false,
+  }),
   useEnvironmentQueryRefreshIfShown: () => (atom: { readonly __query?: string }) =>
     mocks.refreshCalls.push(`${atom.__query}-if-shown`),
   useEnvironmentQuery: (
@@ -183,6 +222,14 @@ vi.mock("../../state/query", () => ({
         isPending: false,
         isSuccess: true,
         refresh: () => mocks.refreshCalls.push("overview"),
+      };
+    }
+    if (atom?.__query === "plugins") {
+      return {
+        data: { plugins: mocks.plugins },
+        error: null,
+        isPending: false,
+        refresh: () => {},
       };
     }
     if (atom?.__query === "cli-status" || atom?.__query === "cli-login") {
@@ -243,6 +290,9 @@ vi.mock("../../state/use-atom-command", () => ({
       mocks.commandCalls.push({ name, input: arg.input });
       if (name === "start") return mocks.startResponse;
       if (name === "link") return mocks.linkResponse;
+      if (name === "pluginsSetEnabled") {
+        return mocks.setEnabledResponse ?? { _tag: "Success" as const, value: { plugins: [] } };
+      }
       if (name === "rollback") {
         return { _tag: "Success" as const, value: { deploymentId: "dpl-prev" } };
       }
@@ -318,8 +368,13 @@ function setup(overview: DeployOverview = OVERVIEW, overviewAll: DeployOverview 
   mocks.agentInstances = null;
   mocks.cliStatus = null;
   mocks.cliLogin = null;
+  mocks.cliStatusInputs = [];
+  mocks.cliLoginInputs = [];
   mocks.commandCalls = [];
   mocks.refreshCalls = [];
+  mocks.plugins = [];
+  mocks.canManagePlugins = true;
+  mocks.setEnabledResponse = null;
   mocks.linkResponse = {
     _tag: "Success",
     value: {
@@ -331,6 +386,50 @@ function setup(overview: DeployOverview = OVERVIEW, overviewAll: DeployOverview 
     },
   };
 }
+
+const bundledPlugin = (
+  id: string,
+  name: string,
+  state: PluginInfo["state"],
+  message: string | null = null,
+): PluginInfo => ({
+  manifest: {
+    id: PluginId.make(id),
+    name,
+    description: `${name} deploys.`,
+    version: "1.0.0",
+    unofficial: false,
+    externalServices: [],
+    capabilities: ["deploy:provider"],
+    httpRoutes: [],
+  },
+  origin: "bundled",
+  enabled: state !== "disabled",
+  state,
+  message,
+});
+
+const offDokploy: DeployOverview = {
+  ...EMPTY_OVERVIEW,
+  providers: [
+    {
+      pluginId: PluginId.make("dokploy"),
+      label: "Dokploy",
+      icon: null,
+      running: false,
+      origin: "plugin",
+    },
+  ],
+};
+
+const dockerProvider = (running: boolean): DeployOverview["providers"][number] => ({
+  pluginId: PluginId.make("docker"),
+  label: "Docker",
+  icon: "container",
+  running,
+  origin: "plugin",
+  singleAccount: true,
+});
 
 describe("DeploySettingsPanel", () => {
   it("shows an empty state and keeps unavailable providers in the picker", async () => {
@@ -357,7 +456,7 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("link", { name: "Plugins" })).toBeVisible();
   });
 
-  it("does not preselect a linked provider, marks it Linked, and disables single-account ones", async () => {
+  it("does not preselect a linked provider, groups existing connections separately, and disables single-account ones", async () => {
     setup({
       ...EMPTY_OVERVIEW,
       activeProfileId: WORK,
@@ -395,12 +494,19 @@ describe("DeploySettingsPanel", () => {
     expect(indexOf("Cloudflare")).toBeGreaterThan(-1);
     expect(indexOf("Cloudflare")).toBeLessThan(indexOf("Vercel"));
     await expect.element(dialog.getByRole("radio", { name: /Vercel/ })).toBeEnabled();
-    await expect.element(dialog.getByText("Linked").first()).toBeVisible();
+    await expect.element(dialog.getByRole("heading", { name: "Hosting services" })).toBeVisible();
+    await expect.element(dialog.getByRole("heading", { name: "Already linked" })).toBeVisible();
+    await expect.element(dialog.getByText("Deploy to Cloudflare with Wrangler")).toBeVisible();
+    expect(dialog.getByText("Linked", { exact: true }).elements()).toHaveLength(0);
+    await userEvent.click(dialog.getByRole("radio", { name: /Cloudflare/ }));
+    await expect
+      .element(dialog.getByRole("button", { name: "Next with Cloudflare" }))
+      .toBeEnabled();
     await expect.element(dialog.getByText("Add another account")).toBeVisible();
     await expect
       .element(dialog.getByRole("radio", { name: /Remote server \(SSH\)/ }))
       .toBeDisabled();
-    await expect.element(dialog.getByText("Already linked")).toBeVisible();
+    await expect.element(dialog.getByText("Only one connection is supported")).toBeVisible();
   });
 
   it("marks a provider linked only in another profile when Show all is on", async () => {
@@ -452,7 +558,111 @@ describe("DeploySettingsPanel", () => {
     await expect
       .element(dialog.getByRole("radio", { name: /Remote server \(SSH\)/ }))
       .toBeDisabled();
-    await expect.element(dialog.getByText("Already linked")).toBeVisible();
+    await expect.element(dialog.getByText("Only one connection is supported")).toBeVisible();
+  });
+
+  it("explains a turned-off bundled plugin and turns it on from the wizard", async () => {
+    setup(offDokploy);
+    mocks.plugins = [bundledPlugin("dokploy", "Dokploy", "disabled")];
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    await expect.element(dialog.getByText("Turned off. Select it to turn it on.")).toBeVisible();
+    await userEvent.click(dialog.getByRole("radio", { name: /Dokploy/ }));
+    await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Turn on Dokploy" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "pluginsSetEnabled",
+      input: { pluginId: PluginId.make("dokploy"), enabled: true },
+    });
+    expect(mocks.refreshCalls).toContain("overview-refresh");
+  });
+
+  it("shows why a bundled plugin failed to turn on", async () => {
+    setup(offDokploy);
+    mocks.plugins = [bundledPlugin("dokploy", "Dokploy", "disabled")];
+    mocks.setEnabledResponse = {
+      _tag: "Success",
+      value: { plugins: [bundledPlugin("dokploy", "Dokploy", "failed", "Port in use.")] },
+    };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    await userEvent.click(dialog.getByRole("radio", { name: /Dokploy/ }));
+    await userEvent.click(dialog.getByRole("button", { name: "Turn on Dokploy" }));
+    await expect.element(dialog.getByRole("alert")).toHaveTextContent("Port in use.");
+    expect(mocks.refreshCalls).not.toContain("overview-refresh");
+  });
+
+  it("keeps a turned-off plugin disabled, with the reason, without plugin permission", async () => {
+    setup(offDokploy);
+    mocks.plugins = [bundledPlugin("dokploy", "Dokploy", "disabled")];
+    mocks.canManagePlugins = false;
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    await expect.element(dialog.getByRole("radio", { name: /Dokploy/ })).toBeDisabled();
+    await expect
+      .element(dialog.getByText("Turned off. Ask someone who can manage plugins to turn it on."))
+      .toBeVisible();
+    expect(dialog.getByRole("button", { name: "Turn on Dokploy" }).elements()).toHaveLength(0);
+  });
+
+  it("lists Docker and offers to turn it on when its plugin is off", async () => {
+    setup({ ...EMPTY_OVERVIEW, providers: [dockerProvider(false)] });
+    mocks.plugins = [bundledPlugin("docker", "Docker", "disabled")];
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
+    await expect.element(dialog.getByRole("button", { name: "Turn on Docker" })).toBeVisible();
+  });
+
+  it("links this machine's Docker Engine without asking for a token", async () => {
+    setup({ ...EMPTY_OVERVIEW, providers: [dockerProvider(true)] });
+    mocks.linkResponse = {
+      _tag: "Success",
+      value: { accountId: "acc-docker", result: { _tag: "linked", accountLabel: "Docker 27" } },
+    };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Docker/ }));
+    expect(dialog.getByRole("button", { name: "Advanced" }).elements()).toHaveLength(0);
+    await userEvent.click(dialog.getByRole("button", { name: "Link Docker" }));
+    await expect.element(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: { pluginId: PluginId.make("docker") },
+    });
+  });
+
+  it("shows why Docker could not be linked", async () => {
+    setup({ ...EMPTY_OVERVIEW, providers: [dockerProvider(true)] });
+    mocks.linkResponse = {
+      _tag: "Failure",
+      cause: Cause.fail(new Error("Docker is not running.")),
+    };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Docker/ }));
+    await userEvent.click(dialog.getByRole("button", { name: "Link Docker" }));
+    await expect.element(dialog.getByRole("alert")).toHaveTextContent("Docker is not running.");
   });
 
   it("uses plugin link fields without hiding the required URL behind Advanced", async () => {
@@ -480,7 +690,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Dokploy" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Dokploy/ }));
     await expect.element(dialog.getByText("Enter your Dokploy URL and API key.")).toBeVisible();
     await expect.element(dialog.getByRole("button", { name: "Link", exact: true })).toBeDisabled();
     await userEvent.fill(dialog.getByLabelText("Dokploy URL"), "https://dokploy.example.com");
@@ -530,7 +740,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Dokploy" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Dokploy/ }));
     await userEvent.fill(dialog.getByLabelText("Dokploy URL"), "https://dokploy.example.com");
     await userEvent.fill(dialog.getByLabelText("API key"), "fixture-key");
     await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
@@ -591,7 +801,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Cloudflare" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Cloudflare/ }));
     await expect
       .element(dialog.getByText("wrangler isn't installed on the deploy host."))
       .toBeVisible();
@@ -610,6 +820,39 @@ describe("DeploySettingsPanel", () => {
       name: "link",
       input: { pluginId: PluginId.make("cloudflare"), token: "test-token" },
     });
+  });
+
+  it("can replace a stale Vercel CLI session after a failed check", async () => {
+    const overview: DeployOverview = {
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("vercel"),
+          label: "Vercel",
+          icon: "triangle",
+          running: true,
+          cliAuth: true,
+        },
+      ],
+    };
+    setup(overview);
+    mocks.cliStatus = { state: "error" };
+    const authorizationUrl = "https://vercel.com/oauth/device?user_code=ABCD-EFGH";
+    mocks.cliLogin = { state: "waiting", authorizationUrl };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Vercel/ }));
+    const signIn = dialog.getByRole("button", { name: "Sign in", exact: true });
+    await expect.element(dialog.getByRole("button", { name: "Check again" })).toBeVisible();
+    await userEvent.click(signIn);
+    await expect
+      .element(dialog.getByRole("link", { name: "Open browser" }))
+      .toHaveAttribute("href", authorizationUrl);
   });
 
   it("starts, cancels and completes sign-in, then shows the linked instance", async () => {
@@ -636,7 +879,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Vercel/ }));
     const signIn = dialog.getByRole("button", { name: "Sign in", exact: true });
     await userEvent.click(signIn);
     await expect
@@ -681,14 +924,117 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Next" }));
-    await expect.element(dialog.getByText("Signed in as Example Team")).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with Vercel/ }));
+    await expect
+      .element(dialog.getByText("The vercel CLI is signed in as Example Team on the deploy host."))
+      .toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Use this account" }));
     expect(mocks.commandCalls).toContainEqual({
       name: "link",
       input: { pluginId: PluginId.make("vercel"), auth: "cli" },
     });
     await expect.element(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Done" }));
+    expect(mocks.refreshCalls).toContain("overview-refresh");
+  });
+
+  it("reconnects an existing CLI account when the host session matches", async () => {
+    setup({
+      ...OVERVIEW,
+      providers: [{ ...OVERVIEW.providers[0]!, cliAuth: true }],
+      accounts: [
+        {
+          ...OVERVIEW.accounts[1]!,
+          auth: "cli",
+          teamId: "team_example",
+          status: { state: "expired", accountLabel: "hwtw", message: "Sign in again." },
+        },
+      ],
+    });
+    mocks.cliStatus = {
+      state: "signed-in",
+      label: "hwtw",
+      teamId: "team_example",
+      matchesAccount: true,
+    };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await expect
+      .element(page.getByText("The vercel CLI is signed in as hwtw on the deploy host."))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Reconnect with this account" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: { accountId: "acc-old", pluginId: PluginId.make("vercel"), auth: "cli" },
+    });
+  });
+
+  it("offers sign-in or a separate account when the host CLI identity differs", async () => {
+    setup({
+      ...OVERVIEW,
+      providers: [{ ...OVERVIEW.providers[0]!, cliAuth: true }],
+      accounts: [{ ...OVERVIEW.accounts[1]!, auth: "cli" }],
+    });
+    mocks.cliStatus = {
+      state: "signed-in",
+      label: "hwtw",
+      teamId: "team_example",
+      matchesAccount: false,
+    };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await expect
+      .element(page.getByText("The vercel CLI is signed in as hwtw, not the account linked here."))
+      .toBeVisible();
+    expect(
+      page.getByRole("button", { name: "Reconnect with this account" }).elements(),
+    ).toHaveLength(0);
+    expect(mocks.cliStatusInputs).toContainEqual({
+      pluginId: PluginId.make("vercel"),
+      accountId: "acc-old",
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Sign in to the linked account" }));
+    expect(
+      mocks.cliLoginInputs.some((input) => {
+        const value = input as { readonly accountId?: string; readonly pluginId?: string };
+        return value.accountId === "acc-old" && value.pluginId === PluginId.make("vercel");
+      }),
+    ).toBe(true);
+  });
+
+  it("adds the mismatched host CLI identity as a separate account without redirecting mappings", async () => {
+    setup({
+      ...OVERVIEW,
+      providers: [{ ...OVERVIEW.providers[0]!, cliAuth: true }],
+      accounts: [{ ...OVERVIEW.accounts[1]!, auth: "cli" }],
+    });
+    mocks.cliStatus = {
+      state: "signed-in",
+      label: "hwtw",
+      teamId: "team_example",
+      matchesAccount: false,
+    };
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add as separate account" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: { pluginId: PluginId.make("vercel"), auth: "cli" },
+    });
+    expect(
+      mocks.commandCalls.some(
+        (call) =>
+          call.name === "link" &&
+          typeof call.input === "object" &&
+          call.input !== null &&
+          "accountId" in call.input,
+      ),
+    ).toBe(false);
+    expect(mocks.commandCalls.some((call) => call.name === "mapProject")).toBe(false);
   });
 
   it("lists each account beside its settings and supports enablement, profiles, rename and sign-out", async () => {

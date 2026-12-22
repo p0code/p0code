@@ -107,6 +107,27 @@ describe("check:changed", () => {
     // A script-only change still builds the app it opens.
     assert.isTrue(decide(["scripts/smoke-desktop-app.ts"], packages, false).outputs.build);
   });
+
+  it("runs the Android connection job for every Android pairing, build and signing source", () => {
+    const packages = readWorkspace();
+    const native = (file: string) => decide([file], packages, false).outputs.mobile_native;
+    for (const file of [
+      "apps/mobile/modules/p0-connect/android/build.gradle",
+      "apps/mobile/modules/p0-local-agent/expo-module.config.json",
+      "apps/mobile/src/features/local-agent/termuxScripts.ts",
+      "apps/mobile/src/features/connection/T3AccountPairing.android.tsx",
+      "apps/mobile/plugins/withStandaloneApk.cjs",
+      "apps/mobile/scripts/build-apk.sh",
+    ]) {
+      assert.isTrue(native(file), file);
+    }
+    for (const file of [
+      "apps/mobile/src/features/settings/SettingsScreen.tsx",
+      "apps/mobile/README.md",
+    ]) {
+      assert.isFalse(native(file), file);
+    }
+  });
 });
 
 // Hooks export GIT_DIR and GIT_INDEX_FILE, and user config or the default

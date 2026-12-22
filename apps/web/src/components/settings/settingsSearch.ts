@@ -595,7 +595,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "blocked-subagents",
     title: msg("Blocked for subagents"),
     to: "/settings/threads",
-    searchTerms: [msg("block deny delegate subagents models accounts providers")],
+    searchTerms: [
+      msg(
+        "block deny delegate subagents models accounts providers OpenCode OpenRouter allowlist exceptions",
+      ),
+    ],
   },
   {
     id: "auto-resume-limited-threads",
@@ -614,6 +618,20 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",
     searchTerms: [msg("beta folders project tree classic sidebar")],
+  },
+  {
+    id: "agent-account-switching",
+    title: msg("Agent account switching"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("beta MCP provider account permission")],
+  },
+  {
+    id: "agent-account-switching-outside-clients",
+    title: msg("Agent account switching for outside clients"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("beta MCP outside external client agent account switching permission")],
   },
   {
     id: "thread-groups",
@@ -728,6 +746,15 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [
       msg("beta alpha simlock callstack simulator emulator ios android pool lease gateway"),
+    ],
+  },
+  {
+    id: "screen-share",
+    title: msg("Screen sharing"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("beta screen share webrtc remote view control computer use viewer host stream sign in"),
     ],
   },
   {
@@ -856,6 +883,12 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Test microphone"),
     to: "/settings/voice",
     searchTerms: [msg("test mic audio playback loopback record input level")],
+  },
+  {
+    id: "notifications-only-when-needed",
+    title: msg("Only when a thread needs you"),
+    to: "/settings/general",
+    searchTerms: [msg("notification sound quiet completion finished approval input failure")],
   },
   {
     id: "transcription-test",

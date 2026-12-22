@@ -1,3 +1,4 @@
+import { openShare } from "../computerUse/ShareWindow.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -344,6 +345,10 @@ export const make = Effect.gen(function* () {
       {
         label: m(msg({ context: "menu bar title" })`View`),
         submenu: [
+          {
+            label: m(msg("Share computer…")),
+            click: () => openShare(environment.path.join(environment.dirname, "share-preload.cjs")),
+          },
           /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app. */
           {
             label: m(msg("Reload")),

@@ -29,6 +29,7 @@ import {
 } from "./methods/localEnvironment.ts";
 import { installNotificationBadge } from "./methods/notificationBadge.ts";
 import * as PreviewIpc from "./methods/preview.ts";
+import * as ScreenShareRelayIpc from "./methods/screenShareRelay.ts";
 import { cancelProviderAuthCallback, receiveProviderAuthCallback } from "./methods/providerAuth.ts";
 import {
   getAdvertisedEndpoints,
@@ -107,6 +108,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* PreviewIpc.installPreviewEventForwarding();
 
   yield* ipc.handle(AppActivationIpc.setReady);
+  yield* ipc.handle(ScreenShareRelayIpc.setReady);
+  yield* ipc.handle(ScreenShareRelayIpc.emit);
   yield* ipc.handle(AppActivationIpc.complete);
   yield* ipc.handle(WebLinksIpc.setReady);
 

@@ -1600,6 +1600,26 @@
       }
     ]
   ],
+  "9f69d8b638325ac3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used a desktop app ", ["count"], " time"],
+        "other": ["Used a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
+  "557e30ec61b39cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use a desktop app ", ["count"], " time"],
+        "other": ["Tried to use a desktop app ", ["count"], " times"]
+      }
+    ]
+  ],
   "44ffe89f0d8b4186": [
     [
       "count",
@@ -4290,6 +4310,20 @@
       }
     ]
   ],
+  "aebb56ab8078f782": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Used a desktop app",
+        "declined": "Declined to use a desktop app",
+        "failed": "Failed to use a desktop app",
+        "inProgress": "Using a desktop app",
+        "other": "Using a desktop app",
+        "stopped": "Stopped using a desktop app"
+      }
+    ]
+  ],
   "b2f4351a8bff7cff": [
     [
       "status",
@@ -5160,6 +5194,7 @@
   "e302d19ce54a659b": "기기 패널에서 기기 열기",
   "23556f5bd5185c9e": "기기 스크린샷 찍기",
   "0cc9f1ce3cd262ed": "기기 닫기",
+  "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "예약된 작업 실행",
   "98523561eba124b7": "대기 중인 메시지 관리",
   "d2979ed0d123c217": "대기 중인 질문 처리",
@@ -6332,9 +6367,12 @@
   "82d9625338708d43": "설정 열기",
   "01b45ad6a6f25940": "잘못된 QR 코드",
   "67fd501fd7aa6a46": "스캔한 QR 코드를 인식할 수 없습니다.",
+  "634c3bf3256ddea8": "컴퓨터에 표시된 페어링 코드를 입력하세요.",
+  "877d23da0f53cfc1": "연결할 수 없습니다. 서버 주소를 확인하고 다시 시도하세요.",
   "5cfe84c84ebab779": [["environment"], "에 연결"],
   "151bdbc3fd1566aa": "환경 추가",
   "9f6b439458af058c": "연결 중",
+  "7faad0b047fe4aa9": "QR 코드 스캔",
   "85a52700c61c0ced": "주소",
   "0c883e0c85fa0dc2": "코드",
   "1beaf4a85c14844b": "페어링 코드",
@@ -6342,8 +6380,8 @@
     ["environment"],
     "의 설정 → 공유 및 액세스에서 또는 `p0 auth pairing create`로 페어링 코드를 만든 다음 여기에 입력하세요."
   ],
-  "db241d2806290873": "로컬 네트워크나 tailnet에 있는 머신용입니다. 머신은 자체 제공자 자격 증명을 유지합니다.",
-  "7faad0b047fe4aa9": "QR 코드 스캔",
+  "9f250ad113f81dc9": "Enter a local address, tailnet address, or your machine’s public HTTPS address on a self-hosted relay.",
+  "54696ff0d5fe1b8e": "연결",
   "fe7ed9a799b19956": [["command"], " 또는 데스크톱 연결 설정의 코드를 스캔하세요"],
   "b39cfcc77695cca9": "또는 직접 입력",
   "5aecefdf7630f733": "탭하여 스캔",
@@ -6465,6 +6503,22 @@
   "ce6c43fc58d4ca75": "CAA로 ACME 계정을 고정하여 DNS 제어 권한이 없는 릴레이로부터 트래픽을 보호하세요. DNS 운영자는 고정을 제거할 수 있으며, Certificate Transparency에서 인증서 발급을 확인할 수 있습니다. 제삼자를 거치지 않으려면 릴레이를 직접 운영하세요.",
   "3b6aca835ffe83bd": "에이전트 액세스 공유",
   "0bc1ba89a5ef05c8": "로컬 포트 공개",
+  "e50e210f7e31fc0e": "Sign-in failed or expired. Try again or use a pairing link.",
+  "3787f9724b86c44f": "Approve this phone on the computer, then select it again.",
+  "e779db01d77b9a42": [
+    "T3 Connect rejected automatic pairing for this sign-in. Use a pairing code or pairing link from ",
+    ["machine"],
+    " instead."
+  ],
+  "2f2ec070b598e173": "Could not connect. Check that the machine is online.",
+  "bc0516fdf4184f7f": ["Confirm code ", ["code"], " in your browser ↗"],
+  "99ac7f6f34647da3": "브라우저를 열 수 없습니다.",
+  "f0685156fe638c7d": "T3 Connect로 로그인",
+  "55deb73d09aefc3a": "Waiting for approval…",
+  "2972f2817ea47c52": "Connecting…",
+  "417ddc983a78ec9f": "Unofficial T3 Connect",
+  "58da8ea3d3c5db27": "Find machines on your T3 account. This optional route uses Clerk and T3 services. Traffic through Cloudflare is not end-to-end encrypted.",
+  "425a5a565550eb1c": "No machines linked to this account.",
   "6709f3d2bb833134": "다시 연결 중",
   "6ab64ac5ef3524e8": "스캔한 QR 코드에 페어링 URL이 없습니다.",
   "98ea6718b81be04d": [["environment"], "의 권한이 변경되었습니다"],
@@ -6703,6 +6757,9 @@
     ]
   ],
   "8b479a8cc85ec5d8": "스레드 검색",
+  "0f972cada173c581": "p0code에 연결",
+  "d4159128c376ad8e": "QR 코드를 스캔하거나 서버 주소를 입력하면 여기에 프로젝트와 스레드가 표시됩니다.",
+  "72cc77d395f94972": "서버 연결",
   "265b5694c307f960": "스레드 메시지를 검색하는 중…",
   "0a92a01bc45dbf9e": ["메시지에서 \"", ["query"], "\" 찾는 중."],
   "4fb8f22ba6bb3b31": "검색 실패",
@@ -7149,6 +7206,29 @@
   "94085cbbb38a0351": "창 넓히기",
   "d80ba0b64baf79e6": "창 좁히기",
   "8451b629b604f32b": ["너비 ", ["width"], "포인트"],
+  "0625cd2b29ca5f95": "Waiting for permission…",
+  "3c349706fe4ae45a": "Allow it in Android settings under p0code's permissions.",
+  "9d333011719a4edc": "Starting the server in Termux…",
+  "cf24b44d5e8cf8f4": "p0 is not installed in Termux yet. Run the setup command first.",
+  "f58ec0cd8e3ed8a4": "The server did not answer. Its log is p0-local.log in Termux's temporary folder.",
+  "05d63a577f42decc": "The server on port 3773 does not match this Termux installation.",
+  "4d3a72aa54830f8c": "Could not create a pairing code.",
+  "5274e0fdc6fa45c5": "중지하는 중…",
+  "801b6eafa56ebcde": "No running p0code server found.",
+  "d8eca5a03471fa48": "Copying…",
+  "e5dcc7d9380d8589": "Copied. Paste it into Termux and wait for it to finish.",
+  "c3d8d2c3bec5635f": "Set up",
+  "5697b90eeedcc1b5": "Get Termux ↗",
+  "14a554bfd8d3c284": "Copy setup",
+  "cafbbd2ed628cd2c": "Open Termux",
+  "e3a5c7137192203e": "Allow Termux commands",
+  "ead9a84d51529957": "Start and connect",
+  "ca015ca86dc13732": "Stop local server",
+  "12622dfa410835ff": "Run agents on this phone",
+  "446d1512a714699f": "Experimental. Runs the p0code server and its agents inside Termux, in a Debian system from proot-distro. Agents get what Termux can reach, not this app. The server only listens on this phone.",
+  "c23516e9780256a8": "Install Termux from GitHub or F-Droid, then come back here.",
+  "c66250ba9de72a36": "1. Copy the setup command, paste it into Termux, and let it finish. It installs Debian and p0, and enables external commands for apps with Termux permission. Sign in to your provider inside Debian with proot-distro login p0code.",
+  "2a2dd2e67817dc24": "2. Allow p0code to run commands in Termux.",
   "d3f64b38320167b5": "프로젝트가 이미 있습니다",
   "cbb42841a3261502": [["title"], "은(는) 아직 보관된 상태입니다. 나중에 다시 시도하세요."],
   "f5e7433b460e2114": "프로젝트가 추가되지 않았습니다",
@@ -9074,7 +9154,6 @@
   "0f76020eb2fe072e": [["provider"], "에 로그인"],
   "6807a49afa0a3a1a": "로그인 방법",
   "d2c60c72dce56502": "로그인",
-  "54696ff0d5fe1b8e": "연결",
   "ee2a86b9e8fc959c": [["provider"], "에 연결"],
   "19c9f7874920b6af": "터미널 응답",
   "589f0207741dde84": "응답 보내기",
@@ -9220,6 +9299,7 @@
   "ee3624f690dee81b": "지금 실행",
   "fd18f42dccbb6610": "작업을 삭제할까요?",
   "8e922e5211799412": [["title"], " 작업"],
+  "3b3e92c2b7d50036": "템플릿 사용",
   "8dcb8bfee463ca18": [
     "필터 ",
     {
@@ -9246,6 +9326,7 @@
       "v": "v"
     }
   ],
+  "a36c546f930bd744": "예시로 시작",
   "ad3fe30b154b130f": "스레드",
   "e6535d88f90039cc": "상속",
   "daf7725a67ee91fe": "저장소의 t3.json을 사용하거나 재귀적으로 초기화합니다.",
@@ -9273,6 +9354,8 @@
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "9e55b6c92558a29b": "In Auto mode, send approval prompts to the server’s reviewer. It can approve once or leave the decision to you.",
   "365cb102c8574698": "Set P0CODE_PERMISSION_REVIEWER to a trusted executable on the server and restart it.",
+  "ab8c13ed56c1c28b": "Suggest next prompt",
+  "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "미리 보기 브라우저",
   "cc274ca68179cb42": "에이전트 브라우저 액세스",
   "f10b70ce3d236ea6": "에이전트가 앱 내 미리 보기 브라우저를 사용하도록 허용합니다.",
@@ -9427,6 +9510,8 @@
   "eaa192350a5a77de": "빠른 워크트리 체크아웃",
   "852caba091be79ab": "Mac에서 모든 파일을 쓰는 대신 T3 홈 폴더에 캐시된 체크아웃에서 새 워크트리를 복제합니다. 불가능하면 Git의 일반 체크아웃을 사용합니다. 끄면 캐시가 삭제됩니다.",
   "bfe8496c33b2169d": "Background compaction",
+  "889c35cc22f62748": "MCP 게이트웨이",
+  "62fc2b448b386860": "에이전트가 p0code를 거쳐 HTTP MCP 서버에 연결합니다. p0code가 로그인하고 로그인 정보를 에이전트 설정에 남기지 않습니다. 다른 곳에서 로그인한 서버는 여기서 다시 로그인합니다. 열려 있는 스레드는 에이전트가 다시 시작될 때 전환됩니다.",
   "053874d81eaeaa89": "사용량 한도",
   "0b9bf3c26e587da8": "사용량 한도 후 재개",
   "537b13fd9a0e132a": "사용량 한도가 초기화되면 스레드를 자동으로 재개합니다. 각 스레드에서 자동 재개를 취소할 수 있습니다.",
@@ -9461,6 +9546,7 @@
   "75aebd806f505fd2": "모델을 다운로드할 수 없습니다",
   "2a1064967909956d": "모델을 선택할 수 없습니다",
   "d3d4ee48c1a1c271": "다운로드를 취소할 수 없습니다",
+  "eeb001ea5e6cefc8": "모델을 메모리에서 해제할 수 없습니다",
   "43585b71a2f6edd2": "다운로드 확인 중…",
   "97e8846a95676d83": [["percent"], "% 다운로드됨 · 탭하여 취소"],
   "ad4b2266be8e33a7": [["model"], " 다운로드 진행률"],
@@ -9476,6 +9562,11 @@
     ["product"],
     "을(를) 사용해 추가하세요"
   ],
+  "dc6f407ba5e69d41": "모델 메모리",
+  "4e571ddcd370f1fc": "지금 해제",
+  "64b7380f4187297c": "음성 인식 엔진이 사용 중입니다.",
+  "0f9626425493a0bf": "로드된 음성 인식 모델이 없습니다.",
+  "7a04546cd84a02fd": "다음에 음성을 텍스트로 변환할 때 모델을 다시 로드합니다.",
   "9a31254219130c6a": [
     {
       "i": 1,
@@ -9604,6 +9695,15 @@
     ]
   ],
   "bbc2ccfdd524131e": [["date"], " ", ["time"], "에 다음 실행"],
+  "e28153207f21dbf5": "매일 02:00",
+  "c7ad0565a997b609": "야간 종속성 검사",
+  "a9578aef80c2bf95": "오래된 종속성을 업데이트하고 테스트가 통과하면 PR을 엽니다.",
+  "e8026bc1ecebaeb9": "평일 09:30",
+  "6e3e60deba762662": "새 이슈 분류",
+  "4d9fd9a664938601": "어제 이후 열린 이슈에 레이블을 달고 요약합니다.",
+  "3a213909e52af774": "6시간마다",
+  "6cb54d08789d796f": "불안정한 테스트 감시",
+  "0b56144cfba079e9": "불안정한 테스트 묶음을 다시 실행하고 두 번 실패한 테스트를 보고합니다.",
   "d29aa6295b2ed960": "로그인",
   "15368ca423bc9cd5": "로그아웃",
   "d84e696bb1658803": "로그인",
@@ -9708,6 +9808,9 @@
   "be92b27f88d00bca": "응답 스트리밍",
   "42fe2a15ae1a545c": "미리 보기 브라우저",
   "1bc077d73c9484de": "브라우저 액세스",
+  "df8a013dbb54d56e": "suggest next prompt",
+  "a68b70b8c6e78dfc": "tab complete",
+  "04e194d3cc7ae81e": "autocomplete",
   "9ee8326c8132871d": "자동 정리",
   "04999b7c7a17727c": "정리",
   "fdd539ba2fe4dd04": "다시 알림",
@@ -10420,7 +10523,6 @@
   "6f1c7414253a4eeb": "정리 취소하는 중...",
   "172c38e93cdcebc6": "닫는 중...",
   "f65f3bee24798a3c": "중지에 응답하지 않음",
-  "5274e0fdc6fa45c5": "중지하는 중…",
   "382039fd6af12147": "강제 중지하는 중...",
   "a1af3dde46a1f1f9": "에이전트 강제 중지",
   "53fefcb6e5f1ac2f": "중지에 응답하지 않았습니다. 강제 중지하면 턴이 끝나고 에이전트의 프로세스가 종료됩니다. 단, 다른 작업 중인 스레드가 공유하는 프로세스는 제외됩니다.",
@@ -10455,7 +10557,6 @@
   "5280dada1f877583": "응답 공유",
   "da64789fe051c23a": "파일",
   "bd1803359fc85c16": "첨부 파일을 열 수 없습니다.",
-  "3b3e92c2b7d50036": "템플릿 사용",
   "e67d305ddecc3b56": [["name"], " 템플릿 사용"],
   "299fe7df5e9340cb": "인용문이 너무 깁니다",
   "217aeae84f7e91da": ["최대 ", ["max"], "자까지 선택해 인용할 수 있습니다."],
@@ -10860,6 +10961,7 @@
   "106be1e8dc6f2be8": "방향 조정",
   "c09ec4b564598a2f": "다시 시작",
   "1c536540feb64924": "대기열 메시지 업데이트",
+  "0a669d9783403000": "Open diff",
   "3d99040e64e890ed": "Pi 전체 상태를 표시합니다",
   "fb9c21fffbf9a7a4": ["에이전트 열기, ", ["agents"]],
   "da53e8b2e6b0f117": "이 턴의 서브에이전트를 엽니다",
@@ -11031,9 +11133,8 @@
   ],
   "9e809b8dff8bb280": "심사자를 소집할 수 없습니다",
   "44cce1ae2a0c6181": "스레드 정렬…",
-  "662e3aee2fab6995": "자동 정리 동작",
-  "b342eb56e62beedd": "설정 따르기",
-  "14d96e3d6fdce978": "안 함",
+  "95862f39fbe2b17d": "장기 스레드로 표시",
+  "05455fa0266978c0": "자동 완료 재개",
   "675a7f43fe2f3eea": "이름 바꾸기",
   "be9c6f9e4e9bd781": "프로젝트로 전환",
   "fa50dc5f3097071d": "심사자 소집",

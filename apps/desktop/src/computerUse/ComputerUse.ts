@@ -77,10 +77,17 @@ class Refused {
 export function makeComputerUse(host: Host) {
   let grant: Grant | undefined;
   let pending:
-    | { requestId: string; owner: string; threadId: string; abort: AbortController }
+    | {
+        requestId: string;
+        owner: string;
+        threadId: string;
+        abort: AbortController;
+        authorize?: () => void;
+      }
     | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let serial = 0;
+  const stopListeners = new Set<() => void>();
   function stop() {
     clearTimeout(timer);
     pending?.abort.abort();
@@ -89,6 +96,7 @@ export function makeComputerUse(host: Host) {
     old?.refs.clear();
     old?.bar.close();
     old?.cursor.close();
+    if (old) for (const listener of stopListeners) listener();
   }
   function renew() {
     clearTimeout(timer);
@@ -130,7 +138,12 @@ export function makeComputerUse(host: Host) {
       );
     return lines.join("\n");
   }
-  async function execute(request: ComputerUseRequest, owner: string, signal: AbortSignal) {
+  async function execute(
+    request: ComputerUseRequest,
+    owner: string,
+    signal: AbortSignal,
+    ready: (requestId: string) => void,
+  ) {
     const { input, provider, threadId } = request;
     if (input.action === "start") {
       if (grant) throw new Refused("Stop the current session before starting another.");
@@ -194,6 +207,15 @@ export function makeComputerUse(host: Host) {
     await show(() => active.cursor.point(boundsOf(control), action));
     if (input.action !== "scroll_into_view") await show(() => active.cursor.click());
     signal.throwIfAborted();
+    // Ask only after local approval and cursor work. Revalidate the target after the round trip.
+    await new Promise<void>((resolve, reject) => {
+      if (!pending || pending.requestId !== request.requestId)
+        return reject(new Refused("Request expired."));
+      pending.authorize = resolve;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      ready(request.requestId);
+    });
+    signal.throwIfAborted();
     if (
       !control.visible ||
       !control.enabled ||
@@ -208,7 +230,10 @@ export function makeComputerUse(host: Host) {
     else throw new Refused("Unsupported action.");
     return "Done. Take a new snapshot before another interaction.";
   }
-  async function handle(request: ComputerUseRequest): Promise<ComputerUseReply> {
+  async function handle(
+    request: ComputerUseRequest,
+    ready: (requestId: string) => void,
+  ): Promise<ComputerUseReply> {
     const { threadId, provider, session, requestId, input } = request;
     const owner = JSON.stringify([threadId, provider, session]);
     const reply = (ok: boolean, message: string): ComputerUseReply => ({
@@ -229,7 +254,7 @@ export function makeComputerUse(host: Host) {
     clearTimeout(timer);
     timer = setTimeout(stop, 55_000);
     try {
-      const message = await execute(request, owner, abort.signal);
+      const message = await execute(request, owner, abort.signal, ready);
       abort.signal.throwIfAborted();
       const last = {
         start: "Read controls",
@@ -260,11 +285,20 @@ export function makeComputerUse(host: Host) {
   return {
     handle,
     stop,
+    authorize: (id: string) => {
+      if (pending?.requestId === id) pending.authorize?.();
+    },
     cancel: (id: string) => {
       if (pending?.requestId === id) stop();
     },
     endTurn: (id: string) => {
       if (grant?.threadId === id || pending?.threadId === id) stop();
+    },
+    onStop: (listener: () => void) => {
+      stopListeners.add(listener);
+      return () => {
+        stopListeners.delete(listener);
+      };
     },
   };
 }

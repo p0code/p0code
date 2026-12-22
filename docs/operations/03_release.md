@@ -7,9 +7,20 @@ Everything ships from `.github/workflows/release.yml` to [GitHub Releases](https
 | **Prod** (`stable`) | `X.Y.Z`                        | push a `vX.Y.Z` tag, or dispatch `channel=stable`                         | published, marked latest |
 | **Nightly**         | `X.Y.Z-nightly.YYYYMMDD.<run>` | dispatch `channel=nightly`, or the daily 18:00 UTC schedule (from `main`) | prerelease, never latest |
 
-Each release carries the macOS arm64 DMG and zip, Linux x64/arm64 AppImage, deb and rpm, their updater manifests (`latest*.yml` or `nightly*.yml`) and blockmaps, the `p0-<version>-<platform>.tar.gz` CLI archives (darwin-arm64, linux-x64, linux-arm64), the `p0s-linux-{amd64,arm64}.tar.gz` deploy-box archives and their `.sha256` files, the standalone `p0s-install.sh` installer, `SHA256SUMS`, and `release.json` (the server's database migration head, read before a track switch). There is no macOS x64, Windows, mobile or npm build. Nothing is published to npm: `p0` on npm is an unrelated package, so never install, publish or look up `p0` there.
+Each release carries the macOS arm64 DMG and zip, Linux x64/arm64 AppImage, deb and rpm, their updater manifests (`latest*.yml` or `nightly*.yml`) and blockmaps, the `p0-<version>-<platform>.tar.gz` CLI archives (darwin-arm64, linux-x64, linux-arm64), the `p0s-linux-{amd64,arm64}.tar.gz` deploy-box archives and their `.sha256` files, the standalone `p0s-install.sh` installer, `SHA256SUMS`, and `release.json` (the server's database migration head, read before a track switch). When enabled, the signed Android APK is included in SHA256SUMS. There is no macOS x64, Windows, iOS or npm build. Nothing is published to npm: `p0` on npm is an unrelated package, so never install, publish or look up `p0` there.
 
 Prod installs only ever see Prod: the desktop updaters and `scripts/install.sh` select by version format, and GitHub's "latest" is set only for plain `X.Y.Z` releases.
+
+## Android signing
+
+Until the repository variable `ANDROID_SIGNING_CERT_SHA256` is set, releases skip Android. To enable Android, first configure these GitHub Actions secrets.
+
+- `ANDROID_KEYSTORE_BASE64` holds a base64-encoded, single-key PKCS12 keystore for `dev.p0code.mobile`.
+- `ANDROID_KEYSTORE_PASSWORD` is the shared password for the store and key.
+
+Set `ANDROID_SIGNING_CERT_SHA256` to the permanent release certificate’s SHA-256 digest (64 hexadecimal characters without colons). Once enabled, builds must pass Android tests and match that fingerprint before publication. Never pin a debug certificate.
+
+Keep a protected backup outside the repository. Stable and nightly APKs must retain the same signing identity so installed copies can upgrade in place. Signing happens after Gradle exits. Verify the downloaded APK using `apksigner verify --print-certs` and compare its certificate fingerprint with the original.
 
 ## Cut a Nightly
 
@@ -84,8 +95,6 @@ relay.
 
 ## Mobile releases
 
-The app here is not the one that ships from the store, so nothing mobile runs on a
-push or a pull request: every mobile workflow is `workflow_dispatch` only, and the
-macOS mobile native lint in CI runs only when CI is dispatched.
+The release workflow builds the APK from the shared Expo project in `apps/mobile`. The production package uses the workflow run number as its Android version code. If replacing the workflow, preserve the counter or add an offset so each new version code exceeds the last published one. Store publishing stays separate.
 
 - **Store binaries:** this fork keeps the development and preview mobile tooling (preview builds, OTA updates and native client installs) but does not publish builds to the App Store, TestFlight or Google Play.

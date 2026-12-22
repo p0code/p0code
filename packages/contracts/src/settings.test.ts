@@ -19,6 +19,7 @@ import {
   idleCompactionPatch,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -147,6 +148,30 @@ describe("ClientSettings usage display mode", () => {
     });
     expect(() => decodeClientSettingsPatch({ usageDisplayMode: "other" })).toThrow();
   });
+});
+
+it("requires access management to change either account switching permission", () => {
+  for (const key of [
+    "agentAccountSwitchingEnabled",
+    "agentAccountSwitchingForOutsideClientsEnabled",
+  ] as const) {
+    expect(decodeServerSettings({})[key]).toBe(false);
+    for (const value of [true, false]) {
+      const patch = decodeClientServerSettingsPatch({ [key]: value });
+      expect(requiredScopesForServerSettingsPatch(patch)).toEqual(["access:write"]);
+    }
+  }
+});
+
+it("keeps signed-in screen-share pairing off by default and behind access scope", () => {
+  expect(decodeServerSettings({}).screenShareEnabled).toBe(false);
+  expect(decodeServerSettings({ screenShareEnabled: true }).screenShareEnabled).toBe(true);
+  expect(decodeServerSettingsPatch({ screenShareEnabled: true })).toEqual({
+    screenShareEnabled: true,
+  });
+  expect(requiredScopesForServerSettingsPatch({ screenShareEnabled: true })).toContain(
+    "access:write",
+  );
 });
 
 it("defaults to linked environments with guest links and background compaction off", () => {

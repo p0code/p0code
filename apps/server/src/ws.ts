@@ -33,6 +33,7 @@ import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
+import * as ScreenShareRelay from "./screenShare/ScreenShareRelay.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
@@ -144,6 +145,7 @@ import {
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
   WS_METHODS,
+  ScreenShareRelayError,
   WsRpcGroup,
 } from "@t3tools/contracts";
 import {
@@ -178,6 +180,7 @@ import * as SecretRequests from "./secrets/SecretRequests.ts";
 
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
+  SHELL_EVENT_BATCH_SIZE,
   applyShellStreamWireOptions,
   bufferShellLiveStream,
   coalesceShellApplicationEvents,
@@ -1596,8 +1599,6 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
   },
 );
 
-const SHELL_EVENT_BATCH_SIZE = 512;
-
 export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subscribeShell")(
   function* (input: {
     readonly afterSequence?: number;
@@ -2074,6 +2075,16 @@ export const layerWsRpc = (
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
+      const screenShareRelay = yield* ScreenShareRelay.ScreenShareRelay;
+      // Off unless the owner turned it on in Labs; checked on every subscribe and send.
+      const screenShareEnabled = serverSettings.getSettings.pipe(
+        Effect.orElseSucceed(() => ({ screenShareEnabled: false })),
+        Effect.flatMap((settings) =>
+          settings.screenShareEnabled
+            ? Effect.void
+            : Effect.fail(new ScreenShareRelayError({ reason: "disabled" })),
+        ),
+      );
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
       const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
       const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
@@ -2676,7 +2687,8 @@ export const layerWsRpc = (
                         ThreadManagementService.withCreationProvenance(command, {
                           createdBy: "user",
                           creationSource:
-                            "creationSource" in command ? command.creationSource : "web",
+                            ("creationSource" in command ? command.creationSource : undefined) ??
+                            "web",
                         }),
                         {
                           managesProviders:
@@ -3594,6 +3606,16 @@ export const layerWsRpc = (
         [WS_METHODS.peerLinksNames]: (_input) =>
           peerLinks.names.pipe(Effect.map((links) => ({ links }))),
         [WS_METHODS.peerLinksLink]: (input) => peerLinks.link(input),
+        [WS_METHODS.screenShareSubscribe]: (input) =>
+          Stream.unwrap(
+            screenShareEnabled.pipe(
+              Effect.as(screenShareRelay.subscribe(input, currentSession.sessionId)),
+            ),
+          ),
+        [WS_METHODS.screenShareSend]: (input) =>
+          screenShareEnabled.pipe(
+            Effect.andThen(screenShareRelay.send(input, currentSession.sessionId)),
+          ),
         [WS_METHODS.peerLinksUnlink]: ({ environmentId }) => peerLinks.unlink(environmentId),
         [WS_METHODS.peerLinksSubscribeThread]: (input) => peerThreadRelay.subscribe(input),
         [WS_METHODS.peerLinksThreadHistoryPage]: (input) =>
@@ -3829,10 +3851,32 @@ export const layerWsRpc = (
         [WS_METHODS.t3ConnectInvoke]: (input) => t3Connect.invoke(input),
         [WS_METHODS.t3ConnectListDevices]: () => t3Connect.listDevices,
         [WS_METHODS.t3ConnectPair]: ({ environmentId }) => t3Connect.pair(environmentId),
+        // Deploy readers get only a stable key built from public provider metadata.
+        [WS_METHODS.deployProviderChanges]: () =>
+          pluginHost.changes.pipe(
+            Stream.map(({ plugins }) =>
+              JSON.stringify(
+                plugins
+                  .filter(({ manifest }) => manifest.capabilities.includes("deploy:provider"))
+                  .map(({ manifest, state }) =>
+                    JSON.stringify([
+                      manifest.id,
+                      manifest.name,
+                      manifest.version,
+                      manifest.description,
+                      state === "running",
+                    ]),
+                  )
+                  .sort(),
+              ),
+            ),
+            Stream.changesWith((a, b) => a === b),
+          ),
         [WS_METHODS.deployOverview]: (input) =>
           input.includeOtherProfiles ? deploy.overviewWithOtherProfiles : deploy.overview,
         [WS_METHODS.deployLink]: (input) => deploy.link(input),
-        [WS_METHODS.deployCliStatus]: ({ pluginId }) => deploy.cliStatus(pluginId),
+        [WS_METHODS.deployCliStatus]: ({ pluginId, accountId }) =>
+          deploy.cliStatus(pluginId, accountId),
         [WS_METHODS.deployCliLogin]: (input) => deploy.cliLogin(input),
         [WS_METHODS.deployCliInstall]: ({ pluginId }) => deploy.cliInstall(pluginId),
         [WS_METHODS.deployUnlink]: ({ accountId }) => deploy.unlink(accountId),
@@ -4860,6 +4904,7 @@ export const layer = Layer.unwrap(
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
+    const screenShareRelay = yield* ScreenShareRelay.ScreenShareRelay;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
@@ -4957,7 +5002,12 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
+                  Layer.succeed(ScreenShareRelay.ScreenShareRelay, screenShareRelay),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),

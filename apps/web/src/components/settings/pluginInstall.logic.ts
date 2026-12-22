@@ -26,7 +26,7 @@ export function pluginInstallError(error: unknown) {
     );
   if (/shop could not be reached|plugin shop returned a catalog|plugin shop answered/i.test(text))
     return msg(
-      "The plugin shop is unavailable. Check the server's internet connection, then Refresh. Nothing was installed.",
+      "The plugin shop is unavailable. Check the server's internet connection, then Refresh.",
     );
   if (/already up to date/i.test(text)) return msg("This plugin is already up to date.");
   if (/shop entry/i.test(text))

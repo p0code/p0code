@@ -25,6 +25,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RuntimeRequestId,
   OrchestrationV2ThreadProjectionJson,
   ScheduledTaskId,
   type ServerProvider,
@@ -2482,8 +2483,8 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
       (message) => message.id === queuedRun.userMessageId,
     );
     assert.isDefined(queuedMessage);
-    const file: ChatAttachment = {
-      type: "file",
+    const file = {
+      type: "file" as const,
       id: ChatAttachmentId.make(createPendingAttachmentId("pdf")),
       name: "queued.pdf",
       mimeType: "application/pdf",
@@ -2545,7 +2546,8 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
     });
     yield* send;
     yield* send;
-    assert.equal((yield* claimedFiles).length, 4);
+    const acceptedFiles = yield* claimedFiles;
+    assert.equal(acceptedFiles.length, 4);
     const final = yield* threads.getThreadProjection(input.threadId);
     assert.equal(final.messages.length, 3);
     for (const message of final.messages) {
@@ -2556,6 +2558,34 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
       assert.isNotNull(path);
       assert.deepEqual(yield* fs.readFile(path), new Uint8Array([1, 2, 3, 4]));
     }
+
+    // Another client can close a question or delete the thread while the file uploads.
+    yield* dispatchIntakeCommand({
+      type: "runtime-request.respond",
+      commandId: CommandId.make("intake-late-answer"),
+      threadId: input.threadId,
+      requestId: RuntimeRequestId.make("closed-question"),
+      answers: { q: ["See file"] },
+      attachmentsByQuestionId: { q: [file] },
+    }).pipe(Effect.flip);
+    yield* threads.dispatch({
+      type: "thread.delete",
+      commandId: CommandId.make("intake-delete"),
+      threadId: input.threadId,
+    });
+    yield* dispatchIntakeCommand({
+      type: "message.dispatch",
+      commandId: CommandId.make("intake-late-send"),
+      threadId: input.threadId,
+      messageId: MessageId.make("intake-late"),
+      text: "See file",
+      attachments: [file],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(Effect.flip);
+    assert.sameMembers(yield* claimedFiles, acceptedFiles);
+    assert.deepEqual(yield* fs.readFile(filePath), new Uint8Array([5, 6, 7, 8]));
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerFiles)));
 });
 
@@ -3357,6 +3387,43 @@ it.effect.each([
         error.message,
         `Base ref "${testCase.baseRef}" does not resolve to a commit in project "Project" (/repo).`,
       );
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("accepts a base ref only a selected repository inside a Git project folder has", () =>
+  Effect.gen(function* () {
+    const app = "/repo/app";
+    const harness = makeHarness({
+      hasCommit: ({ cwd, refName }) =>
+        Effect.succeed(refName === "HEAD" || (cwd === app && refName === "origin/release")),
+      fetchWorktreeBaseCommit: () => Effect.succeed(null),
+      git: { hasRefNamed: ({ cwd }) => Effect.succeed(cwd === app) },
+      taskFolders: Layer.mock(TaskFolders.TaskFolders)({
+        plan: () =>
+          Effect.succeed({
+            projectId,
+            projectRoot: project.workspaceRoot,
+            projectIsRepository: true,
+            anchor: project.workspaceRoot,
+            repositories: [{ path: app, name: "app" }],
+            trackedRepositories: [app],
+            laysOutFolder: false,
+          }),
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      yield* launches.checkWorktreeBase({
+        projectId,
+        workspaceStrategy: {
+          type: "worktree",
+          baseRef: "origin/release",
+          startFromOrigin: true,
+          branch: "fix/example",
+          repositories: [{ path: app }],
+        },
+      });
     }).pipe(Effect.provide(harness.layer));
   }),
 );

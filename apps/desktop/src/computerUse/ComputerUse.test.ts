@@ -1,5 +1,6 @@
+import { shareControl, remoteCancel, remoteInput, type Controller } from "./ShareControl.ts";
 import { expect, it, vi, afterEach } from "vite-plus/test";
-import type { ComputerUseRequest } from "@t3tools/contracts";
+import type { ComputerUseReply, ComputerUseRequest } from "@t3tools/contracts";
 import { makeComputerUse } from "./ComputerUse.ts";
 
 function setup() {
@@ -44,19 +45,23 @@ function setup() {
     confirm,
   };
   const client = makeComputerUse(host);
+  const ready = vi.fn((id: string) => client.authorize(id));
   let id = 0;
   const call = (input: ComputerUseRequest["input"], overrides: Partial<ComputerUseRequest> = {}) =>
-    client.handle({
-      type: "computerUse",
-      provider: "codex",
-      session: "s1",
-      threadId: "thread",
-      requestId: String(++id),
-      input,
-      ...overrides,
-    });
+    client.handle(
+      {
+        type: "computerUseV2",
+        provider: "codex",
+        session: "s1",
+        threadId: "thread",
+        requestId: String(++id),
+        input,
+        ...overrides,
+      },
+      ready,
+    );
   const start = () => call({ action: "start", app: "Example" });
-  return { app, bar, control, client, confirm, cursor, host, call, start };
+  return { ready, app, bar, control, client, confirm, cursor, host, call, start };
 }
 afterEach(() => {
   vi.useRealTimers();
@@ -79,6 +84,26 @@ it("isolates provider, thread and session, filters labels and consumes each ref 
   expect(control.setValue).toHaveBeenCalledWith("personal draft");
   expect(JSON.stringify(bar.show.mock.calls)).not.toContain("personal draft");
   expect((await call({ action: "press", ref: "c1" })).ok).toBe(false);
+  expect(control.press).not.toHaveBeenCalled();
+});
+it("waits for matching server authorization after approval and honors cancellation", async () => {
+  const { call, start, confirm, client, ready, control } = setup();
+  await start();
+  const approval = Promise.withResolvers<boolean>();
+  confirm.mockReturnValueOnce(approval.promise);
+  ready.mockImplementationOnce(() => {});
+  const press = call({ action: "press", ref: "c1" });
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+  expect(ready).not.toHaveBeenCalled();
+  client.authorize("2");
+  approval.resolve(true);
+  await vi.waitFor(() => expect(ready).toHaveBeenCalledWith("2"));
+  client.authorize("stale");
+  await Promise.resolve();
+  expect(control.press).not.toHaveBeenCalled();
+  client.cancel("2");
+  client.authorize("2");
+  expect((await press).ok).toBe(false);
   expect(control.press).not.toHaveBeenCalled();
 });
 it("revokes access during confirmation and blocks concurrent input", async () => {
@@ -168,4 +193,226 @@ it("checks the target after the cursor animation", async () => {
   });
   expect((await call({ action: "press", ref: "c1" })).ok).toBe(false);
   expect(control.press).not.toHaveBeenCalled();
+});
+
+it("rejects peer lifecycle, arbitrary commands and extra fields", () => {
+  for (const raw of [
+    "bad",
+    "null",
+    ...[
+      { action: "start", app: "Example" },
+      { action: "stop" },
+      { action: "exec", text: "x" },
+      { action: "snapshot", session: "s1" },
+      { action: "press", ref: "c1", x: 10 },
+      { action: "press", ref: "other" },
+      { action: "fill", ref: "c1", text: "x".repeat(2001) },
+    ].map((value) => JSON.stringify(value)),
+  ])
+    expect(remoteInput(raw)).toBeUndefined();
+  for (const input of [
+    { action: "snapshot" },
+    { action: "scroll_into_view", ref: "c1" },
+    { action: "fill", ref: "c1", text: "" },
+  ])
+    expect(remoteInput(JSON.stringify(input))).toEqual(input);
+});
+
+it("requires a local grant and native consent for each viewer request", async () => {
+  const { client, confirm, control } = setup();
+  const peer = shareControl(client);
+  const snapshot = '{"action":"snapshot"}';
+  expect(await peer.request(snapshot)).toBeUndefined();
+  expect((await peer.grant("Example"))?.ok).toBe(true);
+  expect((await peer.request(snapshot))?.ok).toBe(true);
+  expect((await peer.request('{"action":"press","ref":"c2"}'))?.ok).toBe(true);
+  expect(confirm).toHaveBeenCalledTimes(3);
+  expect(control.press).toHaveBeenCalledOnce();
+  peer.close();
+  expect(await peer.request(snapshot)).toBeUndefined();
+});
+it("disconnect aborts pending viewer actions and discards late replies", async () => {
+  const { client, confirm, control } = setup();
+  const peer = shareControl(client);
+  await peer.grant("Example");
+  const approval = Promise.withResolvers<boolean>();
+  const waiting = Promise.withResolvers<void>();
+  confirm.mockImplementationOnce(() => {
+    waiting.resolve();
+    return approval.promise;
+  });
+  const pending = peer.request('{"action":"press","ref":"c1"}');
+  await waiting.promise;
+  expect(await peer.request('{"action":"snapshot"}')).toBeUndefined();
+  peer.close();
+  approval.resolve(true);
+  expect(await pending).toBeUndefined();
+  expect(control.press).not.toHaveBeenCalled();
+});
+
+it("rechecks the host grant before authorizing a viewer action", async () => {
+  const authorize = vi.fn();
+  let requestId = "";
+  let ready: ((id: string) => void) | undefined;
+  let finish: ((ok: boolean) => void) | undefined;
+  const reply = (request: ComputerUseRequest, ok: boolean, message: string): ComputerUseReply => ({
+    type: "computerUseResult",
+    requestId: request.requestId,
+    ok,
+    message,
+  });
+  const controller: Controller = {
+    authorize,
+    onStop: () => () => {},
+    handle: (request, onReady) => {
+      if (request.input.action !== "press")
+        return Promise.resolve(
+          reply(request, true, request.input.action === "start" ? "Started." : "Stopped."),
+        );
+      requestId = request.requestId;
+      ready = onReady;
+      return new Promise((resolve) => {
+        finish = (ok) => resolve(reply(request, ok, "Action finished."));
+      });
+    },
+  };
+  const peer = shareControl(controller);
+  expect((await peer.grant("Example"))?.ok).toBe(true);
+  const pending = peer.request('{"action":"press","ref":"c1"}');
+  await vi.waitFor(() => expect(ready).toBeDefined());
+  expect(authorize).not.toHaveBeenCalled();
+  peer.close();
+  ready?.(requestId);
+  expect(authorize).not.toHaveBeenCalled();
+  finish?.(false);
+  expect(await pending).toBeUndefined();
+});
+it("authorizes viewer actions while the host grant is active", async () => {
+  const authorize = vi.fn();
+  let requestId = "";
+  let ready: ((id: string) => void) | undefined;
+  let finish: ((ok: boolean) => void) | undefined;
+  const reply = (request: ComputerUseRequest, ok: boolean, message: string): ComputerUseReply => ({
+    type: "computerUseResult",
+    requestId: request.requestId,
+    ok,
+    message,
+  });
+  const controller: Controller = {
+    authorize,
+    onStop: () => () => {},
+    handle: (request, onReady) => {
+      if (request.input.action !== "press")
+        return Promise.resolve(
+          reply(request, true, request.input.action === "start" ? "Started." : "Stopped."),
+        );
+      requestId = request.requestId;
+      ready = onReady;
+      return new Promise((resolve) => {
+        finish = (ok) => resolve(reply(request, ok, "Action finished."));
+      });
+    },
+  };
+  const peer = shareControl(controller);
+  await peer.grant("Example");
+  const pending = peer.request('{"action":"press","ref":"c1"}');
+  await vi.waitFor(() => expect(ready).toBeDefined());
+  ready?.(requestId);
+  expect(authorize).toHaveBeenCalledExactlyOnceWith(requestId);
+  finish?.(true);
+  expect((await pending)?.ok).toBe(true);
+  peer.close();
+});
+it("revokes shared control and notifies when the host grant stops", async () => {
+  const { client } = setup();
+  const revoked = vi.fn();
+  const peer = shareControl(client, revoked);
+  expect((await peer.grant("Example"))?.ok).toBe(true);
+  expect((await peer.request('{"action":"snapshot"}'))?.ok).toBe(true);
+  client.stop();
+  expect(revoked).toHaveBeenCalledOnce();
+  expect(await peer.request('{"action":"snapshot"}')).toBeUndefined();
+  expect((await peer.grant("Example"))?.ok).toBe(true);
+  peer.close();
+  expect(revoked).toHaveBeenCalledOnce();
+});
+it("notifies native stop listeners when the active grant ends", async () => {
+  const { client, host, start } = setup();
+  const stopped = vi.fn();
+  const unsubscribe = client.onStop(stopped);
+  await start();
+  const nativeStop = host.bar.mock.calls[0]?.[1];
+  nativeStop?.();
+  expect(stopped).toHaveBeenCalledOnce();
+  await start();
+  unsubscribe();
+  client.stop();
+  expect(stopped).toHaveBeenCalledOnce();
+});
+
+it("accepts only an exact viewer cancel message and cancels the host's own pending request", async () => {
+  for (const raw of [
+    "bad",
+    JSON.stringify({ action: "cancel", extra: true }),
+    JSON.stringify({ action: "press", ref: "c1" }),
+  ]) {
+    expect(remoteCancel(raw)).toBe(false);
+  }
+  expect(remoteCancel(JSON.stringify({ action: "cancel" }))).toBe(true);
+
+  const cancel = vi.fn();
+  const authorize = vi.fn();
+  let requestId = "";
+  let finish: ((ok: boolean) => void) | undefined;
+  const controller: Controller = {
+    authorize,
+    cancel,
+    onStop: (listener) => {
+      controllerStop = listener;
+      return () => {};
+    },
+    handle: (request, _onReady) => {
+      if (request.input.action === "start") {
+        return Promise.resolve({
+          type: "computerUseResult",
+          requestId: request.requestId,
+          ok: true,
+          message: "Started.",
+        });
+      }
+      if (request.input.action === "stop") {
+        return Promise.resolve({
+          type: "computerUseResult",
+          requestId: request.requestId,
+          ok: true,
+          message: "Stopped.",
+        });
+      }
+      requestId = request.requestId;
+      return new Promise((resolve) => {
+        finish = (ok) =>
+          resolve({
+            type: "computerUseResult",
+            requestId: request.requestId,
+            ok,
+            message: ok ? "Done." : "Computer use stopped.",
+          });
+      });
+    },
+  };
+  let controllerStop: (() => void) | undefined;
+  const peer = shareControl(controller);
+  await peer.grant("Example");
+  peer.cancel();
+  expect(cancel).not.toHaveBeenCalled();
+  const pending = peer.request('{"action":"press","ref":"c1"}');
+  await vi.waitFor(() => expect(requestId).not.toBe(""));
+  peer.cancel();
+  expect(cancel).toHaveBeenCalledExactlyOnceWith(requestId);
+  controllerStop?.();
+  finish?.(false);
+  expect((await pending)?.ok).toBe(false);
+  peer.close();
+  peer.cancel();
+  expect(cancel).toHaveBeenCalledOnce();
 });

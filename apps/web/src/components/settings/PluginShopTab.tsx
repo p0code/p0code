@@ -13,6 +13,7 @@ import {
   CheckIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
+  PlusIcon,
   PuzzleIcon,
   RefreshCwIcon,
   RocketIcon,
@@ -35,6 +36,11 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { pluginCapabilityCopy, pluginCapabilityLabel } from "./pluginCapabilityCopy";
 import { pluginInstallError } from "./pluginInstall.logic";
 import { PluginConsentDialog } from "./PluginConsentDialog";
+import {
+  PluginSourceDialog,
+  usePluginSourceText,
+  type PluginSourceMode,
+} from "./PluginSourceDialog";
 import { ProviderInstancesLayout } from "./ProviderInstancesLayout";
 
 const formatBytes = (bytes: number): string =>
@@ -65,7 +71,7 @@ const BUNDLED_ROW_PREFIX = "bundled:";
 const LINKS_ON_SETUP: ReadonlySet<string> = new Set(["docker"]);
 
 /** Deploy providers that ship with p0code: never in the shop catalog, but people look for them there. */
-export function bundledDeployPlugins(
+function bundledDeployPlugins(
   plugins: ReadonlyArray<PluginInfo>,
   filters: { readonly search: string; readonly category: string | null },
 ): ReadonlyArray<PluginInfo> {
@@ -93,6 +99,7 @@ function useShopCommands() {
     setEnabled: useAtomCommand(serverEnvironment.pluginsSetEnabled, { reportFailure: false }),
     link: useAtomCommand(deployEnvironment.link, { reportFailure: false }),
     install: useAtomCommand(serverEnvironment.pluginsShopInstall, { reportFailure: false }),
+    installLocal: useAtomCommand(serverEnvironment.pluginsInstall, { reportFailure: false }),
     update: useAtomCommand(serverEnvironment.pluginsShopUpdate, { reportFailure: false }),
     uninstall: useAtomCommand(serverEnvironment.pluginsShopUninstall, { reportFailure: false }),
     consent: useAtomCommand(serverEnvironment.pluginsConsent, { reportFailure: false }),
@@ -102,25 +109,38 @@ function useShopCommands() {
 
 export function PluginShopTab({
   environmentId,
+  nativeTarget = null,
   onChange,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly nativeTarget?: string | null;
   readonly onChange?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
   const allowed = useAtomValue(serverEnvironment.pluginsShopInstall.permissionAtom(environmentId));
+  const canInstallLocal = useAtomValue(
+    serverEnvironment.pluginsInstall.permissionAtom(environmentId),
+  );
+  const canConsent = useAtomValue(serverEnvironment.pluginsConsent.permissionAtom(environmentId));
   const canSetUp = useAtomValue(serverEnvironment.pluginsSetEnabled.permissionAtom(environmentId));
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [installedOnly, setInstalledOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [addMode, setAddMode] = useState<PluginSourceMode>("closed");
+  const [localSource, setLocalSource] = useState("");
   const [busy, setBusy] = useState(false);
   /** The entry being installed or updated, so its button can show that work is under way. */
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [review, setReview] = useState<PluginManifest | null>(null);
+  const [review, setReview] = useState<{
+    readonly manifest: PluginManifest;
+    readonly source?: string | undefined;
+  } | null>(null);
+  const sourceText = usePluginSourceText();
+  const dialogOpen = addMode !== "closed" || review !== null;
   const input: PluginShopListInput = {
     ...(search.trim() ? { search: search.trim() } : {}),
     ...(category ? { category } : {}),
@@ -141,9 +161,14 @@ export function PluginShopTab({
     const result = await action();
     if (result._tag === "Failure") fail(result.cause);
     else {
-      if (result.value.record.stagedVersion && result.value.manifest)
-        setReview(result.value.manifest);
+      if (result.value.record.stagedVersion && result.value.manifest) {
+        const source = Array.isArray(result.value.record.versions)
+          ? sourceText(result.value.record, result.value.manifest.version)
+          : undefined;
+        setReview({ manifest: result.value.manifest, source });
+      }
       shop.refresh();
+      installedPlugins.refresh();
       onChange?.();
     }
     setBusy(false);
@@ -213,7 +238,7 @@ export function PluginShopTab({
         {m(pluginInstallError(shop.failure ?? shop.error))}
       </p>
     ) : null,
-    error ? (
+    error && !dialogOpen ? (
       <p key="action" role="alert" className="text-sm text-destructive">
         {error}
       </p>
@@ -304,6 +329,19 @@ export function PluginShopTab({
                 onClick={() => setInstalledOnly((value) => !value)}
               >
                 <T>Installed only</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canInstallLocal || busy}
+                onClick={() => {
+                  setError(null);
+                  setLocalSource("");
+                  setAddMode("local");
+                }}
+              >
+                <PlusIcon aria-hidden />
+                <T>Add local plugin</T>
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
@@ -410,6 +448,11 @@ export function PluginShopTab({
             <p role="status" className="px-4 text-sm text-muted-foreground sm:px-5">
               {shop.isPending && !shop.data ? (
                 <T>Loading the shop…</T>
+              ) : (shop.error || shop.data?.error) &&
+                !search.trim() &&
+                !category &&
+                !installedOnly ? (
+                <T>The plugin shop catalog is unavailable. You can still add a local plugin.</T>
               ) : (
                 <T>No plugins match these filters.</T>
               )}
@@ -417,14 +460,36 @@ export function PluginShopTab({
           )
         }
       />
+      <PluginSourceDialog
+        environmentId={environmentId}
+        nativeTarget={nativeTarget}
+        mode={addMode}
+        onModeChange={(next) => {
+          setAddMode(next);
+          if (next === "closed") setError(null);
+        }}
+        source={localSource}
+        onSourceChange={setLocalSource}
+        allowed={canInstallLocal}
+        busy={busy}
+        error={error}
+        onError={setError}
+        onSubmit={(installInput) =>
+          run(() => commands.installLocal({ environmentId, input: installInput }))
+        }
+      />
       <PluginConsentDialog
-        manifest={review}
+        manifest={review?.manifest ?? null}
+        source={review?.source}
         open={review !== null}
         busy={busy}
-        allowed={allowed}
+        allowed={canConsent}
         error={error}
         onKeepStaged={() => {
-          if (!busy) setReview(null);
+          if (!busy) {
+            setReview(null);
+            setError(null);
+          }
         }}
         onConfirm={() => {
           if (!review) return;
@@ -432,9 +497,9 @@ export function PluginShopTab({
             commands.consent({
               environmentId,
               input: {
-                id: review.id,
-                version: review.version,
-                capabilities: review.capabilities,
+                id: review.manifest.id,
+                version: review.manifest.version,
+                capabilities: review.manifest.capabilities,
               },
             }),
           ).then((ok) => {

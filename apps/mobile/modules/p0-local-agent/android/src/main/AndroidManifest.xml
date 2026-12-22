@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Runtime permission that Termux defines. The user grants it, and Termux also refuses
+       commands until they set allow-external-apps=true in ~/.termux/termux.properties. -->
+  <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+
+  <queries>
+    <package android:name="com.termux" />
+  </queries>
+
+  <application>
+    <!-- Termux sends command results back through our PendingIntent, which runs as this app. -->
+    <receiver
+      android:name="dev.p0code.localagent.TermuxResultReceiver"
+      android:exported="false" />
+  </application>
+</manifest>

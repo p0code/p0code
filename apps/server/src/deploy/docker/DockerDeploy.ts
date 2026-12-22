@@ -18,6 +18,8 @@ import {
   type DockerLogsResult,
   type ProjectId,
 } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -48,6 +50,24 @@ const LABEL_PROJECT = "dev.p0code.deploy.project";
 const LABEL_PREVIOUS = "dev.p0code.deploy.previous";
 const LABEL_ENV_KEYS = "dev.p0code.deploy.env";
 const LABEL_AT = "dev.p0code.deploy.at";
+/** The container port asked for, or "" when it follows the image's first EXPOSE. */
+const LABEL_PORT = "dev.p0code.deploy.port";
+/** The host port asked for, or "" when Docker picks one. */
+const LABEL_HOST_PORT = "dev.p0code.deploy.hostport";
+const LABEL_ATTEMPT = "dev.p0code.deploy.attempt";
+
+/**
+ * How long a new container gets to prove it started before the previous one is removed: it must
+ * stay up for `settleMs` without restarting, and one with a health check must report healthy
+ * within `limitMs`.
+ */
+export const DockerStartupCheck = Context.Reference<{
+  readonly settleMs: number;
+  readonly limitMs: number;
+  readonly intervalMs: number;
+}>("p0/deploy/docker/DockerStartupCheck", {
+  defaultValue: () => ({ settleMs: 3_000, limitMs: 60_000, intervalMs: 500 }),
+});
 
 const containerName = (app: string) => `p0code-${app}`;
 
@@ -154,8 +174,18 @@ const sourceOf = (container: DockerContainer): DockerSource | null => {
   return { kind: "image", image: ref };
 };
 
+/** A port label as a number; null when it is empty or absent. */
+const labelPort = (container: DockerContainer | null, label: string): number | null => {
+  const value = Number.parseInt(container?.labels[label] ?? "", 10);
+  return Number.isInteger(value) && value > 0 ? value : null;
+};
+
+const isUp = (container: DockerContainer) =>
+  container.state === "running" || container.state === "restarting";
+
 const make = Effect.gen(function* () {
   const engine = yield* DockerEngine;
+  const random = yield* SecureRandom.SecureRandom;
   const store = yield* DeployStore;
   const workspace = yield* DeployWorkspace;
   const fs = yield* FileSystem.FileSystem;
@@ -267,9 +297,65 @@ const make = Effect.gen(function* () {
           ? fail("invalid", "Variable values cannot contain line breaks or NUL.")
           : Effect.void;
 
+  /** Why a new container did not start, with its newest log lines. */
+  const startupFailure = Effect.fn("DockerDeploy.startupFailure")(function* (
+    id: string,
+    container: DockerContainer | null,
+    why: string,
+  ) {
+    const lines = yield* engine.logs(id, 10).pipe(Effect.orElseSucceed(() => []));
+    const exit = container?.exitCode ? ` (exit code ${container.exitCode})` : "";
+    const detail = container?.error ? `\n${container.error}` : "";
+    const logs = lines.length === 0 ? "" : `\nLast log lines:\n${lines.join("\n")}`;
+    return yield* fail("failed", `The new container ${why}${exit}.${detail}${logs}`);
+  });
+
   /**
-   * Starts `spec` in place of `current`, which is only stopped and set aside until the new
-   * container is up. A failed start puts it back, so a bad deploy never takes the app down.
+   * Waits for a just-started container to stay up and, when it has a health check, report
+   * healthy. Fails with what went wrong and its newest log lines otherwise.
+   */
+  const awaitStartup = Effect.fn("DockerDeploy.awaitStartup")(function* (id: string) {
+    const check = yield* DockerStartupCheck;
+    const startedAt = yield* Clock.currentTimeMillis;
+    while (true) {
+      const found = yield* engine.inspect(id).pipe(Effect.mapError(fromEngine));
+      if (Option.isNone(found))
+        return yield* startupFailure(id, null, "disappeared right after it started");
+      const container = found.value;
+      if (container.state !== "running" || container.restartCount > 0) {
+        return yield* startupFailure(id, container, "stopped right after it started");
+      }
+      if (container.health === "unhealthy") {
+        return yield* startupFailure(id, container, "failed its health check");
+      }
+      const elapsed = (yield* Clock.currentTimeMillis) - startedAt;
+      if (
+        (container.health === "none" || container.health === "healthy") &&
+        elapsed >= check.settleMs
+      )
+        return container;
+      if (elapsed >= check.limitMs) {
+        return yield* startupFailure(
+          id,
+          container,
+          `did not pass its health check within ${Math.round(check.limitMs / 1000)} seconds`,
+        );
+      }
+      yield* Effect.sleep(check.intervalMs);
+    }
+  });
+
+  /** Runs `spec` and waits for it to start; a container that does not is removed again. */
+  const runChecked = Effect.fn("DockerDeploy.runChecked")(function* (spec: DockerRunSpec) {
+    const id = yield* engine.run(spec).pipe(Effect.mapError(fromEngine));
+    yield* awaitStartup(id).pipe(Effect.tapError(() => engine.remove(id).pipe(Effect.ignore)));
+    return id;
+  });
+
+  /**
+   * Starts `spec` in place of `current`, which is set aside, and only stopped when the new
+   * container needs its host port, until the new one has started. A failed start puts it back,
+   * so a bad deploy never takes the app down.
    */
   const swap = Effect.fn("DockerDeploy.swap")(function* (
     current: DockerContainer,
@@ -278,16 +364,27 @@ const make = Effect.gen(function* () {
     // App names have no dots, so this cannot be another app's container.
     const aside = `${spec.name}.old`;
     const leftover = yield* engine.inspect(aside).pipe(Effect.mapError(fromEngine));
-    if (Option.isSome(leftover) && leftover.value.labels[LABEL_APP] === current.labels[LABEL_APP]) {
-      yield* engine.remove(leftover.value.id).pipe(Effect.mapError(fromEngine));
+    if (Option.isSome(leftover)) {
+      return yield* fail(
+        "failed",
+        `A previous deployment left ${aside} behind. Inspect it before retrying.`,
+      );
     }
     yield* engine.rename(current.id, aside).pipe(Effect.mapError(fromEngine));
-    const wasUp = current.state === "running" || current.state === "restarting";
+    const wasUp = isUp(current);
+    // The old container has to let go of its port before the new one binds it.
+    const stopFirst = wasUp && spec.port?.host != null && spec.port.host === current.port?.host;
     const restore = Effect.gen(function* () {
       // A failed `docker run` can leave a created container holding the name.
-      yield* engine.remove(spec.name).pipe(Effect.ignore);
+      const failed = yield* engine.inspect(spec.name);
+      if (
+        Option.isSome(failed) &&
+        failed.value.labels[LABEL_ATTEMPT] === spec.labels[LABEL_ATTEMPT] &&
+        failed.value.labels[LABEL_APP] === spec.labels[LABEL_APP]
+      )
+        yield* engine.remove(failed.value.id);
       yield* engine.rename(current.id, spec.name);
-      if (wasUp) yield* engine.start(current.id);
+      if (stopFirst) yield* engine.start(current.id);
     }).pipe(
       Effect.catch((error) =>
         Effect.logError("Could not restore the previous Docker container", {
@@ -297,13 +394,9 @@ const make = Effect.gen(function* () {
       ),
     );
     const id = yield* Effect.gen(function* () {
-      // The old container has to let go of its port before the new one binds it.
-      if (wasUp) yield* engine.stop(current.id);
-      return yield* engine.run(spec);
-    }).pipe(
-      Effect.onError(() => restore),
-      Effect.mapError(fromEngine),
-    );
+      if (stopFirst) yield* engine.stop(current.id).pipe(Effect.mapError(fromEngine));
+      return yield* runChecked(spec);
+    }).pipe(Effect.onError(() => restore));
     yield* engine
       .remove(current.id)
       .pipe(Effect.catch((error) => Effect.logWarning(error.message, { container: aside })));
@@ -347,11 +440,24 @@ const make = Effect.gen(function* () {
     const info = yield* engine.imageInfo(image).pipe(Effect.mapError(fromEngine));
     if (Option.isNone(info)) return yield* fail("failed", `Image ${image} is not on this machine.`);
 
-    const containerPort =
-      options.port ?? current?.port?.container ?? info.value.exposedPorts[0] ?? null;
-    const hostPort =
+    // Ports asked for stay pinned across redeploys and rollbacks; the rest follow the image and
+    // Docker. Containers from before the port label kept their container port, so keep it.
+    const explicitPort =
+      options.port ??
+      (current !== null && !(LABEL_PORT in current.labels)
+        ? (current.port?.container ?? null)
+        : labelPort(current, LABEL_PORT));
+    const explicitHostPort =
       options.hostPort ??
-      (current?.port !== null && current?.port?.container === containerPort
+      (current !== null && !(LABEL_HOST_PORT in current.labels)
+        ? (current.port?.host ?? null)
+        : labelPort(current, LABEL_HOST_PORT));
+    const containerPort =
+      explicitPort ?? info.value.exposedPorts[0] ?? current?.port?.container ?? null;
+    // A running app keeps its address when Docker picked it; the label still says auto.
+    const hostPort =
+      explicitHostPort ??
+      (current !== null && isUp(current) && current.port?.container === containerPort
         ? current.port.host
         : null);
     const env = options.env ?? (current === null ? {} : ownEnv(current));
@@ -368,6 +474,7 @@ const make = Effect.gen(function* () {
       port: containerPort === null ? null : { container: containerPort, host: hostPort },
       labels: {
         [LABEL_APP]: name,
+        [LABEL_ATTEMPT]: yield* random.uuidV4(),
         [LABEL_SOURCE]: source.kind,
         [LABEL_REF]: source.kind === "image" ? source.image : source.context,
         ...(source.kind === "project"
@@ -378,12 +485,12 @@ const make = Effect.gen(function* () {
           : {}),
         [LABEL_PREVIOUS]: previous,
         [LABEL_ENV_KEYS]: Object.keys(env).join(","),
+        [LABEL_PORT]: explicitPort === null ? "" : String(explicitPort),
+        [LABEL_HOST_PORT]: explicitHostPort === null ? "" : String(explicitHostPort),
         [LABEL_AT]: DateTime.formatIso(now),
       },
     };
-    const id = yield* current === null
-      ? engine.run(spec).pipe(Effect.mapError(fromEngine))
-      : swap(current, spec);
+    const id = yield* current === null ? runChecked(spec) : swap(current, spec);
     yield* Effect.logInfo("Docker app deployed", { app: name, image: spec.image });
     // Builds pile up otherwise; keep the running image and the one `rollback` returns to.
     yield* engine.removeImages(`${LABEL_APP}=${name}`, [info.value.id, previous]);
@@ -490,12 +597,8 @@ const make = Effect.gen(function* () {
               if (action === "rollback" && previous === "") {
                 return yield* fail("invalid", "There is no earlier image to roll back to.");
               }
-              const port = container.port;
-              return yield* replace(name, source, {
-                ...(action === "rollback" ? { image: previous } : {}),
-                ...(port === null ? {} : { port: port.container }),
-                ...(port?.host == null ? {} : { hostPort: port.host }),
-              });
+              // Ports come from the container's labels, so an auto port stays auto.
+              return yield* replace(name, source, action === "rollback" ? { image: previous } : {});
             }
           }
           return toApp(yield* requireOwn(name));

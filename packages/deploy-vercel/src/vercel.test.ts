@@ -443,44 +443,68 @@ describe("auth: link, status, unlink, 401 expiry, and secret redaction", () => {
       }),
   );
 
-  it.effect(
-    "turns 401 on subsequent API calls into expired status, clears token, and allows relinking",
-    () =>
+  it.effect.each([false, true])(
+    "keeps the token after a project 401 (identity unavailable: %s)",
+    (identityUnavailable) =>
       Effect.gen(function* () {
         const fixture = makeStandardFixture();
-        const http = makeFakeHttpLayer(fixture.handler);
+        let linked = false;
+        const http = makeFakeHttpLayer((req) =>
+          linked && identityUnavailable && req.url.pathname === "/v2/user"
+            ? { status: 403, body: { error: { message: "no access" } } }
+            : req.url.pathname.includes("projects")
+              ? { status: 401, body: { error: { message: "refused" } } }
+              : fixture.handler(req),
+        );
         const { storage, stored } = fakeStorage();
-
         const provider = yield* createVercelDeployProvider({ storage }).pipe(
           Effect.provide(makeTestPlatform(http.layer)),
         );
-
         yield* provider.link({ account: TEST_ACCOUNT, token: TEST_TOKEN });
-        fixture.setToken("vcp_rotated_different_token_999999");
-
-        const exit = yield* Effect.exit(provider.listProjects(TEST_ACCOUNT));
-        assert.isTrue(Exit.isFailure(exit));
-        const message = extractFailureMessage(exit);
-        assert.strictEqual(message, EXPIRED_TOKEN_MESSAGE);
-        assert.isFalse(message.includes(TEST_TOKEN));
-        assert.isUndefined(stored.get("fixture-account:token"));
-
-        const status = yield* provider.status(TEST_ACCOUNT);
-        assert.deepStrictEqual(status, {
-          state: "expired",
-          accountLabel: "ada-dev",
-          identity: "user_123",
-          message: EXPIRED_TOKEN_MESSAGE,
-        });
-
-        const relinked = yield* provider.link({
-          account: TEST_ACCOUNT,
-          token: "vcp_rotated_different_token_999999",
-        });
-        assert.deepStrictEqual(relinked, { _tag: "linked", accountLabel: "ada-dev", warnings: [] });
-        const recovered = yield* provider.status(TEST_ACCOUNT);
-        assert.strictEqual(recovered.state, "linked");
+        linked = true;
+        const failure = yield* Effect.flip(provider.listProjects(TEST_ACCOUNT));
+        assert.include(failure.message, "saved sign-in was kept");
+        assert.strictEqual(stored.get("fixture-account:token"), TEST_TOKEN);
+        assert.strictEqual((yield* provider.status(TEST_ACCOUNT)).state, "linked");
       }),
+  );
+
+  it.effect("expires a saved sign-in only after the identity endpoint confirms the 401", () =>
+    Effect.gen(function* () {
+      const fixture = makeStandardFixture();
+      const http = makeFakeHttpLayer(fixture.handler);
+      const { storage, stored } = fakeStorage();
+
+      const provider = yield* createVercelDeployProvider({ storage }).pipe(
+        Effect.provide(makeTestPlatform(http.layer)),
+      );
+
+      yield* provider.link({ account: TEST_ACCOUNT, token: TEST_TOKEN });
+      fixture.setToken("vcp_rotated_different_token_999999");
+
+      const exit = yield* Effect.exit(provider.listProjects(TEST_ACCOUNT));
+      assert.isTrue(Exit.isFailure(exit));
+      const message = extractFailureMessage(exit);
+      assert.strictEqual(message, EXPIRED_TOKEN_MESSAGE);
+      assert.isFalse(message.includes(TEST_TOKEN));
+      assert.isUndefined(stored.get("fixture-account:token"));
+
+      const status = yield* provider.status(TEST_ACCOUNT);
+      assert.deepStrictEqual(status, {
+        state: "expired",
+        accountLabel: "ada-dev",
+        identity: "user_123",
+        message: EXPIRED_TOKEN_MESSAGE,
+      });
+
+      const relinked = yield* provider.link({
+        account: TEST_ACCOUNT,
+        token: "vcp_rotated_different_token_999999",
+      });
+      assert.deepStrictEqual(relinked, { _tag: "linked", accountLabel: "ada-dev", warnings: [] });
+      const recovered = yield* provider.status(TEST_ACCOUNT);
+      assert.strictEqual(recovered.state, "linked");
+    }),
   );
 
   it.effect(
@@ -850,7 +874,7 @@ describe("account isolation and env targets", () => {
       assert.strictEqual((yield* provider.status(b)).state, "linked");
       yield* provider.unlink(a);
       assert.strictEqual((yield* provider.listProjects(b))[0]?.id, "prj_b");
-      assert.isFalse(http.requests.some((req) => req.url.pathname === "/v2/user"));
+      assert.strictEqual(http.requests.filter((req) => req.url.pathname === "/v2/user").length, 1);
     }),
   );
 

@@ -1,3 +1,4 @@
+import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import { expect, it } from "@effect/vitest";
@@ -82,16 +83,28 @@ it.effect("correlates native control replies and cancels interrupted requests", 
       vi.mocked(writeAllToFileDescriptor).mockImplementation((_fd, bytes) =>
         Queue.offer(written, bytes.toString()).pipe(Effect.asVoid),
       );
-      const request = channel.computerUse({
+      const step = {
         threadId: "one",
         provider: "claude",
         session: "local",
-        input: { action: "snapshot" },
-      });
+        input: { action: "press", ref: "c1" },
+      } as const;
+      const request = channel.computerUse(step, Effect.void);
       const first = yield* Effect.forkChild(request);
       const line = yield* Queue.take(written);
       const command = JSON.parse(line) as { type: string; requestId: string };
-      expect(command.type).toBe("computerUse");
+      expect(command.type).toBe("computerUseV2");
+      const ready = (requestId: string) =>
+        Queue.offer(
+          input,
+          new TextEncoder().encode(JSON.stringify({ type: "computerUseReady", requestId }) + "\n"),
+        );
+      yield* ready("stale");
+      yield* ready(command.requestId);
+      expect(JSON.parse(yield* Queue.take(written))).toEqual({
+        type: "authorizeComputerUse",
+        requestId: command.requestId,
+      });
       const respond = (requestId: string, message: string) =>
         Queue.offer(
           input,
@@ -102,12 +115,87 @@ it.effect("correlates native control replies and cancels interrupted requests", 
       yield* respond("stale", "wrong");
       yield* respond(command.requestId, "correct");
       expect((yield* Fiber.join(first))?.message).toBe("correct");
+      const refusal = new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "Plan mode",
+      });
+      const denied = yield* Effect.forkChild(
+        channel.computerUse(step, Effect.fail(refusal)).pipe(Effect.flip),
+      );
+      const blocked = JSON.parse(yield* Queue.take(written)) as { requestId: string };
+      yield* ready(blocked.requestId);
+      expect(yield* Fiber.join(denied)).toBe(refusal);
+      expect(JSON.parse(yield* Queue.take(written))).toEqual({
+        type: "cancelComputerUse",
+        requestId: blocked.requestId,
+      });
       const second = yield* Effect.forkChild(request);
       const next = JSON.parse(yield* Queue.take(written)) as { requestId: string };
       yield* Fiber.interrupt(second);
       expect(JSON.parse(yield* Queue.take(written))).toEqual({
         type: "cancelComputerUse",
         requestId: next.requestId,
+      });
+    }).pipe(
+      Effect.provide(
+        DesktopBrowserChannel.layer.pipe(
+          Layer.provide(
+            ServerConfig.layer({ ...config, desktopBrowserFd: 41, desktopBrowserControlFd: 42 }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "desktop-browser-channel-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  ),
+);
+
+it.effect("correlates viewer agent events and writes remote step commands to the desktop", () =>
+  Effect.gen(function* () {
+    const input = yield* Queue.unbounded<Uint8Array>();
+    vi.mocked(NodeStream.fromReadable).mockReturnValue(Stream.fromQueue(input));
+    const config = yield* ServerConfig.ServerConfig;
+    yield* Effect.gen(function* () {
+      const channel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+      const written = yield* Queue.unbounded<string>();
+      vi.mocked(writeAllToFileDescriptor).mockImplementation((_fd, bytes) =>
+        Queue.offer(written, bytes.toString()).pipe(Effect.asVoid),
+      );
+      const events = yield* channel.remoteComputerEvents.pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+      const event = {
+        type: "remoteComputerGrant",
+        requestId: "req-1",
+        threadId: "thread-1",
+        peerId: "peer-1",
+        sessionId: "session-1",
+        grantId: "grant-1",
+      };
+      yield* Queue.offer(input, new TextEncoder().encode(`${JSON.stringify(event)}\n`));
+      expect(yield* Fiber.join(events)).toEqual([event]);
+      yield* channel.sendRemoteComputerCommand({
+        type: "remoteComputerStep",
+        requestId: "step-1",
+        peerId: "peer-1",
+        sessionId: "session-1",
+        grantId: "grant-1",
+        step: { action: "snapshot" },
+      });
+      expect(JSON.parse(yield* Queue.take(written))).toEqual({
+        type: "remoteComputerStep",
+        requestId: "step-1",
+        peerId: "peer-1",
+        sessionId: "session-1",
+        grantId: "grant-1",
+        step: { action: "snapshot" },
       });
     }).pipe(
       Effect.provide(
