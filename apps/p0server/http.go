@@ -289,6 +289,7 @@ type appView struct {
 	Port          *int      `json:"port"`
 	LocalURL      *string   `json:"localUrl"`
 	CanRollback   bool      `json:"canRollback"`
+	Domains       []string  `json:"domains,omitempty"`
 	Subdomain     string    `json:"subdomain"`
 	URL           string    `json:"url"`
 }
@@ -321,7 +322,7 @@ type appDetailView struct {
 }
 
 func view(st *state, name string, a app, c container) appView {
-	v := appView{RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
+	v := appView{Domains: a.Domains, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
 	if v.State == "" {
 		v.State = "dead"
 	}
@@ -361,13 +362,24 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	}
 	if r.Method == http.MethodPost {
 		var body struct {
+			Domain        string `json:"domain"`
 			Action        string `json:"action"`
 			RequireSignIn *bool  `json:"requireSignIn"`
 		}
 		if err := decode(w, r, &body); err != nil {
 			return nil, err
 		}
-		if body.Action == "sign-in" {
+		if body.Action == "add-domain" || body.Action == "remove-domain" {
+			if valid, browser := authorized(r, st); !valid || !browser {
+				return nil, errors.New("manage custom domains in the signed-in portal")
+			}
+			if err := st.changeDomain(name, body.Domain, body.Action == "add-domain"); err != nil {
+				return nil, err
+			}
+			if err := s.apply(ctx, st); err != nil {
+				return nil, err
+			}
+		} else if body.Action == "sign-in" {
 			if body.RequireSignIn == nil {
 				return nil, errors.New("requireSignIn is required")
 			}

@@ -51,9 +51,10 @@ type adminList struct {
 	Usernames []string `json:"usernames"`
 }
 type app struct {
-	History   []event `json:",omitempty"`
-	label     string  // history name for the change in progress
-	SignInKey string  `json:",omitempty"`
+	History   []event  `json:",omitempty"`
+	label     string   // history name for the change in progress
+	Domains   []string `json:",omitempty"`
+	SignInKey string   `json:",omitempty"`
 	Subdomain string
 	ID        string
 	Current   revision

@@ -134,6 +134,10 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 		a := st.Apps[name]
 		address := strings.TrimPrefix(st.Config.url(a.Subdomain), "https://")
 		redirect(&routes, st.Config, a.Subdomain)
+		for _, domain := range a.Domains {
+			fmt.Fprintf(&routes, "http://%s {\n redir https://%s{uri} 308\n}\n", domain, domain)
+			address += ", " + domain
+		}
 		fmt.Fprintf(&routes, "%s {\n", address)
 		port := 0
 		if name != unavailable {
@@ -191,6 +195,9 @@ type routeRestoreError struct{ error }
 func (e *routeRestoreError) Unwrap() error { return e.error }
 
 func (s service) applySnippet(ctx context.Context, st *state, snippet []byte) error {
+	if err := st.validateDomains(); err != nil {
+		return err
+	}
 	if err := st.validateSignIn(); err != nil {
 		return err
 	}
@@ -536,8 +543,7 @@ func (s service) checkHosts(ctx context.Context, st *state) error {
 	if st.Config.TLS {
 		want = 2
 	}
-	check := func(label string) error {
-		host := label + "." + st.Config.BaseDomain
+	check := func(host string) error {
 		switch n := hosts[host]; {
 		case n > want:
 			return errConflict
@@ -547,12 +553,17 @@ func (s service) checkHosts(ctx context.Context, st *state) error {
 		return nil
 	}
 	if st.Config.Admin != "" {
-		if err := check(st.Config.Admin); err != nil {
+		if err := check(st.Config.Admin + "." + st.Config.BaseDomain); err != nil {
 			return err
 		}
 	}
 	for _, app := range st.Apps {
-		if err := check(app.Subdomain); err != nil {
+		for _, domain := range app.Domains {
+			if err := check(domain); err != nil {
+				return err
+			}
+		}
+		if err := check(app.Subdomain + "." + st.Config.BaseDomain); err != nil {
 			return err
 		}
 	}

@@ -156,7 +156,7 @@ func (s service) sites(ctx context.Context, st state) ([]site, error) {
 			entry.Owner = "portal"
 		}
 		for name, a := range st.Apps {
-			if entry.Host == a.Subdomain+"."+st.Config.BaseDomain {
+			if entry.Host == a.Subdomain+"."+st.Config.BaseDomain || slices.Contains(a.Domains, entry.Host) {
 				entry.Owner = name
 			}
 		}
