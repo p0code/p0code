@@ -1792,6 +1792,16 @@ export function createServerEnvironmentAtoms<R, E>(
       };
     }).pipe(Atom.withEquality(sameData)),
   );
+  const agentMcpInputs = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const settings = get(settingsValueAtom(environmentId));
+      return {
+        instances: settings?.providerInstances,
+        profile: settings?.activeAccountProfileId,
+        profiles: settings?.accountProfiles,
+      };
+    }).pipe(Atom.withEquality(sameData)),
+  );
   const mcpGatewayInputs = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const settings = get(settingsValueAtom(environmentId));
@@ -2166,6 +2176,7 @@ export function createServerEnvironmentAtoms<R, E>(
     agentMcpServers: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:agent-mcp-servers",
       tag: WS_METHODS.toolsAgentMcpServers,
+      refreshTrigger: ({ environmentId }) => agentMcpInputs(environmentId),
     }),
     mcpGatewaySignInStart: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:mcp-gateway-sign-in-start",

@@ -9,7 +9,6 @@ vi.mock("./useAvailableSettingsSearchItems", () => ({
   useAvailableSettingsSearchItems: () => [],
   useHasSecretProvidersEnvironment: () => false,
   useHasPluginsEnvironment: () => false,
-  useHasMcpGatewayEnvironment: () => false,
   useSettingsCatalogUnavailable: () => true,
 }));
 
