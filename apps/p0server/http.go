@@ -256,7 +256,7 @@ func (s service) handler() http.Handler {
 				switch {
 				case errors.Is(err, errMissing):
 					apiError(w, 404, "not-found", err)
-				case errors.Is(err, errConflict):
+				case errors.Is(err, errConflict), errors.Is(err, errDomainConflict):
 					apiError(w, 409, "invalid", err)
 				default:
 					apiError(w, 400, "failed", err)

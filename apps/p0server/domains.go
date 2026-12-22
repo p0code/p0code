@@ -2,9 +2,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 )
+
+var errDomainConflict = errors.New("hostname is already assigned to this server or another app")
 
 func (st *state) validateDomains() error {
 	used := map[string]bool{st.Config.BaseDomain: true, st.Config.Admin + "." + st.Config.BaseDomain: true}
@@ -20,7 +23,7 @@ func (st *state) validateDomains() error {
 				return errors.New("enter a DNS hostname such as www.example.com without a scheme, port or path")
 			}
 			if used[domain] {
-				return errConflict
+				return fmt.Errorf("%s: %w", domain, errDomainConflict)
 			}
 			used[domain] = true
 		}

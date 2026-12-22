@@ -509,3 +509,24 @@ func TestRecoveryOnlyRemovesOwnedOrphans(t *testing.T) {
 		t.Fatalf("unsafe cleanup: %v", removed)
 	}
 }
+
+func TestVerifyHTTPS(t *testing.T) {
+	for _, code := range []int{200, 302, 401, 502, 503} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			client := &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+				if code >= 500 {
+					defer cancel()
+				}
+				return &http.Response{StatusCode: code, Body: http.NoBody, Header: make(http.Header)}, nil
+			})}
+			if verifyHTTPS(ctx, client, "https://web.example.test") != (code < 500) {
+				t.Fatal("incorrect readiness")
+			}
+		})
+	}
+	if !awaitHTTPS("http://local.example.test") {
+		t.Fatal("plain HTTP should not need TLS")
+	}
+}

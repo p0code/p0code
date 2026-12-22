@@ -38,15 +38,16 @@ var dockerfilePattern = regexp.MustCompile(`^[A-Za-z0-9._-][A-Za-z0-9._/-]{0,199
 
 // Output is a bounded UTF-8 log tail, shared by the deploy API and portal.
 type buildView struct {
-	Image     string    `json:"image"`
-	Name      string    `json:"name"`
-	State     string    `json:"state"` // queued, building, deploying, ready or failed
-	Output    string    `json:"output"`
-	Error     string    `json:"error,omitempty"`
-	URL       string    `json:"url,omitempty"`
-	At        time.Time `json:"at"`
-	UpdatedAt time.Time `json:"updatedAt"`
-	Truncated bool      `json:"truncated"`
+	HTTPSUnverified bool      `json:"httpsUnverified,omitempty"`
+	Image           string    `json:"image"`
+	Name            string    `json:"name"`
+	State           string    `json:"state"` // queued, building, deploying, ready or failed
+	Output          string    `json:"output"`
+	Error           string    `json:"error,omitempty"`
+	URL             string    `json:"url,omitempty"`
+	At              time.Time `json:"at"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+	Truncated       bool      `json:"truncated"`
 }
 
 type builds struct {
@@ -112,6 +113,7 @@ func (b *builds) initialize(st store) error {
 			}
 			if a, ok := current.Apps[v.Name]; ok && a.Current.Image == v.Image {
 				v.State, v.URL = "ready", current.Config.url(a.Subdomain)
+				v.HTTPSUnverified = strings.HasPrefix(v.URL, "https://")
 			} else {
 				v.State, v.Error = "failed", "The server restarted before this deployment finished. Deploy again to retry."
 			}
@@ -598,11 +600,9 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 		fail("Deploy failed: "+err.Error(), nil)
 		return
 	}
-	// Caddy fetches a certificate for a new address on first use; ready means the link works.
-	if s.awaitHTTPS != nil {
-		s.awaitHTTPS(url)
-	}
-	if err := s.builds.update(v, func(v *buildView) { v.State, v.URL = "ready", url }); err != nil {
+	// The deployment is already committed. A certificate delay must not invite a duplicate deploy.
+	unverified := s.awaitHTTPS != nil && !s.awaitHTTPS(url)
+	if err := s.builds.update(v, func(v *buildView) { v.State, v.URL, v.HTTPSUnverified = "ready", url, unverified }); err != nil {
 		fmt.Fprintln(os.Stderr, "p0s:", err)
 	}
 }
@@ -615,11 +615,11 @@ func setBuildOutput(v *buildView, output []byte) {
 }
 
 // Waits up to 90 seconds for https://host to answer through this machine's Caddy with a valid
-// certificate. Any HTTP answer counts, including a sign-in redirect.
-func awaitHTTPS(url string) {
+// certificate. Accept sign-in redirects and client errors, but retry server errors.
+func awaitHTTPS(url string) bool {
 	host, ok := strings.CutPrefix(url, "https://")
 	if !ok {
-		return
+		return true
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	client := &http.Client{
@@ -632,10 +632,28 @@ func awaitHTTPS(url string) {
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
-		if response, err := client.Get(url); err == nil {
+	defer client.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	return verifyHTTPS(ctx, client, url)
+}
+
+func verifyHTTPS(ctx context.Context, client *http.Client, url string) bool {
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return false
+		}
+		if response, err := client.Do(req); err == nil {
 			response.Body.Close()
-			return
+			if response.StatusCode < 500 {
+				return true
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(2 * time.Second):
 		}
 	}
 }

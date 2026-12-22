@@ -176,7 +176,8 @@ export function ThreadDeployButton({
   const state = status.data?.state ?? latest?.state ?? null;
   const url = status.data?.url ?? latest?.url ?? null;
   // Progress while it builds, or why it failed; written by the provider, so it stays English.
-  const statusMessage = state === "ready" ? null : (status.data?.message ?? null);
+  const statusMessage =
+    state === "ready" && latest?.pluginId !== "p0server" ? null : (status.data?.message ?? null);
   // A failed deploy opens its log, since that is where the build says what went wrong.
   const showLog =
     latest !== null &&

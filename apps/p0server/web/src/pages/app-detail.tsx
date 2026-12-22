@@ -1073,6 +1073,22 @@ function AppSettings({
     );
   };
 
+  const removeDomain = async (host: string) => {
+    const ok = await confirm({
+      title: `Remove ${host}?`,
+      body: (
+        <>
+          <p>The app stays available at its original address. Remove the DNS record separately.</p>
+          {app.requireSignIn ? (
+            <p className="mt-2">Visitors will be signed out on every address for this app.</p>
+          ) : null}
+        </>
+      ),
+      action: "Remove domain",
+      danger: true,
+    });
+    if (ok) await act("remove-domain", { domain: host });
+  };
   const toggleSignIn = async () => {
     if (app.requireSignIn) {
       const ok = await confirm({
@@ -1091,7 +1107,8 @@ function AppSettings({
       body: (
         <>
           <p>
-            This deletes the container, its files and anonymous volumes, and frees{" "}
+            This deletes the container, its files and anonymous volumes, detaches all custom domains
+            and frees{" "}
             {app.url ? (
               <b className="font-medium text-ink">{app.url.replace(/^https?:\/\//, "")}</b>
             ) : (
@@ -1241,7 +1258,11 @@ function AppSettings({
           {app.domains?.map((host) => (
             <div key={host} className="flex items-center justify-between gap-3">
               <Address url={"https://" + host} />
-              <Button disabled={!!busy} onClick={() => void act("remove-domain", { domain: host })}>
+              <Button
+                disabled={!!busy}
+                aria-label={`Remove ${host}`}
+                onClick={() => void removeDomain(host)}
+              >
                 Remove
               </Button>
             </div>

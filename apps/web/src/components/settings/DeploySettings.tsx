@@ -812,7 +812,8 @@ function DeploymentRow({
   // Docker and p0server keep only the previous image, so they cannot restore a chosen deployment.
   const targetsDeployment = !["docker", "p0server"].includes(deployment.pluginId);
   // Progress or the reason it failed, written by the provider in English.
-  const statusMessage = state === "ready" ? null : (status.data?.message ?? null);
+  const statusMessage =
+    state === "ready" && deployment.pluginId !== "p0server" ? null : (status.data?.message ?? null);
 
   return (
     <SettingsRow
