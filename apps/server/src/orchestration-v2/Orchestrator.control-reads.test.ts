@@ -763,6 +763,17 @@ it.effect(
         const shell = yield* projections.getThreadShell(threadId);
         assert.ok(shell);
         assert.equal(shell.autoSettleDisabledAt == null, enabled);
+        if (!enabled) {
+          const refused = yield* Effect.flip(
+            orchestrator.dispatch({
+              type: "thread.auto-settle",
+              commandId: CommandId.make("auto-settle-opted-out"),
+              threadId,
+              snapshotAt: updated.thread.updatedAt,
+            }),
+          );
+          assert.equal(refused._tag, "OrchestratorDispatchError");
+        }
       }
       yield* sql`INSERT INTO orchestration_v2_projection_messages
       (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
