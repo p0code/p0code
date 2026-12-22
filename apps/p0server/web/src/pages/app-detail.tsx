@@ -1021,6 +1021,7 @@ function AppSettings({
   const rawDigestImage = app.image.startsWith("sha256:");
   const canEditImage = !imageInfo.built && !rawDigestImage;
 
+  const [domain, setDomain] = useState("");
   const [subdomain, setSubdomain] = useState(app.subdomain);
   const [port, setPort] = useState(app.port ? String(app.port) : "");
   const [image, setImage] = useState(app.image);
@@ -1233,6 +1234,55 @@ function AppSettings({
               <CopyField value={app.localUrl} label="Copy local address" />
             </Field>
           ) : null}
+        </div>
+      </Card>
+      <Card title="Custom domains">
+        <div className="space-y-3 p-4">
+          {app.domains?.map((host) => (
+            <div key={host} className="flex items-center justify-between gap-3">
+              <Address url={"https://" + host} />
+              <Button disabled={!!busy} onClick={() => void act("remove-domain", { domain: host })}>
+                Remove
+              </Button>
+            </div>
+          ))}
+          {app.url?.startsWith("https://") ? (
+            <form
+              className="space-y-3"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (domain.trim() && !busy && (await act("add-domain", { domain }))) setDomain("");
+              }}
+            >
+              <Field
+                label="Domain name"
+                hint={
+                  "Point an A or AAAA record to this server, or a CNAME to " +
+                  app.url.slice(8) +
+                  ". Caddy sets up HTTPS automatically. Your original address stays active."
+                }
+              >
+                <input
+                  className={inputClass}
+                  value={domain}
+                  onChange={(event) => setDomain(event.target.value)}
+                  placeholder="www.example.com"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                />
+              </Field>
+              <Button
+                type="submit"
+                disabled={!domain.trim() || !!busy}
+                busy={busy === "add-domain"}
+              >
+                Add domain
+              </Button>
+            </form>
+          ) : (
+            <p>Set a base domain and enable TLS to add custom domains.</p>
+          )}
         </div>
       </Card>
       <Card title="Access">

@@ -104,6 +104,12 @@ This keeps your state and backups for recovery, and leaves Docker, Caddy and unr
 
 Enter an app name and an image such as `traefik/whoami` in the dashboard. If the image exposes a TCP port, you can leave the port blank. Otherwise enter the app's listening port. You can choose a subdomain or accept the app name. A subdomain is one or two lowercase names, such as `web` or `api.shop`, and must be unique. The admin hostname is reserved.
 
+### Use your own domain
+
+Point an A or AAAA record at the server, or point a CNAME at the app’s generated hostname. With TLS enabled, open the app’s settings in the p0server portal and enter the hostname under **Custom domains**. Choose **Add domain**. Caddy provisions HTTPS once DNS resolves and the server is reachable on ports 80 and 443.
+
+The generated address stays active. All domains use the same app and sign-in policy. Only a signed-in portal user can change these routes. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
+
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
 
 ## Deploy from p0code

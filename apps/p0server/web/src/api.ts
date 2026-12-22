@@ -15,6 +15,7 @@ export interface AppView {
   canRollback: boolean;
   subdomain: string;
   url: string;
+  domains?: string[];
   requireSignIn: boolean;
 }
 export interface AppList {
