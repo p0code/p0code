@@ -1374,6 +1374,71 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("button", { name: "Approve and deploy" })).toBeVisible();
   });
 
+  it("shows scratch approvals and rolls back only the deployment’s own thread", async () => {
+    const scratch = ProjectId.make("scratch");
+    setup({
+      ...OVERVIEW,
+      mappings: {
+        [scratch]: {
+          projectId: scratch,
+          accountId: "acc-biz",
+          targetKind: "docker-app",
+          targetId: "scratch",
+          targetName: "scratch",
+          defaultEnvironment: "production",
+        },
+      },
+      approvals: [
+        {
+          id: "appr-queue-1",
+          projectId: scratch,
+          pluginId: PluginId.make("p0server"),
+          accountId: "acc-biz",
+          targetName: "acme-web",
+          environment: "production",
+          branch: "main",
+          directory: "/work/acme",
+          threadId: THREAD,
+          requestedAt: "2026-11-27T02:00:00.000Z",
+        },
+      ],
+      deployments: [
+        {
+          pluginId: PluginId.make("p0server"),
+          accountId: "acc-biz",
+          deploymentId: "dpl-1",
+          projectId: scratch,
+          threadId: THREAD,
+          targetKind: "docker-app",
+          targetName: "acme-web",
+          environment: "production",
+          branch: "main",
+          url: "https://acme.vercel.app",
+          state: "ready",
+          createdAt: "2026-11-27T01:00:00.000Z",
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Approve and deploy" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "decideApproval",
+      input: { approvalId: "appr-queue-1", approve: true },
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Roll back" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "rollback",
+      input: { projectId: scratch, threadId: THREAD },
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Logs" }));
+    await expect.element(page.getByText(/Deployment ready/)).toBeVisible();
+  });
+
   it("preserves approval queue, deployment logs, and rollback workflows", async () => {
     setup({
       ...OVERVIEW,

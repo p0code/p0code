@@ -440,7 +440,7 @@ it.effect("does not reuse or overwrite an old shared scratch mapping", () =>
       const status = yield* callTool("deploy_status", { projectId: SCRATCH_PROJECT });
       expect(status.isError).toBe(false);
       expect(status.structuredContent).toMatchObject({
-        target: { targetName: expect.stringMatching(/^landing-page-[a-z0-9]{1,8}$/) },
+        target: null,
       });
 
       const deploy = yield* callTool("deploy_project", { projectId: SCRATCH_PROJECT });

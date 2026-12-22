@@ -193,12 +193,11 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
         mapping !== undefined &&
         mapping.targetKind === "docker-app" &&
         (account?.pluginId === "p0server" || account?.pluginId === DOCKER_DEPLOY_PROVIDER_ID)
-          ? ((yield* deploy.getThreadTarget(mapping.accountId, caller.threadId)) ??
-            threadAppName(caller.title, caller.threadId))
+          ? yield* deploy.getThreadTarget(mapping.accountId, caller.threadId)
           : mapping?.targetName;
       return {
         target:
-          mapping === undefined
+          mapping === undefined || threadTarget === null
             ? null
             : {
                 accountId: mapping.accountId,
