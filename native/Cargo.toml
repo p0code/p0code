@@ -8,7 +8,7 @@ members = [
   "crates/p0-theme",
   "apps/p0-gpui",
 ]
-exclude = ["resource-monitor"]
+exclude = ["resource-monitor", "kde-snap-shot", "hyprland-snap-shot"]
 
 [workspace.package]
 version = "0.1.0"
