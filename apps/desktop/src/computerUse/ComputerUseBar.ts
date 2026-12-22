@@ -1,3 +1,4 @@
+import { isWaylandSession } from "../snapShot/snapShot.ts";
 import { createAgentCursor } from "./AgentCursor.ts";
 import { confirmComputerAction } from "./ComputerApproval.ts";
 import { makeComputerUse } from "./ComputerUse.ts";
@@ -19,17 +20,26 @@ a:hover{background:#823445}
 export type ComputerUseActivity = { threadId: string; title: string; action: string };
 
 export function desktopComputerUse(
-  windows: boolean,
+  platform: NodeJS.Platform,
   onActivity?: (state: ComputerUseActivity | null) => void,
 ) {
+  const wayland = isWaylandSession(platform, process.env);
   return makeComputerUse({
     async find(name) {
       const { App } = await import("@crowecawcaw/xa11y");
       const matches = (await App.list()).filter((app) => app.name === name);
-      return matches.length === 1 ? matches[0] : undefined;
+      if (!wayland) return matches.length === 1 ? matches[0] : undefined;
+      // AT-SPI can register several roots for one process. windows() merges them by PID.
+      const first = matches[0];
+      if (!first?.pid || matches.some((app) => app.pid !== first.pid)) return undefined;
+      return { name: first.name, pid: first.pid, children: () => first.windows() };
     },
-    confirm: confirmComputerAction,
-    cursor: (name) => createAgentCursor(name, windows),
+    confirm: (message, detail, signal) => confirmComputerAction(message, detail, signal, wayland),
+    // Wayland does not allow positioning a pointer window over another application.
+    cursor: (name) =>
+      wayland
+        ? { point: async () => {}, click: async () => {}, close: () => {} }
+        : createAgentCursor(name, platform === "win32"),
     bar(title, stop, threadId) {
       const area = Electron.screen.getPrimaryDisplay().workArea;
       const width = Math.min(area.width, 420);
@@ -43,7 +53,7 @@ export function desktopComputerUse(
         acceptFirstMouse: true,
         transparent: true,
         show: false,
-        skipTaskbar: true,
+        skipTaskbar: !wayland,
         alwaysOnTop: true,
         resizable: false,
         fullscreenable: false,
@@ -55,7 +65,7 @@ export function desktopComputerUse(
           devTools: false,
         },
       });
-      window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      if (!wayland) window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       const contents = window.webContents;
       contents.setWindowOpenHandler(() => ({ action: "deny" }));
       contents.on("will-navigate", (event) => {
@@ -75,7 +85,10 @@ export function desktopComputerUse(
               '; document.querySelector("span").textContent=' +
               JSON.stringify(title),
           );
-          if (!window.isVisible()) window.showInactive();
+          if (!window.isVisible()) {
+            if (wayland) window.show();
+            else window.showInactive();
+          }
           if (!window.isVisible()) throw new Error("Computer use indicator unavailable");
           onActivity?.({ threadId, title, action });
         },
