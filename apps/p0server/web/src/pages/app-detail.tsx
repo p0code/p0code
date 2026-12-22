@@ -30,6 +30,7 @@ import {
   buildRunning,
   type Logs,
   type Session,
+  type Site,
   useBuilds,
   usePoll,
 } from "../api";
@@ -1022,6 +1023,7 @@ function AppSettings({
   const canEditImage = !imageInfo.built && !rawDigestImage;
 
   const [domain, setDomain] = useState("");
+  const sites = usePoll<Site[]>("/api/portal/sites", 60000, undefined, !app.domains?.length);
   const [subdomain, setSubdomain] = useState(app.subdomain);
   const [port, setPort] = useState(app.port ? String(app.port) : "");
   const [image, setImage] = useState(app.image);
@@ -1255,24 +1257,56 @@ function AppSettings({
       </Card>
       <Card title="Custom domains">
         <div className="space-y-3 p-4">
-          {app.domains?.map((host) => (
-            <div key={host} className="flex items-center justify-between gap-3">
-              <Address url={"https://" + host} />
-              <Button
-                disabled={!!busy}
-                aria-label={`Remove ${host}`}
-                onClick={() => void removeDomain(host)}
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
+          {app.domains?.length ? (
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm text-muted">
+                  Certificates are checked on this server. Verify public DNS separately.
+                </p>
+                <Button onClick={sites.reload} disabled={sites.fetching}>
+                  Recheck certificates
+                </Button>
+              </div>
+              <ErrorNote message={sites.error} onRetry={sites.reload} />
+            </>
+          ) : null}
+          {app.domains?.map((host) => {
+            const site = sites.data?.find((entry) => entry.host === host);
+            return (
+              <div key={host} className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <Address url={"https://" + host} />
+                  <p
+                    className={cx("text-xs", site?.certificate?.valid ? "text-good" : "text-muted")}
+                  >
+                    {sites.fetching
+                      ? "Checking certificate…"
+                      : sites.error
+                        ? "Certificate status unavailable"
+                        : site?.certificate?.valid
+                          ? "Valid HTTPS certificate"
+                          : "HTTPS unverified. Check DNS and retry after Caddy issues the certificate."}
+                  </p>
+                </div>
+                <Button
+                  disabled={!!busy}
+                  aria-label={`Remove ${host}`}
+                  onClick={() => void removeDomain(host)}
+                >
+                  Remove
+                </Button>
+              </div>
+            );
+          })}
           {app.url?.startsWith("https://") ? (
             <form
               className="space-y-3"
               onSubmit={async (event) => {
                 event.preventDefault();
-                if (domain.trim() && !busy && (await act("add-domain", { domain }))) setDomain("");
+                if (domain.trim() && !busy && (await act("add-domain", { domain }))) {
+                  setDomain("");
+                  sites.reload();
+                }
               }}
             >
               <Field

@@ -188,6 +188,11 @@ func TestSignInBrowserAndRevocation(t *testing.T) {
 		return w
 	}
 	call("GET", appURL+"/__p0s/check", "one", true, 302)
+	call("GET", "https://ONE.apps.example.test:443/__p0s/check", "one", false, 302)
+	call("GET", "https://two.apps.example.test./__p0s/check", "one", false, 503)
+	if got := call("GET", "https://one.apps.example.test./__p0s/login", "one", false, 302).Header().Get("Location"); got != appURL+"/__p0s/login" {
+		t.Fatal(got)
+	}
 	begin := call("GET", appURL+"/__p0s/login", "one", true, 302).Header().Get("Location")
 	authURL, _ := url.Parse(call("GET", begin, "", true, 302).Header().Get("Location"))
 	q := authURL.Query()

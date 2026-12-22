@@ -360,7 +360,11 @@ func (b *builds) unfinished(name string) []string {
 // An upload only replaces an app that uploads made, never one deployed from a registry image,
 // so a project that happens to share its name cannot take that app over.
 func uploadMayReplace(st *state, name string) error {
-	if a, ok := st.Apps[name]; ok && !isBuiltImage(a.Current.Image) {
+	a, ok := st.Apps[name]
+	if !ok {
+		return st.available(name, name)
+	}
+	if !isBuiltImage(a.Current.Image) {
 		return fmt.Errorf("%s already runs %s on this server; deploy under another app name", name, a.Current.Image)
 	}
 	return nil
@@ -739,6 +743,7 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 		}
 		at, err := time.Parse(time.RFC3339Nano, c.Config.Labels[labelPrefix+"at"])
 		if err != nil || !at.Before(st.Apps[name].Current.At) {
+			fmt.Fprintln(os.Stderr, "p0s: retained possible uncommitted deployment for", name, id, "— verify live routes before manual cleanup")
 			continue
 		}
 		// Preserve anonymous volumes when recovering an orphan, rather than explicitly removing an app.

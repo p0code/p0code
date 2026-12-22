@@ -148,6 +148,9 @@ func (s service) sites(ctx context.Context, st state) ([]site, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Leave room in the portal request budget even with many unreachable hosts.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	var wait sync.WaitGroup
 	slots := make(chan struct{}, 8)
 	for i := range all {
@@ -164,7 +167,12 @@ func (s service) sites(ctx context.Context, st state) ([]site, error) {
 			continue
 		}
 		wait.Go(func() {
-			slots <- struct{}{}
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				entry.Cert = &certificate{Message: "Certificate check timed out. Retry to check this host."}
+				return
+			}
 			defer func() { <-slots }()
 			cert := checkCertificate(ctx, "127.0.0.1:443", entry.Host)
 			entry.Cert = &cert
