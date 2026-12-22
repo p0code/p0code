@@ -14,7 +14,8 @@ the agent. **Refresh** rereads its configuration files. The default locations ar
 - Claude uses `~/.claude.json` under `mcpServers`, including entries saved for individual projects.
 - OpenCode uses `mcp` in `~/.config/opencode/opencode.json`, `opencode.jsonc` or `config.json`.
 
-The list also checks configured account homes and OpenCode file overrides. It shows file
+Discovery checks enabled accounts in the active profile. Account home overrides and
+`OPENCODE_CONFIG_DIR` replace the default search directories. It shows file
 entries, so project files, inline configuration and servers supplied by a remote agent
 may differ from what appears here.
 

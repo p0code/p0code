@@ -114,7 +114,15 @@ it.effect("lists a server several agents share once, with each file", () =>
     );
     const agentServers = yield* AgentMcpServers.AgentMcpServers;
     const { servers } = yield* agentServers
-      .list(DEFAULT_SERVER_SETTINGS)
+      .list({
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [ProviderInstanceId.make("cursor")]: {
+            driver: ProviderDriverKind.make("cursor"),
+            enabled: true,
+          },
+        },
+      })
       .pipe(
         Effect.provideService(HostProcess.HomeDirectory, home),
         Effect.provideService(HostProcess.Environment, {}),
@@ -206,6 +214,10 @@ it.effect(
             },
           ],
           providerInstances: {
+            [ProviderInstanceId.make("opencode")]: {
+              driver: ProviderDriverKind.make("opencode"),
+              enabled: true,
+            },
             [hidden]: {
               driver: ProviderDriverKind.make("codex"),
               enabled: true,
@@ -266,4 +278,113 @@ it.effect(
       Effect.scoped,
       Effect.provide(AgentMcpServers.layer.pipe(Layer.provideMerge(NodeServices.layer))),
     ),
+);
+
+it.effect("only scans the effective homes of enabled accounts in the active profile", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fs.makeTempDirectoryScoped();
+    const alternate = path.join(home, "work");
+    const write = (name: string, text: string) =>
+      Effect.gen(function* () {
+        const file = path.join(home, name);
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, text);
+      });
+    for (const prefix of ["default", "work"]) {
+      const work = prefix === "work";
+      yield* write(
+        work ? "work/.claude.json" : ".claude.json",
+        JSON.stringify({ mcpServers: { [prefix + "-claude"]: { command: "notes" } } }),
+      );
+      yield* write(
+        work ? "work/config.toml" : ".codex/config.toml",
+        `[mcp_servers.${prefix}-codex]\ncommand = "notes"`,
+      );
+      yield* write(
+        work ? "work/opencode.json" : ".config/opencode/opencode.json",
+        JSON.stringify({ mcp: { [prefix + "-oc"]: { type: "local", command: ["notes"] } } }),
+      );
+    }
+    const service = yield* AgentMcpServers.AgentMcpServers;
+    const claude = ProviderInstanceId.make("claudeAgent");
+    const codex = ProviderInstanceId.make("codex");
+    const oc = ProviderInstanceId.make("opencode");
+    const profile = AccountProfileId.make("personal");
+    const names = (
+      providerInstances: typeof DEFAULT_SERVER_SETTINGS.providerInstances,
+      excludedInstanceIds: ProviderInstanceId[] = [],
+    ) =>
+      service
+        .list({
+          ...DEFAULT_SERVER_SETTINGS,
+          providerInstances,
+          activeAccountProfileId: profile,
+          accountProfiles: [
+            {
+              id: profile,
+              name: "Personal",
+              instanceOrder: [],
+              excludedInstanceIds,
+              linkedEnvironmentIds: [],
+              autoSwitchOnLimit: false,
+            },
+          ],
+        })
+        .pipe(
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(HostProcess.Environment, {}),
+          Effect.map(({ servers }) => servers.map((server) => server.name).sort()),
+        );
+    const openCode = { driver: ProviderDriverKind.make("opencode"), enabled: true };
+    const workClaude = {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      config: { homePath: "~/work" },
+    };
+    assert.deepStrictEqual(
+      yield* names(
+        {
+          [codex]: {
+            driver: ProviderDriverKind.make("codex"),
+            environment: [{ name: "CODEX_HOME", value: alternate, sensitive: true }],
+          },
+        },
+        [claude],
+      ),
+      [],
+    );
+    assert.deepStrictEqual(yield* names({}), ["default-claude", "default-codex"]);
+    assert.deepStrictEqual(yield* names({ [oc]: openCode }, [claude, codex, oc]), []);
+    assert.deepStrictEqual(
+      yield* names({
+        [claude]: { ...workClaude, enabled: false },
+        [codex]: { driver: ProviderDriverKind.make("codex"), enabled: false },
+        [oc]: { ...openCode, enabled: false },
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      yield* names({ [ProviderInstanceId.make("other")]: workClaude }, [claude, codex]),
+      ["work-claude"],
+    );
+    assert.deepStrictEqual(
+      yield* names({
+        [claude]: workClaude,
+        [codex]: {
+          driver: ProviderDriverKind.make("codex"),
+          environment: [{ name: "CODEX_HOME", value: alternate, sensitive: false }],
+        },
+        [oc]: {
+          ...openCode,
+          environment: [{ name: "OPENCODE_CONFIG_DIR", value: alternate, sensitive: false }],
+        },
+      }),
+      ["work-claude", "work-codex", "work-oc"],
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(AgentMcpServers.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+  ),
 );

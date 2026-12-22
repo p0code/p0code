@@ -255,98 +255,61 @@ const configFiles = Effect.fn("AgentMcpServers.configFiles")(function* (settings
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const env = yield* HostProcess.Environment;
-  const dir = (variable: string, fallback: string) => {
-    const value = env[variable]?.trim();
-    return value === undefined || value.length === 0 ? path.join(home, fallback) : value;
-  };
-  const extra: ConfigFile[] = [];
-  const addOpenCode = (environment: NodeJS.ProcessEnv) => {
-    const globalDir = path.join(
-      environment.XDG_CONFIG_HOME || path.join(home, ".config"),
-      "opencode",
-    );
-    const files = ["config.json", "opencode.json", "opencode.jsonc"].map((file) =>
-      path.join(globalDir, file),
-    );
-    if (environment.OPENCODE_CONFIG) files.push(environment.OPENCODE_CONFIG);
-    if (environment.OPENCODE_CONFIG_DIR) {
-      for (const file of ["opencode.json", "opencode.jsonc"])
-        files.push(path.join(environment.OPENCODE_CONFIG_DIR, file));
+  const files: ConfigFile[] = [];
+  // Accounts replace their implicit defaults by ID. Only an enabled account may add a path.
+  const ids = new Set(["claudeAgent", "codex", ...Object.keys(settings.providerInstances)]);
+  for (const id of ids) {
+    const instanceId = ProviderInstanceId.make(id);
+    if (!resolveProjectProviderInstanceEnabled(settings, null, instanceId)) continue;
+    const instance = settings.providerInstances[instanceId];
+    const driver = instance?.driver ?? ProviderDriverKind.make(id);
+    const overrides = new Map(instance?.environment?.map((entry) => [entry.name, entry]));
+    // A private override must not silently fall back to another account's default file.
+    let privatePath = false;
+    const variable = (name: string) => {
+      const override = overrides.get(name);
+      if (!override) return env[name]?.trim();
+      if (override.sensitive || override.valueRedacted || typeof override.value !== "string") {
+        privatePath = true;
+        return undefined;
+      }
+      return override.value.trim();
+    };
+    const dir = (name: string, fallback: string) =>
+      expandHomePath(variable(name) || path.join(home, fallback), home);
+    const add = (agent: string, file: string, parse: ConfigFile["parse"] = parseMcpServersJson) => {
+      if (!privatePath) files.push({ agent, driver, path: file, parse });
+    };
+    if (driver === "opencode") {
+      const root =
+        variable("OPENCODE_CONFIG_DIR") || path.join(dir("XDG_CONFIG_HOME", ".config"), "opencode");
+      for (const file of ["config.json", "opencode.json", "opencode.jsonc"]) {
+        add("OpenCode", path.join(root, file), parseOpenCode);
+      }
+      const custom = variable("OPENCODE_CONFIG");
+      if (custom) add("OpenCode", custom, parseOpenCode);
+    } else if (driver === "claudeAgent" || driver === "codex") {
+      const configured = isRecord(instance?.config)
+        ? stringOf(instance.config.homePath)?.trim()
+        : undefined;
+      const claude = driver === "claudeAgent";
+      const root = configured
+        ? expandHomePath(configured, home)
+        : claude
+          ? dir("CLAUDE_CONFIG_DIR", "")
+          : dir("CODEX_HOME", ".codex");
+      if (claude) add("Claude", path.join(root, ".claude.json"), parseClaudeJson);
+      else add("Codex", path.join(root, "config.toml"), parseCodexToml);
+    } else if (driver === "cursor") {
+      add("Grok Build", path.join(dir("CURSOR_CONFIG_DIR", ".cursor"), "mcp.json"));
+    } else if (driver === "kiro") {
+      add("Kiro", path.join(home, ".kiro", "settings", "mcp.json"));
+    } else if (driver === "antigravity") {
+      add("Antigravity", path.join(home, ".gemini", "antigravity", "mcp_config.json"));
+    } else if (driver === "fx") {
+      add("fx", path.join(dir("FX_HOME", ".fx"), "mcp.json"));
     }
-    for (const file of files)
-      extra.push({
-        agent: "OpenCode",
-        driver: ProviderDriverKind.make("opencode"),
-        path: file,
-        parse: parseOpenCode,
-      });
-  };
-  addOpenCode(env);
-  for (const [id, instance] of Object.entries(settings.providerInstances)) {
-    if (!resolveProjectProviderInstanceEnabled(settings, null, ProviderInstanceId.make(id)))
-      continue;
-    const overrides = Object.fromEntries(
-      (instance.environment ?? []).flatMap((v) =>
-        !v.sensitive && typeof v.value === "string" ? [[v.name, v.value] as const] : [],
-      ),
-    );
-    if (instance.driver === "opencode") {
-      addOpenCode({ ...env, ...overrides });
-      continue;
-    }
-    const claude = instance.driver === "claudeAgent";
-    if (!claude && instance.driver !== "codex") continue;
-    const configured = isRecord(instance.config)
-      ? stringOf(instance.config.homePath)?.trim()
-      : undefined;
-    const root = configured || overrides[claude ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME"]?.trim();
-    if (root)
-      extra.push({
-        agent: claude ? "Claude" : "Codex",
-        driver: instance.driver,
-        path: path.join(expandHomePath(root, home), claude ? ".claude.json" : "config.toml"),
-        parse: claude ? parseClaudeJson : parseCodexToml,
-      });
   }
-  const files: ConfigFile[] = [
-    {
-      agent: "Claude",
-      driver: ProviderDriverKind.make("claudeAgent"),
-      path: path.join(dir("CLAUDE_CONFIG_DIR", ""), ".claude.json"),
-      parse: parseClaudeJson,
-    },
-    {
-      agent: "Codex",
-      driver: ProviderDriverKind.make("codex"),
-      path: path.join(dir("CODEX_HOME", ".codex"), "config.toml"),
-      parse: parseCodexToml,
-    },
-    {
-      agent: "Grok Build",
-      driver: ProviderDriverKind.make("cursor"),
-      path: path.join(dir("CURSOR_CONFIG_DIR", ".cursor"), "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "Kiro",
-      driver: ProviderDriverKind.make("kiro"),
-      path: path.join(home, ".kiro", "settings", "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "Antigravity",
-      driver: ProviderDriverKind.make("antigravity"),
-      path: path.join(home, ".gemini", "antigravity", "mcp_config.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "fx",
-      driver: ProviderDriverKind.make("fx"),
-      path: path.join(dir("FX_HOME", ".fx"), "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-    ...extra,
-  ];
   return [
     ...new Map(files.map((file) => [file.driver + "\n" + path.resolve(file.path), file])).values(),
   ];
