@@ -130,6 +130,7 @@ const AppList = Schema.Struct({
 });
 
 const BuildView = Schema.Struct({
+  httpsUnverified: Schema.optionalKey(Schema.Boolean),
   image: Schema.String,
   name: Schema.String,
   state: Schema.Literals(["queued", "building", "deploying", "ready", "failed"]),
@@ -579,7 +580,11 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
           message: "Another deploy or a rollback replaced this one.",
         };
       }
-      const message = appMessage(app.value);
+      const message =
+        appMessage(app.value) ??
+        (Option.isSome(build) && build.value.httpsUnverified
+          ? "HTTPS was not verified at deploy time. Check the link and certificate in p0server Sites."
+          : undefined);
       return {
         deploymentId: input.deploymentId,
         state: stateOf(app.value),

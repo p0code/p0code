@@ -46,6 +46,7 @@ export interface Logs {
 }
 /** A build of an uploaded project, then the deploy of what it built. */
 export interface Build {
+  httpsUnverified?: boolean;
   image: string;
   name: string;
   state: "queued" | "building" | "deploying" | "ready" | "failed";

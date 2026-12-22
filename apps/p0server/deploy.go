@@ -103,7 +103,7 @@ type service struct {
 	metrics *metrics
 	builds  *builds
 	// Called before a build reports ready; nil skips the wait (tests).
-	awaitHTTPS func(url string)
+	awaitHTTPS func(url string) bool
 }
 
 // An explicit redirect, because a wildcard http:// site elsewhere in the Caddyfile

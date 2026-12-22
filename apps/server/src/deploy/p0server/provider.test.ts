@@ -468,6 +468,14 @@ describe("p0server provider", () => {
         state: "ready",
         url: "https://web.example.com",
       });
+      server.setBuild({
+        image: "p0s-build/web:1",
+        name: "web",
+        state: "ready",
+        output: "",
+        httpsUnverified: true,
+      });
+      assert.match((yield* status()).message ?? "", /HTTPS was not verified/);
       const appLogs = yield* Stream.runCollect(
         provider.logs({ account: ACCOUNT, deploymentId: "p0s-build/web:1" }),
       );
