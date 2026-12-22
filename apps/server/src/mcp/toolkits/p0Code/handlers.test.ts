@@ -1,3 +1,4 @@
+import { PluginHost } from "../../../plugins/PluginHost.ts";
 import * as PluginInstaller from "../../../plugins/installer.ts";
 import { expect, it } from "@effect/vitest";
 import {
@@ -97,6 +98,9 @@ const layerFor = (scope: Partial<McpInvocationContext.McpInvocationScope> = {}) 
           getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
         }),
         Layer.mock(PluginInstaller.PluginInstaller)({}),
+        Layer.mock(PluginHost)({
+          invoke: () => Effect.succeed({ ids: [123], cores: 1, memoryMiB: 512, diskGiB: 4 }),
+        }),
         Layer.mock(PublicTunnels.PublicTunnels)({
           allowName: () => false,
           activeNames: () => [],
@@ -164,7 +168,7 @@ it.live("returns the API declarations from p0.help", () =>
     expect(result).toEqual({
       result: [
         declarationsFor(P0_NAMESPACES, "cost"),
-        "No p0 API matches. Namespaces: usage, tunnels, plugins.",
+        "No p0 API matches. Namespaces: usage, tunnels, plugins, proxmox.",
       ],
     });
   }),
@@ -211,5 +215,18 @@ it.live("never lets a read-only client sideload a plugin", () =>
       client: { access: "read-only" } as McpInvocationContext.McpInvocationScope["client"],
     });
     expect(JSON.stringify(refused)).toContain("read-only");
+  }),
+);
+
+it.live("exposes the enabled Proxmox plugin to local full-access threads", () =>
+  Effect.gen(function* () {
+    expect(yield* callTool("return await p0.proxmox.options();")).toMatchObject({
+      result: { ids: [123] },
+    });
+    const denied = yield* callTool(
+      'return await p0.proxmox.create({vmid:123,hostname:"web",os:"alpine"});',
+      { client: { access: "read-only" } as McpInvocationContext.McpInvocationScope["client"] },
+    );
+    expect(JSON.stringify(denied)).toContain("read-only");
   }),
 );

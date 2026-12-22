@@ -1,0 +1,57 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { PluginHost } from "../../../plugins/PluginHost.ts";
+import { lxcActions } from "../../../plugins/proxmox.ts";
+import { assertFullAccess, loadCaller } from "../../threadAccess.ts";
+import { method, P0ApiError } from "./api.ts";
+
+const action = <I extends Schema.Codec<unknown, unknown>, O extends Schema.Codec<unknown, unknown>>(
+  name: keyof typeof lxcActions,
+  schemas: { input: I; output: O },
+  doc: string,
+) => {
+  const decode = Schema.decodeUnknownEffect(schemas.output);
+  return method("proxmox", {
+    name,
+    doc,
+    access: name === "create" ? "write" : "read",
+    ...schemas,
+    run: Effect.fn("p0.proxmox")(function* (input) {
+      const caller = yield* loadCaller().pipe(
+        Effect.tap((c) => assertFullAccess(c, "Proxmox requires Full access and Default mode.")),
+        Effect.mapError((e) => new P0ApiError({ detail: e.message })),
+      );
+      if (!caller.caller || caller.scope.client || caller.caller.linkOrigin)
+        return yield* new P0ApiError({ detail: "Proxmox requires a local thread." });
+      const host = yield* PluginHost;
+      const result = yield* host
+        .invoke({ pluginId: "proxmox-lxc", action: name, input })
+        .pipe(Effect.mapError((e) => new P0ApiError({ detail: e.message })));
+      return yield* decode(result).pipe(
+        Effect.mapError(() => new P0ApiError({ detail: "Invalid Proxmox plugin response." })),
+      );
+    }),
+  });
+};
+export const proxmoxNamespace = {
+  name: "proxmox",
+  doc: "Proxmox LXC plugin. Full-access local threads only.",
+  methods: [
+    action(
+      "options",
+      lxcActions.options,
+      "Configured VM IDs (possibly occupied) and fixed per-container limits.",
+    ),
+    action(
+      "create",
+      lxcActions.create,
+      "Create and boot an unprivileged Debian or Alpine LXC in an unused slot. Returns a task. Never retry blindly.",
+    ),
+    action(
+      "progress",
+      lxcActions.progress,
+      "Check the creation task. Wait for stopped with exit OK.",
+    ),
+    action("status", lxcActions.status, "Read the container state and DHCP IPv4 addresses."),
+  ],
+};
