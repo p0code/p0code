@@ -2761,6 +2761,22 @@ describe("DeployService", () => {
             sourceKind: "local-build" as const,
             threadId: SCRATCH_A,
           };
+          threads[SCRATCH_B]!.runtimeMode = "auto-accept-edits";
+          const pending = { ...request, threadId: SCRATCH_B, appName: "gb10" };
+          const denied = yield* deploy.start(pending);
+          assert.strictEqual(denied._tag, "approval-required");
+          if (denied._tag !== "approval-required") return;
+          assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_B));
+          yield* deploy.decideApproval({ approvalId: denied.approval.id, approve: false });
+          assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_B));
+          const competing = yield* deploy.start(pending);
+          assert.strictEqual(competing._tag, "approval-required");
+          if (competing._tag !== "approval-required") return;
+          assert.strictEqual(
+            yield* reasonOf(deploy.start({ ...request, appName: "gb10", accountId: "wrong" })),
+            "account-mismatch",
+          );
+          assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_A));
           p0serverApps.push({ id: "pickleball", name: "pickleball", kind: "docker-app" });
           for (const appName of [
             "scratch",
@@ -2785,6 +2801,15 @@ describe("DeployService", () => {
           });
           assert.strictEqual(startedA._tag, "started");
           if (startedA._tag !== "started") return;
+          assert.strictEqual(
+            yield* reasonOf(
+              deploy.decideApproval({ approvalId: competing.approval.id, approve: true }),
+            ),
+            "not-mapped",
+          );
+          assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_B));
+          assert.strictEqual(p0serverDeploys.length, 1);
+          threads[SCRATCH_B]!.runtimeMode = "full-access";
           const targetA = startedA.deployment.targetName;
           assert.strictEqual(targetA, "gb10");
           assert.strictEqual(
@@ -2890,6 +2915,7 @@ describe("DeployService", () => {
           Effect.ensuring(
             Effect.sync(() => {
               threads[SCRATCH_A]!.title = "Fix login bug";
+              threads[SCRATCH_B]!.runtimeMode = "full-access";
             }),
           ),
           Effect.ensuring(resetP0Server),

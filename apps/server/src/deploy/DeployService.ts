@@ -412,20 +412,11 @@ const make = Effect.gen(function* () {
       if (mapping.accountId === accountId && mapping.projectId !== projectId)
         taken.add(mapping.targetId);
     }
-    if (requested !== undefined) {
-      if (
-        !taken.has(requested) &&
-        (yield* store.reserveThreadTarget(accountId, threadId, requested)) === requested
-      )
-        return requested;
+    for (const name of yield* store.listThreadTargets(accountId)) taken.add(name);
+    if (requested === undefined) return threadAppName(title, threadId, taken);
+    if (taken.has(requested))
       return yield* fail("not-mapped", "That app name is in use. Choose a different name.");
-    }
-    while (true) {
-      const candidate = threadAppName(title, threadId, taken);
-      const target = yield* store.reserveThreadTarget(accountId, threadId, candidate);
-      if (target !== null) return target;
-      taken.add(candidate);
-    }
+    return requested;
   });
 
   /** Resolves a project mapping, giving each No project thread on Docker/p0server its own app. */
@@ -446,7 +437,7 @@ const make = Effect.gen(function* () {
           "not-mapped",
           "An app name can only be set for a No project Docker or p0server deployment.",
         );
-      return resolved;
+      return { ...resolved, scratchThreadId: undefined };
     }
     const threadId = identity.sourceThreadId ?? identity.threadId;
     if (threadId === undefined) {
@@ -480,6 +471,7 @@ const make = Effect.gen(function* () {
     );
     return {
       ...resolved,
+      scratchThreadId: threadId,
       mapping: { ...mapping, targetId, targetName: targetId },
     };
   });
@@ -602,7 +594,10 @@ const make = Effect.gen(function* () {
     providerConfigHash?: string,
     resolvedSource?: { readonly projectRoot: string; readonly directory: string },
   ) {
-    const { mapping, account, ref, provider } = yield* resolveMappingFor(input.projectId, input);
+    const { mapping, account, ref, provider, scratchThreadId } = yield* resolveMappingFor(
+      input.projectId,
+      input,
+    );
     if (input.accountId !== account.id) {
       return yield* fail(
         "account-mismatch",
@@ -614,6 +609,17 @@ const make = Effect.gen(function* () {
       (yield* workspace.projectRoot(input.projectId)) ?? projectRoot,
     );
     const environment = input.environment ?? mapping.defaultEnvironment;
+    // Preflight and approval are read-only. Claim exactly the reviewed name just before dispatch.
+    if (
+      scratchThreadId !== undefined &&
+      (yield* store.reserveThreadTarget(account.id, scratchThreadId, mapping.targetId)) !==
+        mapping.targetId
+    ) {
+      return yield* fail(
+        "not-mapped",
+        "The app name was claimed by another deployment. Start the deploy again.",
+      );
+    }
     const result = yield* provider
       .deploy({
         account: ref,
@@ -1306,7 +1312,10 @@ const make = Effect.gen(function* () {
     }),
     start: Effect.fn("DeployService.start")(function* (input) {
       // Refuse early, so an approval never asks about a deploy that cannot run.
-      const { mapping, account } = yield* resolveMappingFor(input.projectId, input);
+      const { mapping, account, scratchThreadId } = yield* resolveMappingFor(
+        input.projectId,
+        input,
+      );
       if (input.accountId !== account.id) {
         return yield* fail(
           "account-mismatch",
@@ -1317,7 +1326,13 @@ const make = Effect.gen(function* () {
       if (input.threadId !== undefined && thread?.runtimeMode !== "full-access") {
         return {
           _tag: "approval-required" as const,
-          approval: yield* hold(input, input.threadId, mapping, account, directory),
+          approval: yield* hold(
+            scratchThreadId === undefined ? input : { ...input, appName: mapping.targetId },
+            input.threadId,
+            mapping,
+            account,
+            directory,
+          ),
         };
       }
       return { _tag: "started" as const, deployment: yield* runDeploy(input) };

@@ -58,6 +58,7 @@ export class DeployStore extends Context.Service<
      */
     readonly repointAccount: (fromId: string, toId: string) => Failing<void>;
     readonly getThreadTarget: (accountId: string, threadId: ThreadId) => Failing<string | null>;
+    readonly listThreadTargets: (accountId: string) => Failing<ReadonlyArray<string>>;
     readonly reserveThreadTarget: (
       accountId: string,
       threadId: ThreadId,
@@ -340,7 +341,15 @@ const make = Effect.gen(function* () {
       );
       return rows[0]?.target_id ?? null;
     }),
-    // Concurrent first deploys either reuse the same thread's reservation or retry a taken name.
+    listThreadTargets: Effect.fn("DeployStore.listThreadTargets")(function* (accountId) {
+      const rows = yield* stored(
+        sql<{
+          readonly target_id: string;
+        }>`SELECT target_id FROM deploy_thread_targets WHERE account_id=${accountId}`,
+      );
+      return rows.map((row) => row.target_id);
+    }),
+    // Only claim the name at dispatch. A concurrent first deploy can win the same name.
     reserveThreadTarget: Effect.fn("DeployStore.reserveThreadTarget")(
       function* (accountId, threadId, candidate) {
         yield* stored(
