@@ -171,6 +171,18 @@ describe("Claude model catalog", () => {
     );
   });
 
+  it("offers Claude 5.6 from Claude Code 2.1.354 and keeps 5.5 on older clients", () => {
+    const slugs = (version: string) =>
+      resolveClaudeModelsForVersion(BUNDLED_CLAUDE_MODEL_CATALOG, version).map(
+        (model) => model.slug,
+      );
+    for (const tier of ["opus", "sonnet"]) {
+      assert.notInclude(slugs("2.1.353"), "claude-" + tier + "-5-6");
+      assert.include(slugs("2.1.353"), "claude-" + tier + "-5-5");
+      assert.include(slugs("2.1.354"), "claude-" + tier + "-5-6");
+    }
+  });
+
   it("resolves aliases and declarative adapter mappings", () => {
     const base = manifest();
     const input: ModelManifestData = {

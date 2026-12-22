@@ -25,7 +25,7 @@
     {
       "driver": "claudeAgent",
       "t3CodeRange": ">=0.0.42",
-      "recommendedRange": ">=2.1.301",
+      "recommendedRange": ">=2.1.354",
       "ranges": [
         { "range": ">=2.1.280", "status": "supported" },
         { "range": ">=2.1.111 <2.1.280", "status": "graceful" },
@@ -878,14 +878,16 @@
           "name": "Claude Opus 5.6",
           "aliases": ["opus", "opus-5.6", "claude-opus-5.6"],
           "status": "current",
-          "profile": "opus-5-6"
+          "profile": "opus-5-6",
+          "adapter": { "claudeCode": { "minVersion": "2.1.354" } }
         },
         {
           "slug": "claude-sonnet-5-6",
           "name": "Claude Sonnet 5.6",
           "aliases": ["sonnet", "sonnet-5.6", "claude-sonnet-5.6"],
           "status": "current",
-          "profile": "sonnet-5-6"
+          "profile": "sonnet-5-6",
+          "adapter": { "claudeCode": { "minVersion": "2.1.354" } }
         },
         {
           "slug": "claude-opus-5-5",
