@@ -186,3 +186,9 @@ target in Settings → Deploy (with an approval request when the thread is below
 (Full access only, for the calling thread's own project), and `deploy_rollback` restores an earlier
 deployment (also held for approval below Full access). Tell the agent "deploy this" and it can use
 the same target as the Deploy button.
+
+### Deploy from No project
+
+When you ask an agent to deploy a No project thread to p0server or Docker, p0code gives that thread its own app. The initial name uses the thread title and a short thread ID, for example `weather-dashboard-a1b2c3d4`. Choose a title suitable for a public URL before the first deploy. If the name is taken, p0code adds a number.
+
+Renaming the thread or clearing old deployment history does not change the assigned app on that account. Other threads get separate apps even when their titles match. The old shared `scratch` app stays untouched. To manage an explicit project-wide target, move the thread into a project.
