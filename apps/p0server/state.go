@@ -156,7 +156,7 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 	return commit()
 }
 
-// Prepare all bytes before the caller switches traffic; committing only renames the file.
+// Prepare all bytes before the caller switches traffic; commit publishes the rename and syncs its directory.
 func prepareAtomic(path string, data []byte, mode os.FileMode) (commit func() error, cleanup func(), err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), ".p0server-*")
 	if err != nil {
@@ -180,7 +180,21 @@ func prepareAtomic(path string, data []byte, mode os.FileMode) (commit func() er
 	if err = f.Close(); err != nil {
 		return nil, nil, err
 	}
-	return func() error { return os.Rename(f.Name(), path) }, discard, nil
+	return func() error {
+		dir, err := os.Open(filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		if err := os.Rename(f.Name(), path); err != nil {
+			return err
+		}
+		// The rename is visible. Returning a failure now would roll back routes alone.
+		if err := dir.Sync(); err != nil {
+			fmt.Fprintln(os.Stderr, "p0s: rename committed but crash durability uncertain:", path, err)
+		}
+		return nil
+	}, discard, nil
 }
 
 func digest(value string) string {

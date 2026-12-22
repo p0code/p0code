@@ -295,9 +295,15 @@ func (s *signIn) app(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
 	st, err := s.store.read()
-	dest, ok := st.destination(r.Header.Get("X-P0s-App"), "https://"+r.Host)
-	if err != nil || !ok || "https://"+r.Host != dest.url {
+	host := strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(r.Host), ":443"), ".")
+	dest, ok := st.destination(r.Header.Get("X-P0s-App"), "https://"+host)
+	if err != nil || !ok {
 		http.Error(w, "Sign-in unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	// Keep the browser cookie and OAuth callback on the same canonical host.
+	if strings.HasSuffix(strings.TrimSuffix(r.Host, ":443"), ".") && r.URL.Path == "/__p0s/login" {
+		http.Redirect(w, r, dest.url+"/__p0s/login", http.StatusFound)
 		return
 	}
 	session := cookieValue(r, appCookie)

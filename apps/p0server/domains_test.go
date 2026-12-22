@@ -55,3 +55,24 @@ func TestCustomDomainRoutes(t *testing.T) {
 		t.Fatal("stale route")
 	}
 }
+
+func TestCustomDomainConflictBeforeDocker(t *testing.T) {
+	st := authState()
+	if err := st.changeDomain("one", "api.apps.example.test", true); err != nil {
+		t.Fatal(err)
+	}
+	s := service{docker: docker{run: func(context.Context, string, ...string) ([]byte, error) {
+		t.Fatal("Docker called before hostname validation")
+		return nil, nil
+	}}}
+	label := "api"
+	for _, name := range []string{"api", "one", "two"} {
+		err := s.deploy(context.Background(), &st, deployInput{Name: name, Subdomain: &label, Source: source{Kind: "image", Image: "nginx"}})
+		if err != errDomainConflict {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if err := uploadMayReplace(&st, "api"); err != errDomainConflict {
+		t.Fatal(err)
+	}
+}

@@ -87,6 +87,9 @@ func (st *state) available(label, name string) error {
 		return errConflict
 	}
 	for other, a := range st.Apps {
+		if slices.Contains(a.Domains, label+"."+st.Config.BaseDomain) {
+			return errDomainConflict
+		}
 		if other != name && a.Subdomain == label {
 			return errConflict
 		}
