@@ -382,6 +382,84 @@ describe("link retries", () => {
       ),
     );
 
+  it.effect("keeps the saved sign-in when refresh times out during restart", () => {
+    const paths: string[] = [];
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        paths.push(new URL(request.url).pathname);
+        const response =
+          paths.length === 1
+            ? new Response("", { status: 408 })
+            : paths.length === 2
+              ? Response.json({ access_token: "fresh", expires_in: 3600 })
+              : new Response("", { status: 403 });
+        return HttpClientResponse.fromWeb(request, response);
+      }),
+    );
+    return Effect.gen(function* () {
+      const storage = yield* signedIn();
+      storage.set("want-linked", "true");
+      yield* TestClock.adjust("1 hour");
+      yield* makeBridge(Effect.void).pipe(
+        Effect.provideService(BridgeContext, makeTestContext(storage)),
+      );
+      yield* TestClock.adjust("6 seconds");
+      assert.deepStrictEqual(paths, [
+        "/oauth/token",
+        "/oauth/token",
+        "/v1/client/environment-link-challenges",
+      ]);
+      assert.isTrue(storage.has("token"));
+    }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
+  });
+
+  it.effect("resumes a saved link after a relay outage but stops retrying on refusal", () => {
+    const responses: number[] = [];
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        const status = responses.length === 0 ? 504 : 403;
+        responses.push(status);
+        return HttpClientResponse.fromWeb(request, new Response("", { status }));
+      }),
+    );
+    return Effect.gen(function* () {
+      const storage = yield* signedIn();
+      storage.set("want-linked", "true");
+      yield* makeBridge(Effect.void).pipe(
+        Effect.provideService(BridgeContext, makeTestContext(storage)),
+      );
+      yield* TestClock.adjust("4 seconds");
+      assert.deepStrictEqual(responses, [504]);
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(responses, [504, 403]);
+      yield* TestClock.adjust("1 hour");
+      assert.deepStrictEqual(responses, [504, 403]);
+    }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
+  });
+
+  it.effect("does not resume a saved link after the user unlinks during startup backoff", () => {
+    const methods: string[] = [];
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        methods.push(request.method);
+        return HttpClientResponse.fromWeb(request, new Response("", { status: 504 }));
+      }),
+    );
+    return Effect.gen(function* () {
+      const storage = yield* signedIn();
+      storage.set("want-linked", "true");
+      const bridge = yield* makeBridge(Effect.void).pipe(
+        Effect.provideService(BridgeContext, makeTestContext(storage)),
+      );
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(methods, ["POST"]);
+      yield* bridge.actions.unlink();
+      yield* TestClock.adjust("1 hour");
+      assert.deepStrictEqual(methods, ["POST", "DELETE"]);
+      assert.isFalse(storage.has("want-linked"));
+    }).pipe(Effect.scoped, Effect.provide(layerWithHttp(http)));
+  });
+
   it.effect("tries again three times, a minute apart, when T3 Connect is unavailable", () => {
     const requests: Array<string> = [];
     const http = HttpClient.make((request) =>
