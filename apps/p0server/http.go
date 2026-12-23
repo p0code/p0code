@@ -142,6 +142,21 @@ func (s service) pair(w http.ResponseWriter, r *http.Request, browser bool) {
 			status = 403
 			return errors.New("use browser login")
 		}
+		// Portal links grant deploy credentials only. Consume under the state lock,
+		// before returning a token, so concurrent exchanges cannot both succeed.
+		if !browser {
+			now := time.Now()
+			for i := range st.Tokens {
+				session := &st.Tokens[i]
+				if !session.Session || !matches(session.DeployPairHash, hash) || !now.Before(session.DeployPairExpires) || (!session.Expires.IsZero() && !now.Before(session.Expires)) {
+					continue
+				}
+				session.DeployPairHash = ""
+				session.DeployPairExpires = time.Time{}
+				c, token = issue(st, "p0code deploy", false)
+				return s.store.save(st)
+			}
+		}
 		index := -1
 		for i, code := range st.Codes {
 			matched := matches(code.Hash, hash)

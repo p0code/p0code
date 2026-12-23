@@ -433,6 +433,37 @@ const dockerProvider = (running: boolean): DeployOverview["providers"][number] =
 });
 
 describe("DeploySettingsPanel", () => {
+  it("shows the p0server hostname but masks the one-time code and submits the pairing link", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("p0server"),
+          label: "Your server (p0server)",
+          icon: null,
+          running: true,
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("radio", { name: "Your server (p0server)" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with/ }));
+    const field = dialog.getByLabelText("Pairing link or p0s connect line");
+    const token = "https://panel.example.com/#pair=ABCD-EFGH-JKLM";
+    await userEvent.fill(field, token);
+    await expect.element(field).toHaveAttribute("type", "password");
+    await expect.element(dialog.getByText("Server: panel.example.com")).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: { pluginId: "p0server", token },
+    });
+  });
+
   it("shows an empty state and keeps unavailable providers in the picker", async () => {
     setup(EMPTY_OVERVIEW);
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {

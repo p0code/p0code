@@ -52,8 +52,8 @@ export function LoginPage({
           </Note>
         ) : null}
         {openedConnectLink ? (
-          <Note tone="info" title="That link is for p0code, not your browser">
-            It holds an API token. Paste it in p0code under{" "}
+          <Note tone="info" title="Open this link in p0code">
+            Keep the link private. Paste it in p0code under{" "}
             <b className="font-medium text-ink">Settings → Deploy → Add → Your server (p0server)</b>
             . To open this panel in your browser, sign in below.
           </Note>

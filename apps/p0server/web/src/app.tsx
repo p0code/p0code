@@ -27,9 +27,8 @@ const NAV: { path: string; label: string; icon: LucideIcon }[] = [
   { path: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
-// A `#token=` connect link is stripped from the address bar, so it routes to Overview.
-const readRoute = () =>
-  window.location.hash.startsWith("#token=") ? "" : window.location.hash.replace(/^#\/?/, "");
+const isConnectLink = () => /^#(?:token|pair)=/.test(window.location.hash);
+const readRoute = () => (isConnectLink() ? "" : window.location.hash.replace(/^#\/?/, ""));
 
 function useHashRoute() {
   const [route, setRoute] = useState(readRoute);
@@ -44,12 +43,9 @@ function useHashRoute() {
   return route;
 }
 
-/**
- * `p0s connect` prints the panel address with an API token in the fragment, meant for p0code.
- * Opened in a browser instead, drop the token from the address bar and history.
- */
+/** Remove deploy credentials from the address bar and history if opened in a browser. */
 function takeConnectLink(): boolean {
-  if (!window.location.hash.startsWith("#token=")) return false;
+  if (!isConnectLink()) return false;
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
   return true;
 }
@@ -183,18 +179,17 @@ function Shell({
         {connectNote ? (
           <Note
             tone="info"
-            title="That link is for p0code, not your browser"
+            title="Open this link in p0code"
             action={
               <Button variant="ghost" onClick={onDismissConnectNote}>
                 Got it
               </Button>
             }
           >
-            It holds an API token. Paste it in p0code under{" "}
+            Keep the link private. Paste it in p0code under{" "}
             <b className="font-medium text-ink">Settings → Deploy → Add → Your server (p0server)</b>
-            . It was removed from the address bar for safety — run{" "}
-            <code className="font-mono text-xs text-ink">sudo -u p0server p0s connect</code> again
-            if you need a fresh line.
+            . We removed the link from the address bar. You can create a new pairing link in this
+            panel’s Settings.
           </Note>
         ) : null}
         {section === "apps" && name ? (

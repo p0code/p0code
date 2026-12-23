@@ -22,11 +22,13 @@ type config struct {
 	Admin      string `json:"admin-subdomain"`
 }
 type credential struct {
-	ID      string    `json:"id"`
-	Label   string    `json:"label,omitempty"`
-	Hash    string    `json:"hash"`
-	Expires time.Time `json:"expires,omitempty"`
-	Session bool      `json:"session,omitempty"`
+	DeployPairHash    string    `json:"deployPairHash,omitempty"`
+	DeployPairExpires time.Time `json:"deployPairExpires,omitzero"`
+	ID                string    `json:"id"`
+	Label             string    `json:"label,omitempty"`
+	Hash              string    `json:"hash"`
+	Expires           time.Time `json:"expires,omitempty"`
+	Session           bool      `json:"session,omitempty"`
 	// Set on portal sessions created through the OAuth provider.
 	Email    string `json:"email,omitempty"`
 	Username string `json:"username,omitempty"`
