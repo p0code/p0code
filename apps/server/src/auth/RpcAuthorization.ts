@@ -169,6 +169,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.workflowsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsAbout]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsGetDefinition]: AuthFilesystemReadScope,
+  [WS_METHODS.secretsProjectKeys]: AuthProvidersManageScope,
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
 
   // Delivery logs hold request bodies, so they need the same scope as the URL.
@@ -429,11 +430,10 @@ export const requiredScopesForRpcCall = (
   }
   // A reference answer has the server read a secret the caller names, as a saved reference does.
   // Typed values can use any field names, so the answer's type decides, not its shape.
-  if (
-    method === WS_METHODS.secretsAnswerRequest &&
-    decodeSecretRequestAnswer(payload).answer.type === "reference"
-  ) {
-    return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+  if (method === WS_METHODS.secretsAnswerRequest) {
+    const { answer } = decodeSecretRequestAnswer(payload);
+    if (answer.type === "reference" || ("saveForProject" in answer && answer.saveForProject))
+      return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
   }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));

@@ -1,3 +1,6 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { useProject, useThreadShell } from "../../state/entities";
 import { pipe } from "effect/Function";
 import {
   secretRequestAnswerInput,
@@ -20,6 +23,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
+  isProjectTestKey,
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
   type SecretProviderId,
@@ -135,6 +139,17 @@ function PendingSecretRequestForm(props: {
     reportDefect: false,
   });
   const multiple = item.fields !== undefined;
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
+  const thread = useThreadShell({ environmentId: props.environmentId, threadId: item.threadId });
+  const project = useProject(
+    thread ? scopeProjectRef(props.environmentId, thread.projectId) : null,
+  );
+  const supportsKeys =
+    config?.projectTestKeys === true &&
+    project !== null &&
+    !isScratchProject(project, config.scratchWorkspaceRoot, config.legacyScratchWorkspaceRoots);
+  const canManageKeys = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  const [remember, setRemember] = useState(false);
   // A reference answers one value, so a card with fields is always typed.
   const configuredSources = useSecretRequestSources(props.environmentId);
   const sources = multiple ? NO_SOURCES : configuredSources;
@@ -164,10 +179,20 @@ function PendingSecretRequestForm(props: {
     // so the card is emptied before it closes; a failed answer puts the values back.
     const typed = values;
     setValues({});
-    const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
-      inFlight.current = false;
-      setSubmitting(false);
-    });
+    const request =
+      supportsKeys &&
+      canManageKeys &&
+      remember &&
+      input.answer.type === "save" &&
+      "secret" in input.answer
+        ? { ...input, answer: { ...input.answer, saveForProject: true } }
+        : input;
+    const result = await answer({ environmentId: props.environmentId, input: request }).finally(
+      () => {
+        inFlight.current = false;
+        setSubmitting(false);
+      },
+    );
     if (result._tag === "Success") {
       setReference("");
       return;
@@ -317,6 +342,25 @@ function PendingSecretRequestForm(props: {
             </Button>
           </div>
         </div>
+        {supportsKeys &&
+        canManageKeys &&
+        source === null &&
+        !multiple &&
+        item.delivery !== "file" &&
+        isProjectTestKey(item.label) ? (
+          <label className="flex items-start gap-2 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={remember}
+              disabled={submitting}
+              onChange={(e) => setRemember(e.target.checked)}
+            />
+            <T>
+              Also save for this project. New project terminals and scripts can read it. Manage in
+              Project settings.
+            </T>
+          </label>
+        ) : null}
         {error !== null ? (
           <p id={errorId} role="alert" className="px-1 text-xs text-destructive">
             {error}

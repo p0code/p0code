@@ -217,7 +217,7 @@ cancellation. The transcript stays in your draft until you send the message to t
 Queued messages appear at the end of the thread (web/desktop) or above the composer (mobile). From a queued message you can:
 
 - **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue).
-- **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
+- **Edit**: Opens the message and its attachments in the composer without losing your existing draft. The queue waits at that message even if the current turn ends. Save to queue the revised text or cancel to keep the original. If another device shows **Held for editing**, it can edit that message once you finish or disconnect.
 - **Remove**: Cancels the queued message.
 
 If you stop the agent or the server restarts, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.

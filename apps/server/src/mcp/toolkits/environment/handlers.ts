@@ -208,6 +208,9 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
           },
         };
   return {
+    ...(existing && "providerInstanceId" in existing
+      ? { providerInstanceId: existing.providerInstanceId }
+      : {}),
     enabled: server.enabled ?? true,
     transport:
       server.command === undefined

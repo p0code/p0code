@@ -11,6 +11,7 @@ import {
   type EnvironmentId,
   type PluginShopEntryInput,
   type PluginShopListInput,
+  type ProjectId,
   type ProviderInstanceId,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfig,
@@ -2172,6 +2173,10 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.mcpServerIcons,
       refreshTrigger: ({ environmentId }) => mcpServerIconInputs(environmentId),
     }),
+    skillManager: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:skill-manager",
+      tag: WS_METHODS.toolsSkillManager,
+    }),
     /** Servers the environment's agents load from their own configs. */
     agentMcpServers: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:agent-mcp-servers",
@@ -2795,6 +2800,19 @@ export function createServerEnvironmentAtoms<R, E>(
     createGuestShare: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:guest-share:create",
       tag: WS_METHODS.guestShareCreate,
+    }),
+    projectKeyNames: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:project-key-names",
+      execute: (input: { projectId: ProjectId }) =>
+        requestGuarded(WS_METHODS.secretsProjectKeys, {
+          action: "list",
+          projectId: input.projectId,
+        }),
+      idleTtlMs: 0,
+    }),
+    projectKeys: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:project-keys",
+      tag: WS_METHODS.secretsProjectKeys,
     }),
     // Off the config lane: answering a card must not queue behind settings
     // edits. One answer per card at a time.

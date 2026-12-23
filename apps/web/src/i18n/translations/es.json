@@ -9196,6 +9196,7 @@
   "ed9c6eb7c5321dcf": "Vuelve a adjuntar el archivo interrumpido o quítalo",
   "9c1fd8d1616cfe23": "Vuelve a adjuntar los archivos interrumpidos o quítalos",
   "2221248c726b52db": "Selecciona al menos un modelo.",
+  "5e9c35f11c5fc13a": "Manage MCP servers",
   "971b21465081ce11": "Se enviará cuando esté listo",
   "80391d61ed9e0839": "Reanudar hilo",
   "c15fea239e040477": "Abrir el cuadro de mensaje para compactar y enviar",
@@ -9622,12 +9623,12 @@
   "51e0f242bd644054": "Vista previa ampliada del vídeo",
   "3ec8b826fe5d5456": "Vista previa ampliada de la imagen",
   "d9a3a57899d29e65": "Cancelar dibujo",
+  "5e042a9c692125e7": "Elemento anterior",
+  "99a118d99dd0626c": "Dibujar en la imagen",
   "10f12314e3757c24": "Cerrar la vista previa del vídeo",
   "1b151e9e571d226f": "Cerrar la vista previa de la imagen",
-  "5e042a9c692125e7": "Elemento anterior",
   "ee904ce2d9eb12e8": "No se pudo cargar esta imagen.",
   "66641d0669ac2b37": "Imagen no disponible. Puede que el archivo se haya movido o eliminado.",
-  "99a118d99dd0626c": "Dibujar en la imagen",
   "2b36dc7c5be8ad4e": "Elemento siguiente",
   "49e543f73bb88d18": "Vuelve a conectarte a este entorno y abre de nuevo el contenido.",
   "d6b607cda6d4b09c": "El entorno devolvió una URL de contenido no válida.",
@@ -9689,9 +9690,9 @@
   "f857fb59247dda45": "¿Mover este hilo a otra máquina?",
   "1ad453f8658db1fe": "Se mueve con su conversación y su código, incluidos los cambios sin confirmar. Esta copia pasa a ser de solo lectura.",
   "6b2743e5e1d65c18": "Solo quien pueda ejecutar agentes en esta máquina puede moverlo o rechazarlo.",
-  "21d0ab2cb7685f9c": "Ahora no",
   "599ad83173ef7607": "Mover",
   "8d565e4ae2a09706": "Vincular y mover",
+  "21d0ab2cb7685f9c": "Ahora no",
   "7a8be2a02eeeb420": ["Vista previa ampliada de ", ["title"]],
   "d14a69aabac45068": "Alejar",
   "f4dee37d2c7da429": "Restablecer zoom",
@@ -10174,6 +10175,7 @@
   "5582011065039481": "Agente",
   "d506b798402041ab": "Enviar ahora",
   "0a390286be34ef82": "Guardando",
+  "7a2d38e41d2561f0": "Held for editing",
   "aa48b4d278b7fae5": "Editando en el cuadro de mensaje",
   "49414ffb9aed57ab": "Quitar de la cola",
   "2d9e677b5a806ca3": "Enviado por p0code",
@@ -10195,6 +10197,7 @@
   "c7d4c826b797f66a": "Actualiza el servidor de p0code de este entorno para explorar issues.",
   "d11234c744676a1e": ["Mostrar ", ["label"]],
   "993dcd04611f9571": "Guardar de forma segura",
+  "de2fd52f16be1781": "Also save for this project. New project terminals and scripts can read it. Manage in Project settings.",
   "37369a29116b293b": "Volver a subagentes",
   "c4e024a0269050de": ["¿Eliminar el chat lateral \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "Esto borra de forma permanente su historial de conversación.",
@@ -10678,6 +10681,8 @@
   ],
   "14172f88d51d8511": "Falló",
   "2a61b633ec5035a5": "Aún no hay agentes",
+  "d11beda88dc3fc1a": "MCP servers",
+  "39692bcaa0481c4a": "Shared server changes apply to all projects on this machine.",
   "46a1f59b084a6fbe": "Iniciando",
   "9d5919ee08628e3e": "En ejecución",
   "e5a415ec6e6134ad": "En cola",
@@ -14904,7 +14909,6 @@
   "90084d8fffa782d8": "Vinculada por ti",
   "d7ed527e069220cf": "Creada desde este hilo",
   "8f6d43742110dd63": "Vinculada por el agente",
-  "a3d03da7c8b9912e": ["vinculada", " ", { "i": 1, "v": "v" }],
   "3b86a20ad2f01d95": "Encontrada en la pila",
   "edd5611a96a67013": "Descartada",
   "3d6039f3e56f6448": "Esperando el estado del host",
@@ -14937,10 +14941,32 @@
   "5f029a6440de2840": "Elementos vinculados no disponibles",
   "f4c3f09d10b451b3": "El entorno del hilo no está disponible.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculada"], "other": [["count"], " vinculadas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculada"],
+        "other": [["count"], " vinculadas"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " abierta"], "other": [["count"], " abiertas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " abierta"],
+        "other": [["count"], " abiertas"]
+      }
+    ]
+  ],
+  "a3d03da7c8b9912e": [
+    "vinculada",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "106c1bf3308a8c33": "Siguiendo: el agente se activa cuando terminan las comprobaciones, alguien comenta o la rama tiene conflictos",
   "15a560968264b0ed": "Abrir",
@@ -16772,6 +16798,16 @@
   "f78dd5dd78366ead": "Proyecto",
   "7f485136a11519ef": "App",
   "f59d5b9846c2a3c6": "Conecta un entorno con esta versión para desplegar desde él.",
+  "cd8657582c217030": [
+    "Link or enable an account in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Deploy settings"
+    },
+    "."
+  ],
   "f3915c36dd23147f": [
     "Deploys to ",
     {
@@ -16796,16 +16832,6 @@
     }
   ],
   "42ff68458bdb217c": "No asignado a un destino de despliegue.",
-  "cd8657582c217030": [
-    "Link or enable an account in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Deploy settings"
-    },
-    "."
-  ],
   "88de3ba4187a7749": "Variables de entorno",
   "d19489304afd8497": [
     "Un hilo sin acceso total pidió revertir ",
@@ -18145,6 +18171,9 @@
   "a8f1086a51ee475d": "Quitar variable",
   "6c0859dc1af3b156": "Todos los agentes lo reciben de T3 Code. La configuración propia del agente no cambia.",
   "c6441dec648218e1": "Todos los agentes de este entorno lo reciben.",
+  "a00e76330495b01d": "Available to",
+  "93ce5b0466ca1b4c": "All accounts",
+  "a64cd4ce499fb678": "Activado",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Argumentos, uno por línea",
   "6447d18e36447191": "Encabezados",
@@ -18560,6 +18589,15 @@
   "cd2acbace965052d": "Una o dos letras o números.",
   "fc10b8da35c8560e": "O pega cualquier emoji",
   "4051af9bdf152942": "Guardar icono",
+  "90f1e2f21b6e45a3": "Test keys",
+  "91a873e8bb09d6dc": "Stored on this machine for new terminals and actions in this project. Trusted scripts can read and print them. Restart existing terminals after changes.",
+  "44b35526644a4fe0": "Replace",
+  "dde0da569cfe0210": "Test key name",
+  "51187b142a370efb": "Test key value",
+  "5df3ff22d75d2d30": "Secret value",
+  "e3c55a589a37b325": "Add key",
+  "e901ba94d98915dc": "Use an uppercase name like STRIPE_TEST_KEY or TEST_API_TOKEN.",
+  "00d6e08dd1f3649f": "Could not access project test keys. Try again.",
   "bf3283f05a785a2d": "Carpeta",
   "e9e59cea46148bff": "No encontrada",
   "880416cf8c4578ec": "No se pudo añadir la carpeta",
@@ -19588,7 +19626,6 @@
   "aceef99b454c3fd2": "Ejecutar a las",
   "06c1387ed52a09c7": "los",
   "c252355a8f2e8f2d": "Ejecutar cada",
-  "a64cd4ce499fb678": "Activado",
   "a8fad08ceff4e04f": "Las tareas desactivadas siguen guardadas, pero no se ejecutan.",
   "defe064067aaf23a": "Secreto guardado; introduce un valor nuevo para reemplazarlo",
   "baae238d32303934": "Sin definir",
@@ -20353,6 +20390,21 @@
     },
     " es este gateway."
   ],
+  "c13bd0449f147474": "GitHub owner/repo or absolute folder",
+  "315aee46c0290fe2": "Skill source",
+  "c0fb7f23cb90dd07": ["Check skills on ", ["machine"]],
+  "1fe4639e50fea576": "Check for new and updated skills",
+  "0475363ab0dea4b0": "New",
+  "6d5fe0f3ed0e8102": "Shared skills",
+  "9a113d8ebaf71bc9": "Install only trusted skills. One switch controls the default Claude and Codex skill folders on this machine. Start a fresh session after changes.",
+  "38dc18a023d29ca8": "Find skills",
+  "94ed346aa788f4ed": "Scan package skills",
+  "10f172b560fd1441": "For TanStack Intent, enter a project folder to scan its installed packages for skills.",
+  "2ec4d301c183948c": "Installed skills",
+  "f76e18a67a7289a6": "Checking skills…",
+  "16d2f0c5a8c262a3": "No matching skills.",
+  "558dda482079e018": "Name conflict",
+  "56d8a0d7d6c7c76b": "Install selected skills",
   "aea955d43377a7fc": "Comprobando capturas…",
   "47c140553625f808": "No compatible con esta plataforma.",
   "b86ef3ff81126e2d": "Actívalo para configurar las capturas.",
@@ -21481,6 +21533,7 @@
   "df44fd2648fe2216": "Se ejecuta en esta máquina; los agentes lo inician ellos mismos.",
   "09d6c6076ef8326d": "HTTP sin cifrar a otra máquina; p0code no le enviará un inicio de sesión.",
   "87f474254f5564fe": "Desactivado en la configuración.",
+  "7595d46632ab127d": "Provider account",
   "d7bf7c4fdd617190": "Comprobando tus servidores MCP…",
   "0b5843cf39b250c2": "No se pudieron comprobar tus servidores MCP",
   "91024f68f8908901": "No hay servidores MCP",

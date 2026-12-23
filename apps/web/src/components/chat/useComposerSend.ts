@@ -20,6 +20,7 @@ import {
   withMessageContext,
   makeThreadErrorSetter,
 } from "../ChatView.logic";
+import { isThreadMcpCommand } from "./threadMcpCommand";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
@@ -269,6 +270,7 @@ interface ComposerSendInput {
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
   readonly resumeCompactionTokens: number | null;
+  readonly openThreadMcp: (() => void) | undefined;
   readonly usageLimitsKey: string | null;
   readonly usageLimitsOffered: boolean;
   readonly openUsageLimits: UsageLimitsPanel["open"];
@@ -368,6 +370,7 @@ export function useComposerSend(input: ComposerSendInput) {
     keepFullHistory,
     freshSessionAvailable,
     resumeCompactionTokens,
+    openThreadMcp,
     usageLimitsKey,
     usageLimitsOffered,
     openUsageLimits,
@@ -461,15 +464,16 @@ export function useComposerSend(input: ComposerSendInput) {
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
+    const localMcp = openThreadMcp && isThreadMcpCommand(promptAtSend) ? openThreadMcp : undefined;
     if (
-      usageLimitsOffered &&
-      usageLimitsKey !== null &&
+      (localMcp ||
+        (usageLimitsOffered && usageLimitsKey !== null && isUsageLimitsCommand(promptAtSend))) &&
       !directAnnotation &&
       !draftHasNonPromptContent(composerDraftTarget) &&
-      countPreparingComposerImages(composerTargetKey(composerDraftTarget)) === 0 &&
-      isUsageLimitsCommand(promptAtSend)
+      countPreparingComposerImages(composerTargetKey(composerDraftTarget)) === 0
     ) {
-      if (openUsageLimits()) {
+      localMcp?.();
+      if (localMcp || openUsageLimits()) {
         setComposerDraftPrompt(composerDraftTarget, "");
         if (currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = "";

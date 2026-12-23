@@ -42,6 +42,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetNpmRelease]: "server",
   [WS_METHODS.serverRefreshProviders]: "server",
   [WS_METHODS.toolsList]: "server",
+  [WS_METHODS.toolsSkillManager]: "server",
   [WS_METHODS.toolsAgentMcpServers]: "server",
   [WS_METHODS.serverUpdateProvider]: "server",
   [WS_METHODS.providerAuthStart]: "provider",
@@ -150,6 +151,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.scheduledTasksRotateWebhookToken]: "scheduledTasks",
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: "scheduledTasks",
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: "scheduledTasks",
+  [WS_METHODS.secretsProjectKeys]: "secrets",
   [WS_METHODS.secretsAnswerRequest]: "secrets",
 
   [WS_METHODS.guestShareCreate]: "guest-share",

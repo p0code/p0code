@@ -76,6 +76,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
+import { isThreadMcpCommand, withThreadMcpCommand } from "./threadMcpCommand";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -491,6 +492,7 @@ export interface ChatComposerProps {
   resumeCompactionTokens: number | null;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
+  onMcpCommand?: (() => void) | undefined;
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
@@ -1238,9 +1240,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SKILLS;
-  const selectedProviderSlashCommands = selectedProviderStatus
+  const nativeSlashCommands = selectedProviderStatus
     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SLASH_COMMANDS;
+  const selectedProviderSlashCommands = props.onMcpCommand
+    ? withThreadMcpCommand(nativeSlashCommands, gt`Manage MCP servers`)
+    : nativeSlashCommands;
   const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
     useProviderWorkspaceSnapshotRefresh({
       environmentId,
@@ -2458,14 +2463,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     if (item.type === "provider-slash-command") {
-      if (item.command.name === USAGE_LIMITS_COMMAND.name && onUsageLimitsCommand) {
+      const openPanel =
+        item.command.name === "mcp"
+          ? props.onMcpCommand
+          : item.command.name === USAGE_LIMITS_COMMAND.name
+            ? onUsageLimitsCommand
+            : undefined;
+      if (openPanel) {
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
           focusEditorAfterReplace: false,
         });
         if (applied) {
           setComposerHighlightedItemId(null);
-          onUsageLimitsCommand();
+          openPanel();
         }
         return;
       }
@@ -3208,7 +3219,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     codexFeedbackOffered &&
     holdsNoAttachedContext &&
     parseCodexFeedbackCommand(composerSendState.trimmedPrompt) !== null;
-  const draftRunsLocally = commandRunsLocally || feedbackRunsLocally;
+  const draftRunsLocally =
+    commandRunsLocally ||
+    feedbackRunsLocally ||
+    (props.onMcpCommand !== undefined &&
+      holdsNoAttachedContext &&
+      replyTo === null &&
+      isThreadMcpCommand(prompt));
   const replyBannerItems: readonly ComposerBannerStackItem[] = replyTo
     ? [
         {

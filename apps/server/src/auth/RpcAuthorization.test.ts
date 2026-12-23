@@ -661,6 +661,12 @@ it.effect("answering a secret request with a reference needs provider management
       ),
     ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
     expect(handled).toEqual([]);
+    expect(
+      yield* operate[WS_METHODS.secretsAnswerRequest]({
+        ...request,
+        answer: { type: "save", secret: "sample", saveForProject: true },
+      }).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
     // Typed values stay with the scope that runs the thread, whatever the fields are called.
     yield* operate[WS_METHODS.secretsAnswerRequest]({
       ...request,

@@ -15,6 +15,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../ui/alert-dialog";
+import { SkillManager } from "../settings/SkillManager";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -144,8 +145,7 @@ function UpdateEverythingDialogContent({
     updating.length + deployServers.filter((host) => host.skipped === null).length;
   const skipped = rows.filter((row) => row.skipped !== null && row.deployServer === undefined);
   const hasNothingToUpdate = title === undefined && updateCount === 0;
-  const hasBody =
-    notes.length > 0 || updating.length > 0 || skipped.length > 0 || deployServers.length > 0;
+  const hasBody = notes.length > 0 || rows.length > 0;
 
   return (
     <>
@@ -292,6 +292,15 @@ function UpdateEverythingDialogContent({
                 </ul>
               </section>
             ) : null}
+            {rows.map((row) =>
+              row.environmentId ? (
+                <SkillManager
+                  key={row.environmentId}
+                  environmentId={row.environmentId}
+                  updateLabel={row.label}
+                />
+              ) : null,
+            )}
             {skipped.length > 0 ? (
               <Collapsible>
                 <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground data-panel-open:[&_svg]:rotate-90">

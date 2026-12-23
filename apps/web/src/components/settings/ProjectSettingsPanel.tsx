@@ -65,6 +65,7 @@ import {
   canPickExternalProjectFavicon,
   ProjectFaviconPickerDialog,
 } from "./ProjectFaviconPickerDialog";
+import { ProjectKeysSettings } from "./ProjectKeysSettings";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDeploySettings } from "./DeploySettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
@@ -782,6 +783,15 @@ function ProjectDetail({
           </SettingsSection>
         ) : null}
         <ProjectActionsSettings />
+        {group.memberProjects.length === 1 &&
+        group.memberProjects[0] &&
+        !group.memberProjects[0].isScratch ? (
+          <ProjectKeysSettings
+            key={group.memberProjects[0].physicalProjectKey}
+            projectId={group.memberProjects[0].id}
+            environmentId={group.memberProjects[0].environmentId}
+          />
+        ) : null}
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
         {checkoutChoices}

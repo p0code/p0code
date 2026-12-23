@@ -6,9 +6,11 @@ import {
   type AgentMcpServer,
   type AgentMcpServerSource,
   type EnvironmentId,
+  type ProviderInstanceId,
   type McpGatewayServer,
   type McpServerConfig,
 } from "@t3tools/contracts";
+import { useEnvironmentProviders } from "../../state/environments";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -40,6 +42,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { SkillManager } from "./SkillManager";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -73,7 +76,7 @@ const SUBGRID_ROW =
  */
 export function ToolsSettingsPanel() {
   const gt = useGT();
-  const { environment } = useSettingsScope();
+  const { environment, scope } = useSettingsScope();
   if (environment === null) {
     return (
       <SettingsPageContainer>
@@ -84,13 +87,35 @@ export function ToolsSettingsPanel() {
     );
   }
   return (
-    <ToolsSections key={environment.environmentId} environmentId={environment.environmentId} />
+    <ToolsSections
+      projectScoped={scope.kind === "project" || scope.kind === "checkout"}
+      key={environment.environmentId}
+      environmentId={environment.environmentId}
+    />
   );
 }
 
-function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function ToolsSections({
+  environmentId,
+  projectScoped,
+  initialDriver,
+  initialInstanceId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly projectScoped: boolean;
+  readonly initialDriver?: string | undefined;
+  readonly initialInstanceId?: ProviderInstanceId | undefined;
+}) {
   const gt = useGT();
-  const { scope } = useSettingsScope();
+  const inThread = initialDriver !== undefined;
+  const providers = useEnvironmentProviders().get(environmentId) ?? [];
+  const scoped =
+    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment?.capabilities
+      ?.providerScopedMcp === true;
+  const [filter, setFilter] = useState<ProviderInstanceId | undefined>();
+  const instanceId = inThread ? initialInstanceId : filter;
+  const providerLabel = (id: ProviderInstanceId) =>
+    providers.find((p) => p.instanceId === id)?.displayName ?? id;
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   // Changing servers and reading other agents' configs both need the providers permission.
   const canManage = useAtomValue(
@@ -101,6 +126,9 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   // A server just added at an address signs in as soon as its row shows it offers one.
   const [signInNext, setSignInNext] = useState<string | null>(null);
   const servers = useMcpServerDialog({
+    initialInstanceId: scoped ? instanceId : undefined,
+    providers,
+    scoped,
     environmentId,
     names,
     onAdded: (name, config) => {
@@ -108,7 +136,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     },
   });
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const projectScoped = scope.kind === "project" || scope.kind === "checkout";
+
   // Servers are environment-wide, like the other settings a project scope can't change.
   const canEdit = canManage && canWriteSettings && settings !== null && !projectScoped;
   const editDisabledReason = !canManage
@@ -127,6 +155,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
 
   return (
     <SettingsPageContainer>
+      {!inThread && !projectScoped ? <SkillManager environmentId={environmentId} /> : null}
       <SettingsSection
         id="mcp-servers"
         title={gt`MCP servers`}
@@ -141,7 +170,30 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           ) : null
         }
       >
+        {scoped && !inThread ? (
+          <label className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+            <T>Provider account</T>
+            <select
+              className="max-w-60 rounded-md border bg-background px-2 py-1"
+              value={filter ?? ""}
+              onChange={(e) =>
+                setFilter(providers.find((p) => p.instanceId === e.target.value)?.instanceId)
+              }
+            >
+              <option value="">
+                <T>All accounts</T>
+              </option>
+              {providers.map((p) => (
+                <option key={p.instanceId} value={p.instanceId}>
+                  {providerLabel(p.instanceId)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <McpServerRows
+          instanceId={instanceId}
+          providerLabel={providerLabel}
           environmentId={environmentId}
           configs={configs}
           canManage={canManage}
@@ -155,6 +207,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       </SettingsSection>
       {canManage ? (
         <AgentMcpServerRows
+          initialDriver={initialDriver}
           environmentId={environmentId}
           configs={configs}
           canAdd={canEdit}
@@ -169,6 +222,8 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
 }
 
 function McpServerRows({
+  instanceId,
+  providerLabel,
   environmentId,
   configs,
   canManage,
@@ -181,6 +236,8 @@ function McpServerRows({
 }: {
   readonly environmentId: EnvironmentId;
   readonly configs: Readonly<Record<string, McpServerConfig>>;
+  readonly instanceId: ProviderInstanceId | undefined;
+  readonly providerLabel: (id: ProviderInstanceId) => string;
   readonly canManage: boolean;
   readonly canEdit: boolean;
   readonly editDisabledReason: string | undefined;
@@ -230,7 +287,11 @@ function McpServerRows({
       </>
     );
   }
-  if (query.data.servers.length === 0) {
+  const visibleServers = query.data.servers.filter((server) => {
+    const owner = configOf(configs, server.name)?.providerInstanceId;
+    return !instanceId || !owner || owner === instanceId;
+  });
+  if (visibleServers.length === 0) {
     return (
       <>
         {notice}
@@ -248,8 +309,8 @@ function McpServerRows({
     );
   }
 
-  const offImpact = gatewayOffImpact(query.data.enabled, query.data.servers);
-  const { groups, showGroupHeaders } = groupMcpServers(query.data.servers);
+  const offImpact = gatewayOffImpact(query.data.enabled, visibleServers);
+  const { groups, showGroupHeaders } = groupMcpServers(visibleServers);
   const gridCols = canManage ? TOOLS_GRID_ACTIONS : TOOLS_GRID_READONLY;
   const hasTopBanner = offImpact !== null || editDisabledReason !== undefined;
 
@@ -298,6 +359,7 @@ function McpServerRows({
                 environmentId={environmentId}
                 server={server}
                 config={configOf(configs, server.name)}
+                providerLabel={providerLabel}
                 canManage={canManage}
                 canEdit={canEdit}
                 isRefreshing={query.isPending}
@@ -366,6 +428,7 @@ function McpGatewayServerRow({
   environmentId,
   server,
   config,
+  providerLabel,
   canManage,
   canEdit,
   isRefreshing,
@@ -381,6 +444,7 @@ function McpGatewayServerRow({
   readonly environmentId: EnvironmentId;
   readonly server: McpGatewayServer;
   readonly config: McpServerConfig | undefined;
+  readonly providerLabel: (id: ProviderInstanceId) => string;
   readonly canManage: boolean;
   /** Changing the server also needs settings:write, and the environment selected. */
   readonly canEdit: boolean;
@@ -560,6 +624,11 @@ function McpGatewayServerRow({
             command={config?.transport.type === "stdio"}
             dimmed={turnedOff}
           />
+          {config?.providerInstanceId ? (
+            <span className="truncate text-xs text-muted-foreground">
+              {providerLabel(config.providerInstanceId)}
+            </span>
+          ) : null}
           {lockedReason === undefined ? null : (
             <SharedTooltipTrigger
               render={
@@ -776,6 +845,7 @@ function EditControl({
 }
 
 function AgentMcpServerRows({
+  initialDriver,
   environmentId,
   configs,
   canAdd,
@@ -785,6 +855,7 @@ function AgentMcpServerRows({
 }: {
   readonly environmentId: EnvironmentId;
   readonly configs: Readonly<Record<string, McpServerConfig>>;
+  readonly initialDriver?: string | undefined;
   readonly canAdd: boolean;
   readonly addLockedReason: string | undefined;
   readonly editDisabledReason: string | undefined;
@@ -795,7 +866,7 @@ function AgentMcpServerRows({
     serverEnvironment.agentMcpServers({ environmentId, input: {} }),
     useMessages(),
   );
-  const [agentFilter, setAgentFilter] = useState<string>("all");
+  const [agentFilter, setAgentFilter] = useState<string>(initialDriver ?? "all");
   const section = (children: ReactNode, filter?: ReactNode) => (
     <SettingsSection
       id="agent-mcp-servers"
@@ -861,14 +932,27 @@ function AgentMcpServerRows({
         .map((source) => [source.driver, source]),
     ).values(),
   ];
-  const shown = agents.some((source) => source.driver === agentFilter) ? agentFilter : "all";
+  const shown =
+    agentFilter === initialDriver || agents.some((source) => source.driver === agentFilter)
+      ? agentFilter
+      : "all";
+  const missing =
+    initialDriver !== undefined && !agents.some((source) => source.driver === initialDriver);
+  const initialLabel =
+    initialDriver === "claudeAgent"
+      ? "Claude"
+      : initialDriver === "codex"
+        ? "Codex"
+        : initialDriver === "opencode"
+          ? "OpenCode"
+          : initialDriver;
   const servers = sortAgentMcpServers(
     query.data.servers.filter(
       (server) => shown === "all" || server.sources.some((source) => source.driver === shown),
     ),
     configs,
   );
-  if (servers.length === 0) {
+  if (servers.length === 0 && !missing) {
     return section(
       <SettingsRow
         title={<T>No MCP servers found</T>}
@@ -882,7 +966,7 @@ function AgentMcpServerRows({
     );
   }
   const filter =
-    agents.length < 2 ? undefined : (
+    agents.length < 2 && !missing ? undefined : (
       <Select
         value={shown}
         onValueChange={(value) => {
@@ -893,6 +977,8 @@ function AgentMcpServerRows({
           <SelectValue>
             {shown === "all" ? (
               <T>All agents</T>
+            ) : missing && shown === initialDriver ? (
+              initialLabel
             ) : (
               <AgentOption source={agents.find((source) => source.driver === shown)} />
             )}
@@ -902,6 +988,9 @@ function AgentMcpServerRows({
           <SelectItem value="all">
             <T>All agents</T>
           </SelectItem>
+          {missing && initialDriver ? (
+            <SelectItem value={initialDriver}>{initialLabel}</SelectItem>
+          ) : null}
           {agents.map((source) => (
             <SelectItem key={source.driver} value={source.driver}>
               <AgentOption source={source} />
@@ -911,6 +1000,8 @@ function AgentMcpServerRows({
       </Select>
     );
 
+  if (servers.length === 0)
+    return section(<SettingsRow title={<T>No MCP servers found</T>} />, filter);
   return section(
     <div className="@container/tools-table">
       <div className={AGENT_GRID}>

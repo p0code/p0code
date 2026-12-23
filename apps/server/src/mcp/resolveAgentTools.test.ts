@@ -91,3 +91,28 @@ describe("listAgentTools", () => {
     ).toEqual(["github", "tracker"]);
   });
 });
+
+it("keeps shared servers but restricts account servers during session setup and thread listing", () => {
+  const scoped = {
+    ...settings,
+    mcpServers: {
+      ...settings.mcpServers,
+      privateDocs: { ...settings.mcpServers.docs, providerInstanceId: codex },
+    },
+  };
+  const names = (id?: ProviderInstanceId) =>
+    resolveAgentTools(scoped, null, undefined, id).servers.map((server) => server.name);
+  expect(names(codex)).toEqual(["docs", "privateDocs"]);
+  expect(names(claude)).toEqual(["docs"]);
+  expect(names(ProviderInstanceId.make("codex-work"))).toEqual(["docs"]);
+  expect(names()).toEqual(["docs"]);
+  expect(
+    listAgentTools({
+      settings: scoped,
+      projectId: null,
+      overrides: undefined,
+      providers: [],
+      providerInstanceId: claude,
+    }).mcpServers.map((server) => server.name),
+  ).toEqual(["docs", "github"]);
+});

@@ -56,3 +56,11 @@ The value never appears in the conversation. Most requests keep it from the agen
 passes it to the tool that needs it. When an agent has to run a command with the value, the card
 says so instead: the value goes into a private file that the agent's commands can read for about 24
 hours.
+
+## Project test keys
+
+On web and desktop, select a single named project in **Settings → Projects → Test keys** to add, replace or remove a key. Use an uppercase test credential name such as `STRIPE_TEST_KEY` or `TEST_API_TOKEN`. Only the names are listed. Managing keys requires permission to manage providers.
+
+An agent can also request one key with `request_secret` using the variable name as the label and default delivery. When entering a value, you can choose to save a copy for the project. Leaving the checkbox off keeps the usual one-use behavior.
+
+The server stores keys in its secret store. New project-root terminals and actions started through those terminals by a provider manager inherit the values as environment variables. Close existing terminals and open new ones after changing a key. Scratch threads and other projects do not inherit them. Use test credentials only in trusted projects. Commands and scripts in a terminal can read its environment and print values to terminal output.

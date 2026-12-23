@@ -191,6 +191,10 @@ class TerminalProcessSignalError extends Schema.TaggedError<TerminalProcessSigna
   }
 }
 
+export class TerminalProjectKeys extends Context.Reference<
+  (threadId: string, cwd: string) => Effect.Effect<Readonly<Record<string, string>>>
+>("p0/terminal/TerminalProjectKeys", { defaultValue: () => () => Effect.succeed({}) }) {}
+
 export class TerminalCwdRecovery extends Context.Reference<
   (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
 >("p0/terminal/TerminalCwdRecovery", { defaultValue: () => (error) => Effect.fail(error) }) {}
@@ -3545,6 +3549,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 }
               }
             }
+            const resolveKeys = yield* TerminalProjectKeys;
+            Object.assign(terminalEnv, yield* resolveKeys(session.threadId, session.cwd));
             const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
             ptyProcess = spawnResult.process;
             startedShell = spawnResult.shellLabel;

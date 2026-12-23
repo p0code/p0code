@@ -8455,6 +8455,7 @@
   "ed9c6eb7c5321dcf": "请重新添加中断的文件，或将其移除",
   "9c1fd8d1616cfe23": "请重新添加中断的文件，或将它们移除",
   "2221248c726b52db": "请至少选择一个模型。",
+  "5e9c35f11c5fc13a": "Manage MCP servers",
   "971b21465081ce11": "就绪后发送",
   "80391d61ed9e0839": "继续会话",
   "c15fea239e040477": "打开输入框以压缩并发送",
@@ -8862,12 +8863,12 @@
   "51e0f242bd644054": "展开的视频预览",
   "3ec8b826fe5d5456": "展开的图片预览",
   "d9a3a57899d29e65": "取消绘制",
+  "5e042a9c692125e7": "上一个媒体",
+  "99a118d99dd0626c": "在图片上绘制",
   "10f12314e3757c24": "关闭视频预览",
   "1b151e9e571d226f": "关闭图片预览",
-  "5e042a9c692125e7": "上一个媒体",
   "ee904ce2d9eb12e8": "这张图片无法加载。",
   "66641d0669ac2b37": "图片不可用，文件可能已被移动或删除。",
-  "99a118d99dd0626c": "在图片上绘制",
   "2b36dc7c5be8ad4e": "下一个媒体",
   "49e543f73bb88d18": "请重新连接这个环境，然后再打开媒体。",
   "d6b607cda6d4b09c": "环境返回了无效的媒体 URL。",
@@ -8927,9 +8928,9 @@
   "f857fb59247dda45": "将此会话移动到另一台机器？",
   "1ad453f8658db1fe": "它会连同对话和代码一起移动，包括未提交的更改。此副本将变为只读。",
   "6b2743e5e1d65c18": "只有能在这台机器上运行智能体的人，才能移动此会话或拒绝。",
-  "21d0ab2cb7685f9c": "暂不",
   "599ad83173ef7607": "移动",
   "8d565e4ae2a09706": "关联并移动",
+  "21d0ab2cb7685f9c": "暂不",
   "7a8be2a02eeeb420": ["展开的 ", ["title"], " 预览"],
   "d14a69aabac45068": "缩小",
   "f4dee37d2c7da429": "重置缩放",
@@ -9400,6 +9401,7 @@
   "5582011065039481": "智能体",
   "d506b798402041ab": "立即发送",
   "0a390286be34ef82": "正在保存",
+  "7a2d38e41d2561f0": "Held for editing",
   "aa48b4d278b7fae5": "正在输入框中编辑",
   "49414ffb9aed57ab": "从队列中移除",
   "2d9e677b5a806ca3": "由 p0code 发送",
@@ -9421,6 +9423,7 @@
   "c7d4c826b797f66a": "请更新此环境的 p0code 服务器以浏览 issue。",
   "d11234c744676a1e": ["显示", ["label"]],
   "993dcd04611f9571": "安全保存",
+  "de2fd52f16be1781": "Also save for this project. New project terminals and scripts can read it. Manage in Project settings.",
   "37369a29116b293b": "返回子智能体列表",
   "c4e024a0269050de": ["删除侧聊“", ["title"], "”？"],
   "a64b88f40d61fcbb": "这会永久清除它的对话记录。",
@@ -9878,6 +9881,8 @@
   ],
   "14172f88d51d8511": "失败",
   "2a61b633ec5035a5": "还没有智能体",
+  "d11beda88dc3fc1a": "MCP servers",
+  "39692bcaa0481c4a": "Shared server changes apply to all projects on this machine.",
   "46a1f59b084a6fbe": "正在启动",
   "9d5919ee08628e3e": "运行中",
   "e5a415ec6e6134ad": "排队中",
@@ -13853,7 +13858,6 @@
   "90084d8fffa782d8": "由你关联",
   "d7ed527e069220cf": "从本会话创建",
   "8f6d43742110dd63": "由智能体关联",
-  "a3d03da7c8b9912e": ["关联于", " ", { "i": 1, "v": "v" }],
   "3b86a20ad2f01d95": "在堆叠中发现",
   "edd5611a96a67013": "已忽略",
   "3d6039f3e56f6448": "等待托管平台状态",
@@ -13879,8 +13883,32 @@
   "4b45e056cfaefaf6": "从会话中忽略",
   "5f029a6440de2840": "已关联项不可用",
   "f4c3f09d10b451b3": "此会话的环境不可用。",
-  "d2645d42c8609ac7": [["count", "plural", { "other": ["已关联 ", ["count"], " 个"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], " 个开放"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已关联 ", ["count"], " 个"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个开放"]
+      }
+    ]
+  ],
+  "a3d03da7c8b9912e": [
+    "关联于",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "106c1bf3308a8c33": "关注中：检查完成、有人评论或分支出现冲突时，智能体会被唤醒",
   "15a560968264b0ed": "打开",
   "a4e0e1e0bad3dcd8": "没有已关联的 PR",
@@ -15637,6 +15665,16 @@
   "f78dd5dd78366ead": "项目",
   "7f485136a11519ef": "应用",
   "f59d5b9846c2a3c6": "连接运行此版本的环境，即可从该环境部署。",
+  "cd8657582c217030": [
+    "Link or enable an account in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Deploy settings"
+    },
+    "."
+  ],
   "f3915c36dd23147f": [
     "Deploys to ",
     {
@@ -15661,16 +15699,6 @@
     }
   ],
   "42ff68458bdb217c": "尚未映射部署目标。",
-  "cd8657582c217030": [
-    "Link or enable an account in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Deploy settings"
-    },
-    "."
-  ],
   "88de3ba4187a7749": "环境变量",
   "d19489304afd8497": [
     "无完全访问权限的线程请求回滚 ",
@@ -16948,6 +16976,9 @@
   "a8f1086a51ee475d": "移除变量",
   "6c0859dc1af3b156": "每个智能体都从 T3 Code 获取它。智能体自己的配置保持不变。",
   "c6441dec648218e1": "此环境中的每个智能体都会获取它。",
+  "a00e76330495b01d": "Available to",
+  "93ce5b0466ca1b4c": "All accounts",
+  "a64cd4ce499fb678": "已启用",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "参数，每行一个",
   "6447d18e36447191": "标头",
@@ -17340,6 +17371,15 @@
   "cd2acbace965052d": "一个或两个字母或数字。",
   "fc10b8da35c8560e": "或粘贴任意表情",
   "4051af9bdf152942": "保存图标",
+  "90f1e2f21b6e45a3": "Test keys",
+  "91a873e8bb09d6dc": "Stored on this machine for new terminals and actions in this project. Trusted scripts can read and print them. Restart existing terminals after changes.",
+  "44b35526644a4fe0": "Replace",
+  "dde0da569cfe0210": "Test key name",
+  "51187b142a370efb": "Test key value",
+  "5df3ff22d75d2d30": "Secret value",
+  "e3c55a589a37b325": "Add key",
+  "e901ba94d98915dc": "Use an uppercase name like STRIPE_TEST_KEY or TEST_API_TOKEN.",
+  "00d6e08dd1f3649f": "Could not access project test keys. Try again.",
   "bf3283f05a785a2d": "文件夹",
   "e9e59cea46148bff": "缺失",
   "880416cf8c4578ec": "无法添加文件夹",
@@ -18308,7 +18348,6 @@
   "aceef99b454c3fd2": "运行时间",
   "06c1387ed52a09c7": "星期",
   "c252355a8f2e8f2d": "运行间隔",
-  "a64cd4ce499fb678": "已启用",
   "a8fad08ceff4e04f": "已停用的任务仍会保存，但不会运行。",
   "defe064067aaf23a": "已保存凭据，输入新值可替换",
   "baae238d32303934": "未设置",
@@ -19067,6 +19106,21 @@
     " ",
     "指向此网关）。"
   ],
+  "c13bd0449f147474": "GitHub owner/repo or absolute folder",
+  "315aee46c0290fe2": "Skill source",
+  "c0fb7f23cb90dd07": ["Check skills on ", ["machine"]],
+  "1fe4639e50fea576": "Check for new and updated skills",
+  "0475363ab0dea4b0": "New",
+  "6d5fe0f3ed0e8102": "Shared skills",
+  "9a113d8ebaf71bc9": "Install only trusted skills. One switch controls the default Claude and Codex skill folders on this machine. Start a fresh session after changes.",
+  "38dc18a023d29ca8": "Find skills",
+  "94ed346aa788f4ed": "Scan package skills",
+  "10f172b560fd1441": "For TanStack Intent, enter a project folder to scan its installed packages for skills.",
+  "2ec4d301c183948c": "Installed skills",
+  "f76e18a67a7289a6": "Checking skills…",
+  "16d2f0c5a8c262a3": "No matching skills.",
+  "558dda482079e018": "Name conflict",
+  "56d8a0d7d6c7c76b": "Install selected skills",
   "aea955d43377a7fc": "正在检查快照…",
   "47c140553625f808": "此平台不支持。",
   "b86ef3ff81126e2d": "开启后设置快照。",
@@ -20150,6 +20204,7 @@
   "df44fd2648fe2216": "在本机运行，由代理自行启动。",
   "09d6c6076ef8326d": "通往其他机器的未加密 HTTP，p0code 不会向其发送登录信息。",
   "87f474254f5564fe": "已在设置中关闭。",
+  "7595d46632ab127d": "Provider account",
   "d7bf7c4fdd617190": "正在检查你的 MCP 服务器…",
   "0b5843cf39b250c2": "无法检查你的 MCP 服务器",
   "91024f68f8908901": "没有 MCP 服务器",
