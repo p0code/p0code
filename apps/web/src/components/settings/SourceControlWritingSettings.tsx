@@ -4,6 +4,7 @@ import {
   type ProviderInstanceId,
   type ServerSettings,
   type SourceControlWritingStyleMode,
+  textGeneratorForSelection,
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
@@ -116,12 +117,8 @@ export function SourceControlWritingSettingsSection() {
   const textGenerationProviders = serverProviders.filter(
     (provider) => provider.supportsTextGeneration !== false,
   );
-  // Servers before `investigatesCheckout` omit it; keep their agents as before.
-  const reviewGuideProviders = textGenerationProviders.filter(
-    (provider) => provider.investigatesCheckout !== false,
-  );
   const instanceEntries = providerInstanceEntriesFor(
-    reviewGuideProviders,
+    textGenerationProviders,
     settings,
     target?.projectId ?? null,
   );
@@ -174,7 +171,7 @@ export function SourceControlWritingSettingsSection() {
   );
   const usesReviewGuideModel = settings.reviewGuideModelSelection !== null;
   // Resolve against agents this project can use, so the fallback never lands on one it turned off.
-  const projectAgentProviders = reviewGuideProviders.filter((provider) =>
+  const projectAgentProviders = textGenerationProviders.filter((provider) =>
     instanceEntries.some(
       (entry) => entry.instanceId === provider.instanceId && entry.enabled && entry.isAvailable,
     ),
@@ -419,11 +416,9 @@ export function SourceControlWritingSettingsSection() {
                         updateSettings({ reviewGuideModelSelection: null });
                         return;
                       }
-                      const seed = projectAgentProviders.some(
-                        (provider) => provider.instanceId === activeSelection.instanceId,
-                      )
-                        ? activeSelection
-                        : reviewGuideSelection;
+                      const seed = textGeneratorForSelection(settings, activeSelection.instanceId)
+                        ? reviewGuideSelection
+                        : activeSelection;
                       const reason = writerModelDisabledReason(seed.instanceId, seed.model);
                       if (reason) {
                         toastManager.add({
