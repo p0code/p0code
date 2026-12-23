@@ -148,7 +148,7 @@ func (u *serverUpdater) status() (*serverUpdate, error) {
 }
 
 func updateError(w http.ResponseWriter, code int, err error) {
-	respond(w, code, map[string]string{"error": err.Error()})
+	respond(w, code, map[string]string{"error": err.Error(), "message": err.Error()})
 }
 
 func (s service) registerServerUpdate(mux *http.ServeMux) {
@@ -156,21 +156,47 @@ func (s service) registerServerUpdate(mux *http.ServeMux) {
 	if u == nil {
 		u = newServerUpdater(s.store.dir)
 	}
-	for _, route := range []string{"GET /api/deploy/server", "POST /api/deploy/server/update"} {
+	s.portalRoute(mux, "POST /api/portal/server/check", func(ctx context.Context, _ http.ResponseWriter, _ *http.Request, _ state) (any, error) {
+		if !u.available() || !validUpdateVersion(u.version) {
+			return nil, errors.New("Install a release with the systemd updater first.")
+		}
+		latest, err := checkRelease(ctx, u.version)
+		if err != nil {
+			return nil, err
+		}
+		if compareRelease(latest, u.version) <= 0 {
+			latest = u.version
+		}
+		return map[string]string{"version": latest}, nil
+	})
+	for _, route := range []string{"GET /api/deploy/server", "POST /api/deploy/server/update", "GET /api/portal/server", "POST /api/portal/server/update"} {
+		portal := strings.Contains(route, "/portal/")
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
-			valid := false
+			valid, originOK := false, true
 			if err := s.store.snapshot(func(st *state) error {
 				ok, cookie := authorized(r, st)
-				valid = ok && !cookie
+				valid = ok && cookie == portal
+				if portal && r.Method == http.MethodPost {
+					originOK = exactOrigin(r, st.Config)
+				}
 				return nil
 			}); err != nil {
 				updateError(w, 500, err)
 				return
 			}
 			if !valid {
-				updateError(w, 401, errors.New("deploy token authentication required"))
+				if portal {
+					updateError(w, 401, errors.New("portal sign-in required"))
+				} else {
+					updateError(w, 401, errors.New("deploy token authentication required"))
+				}
 				return
 			}
+			if !originOK {
+				updateError(w, 403, errors.New("invalid origin"))
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
 			available := u.available()
 			if r.Method == http.MethodGet {
 				var status *serverUpdate
@@ -213,6 +239,10 @@ func (s service) registerServerUpdate(mux *http.ServeMux) {
 			}
 			if validUpdateVersion(u.version) && compareRelease(request.Version, u.version) < 0 {
 				updateError(w, 409, errors.New("the requested release is older than the running p0server"))
+				return
+			}
+			if s.builds != nil && s.builds.hasWork() {
+				updateError(w, 409, errors.New("An upload or build is in progress. Wait for it to finish before updating p0server."))
 				return
 			}
 			if err := u.enqueue(request); err != nil {
