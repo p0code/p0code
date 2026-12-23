@@ -381,6 +381,8 @@ effectIt.effect("restores a missing worktree before a send only under the worksp
           projectId,
           worktreePath,
           branch: "feature/restore",
+          runtimeMode: "full-access",
+          interactionMode: "default",
         }).pipe(Effect.forkChild({ startImmediately: true }));
         expect(restoreLeaseExists).not.toHaveBeenCalled();
         return restoring;
@@ -396,6 +398,33 @@ effectIt.effect("restores a missing worktree before a send only under the worksp
     expect(yield* pendingSetup({ projectId, worktreePath })).toMatchObject({ worktreePath });
     yield* setupDone(worktreePath);
     expect(yield* pendingSetup({ projectId, worktreePath })).toBeUndefined();
+  }).pipe(Effect.provide(layerRestoreLeaseTest())),
+);
+
+effectIt.effect("runs repository hooks for a recreated worktree only in Full access", () =>
+  Effect.gen(function* () {
+    const { restore } = yield* ThreadWorktreeRestore;
+    const policies: Array<string> = [];
+    restoreLeaseCreateWorktree.mockImplementation(() =>
+      Effect.map(GitVcsDriver.RepositoryHooks, (policy) => {
+        policies.push(policy._tag);
+        return {} as never;
+      }),
+    );
+    for (const modes of [
+      { runtimeMode: "full-access", interactionMode: "default" },
+      { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+      { runtimeMode: "full-access", interactionMode: "plan" },
+    ] as const) {
+      yield* restore({
+        id: ThreadId.make("thread_restore_hooks"),
+        projectId: ProjectId.make("project_restore_hooks"),
+        worktreePath: `${managedWorktreesDir}/project/feature-restore`,
+        branch: "feature/restore",
+        ...modes,
+      });
+    }
+    expect(policies).toEqual(["all", "none", "none"]);
   }).pipe(Effect.provide(layerRestoreLeaseTest())),
 );
 
@@ -422,6 +451,8 @@ effectIt.effect("hands a checkout left by a failed recreate to the next restore 
       projectId,
       worktreePath,
       branch: "feature/restore",
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
     };
     const failed = yield* restore(retry).pipe(Effect.flip);
     expect(failed._tag).toBe("WorktreeRecreateError");
@@ -493,6 +524,8 @@ it.each([
       projectId: ProjectId.make("project_scratch_restore"),
       worktreePath: input.folder,
       branch: null,
+      runtimeMode: "full-access",
+      interactionMode: "default",
     });
   }).pipe(
     Effect.provide(

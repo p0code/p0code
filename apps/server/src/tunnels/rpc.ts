@@ -146,6 +146,8 @@ export const layer = HttpApiBuilder.group(
       )
       .handle("rotate", ({ params }) =>
         requireEnvironmentScope(AuthRelayWriteScope).pipe(
+          // It answers with a working link, as `link` does.
+          Effect.andThen(requireEnvironmentScope(AuthAccessWriteScope)),
           Effect.andThen(publicTunnels.rotate(params.id as PublicTunnelId)),
           Effect.catchTags({ PublicTunnelOperationError: mapHttpTunnelError }),
         ),

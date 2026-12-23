@@ -1749,6 +1749,44 @@ it.effect.each(["failed", "interrupted"] as const)(
   },
 );
 
+it.effect(
+  "checks out a worktree an agent below Full access asked for without repository hooks",
+  () => {
+    const policies: Array<string> = [];
+    const notePolicy = Effect.map(GitVcsDriver.RepositoryHooks, (policy) => {
+      policies.push(policy._tag);
+    });
+    const harness = makeHarness({
+      createWorktree: (input) =>
+        Effect.as(notePolicy, {
+          worktree: { path: "/repo-worktrees/feature", refName: input.newRefName, headSha: "abc" },
+        } as never),
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      for (const [name, createdBy, runtimeMode] of [
+        ["held", "agent", "approval-required"],
+        ["full", "agent", "full-access"],
+        ["person", "user", "approval-required"],
+      ] as const) {
+        const { threadId } = yield* launches.launch({
+          ...launchInput({
+            command: `command:launch:hooks-${name}`,
+            thread: `thread:launch:hooks-${name}`,
+            message: "Build it",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+          runtimeMode,
+          createdBy,
+          creationSource: createdBy === "agent" ? "mcp" : "web",
+        });
+        yield* preparationSettled(threadId);
+      }
+      assert.deepEqual(policies, ["none", "all", "all"]);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
 it.effect("keeps the first message from starting during blocking worktree setup", () =>
   Effect.gen(function* () {
     const setupStarted = yield* Deferred.make<void>();

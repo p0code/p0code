@@ -809,6 +809,11 @@ it.effect(
       }),
     ).toEqual([AuthRelayWriteScope, AuthAccessWriteScope, AuthFilesystemReadScope]);
     expect(requiredScopesForRpcCall(WS_METHODS.tunnelsStopAll, {})).toEqual([AuthRelayWriteScope]);
+    // Rotating answers with a working link, so it needs what reading the link needs.
+    expect(requiredScopesForRpcCall(WS_METHODS.tunnelsRotate, { id: "tunnel" })).toEqual([
+      AuthRelayWriteScope,
+      AuthAccessWriteScope,
+    ]);
 
     const harness = makeTestHarness();
     return Effect.gen(function* () {

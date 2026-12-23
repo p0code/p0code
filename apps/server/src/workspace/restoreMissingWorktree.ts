@@ -3,6 +3,8 @@ import {
   type OrchestrationV2LinkOrigin,
   type Project,
   type ProjectId,
+  type ProviderInteractionMode,
+  type RuntimeMode,
   type TerminalCwdNotFoundError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -19,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -68,6 +71,8 @@ interface WorktreeThread {
   readonly worktreePath: string | null;
   readonly branch: string | null;
   readonly linkOrigin?: OrchestrationV2LinkOrigin | undefined;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
 }
 
 export const makeRestoreMissingWorktree = Effect.gen(function* () {
@@ -77,6 +82,8 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const serverConfig = yield* ServerConfig.ServerConfig;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
 
   // Storage cleanup prunes idle No project folders, which have no branch to restore from.
   // An empty folder, only directly inside the No project's own root, lets the thread run again.
@@ -267,7 +274,10 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
     if (mark !== null) yield* fileSystem.remove(mark, { force: true });
   });
 
-  return Effect.fn("restoreMissingWorktree")(function* (thread: WorktreeThread) {
+  const restore = Effect.fn("restoreMissingWorktree")(function* (
+    thread: WorktreeThread,
+    projectCommands: TaskFolders.ProjectCommands,
+  ) {
     const { worktreePath, branch } = thread;
     if (worktreePath === null) return;
     if (branch === null) return yield* recreateScratchFolder(thread, worktreePath);
@@ -278,7 +288,7 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
         .restore({
           taskFolder,
           branch,
-          projectCommands: TaskFolders.projectCommandsForLink(thread.linkOrigin),
+          projectCommands,
           recreate: (checkout) =>
             Effect.logWarning("recreating missing worktree", {
               threadId: thread.id,
@@ -378,6 +388,17 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
     checkoutsAwaitingSetup.delete(worktreePath);
     return { project, worktreePath };
   });
+  // The branch checked out here can carry hooks its agent wrote, so its modes decide as for setup.
+  return (thread: WorktreeThread) => {
+    const projectCommands = TaskFolders.projectCommandsForAgent(
+      thread.linkOrigin,
+      thread,
+      maxRuntimeMode,
+    );
+    return restore(thread, projectCommands).pipe(
+      TaskFolders.withRepositoryHooksFor(Effect.succeed(projectCommands)),
+    );
+  };
 });
 
 type RestoreError =

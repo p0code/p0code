@@ -296,13 +296,11 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var session *auth.Session
-	if s.auth.HasCredential(r) {
+	// A ticket is good only for the routes that take one, which the legacy server knows: vouching
+	// for its whole session here would open every other route to it.
+	if s.auth.HasCredential(r) && !r.URL.Query().Has("wsTicket") {
 		var err *auth.Error
-		if r.URL.Query().Has("wsTicket") {
-			session, err = s.auth.AuthenticateWebSocket(r, "media")
-		} else {
-			session, err = s.auth.AuthenticateRequest(r)
-		}
+		session, err = s.auth.AuthenticateRequest(r)
 		if err != nil && err.Internal {
 			writeAuthError(w, err)
 			return

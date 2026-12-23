@@ -575,6 +575,8 @@ it.layer(
               projectId: ProjectId.make("project-1"),
               worktreePath: location === "no-worktree" ? null : worktreePath,
               branch: "feature",
+              runtimeMode: "full-access",
+              interactionMode: "default",
             }),
           ),
           pendingSetup: Effect.map(ThreadWorktreeRestore, (restore) => restore.pendingSetup),
