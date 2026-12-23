@@ -10,6 +10,7 @@ import type { DeployProviderStorage } from "@t3tools/plugin-api";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -18,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
+import { vi } from "vite-plus/test";
 
 import { detectProject } from "../detect.ts";
 import { contextFiles, isIgnored, packContext, parseIgnoreLine } from "./pack.ts";
@@ -32,6 +34,8 @@ import {
 
 const ACCOUNT = { accountId: "server-1" };
 const TOKEN = "p0s_token_abcdefghijklmnop";
+const CODE = "ABCD-2345-WXYZ";
+const PAIR = `https://p0s.example.com/#pair=${CODE}`;
 const LINE = `https://p0s.example.com/#token=${TOKEN}`;
 
 const tempProject = async (files: Record<string, string>) => {
@@ -71,6 +75,24 @@ describe("readConnectionLine", () => {
       token: TOKEN,
     });
     assert.notProperty(readConnectionLine(`http://127.0.0.1:8080/#token=${TOKEN}`), "problem");
+  });
+
+  it("accepts only an unambiguous HTTPS pairing link with the p0server alphabet", () => {
+    assert.deepStrictEqual(readConnectionLine(PAIR), {
+      url: "https://p0s.example.com",
+      code: CODE,
+    });
+    for (const line of [
+      PAIR.replace("https:", "http:"),
+      PAIR.replace("2345", "0I1O"),
+      PAIR.slice(0, -1),
+      PAIR + "&token=" + TOKEN,
+      PAIR + "&pair=" + CODE,
+      PAIR + " " + TOKEN,
+      PAIR.replace("p0s.", "user@p0s."),
+    ]) {
+      assert.property(readConnectionLine(line), "problem");
+    }
   });
 
   it("says what is wrong with a line it refuses", () => {
@@ -379,6 +401,89 @@ describe("build reports", () => {
 });
 
 describe("p0server provider", () => {
+  it.effect("exchanges a pairing link once and checks Docker with only the issued token", () => {
+    const { storage, stored } = fakeStorage();
+    const upstream = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ token: TOKEN }))
+      .mockResolvedValueOnce(
+        Response.json({
+          engine: { available: false, version: null, message: "Docker is offline." },
+          apps: [],
+        }),
+      );
+    return Effect.gen(function* () {
+      const provider = yield* makeP0ServerDeployProvider(storage);
+      const linked = yield* provider.link({ account: ACCOUNT, token: PAIR });
+      assert.deepStrictEqual(linked, {
+        _tag: "linked",
+        accountLabel: "p0s.example.com",
+        warnings: [{ code: "docker-unavailable", message: "Docker is offline." }],
+      });
+      assert.strictEqual(upstream.mock.calls.length, 2);
+      const [url, init] = upstream.mock.calls[0]!;
+      const [apps, check] = upstream.mock.calls[1]!;
+      assert.strictEqual(String(url), "https://p0s.example.com/api/auth/pair");
+      assert.strictEqual(init?.method, "POST");
+      assert.strictEqual(init?.redirect, "error");
+      assert.isFalse(new Headers(init?.headers).has("origin"));
+      assert.isFalse(new Headers(init?.headers).has("authorization"));
+      assert.strictEqual(
+        yield* Effect.promise(() => new Request(url, init).text()),
+        JSON.stringify({ code: CODE }),
+      );
+      assert.strictEqual(String(apps), "https://p0s.example.com/api/deploy/docker/apps");
+      assert.strictEqual(new Headers(check?.headers).get("authorization"), `Bearer ${TOKEN}`);
+      assert.deepStrictEqual(
+        [...stored.values()],
+        [JSON.stringify({ url: "https://p0s.example.com", token: TOKEN })],
+      );
+    }).pipe(
+      Effect.provide(Layer.merge(NodeServices.layer, FetchHttpClient.layer)),
+      Effect.provideService(FetchHttpClient.Fetch, upstream),
+    );
+  });
+
+  it.effect("never retries, reflects secrets or replaces credentials on pairing failure", () =>
+    Effect.gen(function* () {
+      const { storage, stored } = fakeStorage();
+      stored.set(`${ACCOUNT.accountId}:connection`, "previous");
+      const provider = yield* makeP0ServerDeployProvider(storage);
+      for (const status of [401, 429, 307, 200, 500]) {
+        const upstream = vi
+          .fn<typeof fetch>()
+          .mockResolvedValueOnce(Response.json({ token: CODE, message: CODE + TOKEN }, { status }));
+        const error = yield* provider
+          .link({ account: ACCOUNT, token: PAIR })
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream), Effect.flip);
+        if (status === 401) assert.include(error.message, "expired");
+        assert.notInclude(error.message, CODE);
+        assert.notInclude(error.message, TOKEN);
+        assert.strictEqual(upstream.mock.calls.length, 1);
+        assert.deepStrictEqual([...stored.values()], ["previous"]);
+      }
+    }).pipe(Effect.provide(Layer.merge(NodeServices.layer, FetchHttpClient.layer))),
+  );
+
+  it.effect("does not store or expose a token when the subsequent app check fails", () => {
+    const { storage, stored } = fakeStorage();
+    const upstream = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ token: TOKEN }))
+      .mockResolvedValueOnce(Response.json({ message: CODE + TOKEN }, { status: 500 }));
+    return Effect.gen(function* () {
+      const provider = yield* makeP0ServerDeployProvider(storage);
+      const error = yield* provider.link({ account: ACCOUNT, token: PAIR }).pipe(Effect.flip);
+      assert.strictEqual(upstream.mock.calls.length, 2);
+      assert.notInclude(error.message, CODE);
+      assert.notInclude(error.message, TOKEN);
+      assert.strictEqual(stored.size, 0);
+    }).pipe(
+      Effect.provide(Layer.merge(NodeServices.layer, FetchHttpClient.layer)),
+      Effect.provideService(FetchHttpClient.Fetch, upstream),
+    );
+  });
+
   it.effect("links, uploads the project, then follows the build to the live app", () => {
     const server = fakeServer();
     const { storage, stored } = fakeStorage();

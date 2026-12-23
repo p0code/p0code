@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -104,6 +105,39 @@ func (s service) registerPortal(mux *http.ServeMux) {
 			mcpURL = loopbackMcpURL(s.listen)
 		}
 		return map[string]any{"who": who, "baseDomain": st.Config.BaseDomain, "signInReady": st.signInReady(), "mcpUrl": mcpURL}, nil
+	})
+	// Keep only one outstanding deployment link per signed-in admin session.
+	s.portalRoute(mux, "POST /api/portal/deploy-pair", func(_ context.Context, _ http.ResponseWriter, r *http.Request, _ state) (any, error) {
+		cookie, err := r.Cookie(cookieName)
+		if err != nil {
+			return nil, errors.New("sign in again")
+		}
+		code := newCode()
+		expires := time.Now().UTC().Add(10 * time.Minute)
+		var link string
+		err = s.store.access(func(st *state) error {
+			if ok, browser := authorized(r, st); !ok || !browser || !exactOrigin(r, st.Config) {
+				return errors.New("sign in again")
+			}
+			for i := range st.Tokens {
+				session := &st.Tokens[i]
+				if !session.Session || !matches(session.Hash, digest(cookie.Value)) {
+					continue
+				}
+				if !session.Expires.IsZero() && session.Expires.Before(expires) {
+					expires = session.Expires
+				}
+				session.DeployPairHash = digest(strings.ReplaceAll(code, "-", ""))
+				session.DeployPairExpires = expires
+				link = st.Config.url(st.Config.Admin) + "/#pair=" + code
+				return s.store.save(st)
+			}
+			return errors.New("sign in again")
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"link": link, "expires": expires.Format(time.RFC3339Nano)}, nil
 	})
 	s.portalRoute(mux, "POST /api/portal/logout", func(_ context.Context, w http.ResponseWriter, r *http.Request, _ state) (any, error) {
 		cookie, err := r.Cookie(cookieName)

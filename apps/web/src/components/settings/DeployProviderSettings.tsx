@@ -374,7 +374,7 @@ function AddDeployProviderDialog({
   const destinations: Readonly<Record<string, string>> = {
     vercel: gt`Deploy a site or app to a Vercel project`,
     cloudflare: gt`Deploy to Cloudflare with Wrangler`,
-    p0server: gt`Paste the connection line from p0s connect`,
+    p0server: gt`Paste a pairing link from the p0server panel`,
     p0deploy: gt`Use SSH hosts defined in p0deploy.json`,
     docker: gt`Run containers on ${{ environment: environmentLabel }}`,
     dokploy: gt`Connect to your Dokploy dashboard`,
@@ -831,15 +831,21 @@ function DeployCredentialSignIn({
   const [failure, setFailure] = useState<string | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
 
-  // p0server has no sign-in page: linking always takes the line `p0s connect` prints.
+  // Both one-time portal links and legacy CLI lines contain credentials.
   const connectionLine = provider.pluginId === "p0server";
+  const serverAddress = connectionLine ? URL.parse(token.trim().split(/\s+/)[0] ?? "") : null;
   const withToken = advanced || connectionLine || provider.link !== undefined;
 
   const submit = async () => {
-    if (connectionLine && relayOrigin && !token.trim().startsWith(relayOrigin + "/#token=")) {
-      setFailure(
-        gt`Paste the full p0s connect link for the selected server, or choose Bring your own.`,
-      );
+    if (
+      connectionLine &&
+      relayOrigin &&
+      !(
+        token.trim().startsWith(relayOrigin + "/#token=") ||
+        token.trim().startsWith(relayOrigin + "/#pair=")
+      )
+    ) {
+      setFailure(gt`Paste the pairing link for the selected server, or choose Bring your own.`);
       return;
     }
     setBusy(true);
@@ -926,9 +932,12 @@ function DeployCredentialSignIn({
             size="sm"
             value={token}
             disabled={!canLink || busy}
-            placeholder={(relayOrigin || "https://p0s.example.com") + "/#token=…"}
-            aria-label={gt`Connection line from p0s connect`}
-            onChange={(event) => setToken(event.target.value)}
+            placeholder={(relayOrigin || "https://p0s.example.com") + "/#pair=…"}
+            aria-label={gt`Pairing link or p0s connect line`}
+            onChange={(event) => {
+              setToken(event.target.value);
+              setFailure(null);
+            }}
             onKeyDown={(event) => {
               if (
                 event.key === "Enter" &&
@@ -941,6 +950,9 @@ function DeployCredentialSignIn({
               }
             }}
           />
+          {serverAddress?.protocol === "https:" && /^#(?:token|pair)=/.test(serverAddress.hash) && (
+            <p className="mt-1 text-xs text-muted-foreground">{gt`Server: ${{ host: serverAddress.host }}`}</p>
+          )}
         </div>
       ) : advanced || provider.link ? (
         <div className="grid gap-2 py-2 sm:grid-cols-2">

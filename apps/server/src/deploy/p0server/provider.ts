@@ -1,8 +1,8 @@
 /**
  * The built-in `p0server` deploy provider: a p0server on another machine, such as a VPS, builds
  * and runs the project. p0code packs the project folder and uploads it; p0server builds the
- * image there, deploys it and serves it at https://<app>.<base domain>. Linking takes the one
- * line `p0s connect` prints on the server: its address and an API token.
+ * image there, deploys it and serves it at https://<app>.<base domain>. Link with a one-time
+ * portal link or the connection line printed by `p0s connect`.
  */
 import {
   type DeployAccountRef,
@@ -24,7 +24,7 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
 import { makeDockerfileFor } from "../dockerfile.ts";
@@ -56,7 +56,7 @@ export const P0SERVER_PROVIDER_INFO: BuiltinDeployProviderInfo = {
 };
 
 export const P0SERVER_LINK_HINT =
-  "On the server, run `sudo -u p0server p0s connect` and paste the line it prints.";
+  "In the p0server portal, open Settings → Connect p0code → Create pairing link and paste the link here. Or, on the server, run `sudo -u p0server p0s connect` and paste the line it prints.";
 
 const BUILT_IMAGE_PREFIX = "p0s-build/";
 const REQUEST_TIMEOUT = Duration.seconds(30);
@@ -76,11 +76,18 @@ const ConnectionJson = Schema.fromJsonString(
 const decodeConnection = Schema.decodeEffect(ConnectionJson);
 const encodeConnection = Schema.encodeEffect(ConnectionJson);
 
+interface PairingLink {
+  readonly url: string;
+  readonly code: string;
+}
+
 /**
- * `https://p0s.example.com/#token=…`, as `p0s connect` prints it, or the address and a token
+ * A portal pairing link, `https://p0s.example.com/#token=…`, as `p0s connect` prints it, or the address and a token
  * separated by a space. Plain http is only accepted for this machine.
  */
-export const readConnectionLine = (text: string): Connection | { readonly problem: string } => {
+export const readConnectionLine = (
+  text: string,
+): Connection | PairingLink | { readonly problem: string } => {
   const trimmed = text.trim();
   if (trimmed === "") return { problem: P0SERVER_LINK_HINT };
   const [address = "", spaced] = trimmed.split(/\s+/, 2);
@@ -89,10 +96,27 @@ export const readConnectionLine = (text: string): Connection | { readonly proble
     url = new URL(address);
   } catch {
     return {
-      problem: `That is not the line \`p0s connect\` prints: it starts with https:// and ends with #token=…. ${P0SERVER_LINK_HINT}`,
+      problem: `A p0server link starts with https:// and ends with #pair=… or #token=…. ${P0SERVER_LINK_HINT}`,
     };
   }
-  const token = spaced ?? new URLSearchParams(url.hash.slice(1)).get("token") ?? "";
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  if (fragment.has("pair")) {
+    const code = fragment.get("pair") ?? "";
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.pathname !== "/" ||
+      url.search ||
+      spaced !== undefined ||
+      url.hash !== `#pair=${code}` ||
+      !/^[2-9A-HJ-NP-Z]{4}(?:-[2-9A-HJ-NP-Z]{4}){2}$/.test(code)
+    ) {
+      return { problem: `Invalid pairing link. Copy the full HTTPS link. ${P0SERVER_LINK_HINT}` };
+    }
+    return { url: url.origin, code };
+  }
+  const token = spaced ?? fragment.get("token") ?? "";
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
     return {
@@ -101,7 +125,7 @@ export const readConnectionLine = (text: string): Connection | { readonly proble
     };
   }
   if (token === "") {
-    return { problem: "The line is missing its token (the #token=… part). Copy the whole line." };
+    return { problem: "The link is missing its token or pairing code. Copy the whole link." };
   }
   return { url: url.origin, token };
 };
@@ -327,6 +351,47 @@ const makeP0ServerClient = Effect.fn("makeP0ServerClient")(function* (
         ),
       );
 
+  // Never repeat a one-time exchange or include its response body in a diagnostic.
+  const pair = Effect.fn("P0ServerDeployProvider.pair")(function* ({ url, code }: PairingLink) {
+    const request = HttpClientRequest.post(`${url}/api/auth/pair`).pipe(
+      HttpClientRequest.bodyJsonUnsafe({ code }),
+    );
+    const response = yield* http.execute(request).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, {
+        redirect: "error",
+        credentials: "omit",
+      }),
+      Effect.timeout(REQUEST_TIMEOUT),
+      Effect.mapError(
+        () =>
+          new PluginError({
+            message: "Could not confirm pairing. Create a fresh pairing link and try again.",
+          }),
+      ),
+    );
+    if (response.status !== 200) {
+      const message =
+        response.status === 401
+          ? "The pairing link is invalid, expired or already used. Create a new pairing link."
+          : response.status === 429
+            ? "Too many pairing attempts. Wait before creating a new pairing link."
+            : `Pairing failed (HTTP ${response.status}). ${P0SERVER_LINK_HINT}`;
+      return yield* new PluginError({ message });
+    }
+    const { token } = yield* HttpClientResponse.schemaBodyJson(
+      Schema.Struct({ token: Schema.String.check(Schema.isPattern(/^p0s_[\w-]+$/)) }),
+    )(response).pipe(
+      Effect.timeout(REQUEST_TIMEOUT),
+      Effect.mapError(
+        () =>
+          new PluginError({
+            message: "The server did not return a valid p0server token. Create a new pairing link.",
+          }),
+      ),
+    );
+    return { url, token };
+  });
+
   const call = Effect.fn("P0ServerDeployProvider.call")(function* <S extends Schema.Top>(
     connection: Connection,
     request: HttpClientRequest.HttpClientRequest,
@@ -389,7 +454,7 @@ const makeP0ServerClient = Effect.fn("makeP0ServerClient")(function* (
     );
   });
 
-  return { storageKey, readConnection, call };
+  return { storageKey, readConnection, call, pair };
 });
 
 const toPluginError = (error: P0ServerHttpError | PluginError) =>
@@ -401,7 +466,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dockerfileFor = makeDockerfileFor(fs, path);
-  const { storageKey, readConnection, call } = yield* makeP0ServerClient(storage);
+  const { storageKey, readConnection, call, pair } = yield* makeP0ServerClient(storage);
 
   const get = <S extends Schema.Top>(connection: Connection, route: string, schema: S) =>
     call(connection, HttpClientRequest.get(`${connection.url}${route}`), schema);
@@ -438,11 +503,19 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
 
   const provider: DeployProvider = {
     link: Effect.fn("P0ServerDeployProvider.link")(function* (input) {
-      const connection = readConnectionLine(input.token ?? "");
-      if ("problem" in connection) {
-        return yield* new PluginError({ message: connection.problem });
+      const line = readConnectionLine(input.token ?? "");
+      if ("problem" in line) {
+        return yield* new PluginError({ message: line.problem });
       }
-      const list = yield* listApps(connection).pipe(Effect.mapError(toPluginError));
+      const connection = "code" in line ? yield* pair(line) : line;
+      const redact = (message: string) => {
+        const safe = message.replaceAll(connection.token, "[redacted]");
+        return "code" in line ? safe.replaceAll(line.code, "[redacted]") : safe;
+      };
+      const list = yield* listApps(connection).pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.mapError((error) => new PluginError({ message: redact(error.message) })),
+      );
       const encoded = yield* encodeConnection(connection).pipe(
         Effect.mapError(() => new PluginError({ message: "Could not save the connection." })),
       );
@@ -457,7 +530,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
               warnings: [
                 {
                   code: "docker-unavailable",
-                  message: list.engine.message ?? "Docker is not available on the server.",
+                  message: redact(list.engine.message ?? "Docker is not available on the server."),
                 },
               ],
             }),

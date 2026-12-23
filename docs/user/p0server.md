@@ -116,9 +116,11 @@ The app keeps its address across lifecycle actions. A stopped app returns HTTP 5
 
 p0code can send a project folder to p0server, which builds it on the server and runs it at `https://<app>.<base domain>`. You don't need Docker or a registry on your own machine.
 
-1. On the server, run `sudo -u p0server p0s connect`. It prints one line: the panel address and a new API token.
-2. In p0code, open **Settings → Deploy → Add**, choose **Your server (p0server)** and paste that line.
+1. Sign in to the p0server panel and open **Settings → Connect p0code**. Click **Create pairing link** and copy the link. You can also run `sudo -u p0server p0s connect` over SSH to get a connection line for older versions.
+2. In p0code, open **Settings → Deploy → Add**, choose **Your server (p0server)** and paste the link or connection line. Verify the hostname and click **Link**.
 3. In a thread, open the rocket menu and choose **Deploy to <your server>**. The app is named after the project. Agents can deploy with `deploy_project` too. A project without a deploy target goes to your server when it is the only one linked.
+
+Keep the link private. Whoever redeems it receives ongoing deploy access on this server. A pairing link works once for up to ten minutes. Signing out or creating another link from that session cancels an unused link. If the exchange fails, create a fresh link. The SSH command prints a reusable API token. To revoke access, use `p0s token list` and `p0s token revoke ID` on the server.
 
 The rocket menu follows the deploy: the upload, the wait for another build, the build step it is on, the app starting, then the live address. If the build fails, the menu says which command failed and opens the build log.
 
