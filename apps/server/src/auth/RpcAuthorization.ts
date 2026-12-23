@@ -30,6 +30,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
+  AuthStandardClientScopes,
   AuthTerminalReadScope,
   type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
@@ -405,6 +406,11 @@ export const requiredScopesForRpcCall = (
     ];
   }
   if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);
+  // Automatic T3 Connect pairing hands back a standard full-access pairing credential for the
+  // target environment, so a caller may only ask for it while already holding that access.
+  if (method === WS_METHODS.t3ConnectPair) {
+    return [...AuthStandardClientScopes, AuthRelayConfigureScope];
+  }
   // Checking unsaved provider settings names an endpoint the caller has not saved: a manager's call.
   if (method === WS_METHODS.serverListTextGeneratorModels) {
     const input = decodeListTextGeneratorModelsInput(payload);

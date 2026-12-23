@@ -18,6 +18,7 @@ import {
   type PluginManifest,
   ProjectId,
   ProviderDriverKind,
+  type ProviderInteractionMode,
   ProviderInstanceId,
   type RuntimeMode,
   ThreadId,
@@ -440,12 +441,19 @@ const threads: Record<
   string,
   {
     runtimeMode: RuntimeMode;
+    interactionMode?: ProviderInteractionMode;
     worktreePath: string | null;
     projectId?: ProjectId;
     title?: string;
   }
 > = {
   [FULL]: { runtimeMode: "full-access", worktreePath: null, title: "Full access" },
+  [ThreadId.make("thread-planning")]: {
+    runtimeMode: "full-access",
+    interactionMode: "plan",
+    worktreePath: null,
+    title: "Planning",
+  },
   [ASKING]: { runtimeMode: "auto-accept-edits", worktreePath: null, title: "Asking" },
   [WORKTREE]: {
     runtimeMode: "full-access",
@@ -1450,6 +1458,47 @@ describe("DeployService", () => {
           yield* failureOf(deploy.decideApproval({ approvalId: held[1]!, approve: true })),
           "already answered",
         );
+      }),
+    );
+
+    it.effect("holds deploy and rollback from a full-access thread in Plan mode", () =>
+      Effect.gen(function* () {
+        const { accountId } = yield* linkAccount();
+        const deploy = yield* DeployService;
+        yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
+        const started = yield* deploy.start({
+          projectId: PROJECT,
+          accountId,
+          sourceKind: "git",
+        });
+        assert.strictEqual(started._tag, "started");
+        if (started._tag !== "started") return;
+        const planning = ThreadId.make("thread-planning");
+        const deploys = () => calls.filter((entry) => entry.call === "deploy").length;
+        const rollbacks = () => calls.filter((entry) => entry.call === "rollback").length;
+        const beforeDeploys = deploys();
+        const beforeRollbacks = rollbacks();
+
+        const held = yield* deploy.start({
+          projectId: PROJECT,
+          accountId,
+          sourceKind: "git",
+          threadId: planning,
+        });
+        assert.strictEqual(held._tag, "approval-required");
+        assert.strictEqual(deploys(), beforeDeploys);
+
+        assert.include(
+          yield* failureOf(
+            deploy.rollback({
+              projectId: PROJECT,
+              deploymentId: started.deployment.deploymentId,
+              threadId: planning,
+            }),
+          ),
+          "waits for approval",
+        );
+        assert.strictEqual(rollbacks(), beforeRollbacks);
       }),
     );
 
@@ -3160,4 +3209,29 @@ describe("DeployService existing app discovery", () => {
         }).pipe(Effect.scoped),
     );
   });
+});
+
+it.layer(
+  layerFor([fakeProvider], undefined, {
+    organization: "Example Corp",
+    lockedSettings: [],
+    limits: { maxRuntimeMode: "auto" },
+  }),
+)((it) => {
+  it.effect("holds a deploy from a full-access thread above the managed runtime-mode ceiling", () =>
+    Effect.gen(function* () {
+      const { accountId } = yield* linkAccount();
+      const deploy = yield* DeployService;
+      yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
+      const before = calls.filter((entry) => entry.call === "deploy").length;
+      const result = yield* deploy.start({
+        projectId: PROJECT,
+        accountId,
+        sourceKind: "git",
+        threadId: FULL,
+      });
+      assert.strictEqual(result._tag, "approval-required");
+      assert.strictEqual(calls.filter((entry) => entry.call === "deploy").length, before);
+    }),
+  );
 });

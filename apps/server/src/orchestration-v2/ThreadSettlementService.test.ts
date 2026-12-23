@@ -1716,6 +1716,38 @@ describe("ThreadSettlementServiceV2 terminals", () => {
     }),
   );
 
+  it.effect("skips the settle script for a thread below Full access", () =>
+    Effect.gen(function* () {
+      const worktree = {
+        ...appThread("supervised-worktree-thread", "settled", "/worktrees/supervised"),
+        runtimeMode: "approval-required" as const,
+      };
+      const teardown = {
+        id: "teardown",
+        name: "Teardown",
+        command: "rm -rf dist",
+        icon: "configure",
+        runOnWorktreeCreate: false,
+        runOnSettle: true,
+      } as const;
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([], [{ ...makeProject(), scripts: [teardown] }]),
+        currentThreads: [worktree],
+        existingWorktreePaths: ["/worktrees/supervised"],
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        yield* fixture.publishEvent(settledEvent(worktree));
+        assert.deepStrictEqual(yield* Queue.take(fixture.closedIdle), {
+          threadId: worktree.id,
+        });
+        assert.strictEqual(yield* Queue.size(fixture.scriptRuns), 0);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect("skips the settle script for a subagent in its parent's worktree", () =>
     Effect.gen(function* () {
       const parent = appThread("subagent-parent", "settled", "/worktrees/parent");

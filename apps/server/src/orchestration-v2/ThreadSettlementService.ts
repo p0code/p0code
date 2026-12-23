@@ -32,6 +32,7 @@ import * as Stream from "effect/Stream";
 
 import * as GitManager from "../git/GitManager.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -824,6 +825,17 @@ export const make = Effect.gen(function* () {
           }),
         );
         if (parent?.worktreePath === worktreePath) return yield* dequeue;
+      }
+      // A project script is the owner's own code and below Full access the thread's own commands
+      // wait for a person, so its settle script does too.
+      if (
+        TaskFolders.projectCommandsForAgent(
+          thread.linkOrigin,
+          thread,
+          settingsService.managedPolicy?.limits?.maxRuntimeMode,
+        ) !== "permitted"
+      ) {
+        return yield* dequeue;
       }
       const run = yield* projectScripts.runForThread({
         threadId,
