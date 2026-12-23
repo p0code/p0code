@@ -22595,6 +22595,7 @@
   "bd552766bcbbe3b3": "Desktop-App",
   "8d3523b4fafff051": "Deployment-Server",
   "d34613bf880c6c24": "Nichts zu aktualisieren",
+  "e4dcbd093869fce0": "Updates prüfen",
   "9f1635a2f4fa4dad": [
     [
       "count",
@@ -22676,9 +22677,8 @@
       }
     }
   ],
-  "3d9a2f6b9c114039": "Anbieter",
-  "f4baf8deafbb227d": "Übersprungen",
   "f938bb483eb3d189": "startet zuletzt neu",
+  "f4baf8deafbb227d": "Übersprungen",
   "b9e0dc38b63f7fb2": "p0code auf diesem Rechner aktualisieren",
   "4a537961b4c9ed6d": "nicht verbunden",
   "b65827a0bb2842d9": "erfordert manuelles Update",
@@ -23084,6 +23084,7 @@
       }
     ]
   ],
+  "3d9a2f6b9c114039": "Anbieter",
   "bdd13272e8285146": "Preis festlegen",
   "0d636809b805bdd5": [
     "Premium",

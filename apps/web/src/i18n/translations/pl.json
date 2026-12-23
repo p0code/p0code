@@ -24107,6 +24107,7 @@
   "bd552766bcbbe3b3": "Aplikacja desktopowa",
   "8d3523b4fafff051": "Serwery wdrożeń",
   "d34613bf880c6c24": "Nic do zaktualizowania",
+  "e4dcbd093869fce0": "Przejrzyj aktualizacje",
   "9f1635a2f4fa4dad": [
     [
       "count",
@@ -24206,9 +24207,8 @@
       }
     }
   ],
-  "3d9a2f6b9c114039": "Dostawcy",
-  "f4baf8deafbb227d": "Pominięte",
   "f938bb483eb3d189": "uruchamia się ponownie jako ostatni",
+  "f4baf8deafbb227d": "Pominięte",
   "b9e0dc38b63f7fb2": "zaktualizuj p0code na tym komputerze",
   "4a537961b4c9ed6d": "niepołączony",
   "b65827a0bb2842d9": "wymaga ręcznej aktualizacji",
@@ -24636,6 +24636,7 @@
   "9be2f7b6831b596e": "Tokeny według typu",
   "c29302a15d3678f6": "Koszt według szybkości",
   "aba7794d3615402e": ["Tokeny: ", ["tokens"], " bez znanej ceny"],
+  "3d9a2f6b9c114039": "Dostawcy",
   "bdd13272e8285146": "Ustaw cenę",
   "0d636809b805bdd5": [
     "Premium",

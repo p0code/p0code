@@ -22631,6 +22631,7 @@
   "bd552766bcbbe3b3": "App de bureau",
   "8d3523b4fafff051": "Serveurs de déploiement",
   "d34613bf880c6c24": "Rien à mettre à jour",
+  "e4dcbd093869fce0": "Vérifier les mises à jour",
   "9f1635a2f4fa4dad": [
     [
       "count",
@@ -22712,9 +22713,8 @@
       }
     }
   ],
-  "3d9a2f6b9c114039": "Fournisseurs",
-  "f4baf8deafbb227d": "Ignorés",
   "f938bb483eb3d189": "redémarre en dernier",
+  "f4baf8deafbb227d": "Ignorés",
   "b9e0dc38b63f7fb2": "mettez à jour p0code sur cette machine",
   "4a537961b4c9ed6d": "non connecté",
   "b65827a0bb2842d9": "nécessite une mise à jour manuelle",
@@ -23119,6 +23119,7 @@
       }
     ]
   ],
+  "3d9a2f6b9c114039": "Fournisseurs",
   "bdd13272e8285146": "Définir le prix",
   "0d636809b805bdd5": [
     "Premium",

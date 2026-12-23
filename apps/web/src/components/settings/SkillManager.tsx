@@ -72,6 +72,9 @@ function SkillPanel({ environmentId, updateLabel }: Props) {
     checkUpdates(controller.signal);
     return () => controller.abort();
   }, [updateLabel]);
+  // Keep the update summary quiet when this machine has no skill changes.
+  if (updateLabel && !error && !busy && result?.items.length === 0 && !result.warnings.length)
+    return null;
   const panel = (
     <div className="space-y-2 text-sm">
       {!updateLabel ? (
