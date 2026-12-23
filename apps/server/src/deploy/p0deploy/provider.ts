@@ -53,7 +53,7 @@ const ACCOUNT_LABEL = "SSH servers (p0deploy.json)";
  * status, logs and rollback get no project id and cannot find the config otherwise.
  */
 const deploymentIdOf = (directory: string, image: string) => `${directory}|${image}`;
-const splitDeploymentId = (
+export const splitDeploymentId = (
   deploymentId: string,
 ): { readonly directory: string; readonly image: string } | null => {
   const at = deploymentId.lastIndexOf("|");
@@ -137,6 +137,24 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
       ),
     );
 
+  /** Refuses a config other than the one whose approval card a person accepted. */
+  const requireApprovedConfig = Effect.fnUntraced(function* (
+    config: P0Deploy.DeployConfig,
+    approvedHash: string | undefined,
+  ) {
+    if (approvedHash === undefined) return;
+    const hash = yield* p0deployConfigHash(config).pipe(
+      Effect.provideService(Digest.Digest, digester),
+      Effect.mapError(pluginError),
+    );
+    if (hash !== approvedHash) {
+      return yield* new PluginError({
+        message:
+          "The p0deploy config changed after this was requested. Ask for it again and approve the new request.",
+      });
+    }
+  });
+
   const provider: DeployProvider = {
     link: () =>
       runP0(sshVersion).pipe(
@@ -184,18 +202,7 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
         });
       }
       const loaded = yield* load(directory);
-      if (input.source.providerConfigHash !== undefined) {
-        const hash = yield* p0deployConfigHash(loaded.config).pipe(
-          Effect.provideService(Digest.Digest, digester),
-          Effect.mapError(pluginError),
-        );
-        if (hash !== input.source.providerConfigHash) {
-          return yield* new PluginError({
-            message:
-              "The p0deploy config changed while this deploy was approved. Approve the new request first.",
-          });
-        }
-      }
+      yield* requireApprovedConfig(loaded.config, input.source.providerConfigHash);
       // P0Deploy.up uses the config this call loaded and verified, so it never re-reads it.
       const result = yield* runP0(P0Deploy.up(loaded));
       const url = result.targets.flatMap((target) => target.urls)[0];
@@ -260,6 +267,7 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
         });
       }
       const loaded = yield* load(parts.directory);
+      yield* requireApprovedConfig(loaded.config, input.providerConfigHash);
       const tag = parts.image.slice(parts.image.lastIndexOf(":") + 1);
       const results = yield* Effect.forEach(loaded.config.targets, (target) =>
         runP0(P0Deploy.rollback(loaded, target, { to: tag })),

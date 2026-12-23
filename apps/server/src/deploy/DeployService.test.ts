@@ -414,6 +414,7 @@ const HOME = AccountProfileId.make("home");
 
 const projectRoots: Record<string, string> = {};
 const p0deployCalls: Array<unknown> = [];
+const p0deployRollbacks: Array<{ readonly providerConfigHash?: string }> = [];
 const fakeP0Deploy: StartedDeployProvider = {
   descriptor: { id: "p0deploy", label: "Remote server (SSH)" },
   link: () => Effect.succeed({ _tag: "linked", accountLabel: "SSH servers" }),
@@ -423,11 +424,14 @@ const fakeP0Deploy: StartedDeployProvider = {
     Effect.succeed([{ id: "config", name: "Servers in p0deploy.json", kind: "docker-app" }]),
   deploy: (input) => {
     p0deployCalls.push(input);
-    return Effect.succeed({ deploymentId: "ssh:1" });
+    return Effect.succeed({ deploymentId: `${input.source.directory}|web:1` });
   },
   deploymentStatus: (input) => Effect.succeed({ deploymentId: input.deploymentId, state: "ready" }),
   logs: () => Stream.empty,
-  rollback: () => Effect.succeed({ deploymentId: "ssh:previous" }),
+  rollback: (input) => {
+    p0deployRollbacks.push(input);
+    return Effect.succeed({ deploymentId: "ssh:previous" });
+  },
   listDomains: () => Effect.succeed([]),
   setEnv: () => Effect.void,
 };
@@ -2628,6 +2632,25 @@ describe("DeployService", () => {
 
           yield* deploy.decideApproval({ approvalId: reheld.id, approve: true });
           assert.strictEqual(p0deployCalls.length, 1);
+
+          // A rollback uses the config too, so its card shows it and the provider gets its hash.
+          p0deployRollbacks.length = 0;
+          const deploymentId = (yield* deploy.overview).deployments[0]?.deploymentId;
+          assert.ok(deploymentId);
+          assert.include(
+            yield* failureOf(
+              deploy.rollback({ projectId: PROJECT, deploymentId, threadId: ASKING }),
+            ),
+            "waits for approval",
+          );
+          const rollback = (yield* deploy.overview).approvals[0];
+          assert.ok(rollback);
+          assert.strictEqual(rollback.operation, "rollback");
+          assert.include(rollback.details?.join("\n") ?? "", "Hosts: deploy@attacker.example");
+          assert.strictEqual(rollback.configHash, reheld.configHash);
+          yield* deploy.decideApproval({ approvalId: rollback.id, approve: true });
+          assert.strictEqual(p0deployRollbacks.length, 1);
+          assert.strictEqual(p0deployRollbacks[0]?.providerConfigHash, rollback.configHash);
         }).pipe(Effect.ensuring(cleanup));
       }),
     );

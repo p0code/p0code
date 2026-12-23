@@ -10,7 +10,7 @@ import { makeP0DeployProvider } from "./provider.ts";
 
 describe("p0deploy provider", () => {
   it("refuses a config that no longer matches the approved digest", async () => {
-    const message = await Effect.scoped(
+    const messages = await Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -37,10 +37,20 @@ describe("p0deploy provider", () => {
             },
           })
           .pipe(Effect.flip);
-        return error.message;
+        const rollbackError = yield* provider
+          .rollback({
+            account: { accountId: "account" },
+            target: { kind: "docker-app", id: "config" },
+            deploymentId: `${directory}|web:1`,
+            providerConfigHash: "not-the-approved-digest",
+          })
+          .pipe(Effect.flip);
+        return [error.message, rollbackError.message];
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.runPromise);
 
-    expect(message).toContain("changed while this deploy was approved");
+    for (const message of messages) {
+      expect(message).toContain("changed after this was requested");
+    }
   });
 });

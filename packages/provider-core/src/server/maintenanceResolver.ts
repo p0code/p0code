@@ -433,6 +433,8 @@ const runProbe = Effect.fn("runProbe")(function* (
     const resolved = yield* resolveSpawnCommand(command, args, { env: probeEnv, extendEnv: true });
     const child = yield* spawner.spawn(
       ChildProcess.make(resolved.command, resolved.args, {
+        // Package managers load config and code from the folder they start in.
+        cwd: yield* HostProcess.HomeDirectory,
         env: probeEnv,
         extendEnv: true,
         shell: resolved.shell,

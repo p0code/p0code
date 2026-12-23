@@ -450,7 +450,8 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
         const lookup = resolveSpawnCommand("tool", ["status"], {
           env: { PATH: "C:\\first;C:\\later", PATHEXT: ".EXE;.CMD" },
         });
-        expect((yield* lookup).command).toBe("tool");
+        // Never the bare name, which Windows would also look for in the working folder.
+        expect((yield* lookup).command).toBe("C:\\Windows\\System32\\tool");
         files.add("C:\\first\\tool.CMD");
         files.add("C:\\first\\tool.EXE");
         files.add("C:\\later\\tool.EXE");

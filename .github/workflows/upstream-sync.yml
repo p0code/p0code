@@ -72,6 +72,9 @@ jobs:
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
+        with:
+          # Nobody has reviewed this code, and release jobs restore what this branch could save.
+          cache: "false"
 
       - name: Typecheck
         run: pnpm run typecheck

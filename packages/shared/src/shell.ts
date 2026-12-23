@@ -1373,7 +1373,12 @@ export const resolveSpawnCommand = Effect.fnUntraced(function* (
       cacheCommandResolution(cache, cacheKey, resolvedExecutable, nowNanos);
     }
   }
-  const resolvedCommand = resolvedExecutable ?? command;
+  // Windows would look for an unresolved name in the working folder, which can be a repository's.
+  const resolvedCommand =
+    resolvedExecutable ??
+    (!explicitPath && resolvePathEnvironmentVariable(env) !== ""
+      ? NodePath.win32.join(env.SystemRoot ?? "C:\\Windows", "System32", command)
+      : command);
   const extension = NodePath.win32.extname(resolvedCommand).toLowerCase();
   if (extension !== ".cmd" && extension !== ".bat") {
     return { command: resolvedCommand, args: [...args], shell: false };

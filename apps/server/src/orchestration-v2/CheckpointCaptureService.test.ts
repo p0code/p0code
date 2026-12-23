@@ -62,6 +62,7 @@ const layerNoTrackedFolders = Layer.merge(
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({
     forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
     submodules: () => Effect.succeed([]),
+    namesCommands: () => Effect.succeed(false),
   }),
 );
 
@@ -1423,6 +1424,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                   Effect.map((current) => ({ folders: current, extraRoots: [] })),
                 ),
               submodules: () => Effect.succeed([]),
+              namesCommands: () => Effect.succeed(false),
             }),
           ),
         ),

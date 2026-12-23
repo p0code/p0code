@@ -222,6 +222,8 @@ export const DeployRollbackInput = Schema.Struct({
   target: DeployTarget,
   /** The deployment to restore; absent rolls back to the one before the current. */
   deploymentId: Schema.optionalKey(TrimmedNonEmptyString),
+  /** As `DeploySource.providerConfigHash`. */
+  providerConfigHash: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type DeployRollbackInput = typeof DeployRollbackInput.Type;
 

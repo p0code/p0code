@@ -46,6 +46,9 @@ Muse offers two [permission modes](./permission-modes.md): **Supervised** asks
 before commands and edits, and **Full access** runs them without asking. Muse has
 no equivalent of **Auto-accept edits** or **Auto**, so they are not offered.
 
+A project's own Muse skills, rules and MCP servers load only in **Full access**,
+because they can run commands before Muse asks.
+
 Muse can use p0code's tools. If Muse cannot reach them, the turn continues
 without them. Switching providers can pass conversation context as a handoff.
 
