@@ -199,7 +199,13 @@ Use `GET /api/deploy/docker/apps` to list apps, `GET /api/deploy/docker/apps/hel
 
 ## Publish from an AI agent over MCP
 
-The same server speaks MCP over streamable HTTP at `/mcp`, so any MCP client can deploy without p0code. It uses the deploy API tokens, not the panel sign-in cookie: send one as an `Authorization: Bearer` header and keep the panel login to yourself.
+p0server serves Streamable HTTP at `/mcp` independently of p0code. Use a client that supports custom authorization headers.
+
+1. In the p0server panel, open **Settings → Connect an MCP client**. Copy the URL, name the client and click **Create MCP token**.
+2. Copy the token into your client's secret store before clicking **Done**. For a raw HTTP header, use **Copy header value** and name the header `Authorization`. For clients that add the Bearer prefix themselves, use **Copy token**.
+3. Connect and try `list_apps`. The examples below assume the token is available as `P0S_TOKEN`. JSON variable expansion depends on the client.
+
+Give each trusted client a separate token. It grants all five tools across all apps, including removal, until revoked. It cannot sign into the panel or call the deploy REST API. Choose **Revoke** beside a client to block its next request, or use `p0s token revoke ID` over SSH. Existing general deploy tokens still work with MCP and are managed separately through the CLI.
 
 The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs` and `app_action` (redeploy, rollback, start, stop, remove). They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
 

@@ -64,7 +64,7 @@ func mcpTokenAllowed(r *http.Request, st *state) bool {
 	hash := digest(token)
 	valid := false
 	for _, c := range st.Tokens {
-		if !c.Session && matches(c.Hash, hash) && (c.Expires.IsZero() || time.Now().Before(c.Expires)) {
+		if !c.Session && (matches(c.Hash, hash) || matches(c.Hash, mcpHashPrefix+hash)) && (c.Expires.IsZero() || time.Now().Before(c.Expires)) {
 			valid = true
 		}
 	}
