@@ -447,6 +447,15 @@ describe("Roll back on user prompts", () => {
 });
 
 describe("MessagesTimeline work rows", () => {
+  // A zero distance can precede initial placement. Legend only exposes an anchor once
+  // it has finished that scroll. Read it without holding the position or interrupting follow.
+  async function waitForInitialPlacement(list: LegendListRef) {
+    await vi.waitFor(() => {
+      expect(list.anchorVisibleContent({ hold: false })).toBeDefined();
+      expect(list.getState().isFollowingEnd).toBe(true);
+    });
+  }
+
   it("stays at the end when a shorter question reveals an unmeasured earlier reply", async () => {
     setup();
     const props = baseProps();
@@ -479,6 +488,7 @@ describe("MessagesTimeline work rows", () => {
       </div>
     );
     await using screen = await render(timeline(500));
+    await waitForInitialPlacement(props.listRef.current!);
     const viewport = props.listRef.current!.getScrollableNode()!;
     const distance = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     await vi.waitFor(() => {
@@ -625,6 +635,7 @@ describe("MessagesTimeline work rows", () => {
     await using screen = await render(<MessagesTimeline {...props} timelineEntries={entries} />, {
       container,
     });
+    await waitForInitialPlacement(props.listRef.current!);
     const viewport = props.listRef.current!.getScrollableNode()!;
     const distanceFromEnd = () =>
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
