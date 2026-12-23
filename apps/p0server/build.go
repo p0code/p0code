@@ -163,6 +163,12 @@ func (b *builds) trimLocked() {
 	}
 }
 
+func (b *builds) hasWork() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.uploads) > 0 || slices.ContainsFunc(b.all, func(v *buildView) bool { return v.State != "ready" && v.State != "failed" })
+}
+
 func (b *builds) availableLocked(name string) error {
 	active := len(b.uploads)
 	if _, ok := b.uploads[name]; ok {

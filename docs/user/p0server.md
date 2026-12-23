@@ -60,6 +60,10 @@ For a manual rollback, stop p0server, restore `p0s` and `p0server.service` from 
 
 ### Updating from p0code
 
+In the p0server panel, open **Settings → Server updates → Check for updates**. Stable installs check the latest stable release. Nightly installs check the 20 most recent published releases for a newer nightly. Only releases with a Linux archive and checksum for your CPU are offered. The check contacts GitHub when you click it and never installs automatically.
+
+Review the version, click **Install**, and confirm. An active upload or queued or running build blocks the update. Avoid starting new deployments until the panel reconnects. Running apps stay online. After the restart, check the running version and click **Reload panel** for the new interface. If installation fails, Settings shows the last error and available installer output.
+
 Linked **Your server (p0server)** targets appear in p0code's **Update N machines** dialog. Select a server to install the same release as p0code. The panel briefly disconnects while it restarts; app containers keep running. p0code waits for it to come back and reports the result. Updates from this dialog refuse downgrades.
 
 Older boxes need one manual installer run to enable this feature. Download `p0s-install.sh` from a [release containing the updater](https://github.com/p0code/p0code/releases), then run `sudo sh p0s-install.sh --version TAG`, replacing `TAG` with that release's full tag. This preserves existing configuration, tokens and apps. Afterward updates can start from p0code.

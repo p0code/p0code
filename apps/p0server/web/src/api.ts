@@ -223,12 +223,13 @@ export function usePoll<T>(
     if (paused) return;
     let stopped = false;
     let timer: number | undefined;
+    // Keep the faster interval across temporary disconnects (e.g. a panel restart).
+    let wait = every;
     const load = async () => {
-      let wait = every;
       setFetching(true);
       try {
         const data = await api<T>(path);
-        if (hurry?.(data)) wait = Math.min(every, 2000);
+        wait = hurry?.(data) ? Math.min(every, 2000) : every;
         if (!stopped) setState({ path, data });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

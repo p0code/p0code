@@ -45,6 +45,7 @@ export function SettingsPage({ session, onSaved }: { session: Session; onSaved: 
         </Card>
         <div className="space-y-4">
           <McpCard url={session.mcpUrl} />
+          <UpdateCard />
           <DiagnosticsCard />
           <AccountCard who={session.who} />
         </div>
@@ -331,5 +332,126 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
         </Button>
       </div>
     </form>
+  );
+}
+
+type ServerInfo = {
+  version: string;
+  canUpdate: boolean;
+  update?: {
+    state: "pending" | "running" | "done" | "failed";
+    target?: string;
+    error?: string;
+    output?: string;
+    at: string;
+  };
+};
+const serverPath = "/api/portal/server";
+const updating = (info: ServerInfo) =>
+  info.update?.state === "pending" || info.update?.state === "running";
+
+function UpdateCard() {
+  const { data, error, reload } = usePoll<ServerInfo>(serverPath, 30000, updating);
+  const { confirm } = useFeedback();
+  const { run, busy, failure } = useAction();
+  const [checked, setChecked] = useState<{ current: string; target: string }>();
+  const [submitted, setSubmitted] = useState<ServerInfo>();
+  const target = checked?.current === data?.version ? checked?.target : undefined;
+  const active = (submitted !== undefined && submitted === data) || !!(data && updating(data));
+  const last = data?.update;
+  const check = () =>
+    run("check", async () => {
+      setChecked(undefined);
+      const result = await api<{ version: string }>(serverPath + "/check", {});
+      if (data) setChecked({ current: data.version, target: result.version });
+    });
+  const install = async (version: string) => {
+    if (
+      !(await confirm({
+        title: "Update p0server to " + version + "?",
+        body: "The panel will briefly disconnect while p0server restarts. Running apps stay online. Wait for any active builds to finish first.",
+        action: "Install update",
+      }))
+    )
+      return;
+    await run("install", async () => {
+      try {
+        await api(serverPath + "/update", { version });
+        setSubmitted(data);
+        setChecked(undefined);
+      } finally {
+        reload();
+      }
+    });
+  };
+  return (
+    <Card title="Server updates">
+      <div className="space-y-3 p-4 break-words">
+        {data ? (
+          <p>
+            Running <strong>{data.version}</strong> ·{" "}
+            {data.version.includes("-nightly.") ? "Nightly" : "Stable"}
+          </p>
+        ) : !error ? (
+          <Loading />
+        ) : null}
+        {active ? (
+          <p role="status">
+            {error
+              ? "Reconnecting to p0server… If the panel stays offline, check journalctl -u p0server-update on the server."
+              : last?.state === "running"
+                ? "Installing " + last.target + "…"
+                : "Update queued…"}
+          </p>
+        ) : (
+          <ErrorNote message={error} onRetry={reload} />
+        )}
+        {data && !active && (
+          <>
+            {last?.state === "done" && last.target === data.version && (
+              <p className="text-muted">
+                Updated {new Date(last.at).toLocaleString()}.{" "}
+                <button className="underline" onClick={() => window.location.reload()}>
+                  Reload panel
+                </button>
+              </p>
+            )}
+            {last?.state === "failed" && (
+              <ErrorNote message={last.error || "The last update failed."} output={last.output} />
+            )}
+            {!data.canUpdate ? (
+              <p className="text-muted">
+                Updates require the installed systemd service. Run the official installer again to
+                enable updates.
+              </p>
+            ) : (
+              <>
+                {target === data.version && <p role="status">No newer release found.</p>}
+                <div className="flex flex-wrap gap-2">
+                  {target && target !== data.version && (
+                    <Button
+                      variant="primary"
+                      disabled={!!busy || !!error}
+                      busy={busy === "install"}
+                      onClick={() => void install(target)}
+                    >
+                      Install {target}
+                    </Button>
+                  )}
+                  <Button
+                    disabled={!!busy || !!error}
+                    busy={busy === "check"}
+                    onClick={() => void check()}
+                  >
+                    {target ? "Check again" : "Check for updates"}
+                  </Button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        <ErrorNote message={failure?.message} />
+      </div>
+    </Card>
   );
 }
