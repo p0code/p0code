@@ -170,11 +170,14 @@ without a sign-in:
 id=$(p0 thread start . "Find why the tests are slow")
 p0 thread send "$id" "Now fix it" --wait
 p0 thread show "$id"
+p0 thread settle "$id"
+p0 thread unsettle "$id"
 p0 thread list
 ```
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
+- Settling removes a thread from the active list after its turn finishes. Unsettle it or send a message to bring it back.
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
 
 ## Computer use on the desktop
