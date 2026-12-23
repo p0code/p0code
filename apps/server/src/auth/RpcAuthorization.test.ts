@@ -60,6 +60,13 @@ it("requires operate permission for tool updates even alongside a read-only chec
   expect(requiredScopeForDeviceList({ updateTool: "hub" })).toBe(AuthOrchestrationOperateScope);
 });
 
+it("needs standard full access to mint another machine's full pairing code", () => {
+  expect(requiredScopesForRpcCall(WS_METHODS.t3ConnectPair, {})).toEqual([
+    ...AuthStandardClientScopes,
+    AuthRelayConfigureScope,
+  ]);
+});
+
 it("needs providers:manage to check unsaved text generator settings", () => {
   const id = ProviderInstanceId.make("router");
   expect(requiredScopesForRpcCall(WS_METHODS.serverListTextGeneratorModels, { id })).toEqual([

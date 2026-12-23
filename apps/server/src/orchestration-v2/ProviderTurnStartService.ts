@@ -55,7 +55,7 @@ import {
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
-import type * as TaskFolders from "../workspace/TaskFolders.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as EventSink from "./EventSink.ts";
 import {
   backgroundCompactionApplyReason,
@@ -1323,14 +1323,24 @@ export const layer: Layer.Layer<
               worktreeRestore.runSetupOnce(
                 worktreePath,
                 Effect.gen(function* () {
-                  const setup = yield* setupScripts.runForThread({
-                    threadId: projection.thread.id,
-                    projectId: project.id,
-                    projectCwd: project.workspaceRoot,
-                    worktreePath,
-                    project,
-                    observeCompletion: {},
-                  });
+                  const permitted = yield* Effect.sync(
+                    () =>
+                      TaskFolders.projectCommandsForAgent(
+                        projection.thread.linkOrigin,
+                        projection.thread,
+                        serverSettings.managedPolicy?.limits?.maxRuntimeMode,
+                      ) === "permitted",
+                  ).pipe(Effect.orElseSucceed(() => false));
+                  const setup = permitted
+                    ? yield* setupScripts.runForThread({
+                        threadId: projection.thread.id,
+                        projectId: project.id,
+                        projectCwd: project.workspaceRoot,
+                        worktreePath,
+                        project,
+                        observeCompletion: {},
+                      })
+                    : { status: "no-script" as const };
                   if (setup.status === "started" && setup.completion) {
                     if (setup.async) {
                       yield* setup.completion.pipe(Effect.forkDetach);

@@ -43,9 +43,11 @@ import {
   type DeployUpdateAccountInput,
   type DeploymentStatus,
   isDeployAccountInProfile,
+  isRuntimeModeAbove,
   managedNightlyDeniedMessage,
   managedUpdatesMessage,
   type ProjectId,
+  type ProviderInteractionMode,
   resolveActiveAccountProfile,
   type RuntimeMode,
   type ThreadId,
@@ -85,6 +87,7 @@ export class DeployWorkspace extends Context.Service<
     /** Null when the thread is unknown. */
     readonly thread: (threadId: ThreadId) => Effect.Effect<{
       readonly runtimeMode: RuntimeMode;
+      readonly interactionMode?: ProviderInteractionMode | undefined;
       readonly projectId: ProjectId;
       readonly worktreePath: string | null;
       readonly title?: string;
@@ -244,6 +247,17 @@ const make = Effect.gen(function* () {
 
   const fail = (reason: DeployError["reason"], message: string) =>
     Effect.fail(new DeployError({ reason, message }));
+
+  const threadNeedsApproval = (
+    thread: {
+      readonly runtimeMode: RuntimeMode;
+      readonly interactionMode?: ProviderInteractionMode | undefined;
+    } | null,
+  ) =>
+    thread === null ||
+    thread.runtimeMode !== "full-access" ||
+    (thread.interactionMode ?? "default") !== "default" ||
+    isRuntimeModeAbove(thread.runtimeMode, settings.managedPolicy?.limits?.maxRuntimeMode);
 
   const isScratchProject = (projectId: ProjectId): Effect.Effect<boolean> =>
     (workspace.isScratchProject?.(projectId) ?? Effect.succeed(false)).pipe(
@@ -1323,7 +1337,7 @@ const make = Effect.gen(function* () {
         );
       }
       const { directory, thread } = yield* resolveSource(input, mapping);
-      if (input.threadId !== undefined && thread?.runtimeMode !== "full-access") {
+      if (input.threadId !== undefined && threadNeedsApproval(thread)) {
         return {
           _tag: "approval-required" as const,
           approval: yield* hold(
@@ -1442,7 +1456,7 @@ const make = Effect.gen(function* () {
       }
       if (input.threadId !== undefined) {
         const thread = yield* workspace.thread(input.threadId);
-        if (thread?.runtimeMode !== "full-access") {
+        if (threadNeedsApproval(thread)) {
           const approval = yield* holdRollback(input, input.threadId, mapping, account);
           return yield* fail(
             "approval-required",
@@ -1591,6 +1605,7 @@ export const layerWorkspace = Layer.effect(
               ? null
               : {
                   runtimeMode: shell.runtimeMode,
+                  interactionMode: shell.interactionMode,
                   projectId: shell.projectId,
                   worktreePath: shell.worktreePath,
                   title: shell.title,
