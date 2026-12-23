@@ -116,8 +116,9 @@ function McpCard({ url }: { url: string }) {
     <Card title="Connect an MCP client">
       <div className="space-y-3 p-4">
         <p className="text-muted">
-          Connect directly without p0code. Each token can deploy, read logs, stop and remove apps
-          across this server. Only give access to trusted clients.
+          Connect directly without p0code. Each token can deploy, read logs and visitor IPs, change
+          firewall rules, stop and remove apps across this server. Only give access to trusted
+          clients.
         </p>
         <Field label="Streamable HTTP URL">
           <CopyField value={url} label="Copy MCP URL" />

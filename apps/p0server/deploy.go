@@ -99,6 +99,7 @@ func (st *state) available(label, name string) error {
 }
 
 type service struct {
+	traffic *trafficBuffer
 	updater *serverUpdater
 	store   store
 	docker  docker
@@ -151,7 +152,13 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 			}
 		}
 		if port != 0 {
+			if !a.AnalyticsSince.IsZero() {
+				writeTrafficLog(&routes, s.listen)
+			}
 			routes.WriteString(" route {\n  request_header -X-P0s-*\n")
+			if a.WAF {
+				writeWAF(&routes, a.BlockedIPs)
+			}
 			if a.SignInKey != "" {
 				fmt.Fprintf(&routes, `  @sign_in path /__p0s/login /__p0s/finish /__p0s/logout
   reverse_proxy @sign_in %s {

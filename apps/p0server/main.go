@@ -198,6 +198,8 @@ func (s service) serve(args []string) error {
 	}
 	stop := make(chan struct{})
 	defer close(stop)
+	s.traffic = startTraffic(s.listen, s.store.dir)
+	defer s.traffic.close()
 	go s.reconcile(stop)
 	go s.metrics.run()
 	server := http.Server{Addr: s.listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 6 * time.Minute, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 64 << 10}

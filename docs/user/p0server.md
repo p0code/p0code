@@ -197,6 +197,20 @@ Set `"requireSignIn": true` in the deploy body to enable sign-in. Omitting the f
 
 Use `GET /api/deploy/docker/apps` to list apps, `GET /api/deploy/docker/apps/hello` to inspect (its `history` lists the app's last 20 changes, newest first, each with `action`, `image` and `at`), or append `/logs?lines=200` for logs. Send `{"action":"restart"}` to `POST /api/deploy/docker/apps/hello/actions` for a lifecycle action. A script can also exchange a fresh pairing code at `POST /api/auth/pair` with `{"code":"..."}` and read the `token` field. Use HTTPS or the local loopback listener for credentials.
 
+## Traffic and firewall
+
+Open an app’s **Traffic** tab. Analytics and the basic web application firewall (WAF) are independent and off by default. Changes apply to the app’s generated hostname and attached domains. They reload Caddy without rebuilding the app.
+
+- **Analytics** shows request counts, distinct direct IPs, 403 responses, 5xx errors and the 20 busiest IPs with last-seen times. A 403 may come from the app itself. Refreshes every 15 seconds. The window covers up to 24 hours since enabling or restarting, limited to the latest 8,192 records shared across apps. Disabling and re-enabling starts a fresh window.
+- **Country codes** are optional. Place a compatible GeoLite2 Country or GeoIP2 Country database at `/var/lib/p0server/country.mmdb` (or in your custom data directory), readable by p0server, and restart the service. Keep the database updated yourself. A dash means no match or no database. No IP is sent to a lookup service.
+- **WAF** rejects requests to common private paths such as `/.env`, `/.git/` and `/.ssh/`, and the TRACE, TRACK and CONNECT methods. Add up to 64 IPs or canonical CIDR networks, one per line. The saved list only applies while the WAF is enabled. This is a basic request filter. Keep secrets outside the web root and continue validating requests in your app.
+
+Both features use the peer that connects to Caddy. Behind a CDN or proxy, the recorded address may belong to that intermediary. Blocking it can block many visitors. Forwarded client headers are ignored.
+
+Caddy sends filtered events over loopback UDP on the panel’s port (default 3780). p0server keeps only the hostname, IP, status and arrival time in a bounded memory buffer. Samples may be lost under load or injected by local processes. Use the counts as estimates. Enable collection only where appropriate for your visitors. Anyone with MCP access can see the IPs and change these settings.
+
+Agents can read `app_traffic` with `{"name":"demo"}`. Use `configure_app_traffic` with `{"name":"demo","analytics":true,"waf":true}` to enable both, or `{"name":"demo","waf":false}` to turn off only the firewall. Omitted settings stay unchanged. Supplying `blockedIps` replaces the entire list, and `[]` clears it.
+
 ## Publish from an AI agent over MCP
 
 p0server serves Streamable HTTP at `/mcp` independently of p0code. Use a client that supports custom authorization headers.
@@ -205,9 +219,9 @@ p0server serves Streamable HTTP at `/mcp` independently of p0code. Use a client 
 2. Copy the token into your client's secret store before clicking **Done**. For a raw HTTP header, use **Copy header value** and name the header `Authorization`. For clients that add the Bearer prefix themselves, use **Copy token**.
 3. Connect and try `list_apps`. The examples below assume the token is available as `P0S_TOKEN`. JSON variable expansion depends on the client.
 
-Give each trusted client a separate token. It grants all five tools across all apps, including removal, until revoked. It cannot sign into the panel or call the deploy REST API. Choose **Revoke** beside a client to block its next request, or use `p0s token revoke ID` over SSH. Existing general deploy tokens still work with MCP and are managed separately through the CLI.
+Give each trusted client a separate token. It grants all seven tools across all apps, including removal, until revoked. It cannot sign into the panel or call the deploy REST API. Choose **Revoke** beside a client to block its next request, or use `p0s token revoke ID` over SSH. Existing general deploy tokens still work with MCP and are managed separately through the CLI.
 
-The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs` and `app_action` (redeploy, rollback, start, stop, remove). They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
+The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs` `app_action` (redeploy, rollback, start, stop, remove), `app_traffic` and `configure_app_traffic`. They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
 
 Register it with Claude Code:
 

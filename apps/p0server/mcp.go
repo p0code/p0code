@@ -230,5 +230,6 @@ func (s service) mcpServer() *mcp.Server {
 		return nil, value, err
 	})
 
+	s.trafficTools(server)
 	return server
 }
