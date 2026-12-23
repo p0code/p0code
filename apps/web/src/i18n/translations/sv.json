@@ -22443,6 +22443,7 @@
   "bd552766bcbbe3b3": "Skrivbordsapp",
   "8d3523b4fafff051": "Distributionsservrar",
   "d34613bf880c6c24": "Inget att uppdatera",
+  "e4dcbd093869fce0": "Granska uppdateringar",
   "9f1635a2f4fa4dad": [
     [
       "count",
@@ -22518,9 +22519,8 @@
       }
     }
   ],
-  "3d9a2f6b9c114039": "Leverantörer",
-  "f4baf8deafbb227d": "Överhoppad",
   "f938bb483eb3d189": "startar om sist",
+  "f4baf8deafbb227d": "Överhoppad",
   "b9e0dc38b63f7fb2": "uppdatera p0code på den datorn",
   "4a537961b4c9ed6d": "inte ansluten",
   "b65827a0bb2842d9": "behöver uppdateras manuellt",
@@ -22912,6 +22912,7 @@
   "9be2f7b6831b596e": "Token per typ",
   "c29302a15d3678f6": "Kostnad per hastighet",
   "aba7794d3615402e": [["tokens"], " token har inget känt pris"],
+  "3d9a2f6b9c114039": "Leverantörer",
   "bdd13272e8285146": "Ange pris",
   "0d636809b805bdd5": [
     "Premium",

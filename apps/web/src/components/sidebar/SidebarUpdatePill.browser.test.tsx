@@ -118,8 +118,15 @@ describe("SidebarUpdatePill update everything", () => {
   it("shows deploy-server versions and skipped reasons alongside this app", async () => {
     setup(null);
     const targetVersion = "0.2.7-nightly.20261214.44";
+    const longLabel = "Development MacBook Pro M4 (777)";
     const rows: UpdateEverythingRow[] = [
-      { environmentId: null, label: "This app", app: "this-app", skipped: null, providers: [] },
+      {
+        environmentId: null,
+        label: longLabel,
+        app: "this-app",
+        skipped: null,
+        providers: ["Claude", "OpenCode", "Antigravity"],
+      },
     ];
     for (const [id, version, canUpdate, problem] of [
       ["deploy", "0.2.7-nightly.20261213.43", true, undefined],
@@ -154,7 +161,7 @@ describe("SidebarUpdatePill update everything", () => {
         open
         onOpenChange={() => {}}
         version={targetVersion}
-        providerCount={0}
+        providerCount={currentRows.reduce((sum, row) => sum + row.providers.length, 0)}
         rows={currentRows}
         restarts={[]}
         onConfirm={() => {}}
@@ -163,13 +170,18 @@ describe("SidebarUpdatePill update everything", () => {
       />
     );
     await using screen = await render(dialog());
-    await expect.element(page.getByRole("heading", { name: "Update 2 machines?" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Review updates" })).toBeVisible();
     await expect
       .element(page.getByRole("region", { name: "Deploy servers" }))
       .toMatchTextContent(/0\.2\.7-nightly\.20261213\.43/);
     await expect.element(page.getByText("Skipped: Up to date")).toBeVisible();
     await expect.element(page.getByText(/Re-run the installer once/)).toBeVisible();
     await expect.element(page.getByText(/Could not reach offline.example.com/)).toBeVisible();
+    await expect.element(page.getByText(longLabel)).toBeVisible();
+    await expect.element(page.getByText("Machines · 1")).toBeVisible();
+    await expect
+      .element(page.getByRole("list", { name: "Providers" }))
+      .toMatchTextContent(/Claude.*OpenCode.*Antigravity/);
     await expect.element(page.getByText("restarts last")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeEnabled();
     await screen.rerender(dialog(rows, true));

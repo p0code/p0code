@@ -1,7 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { ChevronRightIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  MonitorIcon,
+  ServerIcon,
+  TriangleAlertIcon,
+  LoaderCircleIcon,
+} from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, Var } from "gt-react";
 import { Fragment, type RefObject, useRef } from "react";
 
@@ -18,7 +24,6 @@ import {
 import { SkillManager } from "../settings/SkillManager";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
 import {
   deployServerKey,
@@ -86,7 +91,7 @@ export function UpdateEverythingDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
       <AlertDialogPopup
-        className="sm:max-w-xl"
+        className="sm:max-w-2xl"
         initialFocus={cancelRef}
         finalFocus={(closeType) => closeType === "keyboard"}
       >
@@ -158,13 +163,15 @@ function UpdateEverythingDialogContent({
                 : rows.some(isSkippedUpdateRow)
                   ? gt`Nothing to update`
                   : gt`Up to date`
-              : gt`${plural(
-                  { count: updateCount },
-                  {
-                    one: part`Update ${{ count: updateCount }} machine?`,
-                    other: part`Update ${{ count: updateCount }} machines?`,
-                  },
-                )}`)}
+              : deployServers.some((host) => host.skipped === null)
+                ? gt`Review updates`
+                : gt`${plural(
+                    { count: updateCount },
+                    {
+                      one: part`Update ${{ count: updateCount }} machine?`,
+                      other: part`Update ${{ count: updateCount }} machines?`,
+                    },
+                  )}`)}
         </AlertDialogTitle>
         {!hasNothingToUpdate ? (
           <AlertDialogDescription>
@@ -192,9 +199,12 @@ function UpdateEverythingDialogContent({
                   },
                 )}`
               : null}
-            {checking
-              ? `${version !== null || providerCount > 0 ? " · " : ""}${gt`Checking for more…`}`
-              : null}
+            {checking ? (
+              <span role="status" className="mt-1 flex items-center gap-1.5 text-xs">
+                <LoaderCircleIcon aria-hidden className="size-3 motion-safe:animate-spin" />
+                {gt`Checking for more…`}
+              </span>
+            ) : null}
           </AlertDialogDescription>
         ) : null}
       </AlertDialogHeader>
@@ -206,81 +216,92 @@ function UpdateEverythingDialogContent({
                 {note}
               </p>
             ))}
-            {/* Machine names truncate first. Provider lists wrap between names, never inside one. */}
             {updating.length > 0 ? (
-              <div
-                role="table"
-                className="grid grid-cols-[minmax(4rem,max-content)_max-content_minmax(min-content,1fr)_max-content] gap-x-4 text-sm"
-              >
-                <div
-                  role="row"
-                  className="col-span-full grid grid-cols-subgrid border-b pb-1.5 text-muted-foreground text-xs"
-                >
-                  <span role="columnheader">
-                    <T>Machine</T>
-                  </span>
-                  <span role="columnheader">p0code</span>
-                  <span role="columnheader">
-                    <T>Providers</T>
-                  </span>
-                  <span role="columnheader" />
-                </div>
-                {updating.map((row) => (
-                  <div
-                    key={row.environmentId ?? "this-app"}
-                    role="row"
-                    className="col-span-full grid grid-cols-subgrid border-b border-border/50 py-1.5 last:border-b-0"
-                  >
-                    <span role="cell" className="max-w-32 min-w-0">
-                      <span className="sr-only">{row.label}</span>
-                      <MiddleTruncate value={row.label} aria-hidden />
-                    </span>
-                    <span role="cell">
-                      {row.app !== null ? m(APP_LABELS[row.app]) : null}
-                      {row.app === null && row.skipped !== null ? (
-                        <span className="text-muted-foreground">
-                          <T>Skipped</T>
-                        </span>
-                      ) : null}
-                      {row.app === "this-app" ? (
-                        <span className="block text-muted-foreground text-xs">
-                          <T>restarts last</T>
-                        </span>
-                      ) : null}
-                    </span>
-                    <span role="cell">
-                      {row.providers.map((provider, index) => (
-                        <Fragment key={provider}>
-                          <span className="whitespace-nowrap">{provider}</span>
-                          {index < row.providers.length - 1 ? ", " : null}
-                        </Fragment>
-                      ))}
-                    </span>
-                    <span role="cell" className="text-right">
-                      {row.environmentId !== null && restarting.has(row.environmentId) ? (
-                        <RunningThreads environmentId={row.environmentId} />
-                      ) : null}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              <section>
+                <h3 className="mb-1 text-xs font-medium text-muted-foreground">
+                  <T>Machines</T> · {updating.length}
+                </h3>
+                <ul className="divide-y divide-border/60">
+                  {updating.map((row) => {
+                    const Icon = row.app === "server" ? ServerIcon : MonitorIcon;
+                    return (
+                      <li
+                        key={row.environmentId ?? "this-app"}
+                        className="flex items-start gap-3 py-3"
+                      >
+                        <Icon
+                          aria-hidden
+                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                            <span className="min-w-0 font-medium wrap-anywhere">{row.label}</span>
+                            {row.app !== null ? (
+                              <span className="text-xs text-primary">
+                                {row.label === m(APP_LABELS[row.app])
+                                  ? "p0code"
+                                  : m(APP_LABELS[row.app])}
+                                {row.app === "this-app" ? (
+                                  <>
+                                    {" "}
+                                    ·{" "}
+                                    <span>
+                                      <T>restarts last</T>
+                                    </span>
+                                  </>
+                                ) : null}
+                              </span>
+                            ) : row.skipped !== null ? (
+                              <span className="text-xs text-muted-foreground">
+                                {"p0code"} · <T>Skipped</T>
+                              </span>
+                            ) : null}
+                            {row.environmentId !== null && restarting.has(row.environmentId) ? (
+                              <RunningThreads environmentId={row.environmentId} />
+                            ) : null}
+                          </div>
+                          {row.providers.length ? (
+                            <ul
+                              aria-label={gt`Providers`}
+                              className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground"
+                            >
+                              {row.providers.map((provider) => (
+                                <li
+                                  key={provider}
+                                  className="wrap-anywhere border-l border-border pl-2 first:border-0 first:pl-0"
+                                >
+                                  {provider}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             ) : null}
             {deployServers.length > 0 ? (
               <section aria-label={deployServersLabel}>
-                <p className="border-b pb-1.5 text-muted-foreground text-xs">
+                <p className="mb-1 text-xs font-medium text-muted-foreground">
                   {deployServersLabel}
                 </p>
                 <ul>
                   {deployServers.map((host) => (
                     <li
                       key={deployServerKey(host)}
-                      className="border-b border-border/50 py-2 last:border-b-0"
+                      className="relative border-b border-border/60 py-3 pl-7 last:border-b-0"
                     >
-                      <p className="truncate text-sm">{host.host}</p>
-                      <p className="flex flex-wrap items-baseline gap-x-1 font-mono text-xs text-muted-foreground">
+                      <ServerIcon
+                        aria-hidden
+                        className="absolute left-0 top-3.5 size-4 text-muted-foreground"
+                      />
+                      <p className="wrap-anywhere text-sm font-medium">{host.host}</p>
+                      <p className="mt-1 flex flex-wrap items-baseline gap-x-2 wrap-anywhere font-mono text-xs text-muted-foreground">
                         <span>{host.version ?? gt`Unknown`}</span>
                         <span>→</span>
-                        <span>{host.targetVersion}</span>
+                        <span className="text-foreground">{host.targetVersion}</span>
                       </p>
                       {host.skipped !== null ? (
                         <p className="mt-0.5 wrap-anywhere text-muted-foreground text-xs">
@@ -293,7 +314,7 @@ function UpdateEverythingDialogContent({
               </section>
             ) : null}
             {rows.map((row) =>
-              row.environmentId ? (
+              row.environmentId && !row.deployServer ? (
                 <SkillManager
                   key={row.environmentId}
                   environmentId={row.environmentId}
@@ -317,9 +338,7 @@ function UpdateEverythingDialogContent({
                   <div className="grid grid-cols-[minmax(0,max-content)_1fr] gap-x-3 gap-y-0.5 pt-1.5 ps-4.5 text-muted-foreground text-xs">
                     {skipped.map((row) => (
                       <Fragment key={row.environmentId ?? "this-app"}>
-                        <span className="max-w-32 min-w-0">
-                          <MiddleTruncate value={row.label} />
-                        </span>
+                        <span className="max-w-32 min-w-0 wrap-anywhere">{row.label}</span>
                         <span className="wrap-anywhere">{row.skipped}</span>
                       </Fragment>
                     ))}
@@ -330,44 +349,48 @@ function UpdateEverythingDialogContent({
           </div>
         </ScrollArea>
       ) : null}
-      <AlertDialogFooter>
-        {disabledReason !== null ? (
-          <p className="self-center text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
-            {disabledReason}
-          </p>
-        ) : running > 0 ? (
-          <p className="self-center text-muted-foreground text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
-            {stopped === 0
+      {disabledReason !== null ? (
+        <p role="alert" className="px-6 pb-4 text-sm text-destructive">
+          {disabledReason}
+        </p>
+      ) : running > 0 ? (
+        <p
+          role="status"
+          className="mx-6 mb-4 flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2.5 text-sm"
+        >
+          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          {stopped === 0
+            ? gt`${plural(
+                { count: running },
+                {
+                  one: part`${{ count: running }} running thread will be interrupted and can resume after the restart.`,
+                  other: part`${{ count: running }} running threads will be interrupted and can resume after the restart.`,
+                },
+              )}`
+            : continuing === 0
               ? gt`${plural(
                   { count: running },
                   {
-                    one: part`${{ count: running }} running thread will be interrupted and can resume after the restart.`,
-                    other: part`${{ count: running }} running threads will be interrupted and can resume after the restart.`,
+                    one: part`${{ count: running }} running thread will be interrupted.`,
+                    other: part`${{ count: running }} running threads will be interrupted.`,
                   },
                 )}`
-              : continuing === 0
-                ? gt`${plural(
-                    { count: running },
-                    {
-                      one: part`${{ count: running }} running thread will be interrupted.`,
-                      other: part`${{ count: running }} running threads will be interrupted.`,
-                    },
-                  )}`
-                : `${gt`${plural(
-                    { count: running },
-                    {
-                      one: part`${{ count: running }} running thread will be interrupted.`,
-                      other: part`${{ count: running }} running threads will be interrupted.`,
-                    },
-                  )}`} ${gt`${plural(
-                    { count: continuing },
-                    {
-                      one: part`${{ count: continuing }} can resume after the restart.`,
-                      other: part`${{ count: continuing }} can resume after the restart.`,
-                    },
-                  )}`}`}
-          </p>
-        ) : null}
+              : `${gt`${plural(
+                  { count: running },
+                  {
+                    one: part`${{ count: running }} running thread will be interrupted.`,
+                    other: part`${{ count: running }} running threads will be interrupted.`,
+                  },
+                )}`} ${gt`${plural(
+                  { count: continuing },
+                  {
+                    one: part`${{ count: continuing }} can resume after the restart.`,
+                    other: part`${{ count: continuing }} can resume after the restart.`,
+                  },
+                )}`}`}
+        </p>
+      ) : null}
+      <AlertDialogFooter>
         <AlertDialogClose ref={cancelRef} render={<Button variant="outline" disabled={busy} />}>
           <T>Cancel</T>
         </AlertDialogClose>
@@ -386,7 +409,7 @@ function RunningThreads({ environmentId }: { readonly environmentId: Environment
   const count = useAtomValue(runningThreadCountAtom(environmentId));
   const gt = useGT();
   return count > 0 ? (
-    <span className="whitespace-nowrap text-warning">
+    <span className="ml-auto whitespace-nowrap rounded-md bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
       {gt`${plural(
         { count: count },
         {
