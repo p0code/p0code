@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -313,7 +314,10 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 	if a.SignInKey != "" && !st.signInReady() {
 		return errSignInConfig
 	}
-	if err := s.docker.image(ctx, &revision); err != nil {
+	if err := st.claimApp(i.Name); err != nil {
+		return err
+	}
+	if err := st.prepareApp(i.Name, a.Subdomain, func() error { return s.docker.image(ctx, &revision) }); err != nil {
 		return err
 	}
 	a.Current = revision
@@ -342,6 +346,9 @@ func (s service) action(ctx context.Context, st *state, name, action string) err
 	if !ok {
 		return errMissing
 	}
+	if err := st.claimApp(name); err != nil {
+		return err
+	}
 	switch action {
 	case "start", "stop", "restart":
 		return s.change(ctx, st, name, action, a)
@@ -354,7 +361,7 @@ func (s service) action(ctx context.Context, st *state, name, action string) err
 	case "redeploy":
 		a.label = action
 		previous := a.Current
-		if err := s.docker.image(ctx, &a.Current); err != nil {
+		if err := st.prepareApp(name, a.Subdomain, func() error { return s.docker.image(ctx, &a.Current) }); err != nil {
 			return err
 		}
 		a.Previous = &previous
@@ -387,11 +394,14 @@ func (s service) setEnv(ctx context.Context, st *state, name string, env map[str
 	if err := check.validate(); err != nil {
 		return err
 	}
+	if err := st.claimApp(name); err != nil {
+		return err
+	}
 	previous := a.Current
 	a.Previous = &previous
 	a.Current.Env, a.Current.At = env, time.Now().UTC()
 	if a.Current.PortAutomatic {
-		if err := s.docker.inspectImage(ctx, a.Current.ImageID, &a.Current); err != nil {
+		if err := st.prepareApp(name, a.Subdomain, func() error { return s.docker.inspectImage(ctx, a.Current.ImageID, &a.Current) }); err != nil {
 			return err
 		}
 	}
@@ -413,7 +423,7 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		label = action
 	}
 	var wasRunning, changed, quiesced bool
-	var created string
+	var created, marker string
 	if exists {
 		c, err := s.docker.inspect(ctx, name, old.ID)
 		if err != nil {
@@ -448,7 +458,11 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		}
 		if created != "" {
 			if restoreErr == nil {
-				err = errors.Join(err, s.docker.mutate(repair, "rm", created))
+				removeErr := s.docker.mutate(repair, "rm", created)
+				if removeErr == nil && marker != "" {
+					os.Remove(marker)
+				}
+				err = errors.Join(err, removeErr)
 			} else {
 				fmt.Fprintf(os.Stderr, "p0s: retained candidate %s for %s because previous routes could not be restored\n", created, name)
 			}
@@ -466,14 +480,23 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		if wasRunning && next.Current.HostPort != 0 && next.Current.HostPort == old.Current.HostPort {
 			return errors.New("The current app still uses this fixed host port. Choose a different host port, or stop the app before replacing it.")
 		}
-		created, err = s.docker.create(ctx, s.store.dir, name, next)
+		err = st.prepareApp(name, next.Subdomain, func() error {
+			var createErr error
+			created, createErr = s.docker.create(ctx, s.store.dir, name, next)
+			if createErr != nil {
+				return createErr
+			}
+			// A created but never started container cannot auto-restart. Journal before start.
+			marker = filepath.Join(s.store.dir, "candidate-"+created)
+			if err := atomicWrite(marker, []byte(name+"\n"+old.ID), 0600); err != nil {
+				return err
+			}
+			if err := s.docker.mutate(ctx, "start", created); err != nil {
+				return err
+			}
+			return s.docker.waitReady(ctx, name, created, next.Current.Port)
+		})
 		if err != nil {
-			return err
-		}
-		if err = s.docker.mutate(ctx, "start", created); err != nil {
-			return err
-		}
-		if err = s.docker.waitReady(ctx, name, created, next.Current.Port); err != nil {
 			return err
 		}
 		next.ID = created
@@ -497,6 +520,9 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 	}
 	if err = s.apply(ctx, st); err != nil {
 		return err
+	}
+	if marker != "" {
+		os.Remove(marker)
 	}
 	if exists && (action == "replace" || action == "remove") {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)

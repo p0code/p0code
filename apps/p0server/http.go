@@ -373,6 +373,9 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			if valid, browser := authorized(r, st); !valid || !browser {
 				return nil, errors.New("manage custom domains in the signed-in portal")
 			}
+			if err := st.claimApp(name); err != nil {
+				return nil, err
+			}
 			if err := st.changeDomain(name, body.Domain, body.Action == "add-domain"); err != nil {
 				return nil, err
 			}
@@ -382,6 +385,9 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		} else if body.Action == "sign-in" {
 			if body.RequireSignIn == nil {
 				return nil, errors.New("requireSignIn is required")
+			}
+			if err := st.claimApp(name); err != nil {
+				return nil, err
 			}
 			a.setSignIn(*body.RequireSignIn)
 			st.Apps[name] = a

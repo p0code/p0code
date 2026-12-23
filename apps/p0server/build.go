@@ -687,7 +687,11 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 	if err != nil {
 		return err
 	}
+	markers := map[string]string{}
 	for _, entry := range entries {
+		if id, ok := strings.CutPrefix(entry.Name(), "candidate-"); ok && containerIDPattern.MatchString(id) && entry.Type().IsRegular() {
+			markers[id] = filepath.Join(s.store.dir, entry.Name())
+		}
 		if !entry.IsDir() && (strings.HasPrefix(entry.Name(), "p0s-context-") || strings.HasPrefix(entry.Name(), ".env-") || strings.HasPrefix(entry.Name(), ".p0server-")) {
 			if err := os.Remove(filepath.Join(s.store.dir, entry.Name())); err != nil {
 				fmt.Fprintln(os.Stderr, "p0s: remove abandoned deploy file:", err)
@@ -697,7 +701,7 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 	if _, err := os.Stat(filepath.Join(s.store.dir, "state.json")); err != nil {
 		return err
 	}
-	if len(st.Apps) == 0 {
+	if len(st.Apps) == 0 && len(markers) == 0 {
 		return nil
 	}
 	owner := deploymentOwner(s.store.dir)
@@ -725,7 +729,13 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 			keepImages[a.Previous.Image] = true
 		}
 	}
+	// Startup has already restored committed routes under the exclusive serve lock.
 	for _, id := range strings.Fields(string(output)) {
+		marker := markers[id]
+		delete(markers, id)
+		if keepContainers[id] && marker != "" {
+			os.Remove(marker)
+		}
 		if keepContainers[id] || !containerIDPattern.MatchString(id) {
 			continue
 		}
@@ -738,18 +748,37 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 			continue
 		}
 		name := c.Config.Labels[labelPrefix+"app"]
-		if c.Config.Labels[labelPrefix+"owner"] != owner || !knownApps[name] {
+		if c.ID != id || c.Config.Labels[labelPrefix+"owner"] != owner || !appPattern.MatchString(name) {
 			continue
 		}
-		at, err := time.Parse(time.RFC3339Nano, c.Config.Labels[labelPrefix+"at"])
-		if err != nil || !at.Before(st.Apps[name].Current.At) {
-			fmt.Fprintln(os.Stderr, "p0s: retained possible uncommitted deployment for", name, id, "— verify live routes before manual cleanup")
+		current, exists := st.Apps[name]
+		if exists && !knownApps[name] {
 			continue
+		}
+		if marker != "" {
+			data, err := os.ReadFile(marker)
+			if err != nil || string(data) != name+"\n"+current.ID {
+				continue
+			}
+		} else {
+			if !exists {
+				continue
+			}
+			at, err := time.Parse(time.RFC3339Nano, c.Config.Labels[labelPrefix+"at"])
+			if err != nil || !at.Before(st.Apps[name].Current.At) {
+				fmt.Fprintln(os.Stderr, "p0s: retained possible uncommitted deployment for", name, id, "— verify live routes before manual cleanup")
+				continue
+			}
 		}
 		// Preserve anonymous volumes when recovering an orphan, rather than explicitly removing an app.
 		if _, err := s.docker.call(ctx, "rm", "--force", "--", id); err != nil {
 			fmt.Fprintln(os.Stderr, "p0s: remove abandoned container:", err)
+		} else if marker != "" {
+			os.Remove(marker)
 		}
+	}
+	for _, marker := range markers {
+		os.Remove(marker)
 	}
 	images, err := s.docker.call(ctx, "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", "--filter", "label="+labelPrefix+"owner="+owner)
 	if err != nil {
