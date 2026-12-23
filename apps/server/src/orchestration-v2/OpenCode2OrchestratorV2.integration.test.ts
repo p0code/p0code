@@ -122,6 +122,14 @@ const agentList = (directory: string) => ({
 const autoEditRules = (name: string) => [
   { action: "shell", resource: "*", effect: "ask" },
   { action: "edit", resource: "*", effect: "allow" },
+  // Last match wins. Git metadata must ask after the broad edit allowance.
+  ...["git", "giT", "gIt", "gIT", "Git", "GiT", "GIt", "GIT"].flatMap((git) =>
+    ["." + git, "." + git + "/*", "*/." + git, "*/." + git + "/*"].map((resource) => ({
+      action: "edit",
+      resource,
+      effect: "ask",
+    })),
+  ),
   { action: "external_directory", resource: "*", effect: "ask" },
   ...BUILD_PATHS,
   ...mcpRules(name),
