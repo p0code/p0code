@@ -771,7 +771,17 @@ const gitSupportsRemergeDiff = (versionOutput: string): boolean => {
 export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const vcsProcess = yield* VcsProcess.VcsProcess;
+  const processes = yield* VcsProcess.VcsProcess;
+  // Checkpoints and status run unasked in folders an agent can write, so no hook found there runs.
+  const vcsProcess: VcsProcess.VcsProcess["Service"] = {
+    ...processes,
+    run: (input) =>
+      processes.run(
+        input.command === "git"
+          ? { ...input, args: ["-c", "core.hooksPath=/dev/null", ...input.args] }
+          : input,
+      ),
+  };
   const random = yield* SecureRandom.SecureRandom;
   const hostPlatform = yield* HostProcess.Platform;
   const appDataGitExclusions = (cwd: string) =>

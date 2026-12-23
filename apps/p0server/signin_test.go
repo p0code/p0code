@@ -313,7 +313,7 @@ func TestProviderSettingsAndRoute(t *testing.T) {
 		}
 	}
 	snippet := string(s.snippet(context.Background(), &st, ""))
-	for _, expected := range []string{"request_header -X-P0s-*", "forward_auth " + defaultListen, "uri /__p0s/check",
+	for _, expected := range []string{"request_header -X-P0s-*", "request_header -X-P0s_*", "request_header -X_P0s-*", "request_header -X_P0s_*", "forward_auth " + defaultListen, "uri /__p0s/check",
 		"copy_headers X-P0s-Email X-P0s-Username", "@sign_in path /__p0s/login /__p0s/finish /__p0s/logout", "header_up Cookie", "127.0.0.1:32000"} {
 		if !strings.Contains(snippet, expected) {
 			t.Errorf("missing %q in %s", expected, snippet)

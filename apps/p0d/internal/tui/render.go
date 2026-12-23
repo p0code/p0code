@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
@@ -22,6 +24,20 @@ func truncate(s string, w int) string {
 }
 
 func stripANSI(s string) string { return ansi.Strip(s) }
+
+// visible spells out control and text-direction characters, so text the user is
+// asked to approve cannot hide or reorder part of itself.
+func visible(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ReplaceAll(s, "\r\n", "\n") {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+			b.WriteString(strings.Trim(strconv.QuoteRuneToASCII(r), "'"))
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
 func firstLine(s string) string {
 	s = strings.TrimSpace(s)

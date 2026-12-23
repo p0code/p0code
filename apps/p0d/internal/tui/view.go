@@ -62,7 +62,7 @@ func (m *model) View() tea.View {
 	v.SetContent(screen)
 	title := "p0"
 	if t := m.thread(); t != nil && t.Title != "" {
-		title = t.Title + " · p0"
+		title = visible(t.Title) + " · p0"
 	}
 	v.WindowTitle = title
 	return v

@@ -159,7 +159,7 @@ API tokens can deploy and control apps. Containers, sites, server statistics and
 
 ## Sign into the panel with OAuth
 
-Set up a provider as described below, then add accounts under **Settings → Panel administrators**: verified emails, or GitHub usernames. The sign-in page then offers the provider as well as a pair code. There are no roles: every administrator has full control. The app visitor list never grants panel access, and an empty administrator list means pair codes only. Removing an administrator ends their sessions. Pair codes keep working if the provider breaks.
+Set up a provider as described below, then add accounts under **Settings → Panel administrators**: verified emails, or GitHub usernames. The sign-in page then offers the provider as well as a pair code. There are no roles: every administrator has full control. The app visitor list never grants panel access, and an empty administrator list means pair codes only. Removing an administrator ends their sessions and revokes the MCP and deploy tokens they created while signed in with the provider. Tokens made earlier, or from a pair-code session, are not tied to a person: check them with `p0s token list`. Pair codes keep working if the provider breaks.
 
 ## Require sign-in for an app
 

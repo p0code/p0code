@@ -211,7 +211,12 @@ function acpReadDisposition(runtimePolicy: AcpRuntimePolicy): "allow" | "deny" {
   }
 }
 
-/** True when the change names at least one path and every path is inside `cwd`, a sandbox writable root or one of the thread's other folders. */
+/** Git runs commands named in its own files, so changing them is more than a file edit. */
+function isGitMetadataPath(path: string): boolean {
+  return path.split(/[\\/]/).some((segment) => segment.toLowerCase() === ".git");
+}
+
+/** True when the change names at least one path and every path is inside `cwd`, a sandbox writable root or one of the thread's other folders, and outside Git's own files. */
 function acpMutationStaysInWorkspace(
   runtimePolicy: AcpRuntimePolicy,
   sandboxPolicy: Record<string, unknown>,
@@ -246,7 +251,9 @@ function acpMutationStaysInWorkspace(
       resolved === undefined ? undefined : acpCanonicalPathForContainment(resolved);
     if (
       canonicalPath === undefined ||
-      !roots.some((root) => acpPathIsWithinRoot(canonicalPath, root))
+      !roots.some((root) => acpPathIsWithinRoot(canonicalPath, root)) ||
+      isGitMetadataPath(resolved ?? "") ||
+      isGitMetadataPath(canonicalPath)
     ) {
       return false;
     }

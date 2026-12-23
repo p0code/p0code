@@ -150,6 +150,11 @@ function resolveEditPath(input: string, cwd: string): string | undefined {
   return NodePath.resolve(cwd, path);
 }
 
+// Git runs commands named in its own files, so changing them is more than a file edit.
+function isGitMetadataPath(path: string): boolean {
+  return path.split(/[\\\\/]/).some((segment) => segment.toLowerCase() === ".git");
+}
+
 async function isWorkspaceEdit(toolName: string, input: unknown, cwd: string): Promise<boolean> {
   if (typeof input !== "object" || input === null || !("path" in input) ||
     typeof input.path !== "string" || typeof cwd !== "string" || !NodePath.isAbsolute(cwd)) return false;
@@ -159,6 +164,7 @@ async function isWorkspaceEdit(toolName: string, input: unknown, cwd: string): P
     if (cwd !== launchCwd && await NodeFSP.realpath(cwd) !== root) return false;
     const target = resolveEditPath(input.path, cwd);
     if (target === undefined || (!isInside(cwd, target) && !isInside(root, target))) return false;
+    if (isGitMetadataPath(target)) return false;
     let candidate = target;
     for (;;) {
       const real = await NodeFSP.realpath(candidate).catch((error: NodeJS.ErrnoException) => {
@@ -166,6 +172,7 @@ async function isWorkspaceEdit(toolName: string, input: unknown, cwd: string): P
         throw error;
       });
       if (real !== undefined) {
+        if (isGitMetadataPath(real)) return false;
         if (candidate === target) {
           if (!isInside(root, real)) return false;
           const file = await NodeFSP.stat(real);

@@ -58,6 +58,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { GIT_METADATA_PATTERNS } from "./gitMetadata.ts";
 import { contextWindowOverride } from "@t3tools/shared/modelFamily";
 
 import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
@@ -896,6 +897,9 @@ function openCodeRuntimePermissionRules(
     (!requiresApproval && sandboxType === "workspaceWrite")
   ) {
     rules.push({ permission: "edit", pattern: "*", action: "allow" });
+    for (const pattern of GIT_METADATA_PATTERNS) {
+      rules.push({ permission: "edit", pattern, action: requiresApproval ? "ask" : "deny" });
+    }
   }
 
   if (!requiresApproval && recordValue(sandboxPolicy, "networkAccess") === true) {

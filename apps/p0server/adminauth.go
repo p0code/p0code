@@ -47,7 +47,8 @@ func (st state) adminSignInReady() bool {
 	return st.signInReady() && (len(p.Emails) > 0 || len(p.Usernames) > 0)
 }
 
-// Ends OAuth portal sessions that the new settings would no longer create.
+// Ends OAuth portal sessions that the new settings would no longer create, and
+// the tokens a removed administrator made. A new provider alone keeps tokens.
 func (st *state) revokeAdmins(next signInProvider, admins adminList) {
 	same := next.Type == st.Provider.Type && next.Issuer == st.Provider.Issuer && next.ClientID == st.Provider.ClientID
 	st.Tokens = slices.DeleteFunc(st.Tokens, func(c credential) bool {
@@ -56,7 +57,7 @@ func (st *state) revokeAdmins(next signInProvider, admins adminList) {
 		}
 		allowed := c.Email != "" && listed(admins.Emails, c.Email) ||
 			c.Username != "" && listed(admins.Usernames, c.Username)
-		return !same || !allowed
+		return !allowed || c.Session && !same
 	})
 }
 
