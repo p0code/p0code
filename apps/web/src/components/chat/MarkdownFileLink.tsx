@@ -41,7 +41,6 @@ interface MarkdownFileLinkProps {
   isAppBundle?: boolean;
   workspaceRelativePath: string | null;
   panelPath: string | null;
-  line?: number | undefined;
   label: string;
   /** Whether read aloud says this chip's file, rather than passing over it. */
   spoken: boolean;
@@ -49,7 +48,7 @@ interface MarkdownFileLinkProps {
   theme: "light" | "dark";
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
-  onOpenInPanel: (panelPath: string, line: number | undefined) => void;
+  onOpenInPanel: (panelPath: string, isDirectory: boolean) => void;
   resolveDragPath: () => Promise<string>;
   resolveCopyPaths: () => Promise<ReturnType<typeof markdownFileCopyPaths>>;
   openInEditorMenuLabel: string;
@@ -72,7 +71,6 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   isAppBundle = false,
   workspaceRelativePath,
   panelPath,
-  line,
   label,
   spoken,
   copyMarkdown,
@@ -133,7 +131,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
 
   const handleOpenInFilePreview = () => {
     if (threadRef && panelPath) {
-      onOpenInPanel(panelPath, line);
+      onOpenInPanel(panelPath, isDirectory);
       return;
     }
     if (onOpenMedia) {
@@ -459,7 +457,6 @@ function areMarkdownFileLinkPropsEqual(
     previous.environmentId === next.environmentId &&
     previous.workspaceRelativePath === next.workspaceRelativePath &&
     previous.panelPath === next.panelPath &&
-    previous.line === next.line &&
     previous.label === next.label &&
     previous.spoken === next.spoken &&
     previous.copyMarkdown === next.copyMarkdown &&
