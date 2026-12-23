@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- spawns a real child process on Windows to verify native PEB reads.
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- spawns a real child process on Windows to verify native PEB reads.
 import * as NodeChildProcess from "node:child_process";
 
 import { assert, it } from "@effect/vitest";
