@@ -74,6 +74,7 @@ import {
 const TABS = [
   { id: "", label: "Logs" },
   { id: "deployments", label: "Deployments" },
+  { id: "traffic", label: "Traffic" },
   { id: "environment", label: "Environment" },
   { id: "settings", label: "Settings" },
 ] as const;
@@ -345,7 +346,9 @@ export function AppDetailPage({
         ))}
       </nav>
 
-      {tab === "" ? (
+      {tab === "traffic" ? (
+        <Traffic key={name} name={name} />
+      ) : tab === "" ? (
         <LogView
           title="Logs"
           lines={logs.data?.lines}
@@ -1397,6 +1400,140 @@ function AppSettings({
             {busy === "remove" ? null : <Trash2 className="size-3.5" />}
             Remove app
           </Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+type TrafficStats = {
+  waf: boolean;
+  analytics: boolean;
+  available: boolean;
+  geo: boolean;
+  blockedIps: string[];
+  requests: number;
+  unique: number;
+  forbidden: number;
+  errors: number;
+  top: { ip: string; country: string; requests: number; last: string }[];
+};
+function Traffic({ name }: { name: string }) {
+  const path = "/api/portal/traffic";
+  const { data, error, reload } = usePoll<TrafficStats>(
+    path + "?name=" + encodeURIComponent(name),
+    15000,
+  );
+  const { busy, run, failure } = useAction();
+  const [draft, setDraft] = useState<string>();
+  const save = (patch: Partial<Pick<TrafficStats, "analytics" | "waf" | "blockedIps">>) =>
+    run(
+      "save",
+      async () => {
+        await api(path, { name, ...patch });
+        if (patch.blockedIps) setDraft(undefined);
+        reload();
+      },
+      "Traffic settings saved",
+    );
+  if (!data) return error ? <ErrorNote message={error} onRetry={reload} /> : <Loading />;
+  return (
+    <div className="space-y-4">
+      <ErrorNote message={error || failure?.message} onRetry={reload} />
+      <Card title="Web application firewall">
+        <div className="space-y-3 p-4">
+          <p className="text-muted">
+            Block common probes for private files such as .env and .git, TRACE, TRACK and CONNECT
+            requests, and the addresses below. Uses direct connections. Behind a proxy, blocking its
+            address can block all visitors.
+          </p>
+          <Button disabled={!!busy} onClick={() => void save({ waf: !data.waf })}>
+            {data.waf ? "Disable WAF" : "Enable WAF"}
+          </Button>
+          <Field
+            label="Blocked IPs and CIDR networks"
+            hint="One per line, up to 64. Only enforced when the WAF is on."
+          >
+            <textarea
+              className={inputClass}
+              rows={3}
+              value={draft ?? data.blockedIps.join("\n")}
+              placeholder="192.0.2.1"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+          </Field>
+          <Button
+            disabled={!!busy || draft === undefined}
+            onClick={() => void save({ blockedIps: (draft ?? "").split(/\s+/).filter(Boolean) })}
+          >
+            Save blocklist
+          </Button>
+        </div>
+      </Card>
+      <Card title="Traffic analytics">
+        <div className="space-y-3 p-4">
+          <p className="text-muted">
+            Counts direct connections by IP. The server keeps up to 8,192 requests across apps in
+            memory. Shows up to 24 hours since enabling or restarting. Proxies may hide visitor
+            addresses.
+          </p>
+          <Button
+            disabled={!!busy || (!data.available && !data.analytics)}
+            onClick={() => void save({ analytics: !data.analytics })}
+          >
+            {data.analytics ? "Disable analytics" : "Enable analytics"}
+          </Button>
+          {!data.available && <p>Analytics listener unavailable. Check the p0server journal.</p>}
+          {data.analytics && (
+            <>
+              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  ["Requests", data.requests],
+                  ["Unique IPs", data.unique],
+                  ["403 responses", data.forbidden],
+                  ["Server errors", data.errors],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-lg bg-page p-3">
+                    <dt className="text-xs text-muted">{label}</dt>
+                    <dd className="text-lg font-medium tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="text-xs text-muted">
+                403 includes refusals by the app.{" "}
+                {!data.geo &&
+                  "Add country.mmdb to the server data directory and restart for country codes."}
+              </p>
+              {data.top.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr>
+                        <th>Top IPs</th>
+                        <th>Country</th>
+                        <th>Requests</th>
+                        <th>Last seen</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.top.map((row) => (
+                        <tr key={row.ip} className="border-t border-line">
+                          <td className="py-2 pr-3 font-mono">{row.ip}</td>
+                          <td>{row.country || "—"}</td>
+                          <td>{row.requests}</td>
+                          <td>
+                            <Ago at={row.last} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p>No requests recorded yet.</p>
+              )}
+            </>
+          )}
         </div>
       </Card>
     </div>

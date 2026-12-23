@@ -54,14 +54,17 @@ type adminList struct {
 	Usernames []string `json:"usernames"`
 }
 type app struct {
-	History   []event  `json:",omitempty"`
-	label     string   // history name for the change in progress
-	Domains   []string `json:",omitempty"`
-	SignInKey string   `json:",omitempty"`
-	Subdomain string
-	ID        string
-	Current   revision
-	Previous  *revision
+	AnalyticsSince time.Time `json:",omitzero"`
+	WAF            bool      `json:",omitempty"`
+	BlockedIPs     []string  `json:",omitempty"`
+	History        []event   `json:",omitempty"`
+	label          string    // history name for the change in progress
+	Domains        []string  `json:",omitempty"`
+	SignInKey      string    `json:",omitempty"`
+	Subdomain      string
+	ID             string
+	Current        revision
+	Previous       *revision
 }
 type state struct {
 	writer      *stateWriter

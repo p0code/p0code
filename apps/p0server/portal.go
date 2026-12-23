@@ -58,6 +58,7 @@ type okBody struct {
 
 func (s service) registerPortal(mux *http.ServeMux) {
 	s.registerMcpTokens(mux)
+	s.registerTraffic(mux)
 	assets, err := fs.Sub(web, "web/dist")
 	if err != nil {
 		panic(err)
