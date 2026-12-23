@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"syscall"
 	"time"
 )
@@ -61,6 +62,7 @@ type app struct {
 	Previous  *revision
 }
 type state struct {
+	writer      *stateWriter
 	Provider    signInProvider `json:",omitzero"`
 	Admins      adminList      `json:",omitzero"`
 	AuthEpoch   string         `json:",omitempty"`
@@ -94,12 +96,80 @@ func (s store) access(fn func(*state) error) error {
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	writer := &stateWriter{store: s, unlock: unlock}
+	defer func() {
+		if writer.unlock != nil {
+			writer.unlock()
+		}
+		if writer.releaseApp != nil {
+			writer.releaseApp()
+		}
+	}()
 	st, err := s.read()
 	if err != nil {
 		return err
 	}
+	st.writer = writer
+	defer func() { st.writer = nil }()
 	return fn(&st)
+}
+
+type stateWriter struct {
+	store      store
+	unlock     func()
+	releaseApp func()
+}
+
+// Never wait for an app while holding state.lock. The app owner needs it to commit.
+func (st *state) claimApp(name string) error {
+	w := st.writer
+	if w == nil {
+		return nil
+	}
+	if !appPattern.MatchString(name) {
+		return errors.New("invalid app name")
+	}
+	unlock, err := lockFile(filepath.Join(w.store.dir, "app-"+name+".lock"), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return errors.New("another deployment or action is in progress for this app")
+	}
+	if err == nil {
+		w.releaseApp = unlock
+	}
+	return err
+}
+
+// Keep the app reservation through Docker work, then merge only into fresh state.
+// No route or committed container may be changed while the writer is released.
+func (st *state) prepareApp(name, subdomain string, work func() error) error {
+	w := st.writer
+	if w == nil {
+		return work()
+	}
+	w.unlock()
+	w.unlock = nil
+	workErr := work()
+	unlock, err := lockFile(filepath.Join(w.store.dir, "state.lock"), syscall.LOCK_EX)
+	if err != nil {
+		return errors.Join(workErr, err)
+	}
+	w.unlock = unlock
+	if workErr != nil {
+		return workErr
+	}
+	fresh, err := w.store.read()
+	if err != nil {
+		return err
+	}
+	if st.Config != fresh.Config || st.AuthEpoch != fresh.AuthEpoch || !reflect.DeepEqual(st.Provider, fresh.Provider) || !reflect.DeepEqual(st.Admins, fresh.Admins) || !reflect.DeepEqual(st.Apps[name], fresh.Apps[name]) {
+		return errors.New("app or server configuration changed during deployment; retry")
+	}
+	if err := fresh.available(subdomain, name); err != nil {
+		return err
+	}
+	fresh.writer = w
+	*st = fresh
+	return nil
 }
 
 func (s store) snapshot(fn func(*state) error) error {
