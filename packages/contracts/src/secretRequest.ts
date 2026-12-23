@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import { ProjectId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 import { SecretReference } from "./secretReference.ts";
 
 /** The http(s) page a secret card may open, or null for anything else. */
@@ -14,12 +14,36 @@ export function secretRequestPageUrl(value: string): URL | null {
   }
 }
 
+// Restrict persistent injection to explicit test credentials, never PATH, shell hooks or runtime options.
+export const isProjectTestKey = (name: string) =>
+  name.length <= 80 &&
+  /^(?:[A-Z][A-Z0-9]*_)*TEST_(?:[A-Z0-9]+_)*(?:KEY|SECRET|TOKEN|PASSWORD)$/.test(name);
+export const ProjectKeyInput = Schema.Union([
+  Schema.Struct({ projectId: ProjectId, action: Schema.Literal("list") }),
+  Schema.Struct({
+    projectId: ProjectId,
+    action: Schema.Literal("remove"),
+    name: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    projectId: ProjectId,
+    action: Schema.Literals(["add", "replace"]),
+    name: TrimmedNonEmptyString,
+    secret: TrimmedNonEmptyString,
+  }),
+]);
+export type ProjectKeyInput = typeof ProjectKeyInput.Type;
+
 /** Server stores the value under a one-use SecretRef; the thread learns only status. */
 export const SecretRequestAnswerInput = Schema.Struct({
   threadId: ThreadId,
   turnItemId: TurnItemId,
   answer: Schema.Union([
-    Schema.Struct({ type: Schema.Literal("save"), secret: TrimmedNonEmptyString }),
+    Schema.Struct({
+      type: Schema.Literal("save"),
+      secret: TrimmedNonEmptyString,
+      saveForProject: Schema.optionalKey(Schema.Boolean),
+    }),
     /** A request with `fields`: one value per field name. */
     Schema.Struct({
       type: Schema.Literal("save"),
@@ -43,6 +67,7 @@ export const SECRET_REQUEST_UNSAVED_NOTE = {
 } as const;
 
 const SECRET_REQUEST_FAILURE_MESSAGES = {
+  invalid_project_key: "Choose a named project and a test key such as STRIPE_TEST_KEY.",
   load_failed: "Could not load the secret request.",
   not_found: "This secret request no longer exists.",
   already_answered: "This secret request was already answered.",

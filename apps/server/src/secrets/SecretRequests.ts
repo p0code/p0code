@@ -4,6 +4,7 @@
 // A secret the user pasted in chat goes straight to such a file, with no card.
 import {
   CommandId,
+  isProjectTestKey,
   SecretRef,
   SecretRequestError,
   type OrchestrationV2TurnItem,
@@ -27,6 +28,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { keyName } from "./ProjectKeys.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -73,7 +75,10 @@ function answerValues(
 export class SecretRequests extends Context.Service<
   SecretRequests,
   {
-    readonly answer: (input: SecretRequestAnswerInput) => Effect.Effect<void, SecretRequestError>;
+    readonly answer: (
+      input: SecretRequestAnswerInput,
+      expectedProjectId?: ProjectId,
+    ) => Effect.Effect<void, SecretRequestError>;
     readonly savedRef: (input: {
       readonly threadId: ThreadId;
       readonly turnItemId: string;
@@ -157,6 +162,7 @@ const make = Effect.gen(function* () {
   const answerLock = yield* Semaphore.make(1);
   const answer: SecretRequests["Service"]["answer"] = Effect.fn("SecretRequests.answer")(function* (
     input,
+    expectedProjectId,
   ) {
     yield* Effect.annotateCurrentSpan({
       "orchestration_v2.thread_id": input.threadId,
@@ -212,6 +218,25 @@ const make = Effect.gen(function* () {
         }),
       ).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
     }
+    let persistentName: string | undefined;
+    if ("saveForProject" in input.answer && input.answer.saveForProject) {
+      if (
+        expectedProjectId !== records.thread.projectId ||
+        !isProjectTestKey(item.label) ||
+        item.delivery === "file" ||
+        item.fields !== undefined ||
+        input.answer.secret.includes("\0")
+      ) {
+        yield* removeAnswered(input.threadId, item);
+        return yield* new SecretRequestError({ reason: "invalid_project_key" });
+      }
+      persistentName = keyName(expectedProjectId, item.label);
+      yield* store.create(persistentName, new TextEncoder().encode(input.answer.secret)).pipe(
+        Effect.onError(() => removeAnswered(input.threadId, item)),
+        Effect.mapError(() => new SecretRequestError({ reason: "store_failed" })),
+      );
+    }
+    const undoProject = persistentName === undefined ? Effect.void : removeLogged(persistentName);
     const secretStatus = values === undefined ? "declined" : "saved";
     yield* threadManagement
       .dispatch({
@@ -233,7 +258,9 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
         // Clear failed saves so the pending card can be answered again.
         Effect.tapError(() =>
-          values !== undefined ? removeAnswered(input.threadId, item) : Effect.void,
+          values !== undefined
+            ? Effect.andThen(undoProject, removeAnswered(input.threadId, item))
+            : Effect.void,
         ),
       );
     if (values === undefined) return;
@@ -246,6 +273,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })));
     const card = recorded.turnItems.find((candidate) => candidate.id === item.id);
     if (card?.type === "secret_request" && card.secretStatus !== "saved") {
+      yield* undoProject;
       yield* removeAnswered(input.threadId, item);
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }

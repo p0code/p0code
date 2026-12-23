@@ -105,6 +105,7 @@ export const McpServerTransport = Schema.Union([McpStdioTransport, McpHttpTransp
 export type McpServerTransport = typeof McpServerTransport.Type;
 
 export const McpServerConfig = Schema.Struct({
+  providerInstanceId: Schema.optionalKey(ProviderInstanceId),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: McpServerTransport,
 });
@@ -298,3 +299,28 @@ export function isSuggestedMcpServerName(name: string, candidate: string): boole
   const suffix = Number(/-(\d+)$/.exec(candidate)?.[1]);
   return candidate === base || (suffix >= 2 && candidate === numberedMcpServerName(base, suffix));
 }
+
+export const SkillManagerInput = Schema.Struct({
+  action: Schema.Literals(["list", "scan", "check", "install", "enable", "disable"]),
+  source: Schema.optionalKey(Schema.String),
+  selections: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ name: Schema.String, digest: Schema.String })),
+  ),
+});
+export type SkillManagerInput = typeof SkillManagerInput.Type;
+
+export const SkillManagerItem = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+  source: Schema.String,
+  packageName: Schema.optionalKey(Schema.String),
+  digest: Schema.String,
+  enabled: Schema.Boolean,
+  status: Schema.Literals(["new", "installed", "update", "conflict"]),
+});
+export type SkillManagerItem = typeof SkillManagerItem.Type;
+export const SkillManagerResult = Schema.Struct({
+  items: Schema.Array(SkillManagerItem),
+  warnings: Schema.Array(Schema.String),
+});
+export type SkillManagerResult = typeof SkillManagerResult.Type;

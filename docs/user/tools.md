@@ -30,6 +30,14 @@ until the file is fixed. The server log says what it couldn't read.
 
 ## MCP servers
 
+On web or desktop, type `/mcp` by itself to open **Settings → Tools** inside the thread.
+The list includes shared servers and those assigned to the selected provider account.
+Choose **Add server → Available to** to restrict a server to one account. A server added
+from a thread defaults to that account. Existing shared servers stay shared unless you
+edit them. The **Enabled** switch controls the saved configuration across projects.
+Changes apply when the agent session is next prepared. Servers discovered in an agent's
+own configuration remain managed by that agent. Importing one creates a separate p0code entry.
+
 Servers go under `mcpServers`, keyed by name. A name starts with a lowercase letter and uses only
 lowercase letters, digits, `-` and `_`, up to 48 characters. Otherwise the JSON from a server's docs
 works as written. Never put a key or token in this file. Name an environment variable instead, as
@@ -93,6 +101,17 @@ them only when T3 Code starts the OpenCode server, not on one set by URL. Muse C
 supported yet.
 
 ## Skills
+
+Under **Settings → Tools → Shared skills**, enter a public GitHub repository URL,
+`owner/repo`, or an absolute folder on the selected machine. Choose **Find skills**, review the
+list and install only the skills you trust. To discover TanStack Intent skills, enter the
+absolute project folder and choose **Scan package skills**. This scans installed packages
+under the project's node_modules directory without running package scripts.
+
+One switch manages links in the default Claude and Codex folders (~/.claude/skills and
+~/.agents/skills). Existing unmanaged skills are left alone. Start a new session after
+changes. **Update Everything** and **Check for new and updated skills** compare your
+installed skills with their sources. Select which updates and new skills to install.
 
 `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's
 exact name. Only Claude, Codex and OpenCode apply it; other agents have no way to hide one skill, so they

@@ -24,13 +24,19 @@ export function resolveAgentTools(
   settings: ServerSettings,
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
+  providerInstanceId?: ProviderInstanceId,
 ): McpProviderSessionTools {
   const effective = applyThreadToolOverrides(
     resolveProjectSettings(settings, projectId).settings,
     threadOverrides,
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
-    .filter(([, server]) => server.enabled)
+    .filter(
+      ([, server]) =>
+        server.enabled &&
+        (server.providerInstanceId === undefined ||
+          server.providerInstanceId === providerInstanceId),
+    )
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
   return agentTools(servers, effective.disabledSkills);
@@ -60,6 +66,7 @@ export function listAgentTools(input: {
   readonly settings: ServerSettings;
   readonly projectId: ProjectId | null;
   readonly overrides: ThreadToolOverrides | undefined;
+  readonly providerInstanceId?: ProviderInstanceId | undefined;
   readonly providers: ReadonlyArray<ServerProvider>;
   /** The folder the thread's agents work in; its scanned skills replace the machine's, as in the composer. */
   readonly cwd?: string | undefined;
@@ -71,6 +78,12 @@ export function listAgentTools(input: {
       ? undefined
       : input.settings.projectSettingsOverrides[input.projectId]?.mcpServers;
   const mcpServers = Object.entries(project.mcpServers)
+    .filter(
+      ([, server]) =>
+        input.providerInstanceId === undefined ||
+        server.providerInstanceId === undefined ||
+        server.providerInstanceId === input.providerInstanceId,
+    )
     .map(([name, server]): AgentToolsMcpServer => {
       const own = projectEntries !== undefined && Object.hasOwn(projectEntries, name);
       return {

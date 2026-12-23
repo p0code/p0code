@@ -2199,6 +2199,24 @@ it.layer(
     }),
   );
 
+  it.effect("keeps project test keys private to the selected PTY spawn", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5);
+      const input = openInput();
+      const opened = yield* manager.open(input).pipe(
+        Effect.provideService(TerminalManager.TerminalProjectKeys, (id, cwd) =>
+          Effect.succeed({
+            TEST_API_KEY:
+              id === input.threadId && cwd === input.cwd ? "private-sample" : "wrong-target",
+          }),
+        ),
+      );
+      expect(ptyAdapter.spawnInputs[0]?.env.TEST_API_KEY).toBe("private-sample");
+      expect(JSON.stringify(opened)).not.toContain("private-sample");
+      yield* manager.open(openInput({ threadId: "other" }));
+      expect(ptyAdapter.spawnInputs[1]?.env.TEST_API_KEY).toBeUndefined();
+    }),
+  );
   it.effect("gives terminal shells a UTF-8 character locale when the server has none", () =>
     Effect.gen(function* () {
       // launchd and systemd start the background service with no LANG or LC_*.

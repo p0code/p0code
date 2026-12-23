@@ -1289,6 +1289,114 @@ it.effect("force sends multiple queued messages and can force send a requeued me
   }),
 );
 
+it.effect.each(["save", "cancel", "restart"] as const)(
+  "keeps a queued run in place during an edit until %s",
+  (end) =>
+    Effect.gen(function* () {
+      const { started, layer, startFirstTurn, events } = yield* nextTurnSelectionHarness(
+        "edit-hold-" + end,
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = yield* startFirstTurn;
+        const completeTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+          Effect.gen(function* () {
+            const providerTurnId = ProviderTurnId.make(`provider-turn:${turn.attemptId}`);
+            const now = yield* DateTime.now;
+            yield* Queue.offer(events, {
+              type: "provider_turn.updated",
+              driver,
+              providerTurn: {
+                id: providerTurnId,
+                providerThreadId: turn.providerThread.id,
+                nodeId: turn.rootNodeId,
+                runAttemptId: turn.attemptId,
+                nativeTurnRef: { driver, nativeId: `native:${turn.attemptId}`, strength: "strong" },
+                ordinal: turn.providerTurnOrdinal,
+                status: "completed",
+                startedAt: now,
+                completedAt: now,
+              },
+            });
+            yield* Queue.offer(events, {
+              type: "turn.terminal",
+              driver,
+              providerThreadId: turn.providerThread.id,
+              providerTurnId,
+              runOrdinal: turn.runOrdinal,
+              status: "completed",
+              failure: null,
+              threadDisposition: "reusable",
+            });
+          });
+        const queueMessage = (id: string) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(id),
+            threadId,
+            messageId: MessageId.make(id),
+            text: id,
+            attachments: [],
+            modelSelection: runSelection,
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+        const runSettled = (match: (run: OrchestrationV2Run) => boolean) =>
+          orchestrator.streamDomainEvents.pipe(
+            Stream.filter((event) => event.type === "run.updated" && match(event.payload)),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
+          );
+
+        yield* queueMessage("original");
+        yield* queueMessage("behind");
+        const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.userMessageId === MessageId.make("original"),
+        )!;
+        const hold = {
+          type: "queued-run.edit-hold",
+          threadId,
+          runId: queued.id,
+          held: true,
+        } as const;
+        yield* orchestrator.dispatch({ ...hold, commandId: CommandId.make("hold") });
+        yield* orchestrator
+          .dispatch({ ...hold, commandId: CommandId.make("duplicate") })
+          .pipe(Effect.flip);
+        const done = yield* runSettled(
+          (run) => run.id === started[0]!.runId && run.status === "completed",
+        );
+        yield* completeTurn(started[0]!);
+        yield* Fiber.join(done);
+        yield* worker.drain();
+        yield* orchestrator.resumeQueuedRuns;
+        yield* worker.drain();
+        assert.lengthOf(started, 1);
+        if (end === "save")
+          yield* orchestrator.dispatch({
+            type: "queued-run.edit",
+            threadId,
+            runId: queued.id,
+            text: "edited",
+            commandId: CommandId.make("save"),
+          });
+        else if (end === "cancel")
+          yield* orchestrator.dispatch({
+            ...hold,
+            held: false,
+            commandId: CommandId.make("cancel"),
+          });
+        else yield* orchestrator.releaseEditHolds;
+        yield* worker.drain();
+        assert.lengthOf(started, 2);
+        assert.equal(started[1]!.message.text, end === "save" ? "edited" : "original");
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
 it.effect("keeps a message queued when send now races with a running turn", () =>
   Effect.gen(function* () {
     const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness("send-queued-race");

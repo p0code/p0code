@@ -177,6 +177,8 @@ import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type SetStateAction,
+  lazy,
+  Suspense,
   use,
   useEffect,
   useLayoutEffect,
@@ -483,6 +485,7 @@ import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
 
+const ThreadMcpDialog = lazy(() => import("./chat/ThreadMcpDialog"));
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
@@ -1730,6 +1733,8 @@ export default function ChatView(props: ChatViewProps) {
     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
   });
   // Updating a queued message saves `/usage-limits` as its text.
+  const [mcpThread, setMcpThread] = useState<string | null>(null);
+  const openThreadMcp = queuedRunEdit.isEditing ? undefined : () => setMcpThread(routeThreadKey);
   const usageLimitsOffered = providerOffersUsageLimits && !queuedRunEdit.isEditing;
   const {
     beginLocalDispatch,
@@ -3539,6 +3544,7 @@ export default function ChatView(props: ChatViewProps) {
     keepFullHistory,
     freshSessionAvailable: freshSessionCommandAvailable,
     resumeCompactionTokens,
+    openThreadMcp,
     usageLimitsKey,
     usageLimitsOffered,
     openUsageLimits,
@@ -4434,6 +4440,9 @@ export default function ChatView(props: ChatViewProps) {
                                 onFreshSession={
                                   freshSessionCommandAvailable ? armFreshSessionStable : undefined
                                 }
+                                onMcpCommand={
+                                  composerHasNonPromptContent ? undefined : openThreadMcp
+                                }
                                 onUsageLimitsCommand={
                                   usageLimitsOffered &&
                                   usageLimitsKey !== null &&
@@ -4831,6 +4840,17 @@ export default function ChatView(props: ChatViewProps) {
         worktreePath={activeThread?.worktreePath ?? null}
         onConfirm={onConfirmRevertStable}
       />
+      {mcpThread === routeThreadKey ? (
+        <Suspense fallback={null}>
+          <ThreadMcpDialog
+            instanceId={activeProviderInstanceId ?? undefined}
+            environmentId={environmentId}
+            driver={selectedProvider}
+            label={activeEnvironment?.label ?? environmentId}
+            onClose={() => setMcpThread(null)}
+          />
+        </Suspense>
+      ) : null}
       {embedded ? null : <LinkPullRequestDialogHost />}
       {/* A side chat's files open over its parent. A workflow step's thread has no parent chat. */}
       {!activeThreadRef ||

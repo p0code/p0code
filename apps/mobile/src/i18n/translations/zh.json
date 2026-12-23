@@ -10572,6 +10572,7 @@
   "7e1dfa006cfc266b": "移除",
   "88fd7892a67d9bac": "在输入框中打开此消息进行编辑",
   "79dc8f0e03d92a29": "编辑中",
+  "ae1ef9203d641a4a": "Held for editing",
   "b5e9dcc6e500bf20": ["立即发送，排队消息 ", ["number"]],
   "9ebb6f7648b9bd30": "排队中",
   "2ef0a0cae25e2ffd": "队列已暂停",
