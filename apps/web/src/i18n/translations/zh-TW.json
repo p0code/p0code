@@ -14545,24 +14545,33 @@
   "4b45e056cfaefaf6": "從會話中忽略",
   "5f029a6440de2840": "已關聯項不可用",
   "f4c3f09d10b451b3": "此會話的環境不可用。",
-  "7079fde621bea037": [
+  "d2645d42c8609ac7": [
     [
-      "openCount",
+      "count",
       "plural",
       {
-        "one": [["openCount"], " open"],
-        "other": [["openCount"], " open"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "one": [["linkCount"], " linked"],
-        "other": [["linkCount"], " linked"]
+        "one": [["count"], " 個已關聯"],
+        "other": [["count"], " 個已關聯"]
       }
     ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " 個開啟中"],
+        "other": [["count"], " 個開啟中"]
+      }
+    ]
+  ],
+  "a3d03da7c8b9912e": [
+    "已關聯",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "106c1bf3308a8c33": "關注中：檢查完成、有人評論或分支出現衝突時，智慧體會被喚醒",
   "15a560968264b0ed": "開啟",
@@ -16376,6 +16385,16 @@
   "f78dd5dd78366ead": "專案",
   "7f485136a11519ef": "應用",
   "f59d5b9846c2a3c6": "連線到執行此版本的環境，即可從該環境部署。",
+  "cd8657582c217030": [
+    "Link or enable an account in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Deploy settings"
+    },
+    "."
+  ],
   "f3915c36dd23147f": [
     "Deploys to ",
     {
@@ -16400,16 +16419,6 @@
     }
   ],
   "42ff68458bdb217c": "尚未對應部署目標。",
-  "cd8657582c217030": [
-    "Link or enable an account in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Deploy settings"
-    },
-    "."
-  ],
   "88de3ba4187a7749": "環境變數",
   "d19489304afd8497": [
     "無完整存取權的討論串要求復原 ",
