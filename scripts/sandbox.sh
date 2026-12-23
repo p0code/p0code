@@ -22,7 +22,8 @@ label=dev.p0code.sandbox
 engine_io() {
   if [[ $context != codespace:* ]]; then
     docker --context "$context" "$@"
-    return
+    # A bare return inside an EXIT trap can report the original failure instead of Docker’s status.
+    return "$?"
   fi
   local workspace=${context#codespace:} tty=-T command
   [[ $workspace =~ ^[a-zA-Z0-9_-]+$ ]] || die "Supply a Codespace name."
