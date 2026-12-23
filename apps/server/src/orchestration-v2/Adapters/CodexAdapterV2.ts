@@ -9457,6 +9457,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       runtimePolicy: threadInput.runtimePolicy,
                       reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
                     }),
+                    // With a writable sandbox here Codex records the folder as trusted and runs its
+                    // project config. Each turn sets the sandbox it really gets.
+                    sandbox: "read-only",
                     threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
                       ? "subagent"
                       : "user",

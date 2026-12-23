@@ -32,6 +32,22 @@ export const makeDockerfileFor = (fs: FileSystem.FileSystem, path: Path.Path) =>
     }
     const dockerfile = path.join(context, detection.dockerfile);
     if (detection.generated === null) return dockerfile;
+    // A project can ship links that would put the generated files somewhere else.
+    for (const target of [
+      GENERATED_DOCKERFILE_DIR,
+      detection.dockerfile,
+      path.join(GENERATED_DOCKERFILE_DIR, GENERATED_DOCKERIGNORE_NAME),
+    ]) {
+      const linked = yield* fs.readLink(path.join(context, target)).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      if (linked) {
+        return yield* new PluginError({
+          message: `${path.join(context, target)} is a symbolic link. Remove it, or add a Dockerfile yourself.`,
+        });
+      }
+    }
     const write = (target: string, contents: string, refreshGenerated: boolean) => {
       const create = fs
         .makeDirectory(path.dirname(target), { recursive: true })

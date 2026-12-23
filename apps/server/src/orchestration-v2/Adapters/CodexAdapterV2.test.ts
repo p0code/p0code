@@ -2942,6 +2942,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         {
           cwd: "/workspace",
           model: "gpt-5.4",
+          // Any wider sandbox here makes Codex trust the folder and run its project config.
+          sandbox: "read-only",
           threadSource: "user",
           config: {
             "tools.update_plan.enabled": true,

@@ -76,7 +76,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { BuiltinDeployProviders } from "./BuiltinDeployProviders.ts";
 import { DeployStore } from "./DeployStore.ts";
 import { compareMatches, matchProject, readLocalProjectHints } from "./discover.ts";
-import { P0DEPLOY_PROVIDER_ID } from "./p0deploy/provider.ts";
+import { P0DEPLOY_PROVIDER_ID, splitDeploymentId } from "./p0deploy/provider.ts";
 import { P0SERVER_PROVIDER_ID } from "./p0server/provider.ts";
 import { p0deployConfigHash } from "./p0deploy/snapshot.ts";
 
@@ -775,6 +775,14 @@ const make = Effect.gen(function* () {
     mapping: DeployProjectMapping,
     account: DeployAccount,
   ) {
+    // A p0deploy rollback starts containers from the folder's config as it is now, so the card
+    // shows it and approving holds the rollback to it.
+    const directory =
+      account.pluginId === P0DEPLOY_PROVIDER_ID && input.deploymentId !== undefined
+        ? (splitDeploymentId(input.deploymentId)?.directory ?? null)
+        : null;
+    const snapshot =
+      directory === null ? null : yield* approvalSnapshot(account.pluginId, directory);
     const approval: DeployPendingApproval = {
       id: yield* random.uuidV4(),
       operation: "rollback",
@@ -784,7 +792,9 @@ const make = Effect.gen(function* () {
       targetName: mapping.targetName,
       environment: mapping.defaultEnvironment,
       branch: null,
-      directory: null,
+      directory,
+      ...(snapshot === null ? {} : { details: snapshot.details }),
+      ...(snapshot?.configHash == null ? {} : { configHash: snapshot.configHash }),
       threadId,
       requestedAt: DateTime.formatIso(yield* DateTime.now),
     };
@@ -927,6 +937,7 @@ const make = Effect.gen(function* () {
 
   const runRollback = Effect.fn("DeployService.runRollback")(function* (
     input: DeployProjectRollbackInput,
+    providerConfigHash?: string,
   ) {
     const { mapping, account, ref, provider } = yield* resolveMappingFor(
       input.projectId,
@@ -937,6 +948,7 @@ const make = Effect.gen(function* () {
         account: ref,
         target: { kind: mapping.targetKind, id: mapping.targetId },
         ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId }),
+        ...(providerConfigHash === undefined ? {} : { providerConfigHash }),
       })
       .pipe(Effect.mapError(providerFailed()));
     // The restored deployment becomes the newest record, so the project shows what is live now
@@ -1362,7 +1374,17 @@ const make = Effect.gen(function* () {
         return yield* fail("unknown-approval", "This deploy request was already answered.");
       }
       if (!input.approve) return null;
-      if ("rollback" in held) return yield* runRollback(held.rollback);
+      if ("rollback" in held) {
+        const { configHash, pluginId } = held.approval;
+        if (pluginId === P0DEPLOY_PROVIDER_ID && configHash === undefined) {
+          // Requested before the card showed what the rollback would start.
+          return yield* fail(
+            "provider-failed",
+            "This request does not show the p0deploy config it would use. Ask for the rollback again.",
+          );
+        }
+        return yield* runRollback(held.rollback, configHash);
+      }
       if (held.approval.configHash !== undefined) {
         const savedDirectory = held.approval.directory;
         const { mapping, account } = yield* resolveMappingFor(held.request.projectId, held.request);

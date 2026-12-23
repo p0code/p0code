@@ -68,6 +68,9 @@ describe("ElectronShell", () => {
       const electronShell = yield* ElectronShell.ElectronShell;
       const results = yield* Effect.forEach(
         [
+          "vscode://vscode-remote/ssh-remote+-option/home/user/project",
+          "vscode://vscode-remote/ssh-remote+%2Doption/home/user/project",
+          "vscode://vscode-remote/ssh-remote+user%40-option/home/user/project",
           "cursor://user@file/Users/me/repo/file.md",
           "cursor://:secret@file/Users/me/repo/file.md",
           "cursor://file:8080/Users/me/repo/file.md",
@@ -84,7 +87,7 @@ describe("ElectronShell", () => {
         (url) => electronShell.openExternal(url),
       );
 
-      assert.deepEqual(results, Array(12).fill(false));
+      assert.deepEqual(results, Array(15).fill(false));
       assert.equal(openExternalMock.mock.calls.length, 0);
     }).pipe(Effect.provide(ElectronShell.layer)),
   );

@@ -898,6 +898,15 @@ export const layer: Layer.Layer<
                   new CheckpointRestoreError({ scopeId: target.scope.id, checkpointId, cause }),
               );
         for (const target of input.targets) {
+          // The thread's own folder is always one of `scopes`; the others may be an agent's.
+          if (
+            target.scope.id !== input.scopes[0]?.id &&
+            (yield* workspaceFolders.namesCommands(target.scope.cwd))
+          ) {
+            return yield* Effect.flip(
+              failed(target, "The repository's own Git configuration names commands to run."),
+            );
+          }
           if (target.checkpoint.status !== "ready") {
             return yield* Effect.flip(
               failed(target, `Checkpoint status is ${target.checkpoint.status}.`),
@@ -1006,34 +1015,37 @@ export const layer: Layer.Layer<
             ...input,
             folders: workspace.folders,
           });
-          return yield* Effect.forEach(
+          const repositories = yield* Effect.filter(
             [...workspace.folders.filter((folder) => folder.isGitRepository), ...submodules],
-            (folder) =>
-              idAllocator.allocate
-                .checkpointScope({
-                  threadId: input.rootScope.threadId,
-                  name: `repository:${folder.repositoryPath ?? folder.path}`,
-                })
-                .pipe(
-                  Effect.map(
-                    (id) =>
-                      ({
-                        id,
-                        threadId: input.rootScope.threadId,
-                        runId: input.rootScope.runId,
-                        nodeId: input.rootScope.nodeId,
-                        parentScopeId: input.rootScope.id,
-                        providerThreadId: input.rootScope.providerThreadId,
-                        kind: "manual",
-                        ordinalWithinParent: 1,
-                        advancesAppRunCount: false,
-                        cwd: folder.path,
-                        label: folder.name,
-                        repositoryPath: folder.repositoryPath ?? folder.path,
-                        createdAt: input.rootScope.createdAt,
-                      }) satisfies OrchestrationV2CheckpointScope,
-                  ),
+            (folder) => Effect.map(workspaceFolders.namesCommands(folder.path), (names) => !names),
+            { concurrency: 8 },
+          );
+          return yield* Effect.forEach(repositories, (folder) =>
+            idAllocator.allocate
+              .checkpointScope({
+                threadId: input.rootScope.threadId,
+                name: `repository:${folder.repositoryPath ?? folder.path}`,
+              })
+              .pipe(
+                Effect.map(
+                  (id) =>
+                    ({
+                      id,
+                      threadId: input.rootScope.threadId,
+                      runId: input.rootScope.runId,
+                      nodeId: input.rootScope.nodeId,
+                      parentScopeId: input.rootScope.id,
+                      providerThreadId: input.rootScope.providerThreadId,
+                      kind: "manual",
+                      ordinalWithinParent: 1,
+                      advancesAppRunCount: false,
+                      cwd: folder.path,
+                      label: folder.name,
+                      repositoryPath: folder.repositoryPath ?? folder.path,
+                      createdAt: input.rootScope.createdAt,
+                    }) satisfies OrchestrationV2CheckpointScope,
                 ),
+              ),
           );
         },
         (effect, input) =>

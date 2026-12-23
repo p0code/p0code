@@ -169,9 +169,21 @@ export const timestampTag = (now: DateTime.Utc): string =>
 export const resolveTag = Effect.fn("p0deploy.resolveTag")(function* (dir: string) {
   const shell = yield* Shell;
   const stamp = timestampTag(yield* DateTime.now);
-  const rev = yield* shell.exec(["git", "-C", dir, "rev-parse", "--short=12", "HEAD"]);
+  // The folder's own Git config can name a command for `status` to run.
+  const git = [
+    "git",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "safe.bareRepository=explicit",
+    "-C",
+    dir,
+  ];
+  const rev = yield* shell.exec([...git, "rev-parse", "--short=12", "HEAD"]);
   if (rev.exitCode !== 0) return stamp;
-  const status = yield* shell.exec(["git", "-C", dir, "status", "--porcelain"]);
+  const status = yield* shell.exec([...git, "status", "--porcelain"]);
   const sha = rev.stdout.trim();
   return status.exitCode === 0 && status.stdout.trim() === "" ? sha : `${sha}-dirty-${stamp}`;
 });

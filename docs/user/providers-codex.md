@@ -33,6 +33,12 @@ Running `codex login` does not change a managed ChatGPT connection. In
 and complete the wizard. Then select that instance from the thread's model
 picker. See [Use multiple accounts](#use-multiple-accounts).
 
+## Use a project's Codex config
+
+Codex reads a project's `.codex/config.toml`, which can start MCP servers, only
+in folders you trust. Starting a thread in p0code does not trust the folder. To
+trust it, run `codex` in the folder once and accept its question.
+
 ## Allow more time for provider checks
 
 If an authenticated Codex installation reports “Timed out while checking Codex

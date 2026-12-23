@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointRef,
   CheckpointScopeId,
   NodeId,
   ProjectId,
@@ -34,6 +35,7 @@ const layerNoTrackedFolders = Layer.merge(
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({
     forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
     submodules: () => Effect.succeed([]),
+    namesCommands: () => Effect.succeed(false),
   }),
 );
 
@@ -300,10 +302,12 @@ it.effect(
                       ...(path === repositories[0] ? { repositoryPath: "/tracked/repo-0" } : {}),
                     })),
                     { name: "notes", path: "/wrapper/notes", isGitRepository: false },
+                    { name: "commands", path: "/wrapper/commands", isGitRepository: true },
                   ],
                   extraRoots: [],
                 }),
               submodules: () => Effect.succeed([]),
+              namesCommands: (folder) => Effect.succeed(folder === "/wrapper/commands"),
             }),
             Layer.mock(CheckpointStore.CheckpointStore)({
               isGitRepository: (cwd) => record(`probe ${cwd}`).pipe(Effect.as(cwd !== "/wrapper")),
@@ -350,11 +354,28 @@ it.effect(
       yield* Effect.gen(function* () {
         const checkpoints = yield* CheckpointService.CheckpointServiceV2;
         const scopes = yield* checkpoints.repositoryScopes({ rootScope: scope, ...thread });
-        // The plain folder gets no scope.
+        // The plain folder gets no scope, nor does a repository that names commands to run.
         assert.deepEqual(
           scopes.map((repository) => repository.cwd),
           repositories,
         );
+        // Nor is one restored that got its commands after it was last snapshotted.
+        const refused = yield* checkpoints
+          .restore({
+            targets: [
+              {
+                scope: { id: scopes[0]!.id, cwd: "/wrapper/commands" },
+                checkpoint: {
+                  ordinalWithinScope: 1,
+                  ref: CheckpointRef.make("refs/t3/checkpoints/commands"),
+                  status: "ready",
+                },
+              },
+            ],
+            scopes: [scope],
+          })
+          .pipe(Effect.flip);
+        assert.include(String((refused as { cause?: unknown }).cause), "names commands to run");
         // A scope works in the thread's checkout and is known by the tracked folder it stands for.
         assert.deepEqual(
           scopes.slice(0, 2).map((repository) => repository.repositoryPath),
@@ -565,6 +586,7 @@ it.effect(
                       extraRoots: [],
                     }),
                   submodules: () => Effect.succeed([]),
+                  namesCommands: () => Effect.succeed(false),
                 }),
               ),
               Layer.mock(CheckpointStore.CheckpointStore)({

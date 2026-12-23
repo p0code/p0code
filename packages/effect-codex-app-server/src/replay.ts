@@ -280,6 +280,10 @@ function normalizeThreadRequest(frame: unknown, ignoredConfigKeys: ReadonlySet<s
   if (record.method === "thread/start" && params.threadSource === "user") {
     delete params.threadSource;
   }
+  // Older recordings started threads without a sandbox.
+  if (record.method === "thread/start" && params.sandbox === "read-only") {
+    delete params.sandbox;
+  }
   if (typeof config !== "object" || config === null) return { ...record, params };
   const owned = Object.fromEntries(
     Object.entries(config as Record<string, unknown>).filter(

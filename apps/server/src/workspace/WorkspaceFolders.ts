@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { makeRepositoryNamesCommands } from "../vcs/repositoryCommands.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 
@@ -70,6 +71,8 @@ export class WorkspaceFolders extends Context.Service<
       /** The thread's `forThread` folders; passed in so the project is walked once. */
       readonly folders: ReadonlyArray<ThreadFolder>;
     }) => Effect.Effect<ReadonlyArray<ThreadFolder>, WorkspaceFoldersError>;
+    /** Whether a folder's own Git configuration names commands a snapshot of it would run. */
+    readonly namesCommands: (folder: string) => Effect.Effect<boolean>;
     readonly list: (
       input: WorkspaceListFoldersInput,
     ) => Effect.Effect<WorkspaceListFoldersResult, WorkspaceFoldersError>;
@@ -694,7 +697,13 @@ const make = Effect.gen(function* () {
       Effect.provideService(Path.Path, path),
     );
 
-  return WorkspaceFolders.of({ forThread, submodules, list, scan });
+  return WorkspaceFolders.of({
+    forThread,
+    submodules,
+    namesCommands: makeRepositoryNamesCommands(git),
+    list,
+    scan,
+  });
 });
 
 export const layer = Layer.effect(WorkspaceFolders, make);

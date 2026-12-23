@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 
 import { onHost, type Argv } from "./commands.ts";
 import { parseConfig, type LoadedConfig } from "./config.ts";
-import { push, rollback, swap, up } from "./deploy.ts";
+import { push, resolveTag, rollback, swap, up } from "./deploy.ts";
 import { serverInit } from "./server.ts";
 import { Shell, type ExecResult } from "./shell.ts";
 
@@ -46,6 +46,21 @@ const fakeShell = (rules: ReadonlyArray<readonly [string, Partial<ExecResult>]>)
   const scripts = () => calls.map((call) => call.argv.at(-1) ?? "");
   return { calls, scripts, layer };
 };
+
+describe("resolveTag", () => {
+  it.effect("reads the folder without its own fsmonitor or hooks", () =>
+    Effect.gen(function* () {
+      const shell = fakeShell([["rev-parse", { stdout: "abc123\n" }]]);
+      assert.strictEqual(yield* resolveTag("/proj").pipe(Effect.provide(shell.layer)), "abc123");
+      assert.lengthOf(shell.calls, 2);
+      for (const { argv } of shell.calls) {
+        const overrides = argv.slice(0, argv.indexOf("-C"));
+        assert.include(overrides, "core.fsmonitor=false");
+        assert.include(overrides, "core.hooksPath=/dev/null");
+      }
+    }),
+  );
+});
 
 const loadedConfig = (value: unknown) =>
   Effect.map(parseConfig(JSON.stringify(value), "/proj/p0deploy.json"), (config): LoadedConfig => ({
