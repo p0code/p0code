@@ -1234,6 +1234,9 @@ const threadShowCommand = Command.make("show", {
                       ? "system"
                       : "user",
                 runId: item.runId,
+                createdBy: item.createdBy,
+                creationSource: item.creationSource,
+                senderThreadId: item.senderThreadId ?? null,
                 text,
               })),
             ),
