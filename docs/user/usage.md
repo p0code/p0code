@@ -338,7 +338,7 @@ automatic worktree, browser capture, and log retention, see
 
 ## Let agents read usage
 
-Agents running in p0code can answer questions like "which chat cost the most this week?" or "how much of my Claude weekly limit is left?" on their own. They look up the `p0` API with tool search, then run one short script with the `p0_code` tool that reads your account limits and the spend of the current chat, its project, or all chats. Costs are estimates at API list prices, whatever your subscription is. The script can only read usage; it cannot change anything.
+Agents running in p0code can answer questions like "which chat cost the most this week?" or "how much of my Claude weekly limit is left?" on their own. They look up the `p0` API with tool search, then run one short script with the `p0_code` tool that reads your account limits and the spend of the current chat, its project, or all chats. Costs are estimates at API list prices, whatever your subscription is. The thread must be in Full access and Default mode, because the script runs on your machine.
 
 ## Keyboard shortcuts
 

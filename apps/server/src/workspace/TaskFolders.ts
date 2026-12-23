@@ -333,6 +333,19 @@ export const projectCommandsForAgent = (
     : "agent-below-full-access";
 };
 
+/** The repository's hooks are its own code too: Git starts none where the project's may not run. */
+export const withRepositoryHooksFor = <E, R>(
+  projectCommands: Effect.Effect<ProjectCommands, E, R>,
+) =>
+  Effect.provideServiceEffect(
+    GitVcsDriver.RepositoryHooks,
+    projectCommands.pipe(
+      Effect.map((policy): GitVcsDriver.RepositoryHooksPolicy =>
+        policy === "permitted" ? { _tag: "all" } : { _tag: "none" },
+      ),
+    ),
+  );
+
 /** Only `layoutCommand` makes one, so nothing runs that was not checked there. */
 const cleared: unique symbol = Symbol("t3/workspace/TaskFolders/cleared");
 interface ClearedLayoutCommand {

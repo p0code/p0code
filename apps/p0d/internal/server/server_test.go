@@ -411,6 +411,17 @@ func TestProxyToLegacy(t *testing.T) {
 		t.Fatalf("spoofed identity reached legacy: %v", seen)
 	}
 
+	// A ticket is not a session: the legacy server decides which routes take it.
+	res, err = http.Get(h.srv.URL() + "/api/echo?wsTicket=" + h.home.Ticket("s1", "media", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen = nil
+	json.NewDecoder(res.Body).Decode(&seen)
+	if seen["session"] != "" || seen["token"] != "" {
+		t.Fatalf("media ticket became a session: %v", seen)
+	}
+
 	// Idle: the client's legacy socket closes, then the legacy server stops.
 	deadline := time.Now().Add(10 * time.Second)
 	for {

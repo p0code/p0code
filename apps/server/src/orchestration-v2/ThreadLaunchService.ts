@@ -721,6 +721,7 @@ const make = Effect.gen(function* () {
       });
     }
     const projectCommandsNow = projectCommandsFor(input, threadId);
+    const withRepositoryHooksNow = TaskFolders.withRepositoryHooksFor(projectCommandsNow);
     yield* Effect.gen(function* () {
       const initialMessage = input.initialMessage;
       const generateBranchNameFor = Effect.fn("ThreadLaunchService.generateBranchNameFor")(
@@ -838,7 +839,10 @@ const make = Effect.gen(function* () {
               refName: input.workspaceStrategy.baseRef,
               remote,
             })
-            .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+            .pipe(
+              withRepositoryHooksNow,
+              Effect.mapError(mapError(input, "provision-worktree", threadId)),
+            );
           if (remoteBase !== null) {
             startRef = remoteBase.commitSha;
             baseRefName = `refs/remotes/${remoteBase.remoteRefName}`;
@@ -866,6 +870,7 @@ const make = Effect.gen(function* () {
               .resolvePrimaryRemoteName(project.workspaceRoot)
               .pipe(Effect.orElseSucceed(() => null)));
           const fallback = yield* worktreeFallbackBase(project.workspaceRoot, remoteName).pipe(
+            withRepositoryHooksNow,
             Effect.orElseSucceed(() => null),
           );
           if (fallback !== null) {
@@ -956,6 +961,7 @@ const make = Effect.gen(function* () {
                   { progress },
                 )
                 .pipe(
+                  withRepositoryHooksNow,
                   Effect.catchIf(
                     (error) => error.reason === "ref_not_found",
                     (cause) =>
@@ -992,6 +998,7 @@ const make = Effect.gen(function* () {
                     }),
                 })
                 .pipe(
+                  withRepositoryHooksNow,
                   Effect.map((created) => {
                     leftOutDetail = TaskFolders.leftOutRepositoriesDetail(
                       created.skippedRepositories,
@@ -1086,6 +1093,7 @@ const make = Effect.gen(function* () {
                       ...(exactName ? { exactName: true } : {}),
                     }),
             ).pipe(
+              withRepositoryHooksNow,
               // A cancel must see the renamed branch, or its cleanup deletes the old name.
               Effect.tap((renamed) =>
                 Effect.sync(() => {
@@ -1353,7 +1361,7 @@ const make = Effect.gen(function* () {
               // An explicit launch can bind a repository inside a task folder during setup.
               if (yield* worktreeIsShared(removedTaskFolder ?? removedPath, threadId)) return;
               // Keep the binding if removal fails so a retry can find the checkout.
-              yield* remove;
+              yield* remove.pipe(withRepositoryHooksNow);
               yield* threads
                 .dispatch({
                   type: "thread.metadata.update",

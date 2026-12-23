@@ -231,6 +231,8 @@ export function clientRpcRequiredScopes(
     return payload.approve ? [AuthRelayWriteScope, AuthAccessWriteScope] : [AuthRelayWriteScope];
   }
   if (method === WS_METHODS.tunnelsLink) return [AuthAccessWriteScope, AuthRelayReadScope];
+  // Rotating answers with a working link, as `tunnelsLink` does.
+  if (method === WS_METHODS.tunnelsRotate) return [AuthRelayWriteScope, AuthAccessWriteScope];
 
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);

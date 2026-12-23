@@ -28,7 +28,6 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -192,14 +191,7 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed((): TaskFolders.ProjectCommands => "agent-below-full-access"),
     );
     // The repository's hooks are its own code: below Full access, Git starts none of them.
-    const withRepositoryHooksNow = Effect.provideServiceEffect(
-      GitVcsDriver.RepositoryHooks,
-      projectCommandsNow.pipe(
-        Effect.map((policy): GitVcsDriver.RepositoryHooksPolicy =>
-          policy === "permitted" ? { _tag: "all" } : { _tag: "none" },
-        ),
-      ),
-    );
+    const withRepositoryHooksNow = TaskFolders.withRepositoryHooksFor(projectCommandsNow);
 
     // A project that tracks repositories moves into a task folder: its own folder, which need
     // not be a repository, and a worktree of each tracked one.

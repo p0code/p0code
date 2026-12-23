@@ -66,7 +66,12 @@ const costLine = (costUsd: number) => ({
   output: 4,
 });
 
-const layerFor = (scope: Partial<McpInvocationContext.McpInvocationScope> = {}) =>
+type CallerModes = NonNullable<Parameters<typeof liveThreadShell>[1]>;
+
+const layerFor = (
+  scope: Partial<McpInvocationContext.McpInvocationScope> = {},
+  modes: CallerModes = {},
+) =>
   McpToolAccess.HandlersLayer.layer(P0Handlers.layer).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
@@ -95,7 +100,7 @@ const layerFor = (scope: Partial<McpInvocationContext.McpInvocationScope> = {}) 
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed(providers) }),
         Layer.mock(UsageLimitSources.UsageLimitSources)({ current: Effect.succeed([]) }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+          getThreadShell: () => Effect.succeed(liveThreadShell(threadId, modes)),
         }),
         Layer.mock(PluginInstaller.PluginInstaller)({}),
         Layer.mock(PluginHost)({
@@ -128,14 +133,18 @@ const layerFor = (scope: Partial<McpInvocationContext.McpInvocationScope> = {}) 
     ),
   );
 
-const callTool = (code: string, scope?: Partial<McpInvocationContext.McpInvocationScope>) =>
+const callTool = (
+  code: string,
+  scope?: Partial<McpInvocationContext.McpInvocationScope>,
+  modes?: CallerModes,
+) =>
   Effect.gen(function* () {
     const toolkit = yield* P0CodeToolkit;
     const results = yield* toolkit
       .handle("p0_code", { code })
       .pipe(Stream.unwrap, Stream.runCollect);
     return results.at(-1)?.result;
-  }).pipe(Effect.provide(layerFor(scope)));
+  }).pipe(Effect.provide(layerFor(scope, modes)));
 
 it.live("runs a snippet written against the declarations the search gives", () =>
   Effect.gen(function* () {
@@ -197,8 +206,28 @@ it.live("tells the snippet which options were invalid", () =>
 
 it.live("refuses a caller that is not a thread", () =>
   Effect.gen(function* () {
-    const result = yield* callTool(`return 1;`, { thread: undefined });
+    const result = yield* callTool(`return 1;`, {
+      thread: undefined,
+      client: { sessionId: "client", label: "Outside", access: "full-access" },
+    });
     expect(result).toMatchObject({ code: "thread_credential_required" });
+  }),
+);
+
+it.live("runs no snippet for a thread below Full access or in Plan mode", () =>
+  Effect.gen(function* () {
+    const held: ReadonlyArray<CallerModes> = [
+      { runtimeMode: "approval-required" },
+      { runtimeMode: "auto-accept-edits" },
+      { runtimeMode: "auto" },
+      { interactionMode: "plan" },
+    ];
+    for (const modes of held) {
+      expect(yield* callTool(`return 1;`, undefined, modes)).toMatchObject({
+        code: "capability_denied",
+        message: expect.stringContaining("full-access"),
+      });
+    }
   }),
 );
 
