@@ -63,10 +63,11 @@ type container struct {
 	ID           string
 	RestartCount int
 	State        struct {
-		Status   string
-		ExitCode int
-		Error    string
-		Health   *struct {
+		OOMKilled bool
+		Status    string
+		ExitCode  int
+		Error     string
+		Health    *struct {
 			Status string
 			Log    []struct {
 				ExitCode int
@@ -353,6 +354,9 @@ func (d docker) waitReady(ctx context.Context, name, id string, port int) error 
 			message := "The new app stopped or restarted during startup."
 			if c.State.Status == "exited" || c.State.Status == "dead" || c.State.ExitCode != 0 {
 				message = fmt.Sprintf("The new app exited during startup (exit code %d).", c.State.ExitCode)
+			}
+			if c.State.OOMKilled {
+				message = "Docker reported an out-of-memory kill during startup."
 			}
 			return d.startupFailure(ctx, id, message+" Check its startup logs and Dockerfile CMD. Traffic was not switched.")
 		}

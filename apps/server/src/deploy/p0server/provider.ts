@@ -16,7 +16,6 @@ import {
   type DeployProviderStorage,
   PluginError,
 } from "@t3tools/plugin-api";
-import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -112,6 +111,7 @@ const encodeEnvJson = Schema.encodeEffect(
 );
 
 const AppView = Schema.Struct({
+  oomKilled: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
   image: Schema.String,
   state: Schema.String,
@@ -237,30 +237,34 @@ const appNameOf = (image: string): string | null => {
   return /^[a-z0-9][a-z0-9-]{0,47}$/.test(name) ? name : null;
 };
 
+const memoryFailure = (app: AppView) =>
+  app.oomKilled === true && ["restarting", "dead", "exited"].includes(app.state);
+
 const stateOf = (app: AppView): DeploymentState => {
+  if (memoryFailure(app)) return "error";
   if (app.state === "running") {
     return app.health === "starting" ? "building" : app.health === "unhealthy" ? "error" : "ready";
   }
   if (app.state === "created") return "building";
-  // Apps run with `--restart unless-stopped`: a crash shows as restarting, and only a deliberate
-  // stop leaves one exited.
   return app.state === "exited" ? "canceled" : "error";
 };
 
 const appMessage = (app: AppView): string | undefined =>
-  app.state === "running"
-    ? app.health === "unhealthy"
-      ? "The app is running but failing its health check. Open Logs to see why."
-      : app.health === "starting"
-        ? "Waiting for the app's health check."
-        : undefined
-    : app.state === "created"
-      ? "Starting the app."
-      : app.state === "restarting"
-        ? "The app keeps crashing and restarting. Open Logs to see why it exits."
-        : app.state === "exited"
-          ? "The app is stopped. Start it from your server's panel."
-          : `The app is ${app.state}. Open Logs to see why.`;
+  memoryFailure(app)
+    ? "Docker reported an out-of-memory kill. Check host memory and the container memory limit before restarting."
+    : app.state === "running"
+      ? app.health === "unhealthy"
+        ? "The app is running but failing its health check. Open Logs to see why."
+        : app.health === "starting"
+          ? "Waiting for the app's health check."
+          : undefined
+      : app.state === "created"
+        ? "Starting the app."
+        : app.state === "restarting"
+          ? "The app keeps crashing and restarting. Open Logs to see why it exits."
+          : app.state === "exited"
+            ? "The app is stopped. Start it from your server's panel."
+            : `The app is ${app.state}. Open Logs to see why.`;
 
 /** The system error code (`ECONNREFUSED`, `CERT_HAS_EXPIRED`, …) under a failed request. */
 const networkErrorCode = (error: unknown): string | undefined => {
@@ -762,8 +766,6 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
     target: string,
     unconfirmed?: string,
   ) {
-    const host = new URL(connection.url).host;
-    const deadline = (yield* Clock.currentTimeMillis) + UPDATE_DEADLINE_MINUTES * 60_000;
     while (true) {
       yield* Effect.sleep(UPDATE_POLL_INTERVAL);
       const answer = yield* Effect.result(view(connection, UPDATE_POLL_REQUEST_TIMEOUT));
@@ -795,11 +797,6 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
         }
       } else if (!retryableUpdateStatus(answer.failure.status) && answer.failure.status >= 400) {
         return yield* new PluginError({ message: answer.failure.message });
-      }
-      if ((yield* Clock.currentTimeMillis) >= deadline) {
-        return yield* new PluginError({
-          message: `${host} did not come back on ${target} within ${UPDATE_DEADLINE_MINUTES} minutes. It may still be updating. Check \`journalctl -u p0server\` there.`,
-        });
       }
     }
   });
@@ -861,6 +858,16 @@ export const makeP0ServerUpdates = Effect.fn("makeP0ServerUpdates")(function* (
       connection,
       target,
       typeof started === "object" ? started.unconfirmed : undefined,
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.minutes(UPDATE_DEADLINE_MINUTES),
+        orElse: () =>
+          Effect.fail(
+            new PluginError({
+              message: `${new URL(connection.url).host} did not come back on ${target} within ${UPDATE_DEADLINE_MINUTES} minutes. It may still be updating. Check \`journalctl -u p0server\` there.`,
+            }),
+          ),
+      }),
     );
     return { status: "updated" as const, version: target };
   });

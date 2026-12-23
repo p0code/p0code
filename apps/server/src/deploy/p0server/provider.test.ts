@@ -7,6 +7,7 @@ import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import type { DeployProviderStorage } from "@t3tools/plugin-api";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
@@ -298,7 +299,7 @@ const fakeServer = () => {
     layer: Layer.mergeAll(NodeServices.layer, Layer.succeed(HttpClient.HttpClient, client)),
     requests,
     setBuild: (next: Record<string, unknown>) => void (build = next),
-    setApp: (next: typeof app) => void (app = next),
+    setApp: (next: typeof app & { oomKilled?: boolean }) => void (app = next),
     failUpload: (status: number, body: unknown) => void (uploadFailure = { status, body }),
   };
 };
@@ -480,6 +481,17 @@ describe("p0server provider", () => {
         provider.logs({ account: ACCOUNT, deploymentId: "p0s-build/web:1" }),
       );
       assert.deepStrictEqual(appLogs, ["listening on 3000"]);
+      server.setApp({
+        name: "web",
+        image: "p0s-build/web:1",
+        state: "exited",
+        health: "none",
+        oomKilled: true,
+        url: "https://web.example.com",
+      });
+      const killed = yield* status();
+      assert.strictEqual(killed.state, "error");
+      assert.match(killed.message ?? "", /out-of-memory/);
       // A crash loop is a failure; a deliberate stop is not.
       server.setApp({
         name: "web",
@@ -836,7 +848,11 @@ describe("p0server self-update", () => {
     server.state.stallBody = true;
     return Effect.gen(function* () {
       const updates = yield* linked;
-      const error = yield* driven(updates.update(ACCOUNT, TARGET), 65).pipe(Effect.flip);
+      const [elapsed, error] = yield* driven(
+        updates.update(ACCOUNT, TARGET).pipe(Effect.flip, Effect.timed),
+        65,
+      );
+      assert.strictEqual(Duration.toMillis(elapsed), 180_000);
       assert.include(error.message, "within 3 minutes");
     }).pipe(Effect.provide(server.layer));
   });
