@@ -11,8 +11,9 @@ import (
 	"time"
 )
 
-// Endpoints for the web portal only. Bearer tokens (agents) are refused: they
-// deploy apps, but do not read secrets or touch the rest of the server.
+// Endpoints for the web portal only. Bearer tokens (agents) are refused here.
+// That is not a limit on them: whoever can deploy an image can run code with an
+// app's environment, so a deploy token is as privileged as an administrator.
 func (s service) portalRoute(mux *http.ServeMux, route string, handle func(context.Context, http.ResponseWriter, *http.Request, state) (any, error)) {
 	mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 		// Reads do not take the deployment lock, so the panel stays live during a deploy.
@@ -92,7 +93,7 @@ func (s service) registerPortal(mux *http.ServeMux) {
 		if cookie, err := r.Cookie(cookieName); err == nil {
 			hash := digest(cookie.Value)
 			for _, c := range st.Tokens {
-				if matches(c.Hash, hash) && c.Email+c.Username != "" {
+				if c.Session && matches(c.Hash, hash) && c.Email+c.Username != "" {
 					who = c.Username
 					if who == "" {
 						who = c.Email

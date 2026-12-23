@@ -13,6 +13,10 @@ it("isolates forwarded origins, preserves app authentication, accepts WS token g
   let requests = 0;
   const app = NodeHttp.createServer((req, res) => {
     requests++;
+    if (req.url === "/stream") {
+      res.write("first");
+      return;
+    }
     res.setHeader("set-cookie", ["app=ok; Path=/", "__Host-hhh-port=overwrite; Path=/; Secure"]);
     res.end(
       JSON.stringify({ cookie: req.headers.cookie, authorization: req.headers.authorization }),
@@ -97,10 +101,24 @@ it("isolates forwarded origins, preserves app authentication, accepts WS token g
     const opened = NodeEvents.EventEmitter.once(ws, "open");
     expect((await upgraded).headers["set-cookie"]?.[0]).toContain("__Host-hhh-port=grant");
     await opened;
+    const streaming = NodeHttp.get({
+      host: "127.0.0.1",
+      port: bound.port,
+      path: "/stream",
+      headers,
+      agent: false,
+    });
+    const [stream] = (await NodeEvents.EventEmitter.once(streaming, "response")) as [
+      NodeHttp.IncomingMessage,
+    ];
+    await NodeEvents.EventEmitter.once(stream, "data");
+    stream.on("error", () => {});
+    const streamClosed = new Promise((resolve) => stream.once("close", resolve));
     const closed = NodeEvents.EventEmitter.once(ws, "close");
     valid = false;
     await vi.advanceTimersByTimeAsync(1000);
     await closed;
+    await streamClosed;
   } finally {
     ws?.terminate();
     proxy.close();

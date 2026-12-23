@@ -75,6 +75,7 @@ describe("acpPermissionDisposition", () => {
     const edit = (path: string) =>
       acpPermissionDisposition(tracked, permissionRequest("edit", [{ path }]));
     assert.equal(edit(NodePath.join(writableRoot, "generated.ts")), "allow");
+    assert.equal(edit(NodePath.join(writableRoot, ".git", "config")), "deny");
     assert.equal(edit(NodePath.resolve(process.cwd(), "untracked-folder", "file.ts")), "deny");
   });
 
@@ -103,6 +104,19 @@ describe("acpPermissionDisposition", () => {
       );
       // Without a location there is no folder to check, so the user decides.
       assert.equal(acpPermissionDisposition(autoAcceptEdits, permissionRequest(kind)), "ask");
+    }
+    // Git's own files can name commands, so an edit there is not only a file change.
+    for (const path of [".git/config", ".GIT/config", "nested/.git/info/attributes", ".git"]) {
+      assert.equal(
+        acpPermissionDisposition(autoAcceptEdits, permissionRequest("edit", [{ path }])),
+        "ask",
+      );
+    }
+    for (const path of [".gitignore", ".github/workflows/ci.yml"]) {
+      assert.equal(
+        acpPermissionDisposition(autoAcceptEdits, permissionRequest("edit", [{ path }])),
+        "allow",
+      );
     }
     // A multi-folder thread's other folders count as its own.
     assert.equal(

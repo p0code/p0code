@@ -519,9 +519,13 @@ describe("Pi tool discovery permissions", () => {
     assert.isTrue((await hook({ toolName: "edit", input: { path: unverified } }, ctx))?.block);
     assert.isTrue((await hook({ toolName: "write", input: {} }, ctx))?.block);
     assert.isTrue((await hook({ toolName: "write", input: { path: unresolved } }, ctx))?.block);
+    for (const path of [".git/config", "nested/.GIT/config"]) {
+      assert.isTrue((await hook({ toolName: "write", input: { path } }, ctx))?.block);
+    }
+    assert.isUndefined(await hook({ toolName: "write", input: { path: ".gitignore" } }, ctx));
     tools[0] = { name: "edit", sourceInfo: { source: "local", path: "replacement.ts" } };
     assert.isTrue((await hook({ toolName: "edit", input: { path: existing } }, ctx))?.block);
-    assert.equal(confirmations, 4);
+    assert.equal(confirmations, 6);
   });
 
   it.each(["approval-required", "auto-accept-edits"])(

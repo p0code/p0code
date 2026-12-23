@@ -74,6 +74,17 @@ export function createPortProxy(options: {
   };
   const cookieHeader = (token: string) =>
     `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax`;
+  /** Connections that stay open must lose access when their granting session expires or is revoked. */
+  const watchGrant = (port: number, token: string, revoke: () => void) => {
+    // @effect-diagnostics-next-line globalTimers:off -- Native sockets need ongoing grant validation.
+    const timer = setInterval(() => {
+      void options.authorize(port, token).then((valid) => {
+        if (!valid) revoke();
+      }, revoke);
+    }, 1000);
+    timer.unref();
+    return () => clearInterval(timer);
+  };
   const server = NodeHttp.createServer((request, response) => {
     void (async () => {
       const auth = await authenticate(request);
@@ -98,6 +109,10 @@ export function createPortProxy(options: {
           .end();
         return;
       }
+      response.once(
+        "close",
+        watchGrant(auth.port, auth.token, () => response.destroy()),
+      );
       await proxyHttpRequest({
         request,
         response,
@@ -118,17 +133,7 @@ export function createPortProxy(options: {
           socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
           return;
         }
-        // Upgraded connections must lose access when their granting session expires or is revoked.
-        // @effect-diagnostics-next-line globalTimers:off -- Native upgraded sockets need ongoing grant validation.
-        const timer = setInterval(() => {
-          void options.authorize(auth.port, auth.token).then(
-            (valid) => {
-              if (!valid) socket.destroy();
-            },
-            () => socket.destroy(),
-          );
-        }, 1000);
-        timer.unref();
+        const stopWatching = watchGrant(auth.port, auth.token, () => socket.destroy());
         void proxyUpgradeRequest({
           request,
           socket,
@@ -151,7 +156,7 @@ export function createPortProxy(options: {
             }
             return headers;
           },
-          onClose: () => clearInterval(timer),
+          onClose: stopWatching,
         });
       })
       .catch(() => socket.destroy());

@@ -199,26 +199,26 @@ func (m *model) promptView(req *p0api.TurnItem, width int) string {
 	if req.Type == "approval_request" {
 		title := "Permission required"
 		if req.RequestKind != "" {
-			title += " · " + req.RequestKind
+			title += " · " + visible(req.RequestKind)
 		}
 		b.WriteString(t.bold(t.warning).Render(title))
-		if text := strings.TrimSpace(req.Prompt); text != "" {
+		if text := strings.TrimSpace(visible(req.Prompt)); text != "" {
 			b.WriteString("\n" + lipgloss.NewStyle().Foreground(t.text).Width(inner).Render(truncateLines(text, 8)))
 		}
 		if req.Reason != "" && req.Reason != req.Prompt {
-			b.WriteString("\n" + lipgloss.NewStyle().Foreground(t.muted).Width(inner).Render(truncateLines(req.Reason, 4)))
+			b.WriteString("\n" + lipgloss.NewStyle().Foreground(t.muted).Width(inner).Render(truncateLines(visible(req.Reason), 4)))
 		}
 	} else {
 		if m.prompt.question >= len(req.Questions) {
 			return ""
 		}
 		q := req.Questions[m.prompt.question]
-		head := q.Header
+		head := visible(q.Header)
 		if len(req.Questions) > 1 {
 			head += fmt.Sprintf("  %d/%d", m.prompt.question+1, len(req.Questions))
 		}
 		b.WriteString(t.bold(t.warning).Render(head))
-		b.WriteString("\n" + lipgloss.NewStyle().Foreground(t.text).Width(inner).Render(q.Question))
+		b.WriteString("\n" + lipgloss.NewStyle().Foreground(t.text).Width(inner).Render(visible(q.Question)))
 	}
 	b.WriteString("\n")
 	if m.prompt.sent {
@@ -228,7 +228,7 @@ func (m *model) promptView(req *p0api.TurnItem, width int) string {
 	} else {
 		multi := req.Type == "user_input_request" && req.Questions[m.prompt.question].MultiSelect
 		for i, c := range m.choices(req) {
-			label := fmt.Sprintf("%d. %s", i+1, c.label)
+			label := fmt.Sprintf("%d. %s", i+1, visible(c.label))
 			if multi && !c.custom {
 				box := "[ ] "
 				if m.prompt.selected[i] {
@@ -244,7 +244,7 @@ func (m *model) promptView(req *p0api.TurnItem, width int) string {
 			}
 			line = style.Render(line)
 			if c.detail != "" && c.detail != c.label {
-				line += "  " + t.fg(t.muted).Render(c.detail)
+				line += "  " + t.fg(t.muted).Render(visible(c.detail))
 			}
 			b.WriteString("\n" + truncate(line, inner))
 		}

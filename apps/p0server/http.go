@@ -81,6 +81,15 @@ func issue(st *state, label string, session bool) (credential, string) {
 	return c, token
 }
 
+// Issues a token that belongs to the administrator who asked for it, so that
+// revokeAdmins ends it with their access. Pair-code sessions have no identity.
+func issueFor(st *state, owner credential, label string) (credential, string) {
+	c, token := issue(st, label, false)
+	last := &st.Tokens[len(st.Tokens)-1]
+	last.Email, last.Username = owner.Email, owner.Username
+	return c, token
+}
+
 func matches(hash, candidate string) bool {
 	return subtle.ConstantTimeCompare([]byte(hash), []byte(candidate)) == 1
 }
@@ -153,7 +162,7 @@ func (s service) pair(w http.ResponseWriter, r *http.Request, browser bool) {
 				}
 				session.DeployPairHash = ""
 				session.DeployPairExpires = time.Time{}
-				c, token = issue(st, "p0code deploy", false)
+				c, token = issueFor(st, *session, "p0code deploy")
 				return s.store.save(st)
 			}
 		}

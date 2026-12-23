@@ -87,6 +87,32 @@ func TestAdminSignIn(t *testing.T) {
 	}
 }
 
+func TestRemovedAdministratorLosesTheirTokens(t *testing.T) {
+	st := authState()
+	st.Tokens = nil
+	st.Admins = adminList{Usernames: []string{"owner", "other"}}
+	issue(&st, "paired", false)
+	issueFor(&st, credential{Username: "owner"}, "owner's client")
+	issueFor(&st, credential{Username: "other"}, "other's client")
+	labels := func() string {
+		var out []string
+		for _, c := range st.Tokens {
+			out = append(out, c.Label)
+		}
+		return strings.Join(out, ",")
+	}
+	next := st.Provider
+	next.ClientID = "rotated"
+	st.revokeAdmins(next, st.Admins)
+	if got := labels(); got != "paired,owner's client,other's client" {
+		t.Fatalf("a rotated provider ended tokens: %s", got)
+	}
+	st.revokeAdmins(next, adminList{Usernames: []string{"owner"}})
+	if got := labels(); got != "paired,owner's client" {
+		t.Fatalf("after removing an administrator: %s", got)
+	}
+}
+
 func TestPortalRefusesAgentsAndForeignOrigins(t *testing.T) {
 	st := authState()
 	st.Apps = map[string]app{}

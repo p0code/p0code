@@ -155,7 +155,11 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 			if !a.AnalyticsSince.IsZero() {
 				writeTrafficLog(&routes, s.listen)
 			}
-			routes.WriteString(" route {\n  request_header -X-P0s-*\n")
+			routes.WriteString(" route {\n")
+			// Many app servers read "_" in a header name as "-", and older Caddy passes both on.
+			for _, prefix := range []string{"X-P0s-", "X-P0s_", "X_P0s-", "X_P0s_"} {
+				fmt.Fprintf(&routes, "  request_header -%s*\n", prefix)
+			}
 			if a.WAF {
 				writeWAF(&routes, a.BlockedIPs)
 			}

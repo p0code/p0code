@@ -1522,7 +1522,7 @@ it.effect("checkpoint authorship works with git that rejects --diff-merges=remer
     const oldGitDriver = yield* GitVcsDriver.makeVcsDriverShape().pipe(
       Effect.provideService(VcsProcess.VcsProcess, {
         run: (input) => {
-          if (input.args.at(-1) === "version" && input.args.length <= 3) {
+          if (input.args.at(-1) === "version") {
             return liveProcess
               .run(input)
               .pipe(Effect.map((result) => ({ ...result, stdout: "git version 2.34.1\n" })));

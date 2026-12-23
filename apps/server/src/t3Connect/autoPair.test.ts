@@ -19,7 +19,9 @@ const bodyText = (request: HttpClientRequest.HttpClientRequest) =>
   request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
 
 /** A relay and a machine that check every proof the way the real ones do. */
-const fakeNetwork = (options: { readonly approvalPending?: boolean } = {}) => {
+const fakeNetwork = (
+  options: { readonly approvalPending?: boolean; readonly address?: string } = {},
+) => {
   const seen: Array<string> = [];
   const http = HttpClient.make((request) =>
     Effect.gen(function* () {
@@ -52,7 +54,11 @@ const fakeNetwork = (options: { readonly approvalPending?: boolean } = {}) => {
         }
         return json({
           environmentId: TARGET,
-          endpoint: { httpBaseUrl: BOX, wsBaseUrl: "wss://box.example", providerKind: "t3_relay" },
+          endpoint: {
+            httpBaseUrl: options.address ?? BOX,
+            wsBaseUrl: "wss://box.example",
+            providerKind: "t3_relay",
+          },
           credential: "relay-credential",
           expiresAt: "2030-01-01T00:00:00.000Z",
         });
@@ -156,6 +162,14 @@ describe("pairing through T3 Connect", () => {
         `POST ${BOX}/oauth/token`,
         `POST ${BOX}/api/auth/pairing-token`,
       ]);
+    }).pipe(Effect.provide(network.layer));
+  });
+
+  it.effect("sends nothing to an address that is not https", () => {
+    const network = fakeNetwork({ address: "http://box.example" });
+    return Effect.gen(function* () {
+      yield* pair.pipe(Effect.flip);
+      assert.isFalse(network.seen.some((request) => request.includes("http://")));
     }).pipe(Effect.provide(network.layer));
   });
 
