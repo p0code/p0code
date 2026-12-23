@@ -85,17 +85,21 @@ export function BuildList({ builds, showName }: { builds: Build[]; showName?: bo
 
 const stamp = (build: Build) => Date.parse(build.updatedAt ?? build.at) || 0;
 
-function BuildProgress({ state }: { state: Build["state"] }) {
-  const activeIndex = state === "failed" ? -1 : STAGES.findIndex((stage) => stage.key === state);
+function BuildProgress({ build }: { build: Build }) {
+  const { state, failedStage } = build;
+  const activeIndex = STAGES.findIndex(
+    (stage) => stage.key === (state === "failed" ? failedStage : state),
+  );
+  if (activeIndex < 0) return null;
   return (
     <ol
       aria-label="Build progress"
       className="mb-3 grid grid-cols-2 gap-2 rounded-lg border border-line bg-raised/50 p-2.5 sm:grid-cols-4"
     >
       {STAGES.map((stage, index) => {
-        const done = state === "ready" || (activeIndex > index && state !== "failed");
-        const active = activeIndex === index && state !== "ready";
-        const failed = state === "failed" && index === STAGES.length - 1;
+        const done = state === "ready" || activeIndex > index;
+        const active = activeIndex === index && buildRunning(build);
+        const failed = state === "failed" && index === activeIndex;
         return (
           <li key={stage.key} className="flex items-center gap-2 text-xs">
             <span
@@ -118,7 +122,7 @@ function BuildProgress({ state }: { state: Build["state"] }) {
               )}
             </span>
             <span className={cx(done || active ? "font-medium text-ink" : "text-muted")}>
-              {failed ? "Failed" : stage.label}
+              {failed ? stage.label + " failed" : stage.label}
             </span>
           </li>
         );
@@ -194,7 +198,7 @@ export function BuildDialog({
         ) : null}
         <Badge className="font-mono">{build.image.replace(/^p0s-build\//, "")}</Badge>
       </div>
-      <BuildProgress state={build.state} />
+      <BuildProgress build={build} />
       {build.httpsUnverified ? (
         <Note tone="warn" title="HTTPS was not verified at deploy time">
           The container started. Check the link, DNS records and certificate in Sites before

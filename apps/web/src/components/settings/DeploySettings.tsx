@@ -1000,7 +1000,8 @@ function DeployRunDialog({
     setBusy(true);
     setFailure(null);
     const trimmedBranch = branch.trim();
-    const trimmedDirectory = directory.trim();
+    // Omitting the directory would reuse the mapped folder even after the user cleared it.
+    const localDirectory = directory.trim() || ".";
     const result = await start({
       environmentId,
       input: {
@@ -1008,9 +1009,11 @@ function DeployRunDialog({
         accountId: target.mapping.accountId,
         environment,
         sourceKind,
-        ...(trimmedBranch.length > 0 ? { branch: trimmedBranch } : {}),
-        ...(trimmedDirectory.length > 0 ? { directory: trimmedDirectory } : {}),
-        ...(allowOutsideProject ? { allowOutsideProject: true } : {}),
+        ...(sourceKind === "git" && trimmedBranch.length > 0 ? { branch: trimmedBranch } : {}),
+        ...(sourceKind === "local-build" ? { directory: localDirectory } : {}),
+        ...(sourceKind === "local-build" && allowOutsideProject
+          ? { allowOutsideProject: true }
+          : {}),
         ...(threadId === undefined ? {} : { sourceThreadId: threadId }),
       },
     });

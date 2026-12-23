@@ -277,6 +277,7 @@ func (s service) handler() http.Handler {
 }
 
 type appView struct {
+	OOMKilled     bool      `json:"oomKilled,omitempty"`
 	RequireSignIn bool      `json:"requireSignIn"`
 	Name          string    `json:"name"`
 	ContainerID   string    `json:"containerId"`
@@ -322,7 +323,7 @@ type appDetailView struct {
 }
 
 func view(st *state, name string, a app, c container) appView {
-	v := appView{Domains: a.Domains, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
+	v := appView{OOMKilled: c.State.OOMKilled, Domains: a.Domains, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
 	if v.State == "" {
 		v.State = "dead"
 	}
@@ -453,7 +454,7 @@ func (s service) appDetail(ctx context.Context, st *state, name string) (appDeta
 	if c.State.Error != "" {
 		message = c.State.Error
 	}
-	if c.State.Status == "exited" || c.State.Status == "dead" {
+	if c.State.Status == "exited" || c.State.Status == "dead" || c.State.Status == "restarting" {
 		exitCode = c.State.ExitCode
 	}
 	history := slices.Clone(a.History)

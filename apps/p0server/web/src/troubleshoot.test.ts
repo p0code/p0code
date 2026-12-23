@@ -142,3 +142,16 @@ describe("troubleshooting helpers", () => {
     expect(describeBuildFailure("The image does not declare an HTTP port")).toContain("EXPOSE");
   });
 });
+
+it("uses Docker evidence to distinguish memory kills from an ordinary stop", () => {
+  const app = makeApp({ state: "exited", oomKilled: true });
+  const status = makeStatus(app, { exitCode: 137, error: "private process arguments" });
+  expect(diagnoseApp(app, status, [])?.kind).toBe("out-of-memory");
+  const report = buildDiagnosticsReport(app, status, undefined);
+  expect(report).toContain("out-of-memory");
+  expect(report).not.toContain("private process arguments");
+  expect(diagnoseApp({ ...app, oomKilled: false }, status, [])?.kind).not.toBe("out-of-memory");
+  expect(
+    describeBuildFailure("Deploy failed: Docker reported an out-of-memory kill during startup."),
+  ).toContain("memory limit");
+});

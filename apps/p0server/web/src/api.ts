@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 export const APPS = "/api/deploy/docker/apps";
 
 export interface AppView {
+  oomKilled?: boolean;
   name: string;
   containerId: string;
   image: string;
@@ -46,6 +47,7 @@ export interface Logs {
 }
 /** A build of an uploaded project, then the deploy of what it built. */
 export interface Build {
+  failedStage?: "queued" | "building" | "deploying";
   httpsUnverified?: boolean;
   image: string;
   name: string;

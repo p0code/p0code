@@ -38,6 +38,7 @@ var dockerfilePattern = regexp.MustCompile(`^[A-Za-z0-9._-][A-Za-z0-9._/-]{0,199
 
 // Output is a bounded UTF-8 log tail, shared by the deploy API and portal.
 type buildView struct {
+	FailedStage     string    `json:"failedStage,omitempty"`
 	HTTPSUnverified bool      `json:"httpsUnverified,omitempty"`
 	Image           string    `json:"image"`
 	Name            string    `json:"name"`
@@ -115,6 +116,7 @@ func (b *builds) initialize(st store) error {
 				v.State, v.URL = "ready", current.Config.url(a.Subdomain)
 				v.HTTPSUnverified = strings.HasPrefix(v.URL, "https://")
 			} else {
+				v.FailedStage = v.State
 				v.State, v.Error = "failed", "The server restarted before this deployment finished. Deploy again to retry."
 			}
 			v.UpdatedAt = time.Now().UTC()
@@ -539,6 +541,7 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 	}()
 	fail := func(message string, output []byte) {
 		err := s.builds.update(v, func(v *buildView) {
+			v.FailedStage = v.State
 			v.State, v.Error = "failed", message
 			if output != nil {
 				setBuildOutput(v, output)

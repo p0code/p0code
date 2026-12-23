@@ -325,3 +325,22 @@ func TestRoutesAndRollback(t *testing.T) {
 	}
 
 }
+
+func TestOutOfMemoryDiagnostics(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	st := state{Apps: map[string]app{"web": {ID: id}}}
+	s := service{docker: docker{run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[0] == "logs" {
+			return nil, nil
+		}
+		return fmt.Appendf(nil, `[{"Id":%q,"Config":{"Labels":{"dev.p0code.deploy.app":"web"}},"State":{"Status":"restarting","ExitCode":137,"OOMKilled":true}}]`, id), nil
+	}}}
+	ctx := context.Background()
+	detail, err := s.appDetail(ctx, &st, "web")
+	if err != nil || !detail.App.OOMKilled || detail.ExitCode != 137 {
+		t.Fatalf("missing Docker evidence: %+v, %v", detail, err)
+	}
+	if err := s.docker.waitReady(ctx, "web", id, 80); err == nil || !strings.Contains(err.Error(), "out-of-memory") {
+		t.Fatalf("wrong startup diagnosis: %v", err)
+	}
+}

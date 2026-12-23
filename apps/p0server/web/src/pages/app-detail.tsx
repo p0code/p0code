@@ -463,7 +463,8 @@ function Trouble({
   const showDiagnosticsCopy = diagnosis.kind !== "stopped" && diagnosis.kind !== "no-address";
   const showRollback =
     app.canRollback &&
-    (diagnosis.kind === "crashing" ||
+    (diagnosis.kind === "out-of-memory" ||
+      diagnosis.kind === "crashing" ||
       diagnosis.kind === "crashed" ||
       diagnosis.kind === "unhealthy" ||
       diagnosis.kind === "restarted");

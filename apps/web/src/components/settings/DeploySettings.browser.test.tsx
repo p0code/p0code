@@ -1347,6 +1347,59 @@ describe("DeploySettingsPanel", () => {
     expect(page.getByRole("button", { name: "Env vars" }).elements()).toHaveLength(0);
   });
 
+  it("drops the hidden folder and outside-project permission when switching back to Git", async () => {
+    setup();
+    await using _screen = await render(
+      <DeploySettingsPanel preselect={{ projectId: PROJECT, branch: "feature" }} />,
+      { router: "/settings/deploy" },
+    );
+    const dialog = page.getByRole("dialog");
+    const source = dialog.getByRole("combobox", { name: /Source/ });
+    await userEvent.click(source);
+    await userEvent.click(page.getByRole("option", { name: "Local build" }));
+    await userEvent.fill(dialog.getByPlaceholder("Project root"), "../other");
+    await userEvent.click(dialog.getByRole("checkbox"));
+    await userEvent.click(source);
+    await userEvent.click(page.getByRole("option", { name: "Git branch" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Deploy" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "start",
+      input: {
+        projectId: PROJECT,
+        accountId: "acc-biz",
+        environment: "production",
+        sourceKind: "git",
+        branch: "feature",
+      },
+    });
+  });
+
+  it("uses the project root and omits the Git branch when clearing a mapped local folder", async () => {
+    setup({
+      ...OVERVIEW,
+      mappings: { [PROJECT]: { ...OVERVIEW.mappings[PROJECT]!, directory: "apps/web" } },
+    });
+    await using _screen = await render(
+      <DeploySettingsPanel preselect={{ projectId: PROJECT, branch: "feature" }} />,
+      { router: "/settings/deploy" },
+    );
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("combobox", { name: /Source/ }));
+    await userEvent.click(page.getByRole("option", { name: "Local build" }));
+    await userEvent.fill(dialog.getByPlaceholder("Project root"), "");
+    await userEvent.click(dialog.getByRole("button", { name: "Deploy" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "start",
+      input: {
+        projectId: PROJECT,
+        accountId: "acc-biz",
+        environment: "production",
+        sourceKind: "local-build",
+        directory: ".",
+      },
+    });
+  });
+
   it("passes accountId on deploy and shows approval gating for non-full-access threads", async () => {
     setup();
     await using _screen = await render(

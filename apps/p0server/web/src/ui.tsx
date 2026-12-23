@@ -236,9 +236,14 @@ export function stateTone(state: string, health = "none"): Tone {
 
 /** An app's state in the words a person would use, from Docker's state and health. */
 export function appState(
-  app: Pick<AppView, "state" | "health" | "restartCount">,
+  app: Pick<AppView, "state" | "health" | "restartCount" | "oomKilled">,
   exitCode?: number | null,
 ): { tone: Tone; label: string } {
+  if (
+    app.oomKilled &&
+    (app.state === "exited" || app.state === "restarting" || app.state === "dead")
+  )
+    return { tone: "bad", label: "Out of memory" };
   switch (app.state) {
     case "running":
       if (app.health === "unhealthy") return { tone: "bad", label: "Unhealthy" };
