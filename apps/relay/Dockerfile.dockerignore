@@ -10,3 +10,5 @@
 **/*.tsbuildinfo
 **/*.test.ts
 **/testing
+**/.env
+**/.env.*

@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
+# Both download and checkout users should get the same configuration template.
+cmp apps/relay/.env.example docs/relay/.env.example
 project="relay-smoke-$$"
 export RELAY_HOST=relay.test RELAY_CERT=/fixtures/cert.pem RELAY_KEY=/fixtures/key.pem
 export RELAY_IMAGE=p0code-relay RELAY_VERSION="$project"

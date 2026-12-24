@@ -31,12 +31,19 @@ node apps/relay/src/cli.ts block docs-abcdef
 
 `node apps/relay/src/cli.ts doctor` checks DNS, ports 80/443 and the stored certificate and prints what to fix. `serve` refuses the `relay.example.com` placeholder, checks DNS before ordering, and retries a failed order with exponential backoff instead of exiting.
 
-Docker, from `apps/relay`. The default path pulls the image from GHCR and needs no checkout beyond
-the compose file. If the image is unavailable, Compose builds from GitHub. The
+## Docker
+
+From `apps/relay`, copy [`.env.example`](./.env.example) to `.env` if you have no existing configuration.
+Set `RELAY_HOST` to your own DNS hostname, such as `relay.yourdomain.com`.
+See [relay setup](../../docs/operations/02_relay-setup.md) for DNS and reverse proxy options.
+
+Compose pulls the image from GHCR. If the image is unavailable, Compose builds from GitHub. The
 `compose.build.yml` overlay builds from your local checkout.
 
 ```sh
-export RELAY_HOST=relay.yourdomain.com  # replace with your own hostname
+[ -f .env ] || cp .env.example .env
+# Edit .env and set RELAY_HOST before starting.
+docker compose config -q
 docker compose up -d
 docker compose ps
 docker compose exec relay node apps/relay/src/cli.ts user add alice
@@ -48,7 +55,7 @@ docker compose exec relay node apps/relay/src/cli.ts revoke abcdef
 docker compose -f docker-compose.yml -f compose.build.yml up -d --build
 ```
 
-Compose environment variables must also be set when running `docker compose exec`.
+Keep `.env` alongside the Compose file for later commands.
 
 ## Accounts
 
