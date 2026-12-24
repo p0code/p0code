@@ -40,6 +40,8 @@ export class InvalidCredentialsError extends Error {
 }
 /** Authenticated, but the environment's slug or key already belongs to someone else. */
 export class LinkConflictError extends Error {}
+/** Too many password hashes are already queued; the caller should try again shortly. */
+export class RelayBusyError extends Error {}
 export class UserExistsError extends Error {
   constructor() {
     super("Username is already taken");
@@ -48,6 +50,9 @@ export class UserExistsError extends Error {
 /** Signup and CLI passwords must be at least this long. */
 export const MIN_PASSWORD_LENGTH = 12;
 const SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 } as const;
+/** scrypt runs on libuv's pool of four threads, which DNS and file access also need. */
+const HASH_CONCURRENCY = 2;
+const HASH_QUEUE = 16;
 const USERNAME = /^[a-z0-9][a-z0-9_.-]{2,31}$/;
 const SLUG = /^[a-z][a-z0-9]{5,31}$/;
 // Verifying against this for an unknown username keeps the scrypt cost indistinguishable.
@@ -56,13 +61,16 @@ const DUMMY_HASH = Buffer.alloc(64);
 
 export class RelayState {
   private readonly db: NodeSqlite.DatabaseSync;
+  private hashing = 0;
+  private readonly hashQueue: Array<() => void> = [];
   constructor(path: string) {
     NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true, mode: 0o700 });
     this.db = new NodeSqlite.DatabaseSync(path);
-    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
+    this.db.exec(`PRAGMA busy_timeout=1000; PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS environments (slug TEXT PRIMARY KEY, publicKey TEXT NOT NULL, createdAt INTEGER NOT NULL, userId TEXT);
       CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS blocked_labels (label TEXT PRIMARY KEY, createdAt INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS retired_slugs (slug TEXT PRIMARY KEY, publicKey TEXT NOT NULL, retiredAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, createdAt INTEGER NOT NULL, disabled INTEGER NOT NULL DEFAULT 0);`);
     this.migrate();
   }
@@ -85,8 +93,23 @@ export class RelayState {
   private hash(token: string): string {
     return NodeCrypto.createHash("sha256").update(token).digest("hex");
   }
-  private derive(password: string, salt: string): Buffer {
-    return NodeCrypto.scryptSync(password, salt, 64, SCRYPT);
+  private async derive(password: string, salt: string): Promise<Buffer> {
+    if (this.hashing < HASH_CONCURRENCY) this.hashing++;
+    else {
+      if (this.hashQueue.length >= HASH_QUEUE) throw new RelayBusyError("Too many sign-ins");
+      await new Promise<void>((resolve) => this.hashQueue.push(resolve));
+    }
+    try {
+      return await new Promise<Buffer>((resolve, reject) =>
+        NodeCrypto.scrypt(password, salt, 64, SCRYPT, (error, key) =>
+          error ? reject(error) : resolve(key),
+        ),
+      );
+    } finally {
+      const next = this.hashQueue.shift();
+      if (next) next();
+      else this.hashing--;
+    }
   }
   private normalizeUsername(username: string): string {
     const name = username.trim().toLowerCase();
@@ -101,11 +124,11 @@ export class RelayState {
       throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
   }
   /** Adds a password account. `password` is never stored, only its salted scrypt hash. */
-  addUser(username: string, password: string): RelayUser {
+  async addUser(username: string, password: string): Promise<RelayUser> {
     const name = this.normalizeUsername(username);
     this.requirePassword(password);
     const salt = NodeCrypto.randomBytes(16).toString("hex");
-    const hash = this.derive(password, salt).toString("hex");
+    const hash = (await this.derive(password, salt)).toString("hex");
     const createdAt = Date.now();
     try {
       this.db.prepare("INSERT INTO users VALUES (?, ?, ?, ?, 0)").run(name, salt, hash, createdAt);
@@ -114,11 +137,11 @@ export class RelayState {
     }
     return { username: name, createdAt, disabled: false };
   }
-  setPassword(username: string, password: string): boolean {
+  async setPassword(username: string, password: string): Promise<boolean> {
     const name = username.trim().toLowerCase();
     this.requirePassword(password);
     const salt = NodeCrypto.randomBytes(16).toString("hex");
-    const hash = this.derive(password, salt).toString("hex");
+    const hash = (await this.derive(password, salt)).toString("hex");
     return (
       this.db
         .prepare("UPDATE users SET salt = ?, hash = ? WHERE username = ?")
@@ -158,7 +181,7 @@ export class RelayState {
           slug: string;
         }[]
       ).map((row) => row.slug);
-      this.db.prepare("DELETE FROM environments WHERE userId = ?").run(name);
+      for (const slug of revoked) this.retire(slug);
       this.db.prepare("DELETE FROM users WHERE username = ?").run(name);
       this.db.exec("COMMIT");
       return { removed: true, revoked };
@@ -173,8 +196,8 @@ export class RelayState {
       .get(username.trim().toLowerCase()) as UserRow | undefined;
   }
   /** Runs one scrypt no matter what, so a missing or disabled user costs the same as a wrong one. */
-  private verifyPassword(user: UserRow | undefined, password: string): boolean {
-    const actual = this.derive(password, user?.salt ?? DUMMY_SALT);
+  private async verifyPassword(user: UserRow | undefined, password: string): Promise<boolean> {
+    const actual = await this.derive(password, user?.salt ?? DUMMY_SALT);
     const expected = user ? Buffer.from(user.hash, "hex") : DUMMY_HASH;
     const equal = expected.length === actual.length && NodeCrypto.timingSafeEqual(expected, actual);
     return equal && user !== undefined && user.disabled === 0;
@@ -190,12 +213,14 @@ export class RelayState {
         .prepare("DELETE FROM tokens WHERE hash = ? AND expiresAt > ?")
         .run(this.hash(token), Date.now());
       if (result.changes !== 1) throw new Error("Invalid or expired enrollment token");
+      if (this.retiredByOther(slug, publicKey)) throw new Error("That slug is reserved");
       const createdAt = Date.now();
       this.db
         .prepare(
           "INSERT INTO environments (slug, publicKey, createdAt, userId) VALUES (?, ?, ?, NULL)",
         )
         .run(slug, publicKey, createdAt);
+      this.release(slug);
       this.db.exec("COMMIT");
       return { slug, publicKey, createdAt, userId: null };
     } catch (error) {
@@ -208,19 +233,23 @@ export class RelayState {
    * slug; a key or a slug that already belongs to anyone else is refused. Credential failures are
    * indistinguishable from unknown accounts.
    */
-  enrollForUser(input: {
+  async enrollForUser(input: {
     username: string;
     password: string;
     publicKey: string;
     desiredSlug?: string;
-  }): EnrolledEnvironment {
+  }): Promise<EnrolledEnvironment> {
     validatePublicKey(input.publicKey);
     const user = this.userRow(input.username);
-    if (!this.verifyPassword(user, input.password) || user === undefined)
+    if (!(await this.verifyPassword(user, input.password)) || user === undefined)
       throw new InvalidCredentialsError();
     const owner = user.username;
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      // The account can be removed or its password changed while the hash runs.
+      const current = this.userRow(owner);
+      if (current?.hash !== user.hash || current.disabled !== 0)
+        throw new InvalidCredentialsError();
       const byKey = this.db
         .prepare("SELECT * FROM environments WHERE publicKey = ? ORDER BY createdAt")
         .all(input.publicKey) as unknown as EnvironmentRow[];
@@ -236,10 +265,8 @@ export class RelayState {
       if (slug === undefined) {
         do {
           slug = `e${NodeCrypto.randomBytes(5).toString("hex")}`;
-        } while (
-          this.db.prepare("SELECT 1 FROM environments WHERE slug = ?").get(slug) !== undefined
-        );
-      } else if (this.db.prepare("SELECT 1 FROM environments WHERE slug = ?").get(slug)) {
+        } while (this.get(slug) !== undefined || this.retiredByOther(slug, input.publicKey));
+      } else if (this.get(slug) || this.retiredByOther(slug, input.publicKey)) {
         throw new LinkConflictError("That slug is already in use");
       }
       const createdAt = Date.now();
@@ -248,6 +275,7 @@ export class RelayState {
           "INSERT INTO environments (slug, publicKey, createdAt, userId) VALUES (?, ?, ?, ?)",
         )
         .run(slug, input.publicKey, createdAt, owner);
+      this.release(slug);
       this.db.exec("COMMIT");
       return { slug, publicKey: input.publicKey, createdAt, userId: owner };
     } catch (error) {
@@ -275,7 +303,35 @@ export class RelayState {
       .all() as unknown as EnrolledEnvironment[];
   }
   revoke(slug: string): boolean {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const removed = this.retire(slug);
+      this.db.exec("COMMIT");
+      return removed;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  /**
+   * Removes an environment but reserves its slug for the same key: saved clients still trust that
+   * hostname, so another tenant must not inherit it.
+   */
+  private retire(slug: string): boolean {
+    this.db
+      .prepare(
+        "INSERT OR REPLACE INTO retired_slugs SELECT slug, publicKey, ? FROM environments WHERE slug = ?",
+      )
+      .run(Date.now(), slug);
     return this.db.prepare("DELETE FROM environments WHERE slug = ?").run(slug).changes === 1;
+  }
+  private retiredByOther(slug: string, publicKey: string): boolean {
+    const row = this.db.prepare("SELECT publicKey FROM retired_slugs WHERE slug = ?").get(slug);
+    return row !== undefined && row.publicKey !== publicKey;
+  }
+  /** Lets anyone enroll a revoked slug again. */
+  release(slug: string): boolean {
+    return this.db.prepare("DELETE FROM retired_slugs WHERE slug = ?").run(slug).changes === 1;
   }
   /** Operator takedown of one public tunnel name (`docs-abcdef`) without revoking its environment. */
   block(label: string): boolean {

@@ -154,10 +154,12 @@ type projection struct {
 	Thread           Thread           `json:"thread"`
 	Runs             []Run            `json:"runs"`
 	RuntimeRequests  []RuntimeRequest `json:"runtimeRequests"`
-	VisibleTurnItems []struct {
-		Position int      `json:"position"`
-		Item     TurnItem `json:"item"`
-	} `json:"visibleTurnItems"`
+	VisibleTurnItems []turnItemRow    `json:"visibleTurnItems"`
+}
+
+type turnItemRow struct {
+	Position int             `json:"position"`
+	Item     json.RawMessage `json:"item"`
 }
 
 type threadItem struct {
@@ -187,16 +189,17 @@ func (v *ThreadView) LoadProjection(raw json.RawMessage, sequence int64) error {
 }
 
 func (v *ThreadView) load(p *projection, sequence int64) {
-	slices.SortStableFunc(p.VisibleTurnItems, func(a, b struct {
-		Position int      `json:"position"`
-		Item     TurnItem `json:"item"`
-	}) int {
+	slices.SortStableFunc(p.VisibleTurnItems, func(a, b turnItemRow) int {
 		return a.Position - b.Position
 	})
 	v.Thread, v.Runs, v.Requests = p.Thread, p.Runs, p.RuntimeRequests
 	v.Items = v.Items[:0]
 	for _, row := range p.VisibleTurnItems {
-		v.Items = append(v.Items, row.Item)
+		// One item this version cannot read must not keep the thread from opening.
+		var it TurnItem
+		if json.Unmarshal(row.Item, &it) == nil {
+			v.Items = append(v.Items, it)
+		}
 	}
 	v.Sequence = sequence
 	v.Revision++

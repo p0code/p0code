@@ -44,6 +44,7 @@ services:
       RELAY_PUBLIC_HOSTS: ${RELAY_PUBLIC_HOSTS:-}
       RELAY_PUBLIC_DOMAIN: ${RELAY_PUBLIC_DOMAIN:-}
       RELAY_ALLOW_SIGNUP: ${RELAY_ALLOW_SIGNUP:-}
+      RELAY_PROXY_PROTOCOL_FROM: ${RELAY_PROXY_PROTOCOL_FROM:-}
       # BYO certificate and key, as paths inside the volume. Leave both unset for ACME.
       RELAY_CERT: ${RELAY_CERT:-}
       RELAY_KEY: ${RELAY_KEY:-}

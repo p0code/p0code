@@ -22,6 +22,12 @@ type promptState struct {
 	answers   map[string]any
 	typing    bool
 	sent      bool
+
+	// armedAt is when keys start to answer; the prompt can take over while the user types.
+	armedAt time.Time
+	// scroll is the first shown line of the request; read is set once its last line was shown.
+	scroll, lines, rows int
+	read                bool
 }
 
 // answerFailedMsg re-arms the prompt for requestID so the user can answer again.
@@ -43,9 +49,15 @@ var defaultApprovalOptions = []p0api.ApprovalOption{
 
 func (m *model) syncPrompt(req *p0api.TurnItem) {
 	if m.prompt.requestID != req.RequestID {
-		m.prompt = promptState{requestID: req.RequestID, selected: map[int]bool{}, answers: map[string]any{}}
+		m.prompt = promptState{requestID: req.RequestID, selected: map[int]bool{}, answers: map[string]any{}, armedAt: time.Now().Add(m.promptDelay)}
+		if req.Type == "approval_request" {
+			m.prompt.cursor = -1
+		}
 	}
 }
+
+// refuses reports whether a decision only turns the request down.
+func refuses(decision string) bool { return decision == "decline" || decision == "cancel" }
 
 func (m *model) choices(req *p0api.TurnItem) []choice {
 	if req.Type == "approval_request" {
@@ -82,13 +94,21 @@ func (m *model) promptKey(req *p0api.TurnItem, k string) tea.Cmd {
 	if m.prompt.sent {
 		return nil
 	}
+	if m.prompt.scrolls(k) {
+		return nil
+	}
 	choices := m.choices(req)
+	if now := time.Now(); now.Before(m.prompt.armedAt) || !promptKeys[k] && !isChoice(k, len(choices)) {
+		// Still typing a message, so the rest of it must not answer either.
+		m.prompt.armedAt = now.Add(m.promptDelay)
+		return nil
+	}
 	switch k {
 	case "up", "k":
 		m.prompt.cursor = max(0, m.prompt.cursor-1)
 		return nil
 	case "down", "j":
-		m.prompt.cursor = min(len(choices)-1, m.prompt.cursor+1)
+		m.prompt.cursor = max(0, min(len(choices)-1, m.prompt.cursor+1))
 		return nil
 	case "space":
 		if m.prompt.cursor < len(choices) && m.prompt.question < len(req.Questions) &&
@@ -105,20 +125,53 @@ func (m *model) promptKey(req *p0api.TurnItem, k string) tea.Cmd {
 	case "enter":
 		return m.choose(req, choices, m.prompt.cursor)
 	}
-	if n, err := strconv.Atoi(k); err == nil && n >= 1 && n <= len(choices) {
+	if isChoice(k, len(choices)) {
+		n, _ := strconv.Atoi(k)
 		m.prompt.cursor = n - 1
 		return m.choose(req, choices, n-1)
 	}
 	return nil
 }
 
+var promptKeys = map[string]bool{"up": true, "k": true, "down": true, "j": true, "space": true, "esc": true, "enter": true}
+
+func isChoice(k string, n int) bool {
+	i, err := strconv.Atoi(k)
+	return err == nil && i >= 1 && i <= n
+}
+
+// scrolls moves through a request too long to show at once.
+func (p *promptState) scrolls(k string) bool {
+	last := p.lines - p.rows
+	if last <= 0 {
+		return false
+	}
+	switch k {
+	case "pgup":
+		p.scroll -= p.rows
+	case "pgdown":
+		p.scroll += p.rows
+	case "shift+up":
+		p.scroll--
+	case "shift+down":
+		p.scroll++
+	default:
+		return false
+	}
+	p.scroll = max(0, min(last, p.scroll))
+	return true
+}
+
 func (m *model) choose(req *p0api.TurnItem, choices []choice, i int) tea.Cmd {
-	if i >= len(choices) {
+	if i < 0 || i >= len(choices) {
 		return nil
 	}
 	c := choices[i]
 	id, rid := m.threadID, req.RequestID
 	if req.Type == "approval_request" {
+		if !m.prompt.read && !refuses(c.value) {
+			return m.notify("Read the whole request first (pgdn)", false)
+		}
 		return m.sendAnswer(rid, func(ctx context.Context, api p0api.API) error { return api.Approve(ctx, id, rid, c.value) })
 	}
 	if m.prompt.question >= len(req.Questions) {
@@ -191,7 +244,8 @@ func (m *model) sendAnswer(requestID string, fn func(ctx context.Context, api p0
 	})
 }
 
-func (m *model) promptView(req *p0api.TurnItem, width int) string {
+// promptView draws the request in at most height rows, choices included.
+func (m *model) promptView(req *p0api.TurnItem, width, height int) string {
 	m.syncPrompt(req)
 	t := m.t
 	inner := width - 4
@@ -202,12 +256,15 @@ func (m *model) promptView(req *p0api.TurnItem, width int) string {
 			title += " · " + visible(req.RequestKind)
 		}
 		b.WriteString(t.bold(t.warning).Render(title))
+		var parts []string
 		if text := strings.TrimSpace(visible(req.Prompt)); text != "" {
-			b.WriteString("\n" + lipgloss.NewStyle().Foreground(t.text).Width(inner).Render(truncateLines(text, 8)))
+			parts = append(parts, lipgloss.NewStyle().Foreground(t.text).Width(inner).Render(text))
 		}
 		if req.Reason != "" && req.Reason != req.Prompt {
-			b.WriteString("\n" + lipgloss.NewStyle().Foreground(t.muted).Width(inner).Render(truncateLines(visible(req.Reason), 4)))
+			parts = append(parts, lipgloss.NewStyle().Foreground(t.muted).Width(inner).Render(visible(req.Reason)))
 		}
+		// Border, title and the blank line above the choices.
+		b.WriteString(m.promptText(strings.Join(parts, "\n"), height-4-len(m.choices(req))))
 	} else {
 		if m.prompt.question >= len(req.Questions) {
 			return ""
@@ -254,10 +311,26 @@ func (m *model) promptView(req *p0api.TurnItem, width int) string {
 		Padding(0, 1).Width(width).Render(b.String())
 }
 
-func truncateLines(s string, n int) string {
-	out, dropped := firstLines(s, n)
-	if dropped > 0 {
-		out += fmt.Sprintf("\n… %d more lines", dropped)
+// promptText shows the part of a wrapped request that fits in rows.
+func (m *model) promptText(text string, rows int) string {
+	p := &m.prompt
+	if text == "" {
+		p.read = true
+		return ""
+	}
+	lines := strings.Split(text, "\n")
+	p.lines, p.rows = len(lines), len(lines)
+	if len(lines) > rows {
+		p.rows = max(1, rows-1) // the last row says where this is
+	}
+	p.scroll = max(0, min(p.scroll, p.lines-p.rows))
+	end := p.scroll + p.rows
+	out := "\n" + strings.Join(lines[p.scroll:end], "\n")
+	if p.rows < p.lines {
+		out += "\n" + m.t.fg(m.t.warning).Render(fmt.Sprintf("Lines %d-%d of %d · pgup/pgdn", p.scroll+1, end, p.lines))
+	}
+	if end == p.lines {
+		p.read = true
 	}
 	return out
 }

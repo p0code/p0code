@@ -84,7 +84,8 @@ func (c *connection) run(ctx context.Context) {
 			backoff = min(backoff*2, 10*time.Second)
 			continue
 		}
-		backoff, fresh = 500*time.Millisecond, false
+		fresh = false
+		opened := time.Now()
 		api := p0api.API{C: client}
 		sctx, stop := context.WithCancel(ctx)
 		go c.stream(sctx, client, "orchestration.subscribeShell", map[string]any{"requestCompletionMarker": true}, func(v json.RawMessage) tea.Msg { return shellMsg{v} })
@@ -98,7 +99,17 @@ func (c *connection) run(ctx context.Context) {
 		case <-client.Done():
 		}
 		stop()
+		// A server that accepts and drops at once must not be redialed in a tight loop.
+		if time.Since(opened) > 10*time.Second {
+			backoff = 500 * time.Millisecond
+		}
 		c.send(connDownMsg{err: client.Err(), retryIn: backoff})
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 10*time.Second)
 	}
 }
 

@@ -10,7 +10,7 @@ import {
   type MuxStream,
   websocketBytes,
 } from "./mux.ts";
-import { decodeFrame, FrameType } from "./codec.ts";
+import { decodeFrame, encodeFrame, FrameType, type Frame } from "./codec.ts";
 
 async function pair(maxStreams = 128, idleTimeoutMs?: MultiplexerOptions["idleTimeoutMs"]) {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
@@ -137,6 +137,46 @@ it("resets an excess stream and malformed stream credit without dropping its pee
     expect(((await next)[0] as MuxStream).id).toBe(100);
   } finally {
     await connection.close();
+  }
+});
+
+it("bounds the frames queued for a peer that sends without reading", () => {
+  const sent: Array<{ frame: Frame; written: () => void }> = [];
+  const ws = Object.assign(new NodeEvents.EventEmitter(), {
+    readyState: WebSocket.OPEN,
+    terminated: false,
+    send: (data: Buffer, _options: unknown, written: () => void) =>
+      sent.push({ frame: decodeFrame(data), written }),
+    terminate() {
+      this.terminated = true;
+    },
+  });
+  const mux = new StreamMultiplexer(ws as unknown as WebSocket, { initiator: true, maxStreams: 1 });
+  const receive = (type: FrameType, streamId: number, payload = Buffer.alloc(0)) =>
+    ws.emit("message", encodeFrame({ type, streamId, payload }), true);
+  const of = (type: FrameType) => sent.filter((entry) => entry.frame.type === type);
+  try {
+    receive(FrameType.PING, 0);
+    receive(FrameType.PING, 0);
+    expect(of(FrameType.PONG)).toHaveLength(1);
+    of(FrameType.PONG)[0]!.written();
+    receive(FrameType.PING, 0);
+    expect(of(FrameType.PONG)).toHaveLength(2);
+
+    const stream = mux.open({ label: "abcdef", kind: "tls" });
+    stream.resume();
+    for (let index = 0; index < 3; index++) receive(FrameType.DATA, stream.id, Buffer.from("ab"));
+    const credit = () => of(FrameType.WINDOW).map((entry) => entry.frame.payload.readUInt32BE());
+    expect(credit()).toEqual([2]);
+    of(FrameType.WINDOW)[0]!.written();
+    expect(credit()).toEqual([2, 4]);
+
+    // Frames for streams that never existed are each answered with a reset, up to a limit.
+    for (let id = 2; id < 2_000 && !ws.terminated; id++) receive(FrameType.DATA, id);
+    expect(ws.terminated).toBe(true);
+    expect(of(FrameType.CLOSE).length).toBeLessThan(1_100);
+  } finally {
+    mux.close();
   }
 });
 

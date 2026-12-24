@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
@@ -25,16 +26,46 @@ func truncate(s string, w int) string {
 
 func stripANSI(s string) string { return ansi.Strip(s) }
 
-// visible spells out control and text-direction characters, so text the user is
-// asked to approve cannot hide or reorder part of itself.
+// Visible spells out control, text-direction and invisible characters, so text the
+// user is asked to approve cannot hide or reorder part of itself.
+func Visible(s string) string { return visible(s) }
+
+// Zero-width joiners stay: emoji and several scripts need them.
+func hidden(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) && r != 0x200c && r != 0x200d ||
+		unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
+}
+
 func visible(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ReplaceAll(s, "\r\n", "\n") {
-		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+		if r != '\n' && r != '\t' && hidden(r) {
 			b.WriteString(strings.Trim(strconv.QuoteRuneToASCII(r), "'"))
 			continue
 		}
 		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// printable keeps text, colors and links. Bubble Tea hands device control strings and
+// UTF-8 C1 characters on to the terminal, and a thread can hold either.
+func printable(s string) string {
+	var b strings.Builder
+	p := ansi.GetParser()
+	defer ansi.PutParser(p)
+	var state byte
+	for len(s) > 0 {
+		seq, width, n, next := ansi.DecodeSequence(s, state, p)
+		state, s = next, s[n:]
+		first, _ := utf8.DecodeRuneInString(seq)
+		switch {
+		case width > 0, seq == "\n", seq == "\t",
+			ansi.HasCsiPrefix(seq) && p.Command() == 'm',
+			ansi.HasOscPrefix(seq) && p.Command() == 8,
+			first != utf8.RuneError && !unicode.IsControl(first):
+			b.WriteString(seq)
+		}
 	}
 	return b.String()
 }

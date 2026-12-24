@@ -9,13 +9,14 @@ import * as NodeTls from "node:tls";
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import WebSocket, { WebSocketServer } from "ws";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { generateEnvironmentKeyPair } from "@t3tools/relay-tunnel/auth";
-import { RelayTunnelClient } from "@t3tools/relay-tunnel/client";
+import { RelayTunnelClient, type RelayTunnelClientOptions } from "@t3tools/relay-tunnel/client";
 import { HttpChallengeStore } from "@t3tools/relay-tunnel/certificates";
+import type { StreamLabel, StreamMultiplexer } from "@t3tools/relay-tunnel/mux";
 import { testCertificate } from "../../../packages/relay-tunnel/src/testing/certificate.ts";
-import { LinkConflictError, RelayState } from "./state.ts";
-import { RelayServer, sourceKey } from "./server.ts";
+import { InvalidCredentialsError, LinkConflictError, RelayBusyError, RelayState } from "./state.ts";
+import { RelayServer, sourceKey, type RelayServerOptions } from "./server.ts";
 
 const lookup: NodeNet.LookupFunction = (_hostname, options, callback) => {
   if (options.all) callback(null, [{ address: "127.0.0.1", family: 4 }]);
@@ -76,6 +77,52 @@ function plainRequest(
     req.on("error", reject);
     req.end();
   });
+}
+/** A relay on loopback plus a factory for environment tunnels; disposing stops all of it. */
+async function startRelay(options: Partial<RelayServerOptions> = {}) {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hhh-relay-"));
+  const relayCert = testCertificate(directory, "relay.test");
+  const envCert = testCertificate(directory, "*.relay.test", "env");
+  const statePath = NodePath.join(directory, "state.sqlite");
+  const state = new RelayState(statePath);
+  const relay = new RelayServer({
+    relayHost: "relay.test",
+    state,
+    bindHost: "127.0.0.1",
+    tlsPort: 0,
+    httpPort: 0,
+    getSecureContext: async () => NodeTls.createSecureContext(relayCert),
+    ...options,
+  });
+  const ports = await relay.start();
+  const clients: RelayTunnelClient[] = [];
+  return {
+    relay,
+    state,
+    statePath,
+    envCert,
+    ...ports,
+    tunnel(privateKey: string, overrides: Partial<RelayTunnelClientOptions> = {}) {
+      const client = new RelayTunnelClient({
+        relayUrl: `https://relay.test:${ports.tlsPort}`,
+        slug: "abcdef",
+        privateKey,
+        challenges: new HttpChallengeStore(),
+        webSocketOptions: { rejectUnauthorized: false, lookup },
+        getSecureContext: async () => NodeTls.createSecureContext(envCert),
+        onSecureConnection: () => {},
+        ...overrides,
+      });
+      clients.push(client);
+      return client;
+    },
+    async [Symbol.asyncDispose]() {
+      for (const client of clients) client.stop();
+      await relay.close();
+      state.close();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    },
+  };
 }
 const ACCOUNT_PASSWORD = "correct horse battery";
 /** GET without a body, POST with JSON; auth endpoints live on the relay's own host. */
@@ -293,6 +340,16 @@ it("persists one-time hashed tokens and transactional slug reservations across a
     }
     other.revoke("abcdef");
     expect(state.get("abcdef")).toBeUndefined();
+    // Saved clients still trust a revoked hostname, so only its old key may take it back.
+    const stranger = generateEnvironmentKeyPair().publicKey;
+    const again = state.issueToken();
+    expect(() => state.enroll(again, stranger, "abcdef")).toThrow("reserved");
+    expect(state.enroll(again, keys.publicKey, "abcdef").slug).toBe("abcdef");
+    state.revoke("abcdef");
+    expect(other.release("abcdef")).toBe(true);
+    expect(other.release("abcdef")).toBe(false);
+    expect(state.enroll(state.issueToken(), stranger, "abcdef").slug).toBe("abcdef");
+    state.revoke("abcdef");
     // Blocking is a public-name takedown only; a bare slug or port label would take down the
     // environment's own host without revoking it.
     expect(() => state.block("abcdef")).toThrow("public tunnel names");
@@ -527,24 +584,25 @@ it("routes public names under the public domain only, keeps owner headroom, caps
     expect(state.unblock("docs-abcdef")).toBe(true);
     await expect.poll(() => relay["bridged"].size).toBe(0);
 
-    // Headroom: one owner and two visitors fill the visitor share (6 - 3). A main-label flood is
-    // capped at the same headroom, so it cannot fill the mux; the owner connects again as soon as
-    // a stream frees, with the reserved streams still untouched.
+    // Headroom: one owner and two visitors fill the visitor share (6 - 3). Visitors stop there
+    // while the owner's host still connects, up to the same share per source address, so one
+    // address cannot take every stream.
     const owner = await openTls(ports.tlsPort, "abcdef.relay.test");
     sockets.push(owner);
     sockets.push(await openTls(ports.tlsPort, "docs-abcdef.usercontent.test"));
     sockets.push(await openTls(ports.tlsPort, "docs-abcdef.usercontent.test"));
     await expect(openTls(ports.tlsPort, "docs-abcdef.usercontent.test")).rejects.toThrow();
-    for (let attempt = 0; attempt < 3; attempt++)
-      await expect(openTls(ports.tlsPort, "abcdef.relay.test")).rejects.toThrow();
     const mux = relay["tunnels"].get("abcdef")?.mux;
     expect(mux?.streamCount).toBe(3);
-    expect(owner.destroyed).toBe(false);
-    const freed = sockets.splice(sockets.length - 1, 1)[0]!;
-    freed.destroy();
-    await expect.poll(() => mux?.streamCount).toBe(2);
     sockets.push(await openTls(ports.tlsPort, "abcdef.relay.test"));
-    expect(mux?.streamCount).toBe(3);
+    sockets.push(await openTls(ports.tlsPort, "abcdef.relay.test"));
+    await expect(openTls(ports.tlsPort, "abcdef.relay.test")).rejects.toThrow();
+    expect(mux?.streamCount).toBe(5);
+    expect(owner.destroyed).toBe(false);
+    owner.destroy();
+    await expect.poll(() => mux?.streamCount).toBe(4);
+    sockets.push(await openTls(ports.tlsPort, "abcdef.relay.test"));
+    expect(mux?.streamCount).toBe(5);
   } finally {
     for (const socket of sockets) socket.destroy();
     client?.stop();
@@ -556,70 +614,210 @@ it("routes public names under the public domain only, keeps owner headroom, caps
   }
 });
 
-it("reaps quiet visitor streams at the visitor idle timeout and frees their slots", async () => {
-  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hhh-relay-idle-"));
-  const relayCert = testCertificate(directory, "relay.test");
-  const envCert = testCertificate(directory, "*.relay.test", "env");
-  const state = new RelayState(NodePath.join(directory, "state.sqlite"));
-  const relay = new RelayServer({
-    relayHost: "relay.test",
-    state,
+it("reaps visitor streams the environment never answers and keeps answered quiet ones", async () => {
+  await using fixture = await startRelay({
     publicHosts: true,
     maxStreams: 6,
-    // 6 streams, 3 kept for the owner; at most 2 open connections per visitor IP.
-    visitorLimits: { concurrent: 2 },
-    visitorIdleTimeoutMs: 400,
-    bindHost: "127.0.0.1",
-    tlsPort: 0,
-    httpPort: 0,
-    getSecureContext: async () => NodeTls.createSecureContext(relayCert),
+    visitorIdleTimeoutMs: 300,
   });
-  const app = NodeHttp.createServer((_req, res) => res.end("environment"));
-  const sockets: NodeTls.TLSSocket[] = [];
-  let client: RelayTunnelClient | undefined;
-  try {
-    const ports = await relay.start();
-    const keys = generateEnvironmentKeyPair();
-    state.enroll(state.issueToken(), keys.publicKey, "abcdef");
-    client = new RelayTunnelClient({
-      relayUrl: `https://relay.test:${ports.tlsPort}`,
-      slug: "abcdef",
-      privateKey: keys.privateKey,
-      challenges: new HttpChallengeStore(),
-      maxStreams: 6,
-      webSocketOptions: { rejectUnauthorized: false, lookup },
-      allowLabel: (label) => "name" in label && label.name === "docs",
-      getSecureContext: async () => NodeTls.createSecureContext(envCert),
-      onSecureConnection: (socket) => app.emit("connection", socket),
+  const { relay, state, tlsPort, envCert } = fixture;
+  const keys = generateEnvironmentKeyPair();
+  state.enroll(state.issueToken(), keys.publicKey, "abcdef");
+  const client = fixture.tunnel(keys.privateKey, {
+    maxStreams: 6,
+    allowLabel: () => true,
+    getSecureContext: (hostname) =>
+      hostname.startsWith("pending-")
+        ? new Promise(() => {})
+        : Promise.resolve(NodeTls.createSecureContext(envCert)),
+  });
+  const connected = NodeEvents.EventEmitter.once(client, "connected");
+  client.start();
+  await connected;
+  const answered = await openTls(tlsPort, "docs-abcdef.relay.test");
+  const mux = relay["tunnels"].get("abcdef")?.mux;
+  // Opened after the answered one, so its reaping proves the answered one outlived the timeout.
+  await expect(openTls(tlsPort, "pending-abcdef.relay.test")).rejects.toThrow();
+  await expect.poll(() => mux?.streamCount).toBe(1);
+  expect(answered.destroyed).toBe(false);
+  answered.destroy();
+});
+
+/** A PROXY protocol v2 header for a TCP client at `address`, as HAProxy's send-proxy-v2 writes it. */
+function proxyHeader(address: string): Buffer {
+  const v4 = NodeNet.isIPv4(address);
+  const addresses = v4
+    ? Buffer.from([...address.split(".").map(Number), 127, 0, 0, 1])
+    : Buffer.concat([
+        ...address.split(":").map((group) => Buffer.from(group.padStart(4, "0"), "hex")),
+        Buffer.alloc(16),
+      ]);
+  const body = Buffer.concat([addresses, Buffer.from([0x9c, 0x40, 0x01, 0xbb])]);
+  const head = Buffer.from("0d0a0d0a000d0a515549540a210000", "hex");
+  head[13] = v4 ? 0x11 : 0x21;
+  return Buffer.concat([head, Buffer.from([body.length]), body]);
+}
+async function openRouted(
+  port: number,
+  servername: string,
+  header: Buffer,
+): Promise<NodeTls.TLSSocket> {
+  const raw = NodeNet.connect({ host: "127.0.0.1", port });
+  raw.setNoDelay(true);
+  raw.on("error", () => {});
+  const closed = NodeEvents.EventEmitter.once(raw, "close").then(() => {
+    throw new Error("closed before handshake");
+  });
+  closed.catch(() => {});
+  // The header can arrive in pieces and share a segment with the ClientHello.
+  raw.write(header.subarray(0, 7));
+  raw.write(header.subarray(7));
+  const socket = NodeTls.connect({ socket: raw, servername, rejectUnauthorized: false });
+  socket.on("error", () => {});
+  await Promise.race([NodeEvents.EventEmitter.once(socket, "secureConnect"), closed]);
+  return socket;
+}
+it("reads client addresses only from a configured router's PROXY protocol header", async () => {
+  await using fixture = await startRelay({ proxyProtocolFrom: ["127.0.0.0/8"] });
+  const { state, tlsPort } = fixture;
+  const keys = generateEnvironmentKeyPair();
+  state.enroll(state.issueToken(), keys.publicKey, "abcdef");
+  const post = async (address: string): Promise<string> => {
+    const socket = await openRouted(tlsPort, "relay.test", proxyHeader(address));
+    const chunks: Buffer[] = [];
+    socket.on("data", (chunk: Buffer) => chunks.push(chunk));
+    socket.write("POST /_hhh/enroll HTTP/1.1\r\nHost: relay.test\r\nContent-Length: 2\r\n\r\n{}");
+    await NodeEvents.EventEmitter.once(socket, "end");
+    return Buffer.concat(chunks).toString().slice(9, 12);
+  };
+  for (let attempt = 0; attempt < 10; attempt++) expect(await post("203.0.113.7")).toBe("400");
+  expect(await post("203.0.113.7")).toBe("429");
+  expect(await post("203.0.113.8")).toBe("400");
+  // The router must identify every client; a bare TLS or HTTP connection from it is refused.
+  await expect(openTls(tlsPort, "relay.test")).rejects.toThrow();
+  await expect(plainRequest(fixture.httpPort, "relay.test", "/")).rejects.toThrow();
+
+  // The environment sees the client's address, and a relay without the option ignores routers.
+  await using direct = await startRelay();
+  await expect(
+    openRouted(direct.tlsPort, "relay.test", proxyHeader("203.0.113.7")),
+  ).rejects.toThrow();
+  const relay = fixture.relay;
+  const seen: Array<string | undefined> = [];
+  const mux = new NodeEvents.EventEmitter() as unknown as StreamMultiplexer;
+  Object.assign(mux, {
+    maxStreams: 8,
+    streamCount: 0,
+    open: (metadata: StreamLabel) => {
+      seen.push(metadata.remoteAddr);
+      throw new Error("not opened in this test");
+    },
+    close: () => {},
+  });
+  relay["tunnels"].set("abcdef", {
+    ws: undefined as never,
+    mux,
+    publicKey: keys.publicKey,
+  });
+  await expect(
+    openRouted(tlsPort, "abcdef.relay.test", proxyHeader("203.0.113.9")),
+  ).rejects.toThrow();
+  await expect(
+    openRouted(tlsPort, "abcdef.relay.test", proxyHeader("2001:db8:0:0:0:0:0:9")),
+  ).rejects.toThrow();
+  expect(seen).toEqual(["203.0.113.9", "2001:db8::9"]);
+  expect(() => new RelayServer({ ...relay["options"], proxyProtocolFrom: ["router"] })).toThrow(
+    "router address",
+  );
+});
+
+it("spends the attempt budget only on tunnels that fail to authenticate", async () => {
+  await using fixture = await startRelay();
+  const { state } = fixture;
+  const keys = generateEnvironmentKeyPair();
+  state.enroll(state.issueToken(), keys.publicKey, "abcdef");
+  const connect = async (privateKey: string): Promise<string> => {
+    const client = fixture.tunnel(privateKey);
+    const outcome = new Promise<string>((resolve) => {
+      client.once("connected", () => resolve("connected"));
+      client.once("connectionError", (error: Error) => resolve(error.message));
     });
-    const connected = NodeEvents.EventEmitter.once(client, "connected");
     client.start();
-    await connected;
-    const quiet = [
-      await openTls(ports.tlsPort, "docs-abcdef.relay.test"),
-      await openTls(ports.tlsPort, "docs-abcdef.relay.test"),
-    ];
-    sockets.push(...quiet);
-    await expect(openTls(ports.tlsPort, "docs-abcdef.relay.test")).rejects.toThrow();
-    const owner = await openTls(ports.tlsPort, "abcdef.relay.test");
-    sockets.push(owner);
-    // A silent drop has no FIN and no frames, so the visitor idle timer is the only reaper.
-    await expect.poll(() => quiet.every((socket) => socket.destroyed)).toBe(true);
-    const mux = relay["tunnels"].get("abcdef")?.mux;
-    await expect.poll(() => mux?.streamCount).toBe(1);
-    expect(owner.destroyed).toBe(false);
-    // The freed visitor slots admit a new visitor while the owner's idle timeout is untouched.
-    sockets.push(await openTls(ports.tlsPort, "docs-abcdef.relay.test"));
-    expect(mux?.streamCount).toBe(2);
+    const result = await outcome;
+    client.stop();
+    return result;
+  };
+  for (let attempt = 0; attempt < 12; attempt++)
+    expect(await connect(keys.privateKey)).toBe("connected");
+  const wrong = generateEnvironmentKeyPair().privateKey;
+  for (let attempt = 0; attempt < 10; attempt++)
+    expect(await connect(wrong)).toContain("Authentication rejected");
+  expect(await connect(wrong)).toContain("429");
+});
+
+it("ends an unfinished request at its deadline and leaves tunnels open", async () => {
+  await using fixture = await startRelay({ controlTimeoutMs: 300 });
+  const { relay, state, tlsPort } = fixture;
+  const keys = generateEnvironmentKeyPair();
+  state.enroll(state.issueToken(), keys.publicKey, "abcdef");
+  const client = fixture.tunnel(keys.privateKey);
+  const connected = NodeEvents.EventEmitter.once(client, "connected");
+  client.start();
+  await connected;
+  const unfinished = await openTls(tlsPort, "relay.test");
+  unfinished.resume();
+  const closed = NodeEvents.EventEmitter.once(unfinished, "close");
+  unfinished.write("GET / HTTP/1.1\r\nHost: relay.test\r\n");
+  await closed;
+  expect(relay["tunnels"].size).toBe(1);
+  expect(client.relayInfo).toBeDefined();
+});
+
+it("keeps tunnels up while another process holds the state file's write lock", async () => {
+  await using fixture = await startRelay();
+  const { relay, state, statePath } = fixture;
+  const keys = generateEnvironmentKeyPair();
+  state.enroll(state.issueToken(), keys.publicKey, "abcdef");
+  const client = fixture.tunnel(keys.privateKey);
+  const connected = NodeEvents.EventEmitter.once(client, "connected");
+  client.start();
+  await connected;
+  using _error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const other = new NodeSqlite.DatabaseSync(statePath);
+  try {
+    other.exec("BEGIN IMMEDIATE");
+    relay["purgedAt"] = 0;
+    expect(() => relay.refreshRevocations()).not.toThrow();
+    expect(relay["tunnels"].size).toBe(1);
+    // An unreadable revocation list must not keep a possibly revoked tunnel open.
+    const disconnected = NodeEvents.EventEmitter.once(client, "disconnected");
+    using _get = vi.spyOn(state, "get").mockImplementation(() => {
+      throw new Error("unreadable");
+    });
+    expect(() => relay.refreshRevocations()).not.toThrow();
+    await disconnected;
   } finally {
-    for (const socket of sockets) socket.destroy();
-    client?.stop();
-    app.closeAllConnections();
-    app.close();
-    await relay.close();
-    state.close();
-    await NodeFSP.rm(directory, { recursive: true, force: true });
+    other.close();
   }
+});
+
+it("queues a bounded number of password hashes and rechecks the account after hashing", async () => {
+  await using fixture = await startRelay();
+  const { state } = fixture;
+  await state.addUser("alice", ACCOUNT_PASSWORD);
+  const { publicKey } = generateEnvironmentKeyPair();
+  const attempts = Array.from({ length: 20 }, () =>
+    state.enrollForUser({ username: "nobody", password: ACCOUNT_PASSWORD, publicKey }),
+  );
+  const reasons = (await Promise.allSettled(attempts)).map((result) =>
+    result.status === "rejected" ? result.reason : undefined,
+  );
+  expect(reasons.filter((reason) => reason instanceof RelayBusyError)).toHaveLength(2);
+  expect(reasons.filter((reason) => reason instanceof InvalidCredentialsError)).toHaveLength(18);
+  const racing = state.enrollForUser({ username: "alice", password: ACCOUNT_PASSWORD, publicKey });
+  state.removeUser("alice");
+  await expect(racing).rejects.toThrow(InvalidCredentialsError);
+  expect(state.list()).toEqual([]);
 });
 
 it("links with an account, keeps one slug per key, and refuses another user's slug or key", async () => {
@@ -636,7 +834,7 @@ it("links with an account, keeps one slug per key, and refuses another user's sl
     getSecureContext: async () => NodeTls.createSecureContext(fixture),
   });
   try {
-    state.addUser("alice", ACCOUNT_PASSWORD);
+    await state.addUser("alice", ACCOUNT_PASSWORD);
     const ports = await relay.start();
     const aliceKey = generateEnvironmentKeyPair();
     const aliceSecondKey = generateEnvironmentKeyPair();
@@ -673,7 +871,7 @@ it("links with an account, keeps one slug per key, and refuses another user's sl
     expect(wrongPassword.status).toBe(401);
     expect(unknownUser.status).toBe(401);
     expect(unknownUser.body).toBe(wrongPassword.body);
-    state.addUser("bob", ACCOUNT_PASSWORD);
+    await state.addUser("bob", ACCOUNT_PASSWORD);
     const stolenSlug = await authRequest(ports.tlsPort, "/_hhh/auth/enroll", {
       username: "bob",
       password: ACCOUNT_PASSWORD,
@@ -682,22 +880,22 @@ it("links with an account, keeps one slug per key, and refuses another user's sl
     });
     expect(stolenSlug.status).toBe(409);
     // Refusals past the per-IP auth budget are checked at the state layer; HTTP auth is capped.
-    expect(() =>
+    await expect(
       state.enrollForUser({
         username: "bob",
         password: ACCOUNT_PASSWORD,
         publicKey: aliceKey.publicKey,
         desiredSlug: "bobbob",
       }),
-    ).toThrow(LinkConflictError);
-    expect(() =>
+    ).rejects.toThrow(LinkConflictError);
+    await expect(
       state.enrollForUser({
         username: "alice",
         password: ACCOUNT_PASSWORD,
         publicKey: aliceSecondKey.publicKey,
         desiredSlug: "abcdef",
       }),
-    ).toThrow(LinkConflictError);
+    ).rejects.toThrow(LinkConflictError);
     // The token path is untouched for agents and CI.
     const tokenEnrollment = await httpsRequest(
       { hostname: "relay.test", port: ports.tlsPort, path: "/_hhh/enroll", method: "POST" },
@@ -708,12 +906,12 @@ it("links with an account, keeps one slug per key, and refuses another user's sl
       }),
     );
     expect(tokenEnrollment.status).toBe(201);
-    const second = state.enrollForUser({
+    const second = await state.enrollForUser({
       ...credentials("alice"),
       publicKey: aliceSecondKey.publicKey,
       desiredSlug: "second",
     });
-    const bob = state.enrollForUser({
+    const bob = await state.enrollForUser({
       ...credentials("bob"),
       publicKey: bobKey.publicKey,
       desiredSlug: "bobbob",
@@ -774,7 +972,7 @@ it("hides auth endpoints until configured and rate limits account attempts per I
         })
       ).status,
     ).toBe(404);
-    state.addUser("alice", ACCOUNT_PASSWORD);
+    await state.addUser("alice", ACCOUNT_PASSWORD);
     const after = await landing();
     expect(after.body).toContain("Password sign-in available");
     expect(after.body).not.toContain("user add admin");
@@ -849,9 +1047,9 @@ it("removes an account's environments so their live tunnels close", async () => 
   const app = NodeHttp.createServer((_req, res) => res.end("environment"));
   let client: RelayTunnelClient | undefined;
   try {
-    state.addUser("alice", ACCOUNT_PASSWORD);
+    await state.addUser("alice", ACCOUNT_PASSWORD);
     const keys = generateEnvironmentKeyPair();
-    const env = state.enrollForUser({
+    const env = await state.enrollForUser({
       username: "alice",
       password: ACCOUNT_PASSWORD,
       publicKey: keys.publicKey,
@@ -906,7 +1104,7 @@ it("migrates a pre-account state file and keeps its token-enrolled environments"
       publicKey: "old-key",
       userId: null,
     });
-    state.addUser("alice", ACCOUNT_PASSWORD);
+    await state.addUser("alice", ACCOUNT_PASSWORD);
     expect(state.listUsers()).toHaveLength(1);
   } finally {
     state.close();

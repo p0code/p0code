@@ -4,6 +4,7 @@
 package p0api
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"time"
@@ -264,10 +265,21 @@ type TurnItem struct {
 		Text   string `json:"text"`
 		Status string `json:"status"`
 	} `json:"steps"`
-	Failure *struct {
-		Message string `json:"message"`
-		Class   string `json:"class"`
-	} `json:"failure"`
+	Failure *Failure `json:"failure"`
+}
+
+// Failure is an object on error items and plain text on handoff and link requests.
+type Failure struct {
+	Message string `json:"message"`
+	Class   string `json:"class"`
+}
+
+func (f *Failure) UnmarshalJSON(raw []byte) error {
+	if json.Unmarshal(raw, &f.Message) == nil {
+		return nil
+	}
+	type object Failure
+	return json.Unmarshal(raw, (*object)(f))
 }
 
 // StringField decodes a raw JSON value that is usually a string (command input and
@@ -379,6 +391,10 @@ type Settings struct {
 	DefaultRuntimeMode    string          `json:"defaultRuntimeMode"`
 	SnoozePresets         []SnoozePreset  `json:"snoozePresets"`
 
+	AccountProfiles          []threadDefaults          `json:"accountProfiles"`
+	ActiveAccountProfileID   string                    `json:"activeAccountProfileId"`
+	ProjectSettingsOverrides map[string]threadDefaults `json:"projectSettingsOverrides"`
+
 	DefaultThreadEnvMode       *string  `json:"defaultThreadEnvMode"`
 	SidebarAutoSettleAfterDays *float64 `json:"sidebarAutoSettleAfterDays"`
 	KeepAwakeWhileAgentsWork   bool     `json:"keepAwakeWhileAgentsWork"`
@@ -388,6 +404,27 @@ type Settings struct {
 	GuestSharingEnabled        bool     `json:"guestSharingEnabled"`
 	LinkedEnvironmentsEnabled  bool     `json:"linkedEnvironmentsEnabled"`
 	WorkflowsEnabled           bool     `json:"workflowsEnabled"`
+}
+
+// threadDefaults is what an account profile or a project sets for new threads; empty inherits.
+type threadDefaults struct {
+	ID                    string          `json:"id"`
+	DefaultModelSelection *ModelSelection `json:"defaultModelSelection"`
+	DefaultRuntimeMode    string          `json:"defaultRuntimeMode"`
+}
+
+func (s *Settings) activeProfile() threadDefaults {
+	for _, p := range s.AccountProfiles {
+		if s.ActiveAccountProfileID != "" && p.ID == s.ActiveAccountProfileID {
+			return p
+		}
+	}
+	return threadDefaults{}
+}
+
+// RuntimeModeFor resolves a project's mode as resolveProjectSettings in packages/shared does.
+func (s *Settings) RuntimeModeFor(projectID string) string {
+	return cmp.Or(s.ProjectSettingsOverrides[projectID].DefaultRuntimeMode, s.activeProfile().DefaultRuntimeMode, s.DefaultRuntimeMode)
 }
 
 // SnoozePreset is one entry of the user's snooze menu: a duration, or a time on a day
@@ -448,7 +485,8 @@ func (c *Config) ModelLabel(sel *ModelSelection) string {
 	return p.Name() + " · " + sel.Model
 }
 
-// DefaultSelection picks the project default, then the settings default, then the first
+// DefaultSelection picks the project default, then the active profile's, then the settings
+// default, then the first
 // usable provider's default model.
 func (c *Config) DefaultSelection(project *Project) *ModelSelection {
 	usable := func(sel *ModelSelection) bool {
@@ -458,11 +496,15 @@ func (c *Config) DefaultSelection(project *Project) *ModelSelection {
 		p, ok := c.Provider(sel.InstanceID)
 		return ok && p.Usable()
 	}
-	if project != nil && usable(project.DefaultModelSelection) {
-		return project.DefaultModelSelection
+	var candidates []*ModelSelection
+	if project != nil {
+		candidates = append(candidates, c.Settings.ProjectSettingsOverrides[project.ID].DefaultModelSelection, project.DefaultModelSelection)
 	}
-	if usable(c.Settings.DefaultModelSelection) {
-		return c.Settings.DefaultModelSelection
+	candidates = append(candidates, c.Settings.activeProfile().DefaultModelSelection, c.Settings.DefaultModelSelection)
+	for _, sel := range candidates {
+		if usable(sel) {
+			return sel
+		}
 	}
 	for _, p := range c.Providers {
 		if !p.Usable() {

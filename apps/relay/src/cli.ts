@@ -31,6 +31,7 @@ const { values, positionals } = NodeUtil.parseArgs({
     "public-hosts": { type: "boolean" },
     "public-domain": { type: "string" },
     "allow-signup": { type: "boolean" },
+    "proxy-protocol-from": { type: "string" },
   },
 });
 const statePath = NodePath.resolve(
@@ -98,7 +99,16 @@ if (command === "enroll") {
 } else if (command === "revoke") {
   const slug = positionals[1];
   if (!slug) throw new Error("Usage: hhh-relay revoke <slug>");
-  console.log(state.revoke(slug) ? `Revoked ${slug}` : `Unknown environment: ${slug}`);
+  console.log(
+    state.revoke(slug)
+      ? `Revoked ${slug}. Only the same environment key can use this slug again; run "release ${slug}" to free it.`
+      : `Unknown environment: ${slug}`,
+  );
+  state.close();
+} else if (command === "release") {
+  const slug = positionals[1];
+  if (!slug) throw new Error("Usage: hhh-relay release <slug>");
+  console.log(state.release(slug) ? `Released ${slug}` : `Not a revoked slug: ${slug}`);
   state.close();
 } else if (command === "block" || command === "unblock") {
   const label = positionals[1];
@@ -121,12 +131,12 @@ if (command === "enroll") {
       console.log(JSON.stringify(state.listUsers(), null, 2));
     } else if (action === "add") {
       if (!username) throw new Error("Usage: hhh-relay user add <username>");
-      const user = state.addUser(username, await passwordFor(username));
+      const user = await state.addUser(username, await passwordFor(username));
       console.log(`Added ${user.username}`);
     } else if (action === "passwd") {
       if (!username) throw new Error("Usage: hhh-relay user passwd <username>");
       console.log(
-        state.setPassword(username, await passwordFor(username))
+        (await state.setPassword(username, await passwordFor(username)))
           ? `Password updated for ${username.toLowerCase()}`
           : `Unknown user: ${username}`,
       );
@@ -225,6 +235,14 @@ if (command === "enroll") {
     publicHosts,
     ...(publicDomain ? { publicDomain } : {}),
     allowSignup,
+    proxyProtocolFrom: (
+      values["proxy-protocol-from"] ??
+      process.env.RELAY_PROXY_PROTOCOL_FROM ??
+      ""
+    )
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean),
     challenges,
     getSecureContext: (hostname) => certificates.getSecureContext(hostname),
     bindHost: values["bind-host"] ?? process.env.RELAY_BIND_HOST ?? "0.0.0.0",
@@ -279,6 +297,6 @@ if (command === "enroll") {
 } else {
   state.close();
   throw new Error(
-    "Usage: hhh-relay serve|doctor|enroll|ls|revoke|block|unblock|blocked|user [options]",
+    "Usage: hhh-relay serve|doctor|enroll|ls|revoke|release|block|unblock|blocked|user [options]",
   );
 }

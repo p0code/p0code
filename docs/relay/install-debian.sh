@@ -108,6 +108,8 @@ RELAY_CERT_DIR=$DATA/certs
 # RELAY_PUBLIC_DOMAIN=usercontent.example
 # Let visitors create their own account:
 # RELAY_ALLOW_SIGNUP=1
+# Take client addresses from a router that sends PROXY protocol v2:
+# RELAY_PROXY_PROTOCOL_FROM=192.168.1.23
 EOF
   umask 022
 fi

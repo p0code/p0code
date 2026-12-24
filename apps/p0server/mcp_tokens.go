@@ -48,7 +48,11 @@ func (s service) registerMcpTokens(mux *http.ServeMux) {
 			if ok, cookie := authorized(r, st); !ok || !cookie || !exactOrigin(r, st.Config) {
 				return errors.New("sign in again")
 			}
-			c, token := issue(st, label, false)
+			session := st.session(r)
+			if session == nil {
+				return errors.New("sign in again")
+			}
+			c, token := issueFor(st, *session, label)
 			st.Tokens[len(st.Tokens)-1].Hash = mcpHashPrefix + c.Hash
 			result.mcpClient = mcpClient{c.ID, label}
 			result.Token = token

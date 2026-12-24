@@ -120,8 +120,9 @@ routes. Leave the existing NPM listeners in place.
 
 The edge becomes a dependency for both services. Both backends see the
 edge IP as the client. Review IP-based access controls, bans and rate limits
-before switching. Do not allowlist the edge as a trusted end user. If retaining
-source addresses is required, use a separate public IP or transparent routing.
+before switching. Do not allowlist the edge as a trusted end user. NPM needs a separate
+public IP or transparent routing to retain source addresses. The relay can take them from
+the edge; see [Keep client addresses](#keep-client-addresses).
 
 1. Download the Compose file to an empty directory. Set the actual LAN addresses
    in a file named `.env`. Never use the public hostname as a backend or point
@@ -159,6 +160,27 @@ The router works with an existing relay installation. Updated relays add an
 HTTP-01 response marker for `hhh-relay doctor`. Older versions can appear as
 another service to a newer doctor. A host without NAT loopback may also fail
 the local check. Test from outside the LAN to confirm.
+
+### Keep client addresses
+
+Behind the edge every client has the same address, so they share one rate limit: a stranger's
+failed sign-ins can block everyone's. Set `RELAY_PROXY_PROTOCOL_FROM` to the address or CIDR
+range the edge connects from. The edge then sends the PROXY protocol v2 header and the relay
+uses the address in it. It is off by default.
+
+- **Relay and router in one Compose project.** Add the project network to `.env`, then run
+  `docker compose up -d` so both restart together.
+
+  ```sh
+  echo "RELAY_PROXY_PROTOCOL_FROM=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' p0code-relay_default)" >>.env
+  ```
+
+- **Separate hosts.** Set the edge host's address on both sides: in the `.env` beside
+  `shared-ip.yml`, and in the relay's settings.
+
+The relay refuses a connection from a listed address without the header, and ignores headers from
+any other address. List only the edge: anything listed can claim to be any client. Update the relay
+before setting this. An older relay does not understand the header and refuses every connection.
 
 ## Docker (GHCR)
 
@@ -295,6 +317,9 @@ one second and closes the live tunnel; a newer authenticated tunnel for a slug r
 - `ls` — list enrolled environments (slug, public key, creation time) as JSON.
 - `revoke <slug>` — remove an environment: its live tunnel closes and it can no longer
   authenticate.
+  Its slug stays reserved for the same environment key, because saved clients still trust that
+  hostname. `user rm` reserves slugs the same way.
+- `release <slug>` — give up that reservation, so any environment can enroll the slug.
 - `block <name-label>` — refuse one public tunnel name label, such as an abusive public tunnel
   `docs-abcdef`, without unlinking its environment. Live connections to it close within about a
   second. `unblock <name-label>` lifts it; `blocked` lists blocked labels as JSON. Bare `<slug>` and
@@ -339,22 +364,23 @@ route for agents and CI.
 
 ## Flags
 
-| Flag                | Environment variable       | Default                     |
-| ------------------- | -------------------------- | --------------------------- |
-| `--host`            | `RELAY_HOST`               | required for serve          |
-| `--state`           | `RELAY_STATE`              | `./relay-data/state.sqlite` |
-| `--bind-host`       | `RELAY_BIND_HOST`          | `0.0.0.0`                   |
-| `--tls-port`        | `RELAY_TLS_PORT`           | `443`                       |
-| `--http-port`       | `RELAY_HTTP_PORT`          | `80`                        |
-| `--cert-dir`        | `RELAY_CERT_DIR`           | `./relay-data/certs`        |
-| `--cert`, `--key`   | `RELAY_CERT`, `RELAY_KEY`  | ACME when omitted           |
-| `--email`           | `RELAY_ACME_EMAIL`         | optional ACME contact       |
-| `--directory-url`   | `RELAY_ACME_DIRECTORY_URL` | Let's Encrypt production    |
-| `--max-streams`     | `RELAY_MAX_STREAMS`        | `128` per tunnel            |
-| `--idle-timeout-ms` | `RELAY_IDLE_TIMEOUT_MS`    | `120000` per stream         |
-| `--public-hosts`    | `RELAY_PUBLIC_HOSTS=1`     | off                         |
-| `--public-domain`   | `RELAY_PUBLIC_DOMAIN`      | none (names use `--host`)   |
-| `--allow-signup`    | `RELAY_ALLOW_SIGNUP=1`     | off                         |
+| Flag                    | Environment variable        | Default                                        |
+| ----------------------- | --------------------------- | ---------------------------------------------- |
+| `--host`                | `RELAY_HOST`                | required for serve                             |
+| `--state`               | `RELAY_STATE`               | `./relay-data/state.sqlite`                    |
+| `--bind-host`           | `RELAY_BIND_HOST`           | `0.0.0.0`                                      |
+| `--tls-port`            | `RELAY_TLS_PORT`            | `443`                                          |
+| `--http-port`           | `RELAY_HTTP_PORT`           | `80`                                           |
+| `--cert-dir`            | `RELAY_CERT_DIR`            | `./relay-data/certs`                           |
+| `--cert`, `--key`       | `RELAY_CERT`, `RELAY_KEY`   | ACME when omitted                              |
+| `--email`               | `RELAY_ACME_EMAIL`          | optional ACME contact                          |
+| `--directory-url`       | `RELAY_ACME_DIRECTORY_URL`  | Let's Encrypt production                       |
+| `--max-streams`         | `RELAY_MAX_STREAMS`         | `128` per tunnel                               |
+| `--idle-timeout-ms`     | `RELAY_IDLE_TIMEOUT_MS`     | `120000` per stream                            |
+| `--public-hosts`        | `RELAY_PUBLIC_HOSTS=1`      | off                                            |
+| `--public-domain`       | `RELAY_PUBLIC_DOMAIN`       | none (names use `--host`)                      |
+| `--allow-signup`        | `RELAY_ALLOW_SIGNUP=1`      | off                                            |
+| `--proxy-protocol-from` | `RELAY_PROXY_PROTOCOL_FROM` | none; comma-separated addresses or CIDR ranges |
 
 ## Public hosts
 
@@ -375,9 +401,13 @@ by its slug; the relay keeps no registry.
   under `--host`.
 - **Visitor limits.** Every label except an environment's own `<slug>` is a visitor: each source IP
   (IPv6 clients share a /64) gets a burst of 100 new connections, refilled at 20 a second, with at
-  most 64 open. Quiet visitor streams are reaped after 15s. Every label is refused once a tunnel has
-  `min(16, floor(maxStreams/2))` streams left, so the owner's own clients still connect when a
-  tunnel is busy.
+  most 64 open. A visitor stream the environment has not answered closes after 15s; an answered one
+  gets `--idle-timeout-ms`. Visitors are refused once a tunnel has `min(16, floor(maxStreams/2))`
+  streams left. Only the environment's own `<slug>` uses those, and one source IP cannot open more
+  than the visitors' share there, so the owner still connects when a tunnel is busy.
+- **Changing the domain.** Each environment keeps the domain it first saw. After you add, change or
+  remove `--public-domain`, its public tunnels stay off and its relay status asks the owner to link
+  again. Its own host and ports keep working.
 - **Takedown.** `block <name-label>` kills one public tunnel name; `revoke <slug>` kills the whole
   environment.
 

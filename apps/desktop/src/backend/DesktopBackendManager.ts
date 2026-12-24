@@ -44,6 +44,9 @@ import * as DesktopBackendService from "./DesktopBackendService.ts";
 
 const INITIAL_RESTART_DELAY = Duration.millis(500);
 const MAX_RESTART_DELAY = Duration.seconds(10);
+// Several probes in a row, so one missed while the machine wakes or the server is busy is ignored.
+const SERVICE_HEALTH_INTERVAL = Duration.seconds(10);
+const SERVICE_HEALTH_FAILURE_LIMIT = 4;
 const MAX_PREFLIGHT_FAILURE_ATTEMPTS = 5;
 // Large state databases can take over a minute to become ready.
 const DEFAULT_BACKEND_READINESS_TIMEOUT = Duration.minutes(3);
@@ -1135,9 +1138,15 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                   }
                   const resolvedUrl = info.value.url ?? config.value.httpBaseUrl;
                   yield* markRunReady(resolvedUrl, info.value.pid);
-                  // Keep the attached run alive until GUI quit/stop interrupts it;
-                  // stopping this fiber detaches without killing the user service.
-                  return yield* Effect.never;
+                  // Interrupting this detaches without stopping the service, which only answers
+                  // probes: nothing else reports that a detached process is gone.
+                  let failures = 0;
+                  while (failures < SERVICE_HEALTH_FAILURE_LIMIT) {
+                    yield* Effect.sleep(SERVICE_HEALTH_INTERVAL);
+                    failures = (yield* driver.status).running ? 0 : failures + 1;
+                  }
+                  yield* finalizeRun("The local backend service stopped answering");
+                  return;
                 }
 
                 const reachable = yield* DesktopBackendService.probeBackendHealth(

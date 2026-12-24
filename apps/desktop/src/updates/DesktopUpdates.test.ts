@@ -88,7 +88,7 @@ describe("DesktopUpdates", () => {
         yield* flushCallbacks;
         const downloadedStates = harness.sentStates.length;
 
-        const result = yield* updates.check("poll");
+        const result = yield* updates.check("web-ui");
         assert.isTrue(result.checked);
 
         harness.emit("update-available", { version: "1.2.4" });
@@ -103,7 +103,7 @@ describe("DesktopUpdates", () => {
         ]);
         assert.equal(unchangedState.omittedReleaseCount, 0);
 
-        const nextResult = yield* updates.check("poll");
+        const nextResult = yield* updates.check("web-ui");
         assert.isTrue(nextResult.checked);
 
         harness.emit("update-available", { version: "1.2.5" });
@@ -161,15 +161,45 @@ describe("DesktopUpdates", () => {
         yield* TestClock.adjust("15 seconds");
         assert.equal(harness.checkCount(), 1);
 
-        yield* TestClock.adjust("23 hours");
+        // 15 seconds of the first day went to the startup delay; the poll still counts it.
+        yield* TestClock.adjust("86384 seconds");
         assert.equal(harness.checkCount(), 1);
 
-        yield* TestClock.adjust("1 hour");
+        yield* TestClock.adjust("1 second");
         assert.equal(harness.checkCount(), 2);
 
         harness.emit("resume");
         yield* TestClock.adjust("15 seconds");
         assert.equal(harness.checkCount(), 3);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("does not count a failed check as the day's check", () => {
+    let online = false;
+    const harness = makeHarness({
+      checkForUpdates: Effect.suspend(() =>
+        online
+          ? Effect.void
+          : Effect.fail(
+              new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
+                channel: null,
+                cause: new Error("net::ERR_INTERNET_DISCONNECTED"),
+              }),
+            ),
+      ),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* updates.check("startup");
+        online = true;
+        yield* updates.check("startup");
+        assert.equal(harness.checkCount(), 2);
+        yield* updates.check("startup");
+        assert.equal(harness.checkCount(), 2);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
