@@ -1,3 +1,4 @@
+# Copy .env.example to .env and set RELAY_HOST before running docker compose up.
 services:
   relay:
     # Pulled from GHCR by default; see compose.build.yml to build locally instead.
@@ -32,7 +33,7 @@ services:
       - "${RELAY_HTTP_BIND:-80}:80"
       - "${RELAY_TLS_BIND:-443}:443"
     environment:
-      RELAY_HOST: ${RELAY_HOST:?Set RELAY_HOST}
+      RELAY_HOST: ${RELAY_HOST:?Copy .env.example to .env and set RELAY_HOST to your relay hostname}
       RELAY_ACME_EMAIL: ${RELAY_ACME_EMAIL:-}
       RELAY_DEPLOY_SERVERS: ${RELAY_DEPLOY_SERVERS:-}
       RELAY_PUBLIC_HOSTS: ${RELAY_PUBLIC_HOSTS:-}
