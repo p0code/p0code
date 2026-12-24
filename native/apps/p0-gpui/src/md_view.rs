@@ -685,15 +685,18 @@ fn language_badge(language: &str, palette: &AppPalette, icon_color: Hsla) -> Any
         .into_any_element()
 }
 
-/// Colored mono text: syntax colors over the theme's code foreground.
-pub fn highlighted(language: &str, code: &str, palette: &AppPalette) -> StyledText {
+/// Mono text: `colors` over the theme's code foreground.
+fn colored_code(
+    code: &str,
+    colors: &[(std::ops::Range<usize>, Hsla)],
+    palette: &AppPalette,
+) -> StyledText {
     let syntax = if palette.dark {
         &p0_theme::SYNTAX_DARK
     } else {
         &p0_theme::SYNTAX_LIGHT
     };
     let fg: Hsla = gpui_kit::rgba(syntax.foreground).into();
-    let colors = crate::code_highlight::highlight(language, code, palette.dark);
     let run = |len, color| TextRun {
         len,
         font: mono_font(),
@@ -704,7 +707,7 @@ pub fn highlighted(language: &str, code: &str, palette: &AppPalette) -> StyledTe
     };
     let mut runs = Vec::new();
     let mut cursor = 0;
-    for (range, color) in colors.iter() {
+    for (range, color) in colors {
         if range.start > cursor {
             runs.push(run(range.start - cursor, fg));
         }
@@ -882,6 +885,34 @@ impl P0App {
         }))
     }
 
+    /// Code in its syntax colors, plain until they are worked out. `id` names the block.
+    pub(crate) fn highlighted(
+        &self,
+        id: &str,
+        language: &str,
+        code: &str,
+        palette: &AppPalette,
+        cx: &mut Context<Self>,
+    ) -> StyledText {
+        let (colors, job) = self
+            .highlights
+            .borrow_mut()
+            .get(id, language, code, palette.dark);
+        if let Some(job) = job {
+            let done = cx.background_executor().spawn(async move { job.run() });
+            cx.spawn(async move |this, cx| {
+                let done = done.await;
+                this.update(cx, |app, cx| {
+                    app.highlights.get_mut().finish(done);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+        colored_code(code, &colors, palette)
+    }
+
     /// A `.chat-markdown-codeblock`: language and actions above the highlighted code.
     fn code_block(
         &self,
@@ -903,7 +934,7 @@ impl P0App {
             .py(px(12.8))
             .text_size(px(CODE_SIZE))
             .line_height(px(CODE_LINE))
-            .child(highlighted(&lang, code, palette));
+            .child(self.highlighted(id, &lang, code, palette, cx));
         if !wrapped {
             pre = pre.whitespace_nowrap().overflow_x_scroll();
         }

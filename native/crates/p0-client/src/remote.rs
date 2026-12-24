@@ -14,7 +14,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use p0_protocol::{
     AccessTokenResponse, ExecutionEnvironmentDescriptor, ORCHESTRATION_PROTOCOL_VERSION,
@@ -483,14 +483,54 @@ impl EnvironmentStore {
     }
 
     pub fn list(&self) -> Vec<SavedEnvironment> {
-        self.read_catalog().environments
+        match self.read_catalog() {
+            Ok((catalog, _)) => catalog.environments,
+            Err(err) => {
+                tracing::warn!(error = %err, "cannot read the saved environments");
+                Vec::new()
+            }
+        }
     }
 
-    fn read_catalog(&self) -> Catalog {
-        std::fs::read_to_string(self.catalog_path())
+    /// The catalog and, when it could not be read in full, its bytes. The rows that can be read
+    /// stay usable. Fails when the file exists but cannot be opened.
+    fn read_catalog(&self) -> Result<(Catalog, Option<Vec<u8>>), ClientError> {
+        let raw = match std::fs::read(self.catalog_path()) {
+            Ok(raw) => raw,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((Catalog::default(), None));
+            }
+            Err(err) => return Err(err.into()),
+        };
+        if let Ok(catalog) = serde_json::from_slice(&raw) {
+            return Ok((catalog, None));
+        }
+        let rows = serde_json::from_slice::<serde_json::Value>(&raw)
             .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default()
+            .and_then(|value| value.get("environments")?.as_array().cloned())
+            .unwrap_or_default();
+        let catalog = Catalog {
+            version: 1,
+            environments: rows
+                .into_iter()
+                .filter_map(|row| serde_json::from_value(row).ok())
+                .collect(),
+        };
+        Ok((catalog, Some(raw)))
+    }
+
+    /// Reads the catalog to change it, keeping a copy of one that cannot be read in full: the
+    /// write that follows drops the rest.
+    fn catalog_to_change(&self) -> Result<Catalog, ClientError> {
+        let (catalog, unreadable) = self.read_catalog()?;
+        if let Some(raw) = unreadable {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default();
+            let copy = format!("catalog.unreadable-{}.json", now.as_millis());
+            write_private(&self.dir.join(copy), &raw)?;
+        }
+        Ok(catalog)
     }
 
     fn write_catalog(&self, catalog: &Catalog) -> Result<(), ClientError> {
@@ -503,7 +543,7 @@ impl EnvironmentStore {
     pub fn save(&self, paired: &PairedEnvironment, now_epoch_ms: u64) -> Result<(), ClientError> {
         let id = EnvironmentId::new(paired.descriptor.environment_id.clone());
         write_private(&self.token_path(&id), paired.access_token.as_bytes())?;
-        let mut catalog = self.read_catalog();
+        let mut catalog = self.catalog_to_change()?;
         catalog.version = 1;
         let saved = SavedEnvironment {
             environment_id: id.clone(),
@@ -535,7 +575,7 @@ impl EnvironmentStore {
     }
 
     pub fn set_enabled(&self, id: &EnvironmentId, enabled: bool) -> Result<(), ClientError> {
-        let mut catalog = self.read_catalog();
+        let mut catalog = self.catalog_to_change()?;
         if let Some(row) = catalog
             .environments
             .iter_mut()
@@ -548,7 +588,7 @@ impl EnvironmentStore {
 
     /// Forgets the server and wipes its token from disk.
     pub fn remove(&self, id: &EnvironmentId) -> Result<(), ClientError> {
-        let mut catalog = self.read_catalog();
+        let mut catalog = self.catalog_to_change()?;
         catalog.environments.retain(|row| &row.environment_id != id);
         self.write_catalog(&catalog)?;
         match std::fs::remove_file(self.token_path(id)) {
@@ -733,6 +773,46 @@ mod tests {
         assert!(store.list().is_empty());
         assert!(store.token(&id).is_none());
         assert!(!store.token_path(&id).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_catalog_that_cannot_be_read_in_full_is_copied_before_it_is_changed() {
+        let dir = std::env::temp_dir().join(format!("p0-remote-catalog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = EnvironmentStore::new(&dir);
+        let id = EnvironmentId::new("env-1");
+        let row = |id: &str, enabled: serde_json::Value| {
+            serde_json::json!({
+                "environmentId": id, "label": id, "httpBaseUrl": "https://box.example/",
+                "enabled": enabled, "addedAtEpochMs": 1
+            })
+        };
+        let rows = [row("env-1", true.into()), row("env-2", "sometimes".into())];
+        let raw = serde_json::json!({ "version": 2, "environments": rows }).to_string();
+        let copies = || -> Vec<String> {
+            std::fs::read_dir(&store.dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| path.to_string_lossy().contains("catalog.unreadable-"))
+                .map(|path| std::fs::read_to_string(path).unwrap())
+                .collect()
+        };
+
+        write_private(&store.catalog_path(), raw.as_bytes()).unwrap();
+        assert_eq!(store.list().len(), 1);
+        assert!(copies().is_empty(), "reading writes nothing");
+        store.set_enabled(&id, false).unwrap();
+        assert!(!store.list()[0].enabled);
+        assert_eq!(copies(), [raw]);
+        store.set_enabled(&id, true).unwrap();
+        assert_eq!(copies().len(), 1);
+
+        // One that is there and cannot be opened is not taken for an empty one.
+        std::fs::remove_file(store.catalog_path()).unwrap();
+        assert!(store.catalog_to_change().unwrap().environments.is_empty());
+        std::fs::create_dir(store.catalog_path()).unwrap();
+        assert!(store.catalog_to_change().is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

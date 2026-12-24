@@ -1,6 +1,7 @@
 //! Terminal drawer: `terminal.attach` output goes into a `TerminalEngine`; keys go back through
 //! `terminal.write`. The drawer hides without closing the session, as in the web app.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
@@ -9,10 +10,10 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
     div, px, rgb,
 };
+use p0_client::EnvKey;
+use p0_i18n::Key as Text;
 use p0_terminal::rpc::{TerminalAttachStreamEvent, TerminalSessionStatus};
-use p0_terminal::{
-    AlacrittyEngine, Cell, Key, Modifiers, ScreenSnapshot, TermColor, TerminalEngine, encode_key,
-};
+use p0_terminal::{AlacrittyEngine, Cell, Key, Modifiers, TermColor, TerminalEngine, encode_key};
 
 use crate::app::P0App;
 use crate::theme::AppPalette;
@@ -28,6 +29,58 @@ pub const DRAWER_HEIGHT: f32 = LINE_HEIGHT * DRAWER_ROWS as f32 + 28.0;
 pub struct TerminalShared {
     pub engine: AlacrittyEngine,
     pub status: Option<String>,
+    pub link: TerminalLink,
+    /// Something typed did not reach the shell, or may not have. Typing again clears it.
+    pub input_lost: bool,
+}
+
+impl TerminalShared {
+    /// Stops for good, saying why.
+    pub fn end(&mut self, why: String) {
+        self.link = TerminalLink::Ended;
+        self.status = Some(why);
+    }
+}
+
+/// How the drawer's screen is tied to the shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TerminalLink {
+    /// Asked for; typed text waits for the screen.
+    Opening,
+    Open,
+    Reconnecting,
+    Ended,
+}
+
+impl TerminalLink {
+    pub fn takes_input(self) -> bool {
+        matches!(self, Self::Opening | Self::Open)
+    }
+}
+
+/// A thread and its environment, which is what a drawer belongs to.
+pub type ThreadKey = (EnvKey, String);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DrawerStep {
+    Keep,
+    Close,
+    Attach,
+}
+
+/// What the drawer on screen has to do for the thread on screen, given the threads whose drawer
+/// is open. As on the web, each thread remembers its own.
+pub fn drawer_step(
+    drawer: Option<&ThreadKey>,
+    thread: Option<&ThreadKey>,
+    open: &HashSet<ThreadKey>,
+) -> DrawerStep {
+    match thread.filter(|thread| open.contains(thread)) {
+        Some(_) if drawer == thread => DrawerStep::Keep,
+        Some(_) => DrawerStep::Attach,
+        None if drawer.is_some() => DrawerStep::Close,
+        None => DrawerStep::Keep,
+    }
 }
 
 pub type SharedTerminal = Arc<Mutex<TerminalShared>>;
@@ -36,6 +89,8 @@ pub fn new_shared(cols: u16, rows: u16) -> SharedTerminal {
     Arc::new(Mutex::new(TerminalShared {
         engine: AlacrittyEngine::new(cols, rows),
         status: None,
+        link: TerminalLink::Opening,
+        input_lost: false,
     }))
 }
 
@@ -199,10 +254,25 @@ impl P0App {
         window: &gpui_kit::Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (screen, status): (ScreenSnapshot, Option<String>) = {
+        let (screen, status, link, input_lost) = {
             let term = shared.lock().unwrap();
-            (term.engine.snapshot(), term.status.clone())
+            (
+                term.engine.snapshot(),
+                term.status.clone(),
+                term.link,
+                term.input_lost,
+            )
         };
+        let connection = match link {
+            TerminalLink::Opening => Some(Text::Connecting),
+            TerminalLink::Reconnecting => Some(Text::Reconnecting),
+            TerminalLink::Open | TerminalLink::Ended => None,
+        };
+        let notes = input_lost
+            .then(|| self.i18n().tr("Terminal write failed").to_owned())
+            .into_iter()
+            .chain(connection.map(|text| self.i18n().get(text).to_owned()))
+            .chain(status);
         let configured = self
             .bridge()
             .server_settings()
@@ -218,7 +288,8 @@ impl P0App {
         grid.text_style().font_fallbacks =
             Some(gpui_kit::FontFallbacks::from_fonts(font.fallbacks));
         for (ix, cells) in screen.rows.iter().enumerate() {
-            let cursor = (screen.cursor.visible
+            let cursor = (link.takes_input()
+                && screen.cursor.visible
                 && screen.cursor.row as usize == ix
                 && focus.is_focused(window))
             .then_some(screen.cursor.col);
@@ -249,12 +320,12 @@ impl P0App {
                 }
             }))
             .on_click(cx.listener(|this, _, window, cx| this.focus_terminal(window, cx)));
-        if let Some(status) = status {
+        for note in notes {
             drawer = drawer.child(
                 div()
                     .text_xs()
                     .text_color(palette.muted_foreground)
-                    .child(SharedString::from(status)),
+                    .child(SharedString::from(note)),
             );
         }
         drawer.child(grid)
@@ -291,6 +362,27 @@ mod tests {
             Some(b"\x1bb".to_vec())
         );
         assert_eq!(key_bytes(&key("cmd-k", None), false), None);
+    }
+
+    #[test]
+    fn the_drawer_follows_the_thread_on_screen() {
+        let local = |id: &str| (EnvKey::Local, id.to_owned());
+        let (a, b) = (local("a"), local("b"));
+        let elsewhere = (
+            EnvKey::Remote(p0_client::EnvironmentId::new("env")),
+            "a".to_owned(),
+        );
+        let only_a = HashSet::from([a.clone()]);
+        let step = |drawer, thread, open| drawer_step(drawer, thread, open);
+
+        assert_eq!(step(None, Some(&a), &only_a), DrawerStep::Attach);
+        assert_eq!(step(Some(&a), Some(&a), &only_a), DrawerStep::Keep);
+        assert_eq!(step(Some(&a), Some(&b), &only_a), DrawerStep::Close);
+        assert_eq!(step(Some(&a), Some(&elsewhere), &only_a), DrawerStep::Close);
+        assert_eq!(step(Some(&a), None, &only_a), DrawerStep::Close);
+        assert_eq!(step(None, Some(&b), &only_a), DrawerStep::Keep);
+        let both = HashSet::from([a.clone(), b.clone()]);
+        assert_eq!(step(Some(&a), Some(&b), &both), DrawerStep::Attach);
     }
 
     #[test]

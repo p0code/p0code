@@ -4,6 +4,9 @@ use clap::Parser;
 
 use crate::home::{self, HomeEnv};
 
+/// Read once at startup and then removed, so no child process inherits it.
+pub const TOKEN_ENV: &str = "P0CODE_BEARER_TOKEN";
+
 #[derive(Debug, Clone, Parser)]
 #[command(name = "p0-gpui", about = "p0Code (GPUI): the native desktop client")]
 pub struct Cli {
@@ -18,7 +21,7 @@ pub struct Cli {
     pub url: Option<String>,
 
     /// Pre-issued bearer token (optional, used with --url).
-    #[arg(long, env = "P0CODE_BEARER_TOKEN")]
+    #[arg(long, env = TOKEN_ENV, hide_env_values = true)]
     pub token: Option<String>,
 
     /// Explicit path to the p0d binary.
@@ -41,6 +44,17 @@ pub struct Cli {
 }
 
 impl Cli {
+    /// Reads the arguments and environment, then takes the token out of the environment.
+    ///
+    /// # Safety
+    /// No other thread may exist yet: `std::env::remove_var` races with any read elsewhere.
+    pub unsafe fn from_process() -> Self {
+        let cli = Self::parse();
+        // SAFETY: the caller guarantees this is the only thread.
+        unsafe { std::env::remove_var(TOKEN_ENV) };
+        cli
+    }
+
     /// The userdata directory this run uses, once [`Cli::resolve_home`] has checked it.
     pub fn resolved_home(&self) -> PathBuf {
         self.home.clone().unwrap_or_else(|| {

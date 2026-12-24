@@ -367,6 +367,7 @@ fn apply_home_env(cmd: &mut Command, home_dir: &Path) {
         "T3CODE_THREAD_ID",
         "T3CODE_WORKTREE_PATH",
         "T3CODE_DEV_AUTH_TOKEN",
+        "P0CODE_BEARER_TOKEN",
         "T3CODE_BOOTSTRAP_FD",
     ] {
         cmd.env_remove(name);
@@ -578,15 +579,22 @@ fn dirs_home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Checkouts this binary runs from (dev builds): the first ancestor of the working directory and
-/// of the executable that holds `apps/p0d/go.mod`.
+/// The checkout this binary was built in. A debug build also takes the one it is run from.
 pub fn repo_roots() -> Vec<PathBuf> {
+    checkouts(
+        std::env::current_dir().ok(),
+        std::env::current_exe().ok().as_deref(),
+        cfg!(debug_assertions),
+    )
+}
+
+/// The first ancestor of each place that holds `apps/p0d/go.mod`. What is found there gets run,
+/// so a release build ignores the working directory, which can be anyone's repository.
+fn checkouts(cwd: Option<PathBuf>, exe: Option<&Path>, debug_build: bool) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     let starts = [
-        std::env::current_dir().ok(),
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(Path::to_path_buf)),
+        cwd.filter(|_| debug_build),
+        exe.and_then(Path::parent).map(Path::to_path_buf),
     ];
     for start in starts.into_iter().flatten() {
         if let Some(root) = start
@@ -768,6 +776,24 @@ mod tests {
     }
 
     #[test]
+    fn only_a_debug_build_looks_for_a_checkout_in_the_working_directory() {
+        let base = std::env::temp_dir().join(format!("p0-checkouts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let [ours, other] = ["ours", "other"].map(|name| {
+            let root = base.join(name);
+            std::fs::create_dir_all(root.join("apps/p0d")).unwrap();
+            std::fs::write(root.join("apps/p0d/go.mod"), "module p0d\n").unwrap();
+            root
+        });
+        let exe = ours.join("native/target/release/p0-gpui");
+        let cwd = Some(other.join("docs"));
+        let release = checkouts(cwd.clone(), Some(&exe), false);
+        assert_eq!(release, std::slice::from_ref(&ours));
+        assert_eq!(checkouts(cwd, Some(&exe), true), [other, ours]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn candidates_prefer_this_app_and_read_the_main_one_last() {
         let exe = Path::new("/opt/p0code/p0-gpui");
         let roots = vec![PathBuf::from("/src/p0code")];
@@ -850,7 +876,9 @@ mod tests {
     #[test]
     fn what_p0d_starts_gets_this_home_not_an_inherited_one() {
         let mut cmd = Command::new("p0d");
-        cmd.env("P0CODE_HOME", "/main").env("T3CODE_THREAD_ID", "t");
+        cmd.env("P0CODE_HOME", "/main")
+            .env("T3CODE_THREAD_ID", "t")
+            .env("P0CODE_BEARER_TOKEN", "token");
         apply_home_env(&mut cmd, Path::new("/n/.p0code-gpui/userdata"));
         let envs: std::collections::HashMap<_, _> = cmd
             .as_std()
@@ -861,6 +889,7 @@ mod tests {
             assert_eq!(envs[name], Some(Path::new("/n/.p0code-gpui")), "{name}");
         }
         assert_eq!(envs["T3CODE_THREAD_ID"], None);
+        assert_eq!(envs["P0CODE_BEARER_TOKEN"], None);
     }
 
     #[test]

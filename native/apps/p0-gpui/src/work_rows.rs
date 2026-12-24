@@ -14,7 +14,7 @@ use p0_protocol::{
 
 use crate::app::P0App;
 use crate::feed::{format_time, truncate_chars};
-use crate::md_view::{BODY_LINE, BODY_SIZE, MdStyle, highlighted};
+use crate::md_view::{BODY_LINE, BODY_SIZE, MdStyle};
 use crate::motion;
 use crate::theme::AppPalette;
 use crate::thread_links::Resolved;
@@ -515,8 +515,8 @@ impl P0App {
             TurnItem::CommandExecution { input, output, .. } => {
                 expandable = true;
                 detail = expanded.then(|| {
-                    let mut panel =
-                        detail_panel(&id).child(highlighted("sh", input.trim_end(), palette));
+                    let command = self.highlighted(&id, "sh", input.trim_end(), palette, cx);
+                    let mut panel = detail_panel(&id).child(command);
                     if let Some(out) = output.as_deref().filter(|o| !o.trim().is_empty()) {
                         panel = panel.child(text_block(out, palette.secondary_label));
                     }

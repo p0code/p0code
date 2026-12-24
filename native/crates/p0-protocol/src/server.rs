@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::auth::{ExecutionEnvironmentDescriptor, ServerAuthDescriptor};
-use crate::usage::{UsageLimitSources, UsageLimits, lenient_option};
+use crate::usage::{
+    UsageLimitSources, UsageLimits, lenient_option, lenient_optional_vec, lenient_vec,
+};
 
 pub const RPC_SERVER_PROBE: &str = "server.probe";
 pub const RPC_SERVER_GET_CONFIG: &str = "server.getConfig";
@@ -180,7 +182,11 @@ pub struct ServerProvider {
     pub message: Option<String>,
     #[serde(default)]
     pub availability: Option<String>,
-    #[serde(rename = "supportedRuntimeModes", default)]
+    #[serde(
+        rename = "supportedRuntimeModes",
+        default,
+        deserialize_with = "lenient_optional_vec"
+    )]
     pub supported_runtime_modes: Option<Vec<RuntimeMode>>,
     #[serde(default)]
     pub models: Vec<ServerProviderModel>,
@@ -386,7 +392,7 @@ pub type ServerRemoveKeybindingInput = KeybindingReplaceTarget;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ServerKeybindingMutationResult {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub keybindings: Vec<ResolvedKeybindingRule>,
     #[serde(default)]
     pub issues: Vec<Value>,
@@ -618,7 +624,7 @@ pub struct ScheduledTask {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScheduledTaskListResult {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub tasks: Vec<ScheduledTask>,
     #[serde(rename = "timeZone", default)]
     pub time_zone: Option<String>,
@@ -716,15 +722,15 @@ pub struct ServerConfig {
     /// Where a project started from a name is made; absent when the server cannot offer that.
     #[serde(rename = "newProjectsRoot", default)]
     pub new_projects_root: Option<String>,
-    #[serde(rename = "directEndpoints", default)]
+    #[serde(rename = "directEndpoints", default, deserialize_with = "lenient_vec")]
     pub direct_endpoints: Vec<ServerDirectEndpoint>,
     #[serde(rename = "keybindingsConfigPath", default)]
     pub keybindings_config_path: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub keybindings: Vec<ResolvedKeybindingRule>,
     #[serde(default)]
     pub issues: Vec<Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub providers: Vec<ServerProvider>,
     #[serde(rename = "serverTime", default)]
     pub server_time: Option<String>,
@@ -768,6 +774,7 @@ pub enum ServerConfigEvent {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProviderStatuses {
+    #[serde(deserialize_with = "lenient_vec")]
     pub providers: Vec<ServerProvider>,
 }
 
@@ -778,6 +785,7 @@ pub struct SettingsUpdated {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct KeybindingsUpdated {
+    #[serde(deserialize_with = "lenient_vec")]
     pub keybindings: Vec<ResolvedKeybindingRule>,
     #[serde(default)]
     pub issues: Vec<Value>,
@@ -850,6 +858,59 @@ mod config_event_tests {
         event(json!({"version": 1, "type": "somethingNewer", "payload": {}}))
             .apply(&mut config, &mut settings);
         assert_eq!(config.unwrap().providers.len(), 1);
+    }
+
+    #[test]
+    fn an_entry_of_a_newer_shape_does_not_lose_the_event() {
+        let event = |value| serde_json::from_value::<ServerConfigEvent>(value).unwrap();
+        let providers = json!([
+            {"instanceId": "codex", "driver": "codex", "status": "ready",
+             "supportedRuntimeModes": ["auto", {"newer": true}]},
+            {"instanceId": "next", "driver": "next", "status": {"newer": true}},
+        ]);
+        let rule = |command| {
+            json!({"command": command, "shortcut": {"key": "k", "metaKey": false,
+                "ctrlKey": false, "shiftKey": false, "altKey": false, "modKey": true}})
+        };
+        let keybindings = json!([rule("chat.new"), {"command": "next", "chord": ["k", "n"]}]);
+        let (mut config, mut settings) = (None, None);
+        event(json!({"version": 1, "type": "snapshot", "config": {
+            "environment": {"environmentId": "e", "label": "box", "serverVersion": "1.0.0",
+                "platform": {"os": "linux", "arch": "x64"}},
+            "auth": {"policy": "desktop-managed-local", "bootstrapMethods": [],
+                "sessionMethods": [], "sessionCookieName": "s"},
+            "cwd": "/", "providers": providers, "keybindings": keybindings,
+            "directEndpoints": [{"httpBaseUrl": "http://box"}, {"newer": true}],
+        }}))
+        .apply(&mut config, &mut settings);
+        let read = config.as_ref().unwrap();
+        assert_eq!(read.providers.len(), 1);
+        assert_eq!(
+            read.providers[0].supported_runtime_modes,
+            Some(vec![RuntimeMode::Auto])
+        );
+        assert_eq!(read.keybindings.len(), 1);
+        assert_eq!(read.direct_endpoints.len(), 1);
+
+        event(json!({"type": "providerStatuses", "payload": {"providers": providers}}))
+            .apply(&mut config, &mut settings);
+        event(
+            json!({"type": "keybindingsUpdated", "payload": {"keybindings":
+            [rule("chat.new"), rule("chat.stop"), {"newer": true}]}}),
+        )
+        .apply(&mut config, &mut settings);
+        let read = config.unwrap();
+        assert_eq!((read.providers.len(), read.keybindings.len()), (1, 2));
+
+        let saved: ServerKeybindingMutationResult =
+            serde_json::from_value(json!({"keybindings": keybindings, "issues": []})).unwrap();
+        assert_eq!(saved.keybindings.len(), 1);
+        let tasks: ScheduledTaskListResult = serde_json::from_value(json!({"tasks": [
+            {"id": "t", "title": "T", "prompt": "p", "enabled": true, "projectId": "p"},
+            {"id": "newer"},
+        ]}))
+        .unwrap();
+        assert_eq!(tasks.tasks.len(), 1);
     }
 }
 

@@ -431,11 +431,11 @@ impl LocalPrefs {
         let Some(path) = &self.file else {
             return;
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Ok(raw) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, raw);
+        let result = serde_json::to_vec_pretty(self)
+            .map_err(std::io::Error::from)
+            .and_then(|raw| crate::home::replace_file(path, &raw));
+        if let Err(error) = result {
+            tracing::warn!(%error, "Cannot save preferences");
         }
     }
 }
@@ -537,6 +537,28 @@ mod tests {
         fresh.save();
         assert!(load("fresh").sidebar_hidden);
         assert!(!load("other").sidebar_hidden);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preferences_are_replaced_whole_not_rewritten_in_place() {
+        use std::io::Read as _;
+
+        let dir = std::env::temp_dir().join(format!("p0-prefs-whole-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join(PREFS_FILE);
+        let mut prefs = LocalPrefs::load_from(file.clone(), None);
+        prefs.save();
+        let before = std::fs::read_to_string(&file).unwrap();
+        let mut old = std::fs::File::open(&file).unwrap();
+
+        prefs.sidebar_hidden = true;
+        prefs.save();
+        let mut kept = String::new();
+        old.read_to_string(&mut kept).unwrap();
+        assert_eq!(kept, before);
+        assert!(LocalPrefs::load_from(file, None).sidebar_hidden);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

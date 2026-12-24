@@ -133,6 +133,26 @@ impl AttachmentTray {
             .collect()
     }
 
+    /// Shows `file`; it joins the saved draft once it is on disk ([`Self::written`]).
+    fn queue(&mut self, file: &DraftFile, preview: Option<Preview>) -> Uuid {
+        let id = Uuid::new_v4();
+        self.items.push(Pending {
+            id,
+            name: file.name.clone(),
+            size: human_size(file.size),
+            preview,
+            file: None,
+            upload: Upload::Uploading,
+        });
+        id
+    }
+
+    /// `false` when the item is gone, so its file has no owner.
+    fn written(&mut self, id: Uuid, file: &DraftFile) -> bool {
+        let item = self.items.iter_mut().find(|item| item.id == id);
+        item.map(|item| item.file = Some(file.clone())).is_some()
+    }
+
     pub(crate) fn has_items(&self) -> bool {
         !self.items.is_empty()
     }
@@ -161,6 +181,18 @@ impl AttachmentTray {
     pub fn clear(&mut self) {
         self.items.clear();
     }
+}
+
+fn write_draft_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(path.parent().expect("attachment directory"))?;
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    std::io::Write::write_all(&mut options.open(path)?, bytes)
 }
 
 pub(crate) fn human_size(bytes: u64) -> String {
@@ -243,30 +275,43 @@ impl P0App {
             mime,
             size,
         };
-        let path = self.attachment_path(file.id);
-        let saved = (|| -> std::io::Result<()> {
-            std::fs::create_dir_all(path.parent().expect("attachment directory"))?;
-            let mut options = std::fs::OpenOptions::new();
-            options.create_new(true).write(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt as _;
-                options.mode(0o600);
-            }
-            std::io::Write::write_all(&mut options.open(&path)?, &bytes)
-        })();
-        if let Err(error) = saved {
-            let _ = std::fs::remove_file(path);
-            self.bridge.set_notice(error.to_string());
-            return;
-        }
         let env = self.composer_env().clone();
-        let Some(id) = self.queue_draft_file(&key, file.clone(), preview) else {
-            let _ = std::fs::remove_file(path);
+        let Some(tray) = self.attachment_tray_for(&key) else {
             return;
         };
-        self.save_composer_draft(cx);
-        self.upload_draft_file(key, env, id, file, bytes, cx);
+        let id = tray.queue(&file, preview);
+        cx.notify();
+        let path = self.attachment_path(file.id);
+        let write = cx.background_executor().spawn({
+            let path = path.clone();
+            async move { write_draft_file(&path, &bytes).map(|()| bytes) }
+        });
+        cx.spawn(async move |this, cx| {
+            let written = write.await;
+            this.update(cx, |app, cx| {
+                let tray = app.attachment_tray_for(&key);
+                match written {
+                    Ok(bytes) if tray.is_some_and(|tray| tray.written(id, &file)) => {
+                        app.save_draft_files(&key, cx);
+                        app.upload_draft_file(key, env, id, file, bytes, cx);
+                    }
+                    // Removed, sent or discarded meanwhile.
+                    Ok(_) => {
+                        let _ = std::fs::remove_file(path);
+                    }
+                    Err(error) => {
+                        let _ = std::fs::remove_file(path);
+                        if let Some(tray) = app.attachment_tray_for(&key) {
+                            tray.items.retain(|item| item.id != id);
+                        }
+                        app.bridge.set_notice(error.to_string());
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn queue_draft_file(
@@ -276,15 +321,8 @@ impl P0App {
         preview: Option<Preview>,
     ) -> Option<Uuid> {
         let tray = self.attachment_tray_for(key)?;
-        let id = Uuid::new_v4();
-        tray.items.push(Pending {
-            id,
-            name: file.name.clone(),
-            size: human_size(file.size),
-            preview,
-            file: Some(file),
-            upload: Upload::Uploading,
-        });
+        let id = tray.queue(&file, preview);
+        tray.written(id, &file);
         Some(id)
     }
 
@@ -503,7 +541,6 @@ impl P0App {
         let (mut has_tiles, mut has_chips) = (false, false);
         for item in &tray.items {
             let id = item.id;
-            let file_id = item.file.as_ref().map(|file| file.id);
             let failed = matches!(item.upload, Upload::Failed(_));
             let status = match &item.upload {
                 Upload::Uploading => Some(self.i18n.tr("Uploading…").to_owned()),
@@ -518,10 +555,11 @@ impl P0App {
                     if this.is_launching() {
                         return;
                     }
-                    this.attachments.items.retain(|p| p.id != id);
+                    let removed = this.attachments.items.extract_if(.., |p| p.id == id);
+                    let file = removed.filter_map(|p| p.file).next();
                     this.save_composer_draft(cx);
-                    if let Some(file_id) = file_id {
-                        let _ = std::fs::remove_file(this.attachment_path(file_id));
+                    if let Some(file) = file {
+                        let _ = std::fs::remove_file(this.attachment_path(file.id));
                     }
                     cx.notify();
                 }));
@@ -660,6 +698,26 @@ mod tests {
         assert_eq!(human_size(12), "12 B");
         assert_eq!(human_size(1500), "2 KB");
         assert_eq!(human_size(3 * 1024 * 1024), "3.0 MB");
+    }
+
+    #[test]
+    fn a_file_joins_the_saved_draft_once_it_is_on_disk() {
+        let file = DraftFile {
+            id: Uuid::new_v4(),
+            name: "a.txt".into(),
+            mime: "text/plain".into(),
+            size: 1,
+        };
+        let mut tray = AttachmentTray::default();
+        let id = tray.queue(&file, None);
+        assert!(tray.has_items() && tray.blocks_send());
+        assert!(tray.files().is_empty());
+        assert!(tray.written(id, &file));
+        assert_eq!(tray.files(), std::slice::from_ref(&file));
+
+        let removed = tray.queue(&file, None);
+        tray.items.retain(|item| item.id != removed);
+        assert!(!tray.written(removed, &file), "nobody owns the file now");
     }
 
     #[test]
