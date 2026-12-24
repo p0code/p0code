@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -107,6 +108,8 @@ type service struct {
 	run     command
 	metrics *metrics
 	builds  *builds
+	// Last known port per container ID, for snippet; nil keeps nothing.
+	routes *sync.Map
 	// Called before a build reports ready; nil skips the wait (tests).
 	awaitHTTPS func(url string) bool
 }
@@ -128,7 +131,7 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 	}
 	if st.Config.Admin != "" {
 		redirect(&routes, st.Config, st.Config.Admin)
-		fmt.Fprintf(&routes, "%s {\n reverse_proxy %s {\n  header_up -X-P0s-*\n }\n}\n", strings.TrimPrefix(st.Config.url(st.Config.Admin), "https://"), s.listen)
+		fmt.Fprintf(&routes, "%s {\n reverse_proxy %s {\n  header_up -X-P0s-*\n  header_up X-Real-IP {remote_host}\n }\n}\n", strings.TrimPrefix(st.Config.url(st.Config.Admin), "https://"), s.listen)
 	}
 	names := make([]string, 0, len(st.Apps))
 	for name := range st.Apps {
@@ -146,10 +149,7 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 		fmt.Fprintf(&routes, "%s {\n", address)
 		port := 0
 		if name != unavailable {
-			c, err := s.docker.inspect(ctx, name, a.ID)
-			if err == nil && c.State.Status == "running" {
-				port = c.port(a.Current.Port)
-			}
+			port = s.routePort(ctx, name, a)
 		}
 		if port != 0 {
 			if !a.AnalyticsSince.IsZero() {
@@ -175,9 +175,11 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
   }
 `, s.listen, name, s.listen, name)
 			}
+			// Caddy 2.6 reads an empty replacement as "set the header to the pattern".
+			// $9 names no group, so it expands to nothing on every version.
 			fmt.Fprintf(&routes, `  reverse_proxy 127.0.0.1:%d {
-   header_up Cookie "(^|;[ \t]*)__Host-p0s(-app|-flow|-oauth)?[ \t]*=[^;]*" ""
-   header_down Set-Cookie "^[ \t]*__Host-p0s(-app|-flow|-oauth)?[ \t]*=.*$" ""
+   header_up Cookie "(^|;[ \t]*)__Host-p0s(-app|-flow|-oauth)?[ \t]*=[^;]*" "$9"
+   header_down Set-Cookie "^[ \t]*__Host-p0s(-app|-flow|-oauth)?[ \t]*=.*$" "$9"
   }
  }
 `, port)
@@ -187,6 +189,36 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 		routes.WriteString("}\n")
 	}
 	return []byte(routes.String())
+}
+
+const routeGrace = time.Minute
+
+type knownRoute struct {
+	port int
+	seen time.Time
+}
+
+// Returns the port to route to, or 0. When Docker cannot answer, a route lasts for
+// routeGrace, and only on a port Docker will not hand to another container meanwhile.
+func (s service) routePort(ctx context.Context, name string, a app) int {
+	c, err := s.docker.inspect(ctx, name, a.ID)
+	if s.routes != nil && err != nil && !errors.Is(err, errNoContainer) {
+		if last, ok := s.routes.Load(a.ID); ok && time.Since(last.(knownRoute).seen) < routeGrace {
+			return last.(knownRoute).port
+		}
+	}
+	port := 0
+	if err == nil && c.State.Status == "running" {
+		port = c.port(a.Current.Port)
+	}
+	if s.routes != nil {
+		if port != 0 && (a.Current.HostPort != 0 || port >= firstAppPort && port <= lastAppPort) {
+			s.routes.Store(a.ID, knownRoute{port, time.Now()})
+		} else {
+			s.routes.Delete(a.ID)
+		}
+	}
+	return port
 }
 
 func (s service) caddy(ctx context.Context, st *state, action string) error {
@@ -420,6 +452,18 @@ func (s service) setEnv(ctx context.Context, st *state, name string, env map[str
 	return s.change(ctx, st, name, "replace", a)
 }
 
+// Fixed host ports a deployment or rollback may publish. A rollback revision has no container.
+func (st *state) fixedPorts() map[int]bool {
+	ports := map[int]bool{}
+	for _, a := range st.Apps {
+		ports[a.Current.HostPort] = true
+		if a.Previous != nil {
+			ports[a.Previous.HostPort] = true
+		}
+	}
+	return ports
+}
+
 func (a *app) record(action string) {
 	a.History = append(slices.Clone(a.History), event{Action: action, Image: a.Current.Image, At: time.Now().UTC()})
 	if extra := len(a.History) - 20; extra > 0 {
@@ -433,11 +477,15 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 	if label == "" {
 		label = action
 	}
-	var wasRunning, changed, quiesced bool
+	var wasRunning, changed, quiesced, gone bool
 	var created, marker string
 	if exists {
 		c, err := s.docker.inspect(ctx, name, old.ID)
-		if err != nil {
+		gone = errors.Is(err, errNoContainer)
+		if gone && action != "replace" && action != "remove" {
+			return errors.New("This app's container was deleted from Docker. Redeploy the app to recreate it.")
+		}
+		if err != nil && !gone {
 			return err
 		}
 		wasRunning = c.State.Status == "running" || c.State.Status == "restarting"
@@ -493,7 +541,7 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		}
 		err = st.prepareApp(name, next.Subdomain, func() error {
 			var createErr error
-			created, createErr = s.docker.create(ctx, s.store.dir, name, next)
+			created, createErr = s.docker.create(ctx, s.store.dir, name, next, st.fixedPorts())
 			if createErr != nil {
 				return createErr
 			}
@@ -535,7 +583,7 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 	if marker != "" {
 		os.Remove(marker)
 	}
-	if exists && (action == "replace" || action == "remove") {
+	if exists && !gone && (action == "replace" || action == "remove") {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		if cleanupErr := s.docker.mutate(cleanup, "rm", old.ID); cleanupErr != nil {

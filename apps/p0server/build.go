@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -577,6 +578,9 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 	input.Close()
 	if err != nil {
 		message := "The project could not be built. Check the build output below, fix the error and deploy again."
+		if bytes.Contains(out, []byte("unknown flag: --progress")) || bytes.Contains(out, []byte("buildx component is missing")) {
+			message = "This server cannot build projects because Docker's buildx plugin is missing. On the server, run: sudo apt-get install docker-buildx (docker-buildx-plugin if Docker came from Docker's own repository). Then deploy again."
+		}
 		if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.DeadlineExceeded) {
 			message = cause.Error()
 		}

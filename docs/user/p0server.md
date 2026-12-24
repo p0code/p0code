@@ -18,7 +18,7 @@ The one-line installer selects your CPU architecture and verifies the release ar
 curl -fsSL https://github.com/p0code/p0code/releases/latest/download/p0s-install.sh | sudo sh
 ```
 
-The installer installs Docker and Caddy from Ubuntu's packages if missing, creates the service user and private state directory, adds the Caddy snippet import, and starts p0server at boot. On a box with an existing Caddyfile, it preserves your sites. Caddy's local admin endpoint must be enabled. The service user needs read access to the main Caddyfile and its imports.
+The installer installs Docker, its buildx plugin and Caddy from Ubuntu's packages if missing, creates the service user and private state directory, adds the Caddy snippet import, and starts p0server at boot. On a box with an existing Caddyfile, it preserves your sites. Caddy's local admin endpoint must be enabled. The service user needs read access to the main Caddyfile and its imports.
 
 Release assets are named `p0s-linux-amd64.tar.gz` and `p0s-linux-arm64.tar.gz`, each with a `.sha256` file. Older p0code releases do not include p0server. If the latest stable release has no installer yet, download `p0s-install.sh` from a [release containing p0server assets](https://github.com/p0code/p0code/releases), then run `sudo sh p0s-install.sh --version TAG` with that release's full tag, including any nightly suffix. No Go, Node or repo checkout is needed on the VPS.
 
@@ -35,7 +35,7 @@ Open the printed `https://deploy.apps.example.com/login` URL and enter the code.
 
 After signing in, run `sudo -u p0server p0s connect` to link p0code. Its secret line belongs in **Settings → Deploy → Add → Your server (p0server)**. Anyone holding it can control Docker on this VPS; save it only in trusted clients. Revoke a lost line with `p0s token list` and `p0s token revoke ID`, running both as the service user.
 
-The service listens on `127.0.0.1:3780`. It owns `/etc/caddy/conf.d/p0server.caddy` and validates and reloads the main Caddyfile when routes change. Changing the base domain updates every app address and ends browser sessions. To disable TLS, first clear the admin subdomain with `sudo -u p0server p0s config set admin-subdomain ''`.
+The service listens on `127.0.0.1:3780`. It owns `/etc/caddy/conf.d/p0server.caddy` and validates and reloads the main Caddyfile when routes change. Changing the base domain, TLS or admin subdomain ends browser sessions, and changing the base domain also updates every app address. Deploy and MCP tokens keep working. To disable TLS, first clear the admin subdomain with `sudo -u p0server p0s config set admin-subdomain ''`.
 
 ### Build from source
 
@@ -72,6 +72,13 @@ Remote updates require the installed systemd service and its default state direc
 
 Downloads have time limits, and an interrupted updater records failure and clears its request through a systemd cleanup step. If the machine loses power during installation or the panel does not recover, check `sudo systemctl status p0server p0server-update.path --no-pager` and the updater journal, then rerun the installer from a working release. If a storage fault prevents the updater from saving its result, repair the storage first and rerun the installer. A corrupt or interrupted last result can be retried from p0code once the service is healthy.
 
+### After updating from an older release
+
+Routes and the systemd unit are corrected when the new release starts. Two things need you:
+
+- **Redeploy each app once.** Older releases let Docker pick a new local port for an app every time Docker started, so after a reboot an app's address could briefly reach a different app, even one that requires sign-in. Apps deployed from this release on keep their port. To find apps that still need it, run `sudo docker ps -a --filter label=dev.p0code.deploy.app --format '{{.Names}} {{.Ports}}'` and look for ports of 32768 or above. Redeploy stopped apps too, and open an app's page and choose **Redeploy** rather than **Restart**.
+- **Install buildx if builds report that it is missing.** The first update started from p0code still runs the previous installer, which does not add it. Run `sudo apt-get install docker-buildx`, or `docker-buildx-plugin` if Docker came from Docker's own repository. Rerunning the installer also adds it.
+
 ## Check the service
 
 ```sh
@@ -83,7 +90,7 @@ sudo -u p0server caddy validate --config /etc/caddy/Caddyfile --adapter caddyfil
 curl -fsS http://127.0.0.1:3780/login >/dev/null
 ```
 
-If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
+p0server keeps running while Docker or Caddy is stopped and picks up again when they return. If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
 
 The unit restricts filesystem writes to its state directory, its Caddy snippet and private temporary files. Docker access still gives administrators effective root control of the VPS. Custom state or Caddy snippet paths also need a systemd override for `ReadWritePaths`; Caddy imports under home directories are hidden from the service.
 
@@ -114,7 +121,7 @@ Point an A or AAAA record at the server, or point a CNAME at the app’s generat
 
 The generated address stays active. All domains use the same app and sign-in policy. Only a signed-in portal user can change these routes. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
 
-The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
+The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. If Docker briefly stops answering, running apps keep their routes for up to a minute. If an app's container was deleted outside p0server, choose **Redeploy** to recreate it, or **Remove**. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
 
 ## Deploy from p0code
 
@@ -159,7 +166,7 @@ API tokens can deploy and control apps. Containers, sites, server statistics and
 
 ## Sign into the panel with OAuth
 
-Set up a provider as described below, then add accounts under **Settings → Panel administrators**: verified emails, or GitHub usernames. The sign-in page then offers the provider as well as a pair code. There are no roles: every administrator has full control. The app visitor list never grants panel access, and an empty administrator list means pair codes only. Removing an administrator ends their sessions and revokes the MCP and deploy tokens they created while signed in with the provider. Tokens made earlier, or from a pair-code session, are not tied to a person: check them with `p0s token list`. Pair codes keep working if the provider breaks.
+Set up a provider as described below, then add accounts under **Settings → Panel administrators**: verified emails, or GitHub usernames. The sign-in page then offers the provider as well as a pair code. There are no roles: every administrator has full control. The app visitor list never grants panel access, and an empty administrator list means pair codes only. Removing an administrator ends their sessions and revokes the MCP and deploy tokens they created while signed in with the provider. Tokens made from a pair-code session or over SSH are not tied to a person, and neither are MCP tokens made before this was recorded. They keep working after an administrator is removed. `p0s token list` shows each token's owner, or `no known owner`; revoke the ones you no longer trust. Pair codes keep working if the provider breaks.
 
 ## Require sign-in for an app
 

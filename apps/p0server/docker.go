@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,13 +48,16 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.WaitDelay = 2 * time.Second
-	out := tailBuffer{limit: 2 << 20}
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if bin == "caddy" && args[0] == "adapt" {
-		cmd.Stderr = nil
+	out, diagnostics := tailBuffer{limit: 2 << 20}, tailBuffer{limit: 64 << 10}
+	cmd.Stdout, cmd.Stderr = &out, &diagnostics
+	if bin == "docker" && args[0] == "logs" {
+		cmd.Stderr = &out
 	}
-	err := cmd.Run()
-	return out.data, err
+	// A successful command may still warn, and callers parse the result as an ID or JSON.
+	if err := cmd.Run(); err != nil {
+		return append(out.data, diagnostics.data...), err
+	}
+	return out.data, nil
 }
 
 type docker struct {
@@ -76,7 +83,10 @@ type container struct {
 			}
 		}
 	}
-	Config          struct{ Labels map[string]string }
+	Config     struct{ Labels map[string]string }
+	HostConfig struct {
+		PortBindings map[string][]struct{ HostPort string }
+	}
 	NetworkSettings struct {
 		Ports map[string][]struct{ HostIP, HostPort string }
 	}
@@ -105,6 +115,8 @@ func (d docker) call(ctx context.Context, args ...string) ([]byte, error) {
 		message := strings.ToLower(string(out))
 		entrypointFailure := strings.Contains(message, "exec:") || strings.Contains(message, "exec ") || strings.Contains(message, "executable file")
 		switch {
+		case strings.Contains(message, "no such container"):
+			return out, errNoContainer
 		case strings.Contains(message, "no space left"), strings.Contains(message, "disk quota exceeded"):
 			return out, errors.New("Docker ran out of disk space. Free space on the server and deploy again.")
 		case strings.Contains(message, "cannot connect"), strings.Contains(message, "is the docker daemon running"):
@@ -213,7 +225,58 @@ func (d docker) inspectImage(ctx context.Context, image string, r *revision) err
 	return nil
 }
 
-func (d docker) create(ctx context.Context, dir, name string, a app) (string, error) {
+// Below Linux's default ephemeral range, so neither Docker nor an outgoing connection takes one.
+const firstAppPort, lastAppPort = 20000, 29999
+
+// Held from choosing a port until Docker lists the container that claims it.
+var portMu sync.Mutex
+
+// Docker gives a container with no explicit host port a new one on every start, which could
+// point another app's route at it after a reboot. Stopped containers keep their claim.
+func (d docker) freePort(ctx context.Context, reserved map[int]bool) (int, error) {
+	out, err := d.call(ctx, "ps", "--all", "--no-trunc", "--quiet")
+	if err != nil {
+		return 0, err
+	}
+	claimed := maps.Clone(reserved)
+	if claimed == nil {
+		claimed = map[int]bool{}
+	}
+	for _, id := range strings.Fields(string(out)) {
+		out, err := d.call(ctx, "container", "inspect", "--", id)
+		if errors.Is(err, errNoContainer) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		var all []container
+		if json.Unmarshal(out, &all) != nil || len(all) != 1 {
+			return 0, errors.New("invalid Docker inspect response")
+		}
+		for _, bindings := range all[0].HostConfig.PortBindings {
+			for _, b := range bindings {
+				port, _ := strconv.Atoi(b.HostPort)
+				claimed[port] = true
+			}
+		}
+	}
+	const count = lastAppPort - firstAppPort + 1
+	start := rand.IntN(count)
+	for i := range count {
+		port := firstAppPort + (start+i)%count
+		if claimed[port] {
+			continue
+		}
+		if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			l.Close()
+			return port, nil
+		}
+	}
+	return 0, errors.New("No free host port is left for apps. Remove unused containers and deploy again.")
+}
+
+func (d docker) create(ctx context.Context, dir, name string, a app, reserved map[int]bool) (string, error) {
 	r := a.Current
 	args := []string{"create", "--name", "p0code-" + name + "-" + secret()[:12], "--restart", "unless-stopped", "--security-opt", "no-new-privileges", "--pids-limit", "1024", "--log-driver", "json-file", "--log-opt", "max-size=10m", "--log-opt", "max-file=3"}
 	previous := ""
@@ -248,11 +311,16 @@ func (d docker) create(ctx context.Context, dir, name string, a app) (string, er
 		args = append(args, "--env-file", f.Name())
 	}
 	if r.Port != 0 {
-		host := ""
-		if r.HostPort != 0 {
-			host = strconv.Itoa(r.HostPort)
+		host := r.HostPort
+		if host == 0 {
+			portMu.Lock()
+			defer portMu.Unlock()
+			var err error
+			if host, err = d.freePort(ctx, reserved); err != nil {
+				return "", err
+			}
 		}
-		args = append(args, "--publish", fmt.Sprintf("127.0.0.1:%s:%d", host, r.Port))
+		args = append(args, "--publish", fmt.Sprintf("127.0.0.1:%d:%d", host, r.Port))
 	}
 	out, err := d.call(ctx, append(args, "--", r.ImageID)...)
 	if err != nil {

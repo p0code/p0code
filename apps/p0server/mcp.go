@@ -32,7 +32,9 @@ func (s service) registerMcp(mux *http.ServeMux) {
 	server := s.mcpServer()
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: true},
+		// Caddy forwards the public Host over loopback, which the SDK's rebinding check refuses.
+		// Every request needs a bearer token, so a rebound page gains nothing.
+		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true},
 	)
 	mux.HandleFunc(mcpPath, func(w http.ResponseWriter, r *http.Request) {
 		// A tool call can pull an image for minutes; cap the body, not the work.

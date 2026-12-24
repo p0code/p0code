@@ -188,7 +188,7 @@ func TestDeployReleasesLockAndJournalsBeforeStart(t *testing.T) {
 			unlock()
 		}
 		switch args[0] {
-		case "pull":
+		case "pull", "ps":
 		case "image":
 			return fmt.Appendf(nil, `[{"Id":"sha256:%s"}]`, id), nil
 		case "create":

@@ -172,6 +172,22 @@ main() {
       DEBIAN_FRONTEND=noninteractive apt-get install -y "$package"
     fi
   done
+  # Uploaded projects build with BuildKit, which Ubuntu's docker.io only suggests.
+  if ! docker buildx version >/dev/null 2>&1; then
+    buildx=
+    for pair in docker.io:docker-buildx docker-ce:docker-buildx-plugin; do
+      if dpkg-query -W -f='${Status}\n' "${pair%%:*}" 2>/dev/null | grep -q ' installed$'; then buildx=${pair#*:}; fi
+    done
+    # Only the download is time-limited: interrupting dpkg would leave it half configured.
+    # NEEDRESTART_SUSPEND keeps apt from restarting Docker and the running apps.
+    if [ -n "$buildx" ] && { timeout 40 apt-get update || true; } &&
+      timeout 40 apt-get install -y --no-remove --download-only "$buildx" &&
+      NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-download "$buildx"; then
+      echo "Installed $buildx."
+    else
+      echo "Could not install Docker's buildx plugin. Apps from images work, but projects sent from p0code will not build until you install ${buildx:-docker-buildx}." >&2
+    fi
+  fi
   systemctl enable --now docker caddy
   getent group p0server >/dev/null || groupadd --system p0server
   id p0server >/dev/null 2>&1 || useradd --system --gid p0server --home-dir /var/lib/p0server --shell /usr/sbin/nologin p0server
