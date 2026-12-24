@@ -29,8 +29,10 @@ import (
 const orchestrationProtocolVersion = "2"
 
 var (
-	// sessionCheckInterval is how often a live socket re-checks that its session is still valid.
+	// sessionCheckInterval is how often a silent socket re-checks that its session is still valid.
 	sessionCheckInterval = 15 * time.Second
+	// requestCheckAge is how old that check may be when a request arrives.
+	requestCheckAge = time.Second
 	// upstreamIdle is how long a client's legacy socket stays open with nothing in flight.
 	upstreamIdle = 30 * time.Second
 )
@@ -55,6 +57,9 @@ type Server struct {
 	registry *rpc.Registry
 	listener net.Listener
 	http     *http.Server
+	stopJobs context.CancelFunc
+
+	sessionCheckInterval, requestCheckAge time.Duration
 }
 
 // Start listens and serves in the background.
@@ -80,7 +85,8 @@ func Start(cfg Config) (*Server, error) {
 	environmentID, _ := os.ReadFile(filepath.Join(home, "environment-id"))
 	authenticator.CookieName, authenticator.LegacyCookieName = auth.CookieName(port, cfg.Host, home, strings.TrimSpace(string(environmentID)))
 
-	s := &Server{cfg: cfg, auth: authenticator, registry: rpc.NewRegistry(), listener: listener}
+	s := &Server{cfg: cfg, auth: authenticator, registry: rpc.NewRegistry(), listener: listener,
+		sessionCheckInterval: sessionCheckInterval, requestCheckAge: requestCheckAge}
 	if len(cfg.Legacy) > 0 {
 		// The legacy server keeps its state in <base-dir>/userdata.
 		if filepath.Base(home) != "userdata" {
@@ -89,6 +95,8 @@ func Start(cfg Config) (*Server, error) {
 		}
 		s.legacy = sidecar.New(cfg.Legacy, filepath.Dir(home), cfg.LegacyIdle)
 		s.legacy.Logger = cfg.Logger
+		// A pending import or restore replaces the state files while the server starts.
+		s.legacy.OnReady = authenticator.ReloadIfReplaced
 	}
 	registerHandlers(s.registry, s)
 
@@ -101,6 +109,9 @@ func Start(cfg Config) (*Server, error) {
 	mux.HandleFunc("/", s.serveProxy)
 	s.http = &http.Server{Handler: mux, ReadHeaderTimeout: 30 * time.Second}
 	go s.http.Serve(listener)
+	jobs, stopJobs := context.WithCancel(context.Background())
+	s.stopJobs = stopJobs
+	go s.pruneReplayMarkers(jobs)
 
 	if cfg.ReadyFile != "" {
 		if err := writeReadyFile(cfg.ReadyFile, port, s.URL()); err != nil {
@@ -140,6 +151,7 @@ func (s *Server) Close() error {
 	if s.legacy != nil {
 		s.legacy.Stop()
 	}
+	s.stopJobs()
 	s.auth.Close()
 	if s.cfg.ReadyFile != "" {
 		os.Remove(s.cfg.ReadyFile)
@@ -211,29 +223,57 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	identity := &rpc.Identity{SessionID: session.SessionID, Subject: session.Subject, Scopes: session.Scopes}
 	conn := rpc.NewConn(ws, identity, s.registry, dial, query.Has("frameParts"))
 	conn.UpstreamIdle = upstreamIdle
+	live := s.auth.WatchSession(session)
+	conn.Authorized = func() bool {
+		ok, _ := s.sessionValid(live, s.requestCheckAge)
+		return ok
+	}
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	go s.watchSession(ctx, conn, session)
+	go s.watchSession(ctx, conn, live)
 	conn.Serve(ctx)
 }
 
-func (s *Server) watchSession(ctx context.Context, conn *rpc.Conn, session *auth.Session) {
-	t := time.NewTicker(sessionCheckInterval)
-	defer t.Stop()
+// sessionValid logs a failed check; the next one decides again.
+func (s *Server) sessionValid(live *auth.SocketSession, maxAge time.Duration) (ok bool, expires time.Time) {
+	ok, expires, err := live.Valid(maxAge)
+	if err != nil {
+		s.cfg.Logger.Printf("session check failed: %v", err)
+	}
+	return ok, expires
+}
+
+// watchSession ends a socket that sends nothing: at its session's expiry, or at the first check
+// after a revocation.
+func (s *Server) watchSession(ctx context.Context, conn *rpc.Conn, live *auth.SocketSession) {
 	for {
+		ok, expires := s.sessionValid(live, 0)
+		if !ok {
+			conn.Close(rpc.SessionEnded)
+			return
+		}
+		wait := s.sessionCheckInterval
+		if left := expires.Sub(s.auth.Now()); left > 0 {
+			wait = min(wait, left)
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
-			ok, err := s.auth.StillValid(session)
-			if err != nil {
-				s.cfg.Logger.Printf("session check failed: %v", err)
-			}
-			if !ok {
-				conn.Close("session ended")
-				return
-			}
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (s *Server) pruneReplayMarkers(ctx context.Context) {
+	for {
+		if err := s.auth.PruneReplayMarkers(); err != nil {
+			s.cfg.Logger.Printf("could not prune replay markers: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
 		}
 	}
 }
@@ -252,15 +292,16 @@ func (s *Server) upstreamDialer(r *http.Request, session *auth.Session) rpc.Dial
 		}
 	}
 	header.Set("X-Forwarded-For", clientIP(r))
-	header.Set(sidecar.TokenHeader, s.legacy.Token)
 	header.Set(sidecar.SessionHeader, session.SessionID)
 	host := r.Host
 	return func(ctx context.Context) (*websocket.Conn, func(), error) {
-		addr, release, err := s.legacy.Acquire(ctx)
+		endpoint, release, err := s.legacy.Acquire(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		u := url.URL{Scheme: "ws", Host: addr, Path: "/ws", RawQuery: query.Encode()}
+		header := header.Clone()
+		header.Set(sidecar.TokenHeader, endpoint.Token)
+		u := url.URL{Scheme: "ws", Host: endpoint.Addr, Path: "/ws", RawQuery: query.Encode()}
 		ws, res, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: header, Host: host})
 		if err != nil {
 			release()
@@ -307,7 +348,7 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	addr, release, err := s.legacy.Acquire(r.Context())
+	endpoint, release, err := s.legacy.Acquire(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"code": "legacy_unavailable", "message": err.Error()})
 		return
@@ -315,7 +356,7 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(&url.URL{Scheme: "http", Host: addr})
+			pr.SetURL(&url.URL{Scheme: "http", Host: endpoint.Addr})
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
 			if pr.In.TLS == nil {
@@ -326,7 +367,7 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request) {
 			}
 			if session != nil {
 				stripCredentials(pr.Out, s.auth)
-				pr.Out.Header.Set(sidecar.TokenHeader, s.legacy.Token)
+				pr.Out.Header.Set(sidecar.TokenHeader, endpoint.Token)
 				pr.Out.Header.Set(sidecar.SessionHeader, session.SessionID)
 			}
 		},
@@ -351,7 +392,7 @@ func stripCredentials(r *http.Request, a *auth.Authenticator) {
 	}
 	var kept []string
 	for _, c := range r.Cookies() {
-		if c.Name != a.CookieName && c.Name != a.LegacyCookieName {
+		if c.Name != a.CookieName && c.Name != "__Host-"+a.CookieName && c.Name != a.LegacyCookieName {
 			kept = append(kept, c.String())
 		}
 	}
@@ -376,8 +417,10 @@ func renameSessionCookies(h http.Header, name string) {
 	}
 	h.Del("Set-Cookie")
 	for _, c := range cookies {
-		if cookieName, rest, ok := strings.Cut(c, "="); ok && strings.HasPrefix(cookieName, "t3_session_") {
-			c = name + "=" + rest
+		// Over HTTPS the legacy server adds the __Host- prefix.
+		bare := strings.TrimPrefix(c, "__Host-")
+		if cookieName, rest, ok := strings.Cut(bare, "="); ok && strings.HasPrefix(cookieName, "t3_session_") {
+			c = strings.TrimSuffix(c, bare) + name + "=" + rest
 		}
 		h.Add("Set-Cookie", c)
 	}

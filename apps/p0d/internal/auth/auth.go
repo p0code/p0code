@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -77,17 +78,19 @@ type Authenticator struct {
 
 	db         *sql.DB
 	secretsDir string
+	dbMu       sync.RWMutex
+	dbFile     os.FileInfo
 	keyMu      sync.Mutex
 	key        []byte
 }
 
 // New opens the state database read-only. It need not exist yet.
 func New(home string) (*Authenticator, error) {
-	dbPath := filepath.Join(home, "statev2.sqlite")
-	db, err := sql.Open("sqlite", "file:"+dbPath+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := openState(home)
 	if err != nil {
 		return nil, err
 	}
+	dbFile, _ := os.Stat(statePath(home))
 	origins := map[string]bool{}
 	for _, o := range desktopRendererOrigins {
 		origins[o] = true
@@ -97,11 +100,46 @@ func New(home string) (*Authenticator, error) {
 		TrustedOrigins: origins,
 		Now:            time.Now,
 		db:             db,
+		dbFile:         dbFile,
 		secretsDir:     filepath.Join(home, "secrets"),
 	}, nil
 }
 
-func (a *Authenticator) Close() error { return a.db.Close() }
+func statePath(home string) string { return filepath.Join(home, "statev2.sqlite") }
+
+func openState(home string) (*sql.DB, error) {
+	return sql.Open("sqlite", "file:"+statePath(home)+"?mode=ro&_pragma=busy_timeout(5000)")
+}
+
+// ReloadIfReplaced drops the open database and the cached signing key when statev2.sqlite is
+// another file than before. An import or restore swaps both, and an open handle would keep
+// reading the old sessions. Reading the key again can prompt, so an unchanged file keeps it.
+func (a *Authenticator) ReloadIfReplaced() {
+	dbFile, err := os.Stat(statePath(a.Home))
+	if err != nil {
+		return
+	}
+	a.dbMu.Lock()
+	defer a.dbMu.Unlock()
+	if a.dbFile != nil && os.SameFile(a.dbFile, dbFile) {
+		return
+	}
+	db, err := openState(a.Home)
+	if err != nil {
+		return
+	}
+	a.db.Close()
+	a.db, a.dbFile = db, dbFile
+	a.keyMu.Lock()
+	a.key = nil
+	a.keyMu.Unlock()
+}
+
+func (a *Authenticator) Close() error {
+	a.dbMu.Lock()
+	defer a.dbMu.Unlock()
+	return a.db.Close()
+}
 
 // CookieName mirrors resolveSessionCookieName for "web" mode.
 func CookieName(port int, host, instanceKey, environmentID string) (name, legacy string) {
@@ -181,6 +219,8 @@ func (a *Authenticator) loadRow(sessionID string) (*sessionRow, *Error) {
 		scopes, expires              string
 		revokedAt, proofKeyThumbprnt sql.NullString
 	)
+	a.dbMu.RLock()
+	defer a.dbMu.RUnlock()
 	err := a.db.QueryRow(`SELECT subject, method, scopes, expires_at, revoked_at, proof_key_thumbprint
 		FROM auth_sessions WHERE session_id = ?`, sessionID).
 		Scan(&row.subject, &row.method, &scopes, &expires, &revokedAt, &proofKeyThumbprnt)
@@ -226,9 +266,8 @@ func (a *Authenticator) VerifySessionToken(token string) (*Session, *Error) {
 	default:
 		return nil, invalid("Invalid session token payload.")
 	}
-	// A peer link's row holds its deadline; every other token carries its own.
-	rowHoldsDeadline := claims.Plk == 1
-	if !rowHoldsDeadline && *claims.Exp <= a.nowMillis() {
+	// A peer link's token is never reissued, so only its row holds its deadline.
+	if claims.Plk != 1 && *claims.Exp <= a.nowMillis() {
 		return nil, invalid("Session token expired.")
 	}
 	row, err := a.loadRow(claims.Sid)
@@ -238,7 +277,7 @@ func (a *Authenticator) VerifySessionToken(token string) (*Session, *Error) {
 	if row.revoked {
 		return nil, invalid("Session token revoked.")
 	}
-	if rowHoldsDeadline && !row.expiresAt.After(a.Now()) {
+	if !row.expiresAt.After(a.Now()) {
 		return nil, invalid("Session token expired.")
 	}
 	return &Session{SessionID: claims.Sid, Subject: claims.Sub, Method: claims.Method, Scopes: row.scopes, ProofKeyThumbprint: claims.Jkt}, nil
@@ -280,10 +319,14 @@ func (a *Authenticator) VerifyWebSocketTicket(ticket string) (*Session, string, 
 	return &Session{SessionID: claims.Sid, Subject: row.subject, Method: row.method, Scopes: row.scopes, ProofKeyThumbprint: claims.Jkt}, claims.Aud, nil
 }
 
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
+
 // RequestURL is the URL the client addressed, as DPoP proofs bind it.
 func RequestURL(r *http.Request) string {
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if isHTTPS(r) {
 		scheme = "https"
 	}
 	host := r.Host
@@ -301,7 +344,7 @@ func (a *Authenticator) consumeDpop(r *http.Request, proof, thumbprint, accessTo
 	sum := sha256.Sum256([]byte(result.thumbprint + ":" + result.jti))
 	content := fmt.Sprintf("thumbprint=%s\njti=%s\niat=%d\nconsumedAt=%s", result.thumbprint, result.jti, result.iat,
 		a.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
-	err := createMarker(a.secretsDir, "dpop-proof-"+b64url(sum[:]), []byte(content))
+	err := createMarker(a.secretsDir, replayMarkerPrefix+b64url(sum[:]), []byte(content))
 	if errors.Is(err, os.ErrExist) {
 		return &Error{Reason: "invalid_credential", DpopFailureReason: "replay", Diagnostic: "DPoP proof replayed."}
 	}
@@ -316,8 +359,15 @@ type credential struct {
 	cookie bool
 }
 
+// selectCredential mirrors selectRequestCredential: over HTTPS only a __Host- cookie counts,
+// because a sibling subdomain can set a cookie with any other name.
 func (a *Authenticator) selectCredential(r *http.Request) *credential {
-	if c, err := r.Cookie(a.CookieName); err == nil && c.Value != "" {
+	https := isHTTPS(r)
+	cookieName := a.CookieName
+	if https {
+		cookieName = "__Host-" + cookieName
+	}
+	if c, err := r.Cookie(cookieName); err == nil && c.Value != "" {
 		return &credential{token: c.Value, cookie: true}
 	}
 	if t := authorizationToken(r, "Bearer "); t != "" {
@@ -326,7 +376,7 @@ func (a *Authenticator) selectCredential(r *http.Request) *credential {
 	if t := authorizationToken(r, "DPoP "); t != "" {
 		return &credential{token: t}
 	}
-	if a.LegacyCookieName != "" {
+	if !https && a.LegacyCookieName != "" {
 		if c, err := r.Cookie(a.LegacyCookieName); err == nil {
 			return &credential{token: c.Value, cookie: true}
 		}
@@ -350,8 +400,14 @@ func (a *Authenticator) HasCredential(r *http.Request) bool {
 // browserOriginAllowed mirrors isBrowserOriginAllowed: cookies span ports, so cookie
 // credentials only count from this server's own origin or a trusted app origin.
 func (a *Authenticator) browserOriginAllowed(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" || r.Header.Get("Sec-Fetch-Site") == "same-origin" || a.TrustedOrigins[origin] {
+	origin, site := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
+	if origin == "" {
+		// Without an Origin, only a read may come from another site.
+		read := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+		upgrade := strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+		return site == "" || site == "same-origin" || site == "none" || (read && !upgrade)
+	}
+	if site == "same-origin" || a.TrustedOrigins[origin] {
 		return true
 	}
 	u, err := url.Parse(origin)
@@ -427,37 +483,97 @@ func (a *Authenticator) AuthenticateWebSocket(r *http.Request, use string) (*Ses
 	return session, nil
 }
 
-// StillValid reports whether a live socket's session may stay open: not revoked, and
-// not expired unless a newer session for the same DPoP key renewed it.
-func (a *Authenticator) StillValid(session *Session) (bool, error) {
-	row, err := a.loadRow(session.SessionID)
-	if err != nil {
-		if err.Internal {
-			return true, err
+// SocketSession tracks whether the session a live socket was opened with may keep it open.
+type SocketSession struct {
+	a       *Authenticator
+	session *Session
+
+	mu      sync.Mutex
+	chain   []string // the session, then each renewal the socket moved to
+	expires time.Time
+	checked time.Time
+	ended   bool
+}
+
+func (a *Authenticator) WatchSession(session *Session) *SocketSession {
+	return &SocketSession{a: a, session: session, chain: []string{session.SessionID}}
+}
+
+// Valid reports whether the socket may stay open, and when the session it now relies on expires.
+// It reads the database unless it did so within maxAge.
+func (s *SocketSession) Valid(maxAge time.Duration) (ok bool, expires time.Time, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.a.Now()
+	if !s.ended && (now.Sub(s.checked) >= maxAge || !now.Before(s.expires)) {
+		live, err := s.check()
+		if err != nil {
+			// A failed read ends no socket that is not known to have expired.
+			return s.expires.IsZero() || now.Before(s.expires), s.expires, err
 		}
-		return false, nil
+		s.ended, s.checked = !live, now
 	}
-	if row.revoked {
-		return false, nil
+	return !s.ended, s.expires, nil
+}
+
+// check mirrors SessionStore.awaitInvalidation: revoking any session the socket has used ends it,
+// and at expiry it moves to the newest session of its DPoP key.
+func (s *SocketSession) check() (bool, error) {
+	for {
+		var original, current *sessionRow
+		for _, id := range s.chain {
+			row, err := s.a.loadRow(id)
+			if err != nil && err.Internal {
+				return false, err
+			}
+			if err != nil || row.revoked {
+				return false, nil
+			}
+			if original == nil {
+				original = row
+			}
+			current = row
+		}
+		s.expires = current.expiresAt
+		if current.expiresAt.After(s.a.Now()) {
+			return true, nil
+		}
+		jkt := s.session.ProofKeyThumbprint
+		if jkt == "" {
+			jkt = original.jkt
+		}
+		if jkt == "" {
+			return false, nil
+		}
+		successorID, err := s.a.newestSession(jkt)
+		if err != nil {
+			return false, err
+		}
+		if successorID == "" || slices.Contains(s.chain, successorID) {
+			return false, nil
+		}
+		successor, authErr := s.a.loadRow(successorID)
+		if authErr != nil && authErr.Internal {
+			return false, authErr
+		}
+		// The socket keeps its original scopes, so the renewal must still grant all of them.
+		if authErr != nil || successor.subject != original.subject ||
+			slices.ContainsFunc(original.scopes, func(scope string) bool { return !slices.Contains(successor.scopes, scope) }) {
+			return false, nil
+		}
+		s.chain = append(s.chain, successorID)
 	}
-	if row.expiresAt.After(a.Now()) {
-		return true, nil
+}
+
+func (a *Authenticator) newestSession(proofKeyThumbprint string) (id string, err error) {
+	a.dbMu.RLock()
+	defer a.dbMu.RUnlock()
+	err = a.db.QueryRow(`SELECT session_id FROM auth_sessions WHERE proof_key_thumbprint = ?
+		ORDER BY issued_at DESC, rowid DESC LIMIT 1`, proofKeyThumbprint).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	jkt := session.ProofKeyThumbprint
-	if jkt == "" {
-		jkt = row.jkt
-	}
-	if jkt == "" {
-		return false, nil
-	}
-	var renewed int
-	qerr := a.db.QueryRow(`SELECT COUNT(*) FROM auth_sessions
-		WHERE proof_key_thumbprint = ? AND revoked_at IS NULL AND expires_at > ?`,
-		jkt, a.Now().UTC().Format("2006-01-02T15:04:05.000Z")).Scan(&renewed)
-	if qerr != nil {
-		return true, qerr
-	}
-	return renewed > 0, nil
+	return id, err
 }
 
 // TraceID returns an id for error bodies, like the legacy server's span trace ids.

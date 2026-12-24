@@ -67,6 +67,9 @@ func serve(args []string) error {
 	if err != nil {
 		return fmt.Errorf("--legacy-server: %w", err)
 	}
+	// Writing to a stderr whose reader is gone would otherwise kill p0d before it stops the
+	// legacy server. Notify, not Ignore: child processes would inherit an ignored signal.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	logger := log.New(os.Stderr, "p0d: ", log.LstdFlags)
 	s, err := server.Start(server.Config{
 		Home: *home, Host: *host, Port: *port, ReadyFile: *readyFile,

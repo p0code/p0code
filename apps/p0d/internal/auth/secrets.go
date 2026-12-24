@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/zalando/go-keyring"
 )
@@ -98,6 +99,36 @@ func readKeychainSecret(secretsDir, name string) ([]byte, error) {
 		b64.WriteString(chunk)
 	}
 	return base64.StdEncoding.DecodeString(b64.String())
+}
+
+const (
+	replayMarkerPrefix = "dpop-proof-"
+	// replayMarkerMaxAge is REPLAY_MARKER_MAX_AGE in apps/server/src/auth/replayMarkers.ts. The
+	// proof's own time check rejects a replay long before that.
+	replayMarkerMaxAge = 24 * time.Hour
+)
+
+// PruneReplayMarkers removes markers of proofs that are too old to be replayed.
+func (a *Authenticator) PruneReplayMarkers() error {
+	entries, err := os.ReadDir(a.secretsDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	cutoff := a.Now().Add(-replayMarkerMaxAge)
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), replayMarkerPrefix) || !strings.HasSuffix(entry.Name(), ".bin") {
+			continue
+		}
+		info, statErr := entry.Info()
+		if statErr == nil && info.ModTime().Before(cutoff) {
+			statErr = os.Remove(filepath.Join(a.secretsDir, entry.Name()))
+		}
+		// The legacy server prunes the same folder.
+		if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+			err = errors.Join(err, statErr)
+		}
+	}
+	return err
 }
 
 // createMarker writes a single-use marker file, failing with os.ErrExist when it is

@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -70,17 +69,37 @@ func TestRealLegacyServer(t *testing.T) {
 	}
 
 	// The idle reaper's busy check reaches the real route (an older server's 404 would read as idle).
-	st, _ := srv.Legacy().Status()
-	busyReq, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d%s", st.Port, sidecar.BusyPath), nil)
-	busyReq.Header.Set(sidecar.TokenHeader, srv.Legacy().Token)
-	busyRes, err := http.DefaultClient.Do(busyReq)
+	endpoint, release, err := srv.Legacy().Acquire(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var busy map[string]any
-	json.NewDecoder(busyRes.Body).Decode(&busy)
-	if busyRes.StatusCode != http.StatusOK || busy["busy"] != false {
-		t.Fatalf("busy check: %d %v", busyRes.StatusCode, busy)
+	defer release()
+	isBusy := func() bool {
+		t.Helper()
+		req, _ := http.NewRequest("GET", "http://"+endpoint.Addr+sidecar.BusyPath, nil)
+		req.Header.Set(sidecar.TokenHeader, endpoint.Token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var body struct {
+			Busy *bool `json:"busy"`
+		}
+		json.NewDecoder(res.Body).Decode(&body)
+		if res.StatusCode != http.StatusOK || body.Busy == nil {
+			t.Fatalf("busy check: %d", res.StatusCode)
+		}
+		return *body.Busy
+	}
+	if !isBusy() {
+		t.Fatal("not busy with a client socket open")
+	}
+	c.ws.CloseNow()
+	for deadline := time.Now().Add(10 * time.Second); isBusy(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still busy after the last client left")
+		}
 	}
 
 	req, _ := http.NewRequest("GET", srv.URL()+"/api/auth/session", nil)
