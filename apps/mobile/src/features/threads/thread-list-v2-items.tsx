@@ -156,19 +156,19 @@ const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLabel>> =
   },
   approval: {
     label: msg({ context: "thread status, waiting for approval" })`Approval`,
-    icon: "exclamationmark.shield",
+    icon: "exclamationmark.shield.fill",
     className: "text-warning-foreground",
     iconTintClassName: "accent-warning-foreground",
   },
   input: {
     label: msg({ context: "thread status, waiting for user input" })`Input`,
-    icon: "questionmark.bubble",
+    icon: "questionmark.circle.fill",
     className: "text-adaptive-indigo-600-300",
     iconTintClassName: "accent-adaptive-indigo-600-300",
   },
   request: {
     label: msg({ context: "thread status, a guest request is waiting" })`Request`,
-    icon: "person.crop.circle",
+    icon: "person.fill",
     className: "text-adaptive-fuchsia-600-300",
     iconTintClassName: "accent-adaptive-fuchsia-600-300",
   },
@@ -192,22 +192,26 @@ const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLabel>> =
   },
   failed: {
     label: msg({ context: "thread status" })`Failed`,
-    icon: "exclamationmark.circle",
+    icon: "exclamationmark.circle.fill",
     className: "text-danger-foreground",
     iconTintClassName: "accent-danger-foreground",
   },
   limited: {
     label: msg({ context: "thread status, usage limit reached" })`Limited`,
-    icon: "exclamationmark.circle",
+    icon: "exclamationmark.circle.fill",
     className: "text-warning-foreground",
     iconTintClassName: "accent-warning-foreground",
   },
 };
+// Android's Tabler glyphs fill 20 of their 24 units (the filled alarm only 18); SF Symbols and
+// Nitro's Pierre icons fill the whole box, so Android draws a size up to match them.
+const STATUS_ICON_SIZE = Platform.OS === "android" ? (13 * 24) / 20 : 13;
+const WOKE_ICON_SIZE = Platform.OS === "android" ? (13 * 24) / 18 : 13;
 /** A row whose environment is checking in, so its content can be out of date. */
 const SYNC_DIMMED_STYLE = { opacity: 0.76 } as const;
 const DONE_STATUS_LABEL: StatusLabel = {
   label: msg({ context: "thread status, turn finished" })`Done`,
-  icon: "checkmark.circle",
+  icon: "checkmark.circle.fill",
   className: "text-adaptive-emerald-700-300",
   iconTintClassName: "accent-adaptive-emerald-700-300",
 };
@@ -282,10 +286,10 @@ export function ThreadRowStatus(props: {
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
         <SymbolView
-          name="alarm"
-          size={13}
+          name="alarm.fill"
+          size={WOKE_ICON_SIZE}
           tintColorClassName={
-            selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
+            selected ? selectedThreadRowColors.iconTintClassName : "accent-adaptive-sky-600-400"
           }
           type="monochrome"
           weight="semibold"
@@ -293,7 +297,7 @@ export function ThreadRowStatus(props: {
         <Text
           className={cn(
             "text-xs font-t3-bold",
-            selected ? selectedThreadRowColors.foregroundClassName : "text-warning-foreground",
+            selected ? selectedThreadRowColors.foregroundClassName : "text-adaptive-sky-600-400",
           )}
         >
           {gt({ context: "thread came back from snooze" })`Woke`}
@@ -306,7 +310,7 @@ export function ThreadRowStatus(props: {
     <View className="flex-row items-center gap-1">
       <SymbolView
         name={label.icon}
-        size={13}
+        size={STATUS_ICON_SIZE}
         tintColorClassName={
           selected ? selectedThreadRowColors.iconTintClassName : label.iconTintClassName
         }
