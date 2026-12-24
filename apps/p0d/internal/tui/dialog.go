@@ -94,7 +94,7 @@ func (d *dialog) update(msg tea.Msg) (bool, tea.Cmd) {
 		d.cursor = max(0, d.cursor-10)
 		return false, nil
 	case "pgdown":
-		d.cursor = min(len(items)-1, d.cursor+10)
+		d.cursor = max(0, min(len(items)-1, d.cursor+10))
 		return false, nil
 	case "enter":
 		if d.cursor < len(items) {

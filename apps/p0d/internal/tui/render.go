@@ -25,12 +25,20 @@ func truncate(s string, w int) string {
 
 func stripANSI(s string) string { return ansi.Strip(s) }
 
-// visible spells out control and text-direction characters, so text the user is
-// asked to approve cannot hide or reorder part of itself.
+// Visible spells out control, text-direction and invisible characters, so text the
+// user is asked to approve cannot hide or reorder part of itself.
+func Visible(s string) string { return visible(s) }
+
+// Zero-width joiners stay: emoji and several scripts need them.
+func hidden(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) && r != 0x200c && r != 0x200d ||
+		unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
+}
+
 func visible(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ReplaceAll(s, "\r\n", "\n") {
-		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+		if r != '\n' && r != '\t' && hidden(r) {
 			b.WriteString(strings.Trim(strconv.QuoteRuneToASCII(r), "'"))
 			continue
 		}
