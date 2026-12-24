@@ -4,7 +4,7 @@ import { handleStdioError } from "./app/stdioErrors.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 
 for (const stream of [process.stdout, process.stderr]) {
-  stream.on("error", handleStdioError);
+  stream.on("error", (error) => handleStdioError(error, stream.fd));
 }
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
