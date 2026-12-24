@@ -470,7 +470,9 @@ export class RelayServer {
       return;
     }
     if (request.method === "GET" && request.url === "/healthz") {
-      response.writeHead(200, { "content-type": "text/plain" }).end("ok\n");
+      response
+        .writeHead(200, { "content-type": "text/plain", "X-P0code-Relay": "health" })
+        .end("ok\n");
       return;
     }
     // An unconfigured relay has no accounts (and no signup): its auth endpoints read as absent.
@@ -856,7 +858,9 @@ export class RelayServer {
         }
       }
       if (isChallenge) {
-        socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        socket.end(
+          "HTTP/1.1 404 Not Found\r\nX-P0code-Relay: http-01\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+        );
         return;
       }
       socket.end(

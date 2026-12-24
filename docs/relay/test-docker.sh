@@ -35,6 +35,8 @@ tls=$(compose port router 8443)
 [[ $http == 127.0.0.1:* && $tls == 127.0.0.1:* ]]
 [[ $(curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" https://relay.test/healthz) == ok ]]
 [[ $(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -H "Host: relay.test" "http://$http/.well-known/acme-challenge/test") == 404 ]]
+curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" -D - -o /dev/null https://relay.test/healthz | grep -i "^x-p0code-relay: health"
+curl --noproxy "*" -sS -H "Host: probe.relay.test" -D - -o /dev/null "http://$http/.well-known/acme-challenge/test" | grep -i "^x-p0code-relay: http-01"
 landing() { curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" -H "Accept: text/html" https://relay.test/; }
 [[ $(landing) == *"user add admin"* ]]
 admin() { compose exec -T relay node apps/relay/src/cli.ts "$@"; }

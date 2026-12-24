@@ -1,5 +1,6 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeHttps from "node:https";
 import * as NodePath from "node:path";
 import { probePort, relayDnsProblem, relayHostProblem } from "./startup.ts";
 
@@ -59,7 +60,47 @@ async function checkCertificate(
   }
 }
 
-/** Prints one line per check and returns whether the relay looks ready to order a certificate. */
+// Use the configured trust chain for private installations. Never follow redirects.
+export async function healthProblem(options: RelayDoctorOptions): Promise<string | undefined> {
+  const ca = options.cert ? await NodeFSP.readFile(options.cert) : undefined;
+  return new Promise((resolve) => {
+    const request = NodeHttps.get(
+      {
+        hostname: options.relayHost,
+        port: options.tlsPort,
+        path: "/healthz",
+        signal: AbortSignal.timeout(5000),
+        ...(ca ? { ca, allowPartialTrustChain: true } : {}),
+      },
+      (response) => {
+        const wrong =
+          "HTTPS did not return the relay health response. Check TLS passthrough on port 443.";
+        if (response.statusCode !== 200 || response.headers["x-p0code-relay"] !== "health") {
+          response.destroy();
+          resolve(wrong);
+          return;
+        }
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          body += chunk;
+          if (body.length > 16) {
+            resolve(wrong);
+            response.destroy();
+          }
+        });
+        response.on("error", () => resolve(wrong));
+        response.on("end", () => resolve(body.trim() === "ok" ? undefined : wrong));
+      },
+    );
+    request.on("error", () =>
+      resolve(
+        "Cannot verify the relay over HTTPS. Check the certificate, forwarding and NAT loopback.",
+      ),
+    );
+  });
+}
+
 export async function runRelayDoctor(options: RelayDoctorOptions): Promise<boolean> {
   const problems: string[] = [];
   const report = (ok: boolean, message: string): void => {
@@ -82,11 +123,26 @@ export async function runRelayDoctor(options: RelayDoctorOptions): Promise<boole
     const route = await challengeRouteProblem(options.relayHost, options.httpPort);
     report(!route, route ?? "HTTP-01 reaches the relay without redirection.");
   }
+  if (!hostProblem) {
+    const wildcard = `probe-${NodeCrypto.randomUUID()}.${options.relayHost}`;
+    if (await relayDnsProblem(wildcard)) {
+      report(false, `Add wildcard DNS for *.${options.relayHost} pointing at the relay.`);
+    } else {
+      const route = await challengeRouteProblem(wildcard, options.httpPort);
+      report(!route, route ?? "Wildcard DNS and HTTP routing reach the relay.");
+    }
+  }
   const certificate = await checkCertificate(options);
   report(certificate.ok, certificate.message);
 
+  if (certificate.ok && !hostProblem && !dnsProblem) {
+    const problem = await healthProblem(options);
+    report(!problem, problem ?? "HTTPS reaches the relay.");
+  }
   if (problems.length > 0) {
-    console.log("\nFix the items marked fail, then run the relay again.");
+    console.log(
+      "\nCheck failed items from outside your LAN too. A router without NAT loopback may block local checks.",
+    );
     return false;
   }
   console.log("\nDNS, ports and certificate look ready.");
