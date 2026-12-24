@@ -3,6 +3,7 @@
 import * as NodeNet from "node:net";
 import * as NodeHttp from "node:http";
 import * as NodeTls from "node:tls";
+import { pageHeaders, setupPage } from "./setupPage.ts";
 import { WebSocketServer, type WebSocket } from "ws";
 import { HandshakeChallenge } from "@t3tools/relay-tunnel/auth";
 import {
@@ -336,9 +337,21 @@ export class RelayServer {
       response.writeHead(421).end();
       return;
     }
-    if (request.method === "GET" && request.url === "/") {
+    const path = request.url?.split("?")[0] ?? "";
+    if (request.method === "GET" && path === "/") {
+      if (request.headers.accept?.includes("text/html")) {
+        response
+          .writeHead(200, { ...pageHeaders, vary: "Accept" })
+          .end(
+            setupPage(
+              this.options.relayHost,
+              this.options.allowSignup === true || this.options.state.userCount() > 0,
+            ),
+          );
+        return;
+      }
       response
-        .writeHead(200, { "content-type": "text/plain; charset=utf-8" })
+        .writeHead(200, { "content-type": "text/plain; charset=utf-8", vary: "Accept" })
         .end(
           "p0code relay is online. Link this address in Settings → Sharing & access → Self-hosted relay.\n",
         );
@@ -348,7 +361,6 @@ export class RelayServer {
       response.writeHead(200, { "content-type": "text/plain" }).end("ok\n");
       return;
     }
-    const path = request.url?.split("?")[0] ?? "";
     // An unconfigured relay has no accounts (and no signup): its auth endpoints read as absent.
     const signup = this.options.allowSignup === true;
     const authConfigured = signup || this.options.state.userCount() > 0;

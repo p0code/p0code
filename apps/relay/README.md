@@ -2,6 +2,8 @@
 
 A self-hosted TCP relay for environment HTTPS and WebSocket traffic. TLS for environment hostnames terminates inside the environment. The relay owns only its control-host certificate. Protect environment traffic with the account-specific CAA records shown by relay status: HTTP-01 alone lets a hostile relay issue another certificate. A DNS operator can remove CAA; Certificate Transparency makes issuance visible. Self-operation avoids a third party. Environment login/pairing remains the environment's responsibility.
 
+Open the relay HTTPS address in a browser to check sign-in availability, copy the address and follow the pairing steps. This page only confirms reachability from that browser. Use `/healthz` for monitoring.
+
 ## Discover deploy servers and environments
 
 Set `RELAY_DEPLOY_SERVERS=https://deploy.example.org,https://build.example.org` on the relay to advertise up to 32 HTTPS panel origins to all enrolled clients. Use bare origins only. Never include a connection line or API token. Restart the relay after changing the list. The relay advertises addresses at tunnel connection time and does not proxy deploy traffic or grant access.

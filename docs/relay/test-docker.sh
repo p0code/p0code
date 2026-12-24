@@ -35,9 +35,12 @@ tls=$(compose port router 8443)
 [[ $http == 127.0.0.1:* && $tls == 127.0.0.1:* ]]
 [[ $(curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" https://relay.test/healthz) == ok ]]
 [[ $(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -H "Host: relay.test" "http://$http/.well-known/acme-challenge/test") == 404 ]]
+landing() { curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" -H "Accept: text/html" https://relay.test/; }
+[[ $(landing) == *"user add admin"* ]]
 admin() { compose exec -T relay node apps/relay/src/cli.ts "$@"; }
 [[ $(admin user list) == '[]' ]]
 P0_RELAY_USER_PASSWORD=$(openssl rand -hex 20) compose exec -T -e P0_RELAY_USER_PASSWORD relay node apps/relay/src/cli.ts user add smoke
 compose up -d --force-recreate --pull never --wait --wait-timeout 65 relay
 [[ $(curl --noproxy "*" --retry 5 --retry-all-errors -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" https://relay.test/healthz) == ok ]]
 admin user list | grep -q smoke
+[[ $(landing) == *"Password sign-in available"* ]]

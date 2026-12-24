@@ -24,7 +24,12 @@ const lookup: NodeNet.LookupFunction = (_hostname, options, callback) => {
 function httpsRequest(
   options: NodeHttps.RequestOptions,
   body?: string,
-): Promise<{ status: number; body: string; fingerprint: string }> {
+): Promise<{
+  status: number;
+  body: string;
+  headers: NodeHttp.IncomingHttpHeaders;
+  fingerprint: string;
+}> {
   return new Promise((resolve, reject) => {
     const req = NodeHttps.request(
       { ...options, rejectUnauthorized: false, lookup, agent: false },
@@ -36,6 +41,7 @@ function httpsRequest(
           resolve({
             status: res.statusCode ?? 0,
             body: Buffer.concat(chunks).toString(),
+            headers: res.headers,
             fingerprint,
           }),
         );
@@ -745,6 +751,20 @@ it("hides auth endpoints until configured and rate limits account attempts per I
         publicKey: keys.publicKey,
       });
     expect((await authRequest(ports.tlsPort, "/_hhh/auth/config")).status).toBe(404);
+    const landing = () =>
+      httpsRequest({
+        hostname: "relay.test",
+        port: ports.tlsPort,
+        path: "/?from=setup",
+        headers: { accept: "text/html, */*" },
+      });
+    const before = await landing();
+    expect(before.headers["content-type"]).toContain("text/html");
+    expect(before.headers["cache-control"]).toBe("no-store");
+    expect(before.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(before.body).toContain("https://relay.test");
+    expect(before.body).toContain("user add admin");
+    expect(before.body).not.toContain("from=setup");
     expect((await attempt("whatever password")).status).toBe(404);
     expect(
       (
@@ -755,6 +775,11 @@ it("hides auth endpoints until configured and rate limits account attempts per I
       ).status,
     ).toBe(404);
     state.addUser("alice", ACCOUNT_PASSWORD);
+    const after = await landing();
+    expect(after.body).toContain("Password sign-in available");
+    expect(after.body).not.toContain("user add admin");
+    expect(after.body).not.toContain("alice");
+    expect(after.body).not.toContain(ACCOUNT_PASSWORD);
     const config = await authRequest(ports.tlsPort, "/_hhh/auth/config");
     expect(config.status).toBe(200);
     expect(JSON.parse(config.body)).toEqual({ signup: false, password: true });
