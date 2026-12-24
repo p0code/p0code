@@ -71,6 +71,8 @@ static NSString *envOr(NSString *name, NSString *fallback) {
   return (v && v.length > 0) ? v : fallback;
 }
 
+static const unsigned long long kReadMediaMaxBytes = 256ull * 1024 * 1024;
+
 static NSInteger originPort(NSString *scheme, NSInteger port) {
   if (port > 0) return port;
   return [scheme isEqualToString:@"https"] ? 443 : 80;
@@ -170,6 +172,11 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
 - (void)writeJsonFile:(NSString *)name value:(id)value {
   NSData *data = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
   NSString *path = [[self nativeDataDir] stringByAppendingPathComponent:name];
+  // Set before the write: an atomic write keeps the mode of the file it replaces.
+  NSDictionary *ownerOnly = @{NSFilePosixPermissions: @0600};
+  NSFileManager *files = [NSFileManager defaultManager];
+  if (![files fileExistsAtPath:path]) [files createFileAtPath:path contents:nil attributes:ownerOnly];
+  else [files setAttributes:ownerOnly ofItemAtPath:path error:nil];
   [data writeToFile:path atomically:YES];
 }
 
@@ -1037,16 +1044,24 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
     NSString *urlStr = [payload isKindOfClass:[NSString class]] ? payload : @"";
     NSURL *url = [NSURL URLWithString:urlStr];
     if (!isWebUrl(url)) { [self replyToId:replyId result:[NSNull null]]; return; }
-    NSURLResponse *resp = nil;
-    NSError *err = nil;
-    NSData *data = [NSURLConnection sendSynchronousRequest:[NSURLRequest requestWithURL:url] returningResponse:&resp error:&err];
-    if (data.length == 0 || err) { [self replyToId:replyId result:[NSNull null]]; return; }
-    NSString *mime = [(NSHTTPURLResponse *)resp MIMEType] ?: @"application/octet-stream";
-    [self replyToId:replyId result:@{
-      @"status": @([(NSHTTPURLResponse *)resp statusCode]),
-      @"mimeType": mime,
-      @"data": @{@"$u8": [data base64EncodedStringWithOptions:0]},
-    }];
+    // To a file first: the whole body crosses the bridge, so its size is checked before it is read.
+    [[[NSURLSession sharedSession] downloadTaskWithURL:url completionHandler:^(NSURL *file, NSURLResponse *resp, NSError *err) {
+      id result = [NSNull null];
+      if (file && !err) {
+        NSInteger status = [(NSHTTPURLResponse *)resp statusCode];
+        NSNumber *size = nil;
+        [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+        if (size.unsignedLongLongValue > kReadMediaMaxBytes) status = 413;
+        BOOL ok = status >= 200 && status < 300;
+        NSData *data = (ok ? [NSData dataWithContentsOfURL:file] : nil) ?: [NSData data];
+        result = @{
+          @"status": @(status),
+          @"mimeType": resp.MIMEType ?: @"application/octet-stream",
+          @"data": @{@"$u8": [data base64EncodedStringWithOptions:0]},
+        };
+      }
+      dispatch_async(dispatch_get_main_queue(), ^{ [self replyToId:replyId result:result]; });
+    }] resume];
   }
   else if (strEq(op, @"window.contextMenu")) {
     NSArray *items = p[@"items"] ?: @[];
@@ -1081,7 +1096,7 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
   }
   else if (strEq(op, @"auth.receiveCallback")) {
     NSString *urlStr = [payload isKindOfClass:[NSString class]] ? payload : @"";
-    [self logLine:[NSString stringWithFormat:@"provider auth callback received: %@", urlStr]];
+    [self logLine:@"provider auth callback received"];
     [self replyToId:replyId result:urlStr];
   }
   else if (strEq(op, @"auth.cancelCallback")) { [self replyToId:replyId result:@YES]; }

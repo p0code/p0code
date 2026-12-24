@@ -15,7 +15,7 @@ static void print(NSString *line) { printf("%s\n", line.UTF8String); fflush(stdo
   if ([op isEqualToString:@"preview.attachNow"]) return;
   print([@"op " stringByAppendingString:op]);
   if ([op isEqualToString:@"test.done"]) exit(0);
-  if ([op hasPrefix:@"window."]) [super handleOp:op payload:payload replyId:replyId];
+  if ([op hasPrefix:@"window."] || [op hasPrefix:@"storage."]) [super handleOp:op payload:payload replyId:replyId];
 }
 @end
 
@@ -34,7 +34,7 @@ int main(void) {
     replace([NSWindow class], @selector(makeKeyAndOrderFront:), ^(id window, id sender) {});
 
     Harness *shell = [Harness new];
-    shell.nativeHome = @"/nonexistent";
+    shell.nativeHome = envOr(@"NATIVE_HOME", @"");
     shell.bootstrapToken = @"test-token";
     shell.popoutWindows = [NSMutableArray array];
     shell.previewTabs = [NSMutableDictionary dictionary];

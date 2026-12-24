@@ -40,14 +40,24 @@ NodeTest.test("desktop-native: scriptc core compiles 100% statically (--node-isl
 });
 
 NodeTest.test(
-  "desktop-native: only the app's own page reaches the bridge, and only web links leave it",
+  "desktop-native: the bridge serves only the app's own page",
   { skip: NodeOS.type() !== "Darwin", timeout: 120_000 },
   async () => {
     const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "p0native-bridge-"));
     const received = [];
+    let releaseMedia = () => {};
+    const mediaReleased = new Promise((resolve) => {
+      releaseMedia = resolve;
+    });
     const listen = async (page) => {
       const server = NodeHttp.createServer((request, response) => {
         if (request.url.startsWith("/leak")) received.push(request.url);
+        if (request.url === "/release") releaseMedia();
+        if (request.url === "/media") {
+          response.setHeader("content-type", "image/png");
+          void mediaReleased.then(() => response.end("media"));
+          return;
+        }
         response.setHeader("content-type", "text/html").end(page(request.url));
       });
       await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -71,7 +81,12 @@ NodeTest.test(
         const wait = () => new Promise((resolve) => setTimeout(resolve, 700));
         onload = async () => {
           await wait();
+          const media = desktopBridge.readMedia("${foreignUrl}/media");
           await desktopBridge.openExternal("https://example.com/docs");
+          await fetch("/release");
+          const { status, mimeType, data } = await media;
+          await fetch("/leak/media?" + [status, mimeType, data.length]);
+          await desktopBridge.setConnectionCatalog("{}");
           await desktopBridge.openExternal("file:///System/Applications/Calculator.app");
           await desktopBridge.allowThreadPopout("thread");
           open("${foreignUrl}/popout", "thread", "popup");
@@ -104,11 +119,14 @@ NodeTest.test(
           ...process.env,
           P0_NATIVE_SERVER_URL: `http://127.0.0.1:${app.address().port}/`,
           FOREIGN_URL: `${foreignUrl}/unguarded`,
+          NATIVE_HOME: tempDir,
         },
       });
       NodeAssert.deepEqual(stdout.trim().split("\n"), [
+        "op window.readMedia",
         "op window.openExternal",
         "opened https://example.com/docs",
+        "op storage.setConnectionCatalog",
         "op window.openExternal",
         "op window.allowPopout",
         `opened ${foreignUrl}/link`,
@@ -116,8 +134,11 @@ NodeTest.test(
       ]);
       NodeAssert.deepEqual(received.toSorted(), [
         "/leak/frame?bridge=undefined",
+        "/leak/media?200,image/png,5",
         "/leak/unguarded?bridge=undefined",
       ]);
+      const catalog = NodePath.join(tempDir, "native/connection-catalog.json");
+      NodeAssert.equal(NodeFS.statSync(catalog).mode & 0o777, 0o600);
     } finally {
       for (const server of [app, foreign]) server.close().closeAllConnections();
       NodeFS.rmSync(tempDir, { recursive: true, force: true });
