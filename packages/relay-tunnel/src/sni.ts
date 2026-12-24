@@ -5,39 +5,52 @@ export interface ClientHello {
   bytesConsumed: number;
   bytes: Buffer;
 }
+/** Real clients use one TLS record; a few middleboxes split it. Bounds the work per connection. */
+const MAX_HELLO_RECORDS = 16;
 export class ClientHelloParser {
-  private bytes = Buffer.alloc(0);
+  private storage = Buffer.alloc(4096);
+  private length = 0;
+  private position = 0;
+  private readonly handshake: Buffer[] = [];
+  private total = 0;
   private readonly maxBytes: number;
   constructor(maxBytes = 64 * 1024) {
     this.maxBytes = maxBytes;
   }
   push(chunk: Buffer): ClientHello | undefined {
-    if (this.bytes.length + chunk.length > this.maxBytes) throw new Error("ClientHello too large");
-    this.bytes = Buffer.concat([this.bytes, chunk]);
-    const handshake: Buffer[] = [];
-    let position = 0;
-    let total = 0;
-    while (position + 5 <= this.bytes.length) {
-      if (this.bytes[position] !== 22 || this.bytes[position + 1] !== 3)
+    const end = this.length + chunk.length;
+    if (end > this.maxBytes) throw new Error("ClientHello too large");
+    if (end > this.storage.length) {
+      const grown = Buffer.alloc(Math.max(end, this.storage.length * 2));
+      this.storage.copy(grown, 0, 0, this.length);
+      this.storage = grown;
+    }
+    chunk.copy(this.storage, this.length);
+    this.length = end;
+    const bytes = this.storage.subarray(0, end);
+    while (this.position + 5 <= end) {
+      const start = this.position + 5;
+      if (bytes[this.position] !== 22 || bytes[this.position + 1] !== 3)
         throw new Error("Expected TLS handshake record");
-      const length = this.bytes.readUInt16BE(position + 3);
+      const length = bytes.readUInt16BE(this.position + 3);
       if (length > 18 * 1024 || !length) throw new Error("Invalid TLS record length");
-      if (position + 5 + length > this.bytes.length) return undefined;
-      handshake.push(this.bytes.subarray(position + 5, position + 5 + length));
-      total += length;
-      const body = Buffer.concat(handshake, total);
-      if (body.length >= 4) {
-        if (body[0] !== 1) throw new Error("Expected ClientHello");
-        const size = body.readUIntBE(1, 3);
-        if (size + 4 > this.maxBytes) throw new Error("ClientHello too large");
-        if (body.length >= size + 4)
-          return {
-            servername: parseHello(body.subarray(4, size + 4)),
-            bytesConsumed: this.bytes.length,
-            bytes: this.bytes,
-          };
-      }
-      position += length + 5;
+      if (this.handshake.length === MAX_HELLO_RECORDS)
+        throw new Error("ClientHello has too many records");
+      if (start + length > end) return undefined;
+      this.handshake.push(bytes.subarray(start, start + length));
+      this.total += length;
+      this.position = start + length;
+      if (this.total < 4) continue;
+      const body = Buffer.concat(this.handshake, this.total);
+      if (body[0] !== 1) throw new Error("Expected ClientHello");
+      const size = body.readUIntBE(1, 3);
+      if (size + 4 > this.maxBytes) throw new Error("ClientHello too large");
+      if (body.length >= size + 4)
+        return {
+          servername: parseHello(body.subarray(4, size + 4)),
+          bytesConsumed: end,
+          bytes,
+        };
     }
     return undefined;
   }

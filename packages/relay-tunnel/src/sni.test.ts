@@ -47,6 +47,12 @@ it("parses real ClientHello with byte fragmentation and fragmentation across TLS
       return Buffer.concat([header, part]);
     },
   );
+  const byteRecords = [...payload.subarray(0, 17)].map((byte) =>
+    Buffer.from([22, 3, 1, 0, 1, byte]),
+  );
+  const fragmented = new ClientHelloParser();
+  expect(fragmented.push(Buffer.concat(byteRecords.slice(0, 16)))).toBeUndefined();
+  expect(() => fragmented.push(byteRecords[16]!)).toThrow("too many records");
   const split = new ClientHelloParser();
   expect(split.push(records[0]!)).toBeUndefined();
   expect(split.push(records[1]!)).toBeUndefined();

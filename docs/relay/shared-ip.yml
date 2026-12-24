@@ -36,7 +36,7 @@ configs:
 
       backend relay_http
         mode http
-        server relay ${RELAY_IP:?Set RELAY_IP}:80 resolvers docker init-addr last,libc,none
+        server relay ${RELAY_IP:?Set RELAY_IP}:80 resolvers docker init-addr last,libc,none ${RELAY_PROXY_PROTOCOL_FROM:+send-proxy-v2}
 
       backend existing_http
         mode http
@@ -54,7 +54,7 @@ configs:
 
       backend relay_tls
         mode tcp
-        server relay ${RELAY_IP}:443 resolvers docker init-addr last,libc,none
+        server relay ${RELAY_IP}:443 resolvers docker init-addr last,libc,none ${RELAY_PROXY_PROTOCOL_FROM:+send-proxy-v2}
 
       backend existing_tls
         mode tcp
