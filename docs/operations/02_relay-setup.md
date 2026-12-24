@@ -4,7 +4,7 @@
 
 ## Quick start
 
-1. Use a Proxmox VE host or a server with Docker Compose. The relay needs public TCP ports **80 and 443**. Use a separate IP if Caddy or another web server already uses those ports.
+1. Use a Proxmox VE host or a server with Docker Compose. The relay needs public TCP ports **80 and 443**. Docker can [share a public IP with Nginx Proxy Manager](#sharing-an-ip-with-nginx-proxy-manager).
 2. Point two DNS records at that IP, e.g. `relay.yourdomain.com` and `*.relay.yourdomain.com`. Use DNS only, with proxying off.
 3. Run this on the server. On Proxmox, run it as root in the host shell.
 
@@ -42,11 +42,22 @@ Point two DNS A records at the relay host:
 For public tunnels on a separate domain (see [Public hosts](#public-hosts)), also point
 `*.usercontent.example` at it.
 
-Open TCP ports **80 and 443** directly to the relay process. Do not put an HTTP reverse proxy or a
-CDN in front of it: anything that terminates the environment hostnames' TLS breaks the encryption
-guarantee, and HTTP-01 needs public port 80 even when you use a custom ACME directory.
+Forward TCP ports **80 and 443** directly or use TLS passthrough as described below.
+Preserve the HTTP Host header and forward HTTP-01 requests without an HTTPS redirect.
+The relay and each environment handle their own TLS.
 
 ## Sharing an IP with Nginx Proxy Manager
+
+**New Docker installation:** Enter the NPM host's private IPv4 address when prompted
+or set `RELAY_NPM_IP` before running the installer. This assumes NPM listens on 80/443
+and your router can remap incoming ports. Leave NPM and its certificates in place.
+The installer adds HAProxy to the relay's Compose project. It reaches the relay over
+Docker's internal network. Direct relay listeners bind only to 127.0.0.1 on 18080/18443.
+Skip step 1 below and use the tests in step 2 before changing any forwarding.
+If the installer times out while you test, the containers stay up. Rerun it after
+forwarding is ready. Do not add an NPM Proxy Host or a redirect for the relay.
+
+**Existing separate relay and NPM hosts:** Follow all three steps below.
 
 Use [shared-ip.yml](../relay/shared-ip.yml) on a Docker host reachable by your
 router. It puts HAProxy **before** Nginx Proxy Manager (NPM). Port 80 uses the

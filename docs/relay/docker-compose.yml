@@ -35,8 +35,8 @@ services:
       start_period: 90s
       retries: 3
     ports:
-      - "80:80"
-      - "443:443"
+      - "${RELAY_HTTP_BIND:-80}:80"
+      - "${RELAY_TLS_BIND:-443}:443"
     environment:
       RELAY_HOST: ${RELAY_HOST:?Set RELAY_HOST}
       RELAY_ACME_EMAIL: ${RELAY_ACME_EMAIL:-}

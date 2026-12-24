@@ -35,12 +35,25 @@ main() {
     host=${host%/}
     [[ "$host" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$ ]] || die "Enter a DNS hostname without a path or port."
     [[ ! "$host" =~ (^|\.)example\.(org|com|net)$ ]] || die "Use a domain you own."
-    echo "Point $host and *.$host at this server. Allow direct TCP 80 and 443."
+    proxy=${RELAY_NPM_IP:-}
+    if [[ -z "$proxy" && -t 1 ]]; then
+      ask proxy "Sharing an IP with Nginx Proxy Manager? Enter its LAN IPv4 address or leave blank for direct access"
+    fi
+    if [[ -n "$proxy" ]]; then
+      [[ "$proxy" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && "$proxy" != 127.* ]] || die "Use the NPM host's LAN IPv4 address."
+      [[ ! -e docker-compose.override.yml ]] || die "Choose a directory without a Compose override."
+      echo "Relay traffic will go to Docker. Other sites will go to NPM on $proxy:80/443."
+    else
+      echo "Point $host and *.$host at this server. Allow direct TCP 80 and 443."
+    fi
     deploy=${RELAY_DEPLOY_SERVERS:-}
     [[ -n "$deploy" ]] || ask deploy "Optional p0server panel URL (Enter to skip)"
     [[ -z "$deploy" || "$deploy" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || die "Use only the HTTPS panel origin, without a token."
     touch .p0code-installer
     printf 'RELAY_HOST=%s\nRELAY_DEPLOY_SERVERS=%s\n' "$host" "${deploy%/}" >.env
+    if [[ -n "$proxy" ]]; then
+      printf 'RELAY_IP=relay\nPROXY_IP=%s\nRELAY_HTTP_BIND=127.0.0.1:18080\nRELAY_TLS_BIND=127.0.0.1:18443\n' "$proxy" >>.env
+    fi
   fi
   host=$(sed -n 's/^RELAY_HOST=//p' .env)
   [[ -n "$host" ]] || die "Missing RELAY_HOST in $dir/.env"
@@ -50,7 +63,16 @@ main() {
     curl -fsSL --retry 2 "https://raw.githubusercontent.com/p0code/p0code/$ref/docs/relay/docker-compose.yml" -o "$tmp/compose"
     mv "$tmp/compose" docker-compose.yml
   fi
-  compose() { docker compose --env-file .env -f docker-compose.yml "$@"; }
+  files=(-f docker-compose.yml)
+  if grep -qx 'RELAY_IP=relay' .env; then
+    if [[ ! -f docker-compose.override.yml ]]; then
+      curl -fsSL --retry 2 "https://raw.githubusercontent.com/p0code/p0code/$ref/docs/relay/shared-ip.yml" -o "$tmp/router"
+      # Keep the relay project name and its existing data volume.
+      sed '/^name:/d' "$tmp/router" >docker-compose.override.yml
+    fi
+    files+=(-f docker-compose.override.yml)
+  fi
+  compose() { docker compose --env-file .env "${files[@]}" "$@"; }
   compose config -q
   if [[ "$ref" != main ]] || grep -qx "RELAY_IMAGE=p0code-relay" .env || ! compose pull relay; then
     echo "Building the relay from source."
@@ -61,9 +83,13 @@ main() {
     sed '/^RELAY_IMAGE=/d; /^RELAY_VERSION=/d' .env >>"$tmp/image"
     cp "$tmp/image" .env
   fi
+  if grep -qx 'RELAY_IP=relay' .env; then
+    compose pull router
+    echo "Test this host on 8080/8443 before forwarding public 80/443 there. Leave NPM on 80/443."
+  fi
   if ! compose up -d --pull never --no-build; then
     compose ps -a >&2
-    die "Docker could not start the relay. Check the error above. TCP ports 80 and 443 must be free on this host."
+    die "Docker could not start the relay. Check the published ports with docker compose config."
   fi
   admin() { compose exec -T relay node apps/relay/src/cli.ts "$@"; }
   # Wait for the service to initialize its database on a new volume.
