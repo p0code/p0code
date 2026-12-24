@@ -8,10 +8,35 @@ name: p0code-relay
 services:
   relay:
     image: ${RELAY_IMAGE:-ghcr.io/p0code/p0code-relay}:${RELAY_VERSION:-latest}
+    # Compose can build if the registry denies an anonymous pull.
+    build:
+      context: "https://github.com/p0code/p0code.git#${RELAY_SOURCE_REF:-${RELAY_VERSION:-main}}"
+      dockerfile: apps/relay/Dockerfile
     restart: unless-stopped
+    healthcheck:
+      # Keep the real hostname for TLS and HTTP while probing locally, even behind NAT.
+      test:
+        - CMD
+        - node
+        - -e
+        - |
+          const host = process.env.RELAY_HOST.trim().toLowerCase().replace(/\.$/, "");
+          const cert = process.env.RELAY_CERT;
+          require("node:https").get({
+            hostname: "127.0.0.1", servername: host, headers: { host }, path: "/healthz",
+            ...(cert ? { ca: require("node:fs").readFileSync(cert), allowPartialTrustChain: true } : {})
+          }, async response => {
+            let body = "";
+            for await (const chunk of response) body += chunk;
+            process.exitCode = response.statusCode === 200 && body.trim() === "ok" ? 0 : 1;
+          }).on("error", error => { console.error(error.message); process.exitCode = 1; });
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
     ports:
-      - "80:80"
-      - "443:443"
+      - "${RELAY_HTTP_BIND:-80}:80"
+      - "${RELAY_TLS_BIND:-443}:443"
     environment:
       RELAY_HOST: ${RELAY_HOST:?Set RELAY_HOST}
       RELAY_ACME_EMAIL: ${RELAY_ACME_EMAIL:-}
