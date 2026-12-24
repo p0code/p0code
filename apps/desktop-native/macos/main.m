@@ -71,6 +71,16 @@ static NSString *envOr(NSString *name, NSString *fallback) {
   return (v && v.length > 0) ? v : fallback;
 }
 
+static NSInteger originPort(NSString *scheme, NSInteger port) {
+  if (port > 0) return port;
+  return [scheme isEqualToString:@"https"] ? 443 : 80;
+}
+
+static BOOL isWebUrl(NSURL *url) {
+  NSString *scheme = url.scheme.lowercaseString;
+  return [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"];
+}
+
 static BOOL strEq(NSString *a, NSString *b) { return a && b && [a isEqualToString:b]; }
 static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
   id v = d[k];
@@ -496,6 +506,24 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
   return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"\"\"";
 }
 
+// The one page that may hold the bridge and its token: the server's, or the dev URL's.
+- (NSURL *)appURL {
+  NSString *url = envOr(@"P0_NATIVE_SERVER_URL", envOr(@"P0_NATIVE_DEV_URL", @""));
+  if (url.length == 0) url = [NSString stringWithFormat:@"http://127.0.0.1:%u/#/", self.serverPort];
+  return [NSURL URLWithString:url];
+}
+
+- (BOOL)isAppOriginScheme:(NSString *)scheme host:(NSString *)host port:(NSInteger)port {
+  NSURL *app = self.appURL;
+  return strEq(scheme.lowercaseString, app.scheme.lowercaseString) &&
+         strEq(host.lowercaseString, app.host.lowercaseString) &&
+         originPort(scheme, port) == originPort(app.scheme, app.port.integerValue);
+}
+
+- (BOOL)isAppURL:(NSURL *)url {
+  return [self isAppOriginScheme:url.scheme host:url.host port:url.port.integerValue];
+}
+
 - (NSString *)buildBridgeScript {
   NSString *locale = [[[NSLocale currentLocale] localeIdentifier] ?: @"en_US" stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
   NSArray *languages = [NSLocale preferredLanguages] ?: @[@"en"];
@@ -510,10 +538,10 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
   NSString *appVersion = [NSBundle mainBundle].infoDictionary[@"CFBundleShortVersionString"] ?: @"0.0.1-experimental.1";
 
   NSMutableString *s = [NSMutableString string];
+  [s appendFormat:@"(function(){\n  if (location.origin !== new URL(%@).origin) return;\n", [self jsStringLiteral:self.appURL.absoluteString]];
   [s appendFormat:@"window.__P0_NATIVE__ = { platform: 'darwin', locale: %@, languages: %@, appVersion: %@, bootstraps: %@ };\n",
       [self jsStringLiteral:locale], [self jsStringLiteral:languages], [self jsStringLiteral:appVersion], [self jsStringLiteral:bootstraps]];
   [s appendString:
-    @"(function(){\n"
     @"  if (window.desktopBridge) return;\n"
     @"  var seq = 1;\n"
     @"  var pending = new Map();\n"
@@ -984,7 +1012,7 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
   else if (strEq(op, @"window.openExternal")) {
     NSString *urlStr = [payload isKindOfClass:[NSString class]] ? payload : @"";
     NSURL *url = [NSURL URLWithString:urlStr];
-    BOOL ok = url ? [[NSWorkspace sharedWorkspace] openURL:url] : NO;
+    BOOL ok = isWebUrl(url) && [[NSWorkspace sharedWorkspace] openURL:url];
     [self replyToId:replyId result:@(ok)];
   }
   else if (strEq(op, @"window.openSystemSettings")) {
@@ -1008,7 +1036,7 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
   else if (strEq(op, @"window.readMedia")) {
     NSString *urlStr = [payload isKindOfClass:[NSString class]] ? payload : @"";
     NSURL *url = [NSURL URLWithString:urlStr];
-    if (!url) { [self replyToId:replyId result:[NSNull null]]; return; }
+    if (!isWebUrl(url)) { [self replyToId:replyId result:[NSNull null]]; return; }
     NSURLResponse *resp = nil;
     NSError *err = nil;
     NSData *data = [NSURLConnection sendSynchronousRequest:[NSURLRequest requestWithURL:url] returningResponse:&resp error:&err];
@@ -1634,6 +1662,8 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
 - (void)userContentController:(WKUserContentController *)userContentController didReceiveScriptMessage:(WKScriptMessage *)message {
   (void)userContentController;
   if ([message.name isEqualToString:@"p0guest"]) {
+    P0PreviewTab *picking = self.pendingPickTabId ? self.previewTabs[self.pendingPickTabId] : nil;
+    if (!picking || message.webView != picking.webView) return;
     NSString *body = [message.body isKindOfClass:[NSString class]] ? message.body : @"";
     NSData *data = [body dataUsingEncoding:NSUTF8StringEncoding];
     id json = data.length > 0 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
@@ -1646,6 +1676,10 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
     return;
   }
   if (![message.name isEqualToString:@"p0native"]) return;
+  // WebKit exposes the handler to every frame, MCP apps and HTML previews included.
+  WKSecurityOrigin *origin = message.frameInfo.securityOrigin;
+  if (message.webView != self.webView || !message.frameInfo.isMainFrame ||
+      ![self isAppOriginScheme:origin.protocol host:origin.host port:origin.port]) return;
   NSString *body = [message.body isKindOfClass:[NSString class]] ? message.body : @"";
   NSData *data = [body dataUsingEncoding:NSUTF8StringEncoding];
   id parsed = data.length > 0 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
@@ -1654,7 +1688,7 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
   NSString *op = parsed[@"op"];
   NSString *payloadJson = [parsed[@"payload"] isKindOfClass:[NSString class]] ? parsed[@"payload"] : @"null";
   NSData *payloadData = [payloadJson dataUsingEncoding:NSUTF8StringEncoding];
-  id payload = payloadData.length > 0 ? [NSJSONSerialization JSONObjectWithData:payloadData options:0 error:nil] : nil;
+  id payload = payloadData.length > 0 ? [NSJSONSerialization JSONObjectWithData:payloadData options:NSJSONReadingFragmentsAllowed error:nil] : nil;
   if (strEq(op, @"debug.log")) {
     [self logLine:[NSString stringWithFormat:@"[web] %@", payloadJson]];
     return;
@@ -1667,19 +1701,19 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
 #pragma mark - WKNavigationDelegate (main + previews share delegate)
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
-  if (webView == self.webView) {
-    NSURL *url = navigationAction.request.URL;
-    NSString *scheme = url.scheme;
-    // Main webview: only allow http/https/file/about (server + dev URL). External schemes open externally.
-    if (scheme && ![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"] && ![scheme isEqualToString:@"file"] && ![scheme isEqualToString:@"about"]) {
-      [[NSWorkspace sharedWorkspace] openURL:url];
-      decisionHandler(WKNavigationActionPolicyCancel);
-      return;
-    }
-    decisionHandler(WKNavigationActionPolicyAllow);
-    return;
+  for (P0PreviewTab *tab in self.previewTabs.allValues) {
+    if (tab.webView == webView) { decisionHandler(WKNavigationActionPolicyAllow); return; }
   }
-  decisionHandler(WKNavigationActionPolicyAllow);
+  // The app window and its pop-outs carry the bridge, so their own page never leaves the app.
+  NSURL *url = navigationAction.request.URL;
+  BOOL isBlank = strEq(url.scheme, @"about");
+  BOOL allowed = isBlank || (navigationAction.targetFrame.isMainFrame ? [self isAppURL:url] : isWebUrl(url));
+  // Only a link the person clicked in the app itself leaves for another app.
+  if (!allowed && isWebUrl(url) && navigationAction.sourceFrame.isMainFrame &&
+      navigationAction.navigationType == WKNavigationTypeLinkActivated) {
+    [[NSWorkspace sharedWorkspace] openURL:url];
+  }
+  decisionHandler(allowed ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
@@ -1858,12 +1892,8 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
     if (!skip) ok = [self startServer];
     if (!skip && ok) [self ensureBearerAccessToken];
     dispatch_async(dispatch_get_main_queue(), ^{
-      NSString *devUrl = envOr(@"P0_NATIVE_DEV_URL", @"");
-      NSString *serverUrl = envOr(@"P0_NATIVE_SERVER_URL", devUrl);
-      if (serverUrl.length == 0) {
-        serverUrl = [NSString stringWithFormat:@"http://127.0.0.1:%u/#/", self.serverPort];
-      }
-      [self logLine:[NSString stringWithFormat:@"loading %@ (serverOk=%@)", serverUrl, ok ? @"YES" : @"NO"]];
+      NSURL *appURL = self.appURL;
+      [self logLine:[NSString stringWithFormat:@"loading %@ (serverOk=%@)", appURL.absoluteString, ok ? @"YES" : @"NO"]];
       // Rebuild bride script with exchanged bearer now available: reload with fresh config is
       // overkill for v1 — the injected bootstrapToken falls back to the bootstrap token and
       // getLocalEnvironmentBearerToken exchanges on demand. If we exchanged already, inject now:
@@ -1872,7 +1902,7 @@ static NSString *strOr(NSDictionary *d, NSString *k, NSString *fb) {
         WKUserScript *freshScript = [[WKUserScript alloc] initWithSource:fresh injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
         [self.webView.configuration.userContentController addUserScript:freshScript];
       }
-      [self.webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:serverUrl]]];
+      [self.webView loadRequest:[NSURLRequest requestWithURL:appURL]];
       if ([envOr(@"P0_NATIVE_SMOKE", @"") isEqualToString:@"1"]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(9 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
           NSString *smokeJs =

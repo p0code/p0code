@@ -80,7 +80,7 @@ Basic human browsing in preview tabs works (see G).
 | Feature                                                | Status  | Notes                                                                                                             |
 | ------------------------------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------- |
 | `pickFolder` / `pickProjectFavicon` / `pickThemeFiles` | done    | `NSOpenPanel`. Theme files over 1 MB return empty text like Electron.                                             |
-| `openExternal`                                         | done    | `NSWorkspace`. External schemes from the main webview also route here.                                            |
+| `openExternal`                                         | done    | `NSWorkspace`, http/https only: Electron also passes known editor deep links; other schemes are refused.          |
 | `openSystemSettings` / `checkSystemPermission`         | partial | Opens the Full Disk Access pane URL. Permission **check always returns false** (no public TCC preflight for FDA). |
 | Forced theme (`setTheme`)                              | partial | `NSApp.appearance` for chrome; guests get a CSS `color-scheme` approximation.                                     |
 | `writeClipboardPng`                                    | done    | `NSPasteboard` PNG (base64 `$u8` over the bridge).                                                                |
