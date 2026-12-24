@@ -11,6 +11,9 @@ import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
+  | "organize"
+  | "hand-off"
+  | "project"
   | "judges"
   | "find"
   | "popout"
@@ -437,7 +440,7 @@ export function buildThreadActionMenuItems(
           : []),
         {
           id: "copy-thread",
-          label: resolve(msg({ context: "copy the thread contents" })`Thread`),
+          label: resolve(msg({ context: "copy a link to the thread" })`Thread link`),
           icon: "message-square",
         },
         { id: "copy-thread-id", label: resolve(msg("Thread ID")), icon: "hash" },
@@ -490,4 +493,89 @@ export function deploySearchForThread(thread: {
     threadId: thread.id,
     ...(thread.branch ? { branch: thread.branch } : {}),
   };
+}
+
+type ThreadItem = ContextMenuItem<ThreadActionMenuId>;
+
+/** Reuse the header's permission-checked
+ * actions, but open the group picker directly instead of nesting a second submenu. */
+export function buildSidebarThreadMenuItems(
+  state: ThreadActionMenuState & { readonly confirmsDelete: boolean },
+  resolve: MessageResolver = m,
+): ReadonlyArray<ThreadItem> {
+  const items = buildThreadActionMenuItems({ ...state, groups: [] }, resolve);
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const pick = (...ids: ThreadActionMenuId[]): ThreadItem[] =>
+    ids.flatMap((id) => {
+      const item = byId.get(id);
+      if (!item) return [];
+      const { icon: _icon, separatorBefore: _separator, ...entry } = item;
+      return [entry];
+    });
+  const section = (id: ThreadActionMenuId, label: string, children: ThreadItem[]): ThreadItem[] =>
+    children.length < 2
+      ? children
+      : [{ id, label, children, disabled: children.every((child) => child.disabled) }];
+  const status = pick(
+    "pin",
+    "unpin",
+    "snooze",
+    "unsnooze",
+    "settle",
+    "unsettle",
+    "mark-unread",
+    "auto-settle:disabled",
+    "auto-settle:enabled",
+  );
+  const edit = [
+    ...pick("rename"),
+    ...section(
+      "organize",
+      resolve(msg({ context: "submenu, organize the thread" })`Organize`),
+      pick(
+        "regenerate-title",
+        "group",
+        "ungroup",
+        "move-workspace",
+        "turn-into-project",
+        "move-to-project",
+      ),
+    ),
+    ...pick("judges", "popout"),
+  ];
+  const share = [
+    ...section(
+      "hand-off",
+      resolve(msg({ context: "submenu, move or share the thread" })`Hand off`),
+      pick("continue-elsewhere", "share-guest"),
+    ),
+    ...pick("copy"),
+    ...section(
+      "project",
+      resolve(msg("Project")),
+      pick("new-thread-on-branch", "filter-by-project", "project-settings", "deploy"),
+    ),
+  ];
+  const remove = pick("archive", "delete");
+  const labels: Partial<Record<ThreadActionMenuId, string>> = {
+    pin: resolve(msg({ context: "verb, pin the thread" })`Pin`),
+    unpin: resolve(msg({ context: "verb, unpin the thread" })`Unpin`),
+    unsnooze: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
+    settle: resolve(msg({ context: "verb, settle the thread" })`Settle`),
+    unsettle: resolve(msg({ context: "verb, un-settle the thread" })`Un-settle`),
+    rename: resolve(msg("Rename…")),
+    archive: resolve(msg({ context: "verb, archive the thread" })`Archive`),
+    ...(state.confirmsDelete
+      ? { delete: resolve(msg({ context: "verb, delete the thread" })`Delete…`) }
+      : {}),
+  };
+  return [status, edit, share, remove]
+    .filter((group) => group.length)
+    .flatMap((group, index) =>
+      group.map((item, i) => ({
+        ...item,
+        label: labels[item.id] ?? item.label,
+        separatorBefore: index > 0 && i === 0,
+      })),
+    );
 }

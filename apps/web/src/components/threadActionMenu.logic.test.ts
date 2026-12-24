@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildSidebarThreadMenuItems,
+  buildThreadActionMenuItems,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -112,5 +116,72 @@ describe("buildThreadActionMenuItems", () => {
       isRunning: true,
     });
     expect(running.find((item) => item.id === "move-to-project")?.disabled).toBe(true);
+  });
+});
+
+describe("buildSidebarThreadMenuItems", () => {
+  const state = {
+    ...baseState,
+    branch: "main",
+    confirmsDelete: true,
+    projectFilter: { label: "Project", isActive: false },
+    canDeploy: true,
+    grouped: true,
+    canMoveWorkspace: true,
+    canContinueElsewhere: true,
+    canShareWithGuest: true,
+  };
+
+  it("keeps all thread actions reachable and the long-running toggle direct", () => {
+    const menu = buildSidebarThreadMenuItems(state);
+    expect(menu.map((item) => item.id)).toEqual([
+      "pin",
+      "snooze",
+      "settle",
+      "mark-unread",
+      "auto-settle:disabled",
+      "rename",
+      "organize",
+      "judges",
+      "hand-off",
+      "copy",
+      "project",
+      "archive",
+      "delete",
+    ]);
+    const entries = (items: ReturnType<typeof buildThreadActionMenuItems>) =>
+      items.flatMap((item) => item.children?.map((child) => child.id) ?? [item.id]).sort();
+    expect(entries(menu)).toEqual(entries(buildThreadActionMenuItems(state)));
+    expect(menu.at(-1)).toMatchObject({ destructive: true, label: "Delete…" });
+    expect(menu.find((item) => item.id === "project")?.children?.map((item) => item.id)).toEqual([
+      "new-thread-on-branch",
+      "filter-by-project",
+      "project-settings",
+      "deploy",
+    ]);
+  });
+
+  it("keeps guest sharing and triage available when moves are locked", () => {
+    const menu = buildSidebarThreadMenuItems({ ...state, canOperate: false, canTriage: true });
+    const handOff = menu.find((item) => item.id === "hand-off");
+    expect(handOff?.disabled).toBe(false);
+    expect(handOff?.children?.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(
+      true,
+    );
+    expect(handOff?.children?.find((item) => item.id === "share-guest")?.disabled).toBeFalsy();
+    expect(menu.find((item) => item.id === "settle")?.disabled).toBeFalsy();
+    expect(menu.find((item) => item.id === "organize")?.disabled).toBe(true);
+  });
+
+  it("shows single choices directly and preserves disabled moves while running", () => {
+    const menu = buildSidebarThreadMenuItems({
+      ...baseState,
+      confirmsDelete: false,
+      canContinueElsewhere: true,
+      isRunning: true,
+    });
+    expect(menu.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+    expect(menu.some((item) => item.id === "project-settings")).toBe(true);
+    expect(menu.some((item) => item.id === "regenerate-title")).toBe(true);
   });
 });

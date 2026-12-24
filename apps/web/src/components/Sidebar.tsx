@@ -244,7 +244,7 @@ import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
 import {
   buildDraftActionMenuItems,
   buildGroupMenuItems,
-  buildThreadActionMenuItems,
+  buildSidebarThreadMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,
   threadActionRequiresOperate,
@@ -3319,7 +3319,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             withAccountProfileMenu(
-              buildThreadActionMenuItems({
+              buildSidebarThreadMenuItems({
+                confirmsDelete: confirmThreadDelete,
                 canOperate: readEnvironmentScope(
                   threadRef.environmentId,
                   AuthOrchestrationOperateScope,

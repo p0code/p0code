@@ -197,7 +197,7 @@ export function withAccountProfileMenu<T extends string>(
   choices: AccountProfileChoices | null,
 ): ReadonlyArray<ContextMenuItem<T | AccountProfileMenuId>> {
   if (choices === null) return items;
-  const at = items.findIndex((item) => item.id === "project-settings");
+  const at = items.findIndex((item) => item.id === "project-settings" || item.id === "project");
   const index = at === -1 ? items.length : at;
   return [...items.slice(0, index), accountProfileMenuItem(choices), ...items.slice(index)];
 }
