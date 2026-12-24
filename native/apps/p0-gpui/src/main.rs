@@ -34,7 +34,6 @@ mod usage;
 mod work_entry;
 mod work_rows;
 
-use clap::Parser as _;
 use tracing_subscriber::EnvFilter;
 
 use crate::bridge::AppBridge;
@@ -42,6 +41,8 @@ use crate::cli::Cli;
 use crate::instance::InstanceLock;
 
 fn main() {
+    // SAFETY: nothing has run yet, so there is no other thread.
+    let mut cli = unsafe { Cli::from_process() };
     // Before anything reads it: a bare binary takes its macOS menu bar name from here.
     app::set_process_name();
     tracing_subscriber::fmt()
@@ -52,7 +53,6 @@ fn main() {
         )
         .init();
 
-    let mut cli = Cli::parse();
     if let Err(err) = cli.resolve_home() {
         eprintln!("p0-gpui: {err}");
         std::process::exit(2);

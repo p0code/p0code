@@ -162,6 +162,26 @@ fn same_place(a: &Path, b: &Path, cwd: Option<&Path>) -> bool {
     lenient_canonical(&absolute(a, cwd)) == lenient_canonical(&absolute(b, cwd))
 }
 
+/// Writes `contents` beside `path` and renames it over, so an interrupted write leaves the file
+/// that was there. Only this user can read it.
+pub fn replace_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let staged = path.with_added_extension("new");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).truncate(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    options.open(&staged)?.write_all(contents)?;
+    std::fs::rename(&staged, path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -104,19 +104,11 @@ impl Drafts {
     }
 
     fn save(&self) {
-        let temp = self.home.join("composer-drafts.json.new");
-        let result = (|| -> std::io::Result<()> {
-            std::fs::create_dir_all(&self.home)?;
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).truncate(true).create(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt as _;
-                options.mode(0o600);
-            }
-            serde_json::to_writer(options.open(&temp)?, &self.data)?;
-            std::fs::rename(&temp, self.home.join("composer-drafts.json"))
-        })();
+        let result = serde_json::to_vec(&self.data)
+            .map_err(std::io::Error::from)
+            .and_then(|raw| {
+                crate::home::replace_file(&self.home.join("composer-drafts.json"), &raw)
+            });
         if let Err(error) = result {
             tracing::warn!(%error, "Cannot save composer drafts");
         }
@@ -353,10 +345,25 @@ impl P0App {
             model: self.selected_model.clone(),
             runtime: self.selected_runtime_mode,
         };
+        self.outbox.edited(&key, &value.text);
         if self.drafts.composer(&key) != Some(&value) {
             self.drafts.set_composer(&key, value);
             self.drafts.save();
         }
+    }
+
+    /// Adds a file that is now on disk to the draft it was attached to, open or not.
+    pub(crate) fn save_draft_files(&mut self, key: &ComposerKey, cx: &Context<Self>) {
+        if self.drafts.loaded.as_ref() == Some(key) {
+            return self.save_composer_draft(cx);
+        }
+        let Some(files) = self.drafts.trays.get(key).map(AttachmentTray::files) else {
+            return;
+        };
+        let mut value = self.drafts.composer(key).cloned().unwrap_or_default();
+        value.files = files;
+        self.drafts.set_composer(key, value);
+        self.drafts.save();
     }
 
     pub(crate) fn attachment_path(&self, id: Uuid) -> PathBuf {

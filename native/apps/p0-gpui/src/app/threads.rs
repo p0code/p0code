@@ -1,7 +1,7 @@
 //! The core loop: where the window lands, new threads (in a project or without one), adding a
 //! project, sending the first message, and renaming, archiving or deleting a thread.
 
-use p0_client::EnvKey;
+use p0_client::{ClientError, EnvKey};
 use std::path::PathBuf;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -21,8 +21,8 @@ use crate::composer::composer_providers;
 /// A request answered on another thread, handled on the next repaint.
 pub enum Outcome {
     /// The first message of a new thread: the thread's id.
-    Launched(uuid::Uuid, EnvKey, Result<String, String>),
-    Sent(super::ComposerKey, Result<(), String>),
+    Launched(uuid::Uuid, EnvKey, Result<String, ClientError>),
+    Sent(super::ComposerKey, Result<(), ClientError>),
     /// The scratch project is ready for a thread.
     ScratchReady(Result<String, String>),
     ProjectAdded(Result<String, String>),
@@ -348,19 +348,22 @@ impl P0App {
             match outcome {
                 Outcome::Sent(key, result) => {
                     self.sending.remove(&key);
+                    self.outbox.answered(&key, &result);
                     match result {
                         Ok(()) => {
                             self.consume_composer(key);
                             self.sync_composer_draft(window, cx);
                         }
-                        Err(error) => self.bridge.set_notice(error),
+                        Err(error) => self.bridge.set_notice(error.to_string()),
                     }
                 }
                 Outcome::Launched(draft, env, result) => {
-                    self.sending.remove(&super::ComposerKey::Draft(draft));
+                    let key = super::ComposerKey::Draft(draft);
+                    self.sending.remove(&key);
+                    self.outbox.answered(&key, &result);
                     match result {
                         Ok(id) => {
-                            self.consume_composer(super::ComposerKey::Draft(draft));
+                            self.consume_composer(key);
                             if self.drafts.active != Some(draft) {
                                 continue;
                             }

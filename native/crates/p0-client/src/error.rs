@@ -54,3 +54,11 @@ pub enum ClientError {
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }
+
+impl ClientError {
+    /// The server itself answered that it refused the request. After any other failure the
+    /// request may have taken effect, or may still.
+    pub fn is_rejection(&self) -> bool {
+        matches!(self, Self::Rpc { error: Some(_), .. })
+    }
+}

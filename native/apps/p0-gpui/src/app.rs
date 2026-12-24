@@ -18,8 +18,9 @@ use p0_i18n::{Catalog, Key};
 use p0_protocol::{ModelSelection, RuntimeMode};
 
 use crate::attachments::{AttachmentImageCache, AttachmentTray};
-use crate::bridge::{AppBridge, NewThreadSetup};
+use crate::bridge::{AppBridge, AttachedTerminal, NewThreadSetup};
 use crate::cards::CardForms;
+use crate::code_highlight::Highlights;
 use crate::completions::Completion;
 use crate::composer::render_composer;
 use crate::feed::FeedState;
@@ -29,7 +30,7 @@ use crate::right_panel::{PanelTab, RightPanel};
 use crate::settings::{LocalPrefs, SECTIONS};
 use p0_terminal::TerminalEngine as _;
 
-use crate::terminal::{CELL_WIDTH, DRAWER_ROWS, SharedTerminal, key_bytes};
+use crate::terminal::{CELL_WIDTH, DRAWER_ROWS, DrawerStep, ThreadKey, drawer_step, key_bytes};
 use crate::theme::AppPalette;
 
 mod calendar;
@@ -54,6 +55,7 @@ mod mcp_apps;
 mod modal;
 mod notify;
 mod order_key;
+mod outbox;
 mod pages;
 mod palette;
 mod pr_dialog;
@@ -72,6 +74,7 @@ mod toasts;
 mod transitions;
 mod welcome;
 pub(crate) use modal::{ModalState, SETTINGS_SIZE, USAGE_SIZE};
+pub(crate) use outbox::SendIds;
 pub(crate) use pages::PageKind;
 use palette::Palette;
 pub(crate) use pull_request::readable_rpc_error;
@@ -170,6 +173,7 @@ pub struct P0App {
     outcomes: Arc<Mutex<Vec<Outcome>>>,
     /// A new thread's first message is on its way.
     sending: HashSet<ComposerKey>,
+    outbox: outbox::Outbox,
     dialog: Option<Dialog>,
     history: history::History,
     /// A press on a title row that may still become a window move.
@@ -211,6 +215,7 @@ pub struct P0App {
     visited: Option<(String, String)>,
     pub(crate) feed: FeedState,
     pub(crate) md_cache: MarkdownCache,
+    pub(crate) highlights: std::cell::RefCell<Highlights>,
     pub(crate) expanded_items: HashSet<String>,
     pub(crate) cards: CardForms,
     selected_model: Option<ModelSelection>,
@@ -226,6 +231,8 @@ pub struct P0App {
     pub(crate) usage_ui: crate::usage::UsageUiState,
     pages: pages::Pages,
     terminal: Option<TerminalPane>,
+    /// The threads whose terminal drawer is open.
+    open_terminals: HashSet<ThreadKey>,
     pub(crate) right_panel: RightPanel,
     pub(crate) attachments: AttachmentTray,
     pub(crate) attachment_images: AttachmentImageCache,
@@ -234,9 +241,8 @@ pub struct P0App {
 }
 
 struct TerminalPane {
-    env: EnvKey,
-    thread_id: String,
-    shared: SharedTerminal,
+    thread: ThreadKey,
+    attached: AttachedTerminal,
     focus: FocusHandle,
     size: (u16, u16),
 }
@@ -317,6 +323,7 @@ impl P0App {
             linked: None,
             outcomes: Arc::default(),
             sending: HashSet::new(),
+            outbox: Default::default(),
             dialog: None,
             history: Default::default(),
             titlebar_pressed: false,
@@ -344,6 +351,7 @@ impl P0App {
             visited: None,
             feed: FeedState::new(cx),
             md_cache: MarkdownCache::new(),
+            highlights: Default::default(),
             expanded_items: HashSet::new(),
             cards: CardForms::default(),
             selected_model: None,
@@ -356,6 +364,7 @@ impl P0App {
             usage_ui: Default::default(),
             pages: Default::default(),
             terminal: None,
+            open_terminals: HashSet::new(),
             right_panel: RightPanel::new(cx),
             attachments: AttachmentTray::default(),
             attachment_images: AttachmentImageCache::default(),
@@ -586,10 +595,12 @@ impl P0App {
         if let Some(tid) = self.selected_thread_id.clone() {
             let active_run = self.thread.active_run_id().map(ToOwned::to_owned);
             self.sending.insert(key.clone());
+            let ids = self.outbox.ids(&key, None, &text, &attachments);
             let outcomes = self.outcomes.clone();
             self.bridge.send_message(
                 &self.selected_env,
                 tid,
+                ids,
                 text,
                 attachments,
                 self.selected_model.clone(),
@@ -611,6 +622,9 @@ impl P0App {
             let runtime_mode = self
                 .selected_runtime_mode
                 .unwrap_or_else(|| self.default_runtime_mode());
+            let ids = self
+                .outbox
+                .ids(&key, Some(&project_id), &text, &attachments);
             self.sending.insert(key);
             let outcomes = self.outcomes.clone();
             let env = self.draft_env.clone();
@@ -623,6 +637,7 @@ impl P0App {
                     runtime_mode,
                     workspace_strategy: workspace,
                 },
+                ids,
                 Some(text),
                 attachments,
                 move |result| {
@@ -672,10 +687,6 @@ impl P0App {
         }
         if !env.is_local() {
             self.reset_completions();
-            if self.terminal.take().is_some() {
-                self.bridge.detach_terminal();
-            }
-            self.motion.leaving_terminal = None;
         }
         self.selected_env = env.clone();
         self.selected_thread_id = Some(thread_id.clone());
@@ -768,11 +779,6 @@ impl P0App {
             self.attachments.clear();
             self.reset_completions();
         }
-        if self.terminal.as_ref().is_some_and(|pane| &pane.env != env) {
-            self.terminal = None;
-            self.motion.leaving_terminal = None;
-            self.bridge.detach_terminal();
-        }
     }
 
     fn terminal_cols(&self, window: &Window) -> u16 {
@@ -787,36 +793,64 @@ impl P0App {
     }
 
     fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.panel_moved();
-        if let Some(pane) = self.terminal.take() {
-            // The screen stays to slide away with the drawer.
-            self.motion.leaving_terminal = Some(pane);
-            self.bridge.detach_terminal();
-            window.focus(&self.focus, cx);
-            cx.notify();
-            return;
-        }
-        let Some(thread_id) = self.selected_thread_id.clone() else {
+        let Some(thread) = self.thread_on_screen() else {
             return;
         };
-        let Some(cwd) = self.thread_cwd(&thread_id) else {
+        self.panel_moved();
+        if self.open_terminals.remove(&thread) {
+            // The screen stays to slide away with the drawer.
+            self.motion.leaving_terminal = self.terminal.take();
+            window.focus(&self.focus, cx);
+        } else if self.thread_cwd(&thread.1).is_some() {
+            self.open_terminals.insert(thread);
+            self.sync_terminal(window, cx);
+            self.focus_terminal(window, cx);
+            self.view = View::Chat;
+        }
+        cx.notify();
+    }
+
+    fn thread_on_screen(&self) -> Option<ThreadKey> {
+        let id = self.selected_thread_id.clone()?;
+        Some((self.selected_env.clone(), id))
+    }
+
+    fn terminal_step(&self) -> DrawerStep {
+        let drawer = self.terminal.as_ref().map(|t| &t.thread);
+        drawer_step(
+            drawer,
+            self.thread_on_screen().as_ref(),
+            &self.open_terminals,
+        )
+    }
+
+    /// Shows the drawer of the thread on screen, if that thread has one open.
+    fn sync_terminal(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let on_screen = self.thread_on_screen();
+        if self.motion.leaving_terminal.as_ref().map(|t| &t.thread) != on_screen.as_ref() {
+            self.motion.leaving_terminal = None;
+        }
+        let step = self.terminal_step();
+        if step == DrawerStep::Keep {
+            return;
+        }
+        self.terminal = None;
+        let Some(thread) = on_screen.filter(|_| step == DrawerStep::Attach) else {
+            return;
+        };
+        // Known once the environment has listed the thread.
+        let Some(cwd) = self.thread_cwd(&thread.1) else {
             return;
         };
         let size = (self.terminal_cols(window), DRAWER_ROWS);
-        let shared =
-            self.bridge
-                .attach_terminal(&self.selected_env, thread_id.clone(), cwd, size.0, size.1);
-        let focus = cx.focus_handle();
-        window.focus(&focus, cx);
         self.terminal = Some(TerminalPane {
-            env: self.selected_env.clone(),
-            thread_id,
-            shared,
-            focus,
+            attached: self
+                .bridge
+                .attach_terminal(&thread.0, thread.1.clone(), cwd, size),
+            thread,
+            focus: cx.focus_handle(),
             size,
         });
-        self.view = View::Chat;
-        cx.notify();
     }
 
     pub(crate) fn focus_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -828,18 +862,20 @@ impl P0App {
 
     /// Sends a key press to the terminal; `false` when it was not the terminal's.
     pub(crate) fn terminal_key(&mut self, event: &gpui_kit::KeyDownEvent) -> bool {
-        let Some(t) = &self.terminal else {
+        // The drawer changes with the next frame, so a key can come in between.
+        let Some(t) = self
+            .terminal
+            .as_ref()
+            .filter(|_| self.terminal_step() == DrawerStep::Keep)
+        else {
             return false;
         };
-        let app_cursor = t.shared.lock().unwrap().engine.app_cursor_mode();
+        let app_cursor = t.attached.shared().lock().unwrap().engine.app_cursor_mode();
         let Some(bytes) = key_bytes(event, app_cursor) else {
             return false;
         };
-        self.bridge.terminal_write(
-            &t.env,
-            t.thread_id.clone(),
-            String::from_utf8_lossy(&bytes).into_owned(),
-        );
+        t.attached
+            .write(String::from_utf8_lossy(&bytes).into_owned());
         true
     }
 
@@ -851,9 +887,7 @@ impl P0App {
         };
         if size != t.size {
             t.size = size;
-            t.shared.lock().unwrap().engine.resize(size.0, size.1);
-            self.bridge
-                .terminal_resize(&t.env, t.thread_id.clone(), size.0, size.1);
+            t.attached.resize(size.0, size.1);
         }
     }
 
@@ -1226,7 +1260,13 @@ impl P0App {
                         .flex_none()
                         .h(px(self.motion.terminal))
                         .overflow_hidden()
-                        .child(self.render_terminal(&t.focus, &t.shared, &palette, window, cx)),
+                        .child(self.render_terminal(
+                            &t.focus,
+                            t.attached.shared(),
+                            &palette,
+                            window,
+                            cx,
+                        )),
                 )
                 .children(details)
                 .into_any_element(),
@@ -1238,6 +1278,8 @@ impl P0App {
 impl Render for P0App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_composer_draft(window, cx);
+        self.sync_terminal(window, cx);
+        self.highlights.get_mut().next_frame();
         let palette = self.palette_colors(window);
         if let Some(place) = self.place() {
             self.history.visit(place);

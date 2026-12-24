@@ -20,6 +20,19 @@ where
         .collect())
 }
 
+/// [`lenient_vec`] for a list whose absence means something else than an empty one.
+pub(crate) fn lenient_optional_vec<'de, D, T>(deserializer: D) -> Result<Option<Vec<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    #[derive(Deserialize)]
+    #[serde(bound = "T: DeserializeOwned")]
+    struct Entries<T>(#[serde(deserialize_with = "lenient_vec")] Vec<T>);
+
+    Ok(Option::<Entries<T>>::deserialize(deserializer)?.map(|entries| entries.0))
+}
+
 pub(crate) fn lenient_option<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
@@ -312,7 +325,7 @@ pub struct UsageSummary {
     pub buckets: Vec<UsageBucket>,
     #[serde(default, deserialize_with = "lenient_vec")]
     pub sources: Vec<UsageScanSource>,
-    #[serde(default, deserialize_with = "lenient_option")]
+    #[serde(default, deserialize_with = "lenient_optional_vec")]
     pub access_requests: Option<Vec<UsageAccessRequest>>,
     /// Digest of the buckets, for a conditional `ifRevision` read.
     #[serde(default)]
@@ -388,5 +401,23 @@ mod tests {
         assert_eq!(summary.buckets.len(), 1);
         assert_eq!(summary.buckets[0].totals.processed(), 18);
         assert!(!summary.settled());
+    }
+
+    #[test]
+    fn an_optional_list_keeps_its_readable_entries_and_its_absence() {
+        let read = |mut summary: Value| {
+            summary["contractVersion"] = json!(1);
+            summary["sinceDay"] = json!("2026-01-01");
+            summary["untilDay"] = json!("2026-01-02");
+            serde_json::from_value::<UsageSummary>(summary)
+                .unwrap()
+                .access_requests
+        };
+        let requests = read(json!({"accessRequests": [
+            {"instanceId": "a", "driver": "codex", "provider": "Codex"},
+            {"newer": true},
+        ]}));
+        assert_eq!(requests.unwrap().len(), 1);
+        assert_eq!(read(json!({})), None);
     }
 }

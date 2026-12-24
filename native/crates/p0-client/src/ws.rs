@@ -5,7 +5,7 @@
 //! after consumption; a peer exceeding the queue budget fails that stream explicitly.
 
 use crate::server::ServerAddress;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -54,8 +54,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tracing::{debug, info, warn};
 use url::Url;
 
@@ -66,6 +66,7 @@ use crate::remote::{EnvironmentId, verify_environment};
 const DEFAULT_PING_INTERVAL: Duration = Duration::from_secs(5);
 const DEFAULT_LIVENESS_TIMEOUT: Duration = Duration::from_secs(15);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Source builds and image pulls run for many minutes on the server (up to 30 for a Docker
 /// build); the ordinary deadline would interrupt them.
 pub(crate) const BUILD_TIMEOUT: Duration = Duration::from_secs(35 * 60);
@@ -117,6 +118,8 @@ pub struct ClientConfig {
     pub ping_interval: Duration,
     pub liveness_timeout: Duration,
     pub request_timeout: Duration,
+    /// How long one attempt may take to open the socket, from TCP to the WebSocket upgrade.
+    pub handshake_timeout: Duration,
     /// See [`revoked_session_retry_delay`]; replaceable so tests need not wait.
     pub revoked_retry_delay: fn(u32) -> Option<Duration>,
 }
@@ -130,6 +133,7 @@ impl ClientConfig {
             ping_interval: DEFAULT_PING_INTERVAL,
             liveness_timeout: DEFAULT_LIVENESS_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
             revoked_retry_delay: revoked_session_retry_delay,
         }
     }
@@ -165,6 +169,33 @@ enum ActorCmd {
     },
     ReconnectNow,
     Shutdown,
+}
+
+/// The commands of the client's handles. Requests that arrive while a socket is being opened are
+/// held, so they keep their order and go out once it is open.
+struct Commands {
+    rx: mpsc::UnboundedReceiver<ActorCmd>,
+    held: VecDeque<ActorCmd>,
+}
+
+impl Commands {
+    async fn next(&mut self) -> Option<ActorCmd> {
+        match self.held.pop_front() {
+            Some(cmd) => Some(cmd),
+            None => self.rx.recv().await,
+        }
+    }
+
+    /// Resolves when the user reconnects or the client shuts down; holds everything else.
+    async fn interrupted(&mut self) -> SessionOutcome {
+        loop {
+            match self.rx.recv().await {
+                None | Some(ActorCmd::Shutdown) => return SessionOutcome::Shutdown,
+                Some(ActorCmd::ReconnectNow) => return SessionOutcome::ReconnectNow,
+                Some(cmd) => self.held.push_back(cmd),
+            }
+        }
+    }
 }
 
 enum PendingCall {
@@ -722,23 +753,48 @@ pub fn build_ws_url(http_base_url: &str) -> Result<Url, ClientError> {
 async fn connect_and_run(
     req: http::Request<()>,
     config: &ClientConfig,
-    cmd_rx: &mut mpsc::UnboundedReceiver<ActorCmd>,
+    commands: &mut Commands,
     state_tx: &watch::Sender<ConnectionState>,
-) -> Result<(SessionOutcome, Instant), tokio_tungstenite::tungstenite::Error> {
+) -> Result<(SessionOutcome, Instant), WsError> {
     #[cfg(unix)]
     if let Some(path) = config.server.socket() {
-        let stream = tokio::net::UnixStream::connect(path).await?;
-        let (ws_stream, _) = tokio_tungstenite::client_async(req, stream).await?;
-        return Ok(serve_connected(ws_stream, config, cmd_rx, state_tx).await);
+        let handshake = async {
+            let stream = tokio::net::UnixStream::connect(path).await?;
+            tokio_tungstenite::client_async(req, stream).await
+        };
+        return match open_socket(handshake, config, commands).await? {
+            Ok(ws_stream) => Ok(serve_connected(ws_stream, config, commands, state_tx).await),
+            Err(outcome) => Ok((outcome, Instant::now())),
+        };
     }
-    let (ws_stream, _) = tokio_tungstenite::connect_async(req).await?;
-    Ok(serve_connected(ws_stream, config, cmd_rx, state_tx).await)
+    match open_socket(tokio_tungstenite::connect_async(req), config, commands).await? {
+        Ok(ws_stream) => Ok(serve_connected(ws_stream, config, commands, state_tx).await),
+        Err(outcome) => Ok((outcome, Instant::now())),
+    }
+}
+
+/// The opened socket, or how the user ended the attempt before it opened.
+async fn open_socket<S, R>(
+    handshake: impl Future<Output = Result<(S, R), WsError>>,
+    config: &ClientConfig,
+    commands: &mut Commands,
+) -> Result<Result<S, SessionOutcome>, WsError> {
+    tokio::select! {
+        opened = tokio::time::timeout(config.handshake_timeout, handshake) => match opened {
+            Ok(opened) => opened.map(|(ws_stream, _)| Ok(ws_stream)),
+            Err(_) => Err(WsError::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the server did not finish the WebSocket handshake",
+            ))),
+        },
+        outcome = commands.interrupted() => Ok(Err(outcome)),
+    }
 }
 
 async fn serve_connected<S>(
     ws_stream: tokio_tungstenite::WebSocketStream<S>,
     config: &ClientConfig,
-    cmd_rx: &mut mpsc::UnboundedReceiver<ActorCmd>,
+    commands: &mut Commands,
     state_tx: &watch::Sender<ConnectionState>,
 ) -> (SessionOutcome, Instant)
 where
@@ -747,15 +803,19 @@ where
     let connected_at = Instant::now();
     info!(server = %config.server, "connected to p0d WebSocket");
     let _ = state_tx.send(ConnectionState::Connected);
-    (run_session(ws_stream, config, cmd_rx).await, connected_at)
+    (run_session(ws_stream, config, commands).await, connected_at)
 }
 
 async fn run_supervisor(
     config: ClientConfig,
-    mut cmd_rx: mpsc::UnboundedReceiver<ActorCmd>,
+    rx: mpsc::UnboundedReceiver<ActorCmd>,
     state_tx: watch::Sender<ConnectionState>,
     shared_bearer: Arc<Mutex<Option<String>>>,
 ) {
+    let mut commands = Commands {
+        rx,
+        held: VecDeque::new(),
+    };
     let http = config
         .server
         .client_builder()
@@ -767,7 +827,7 @@ async fn run_supervisor(
         Ok(u) => u,
         Err(err) => {
             let _ = state_tx.send(ConnectionState::AuthFailed(err.to_string()));
-            drain_until_shutdown(&mut cmd_rx).await;
+            drain_until_shutdown(&mut commands).await;
             return;
         }
     };
@@ -794,7 +854,7 @@ async fn run_supervisor(
             if let ClientError::EnvironmentMismatch { message } = err {
                 warn!(%message, "the address answers as another environment");
                 let _ = state_tx.send(ConnectionState::Mismatch(message));
-                match wait_retry_or_shutdown(&mut cmd_rx, Duration::MAX).await {
+                match wait_retry_or_shutdown(&mut commands, Duration::MAX).await {
                     Wake::Shutdown => {
                         let _ = state_tx.send(ConnectionState::Disconnected);
                         return;
@@ -813,7 +873,7 @@ async fn run_supervisor(
                 next_retry_ms: delay.as_millis() as u64,
                 last_error: err.to_string(),
             });
-            match wait_retry_or_shutdown(&mut cmd_rx, delay).await {
+            match wait_retry_or_shutdown(&mut commands, delay).await {
                 Wake::Shutdown => {
                     let _ = state_tx.send(ConnectionState::Disconnected);
                     return;
@@ -835,7 +895,7 @@ async fn run_supervisor(
                     }
                     Err(ClientError::Unimplemented(msg)) => {
                         let _ = state_tx.send(ConnectionState::AuthFailed(msg.to_owned()));
-                        drain_until_shutdown(&mut cmd_rx).await;
+                        drain_until_shutdown(&mut commands).await;
                         return;
                     }
                     Err(err) => {
@@ -850,7 +910,7 @@ async fn run_supervisor(
                             next_retry_ms: delay.as_millis() as u64,
                             last_error: err.to_string(),
                         });
-                        if wait_retry_or_shutdown(&mut cmd_rx, delay).await == Wake::Shutdown {
+                        if wait_retry_or_shutdown(&mut commands, delay).await == Wake::Shutdown {
                             let _ = state_tx.send(ConnectionState::Disconnected);
                             return;
                         }
@@ -869,7 +929,7 @@ async fn run_supervisor(
             Ok(r) => r,
             Err(err) => {
                 let _ = state_tx.send(ConnectionState::AuthFailed(err.to_string()));
-                drain_until_shutdown(&mut cmd_rx).await;
+                drain_until_shutdown(&mut commands).await;
                 return;
             }
         };
@@ -880,7 +940,7 @@ async fn run_supervisor(
                 .insert(http::header::AUTHORIZATION, header);
         }
 
-        let reason = match connect_and_run(req, &config, &mut cmd_rx, &state_tx).await {
+        let reason = match connect_and_run(req, &config, &mut commands, &state_tx).await {
             Ok((outcome, connected_at)) => {
                 if connected_at.elapsed() >= HEALTHY_RESET_AFTER {
                     attempt = 0;
@@ -904,9 +964,7 @@ async fn run_supervisor(
                     SessionOutcome::Disconnected(reason) => reason,
                 }
             }
-            Err(tokio_tungstenite::tungstenite::Error::Http(resp))
-                if resp.status() == http::StatusCode::UNAUTHORIZED =>
-            {
+            Err(WsError::Http(resp)) if resp.status() == http::StatusCode::UNAUTHORIZED => {
                 token = None;
                 if matches!(config.auth, AuthMode::BearerToken(_)) {
                     if config.expect_environment.is_some() {
@@ -915,7 +973,7 @@ async fn run_supervisor(
                         let _ = state_tx.send(ConnectionState::AuthFailed(
                             "The environment credential is invalid.".to_owned(),
                         ));
-                        match wait_retry_or_shutdown(&mut cmd_rx, Duration::MAX).await {
+                        match wait_retry_or_shutdown(&mut commands, Duration::MAX).await {
                             Wake::Shutdown => {
                                 let _ = state_tx.send(ConnectionState::Disconnected);
                                 return;
@@ -929,7 +987,7 @@ async fn run_supervisor(
                     let _ = state_tx.send(ConnectionState::AuthFailed(
                         "the server rejected the bearer token".to_owned(),
                     ));
-                    drain_until_shutdown(&mut cmd_rx).await;
+                    drain_until_shutdown(&mut commands).await;
                     return;
                 }
                 if fresh_token {
@@ -946,8 +1004,8 @@ async fn run_supervisor(
                         retry_in_ms: delay.map(|d| d.as_millis() as u64),
                     });
                     let wake = match delay {
-                        Some(delay) => wait_retry_or_shutdown(&mut cmd_rx, delay).await,
-                        None => wait_retry_or_shutdown(&mut cmd_rx, Duration::MAX).await,
+                        Some(delay) => wait_retry_or_shutdown(&mut commands, delay).await,
+                        None => wait_retry_or_shutdown(&mut commands, Duration::MAX).await,
                     };
                     match wake {
                         Wake::Shutdown => {
@@ -974,7 +1032,7 @@ async fn run_supervisor(
             next_retry_ms: delay.as_millis() as u64,
             last_error: reason,
         });
-        match wait_retry_or_shutdown(&mut cmd_rx, delay).await {
+        match wait_retry_or_shutdown(&mut commands, delay).await {
             Wake::Shutdown => {
                 let _ = state_tx.send(ConnectionState::Disconnected);
                 return;
@@ -994,7 +1052,7 @@ enum SessionOutcome {
 async fn run_session<S>(
     ws_stream: tokio_tungstenite::WebSocketStream<S>,
     config: &ClientConfig,
-    cmd_rx: &mut mpsc::UnboundedReceiver<ActorCmd>,
+    commands: &mut Commands,
 ) -> SessionOutcome
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -1029,7 +1087,7 @@ where
                     ));
                 }
             }
-            maybe_cmd = cmd_rx.recv() => {
+            maybe_cmd = commands.next() => {
                 let Some(cmd) = maybe_cmd else {
                     break SessionOutcome::Shutdown;
                 };
@@ -1043,6 +1101,10 @@ where
                         break SessionOutcome::ReconnectNow;
                     }
                     ActorCmd::Unary { id, tag, payload, reply } => {
+                        // The caller timed out while this waited and was told it failed.
+                        if reply.is_closed() {
+                            continue;
+                        }
                         let frame = RpcClientFrame::Request {
                             id: RequestId::Number(id),
                             tag,
@@ -1248,16 +1310,13 @@ enum Wake {
 }
 
 /// Sleeps for `delay` (`Duration::MAX` parks) while failing requests made in the meantime.
-async fn wait_retry_or_shutdown(
-    cmd_rx: &mut mpsc::UnboundedReceiver<ActorCmd>,
-    delay: Duration,
-) -> Wake {
+async fn wait_retry_or_shutdown(commands: &mut Commands, delay: Duration) -> Wake {
     let sleep = tokio::time::sleep(delay.min(Duration::from_secs(60 * 60 * 24 * 365)));
     tokio::pin!(sleep);
     loop {
         tokio::select! {
             _ = &mut sleep => return Wake::Elapsed,
-            maybe_cmd = cmd_rx.recv() => {
+            maybe_cmd = commands.next() => {
                 match maybe_cmd {
                     None | Some(ActorCmd::Shutdown) => return Wake::Shutdown,
                     Some(ActorCmd::ReconnectNow) => return Wake::UserRequested,
@@ -1274,8 +1333,8 @@ async fn wait_retry_or_shutdown(
     }
 }
 
-async fn drain_until_shutdown(cmd_rx: &mut mpsc::UnboundedReceiver<ActorCmd>) {
-    while let Some(cmd) = cmd_rx.recv().await {
+async fn drain_until_shutdown(commands: &mut Commands) {
+    while let Some(cmd) = commands.next().await {
         match cmd {
             ActorCmd::Shutdown => return,
             ActorCmd::Unary { reply, .. } => {

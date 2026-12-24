@@ -13,24 +13,18 @@ use crate::preview::LinkTarget;
 
 /// The opener for this platform, with the address as its last argument.
 fn opener(url: &str) -> Command {
-    #[cfg(target_os = "macos")]
-    {
-        let mut command = Command::new("open");
-        command.arg(url);
-        command
+    let mut command = Command::new(if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "rundll32"
+    } else {
+        "xdg-open"
+    });
+    if cfg!(windows) {
+        command.arg("url.dll,FileProtocolHandler");
     }
-    #[cfg(windows)]
-    {
-        let mut command = Command::new("rundll32");
-        command.arg("url.dll,FileProtocolHandler").arg(url);
-        command
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let mut command = Command::new("xdg-open");
-        command.arg(url);
-        command
-    }
+    command.arg(url).env_remove(crate::cli::TOKEN_ENV);
+    command
 }
 
 /// Runs the opener and returns what went wrong, if anything. Only web and mail addresses go
@@ -97,7 +91,7 @@ fn report(url: &str, reason: &str, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::run_opener;
+    use super::{opener, run_opener};
 
     #[test]
     fn only_web_and_mail_addresses_are_launched() {
@@ -109,5 +103,16 @@ mod tests {
         ] {
             assert!(run_opener(url).is_err(), "{url}");
         }
+    }
+
+    #[test]
+    fn the_opener_gets_the_address_but_not_the_token() {
+        let command = opener("https://example.com");
+        assert_eq!(command.get_args().last().unwrap(), "https://example.com");
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| name == crate::cli::TOKEN_ENV && value.is_none())
+        );
     }
 }

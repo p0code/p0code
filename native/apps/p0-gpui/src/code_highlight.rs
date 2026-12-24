@@ -2,10 +2,8 @@
 //! themes color (`p0_theme::SYNTAX_LIGHT` / `SYNTAX_DARK`, generated from them).
 
 use std::collections::HashMap;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash as _, Hasher as _};
 use std::ops::Range;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{Hsla, rgba};
 use p0_theme::SyntaxPalette;
@@ -16,27 +14,137 @@ static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_new
 
 pub type ColorRuns = Arc<Vec<(Range<usize>, Hsla)>>;
 
-/// Colored runs of `code`, cached per block and palette so a frame never re-parses.
-pub fn highlight(language: &str, code: &str, dark: bool) -> ColorRuns {
-    static CACHE: LazyLock<Mutex<HashMap<u64, ColorRuns>>> = LazyLock::new(Default::default);
-    let mut h = DefaultHasher::new();
-    (language, code, dark).hash(&mut h);
-    let key = h.finish();
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(runs) = cache.get(&key) {
-        return runs.clone();
+/// Bounds the code kept with its colors, unless more than this is on screen at once.
+const MAX_BYTES: usize = 24 * 1024 * 1024;
+const MAX_BLOCKS: usize = 512;
+
+/// The colors of each code block, worked out off the UI thread: parsing takes about 6 ms per
+/// kilobyte, and a streaming block changes many times a second.
+#[derive(Default)]
+pub struct Highlights {
+    blocks: HashMap<String, Block>,
+    frame: u64,
+    bytes: usize,
+}
+
+struct Block {
+    colored: Option<Colored>,
+    coloring: bool,
+    /// The last frame that drew it.
+    drawn: u64,
+}
+
+struct Colored {
+    language: String,
+    code: String,
+    dark: bool,
+    runs: ColorRuns,
+}
+
+impl Colored {
+    fn bytes(&self) -> usize {
+        self.code.len() + self.runs.len() * size_of::<(Range<usize>, Hsla)>()
     }
-    let palette = if dark {
-        &p0_theme::SYNTAX_DARK
-    } else {
-        &p0_theme::SYNTAX_LIGHT
-    };
-    let runs = Arc::new(colorize(language, code, palette));
-    if cache.len() > 512 {
-        cache.clear();
+}
+
+/// A block to color; [`Highlights::finish`] takes the result.
+pub struct Job {
+    id: String,
+    language: String,
+    code: String,
+    dark: bool,
+}
+
+pub struct Done(String, Colored);
+
+impl Job {
+    pub fn run(self) -> Done {
+        let palette = if self.dark {
+            &p0_theme::SYNTAX_DARK
+        } else {
+            &p0_theme::SYNTAX_LIGHT
+        };
+        let runs = Arc::new(colorize(&self.language, &self.code, palette));
+        let colored = Colored {
+            language: self.language,
+            code: self.code,
+            dark: self.dark,
+            runs,
+        };
+        Done(self.id, colored)
     }
-    cache.insert(key, runs.clone());
-    runs
+}
+
+impl Highlights {
+    pub fn next_frame(&mut self) {
+        self.frame += 1;
+    }
+
+    /// The colors known for the block and, when they are not all of them, the work to do. Text
+    /// added since they were worked out stays plain meanwhile. One job per block at a time.
+    pub fn get(
+        &mut self,
+        id: &str,
+        language: &str,
+        code: &str,
+        dark: bool,
+    ) -> (ColorRuns, Option<Job>) {
+        if is_plain(language) {
+            return Default::default();
+        }
+        let block = self.blocks.entry(id.to_owned()).or_insert(Block {
+            colored: None,
+            coloring: false,
+            drawn: 0,
+        });
+        block.drawn = self.frame;
+        let usable = block.colored.as_ref().filter(|colored| {
+            colored.dark == dark && colored.language == language && code.starts_with(&colored.code)
+        });
+        let runs = usable.map(|c| c.runs.clone()).unwrap_or_default();
+        if block.coloring || usable.is_some_and(|colored| colored.code.len() == code.len()) {
+            return (runs, None);
+        }
+        block.coloring = true;
+        let job = Job {
+            id: id.to_owned(),
+            language: language.to_owned(),
+            code: code.to_owned(),
+            dark,
+        };
+        (runs, Some(job))
+    }
+
+    pub fn finish(&mut self, Done(id, colored): Done) {
+        let Some(block) = self.blocks.get_mut(&id) else {
+            return;
+        };
+        block.coloring = false;
+        self.bytes += colored.bytes();
+        if let Some(old) = block.colored.replace(colored) {
+            self.bytes -= old.bytes();
+        }
+        while self.bytes > MAX_BYTES || self.blocks.len() > MAX_BLOCKS {
+            // Dropping a block on screen would have it colored again at once, and forever.
+            let oldest = self
+                .blocks
+                .iter()
+                .filter(|(_, block)| block.drawn < self.frame && !block.coloring)
+                .min_by_key(|(_, block)| block.drawn)
+                .map(|(id, _)| id.clone());
+            let Some(block) = oldest.and_then(|id| self.blocks.remove(&id)) else {
+                return;
+            };
+            self.bytes -= block.colored.map_or(0, |colored| colored.bytes());
+        }
+    }
+}
+
+fn is_plain(language: &str) -> bool {
+    matches!(
+        language.trim().to_ascii_lowercase().as_str(),
+        "" | "text" | "plaintext" | "txt"
+    )
 }
 
 fn colorize(language: &str, code: &str, palette: &SyntaxPalette) -> Vec<(Range<usize>, Hsla)> {
@@ -90,9 +198,11 @@ fn colorize(language: &str, code: &str, palette: &SyntaxPalette) -> Vec<(Range<u
 }
 
 fn find_syntax(language: &str) -> Option<&'static SyntaxReference> {
+    if is_plain(language) {
+        return None;
+    }
     let lang = language.trim().to_ascii_lowercase();
     let alias = match lang.as_str() {
-        "" | "text" | "plaintext" | "txt" => return None,
         "typescript" | "tsx" => "ts",
         "javascript" | "jsx" | "mjs" | "cjs" => "js",
         "shell" | "zsh" | "console" | "shellscript" => "sh",
@@ -241,6 +351,66 @@ mod tests {
             runs.iter().find(|(r, _)| r.contains(&ix)).map(|(_, c)| *c),
             variable
         );
+    }
+
+    fn color(highlights: &mut Highlights, id: &str, code: &str) {
+        let (_, job) = highlights.get(id, "ts", code, true);
+        highlights.finish(job.expect("something to color").run());
+    }
+
+    #[test]
+    fn a_block_is_plain_until_its_colors_are_worked_out() {
+        let mut highlights = Highlights::default();
+        let (runs, job) = highlights.get("a", "ts", "let a = 1;", true);
+        assert!(runs.is_empty());
+        highlights.finish(job.unwrap().run());
+        let (runs, job) = highlights.get("a", "ts", "let a = 1;", true);
+        assert!(!runs.is_empty() && job.is_none());
+        let (runs, job) = highlights.get("a", "ts", "let a = 1;", false);
+        assert!(runs.is_empty() && job.is_some(), "another theme");
+        assert!(highlights.get("b", "text", "let a = 1;", true).1.is_none());
+    }
+
+    #[test]
+    fn a_growing_block_keeps_its_colors_and_one_job() {
+        let mut highlights = Highlights::default();
+        color(&mut highlights, "a", "let a = 1;\n");
+        let (runs, job) = highlights.get("a", "ts", "let a = 1;\nlet b", true);
+        assert!(!runs.is_empty());
+        let (_, second) = highlights.get("a", "ts", "let a = 1;\nlet b = 2;", true);
+        assert!(second.is_none(), "one at a time");
+        highlights.finish(job.unwrap().run());
+        // The rest is colored next, so a finished block ends up colored in full.
+        color(&mut highlights, "a", "let a = 1;\nlet b = 2;");
+        let (runs, job) = highlights.get("a", "ts", "let a = 1;\nlet b = 2;", true);
+        assert!(runs.last().unwrap().0.end > 11 && job.is_none());
+        assert_eq!(highlights.blocks.len(), 1);
+    }
+
+    #[test]
+    fn the_cache_is_bounded_and_keeps_what_is_on_screen() {
+        let large = |highlights: &mut Highlights, id: &str| {
+            let (_, job) = highlights.get(id, "ts", "let a = 1;", true);
+            let mut done = job.unwrap().run();
+            done.1.code = "x".repeat(MAX_BYTES / 2);
+            highlights.finish(done);
+        };
+        let mut highlights = Highlights::default();
+        for id in ["a", "b", "c"] {
+            large(&mut highlights, id);
+        }
+        assert_eq!(highlights.blocks.len(), 3, "all on screen");
+        highlights.next_frame();
+        large(&mut highlights, "d");
+        assert!(highlights.bytes <= MAX_BYTES && highlights.blocks.contains_key("d"));
+
+        let mut highlights = Highlights::default();
+        for n in 0..MAX_BLOCKS + 10 {
+            highlights.next_frame();
+            color(&mut highlights, &n.to_string(), "let a = 1;");
+        }
+        assert_eq!(highlights.blocks.len(), MAX_BLOCKS);
+        assert!(!highlights.blocks.contains_key("0"));
     }
 
     #[test]

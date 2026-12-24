@@ -38,22 +38,20 @@ use tokio::task::JoinHandle;
 use tracing::{info, warn};
 use uuid::Uuid;
 
+use crate::app::SendIds;
 use crate::cli::Cli;
 use crate::signals::QuitSignals;
-use crate::terminal::{DEFAULT_TERMINAL_ID, SharedTerminal, apply_event};
-use p0_terminal::rpc::{
-    TERMINAL_ATTACH, TERMINAL_RESIZE, TERMINAL_WRITE, TerminalAttachInput,
-    TerminalAttachStreamEvent, TerminalResizeInput, TerminalWriteInput,
-};
 
 mod deploy;
 mod peers;
 mod preview;
 mod remote;
 mod sharing;
+mod terminal;
 use remote::Remotes;
 pub use remote::{RemoteState, RemoteView};
 use sharing::Sharing;
+pub use terminal::AttachedTerminal;
 
 /// One environment's server config, replaced whole when it changes.
 pub(crate) type SharedConfig = Arc<Mutex<Option<Arc<ServerConfig>>>>;
@@ -122,8 +120,6 @@ pub struct AppBridge {
     linked: Mutex<Option<PeerLinkThreadInput>>,
     linked_state: Arc<Mutex<LinkedStreamState>>,
     linked_retry: Arc<Notify>,
-    terminal_task: Mutex<Option<JoinHandle<()>>>,
-    remote_terminal_input: Mutex<Option<tokio::sync::mpsc::Sender<TerminalRequest>>>,
     plugins_task: Mutex<Option<JoinHandle<()>>>,
     device_task: Mutex<Option<JoinHandle<()>>>,
     storage_tasks: Mutex<Option<(JoinHandle<()>, JoinHandle<()>)>>,
@@ -132,20 +128,6 @@ pub struct AppBridge {
     remotes: Arc<Remotes>,
     p0d: P0dSlot,
     signals: QuitSignals,
-}
-
-enum TerminalRequest {
-    Write(TerminalWriteInput),
-    Resize(TerminalResizeInput),
-}
-
-async fn next_terminal_input(
-    input: &mut Option<tokio::sync::mpsc::Receiver<TerminalRequest>>,
-) -> Option<TerminalRequest> {
-    match input {
-        Some(input) => input.recv().await,
-        None => std::future::pending().await,
-    }
 }
 
 /// A stream kept subscribed for as long as this lives.
@@ -254,8 +236,6 @@ impl AppBridge {
             linked: Mutex::new(None),
             linked_state: Arc::new(Mutex::new(LinkedStreamState::Reading)),
             linked_retry: Arc::new(Notify::new()),
-            terminal_task: Mutex::new(None),
-            remote_terminal_input: Mutex::new(None),
             plugins_task: Mutex::new(None),
             device_task: Mutex::new(None),
             storage_tasks: Mutex::new(None),
@@ -1068,11 +1048,19 @@ impl AppBridge {
         fut: impl Future<Output = Result<T, ClientError>> + Send + 'static,
         on_done: impl FnOnce(Result<T, String>) + Send + 'static,
     ) {
+        self.report_error(fut, |result| on_done(result.map_err(|err| err.to_string())));
+    }
+
+    /// [`Self::report`] for a caller that acts on what kind of failure it was.
+    fn report_error<T: Send + 'static>(
+        &self,
+        fut: impl Future<Output = Result<T, ClientError>> + Send + 'static,
+        on_done: impl FnOnce(Result<T, ClientError>) + Send + 'static,
+    ) {
         let changed = self.changed.clone();
         self.rt.spawn(async move {
-            on_done(fut.await.map_err(|err| {
+            on_done(fut.await.inspect_err(|err| {
                 warn!(error = %err, "request failed");
-                err.to_string()
             }));
             changed.notify_one();
         });
@@ -1556,23 +1544,26 @@ impl AppBridge {
         &self,
         env: &EnvKey,
         thread_id: String,
+        ids: SendIds,
         text: String,
         attachments: Vec<Value>,
         model_selection: Option<ModelSelection>,
         active_run_id: Option<String>,
-        on_done: impl FnOnce(Result<(), String>) + Send + 'static,
+        on_done: impl FnOnce(Result<(), ClientError>) + Send + 'static,
     ) {
         let Some(client) = self.client_for("Send", env) else {
-            on_done(Err("that environment is not connected".to_owned()));
+            on_done(Err(ClientError::Transport(
+                "that environment is not connected".to_owned(),
+            )));
             self.touch();
             return;
         };
         let command = OrchestrationCommand::MessageDispatch {
             created_by: "user".to_owned(),
             creation_source: "web".to_owned(),
-            command_id: Uuid::new_v4().to_string(),
+            command_id: ids.command,
             thread_id,
-            message_id: Uuid::new_v4().to_string(),
+            message_id: ids.message,
             text,
             attachments,
             model_selection,
@@ -1583,7 +1574,7 @@ impl AppBridge {
             },
             guest_message_id: None,
         };
-        self.report(
+        self.report_error(
             async move { client.dispatch_command(&command).await.map(|_| ()) },
             on_done,
         );
@@ -1594,17 +1585,20 @@ impl AppBridge {
         &self,
         env: &EnvKey,
         thread: NewThreadSetup,
+        ids: SendIds,
         text: Option<String>,
         attachments: Vec<Value>,
-        on_done: impl FnOnce(Result<String, String>) + Send + 'static,
+        on_done: impl FnOnce(Result<String, ClientError>) + Send + 'static,
     ) {
         let Some(client) = self.client_for("Start thread", env) else {
-            on_done(Err("that environment is not connected".to_owned()));
+            on_done(Err(ClientError::Transport(
+                "that environment is not connected".to_owned(),
+            )));
             self.touch();
             return;
         };
         let input = LaunchThreadInput {
-            command_id: Uuid::new_v4().to_string(),
+            command_id: ids.command,
             project_id: thread.project_id,
             title: "New thread".to_owned(),
             generate_title: Some(true),
@@ -1613,12 +1607,12 @@ impl AppBridge {
             interaction_mode: Default::default(),
             workspace_strategy: thread.workspace_strategy,
             initial_message: text.map(|text| LaunchInitialMessage {
-                message_id: Some(Uuid::new_v4().to_string()),
+                message_id: Some(ids.message),
                 text,
                 attachments,
             }),
         };
-        self.report(
+        self.report_error(
             async move { client.launch_thread(&input).await.map(|r| r.thread_id) },
             on_done,
         );
@@ -1877,131 +1871,6 @@ impl AppBridge {
                     cfg.issues = res.issues;
                 }
             },
-        );
-    }
-
-    /// Attaches the thread's default terminal (opening it in `cwd` when it is not running).
-    pub fn attach_terminal(
-        &self,
-        env: &EnvKey,
-        thread_id: String,
-        cwd: String,
-        cols: u16,
-        rows: u16,
-    ) -> SharedTerminal {
-        self.detach_terminal();
-        let shared = crate::terminal::new_shared(cols, rows);
-        let Some(client) = self.client_for("Terminal", env) else {
-            shared.lock().unwrap().status = Some("that environment is not connected".to_owned());
-            return shared;
-        };
-        let mut remote_input = (!env.is_local()).then(|| {
-            let (tx, rx) = tokio::sync::mpsc::channel(512);
-            *self.remote_terminal_input.lock().unwrap() = Some(tx);
-            rx
-        });
-        let changed = self.changed.clone();
-        let term = shared.clone();
-        let input = TerminalAttachInput {
-            thread_id: thread_id.clone(),
-            terminal_id: DEFAULT_TERMINAL_ID.to_owned(),
-            cwd: Some(cwd),
-            cols: Some(cols),
-            rows: Some(rows),
-            ..TerminalAttachInput::default()
-        };
-        *self.terminal_task.lock().unwrap() = Some(self.rt.spawn(async move {
-            let result = async {
-                let mut sub = client
-                    .subscribe::<_, TerminalAttachStreamEvent>(TERMINAL_ATTACH, &input)
-                    .await?;
-                let mut next = sub.recv().await;
-                while let Some(event) = next {
-                    let reply = apply_event(&mut term.lock().unwrap(), event?);
-                    changed.notify_one();
-                    if !reply.is_empty() {
-                        let write = TerminalWriteInput {
-                            thread_id: input.thread_id.clone(),
-                            terminal_id: input.terminal_id.clone(),
-                            data: String::from_utf8_lossy(&reply).into_owned(),
-                            reply: Some(true),
-                            ..TerminalWriteInput::default()
-                        };
-                        client.request::<_, Value>(TERMINAL_WRITE, &write).await?;
-                    }
-                    next = loop {
-                        tokio::select! {
-                            event = sub.recv() => break event,
-                            input = next_terminal_input(&mut remote_input) => match input {
-                                Some(TerminalRequest::Write(input)) => {
-                                    client.request::<_, Value>(TERMINAL_WRITE, &input).await?;
-                                }
-                                Some(TerminalRequest::Resize(input)) => {
-                                    client.request::<_, Value>(TERMINAL_RESIZE, &input).await?;
-                                }
-                                None => break None,
-                            },
-                        }
-                    };
-                }
-                Ok::<_, ClientError>(())
-            }
-            .await;
-            if let Err(err) = result {
-                term.lock().unwrap().status = Some(err.to_string());
-                changed.notify_one();
-            }
-        }));
-        shared
-    }
-
-    /// Hides the terminal; its session keeps running on the server.
-    pub fn detach_terminal(&self) {
-        self.remote_terminal_input.lock().unwrap().take();
-        if let Some(task) = self.terminal_task.lock().unwrap().take() {
-            task.abort();
-        }
-    }
-
-    pub fn terminal_write(&self, env: &EnvKey, thread_id: String, data: String) {
-        let input = TerminalWriteInput {
-            thread_id,
-            terminal_id: DEFAULT_TERMINAL_ID.to_owned(),
-            data,
-            ..TerminalWriteInput::default()
-        };
-        if !env.is_local() {
-            if let Some(queue) = self.remote_terminal_input.lock().unwrap().as_ref() {
-                let _ = queue.try_send(TerminalRequest::Write(input));
-            }
-            return;
-        }
-        let client = self.client.clone();
-        self.run(
-            "Terminal",
-            async move { client.request::<_, Value>(TERMINAL_WRITE, &input).await },
-            |_| {},
-        );
-    }
-
-    pub fn terminal_resize(&self, env: &EnvKey, thread_id: String, cols: u16, rows: u16) {
-        let input = TerminalResizeInput {
-            thread_id,
-            terminal_id: DEFAULT_TERMINAL_ID.to_owned(),
-            cols,
-            rows,
-        };
-        if !env.is_local() {
-            if let Some(queue) = self.remote_terminal_input.lock().unwrap().as_ref() {
-                let _ = queue.try_send(TerminalRequest::Resize(input));
-            }
-            return;
-        }
-        let client = self.client.clone();
-        self.run(
-            "Terminal",
-            async move { client.request::<_, Value>(TERMINAL_RESIZE, &input).await },
-            |_| {},
         );
     }
 

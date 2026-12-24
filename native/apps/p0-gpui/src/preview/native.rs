@@ -49,7 +49,6 @@ impl NativeWebView {
                 NewWindowResponse::Deny
             })
             .with_download_started_handler(|_url, _path| false)
-            .with_clipboard(true)
             .with_accept_first_mouse(true)
             .build_as_child(parent)
             .map(Self)
