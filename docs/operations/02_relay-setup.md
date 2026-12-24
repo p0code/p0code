@@ -55,10 +55,10 @@ Desktop integration or the PowerShell commands below. Keep the host awake.
 Choose one routing method:
 
 - **Existing TCP router** (for example HAProxy, Nginx stream or Traefik TCP).
-  Leave the installer's proxy question blank. Send the relay name and its
+  Enter `passthrough` for a TCP proxy running on the Docker host. For a separate router with direct access to relay ports 80 and 443 leave the answer blank. Send the relay name and its
   subdomains to the relay's HTTP and TLS listeners. Preserve Host on HTTP and
   use SNI passthrough on TCP 443. Keep long-lived connections open. For a proxy
-  running on the same host, use the manual Compose setup with
+  running on the same host, the passthrough option sets
   `RELAY_HTTP_BIND=127.0.0.1:18080` and `RELAY_TLS_BIND=127.0.0.1:18443` in
   `.env`. A proxy container on the same Docker network can use `relay:80`
   and `relay:443` instead. Loopback inside a container points to itself.
@@ -81,8 +81,13 @@ notepad .env
 ```
 
 Set the actual relay hostname. For the included router, uncomment the shared
-router settings in `.env`, set the proxy address and run
-`Invoke-WebRequest "$base/shared-ip.yml" -OutFile docker-compose.override.yml`.
+router settings in `.env`, set the proxy address and run the following. Removing the override’s project name keeps subsequent Compose commands on the same data volume.
+
+```powershell
+Invoke-WebRequest "$base/shared-ip.yml" -OutFile shared-ip.yml
+Get-Content shared-ip.yml | Where-Object { $_ -notmatch "^name:" } | Set-Content -Encoding utf8 docker-compose.override.yml
+```
+
 For direct access skip that download. Keep the project name consistent to
 reuse the same volume:
 
@@ -103,12 +108,12 @@ before rebuilding. Test from outside the LAN after forwarding ports.
 or set `PROXY_IP` before running the installer. This assumes NPM listens on 80/443
 and your router can remap incoming ports. Leave NPM and its certificates in place.
 The installer adds HAProxy to the relay's Compose project. It reaches the relay over
-Docker's internal network. Direct relay listeners bind only to 127.0.0.1 on 18080/18443.
-Skip step 1 below and use the tests in step 2 before changing any forwarding.
+Docker's internal network. The installer uses random loopback-only host ports for the relay so it can coexist with other containers.
+Skip step 1 and the standalone Compose command in step 2. Run both curl tests before changing any forwarding.
 If the installer times out while you test, the containers stay up. Rerun it after
 forwarding is ready. Do not add an NPM Proxy Host or a redirect for the relay.
 
-**Existing separate relay and NPM hosts:** Follow all three steps below.
+**Existing separate relay and NPM hosts:** Follow all four steps below.
 
 Use [shared-ip.yml](../relay/shared-ip.yml) on a Docker host reachable by your
 router. It puts HAProxy **before** Nginx Proxy Manager (NPM). Port 80 uses the
@@ -155,6 +160,10 @@ the edge; see [Keep client addresses](#keep-client-addresses).
    `https://relay.yourdomain.tld/healthz` from outside the LAN. Expect `ok`.
    Verify a paired environment on its own subdomain. If existing sites break,
    restore the previous NAT rules **before** stopping the edge.
+
+**Single public IP on a VPS without port remapping:** Keep the NPM admin port unchanged. Back up its Compose file and check that you can still reach the VPS independently. Use a maintenance window. Move NPM’s published HTTP and HTTPS ports to 9080 and 9443 (container ports remain 80 and 443). Restrict those backend ports to the router. Use the private host address reachable by the router container. Set `PROXY_HTTP_PORT=9080` and `PROXY_TLS_PORT=9443` in the relay’s `.env`. Test the edge on 8080 and 8443 as in step 2. Then set `EDGE_HTTP_PORT=80` and `EDGE_TLS_PORT=443` and run `docker compose up -d` in the relay directory. Check an existing HTTPS site immediately. To roll back, stop the router with `docker compose stop router`, restore NPM’s original ports and recreate NPM from its saved Compose configuration.
+
+**After cutover:** If the first certificate request ran before forwarding was ready, leave the containers running. The first retry can take five minutes or more. Check `docker compose logs --tail=30 relay` for the retry time. Run `docker compose exec relay node apps/relay/src/cli.ts doctor` to check wildcard DNS, HTTP routing, and the relay HTTPS response. Test a paired environment from mobile data even if all checks pass.
 
 The router works with an existing relay installation. Updated relays add an
 HTTP-01 response marker for `hhh-relay doctor`. Older versions can appear as
@@ -211,9 +220,9 @@ If you would rather not use compose, the same image with `docker run`:
 ```sh
 docker run -d --name relay --restart unless-stopped \
   -p 80:80 -p 443:443 -v relay-data:/data \
-  -e RELAY_HOST=relay.example.com -e RELAY_ACME_EMAIL=you@example.com \
+  -e RELAY_HOST="${RELAY_HOST:?Set RELAY_HOST to your real DNS name first}" \
   ghcr.io/p0code/p0code-relay:latest
-docker exec relay node apps/relay/src/cli.ts user add alice
+docker exec -it relay node apps/relay/src/cli.ts user add alice
 ```
 
 What to know about this install:

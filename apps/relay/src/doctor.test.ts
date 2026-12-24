@@ -1,7 +1,12 @@
+import * as NodeHttps from "node:https";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { testCertificate } from "../../../packages/relay-tunnel/src/testing/certificate.ts";
 import * as NodeHttp from "node:http";
 import * as NodeEvents from "node:events";
 import { expect, it } from "vite-plus/test";
-import { challengeRouteProblem } from "./doctor.ts";
+import { challengeRouteProblem, healthProblem } from "./doctor.ts";
 
 it("checks HTTP-01 without following the proxy's Force SSL redirect", async () => {
   let mode = "redirect";
@@ -28,5 +33,37 @@ it("checks HTTP-01 without following the proxy's Force SSL redirect", async () =
     expect(await check()).toBeUndefined();
   } finally {
     server.close();
+  }
+});
+
+it("distinguishes the relay from another HTTPS backend with the same certificate", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "doctor-"));
+  const fixture = testCertificate(dir, "localhost");
+  let mode = "other";
+  const server = NodeHttps.createServer(fixture, (_request, response) => {
+    if (mode !== "other") response.setHeader("X-P0code-Relay", "health");
+    response.end(mode === "wrong-body" ? "no" : "ok\n");
+  });
+  try {
+    server.listen(0, "localhost");
+    await NodeEvents.EventEmitter.once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing port");
+    const check = () =>
+      healthProblem({
+        relayHost: "localhost",
+        httpPort: 80,
+        tlsPort: address.port,
+        certDir: dir,
+        cert: fixture.certFile,
+      });
+    expect(await check()).toContain("TLS passthrough");
+    mode = "wrong-body";
+    expect(await check()).toContain("TLS passthrough");
+    mode = "relay";
+    expect(await check()).toBeUndefined();
+  } finally {
+    server.close();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
   }
 });

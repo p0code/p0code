@@ -30,6 +30,7 @@ it("issues HTTP-01 certificates once per host, persists keys, reuses them after 
     .mockReturnValue("https://acme.invalid/acct/123");
   using _csr = vi.spyOn(crypto, "createCsr").mockResolvedValue([fixture.key, Buffer.from("csr")]);
   using issued = vi.spyOn(Client.prototype, "auto").mockImplementation(async (options) => {
+    expect(options.skipChallengeVerification).toBe(true);
     const challenge = {
       type: "http-01" as const,
       status: "pending" as const,
