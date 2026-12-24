@@ -32,10 +32,13 @@ node apps/relay/src/cli.ts block docs-abcdef
 `node apps/relay/src/cli.ts doctor` checks DNS, ports 80/443 and the stored certificate and prints what to fix. `serve` refuses the `relay.example.com` placeholder, checks DNS before ordering, and retries a failed order with exponential backoff instead of exiting.
 
 Docker, from `apps/relay`. The default path pulls the image from GHCR and needs no checkout beyond
-the compose file; `compose.build.yml` builds it from source instead.
+the compose file. If the image is unavailable, Compose builds from GitHub. The
+`compose.build.yml` overlay builds from your local checkout.
 
 ```sh
-RELAY_HOST=relay.example.com RELAY_ACME_EMAIL=you@example.com docker compose up -d
+export RELAY_HOST=relay.yourdomain.com  # replace with your own hostname
+docker compose up -d
+docker compose ps
 docker compose exec relay node apps/relay/src/cli.ts user add alice
 docker compose exec relay node apps/relay/src/cli.ts enroll
 docker compose exec relay node apps/relay/src/cli.ts ls

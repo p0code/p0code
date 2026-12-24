@@ -109,6 +109,7 @@ curl -fsSLO https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/dock
 curl -fsSLO https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/.env.example
 mv .env.example .env   # set RELAY_HOST (required) and RELAY_ACME_EMAIL
 docker compose up -d
+docker compose ps
 docker compose exec relay node apps/relay/src/cli.ts user add alice
 ```
 
@@ -141,8 +142,14 @@ What to know about this install:
   replicas against it. Admin commands may run alongside the server.
 - **Tags.** `latest` moves with every push to `main`; releases add `vX.Y.Z` and every build adds
   `sha-<short>`. Set `RELAY_VERSION=vX.Y.Z` in `.env` for a reproducible install.
-- **Private package.** Anonymous pulls require the GHCR package to be public. Until then,
-  `docker login ghcr.io` with a token that can read packages.
+- **Registry access.** If the image is missing and GHCR denies the pull, Compose builds
+  from GitHub. Allow a few minutes on the first run. Leave RELAY_VERSION unset for main,
+  or use a release tag. For other image tags, set RELAY_SOURCE_REF to the matching full
+  Git commit. To refresh a local build, run `docker compose up -d --build`.
+- **Readiness.** `docker compose ps` shows healthy once HTTPS works inside the container.
+  Check `https://<relay-host>/healthz` from outside your network too. Expect `ok`.
+  For DNS, forwarding or certificate problems, run
+  `docker compose exec relay node apps/relay/src/cli.ts doctor`.
 
 To run from a checkout and build the image yourself, use the contributor overlay:
 
@@ -403,7 +410,7 @@ Environment variables on the environment side:
 - **SQLite busy or a second `serve` fails** — run only one `serve` per state file.
 - **Docker** — compose reads its variables at `docker compose up` and again at each
   `docker compose exec`; keep the `relay-data` volume. `docker compose pull` answering denied or
-  unauthorized means the GHCR package is not public yet or you are not logged in.
+  unauthorized can be handled by running `docker compose up -d --build` with the current Compose file.
 
 ## Desktop passkeys
 

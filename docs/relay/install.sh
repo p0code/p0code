@@ -44,6 +44,8 @@ main() {
   fi
   host=$(sed -n 's/^RELAY_HOST=//p' .env)
   [[ -n "$host" ]] || die "Missing RELAY_HOST in $dir/.env"
+  # Shell variables override .env in Compose. Use the normalized, persisted host for both checks and startup.
+  export RELAY_HOST="$host"
   if [[ ! -f docker-compose.yml ]]; then
     curl -fsSL --retry 2 "https://raw.githubusercontent.com/p0code/p0code/$ref/docs/relay/docker-compose.yml" -o "$tmp/compose"
     mv "$tmp/compose" docker-compose.yml
@@ -59,7 +61,10 @@ main() {
     sed '/^RELAY_IMAGE=/d; /^RELAY_VERSION=/d' .env >>"$tmp/image"
     cp "$tmp/image" .env
   fi
-  compose up -d --pull never
+  if ! compose up -d --pull never --no-build; then
+    compose ps -a >&2
+    die "Docker could not start the relay. Check the error above. TCP ports 80 and 443 must be free on this host."
+  fi
   admin() { compose exec -T relay node apps/relay/src/cli.ts "$@"; }
   # Wait for the service to initialize its database on a new volume.
   for attempt in {1..10}; do
@@ -83,6 +88,9 @@ main() {
     fi
     sleep 3
   done
-  die "HTTPS is not ready. Check DNS and ports 80/443. In $dir run docker compose logs --tail=30 relay."
+  echo "Public HTTPS did not respond. Checking the container, DNS, HTTP routing and certificate." >&2
+  compose ps -a >&2
+  admin doctor >&2 || true
+  die "Try https://$host/healthz from outside your network. Expect 'ok'. In $dir run docker compose logs --tail=30 relay."
 }
 main "$@"
