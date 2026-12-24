@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
@@ -43,6 +44,28 @@ func visible(s string) string {
 			continue
 		}
 		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// printable keeps text, colors and links. Bubble Tea hands device control strings and
+// UTF-8 C1 characters on to the terminal, and a thread can hold either.
+func printable(s string) string {
+	var b strings.Builder
+	p := ansi.GetParser()
+	defer ansi.PutParser(p)
+	var state byte
+	for len(s) > 0 {
+		seq, width, n, next := ansi.DecodeSequence(s, state, p)
+		state, s = next, s[n:]
+		first, _ := utf8.DecodeRuneInString(seq)
+		switch {
+		case width > 0, seq == "\n", seq == "\t",
+			ansi.HasCsiPrefix(seq) && p.Command() == 'm',
+			ansi.HasOscPrefix(seq) && p.Command() == 8,
+			first != utf8.RuneError && !unicode.IsControl(first):
+			b.WriteString(seq)
+		}
 	}
 	return b.String()
 }

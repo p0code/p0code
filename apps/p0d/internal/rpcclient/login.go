@@ -40,6 +40,9 @@ func ParsePairingURL(raw string) (origin, token string, err error) {
 	if err != nil || u.Host == "" {
 		return "", "", errors.New("expected a pairing link like https://host/pair#token=…")
 	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", "", errors.New("the pairing link must start with http:// or https://")
+	}
 	values, _ := url.ParseQuery(u.Fragment)
 	token = values.Get("token")
 	if token == "" {

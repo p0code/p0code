@@ -59,7 +59,7 @@ func (m *model) View() tea.View {
 			lipgloss.NewLayer(box).X(x).Y(y).Z(1),
 		).Render()
 	}
-	v.SetContent(screen)
+	v.SetContent(printable(screen))
 	title := "p0"
 	if t := m.thread(); t != nil && t.Title != "" {
 		title = visible(t.Title) + " · p0"

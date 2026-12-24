@@ -21,8 +21,10 @@ const (
 	pingInterval = 5 * time.Second
 	pingTimeout  = 15 * time.Second
 	partPrefix   = "\x1e"
-	readLimit    = 256 << 20
 )
+
+// readLimit bounds one message, whole or in parts.
+var readLimit = 256 << 20
 
 // ErrClosed is returned for calls made on, or pending when, the socket closes.
 var ErrClosed = errors.New("connection closed")
@@ -70,8 +72,10 @@ func Dial(ctx context.Context, baseURL, token, surface string) (*Client, error) 
 	switch u.Scheme {
 	case "https":
 		u.Scheme = "wss"
-	default:
+	case "http":
 		u.Scheme = "ws"
+	default:
+		return nil, fmt.Errorf("unsupported server address %q", baseURL)
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/") + "/ws"
 	q := url.Values{"orchestrationProtocol": {"2"}, "frameParts": {"1"}, "clientSurface": {surface}}
@@ -80,14 +84,14 @@ func Dial(ctx context.Context, baseURL, token, surface string) (*Client, error) 
 	if token != "" {
 		header.Set("Authorization", "Bearer "+token)
 	}
-	ws, resp, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: header})
+	ws, resp, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: header, HTTPClient: noRedirect})
 	if err != nil {
 		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
 			return nil, fmt.Errorf("%w: %v", ErrUnauthorized, err)
 		}
 		return nil, err
 	}
-	ws.SetReadLimit(readLimit)
+	ws.SetReadLimit(int64(readLimit))
 	cctx, cancel := context.WithCancelCause(context.Background())
 	c := &Client{ws: ws, ctx: cctx, cancel: cancel, pending: map[string]*pending{}, lastIn: time.Now()}
 	go c.readLoop()
@@ -154,6 +158,10 @@ func (c *Client) readLoop() {
 		c.mu.Lock()
 		c.lastIn = time.Now()
 		c.mu.Unlock()
+		if parts.Len()+len(frame) > readLimit {
+			c.fail(errors.New("the server sent a message that is too large"))
+			return
+		}
 		if s := string(frame); strings.HasPrefix(s, partPrefix) {
 			parts.WriteString(s[len(partPrefix):])
 			continue
