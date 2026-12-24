@@ -1,3 +1,5 @@
+// The standalone Node relay has no Effect runtime. Hash the inline script for its CSP.
+// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeCrypto from "node:crypto";
 
 const copyScript = `
