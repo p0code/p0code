@@ -74,6 +74,7 @@ function makeFakeBrowserWindow() {
     id: 1,
     session: {
       setPermissionRequestHandler: vi.fn(),
+      setPermissionCheckHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
       getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
       setSpellCheckerLanguages: vi.fn(),
@@ -947,22 +948,41 @@ describe("DesktopWindow", () => {
         assert.deepEqual(openHandler({ ...popout, frameName: "other" }), { action: "deny" });
         assert.strictEqual(openHandler(popout).action, "allow");
         assert.deepEqual(openHandler(popout), { action: "deny" });
+      }).pipe(Effect.provide(layer));
+    }),
+  );
 
-        const answerPermission = vi.mocked(
-          fakeWindow.window.webContents.session.setPermissionRequestHandler,
-        ).mock.lastCall?.[0];
-        if (!answerPermission) {
-          return yield* Effect.die("permission request handler was not registered");
+  it.effect("gives frames only the permissions that need no consent", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const { session } = fakeWindow.window.webContents;
+        const answerRequest = vi.mocked(session.setPermissionRequestHandler).mock.lastCall?.[0];
+        const answerCheck = vi.mocked(session.setPermissionCheckHandler).mock.lastCall?.[0];
+        if (!answerRequest || !answerCheck) {
+          return yield* Effect.die("permission handlers were not registered");
         }
-        const answers = (["openExternal", "media"] as const).map((permission) => {
-          const callback = vi.fn();
-          answerPermission(fakeWindow.window.webContents, permission, callback, {
-            isMainFrame: false,
-            requestingUrl: "http://127.0.0.1:3773/api/assets/token/page.html",
+        const requestingUrl = "http://127.0.0.1:3773/api/assets/token/page.html";
+        const granted = (isMainFrame: boolean) =>
+          (["openExternal", "media", "geolocation", "fullscreen"] as const).filter((permission) => {
+            const callback = vi.fn();
+            const details = { isMainFrame, requestingUrl };
+            answerRequest(fakeWindow.window.webContents, permission, callback, details);
+            const checked = answerCheck(null, permission, requestingUrl, details);
+            assert.equal(callback.mock.lastCall?.[0], checked, permission);
+            return checked;
           });
-          return callback.mock.lastCall?.[0];
-        });
-        assert.deepEqual(answers, [false, true]);
+        assert.deepEqual(granted(false), ["fullscreen"]);
+        assert.deepEqual(granted(true), ["media", "geolocation", "fullscreen"]);
       }).pipe(Effect.provide(layer));
     }),
   );

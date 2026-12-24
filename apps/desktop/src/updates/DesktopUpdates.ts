@@ -616,6 +616,13 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const lastCheckPath = environment.path.join(environment.stateDir, "update-last-check");
+  const recordBackgroundCheck = Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+    yield* fileSystem.writeFileString(lastCheckPath, String(now));
+  }).pipe(Effect.ignore);
+
   const checkForUpdates = Effect.fn("desktop.updates.checkForUpdates")(function* (
     reason: string,
     actionReservation: "acquire" | "held" = "acquire",
@@ -627,16 +634,12 @@ export const make = Effect.gen(function* () {
 
     const state = yield* Ref.get(updateStateRef);
     if (reason === "startup" || reason === "poll") {
-      const path = environment.path.join(environment.stateDir, "update-last-check");
-      const last = yield* fileSystem.readFileString(path).pipe(
+      const last = yield* fileSystem.readFileString(lastCheckPath).pipe(
         Effect.map(Number),
         Effect.orElseSucceed(() => null),
       );
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       if (!shouldCheckInBackground(last, now)) return false;
-      yield* fileSystem
-        .makeDirectory(environment.stateDir, { recursive: true })
-        .pipe(Effect.andThen(fileSystem.writeFileString(path, String(now))), Effect.ignore);
     }
     // A configured updater is disabled only by a channel the managed policy blocks.
     if (state.status === "disabled") return false;
@@ -653,6 +656,7 @@ export const make = Effect.gen(function* () {
       return false;
     }
 
+    const isBackgroundCheck = reason.startsWith("startup") || reason.startsWith("poll");
     const check = Effect.gen(function* () {
       // An offer stays on screen while re-checking, so finding it again changes nothing.
       if (!isOffered(state)) {
@@ -662,6 +666,7 @@ export const make = Effect.gen(function* () {
 
       return yield* runUpdaterCheck(allowDowngrade).pipe(
         Effect.andThen(Ref.set(lastCheckFailedRef, false)),
+        Effect.andThen(isBackgroundCheck ? recordBackgroundCheck : Effect.void),
         Effect.as(true),
         Effect.catchTags({
           ElectronUpdaterCheckForUpdatesError: Effect.fn(
