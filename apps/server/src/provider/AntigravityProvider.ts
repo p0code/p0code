@@ -292,7 +292,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       ? {}
       : {
           ...(account.email ? { email: account.email } : {}),
-          ...(account.expiresAt ? { expiresAt: account.expiresAt } : {}),
+          // Clear the previous deadline when a new sign-in has no fixed expiry.
+          expiresAt: account.expiresAt,
           ...(account.credentialStatus !== "unknown"
             ? { credentialStatus: account.credentialStatus }
             : {}),
