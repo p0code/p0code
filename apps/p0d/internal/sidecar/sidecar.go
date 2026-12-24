@@ -50,6 +50,9 @@ var proofGrace = 10 * time.Second
 
 var errStopped = errors.New("p0d is shutting down")
 
+// NoRedirect is for requests that carry a token, which a redirect would send elsewhere.
+var NoRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 // Status is what the p0d.subscribeStatus stream reports.
 type Status struct {
 	State string `json:"state"` // stopped | starting | running
@@ -210,7 +213,9 @@ func (m *Manager) busy(p *process) (bool, error) {
 		return false, err
 	}
 	req.Header.Set(TokenHeader, p.token)
-	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res, err := NoRedirect.Do(req.WithContext(ctx))
 	if err != nil {
 		return false, err
 	}

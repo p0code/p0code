@@ -302,7 +302,7 @@ func (s *Server) upstreamDialer(r *http.Request, session *auth.Session) rpc.Dial
 		header := header.Clone()
 		header.Set(sidecar.TokenHeader, endpoint.Token)
 		u := url.URL{Scheme: "ws", Host: endpoint.Addr, Path: "/ws", RawQuery: query.Encode()}
-		ws, res, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: header, Host: host})
+		ws, res, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: header, HTTPClient: sidecar.NoRedirect, Host: host})
 		if err != nil {
 			release()
 			if res != nil {

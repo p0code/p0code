@@ -73,10 +73,12 @@ func serveSlowStop() {
 
 // serveBusyCheck answers the busy check with status, and logs each one.
 func serveBusyCheck(status string) {
-	codes := map[string]int{"busy-404": 404, "busy-500": 500}
+	codes := map[string]int{"busy-404": 404, "busy-500": 500, "busy-302": 302}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /elsewhere", func(http.ResponseWriter, *http.Request) { record("followed\n") })
 	mux.HandleFunc("GET "+BusyPath, func(w http.ResponseWriter, r *http.Request) {
 		record("check\n")
+		w.Header().Set("Location", "/elsewhere")
 		w.WriteHeader(codes[status])
 	})
 	sidecartest.Serve(mux)
@@ -176,7 +178,7 @@ func TestStopIsFinal(t *testing.T) {
 }
 
 func TestFailedBusyChecks(t *testing.T) {
-	for behavior, checks := range map[string]int{"busy-404": 1, "busy-500": maxFailedBusyChecks} {
+	for behavior, checks := range map[string]int{"busy-404": 1, "busy-500": maxFailedBusyChecks, "busy-302": maxFailedBusyChecks} {
 		t.Run(behavior, func(t *testing.T) {
 			m, logPath := fakeLegacy(t, behavior, 10*time.Millisecond)
 			_, release, err := m.Acquire(t.Context())
@@ -188,6 +190,9 @@ func TestFailedBusyChecks(t *testing.T) {
 			seen, _ := os.ReadFile(logPath)
 			if got := strings.Count(string(seen), "check"); got != checks {
 				t.Errorf("stopped after %d checks, want %d", got, checks)
+			}
+			if strings.Contains(string(seen), "followed") {
+				t.Error("followed a redirect with the token")
 			}
 		})
 	}
