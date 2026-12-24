@@ -544,7 +544,7 @@ export interface ProjectionRecordFilter {
   readonly firstUserMessageItemForMessageId?: MessageId;
   /** Keeps only the earliest run started by this scheduled task message. */
   readonly scheduledRunMessageId?: MessageId;
-  /** Without `includeLatestRun`, reads through a status index and sorts the matches, so keep it to statuses few runs hold. */
+  /** Reads through a status index and sorts the matches, so keep it to statuses few runs hold. */
   readonly runStatuses?: ReadonlyArray<OrchestrationV2Run["status"]>;
   /** Keeps the thread's highest-ordinal run even when `runStatuses` excludes it. */
   readonly includeLatestRun?: true;
@@ -781,7 +781,10 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<void, ProjectionStoreV2Error>;
   readonly getPullRequestSnapshot: (options: {
     readonly threadId?: ThreadId;
-    readonly unsettledOnly?: boolean;
+    readonly settled?:
+      | "none"
+      | { readonly recent: number }
+      | { readonly threadIds: ReadonlyArray<ThreadId> };
     readonly excludeSubagents?: boolean;
   }) => Effect.Effect<
     {
@@ -1006,6 +1009,11 @@ export interface ProjectionStoreV2Shape {
   readonly getCheckpointContext: (
     threadId: ThreadId,
   ) => Effect.Effect<ProjectionCheckpointContext, ProjectionStoreV2Error>;
+  /** Every thread's checkpoint scope folders in scope order, read at once for restore checks. */
+  readonly getCheckpointScopeCwds: () => Effect.Effect<
+    ReadonlyMap<ThreadId, ReadonlyArray<{ readonly cwd: string }>>,
+    ProjectionStoreV2Error
+  >;
   readonly getCheckpointRefresh: (
     threadId: ThreadId,
     runId: RunId,
@@ -5248,7 +5256,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             SELECT payload_json
             FROM orchestration_v2_projection_runs
             WHERE ${threadColumn(
-              filter?.latestRunLimit === undefined && filter?.includeLatestExecutedRun !== true
+              filter?.latestRunLimit === undefined &&
+                filter?.includeLatestExecutedRun !== true &&
+                !(filter?.runStatuses !== undefined && filter.includeLatestRun === true)
                 ? (selectedRunIds ?? (filter?.runForMessageId === undefined ? undefined : []))
                 : [],
             )} = ${threadId}
@@ -5327,14 +5337,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       )
                     )
                     ORDER BY ordinal ASC`
-                        : sql`AND (status IN (SELECT value FROM json_each(${encodeIdList(filter.runStatuses)}))
-                    OR run_id = (
+                        : sql`AND run_id IN (
                       SELECT run_id FROM orchestration_v2_projection_runs
                       WHERE thread_id = ${threadId}
-                        AND (status <> 'cancelled' OR json_extract(payload_json, '$.startedAt') IS NOT NULL)
-                      ORDER BY ordinal DESC
-                      LIMIT 1
-                    ))
+                        AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runStatuses)}))
+                      UNION
+                      SELECT run_id FROM (
+                        SELECT run_id FROM orchestration_v2_projection_runs
+                        WHERE thread_id = ${threadId}
+                          AND (status <> 'cancelled' OR json_extract(payload_json, '$.startedAt') IS NOT NULL)
+                        ORDER BY ordinal DESC
+                        LIMIT 1
+                      )
+                    )
                     ORDER BY ordinal ASC`
               }
               ${filter?.scheduledRunMessageId === undefined ? sql`` : sql`LIMIT 1`}
@@ -6998,6 +7013,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
+    // Each turn start on a long thread decodes the same run rows again. The last read's rows stay
+    // decoded by their exact JSON, so only new or changed rows decode; bounded to cap memory.
+    const reuseTurnStartRows = <A, E>(decode: (json: string) => Effect.Effect<A, E>) => {
+      let previous = new Map<string, A>();
+      const read = (json: string): Effect.Effect<A, E> => {
+        const decoded = previous.get(json);
+        return decoded === undefined ? decode(json) : Effect.succeed(decoded);
+      };
+      return (threadId: ThreadId) => (rows: ReadonlyArray<PayloadRow>) =>
+        Effect.map(decodeRows(read, threadId)(rows), (values) => {
+          previous = new Map();
+          for (const [index, row] of rows.slice(0, 1024).entries()) {
+            if (row.payload_json.length <= 2048) previous.set(row.payload_json, values[index]!);
+          }
+          return values;
+        });
+    };
+    const decodeStartRun = reuseTurnStartRows(decodeRunPayload);
+    const decodeStartAttempt = reuseTurnStartRows(decodeRunAttemptPayload);
+    const decodeStartTurn = reuseTurnStartRows(decodeProviderTurnPayload);
+
     const getTurnStartContext: ProjectionStoreV2Shape["getTurnStartContext"] = (threadId, runId) =>
       sql
         .withTransaction(
@@ -7006,11 +7042,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             const runs = yield* sql<PayloadRow>`
               SELECT payload_json FROM orchestration_v2_projection_runs
               WHERE thread_id = ${threadId} ORDER BY ordinal ASC
-            `.pipe(Effect.flatMap(decodeRows(decodeRunPayload, threadId)));
+            `.pipe(Effect.flatMap(decodeStartRun(threadId)));
             const attempts = yield* sql<PayloadRow>`
               SELECT payload_json FROM orchestration_v2_projection_run_attempts
               WHERE thread_id = ${threadId} ORDER BY run_id ASC, attempt_ordinal ASC
-            `.pipe(Effect.flatMap(decodeRows(decodeRunAttemptPayload, threadId)));
+            `.pipe(Effect.flatMap(decodeStartAttempt(threadId)));
             const nodes = yield* sql<PayloadRow>`
               SELECT payload_json FROM orchestration_v2_projection_nodes
               -- Look up the root node by key, not every node in the thread.
@@ -7031,7 +7067,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             const providerTurns = yield* sql<PayloadRow>`
               SELECT payload_json FROM orchestration_v2_projection_provider_turns
               WHERE thread_id = ${threadId} ORDER BY provider_thread_id ASC, ordinal ASC
-            `.pipe(Effect.flatMap(decodeRows(decodeProviderTurnPayload, threadId)));
+            `.pipe(Effect.flatMap(decodeStartTurn(threadId)));
             const checkpointScopes = yield* sql<PayloadRow>`
               SELECT payload_json FROM orchestration_v2_projection_checkpoint_scopes
               WHERE thread_id = ${threadId} AND scope_id IN ${sql.in(nodes.flatMap((node) => (node.checkpointScopeId === null ? [] : [node.checkpointScopeId])))} ORDER BY ordinal_within_parent ASC, scope_id ASC
@@ -12338,25 +12374,34 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getPullRequestSnapshot: ProjectionStoreV2Shape["getPullRequestSnapshot"] = Effect.fn(
       "ProjectionStore.getPullRequestSnapshot",
-    )(function* ({ threadId, unsettledOnly = false, excludeSubagents = false }) {
+    )(function* ({ threadId, settled, excludeSubagents = false }) {
+      const visible = sql`t.deleted_at IS NULL AND ${
+        threadId === undefined ? sql`t.archived_at IS NULL` : sql`t.thread_id = ${threadId}`
+      }${
+        threadId === undefined && excludeSubagents
+          ? sql` AND ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'`
+          : sql``
+      }`;
+      const unsettled = sql`(${indexedField("$.settledAt")} IS NULL
+        AND ${indexedField("$.settledOverride")} IS NOT 'settled')`;
+      // The cutoff takes the lowest thread ids first on ties, as in the stable newest-first sort.
+      const backfill =
+        settled === undefined || settled === "none"
+          ? sql``
+          : "recent" in settled
+            ? sql` OR t.thread_id IN (
+            SELECT t.thread_id FROM orchestration_v2_projection_threads t
+            WHERE ${visible} AND NOT ${unsettled}
+              AND json_extract(t.payload_json, '$.branch') IS NOT NULL
+              AND json_extract(t.payload_json, '$.branchPullRequest') IS NULL
+            ORDER BY t.updated_at DESC, t.thread_id ASC LIMIT ${settled.recent}
+          )`
+            : sql` OR t.thread_id IN (SELECT value FROM json_each(${encodeIdList(settled.threadIds)}))`;
       const { rows, sequenceRows } = yield* sql.withTransaction(
         Effect.gen(function* () {
           const rows = yield* sql<PayloadRow>`
           SELECT t.payload_json FROM orchestration_v2_projection_threads t
-          WHERE t.deleted_at IS NULL${
-            threadId === undefined
-              ? sql` AND t.archived_at IS NULL`
-              : sql` AND t.thread_id = ${threadId}`
-          }${
-            threadId === undefined && excludeSubagents
-              ? sql` AND ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'`
-              : sql``
-          }${
-            unsettledOnly
-              ? sql` AND ${indexedField("$.settledAt")} IS NULL
-                AND ${indexedField("$.settledOverride")} IS NOT 'settled'`
-              : sql``
-          }
+          WHERE ${visible}${settled === undefined ? sql`` : sql` AND (${unsettled}${backfill})`}
           ORDER BY t.updated_at ASC, t.thread_id ASC
         `;
           const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
@@ -12989,6 +13034,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
     );
 
+    const getCheckpointScopeCwds: ProjectionStoreV2Shape["getCheckpointScopeCwds"] = () =>
+      sql<{ readonly thread_id: ThreadId; readonly cwd: string }>`
+        SELECT thread_id, json_extract(payload_json, '$.cwd') AS cwd
+        FROM orchestration_v2_projection_checkpoint_scopes
+        ORDER BY thread_id, ordinal_within_parent ASC, scope_id ASC
+      `.pipe(
+        Effect.map((rows) => Map.groupBy(rows, (row) => row.thread_id)),
+        Effect.mapError(shellSnapshotReadError),
+      );
+
     const readOnReader =
       <Args extends ReadonlyArray<unknown>, A, E, R>(
         method: (...args: Args) => Effect.Effect<A, E, R>,
@@ -13028,6 +13083,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadProviderContext: readOnReader(getThreadProviderContext),
       getRuntimeResponseContext: readOnReader(getRuntimeResponseContext),
       getCheckpointContext: readOnReader(getCheckpointContext),
+      getCheckpointScopeCwds: readOnReader(getCheckpointScopeCwds),
       getCheckpointRefresh: readOnReader(getCheckpointRefresh),
       getCheckpointCaptureContext: readOnReader(getCheckpointCaptureContext),
       getCheckpointRollbackContext: readOnReader(getCheckpointRollbackContext),
