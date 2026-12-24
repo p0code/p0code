@@ -30,7 +30,7 @@ configs:
         mode http
         bind :8080
         acl relay hdr(host),field(1,:) -i ${RELAY_HOST:?Set RELAY_HOST}
-        acl relay hdr(host),field(1,:) -m end -i .${RELAY_HOST}
+        acl relay hdr(host),field(1,:) -m end -i .${RELAY_HOST} .${RELAY_PUBLIC_DOMAIN:-${RELAY_HOST}}
         use_backend relay_http if relay
         default_backend existing_http
 
@@ -40,7 +40,7 @@ configs:
 
       backend existing_http
         mode http
-        server proxy ${PROXY_IP:?Set PROXY_IP}:80
+        server proxy ${PROXY_IP:?Set PROXY_IP}:${PROXY_HTTP_PORT:-80} resolvers docker init-addr last,libc,none
 
       frontend tls_in
         mode tcp
@@ -48,7 +48,7 @@ configs:
         tcp-request inspect-delay 5s
         tcp-request content accept if { req.ssl_hello_type 1 }
         acl relay req.ssl_sni -i ${RELAY_HOST}
-        acl relay req.ssl_sni -m end -i .${RELAY_HOST}
+        acl relay req.ssl_sni -m end -i .${RELAY_HOST} .${RELAY_PUBLIC_DOMAIN:-${RELAY_HOST}}
         use_backend relay_tls if relay
         default_backend existing_tls
 
@@ -58,4 +58,4 @@ configs:
 
       backend existing_tls
         mode tcp
-        server proxy ${PROXY_IP}:443
+        server proxy ${PROXY_IP}:${PROXY_TLS_PORT:-443} resolvers docker init-addr last,libc,none

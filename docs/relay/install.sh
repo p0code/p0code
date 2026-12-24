@@ -20,6 +20,7 @@ main() {
   fi
   docker compose version >/dev/null || die "Install Docker with Compose first."
   docker info >/dev/null || die "Start Docker and use an account with Docker access."
+  [[ $(docker info --format '{{.OSType}}') == linux ]] || die "Switch Docker to Linux containers."
   ref=${P0CODE_REF:-main}
   dir=${RELAY_INSTALL_DIR:-"$HOME/p0code-relay"}
   mkdir -p "$dir"
@@ -35,14 +36,19 @@ main() {
     host=${host%/}
     [[ "$host" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$ ]] || die "Enter a DNS hostname without a path or port."
     [[ ! "$host" =~ (^|\.)example\.(org|com|net)$ ]] || die "Use a domain you own."
-    proxy=${RELAY_NPM_IP:-}
+    proxy=${PROXY_IP:-${RELAY_NPM_IP:-}}
     if [[ -z "$proxy" && -t 1 ]]; then
-      ask proxy "Sharing an IP with Nginx Proxy Manager? Enter its LAN IPv4 address or leave blank for direct access"
+      ask proxy "Sharing an IP with another proxy (NPM, Caddy, Traefik)? Enter its private address or DNS name, or leave blank for direct access"
     fi
     if [[ -n "$proxy" ]]; then
-      [[ "$proxy" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && "$proxy" != 127.* ]] || die "Use the NPM host's LAN IPv4 address."
+      [[ "$proxy" =~ ^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$ && "$proxy" != 127.* && "$proxy" != localhost && "$proxy" != "$host" ]] || die "Use the proxy's private address or internal DNS name, without a port."
+      http=${PROXY_HTTP_PORT:-80}
+      tls=${PROXY_TLS_PORT:-443}
+      for port in "$http" "$tls"; do
+        [[ "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -le 65535 ]] || die "Use a proxy port from 1 to 65535."
+      done
       [[ ! -e docker-compose.override.yml ]] || die "Choose a directory without a Compose override."
-      echo "Relay traffic will go to Docker. Other sites will go to NPM on $proxy:80/443."
+      echo "Relay traffic will go to Docker. Other sites will go to $proxy on $http/$tls."
     else
       echo "Point $host and *.$host at this server. Allow direct TCP 80 and 443."
     fi
@@ -53,9 +59,12 @@ main() {
     printf 'RELAY_HOST=%s\nRELAY_DEPLOY_SERVERS=%s\n' "$host" "${deploy%/}" >.env
     if [[ -n "$proxy" ]]; then
       printf 'RELAY_IP=relay\nPROXY_IP=%s\nRELAY_HTTP_BIND=127.0.0.1:18080\nRELAY_TLS_BIND=127.0.0.1:18443\n' "$proxy" >>.env
+      printf 'PROXY_HTTP_PORT=%s\nPROXY_TLS_PORT=%s\n' "$http" "$tls" >>.env
     fi
   fi
-  host=$(sed -n 's/^RELAY_HOST=//p' .env)
+  # Windows editors may save the Compose environment file with CRLF.
+  sed $'s/\r$//' .env >"$tmp/settings"
+  host=$(sed -n 's/^RELAY_HOST=//p' "$tmp/settings")
   [[ -n "$host" ]] || die "Missing RELAY_HOST in $dir/.env"
   # Shell variables override .env in Compose. Use the normalized, persisted host for both checks and startup.
   export RELAY_HOST="$host"
@@ -64,7 +73,7 @@ main() {
     mv "$tmp/compose" docker-compose.yml
   fi
   files=(-f docker-compose.yml)
-  if grep -qx 'RELAY_IP=relay' .env; then
+  if grep -qx 'RELAY_IP=relay' "$tmp/settings"; then
     if [[ ! -f docker-compose.override.yml ]]; then
       curl -fsSL --retry 2 "https://raw.githubusercontent.com/p0code/p0code/$ref/docs/relay/shared-ip.yml" -o "$tmp/router"
       # Keep the relay project name and its existing data volume.
@@ -74,18 +83,18 @@ main() {
   fi
   compose() { docker compose --env-file .env "${files[@]}" "$@"; }
   compose config -q
-  if [[ "$ref" != main ]] || grep -qx "RELAY_IMAGE=p0code-relay" .env || ! compose pull relay; then
+  if [[ "$ref" != main ]] || grep -qx "RELAY_IMAGE=p0code-relay" "$tmp/settings" || ! compose pull relay; then
     echo "Building the relay from source."
     curl -fsSL --retry 2 "https://codeload.github.com/p0code/p0code/tar.gz/$ref" -o "$tmp/source.tar.gz"
     tar -C "$tmp" -xzf "$tmp/source.tar.gz" --strip-components=1
     docker build -t p0code-relay:local -f "$tmp/apps/relay/Dockerfile" "$tmp"
-    printf 'RELAY_IMAGE=p0code-relay\nRELAY_VERSION=local\n' >"$tmp/image"
-    sed '/^RELAY_IMAGE=/d; /^RELAY_VERSION=/d' .env >>"$tmp/image"
+    printf 'RELAY_IMAGE=p0code-relay\nRELAY_VERSION=local\nRELAY_SOURCE_REF=%s\n' "$ref" >"$tmp/image"
+    sed '/^RELAY_IMAGE=/d; /^RELAY_VERSION=/d; /^RELAY_SOURCE_REF=/d' "$tmp/settings" >>"$tmp/image"
     cp "$tmp/image" .env
   fi
-  if grep -qx 'RELAY_IP=relay' .env; then
+  if grep -qx 'RELAY_IP=relay' "$tmp/settings"; then
     compose pull router
-    echo "Test this host on 8080/8443 before forwarding public 80/443 there. Leave NPM on 80/443."
+    echo "Test the router's published ports before forwarding public 80/443 there. Keep your existing proxy running."
   fi
   if ! compose up -d --pull never --no-build; then
     compose ps -a >&2

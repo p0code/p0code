@@ -46,10 +46,61 @@ Forward TCP ports **80 and 443** directly or use TLS passthrough as described be
 Preserve the HTTP Host header and forward HTTP-01 requests without an HTTPS redirect.
 The relay and each environment handle their own TLS.
 
+## Docker hosts and reverse proxies
+
+Use Linux containers on AMD64 or ARM64. The shared router needs Docker Compose
+2.23.1 or newer. On Linux and macOS use Bash. On Windows use WSL2 with Docker
+Desktop integration or the PowerShell commands below. Keep the host awake.
+
+Choose one routing method:
+
+- **Existing TCP router** (for example HAProxy, Nginx stream or Traefik TCP).
+  Leave the installer's proxy question blank. Send the relay name and its
+  subdomains to the relay's HTTP and TLS listeners. Preserve Host on HTTP and
+  use SNI passthrough on TCP 443. Keep long-lived connections open. For a proxy
+  running on the same host, use the manual Compose setup with
+  `RELAY_HTTP_BIND=127.0.0.1:18080` and `RELAY_TLS_BIND=127.0.0.1:18443` in
+  `.env`. A proxy container on the same Docker network can use `relay:80`
+  and `relay:443` instead. Loopback inside a container points to itself.
+- **HTTP proxy** (for example a normal Nginx Proxy Manager Proxy Host or Caddy
+  reverse_proxy). Use the included router in front of that proxy. The relay
+  keeps its own TLS connections. Other sites still reach the existing proxy.
+  Use a private IP, an internal DNS name reachable from the router, or
+  `host.docker.internal` on Docker Desktop for a host service. Set
+  `PROXY_HTTP_PORT` and `PROXY_TLS_PORT` for nonstandard backend ports.
+  Never point the backend back at the router. A CDN or tunnel that only
+  forwards decrypted HTTP cannot carry this relay by itself.
+
+For PowerShell, start in an empty directory:
+
+```powershell
+$base = "https://raw.githubusercontent.com/p0code/p0code/main/docs/relay"
+Invoke-WebRequest "$base/docker-compose.yml" -OutFile docker-compose.yml
+Invoke-WebRequest "$base/.env.example" -OutFile .env
+notepad .env
+```
+
+Set the actual relay hostname. For the included router, uncomment the shared
+router settings in `.env`, set the proxy address and run
+`Invoke-WebRequest "$base/shared-ip.yml" -OutFile docker-compose.override.yml`.
+For direct access skip that download. Keep the project name consistent to
+reuse the same volume:
+
+```powershell
+docker compose -p p0code-relay up -d
+docker compose -p p0code-relay ps
+docker compose -p p0code-relay exec relay node apps/relay/src/cli.ts user add admin
+```
+
+For an older installer-managed directory, back up the Compose files before
+replacing them. Keep the existing project name, data volume and `.env`.
+If `RELAY_VERSION=local`, add `RELAY_SOURCE_REF=main` or the original Git ref
+before rebuilding. Test from outside the LAN after forwarding ports.
+
 ## Sharing an IP with Nginx Proxy Manager
 
-**New Docker installation:** Enter the NPM host's private IPv4 address when prompted
-or set `RELAY_NPM_IP` before running the installer. This assumes NPM listens on 80/443
+**New Docker installation:** Enter the existing proxy host’s private IP or internal DNS name when prompted
+or set `PROXY_IP` before running the installer. This assumes NPM listens on 80/443
 and your router can remap incoming ports. Leave NPM and its certificates in place.
 The installer adds HAProxy to the relay's Compose project. It reaches the relay over
 Docker's internal network. Direct relay listeners bind only to 127.0.0.1 on 18080/18443.
@@ -64,8 +115,8 @@ router. It puts HAProxy **before** Nginx Proxy Manager (NPM). Port 80 uses the
 Host header, including certificate validation requests. Port 443 passes the
 original TLS stream through based on the requested server name (SNI). Both
 the relay hostname and its subdomains go to the relay. Other hostnames go to
-NPM. This configuration assumes one relay domain without a separate public
-tunnel domain. Leave the existing NPM listeners on ports 80 and 443.
+NPM. If using a separate public domain, set RELAY_PUBLIC_DOMAIN for its wildcard
+routes. Leave the existing NPM listeners in place.
 
 The edge becomes a dependency for both services. Both backends see the
 edge IP as the client. Review IP-based access controls, bans and rate limits

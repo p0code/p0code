@@ -26,7 +26,7 @@ YAML
 trap cleanup EXIT
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=relay.test \
   -addext subjectAltName=DNS:relay.test -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
-compose pull --policy missing router
+compose pull router
 compose up -d --build --pull never --wait --wait-timeout 65
 http=$(compose port router 8080)
 tls=$(compose port router 8443)

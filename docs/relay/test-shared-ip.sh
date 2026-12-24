@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 project=p0-routing-$$
 export RELAY_HOST=relay.test RELAY_IP=relay PROXY_IP=existing EDGE_HTTP_PORT=127.0.0.1:0 EDGE_TLS_PORT=127.0.0.1:0
+export PROXY_HTTP_PORT= PROXY_TLS_PORT= RELAY_PUBLIC_DOMAIN=
 compose() { docker compose -p "$project" -f shared-ip.yml "$@"; }
 cleanup() {
   docker rm -f "$project-relay" "$project-existing" >/dev/null 2>&1 || true
@@ -19,7 +20,13 @@ for host in relay existing; do
         const fs = require("fs");
         const reply = (req,res) => res.end(process.env.NAME + req.url);
         require("http").createServer(reply).listen(80);
-        require("https").createServer({key:fs.readFileSync("key"),cert:fs.readFileSync("cert")},reply).listen(443);
+        const tls = {key:fs.readFileSync("key"),cert:fs.readFileSync("cert")};
+        require("https").createServer(tls,reply).listen(443);
+        if (process.env.NAME === "existing") {
+          const custom = (req,res) => res.end("custom" + req.url);
+          require("http").createServer(custom).listen(9080);
+          require("https").createServer(tls,custom).listen(9443);
+        }
 NODE
     '
 done
@@ -37,4 +44,17 @@ check box.relay.test relay
 check port.box.relay.test relay
 check unrelated.test existing
 check unrelatedrelay.test existing
+check page.public.test existing
+
+# A different response on the alternate ports catches accidental use of 80/443.
+export PROXY_HTTP_PORT=9080 PROXY_TLS_PORT=9443 RELAY_PUBLIC_DOMAIN=public.test
+compose up -d --force-recreate router
+http=$(compose port router 8080)
+tls=$(compose port router 8443)
+check relay.test relay
+check box.relay.test relay
+check page.public.test relay
+check public.test custom
+check unrelatedpublic.test custom
+check unrelated.test custom
 echo "Shared IP routing passed"
