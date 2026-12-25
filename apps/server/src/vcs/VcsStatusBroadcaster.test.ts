@@ -31,6 +31,7 @@ import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 
 import * as VcsAutomaticFetchInterval from "./VcsAutomaticFetchInterval.ts";
 import * as VcsStatusBroadcaster from "./VcsStatusBroadcaster.ts";
+import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -734,7 +735,7 @@ describe("VcsStatusBroadcaster", () => {
     "automatically pulls an enabled clean default branch when status detects it is behind",
     () => {
       let remoteStatus: VcsStatusRemoteResult = { ...baseRemoteStatus, behindCount: 2 };
-      let pullCalls = 0;
+      const pullHooks: Array<GitVcsDriver.RepositoryHooksPolicy["_tag"]> = [];
       let configuredWorkspaceRoot = "";
       const localStatus: VcsStatusLocalResult = {
         ...baseLocalStatus,
@@ -761,8 +762,8 @@ describe("VcsStatusBroadcaster", () => {
             invalidateRemoteStatus: () => Effect.void,
             invalidateStatus: () => Effect.void,
             pullCurrentBranch: () =>
-              Effect.sync(() => {
-                pullCalls += 1;
+              Effect.map(GitVcsDriver.RepositoryHooks, (hooks) => {
+                pullHooks.push(hooks._tag);
                 remoteStatus = { ...remoteStatus, behindCount: 0 };
                 return {
                   status: "pulled" as const,
@@ -789,7 +790,8 @@ describe("VcsStatusBroadcaster", () => {
         const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const status = yield* broadcaster.refreshStatus(configuredWorkspaceRoot);
 
-        assert.equal(pullCalls, 1);
+        // Nobody asked for this pull, so the repository's own code must not run for it.
+        assert.deepStrictEqual(pullHooks, ["none"]);
         assert.equal(status.behindCount, 0);
       }).pipe(Effect.provide(layerTest));
     },

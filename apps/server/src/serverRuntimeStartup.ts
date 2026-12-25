@@ -191,7 +191,10 @@ export const autoPullProjects = Effect.fn("autoPullProjects")(function* (
         const local = yield* git.statusDetailsLocal(cwd, { includeDivergence: false });
         if (local.hasWorkingTreeChanges) return yield* skip("working-tree-changes");
 
-        const result = yield* git.pullCurrentBranch(cwd);
+        const result = yield* git.pullCurrentBranch(cwd).pipe(
+          // Nobody asked for this pull, so it must not start the repository's hooks.
+          Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
+        );
         yield* Effect.logDebug("Automatic project pull completed", {
           cwd,
           status: result.status,
