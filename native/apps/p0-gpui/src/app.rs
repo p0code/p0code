@@ -66,6 +66,7 @@ pub(crate) use project_page::ProjectTarget;
 mod project_icon;
 mod pull_request;
 mod queue;
+pub(crate) mod rewind;
 mod shelves;
 mod sidebar;
 mod thread_drag;
@@ -225,6 +226,7 @@ pub struct P0App {
     composer_input: Entity<TextareaState>,
     drafts: drafts::Drafts,
     queue: queue::QueueUi,
+    rewind: rewind::RewindUi,
     project_page: project_page::ProjectPage,
     pub(crate) palette: Option<Palette>,
     pub(crate) settings_ui: crate::settings::SettingsUiState,
@@ -311,6 +313,7 @@ impl P0App {
             drafts: drafts::Drafts::load(bridge.home()),
             project_page: Default::default(),
             queue: Default::default(),
+            rewind: Default::default(),
             bridge,
             i18n,
             prefs,
@@ -392,6 +395,7 @@ impl P0App {
         self.handle_outcomes(window, cx);
         self.sync_selection(window, cx);
         self.sync_queued_edit(window, cx);
+        self.sync_rewind(window, cx);
         self.sync_checkout(cx);
         self.sync_visit(window);
         self.sync_feed(cx);
@@ -594,6 +598,7 @@ impl P0App {
         let text = self.composer_input.read(cx).value().trim().to_owned();
         let attachments = self.attachments.ready();
         if self.sending.contains(&key)
+            || self.rewinding_here()
             // A queued message may still hold files of its own.
             || (text.is_empty()
                 && attachments.is_empty()

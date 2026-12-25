@@ -505,6 +505,9 @@ impl P0App {
             Dialog::Handoff(d) => {
                 return Some(self.render_handoff_dialog(d, interactive, palette, cx));
             }
+            Dialog::Rewind(d) => {
+                return Some(self.render_rewind_dialog(d, interactive, palette, cx));
+            }
             Dialog::ContextBreakdown(d) => {
                 return Some(self.render_context_dialog(d, interactive, palette, cx));
             }
@@ -542,6 +545,7 @@ impl P0App {
             | Dialog::UseInAnotherApp(_)
             | Dialog::Handoff(_)
             | Dialog::ContextBreakdown(_)
+            | Dialog::Rewind(_)
             | Dialog::ThreadTeam(_) => {
                 unreachable!("drawn above")
             }

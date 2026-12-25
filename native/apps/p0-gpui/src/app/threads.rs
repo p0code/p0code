@@ -28,6 +28,14 @@ pub enum Outcome {
     QueueSaved(super::ComposerKey, Result<(), ClientError>),
     /// A send, move or removal in the queue, with the title of its failure.
     QueueDone(&'static str, Result<(), ClientError>),
+    /// The server took on the rewind with this command id.
+    RewindAccepted(String, Result<(), ClientError>),
+    /// A thread forked from `source`: the new thread's id.
+    Forked {
+        env: EnvKey,
+        source: String,
+        result: Result<String, ClientError>,
+    },
     /// The scratch project is ready for a thread.
     ScratchReady(Result<String, String>),
     ProjectAdded(Result<String, String>),
@@ -61,6 +69,8 @@ pub enum Dialog {
     ThreadTeam(Box<super::thread_team::ThreadTeamDialog>),
     /// The web's `ThreadDetailsContextBreakdown`: what fills the thread's context window.
     ContextBreakdown(Box<super::context_breakdown::ContextDialog>),
+    /// The web's `RevertConfirmHost`: take a message back, with or without the files.
+    Rewind(super::rewind::RewindDialog),
     /// The web's "Use p0code in another app (MCP)".
     UseInAnotherApp(Box<super::mcp::McpDialog>),
     /// The web's `PullRequestThreadDialog`, opened from the branch picker.
@@ -365,6 +375,12 @@ impl P0App {
                 Outcome::QueueHeld(key, result) => self.queued_edit_held(key, result, window, cx),
                 Outcome::QueueSaved(key, result) => self.queued_edit_saved(key, result, window, cx),
                 Outcome::QueueDone(failure, result) => self.queue_done(failure, result, cx),
+                Outcome::RewindAccepted(id, result) => self.rewind_accepted(id, result, cx),
+                Outcome::Forked {
+                    env,
+                    source,
+                    result,
+                } => self.forked(env, &source, result, cx),
                 Outcome::Launched(draft, env, result) => {
                     let key = super::ComposerKey::Draft(draft);
                     self.sending.remove(&key);
@@ -657,6 +673,7 @@ impl P0App {
                 | Dialog::UseInAnotherApp(_)
                 | Dialog::Handoff(_)
                 | Dialog::ContextBreakdown(_)
+                | Dialog::Rewind(_)
                 | Dialog::ThreadTeam(_),
             ) => {}
             Some(Dialog::CustomSnooze {

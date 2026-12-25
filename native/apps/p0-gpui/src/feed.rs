@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use gpui_kit::component::message_scroller::MessageScrollerState;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, SharedString,
@@ -18,9 +19,12 @@ use gpui_kit::{
 use p0_i18n::{Catalog, Key};
 use p0_protocol::{AttachmentType, ChatAttachment, ProjectedTurnItem, TurnItem};
 
+use crate::a11y::Named as _;
 use crate::app::P0App;
+use crate::app::rewind::RewindIntent;
 use crate::attachments::{FeedImageState, file_badge, human_size};
-use crate::md_view::{BODY_LINE, BODY_SIZE, MdStyle};
+use crate::md_view::{BODY_LINE, BODY_SIZE, MdStyle, icon_button};
+use crate::motion::Hint as _;
 use crate::theme::AppPalette;
 use crate::timeline::{
     DisplayRow, PlannedRow, elapsed_ms, format_duration, plan_rows, push_guest_rows,
@@ -281,7 +285,9 @@ impl P0App {
         self.feed.display = display;
         self.tick_while(working, cx);
 
-        if self.feed.thread_id != self.thread.thread_id {
+        let switched = self.feed.thread_id != self.thread.thread_id;
+        self.sync_rewind_targets(switched);
+        if switched {
             self.feed.thread_id.clone_from(&self.thread.thread_id);
             self.md_cache.clear();
             crate::math_render::clear(cx);
@@ -541,11 +547,40 @@ impl P0App {
                 ),
             );
         }
-        let mut buttons = div()
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .child(self.copy_button(
+        let mut buttons = div().flex().items_center().gap(px(2.0));
+        if self.rewind_target(item_id).is_some() {
+            let blocked = self.rewind_blocked();
+            for (intent, icon, label) in [
+                (RewindIntent::Edit, "pencil", "Edit from here"),
+                (
+                    RewindIntent::Rollback,
+                    "rotate-ccw-clock",
+                    "Roll back to before this message",
+                ),
+            ] {
+                let label = SharedString::from(self.i18n.tr(label).to_owned());
+                let item = item_id.to_owned();
+                buttons = buttons.child(
+                    icon_button(
+                        format!("{icon}-msg-{item_id}"),
+                        icon,
+                        false,
+                        palette.muted_foreground,
+                        palette,
+                    )
+                    .button_named(label.clone())
+                    .hint(label)
+                    .when(blocked, |b| b.opacity(0.4))
+                    .when(!blocked, |b| {
+                        b.on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_rewind(item.clone(), intent, window, cx)
+                        }))
+                    }),
+                );
+            }
+        }
+        if !text.is_empty() {
+            buttons = buttons.child(self.copy_button(
                 format!("copy-msg-{item_id}"),
                 text.to_owned(),
                 "copy",
@@ -553,6 +588,7 @@ impl P0App {
                 palette,
                 cx,
             ));
+        }
         if let Some(link) = prompt_link(text) {
             buttons = buttons.child(self.copy_button(
                 format!("copy-link-{item_id}"),
@@ -600,7 +636,10 @@ impl P0App {
                 let guest = context.as_ref().and_then(|c| c.guest.as_ref());
                 self.render_user_message(
                     &item_id,
-                    guest.map_or(text.as_str(), |g| g.text.as_str()),
+                    guest.map_or_else(
+                        || crate::attachments::strip_attachment_only_prompt(text),
+                        |g| g.text.as_str(),
+                    ),
                     guest.map(|g| g.name.as_str()),
                     attachments,
                     updated_at,
@@ -637,6 +676,26 @@ impl P0App {
                     ));
                 if terminal && !streaming {
                     let time = format_time(updated_at, &self.prefs.timestamp_format, &self.i18n);
+                    let fork = self.fork_source(row).map(|run| {
+                        let label = SharedString::from(
+                            self.i18n.tr("Fork from this response").to_owned(),
+                        );
+                        let busy = self.forking(&item_id);
+                        let (item, source) = (item_id.clone(), row.source_thread_id.clone());
+                        icon_button(
+                            format!("fork-msg-{item_id}"),
+                            "git-fork",
+                            false,
+                            palette.muted_foreground,
+                            palette,
+                        )
+                        .button_named(label.clone())
+                        .hint(label)
+                        .when(busy, |b| b.opacity(0.4))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.fork_from(item.clone(), source.clone(), run.clone(), cx)
+                        }))
+                    });
                     body = body.child(
                         self.message_actions(&group)
                             .mt(px(6.0))
@@ -648,6 +707,7 @@ impl P0App {
                                 palette,
                                 cx,
                             ))
+                            .children(fork)
                             .child(
                                 div()
                                     .text_color(palette.muted_foreground)
@@ -892,13 +952,12 @@ pub fn format_time(iso: &str, format: &str, i18n: &Catalog) -> String {
 /// The web's "Copy prompt link": a new-thread link on the hosted app, or nothing when the
 /// prompt cannot fit in one.
 fn prompt_link(prompt: &str) -> Option<String> {
-    // `packages/shared`: `DEFAULT_HOSTED_APP_URL`, `PROMPT_LINK_MAX_PROMPT_LENGTH` and
-    // `ATTACHMENT_ONLY_BOOTSTRAP_PROMPT`.
+    // `packages/shared`: `DEFAULT_HOSTED_APP_URL` and `PROMPT_LINK_MAX_PROMPT_LENGTH`.
     const ORIGIN: &str = "https://app.t3.codes/new";
     let prompt = prompt.trim();
     if prompt.is_empty()
         || prompt.encode_utf16().count() > 8_000
-        || prompt.starts_with("[User attached one or more files without additional text.")
+        || crate::attachments::is_attachment_only_prompt(prompt)
     {
         return None;
     }
