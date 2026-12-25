@@ -208,6 +208,10 @@ impl AttachmentTray {
         item.map(|item| item.file = Some(file.clone())).is_some()
     }
 
+    pub(crate) fn has(&self, id: Uuid) -> bool {
+        self.items.iter().any(|item| item.id == id)
+    }
+
     pub(crate) fn has_items(&self) -> bool {
         !self.items.is_empty()
     }
@@ -377,6 +381,7 @@ impl P0App {
         cx.spawn(async move |this, cx| {
             let written = write.await;
             this.update(cx, |app, cx| {
+                let key = app.attachment_owner(id).unwrap_or(key);
                 let tray = app.attachment_tray_for(&key);
                 match written {
                     Ok(bytes) if tray.is_some_and(|tray| tray.written(id, &file)) => {
@@ -429,6 +434,7 @@ impl P0App {
         cx.spawn(async move |this, cx| {
             let result = upload.await;
             this.update(cx, |app, cx| {
+                let key = app.attachment_owner(id).unwrap_or(key);
                 if let Some(p) = app
                     .attachment_tray_for(&key)
                     .and_then(|tray| tray.items.iter_mut().find(|p| p.id == id))
@@ -467,6 +473,7 @@ impl P0App {
         cx.spawn(async move |this, cx| {
             let result = read.await;
             this.update(cx, |app, cx| {
+                let key = app.attachment_owner(id).unwrap_or(key);
                 let Some(item) = app
                     .attachment_tray_for(&key)
                     .and_then(|tray| tray.items.iter_mut().find(|p| p.id == id))

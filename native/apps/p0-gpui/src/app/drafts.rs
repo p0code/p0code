@@ -379,6 +379,17 @@ impl P0App {
         draft.model = None;
         self.drafts.set_composer(thread, draft);
         self.drafts.save();
+        // The files go along as they are, also one that is still being written or uploaded.
+        let tray = if self.drafts.loaded.as_ref() == Some(key) {
+            self.drafts.loaded = None;
+            Some(std::mem::take(&mut self.attachments))
+        } else {
+            self.drafts.trays.remove(key)
+        };
+        if let Some(mut tray) = tray.filter(AttachmentTray::has_items) {
+            tray.close_path_input();
+            self.drafts.trays.insert(thread.clone(), tray);
+        }
         true
     }
 
@@ -481,6 +492,15 @@ impl P0App {
         for file in files.unwrap_or_default() {
             self.restore_attachment(key.clone(), env.clone(), file, cx);
         }
+    }
+
+    /// The draft that holds an attachment now: a rewrite can hand its files to the thread's draft.
+    pub(crate) fn attachment_owner(&self, id: Uuid) -> Option<ComposerKey> {
+        if self.attachments.has(id) {
+            return self.drafts.loaded.clone();
+        }
+        let mut trays = self.drafts.trays.iter();
+        trays.find_map(|(key, tray)| tray.has(id).then(|| key.clone()))
     }
 
     pub(super) fn consume_composer(&mut self, key: ComposerKey) {

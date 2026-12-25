@@ -62,6 +62,8 @@ enum Hold {
     Lost,
 }
 
+type HoldOutcome = fn(ComposerKey, Result<(), ClientError>) -> Outcome;
+
 impl Hold {
     /// The hold after the thread showed the message as `held`, and whether to ask for it again.
     fn seen(self, held: bool) -> (Self, bool) {
@@ -324,7 +326,14 @@ impl P0App {
             .find(|edit| edit.is_in(&self.selected_env, thread_id))
     }
 
-    fn hold_queued(&self, env: &EnvKey, thread_id: &str, run_id: &str, held: bool, tell: bool) {
+    fn hold_queued(
+        &self,
+        env: &EnvKey,
+        thread_id: &str,
+        run_id: &str,
+        held: bool,
+        tell: Option<HoldOutcome>,
+    ) {
         let command = OrchestrationCommand::QueuedRunEditHold {
             command_id: Uuid::new_v4().to_string(),
             thread_id: thread_id.to_owned(),
@@ -334,11 +343,8 @@ impl P0App {
         let outcomes = self.outcomes.clone();
         let key = ComposerKey::Queued(env.clone(), thread_id.to_owned(), run_id.to_owned());
         self.bridge.command("Queue", env, command, move |result| {
-            if tell {
-                outcomes
-                    .lock()
-                    .unwrap()
-                    .push(Outcome::QueueHeld(key, result));
+            if let Some(outcome) = tell {
+                outcomes.lock().unwrap().push(outcome(key, result));
             }
         });
     }
@@ -355,7 +361,13 @@ impl P0App {
         }
         let thread_id = proj.thread.id.clone();
         self.queue.busy = true;
-        self.hold_queued(&self.selected_env, &thread_id, &run_id, true, true);
+        self.hold_queued(
+            &self.selected_env,
+            &thread_id,
+            &run_id,
+            true,
+            Some(Outcome::QueueHeld),
+        );
         cx.notify();
     }
 
@@ -366,14 +378,6 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(open) = self.queue.editing.iter_mut().find(|e| e.key() == key) {
-            // Asked for again after a reconnect.
-            if let Err(error) = result {
-                open.hold = Hold::Lost;
-                self.bridge.set_notice(error.to_string());
-            }
-            return;
-        }
         self.queue.busy = false;
         let ComposerKey::Queued(env, thread_id, run_id) = &key else {
             return;
@@ -396,7 +400,7 @@ impl P0App {
             });
         let Some(message) = message else {
             // The user went elsewhere, or the message was sent before the hold.
-            self.hold_queued(env, thread_id, run_id, false, false);
+            self.hold_queued(env, thread_id, run_id, false, None);
             return;
         };
         let edit = QueuedEdit::new(env.clone(), thread_id.clone(), message);
@@ -409,6 +413,27 @@ impl P0App {
         self.focus_composer(window, cx);
     }
 
+    pub(super) fn queued_edit_held_again(
+        &mut self,
+        key: ComposerKey,
+        result: Result<(), ClientError>,
+    ) {
+        let open = self.queue.editing.iter_mut().find(|e| e.key() == key);
+        match (open, result) {
+            (Some(edit), Err(error)) => {
+                edit.hold = Hold::Lost;
+                self.bridge.set_notice(error.to_string());
+            }
+            // Cancelled while the server was asked.
+            (None, Ok(())) => {
+                if let ComposerKey::Queued(env, thread_id, run_id) = &key {
+                    self.hold_queued(env, thread_id, run_id, false, None);
+                }
+            }
+            (Some(_), Ok(())) | (None, Err(_)) => {}
+        }
+    }
+
     /// Closes a rewrite; `release` lets its queue go on past the message.
     fn end_queued_edit(&mut self, key: &ComposerKey, release: bool) {
         let Some(at) = self.queue.editing.iter().position(|e| e.key() == *key) else {
@@ -416,7 +441,7 @@ impl P0App {
         };
         let edit = self.queue.editing.remove(at);
         if release && edit.hold != Hold::Lost {
-            self.hold_queued(&edit.env, &edit.thread_id, &edit.run_id, false, false);
+            self.hold_queued(&edit.env, &edit.thread_id, &edit.run_id, false, None);
         }
         self.consume_composer(edit.key());
     }
@@ -519,7 +544,13 @@ impl P0App {
         if let Some(run) = waiting {
             let (hold, ask) = edit.hold.seen(run.edit_held == Some(true));
             if ask {
-                self.hold_queued(&edit.env, &edit.thread_id, &edit.run_id, true, true);
+                self.hold_queued(
+                    &edit.env,
+                    &edit.thread_id,
+                    &edit.run_id,
+                    true,
+                    Some(Outcome::QueueHeldAgain),
+                );
             }
             if let Some(edit) = self.queue.editing.iter_mut().find(|e| e.key() == key) {
                 edit.hold = hold;

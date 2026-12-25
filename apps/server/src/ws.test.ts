@@ -2,6 +2,7 @@ import { BridgeService } from "./t3Connect/BridgeService.ts";
 import { PluginInstaller } from "./plugins/installer.ts";
 import { PluginShop } from "./plugins/shop.ts";
 import { DataBackup } from "./persistence/DataBackup.ts";
+import { endsForeignEdit, recordEditHold } from "./orchestration-v2/queuedRunEditHolds.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
@@ -21,6 +22,7 @@ import {
   type WorkflowRun,
   type WorkflowStep,
   AuthSessionId,
+  CommandId,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
   CheckpointId,
@@ -7332,3 +7334,35 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
     ]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
+
+it("only the device that holds a queued message can save or release its edit", () => {
+  const threadId = ThreadId.make("thread");
+  const runId = RunId.make("run");
+  const hold = (held: boolean) =>
+    ({
+      type: "queued-run.edit-hold",
+      commandId: CommandId.make("hold"),
+      threadId,
+      runId,
+      held,
+    }) as const;
+  const save = {
+    type: "queued-run.edit",
+    commandId: CommandId.make("save"),
+    threadId,
+    runId,
+    text: "edited",
+  } as const;
+  const [mine, theirs] = [AuthSessionId.make("mine"), AuthSessionId.make("theirs")];
+  const holds: Parameters<typeof endsForeignEdit>[0] = new Map();
+
+  // Older clients save without a hold.
+  assert.isFalse(endsForeignEdit(holds, save, mine));
+  recordEditHold(holds, hold(true), { socketId: "old", sessionId: theirs });
+  assert.isTrue(endsForeignEdit(holds, save, mine));
+  assert.isTrue(endsForeignEdit(holds, hold(false), mine));
+  // The holder may save from a new socket before the old one is known to be dead.
+  assert.isFalse(endsForeignEdit(holds, save, theirs));
+  recordEditHold(holds, save, { socketId: "new", sessionId: theirs });
+  assert.isFalse(endsForeignEdit(holds, hold(false), mine));
+});

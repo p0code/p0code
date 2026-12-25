@@ -25,6 +25,8 @@ pub enum Outcome {
     Sent(super::ComposerKey, Result<(), ClientError>),
     /// The server holds a queued message for the composer to rewrite.
     QueueHeld(super::ComposerKey, Result<(), ClientError>),
+    /// The same for a hold that was lost to a reconnect.
+    QueueHeldAgain(super::ComposerKey, Result<(), ClientError>),
     QueueSaved(super::ComposerKey, Result<(), ClientError>),
     /// A send, move or removal in the queue, with the title of its failure.
     QueueDone(&'static str, Result<(), ClientError>),
@@ -375,6 +377,7 @@ impl P0App {
                     }
                 }
                 Outcome::QueueHeld(key, result) => self.queued_edit_held(key, result, window, cx),
+                Outcome::QueueHeldAgain(key, result) => self.queued_edit_held_again(key, result),
                 Outcome::QueueSaved(key, result) => self.queued_edit_saved(key, result, window, cx),
                 Outcome::QueueDone(failure, result) => self.queue_done(failure, result, cx),
                 Outcome::RewindAccepted(id, result) => self.rewind_accepted(id, result, cx),

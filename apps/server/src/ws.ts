@@ -32,6 +32,11 @@ import { manageSkills } from "./skillManager.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
+import {
+  endsForeignEdit,
+  recordEditHold,
+  type QueuedRunEditHolds,
+} from "./orchestration-v2/queuedRunEditHolds.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as ScreenShareRelay from "./screenShare/ScreenShareRelay.ts";
@@ -140,7 +145,6 @@ import {
   ChatAttachmentId,
   PersistChatAttachmentsError,
   RpcClientId,
-  RunId,
   EnvironmentAuthorizationError,
   T3ImportError,
   ThreadId,
@@ -1960,6 +1964,7 @@ export const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  editHolds: QueuedRunEditHolds = new Map(),
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -2046,28 +2051,26 @@ export const layerWsRpc = (
         );
       // An edit hold lasts only while the socket that set it is open: a client that reloads, quits
       // or loses its connection mid-edit must not leave the queue waiting.
-      const editHolds = yield* Ref.make(new Map<RunId, ThreadId>());
+      const editHoldSocketId = yield* random.uuidV4();
       yield* Effect.addFinalizer(() =>
-        Ref.get(editHolds).pipe(
-          Effect.flatMap((holds) =>
-            Effect.forEach(
-              holds,
-              ([runId, threadId]) =>
-                serverCommandId("release-edit-hold").pipe(
-                  Effect.flatMap((commandId) =>
-                    orchestrationEngine.dispatch({
-                      type: "queued-run.edit-hold",
-                      commandId,
-                      threadId,
-                      runId,
-                      held: false,
-                    }),
-                  ),
-                  Effect.ignore,
-                ),
-              { discard: true },
-            ),
-          ),
+        Effect.forEach(
+          Array.from(editHolds).filter(([, hold]) => hold.socketId === editHoldSocketId),
+          ([runId, { threadId }]) => {
+            editHolds.delete(runId);
+            return serverCommandId("release-edit-hold").pipe(
+              Effect.flatMap((commandId) =>
+                orchestrationEngine.dispatch({
+                  type: "queued-run.edit-hold",
+                  commandId,
+                  threadId,
+                  runId,
+                  held: false,
+                }),
+              ),
+              Effect.ignore,
+            );
+          },
+          { discard: true },
         ),
       );
       const resolvePullRequestSyncKey = (reference: PullRequestRef) =>
@@ -2733,6 +2736,20 @@ export const layerWsRpc = (
               : {}),
           }).pipe(
             Effect.andThen(
+              Effect.suspend(() =>
+                endsForeignEdit(editHolds, command, currentSessionId)
+                  ? Effect.fail(
+                      new OrchestrationV2DispatchCommandError({
+                        commandId: command.commandId,
+                        commandType: command.type,
+                        message: "This message is being edited on another device.",
+                        detail: "This message is being edited on another device.",
+                      }),
+                    )
+                  : Effect.void,
+              ),
+            ),
+            Effect.andThen(
               startup
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
@@ -2753,25 +2770,12 @@ export const layerWsRpc = (
                 )
                 .pipe(
                   Effect.tap(() =>
-                    command.type === "queued-run.edit-hold" ||
-                    command.type === "queued-run.edit" ||
-                    command.type === "queued-run.start" ||
-                    command.type === "queued-run.cancel" ||
-                    command.type === "queued-message.promote-to-steer"
-                      ? Ref.update(editHolds, (holds) => {
-                          const next = new Map(holds);
-                          if (command.type === "queued-run.edit-hold" && command.held) {
-                            next.set(command.runId, command.threadId);
-                          } else {
-                            next.delete(
-                              command.type === "queued-message.promote-to-steer"
-                                ? command.queuedRunId
-                                : command.runId,
-                            );
-                          }
-                          return next;
-                        })
-                      : Effect.void,
+                    Effect.sync(() =>
+                      recordEditHold(editHolds, command, {
+                        socketId: editHoldSocketId,
+                        sessionId: currentSessionId,
+                      }),
+                    ),
                   ),
                   Effect.map((result) => ({ sequence: result.sequence })),
                   Effect.mapError((cause) => {
@@ -5023,6 +5027,7 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
+    const editHolds: QueuedRunEditHolds = new Map();
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -5085,6 +5090,7 @@ export const layer = Layer.unwrap(
               serverBrowser,
               reportProfiles,
               readSettingsClient(url.value),
+              editHolds,
             ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.
