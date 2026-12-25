@@ -2050,12 +2050,17 @@ export const layerWsRpc = (
       // An edit hold lasts only while the socket that set it is open: a client that reloads, quits
       // or loses its connection mid-edit must not leave the queue waiting.
       const editHolds = yield* Ref.make(new Map<RunId, ThreadId>());
+      let socketClosed = false;
       const queuedRunEditor = {
         sessionId: currentSessionId,
         socketId: yield* random.uuidV4(),
+        hasClosed: () => socketClosed,
       };
       yield* Effect.addFinalizer(() =>
-        Ref.get(editHolds).pipe(
+        Effect.sync(() => {
+          socketClosed = true;
+        }).pipe(
+          Effect.andThen(Ref.get(editHolds)),
           Effect.flatMap((holds) =>
             Effect.forEach(
               holds,
@@ -2730,6 +2735,14 @@ export const layerWsRpc = (
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
+            // Before the dispatch: a socket that closes while the hold is stored must still end it.
+            Effect.andThen(
+              command.type === "queued-run.edit-hold" && command.held
+                ? Ref.update(editHolds, (holds) =>
+                    new Map(holds).set(command.runId, command.threadId),
+                  )
+                : Effect.void,
+            ),
             Effect.andThen(
               startup
                 .enqueueCommand(
@@ -2755,22 +2768,18 @@ export const layerWsRpc = (
                 .pipe(
                   Effect.tap((result) =>
                     !("replayed" in result && result.replayed) &&
-                    (command.type === "queued-run.edit-hold" ||
+                    // A start can be put off, which leaves the message held.
+                    ((command.type === "queued-run.edit-hold" && !command.held) ||
                       command.type === "queued-run.edit" ||
-                      command.type === "queued-run.start" ||
                       command.type === "queued-run.cancel" ||
                       command.type === "queued-message.promote-to-steer")
                       ? Ref.update(editHolds, (holds) => {
                           const next = new Map(holds);
-                          if (command.type === "queued-run.edit-hold" && command.held) {
-                            next.set(command.runId, command.threadId);
-                          } else {
-                            next.delete(
-                              command.type === "queued-message.promote-to-steer"
-                                ? command.queuedRunId
-                                : command.runId,
-                            );
-                          }
+                          next.delete(
+                            command.type === "queued-message.promote-to-steer"
+                              ? command.queuedRunId
+                              : command.runId,
+                          );
                           return next;
                         })
                       : Effect.void,

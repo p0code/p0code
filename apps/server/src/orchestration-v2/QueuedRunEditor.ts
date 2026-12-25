@@ -10,6 +10,8 @@ export interface QueuedRunEditorValue {
   readonly socketId: string;
   /** The socket is gone: only a hold it took itself may be released. */
   readonly closing?: boolean;
+  /** Whether the socket closed since. Its cleanup ran, so nothing would end a hold taken now. */
+  readonly hasClosed?: () => boolean;
 }
 
 export const QueuedRunEditor = Context.Reference<QueuedRunEditorValue | undefined>(

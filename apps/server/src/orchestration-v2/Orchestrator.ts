@@ -2289,8 +2289,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       options: { readonly updateDelegatedCompletionOnly?: boolean } = {},
     ) {
       const withIds = yield* Effect.forEach(events, (event) => makeSystemEvent(event));
-      yield* eventSink.writeWithEffects({ events: withIds, effects, ...options });
-      forgetEndedEdits(withIds);
+      yield* eventSink.writeWithEffects({ events: withIds, effects, ...options }).pipe(
+        Effect.tap(() => Effect.sync(() => forgetEndedEdits(withIds))),
+        Effect.uninterruptible,
+      );
     });
 
   const completionDeliveryRun = (
@@ -2804,6 +2806,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         /** Treat the latest executed run as the one that just ended, as its run-end handler would. */
         readonly latestRunEnded?: boolean;
         readonly userStarted?: boolean;
+        /** A repeated request must not start a message that is being edited since. */
+        readonly replayed?: boolean;
       },
     ) {
       if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
@@ -2831,7 +2835,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         options?.queuedRunId === undefined
           ? nextQueuedRun(projection)
           : projection.runs.find(
-              (run) => run.id === options.queuedRunId && run.status === "queued",
+              (run) =>
+                run.id === options.queuedRunId &&
+                run.status === "queued" &&
+                (options.replayed !== true || run.editHeld !== true),
             );
       while (
         storedQueuedRun !== undefined &&
@@ -13969,6 +13976,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (!command.held && queuedRun.editHeld !== true) return;
     if (!command.held) yield* refuseEndingForeignEdit(command, queuedRun);
+    else if ((yield* QueuedRunEditor)?.hasClosed?.() === true) return yield* Effect.interrupt;
     const { editHeld: _, ...released } = queuedRun;
     yield* emit(
       events,
@@ -18549,6 +18557,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, {
           userStarted: true,
+          replayed: true,
           ...(command.type === "queued-run.start" ? { queuedRunId: command.runId } : {}),
         }),
       );

@@ -1373,6 +1373,13 @@ it.effect.each(["save", "cancel", "restart"] as const)(
         } as const;
         const editor = { sessionId: AuthSessionId.make("mine"), socketId: "new" };
         const other = { sessionId: AuthSessionId.make("theirs"), socketId: "other" };
+        // Nothing would end a hold that a closed socket takes; the next one shows it took none.
+        yield* orchestrator
+          .dispatch({ ...hold, commandId: CommandId.make("too-late") })
+          .pipe(
+            Effect.provideService(QueuedRunEditor, { ...editor, hasClosed: () => true }),
+            Effect.exit,
+          );
         yield* orchestrator
           .dispatch({ ...hold, commandId: CommandId.make("hold") })
           .pipe(Effect.provideService(QueuedRunEditor, { ...editor, socketId: "old" }));
@@ -1410,6 +1417,13 @@ it.effect.each(["save", "cancel", "restart"] as const)(
         yield* Fiber.join(done);
         yield* worker.drain();
         yield* orchestrator.resumeQueuedRuns;
+        // An accepted start that is sent again must not take the message from its editor.
+        yield* orchestrator.dispatch({
+          type: "queued-run.start",
+          commandId: CommandId.make("hold"),
+          threadId,
+          runId: queued.id,
+        });
         yield* worker.drain();
         assert.lengthOf(started, 1);
         if (end === "save")
