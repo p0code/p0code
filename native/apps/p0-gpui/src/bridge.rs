@@ -1679,27 +1679,6 @@ impl AppBridge {
         );
     }
 
-    pub fn answer_user_input(
-        &self,
-        env: &EnvKey,
-        thread_id: String,
-        request_id: String,
-        answers: serde_json::Map<String, Value>,
-    ) {
-        self.dispatch(
-            "Answer",
-            env,
-            OrchestrationCommand::RuntimeRequestRespond {
-                command_id: Uuid::new_v4().to_string(),
-                thread_id,
-                request_id,
-                decision: None,
-                feedback: None,
-                answers: Some(Value::Object(answers)),
-            },
-        );
-    }
-
     /// The answer's plaintext lives only until the request is written to the socket.
     pub fn answer_secret_request(
         &self,

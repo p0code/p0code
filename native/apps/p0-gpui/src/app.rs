@@ -40,8 +40,8 @@ mod details;
 mod drafts;
 pub(crate) use drafts::ComposerKey;
 mod context_breakdown;
-mod drag;
 mod context_ring;
+mod drag;
 pub(crate) mod find;
 mod flow;
 mod guest;
@@ -67,6 +67,7 @@ mod thread_team;
 pub(crate) use project_page::ProjectTarget;
 mod project_icon;
 mod pull_request;
+mod questions;
 mod queue;
 pub(crate) mod rewind;
 mod shelves;
@@ -1363,6 +1364,11 @@ impl Render for P0App {
                 .aria_label("p0Code")
                 .key_context("P0App")
                 .track_focus(&self.focus)
+                .on_key_down(cx.listener(|this, event, window, cx| {
+                    if this.question_key(event, window, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
                 .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| {
                     this.toggle_palette(window, cx)
                 }))
@@ -1372,9 +1378,9 @@ impl Render for P0App {
                         this.focus_composer(window, cx)
                     }
                 }))
-                .on_action(cx.listener(|this, _: &FindInThread, window, cx| {
-                    this.open_find(window, cx)
-                }))
+                .on_action(
+                    cx.listener(|this, _: &FindInThread, window, cx| this.open_find(window, cx)),
+                )
                 .on_action(cx.listener(|this, _: &NextThread, _, cx| {
                     if !this.modal_open() {
                         this.step_thread(true, cx)

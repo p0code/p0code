@@ -30,6 +30,8 @@ pub enum Outcome {
     QueueDone(&'static str, Result<(), ClientError>),
     /// The server took on the rewind with this command id.
     RewindAccepted(String, Result<(), ClientError>),
+    /// The answer to this request, or its dismissal, did not go through.
+    QuestionFailed(String, &'static str, ClientError),
     /// A thread forked from `source`: the new thread's id.
     Forked {
         env: EnvKey,
@@ -376,6 +378,9 @@ impl P0App {
                 Outcome::QueueSaved(key, result) => self.queued_edit_saved(key, result, window, cx),
                 Outcome::QueueDone(failure, result) => self.queue_done(failure, result, cx),
                 Outcome::RewindAccepted(id, result) => self.rewind_accepted(id, result, cx),
+                Outcome::QuestionFailed(id, failure, error) => {
+                    self.question_failed(&id, failure, error, cx)
+                }
                 Outcome::Forked {
                     env,
                     source,

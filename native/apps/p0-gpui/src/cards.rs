@@ -1,6 +1,6 @@
-//! What the user answers: approvals inline in the feed (`runtime-request.respond` with a
-//! decision), questions in a drawer above the composer (`runtime-request.respond` with answers)
-//! and secret requests (`secrets.answerRequest`).
+//! What the user answers in the feed: approvals (`runtime-request.respond` with a decision) and
+//! secret requests (`secrets.answerRequest`). Questions are in `questions.rs`; their drafts are
+//! kept here with the other forms.
 //!
 //! Secret values are read out of their inputs only on Save, held in `Zeroizing` buffers until the
 //! request is built, and never logged. The inputs are cleared right after Save.
@@ -8,26 +8,22 @@
 use p0_client::EnvKey;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, svg,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Task, Window, div, px, svg,
 };
 use p0_client::ThreadState;
-use p0_client::user_input::{
-    DraftAnswer, build_answers, is_option_selected, option_value, set_custom, toggle_option,
-};
+use p0_client::user_input::DraftAnswer;
 use p0_protocol::{
     ApprovalDecision, ApprovalOption, ProjectedTurnItem, ProviderRequestKind, SecretRequestAnswer,
-    SecretRequestStatus, TurnItem, UserInputQuestion,
+    SecretRequestStatus, TurnItem,
 };
 use zeroize::Zeroizing;
 
 use crate::app::P0App;
-use crate::composer::ComposerColors;
 use crate::md_view::{BODY_LINE, BODY_SIZE};
 use crate::theme::AppPalette;
 use crate::work_rows::{WorkLine, icon_slot, work_line};
@@ -131,13 +127,20 @@ pub struct SecretForm {
 #[derive(Default)]
 pub struct CardForms {
     secret: HashMap<String, SecretForm>,
-    drafts: HashMap<String, BTreeMap<String, DraftAnswer>>,
-    text_inputs: HashMap<(String, String), Entity<InputState>>,
+    pub(crate) drafts: HashMap<String, BTreeMap<String, DraftAnswer>>,
+    /// Boxes for an answer of one's own, by request and question.
+    pub(crate) text_inputs: HashMap<(String, String), (Entity<InputState>, Subscription)>,
+    /// The question a request is at.
+    pub(crate) question_at: HashMap<String, usize>,
+    /// The request and question whose drawer is folded.
+    pub(crate) collapsed: Option<(String, String)>,
+    /// Goes on from a picked option after a moment.
+    pub(crate) advance: Option<Task<()>>,
     /// Requests answered from here whose resolution has not arrived yet.
-    answered: HashSet<String>,
+    pub(crate) answered: HashSet<String>,
 }
 
-fn is_pending(thread: &ThreadState, request_id: &str) -> bool {
+pub(crate) fn is_pending(thread: &ThreadState, request_id: &str) -> bool {
     thread
         .pending_approvals()
         .iter()
@@ -168,6 +171,8 @@ impl CardForms {
         self.drafts.retain(|rid, _| pending.contains(rid.as_str()));
         self.text_inputs
             .retain(|(rid, _), _| pending.contains(rid.as_str()));
+        self.question_at
+            .retain(|rid, _| pending.contains(rid.as_str()));
         self.secret
             .retain(|id, _| open_secrets.contains(id.as_str()));
         self.answered
@@ -599,227 +604,6 @@ impl P0App {
             .answer_secret_request(&env, thread_id, item_id, answer);
         self.sync_feed(cx);
         cx.notify();
-    }
-
-    /// The request the drawer asks, its questions, and whether it may be left unanswered.
-    fn open_question(&self) -> Option<(String, Vec<UserInputQuestion>, bool)> {
-        let proj = self.thread.projection.as_ref()?;
-        proj.visible_turn_items
-            .iter()
-            .rev()
-            .find_map(|row| match &row.item {
-                TurnItem::UserInputRequest {
-                    request_id,
-                    questions,
-                    response_mode,
-                    ..
-                } if is_pending(&self.thread, request_id)
-                    && !self.cards.answered.contains(request_id) =>
-                {
-                    let by_message = response_mode.as_deref() == Some("message")
-                        || proj.runtime_requests.iter().any(|r| {
-                            r.id == *request_id
-                                && r.response_capability
-                                    .as_ref()
-                                    .is_some_and(|c| c.kind == "message")
-                        });
-                    Some((request_id.clone(), questions.clone(), by_message))
-                }
-                _ => None,
-            })
-    }
-
-    pub(crate) fn question_open(&self) -> bool {
-        self.open_question().is_some()
-    }
-
-    /// The pending question, as the web's drawer attached to the top of the composer.
-    pub(crate) fn render_question_drawer(
-        &mut self,
-        palette: &AppPalette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let (request_id, questions, _) = self.open_question()?;
-        let thread_id = self.thread.thread_id.clone().unwrap_or_default();
-        let env = self.selected_env.clone();
-        let colors = ComposerColors::new(palette);
-        let mut body = div()
-            .id(SharedString::from(format!("question-{request_id}")))
-            .max_h(px(360.0))
-            .overflow_y_scroll()
-            .pl(px(22.0))
-            .pr(px(16.0))
-            .pt(px(6.0))
-            .pb(px(4.0))
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .text_size(px(BODY_SIZE))
-            .line_height(px(p0_theme::TEXT_SM.line_height));
-        for (qx, q) in questions.iter().enumerate() {
-            let mut block = div()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(p0_theme::TEXT_XS.size))
-                        .text_color(palette.muted_foreground)
-                        .child(SharedString::from(q.header.clone())),
-                )
-                .child(
-                    div()
-                        .pt(px(8.0))
-                        .pb(px(6.0))
-                        .text_color(palette.foreground.opacity(0.85))
-                        .child(SharedString::from(q.question.clone())),
-                );
-            let draft = self.drafts_for(&request_id).get(&q.id).cloned();
-            let multi = q.multi_select;
-            for (ox, opt) in q.options.iter().enumerate() {
-                let value = option_value(opt);
-                let selected = is_option_selected(q, draft.as_ref(), &value);
-                let (rid, question) = (request_id.clone(), q.clone());
-                let mut text = div().flex_1().min_w_0().flex().flex_col().child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(SharedString::from(opt.label.clone())),
-                );
-                if !opt.description.is_empty() && opt.description != opt.label {
-                    text = text.child(
-                        div()
-                            .text_size(px(p0_theme::TEXT_X2XS.size))
-                            .text_color(palette.secondary_label)
-                            .child(SharedString::from(opt.description.clone())),
-                    );
-                }
-                let hover = palette.row_hover.opacity(0.3);
-                block = block.child(
-                    div()
-                        .id(SharedString::from(format!("q-{request_id}-{qx}-{ox}")))
-                        .py(px(6.0))
-                        .flex()
-                        .items_start()
-                        .gap(px(10.0))
-                        .rounded(px(p0_theme::RADIUS_MD))
-                        .cursor_pointer()
-                        .text_color(if selected {
-                            palette.foreground
-                        } else {
-                            palette.foreground.opacity(0.7)
-                        })
-                        .hover(move |s| s.bg(hover))
-                        .child(option_mark(multi == Some(true), selected, palette))
-                        .child(text)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let drafts = this.cards.drafts.entry(rid.clone()).or_default();
-                            let current = drafts.get(&question.id).cloned().unwrap_or_default();
-                            drafts.insert(
-                                question.id.clone(),
-                                toggle_option(&question, &current, &value),
-                            );
-                            if let Some(input) = this
-                                .cards
-                                .text_inputs
-                                .get(&(rid.clone(), question.id.clone()))
-                            {
-                                input.update(cx, |s, cx| s.set_value("", window, cx));
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
-            if q.allow_custom_answer != Some(false) {
-                let initial = q.initial_answer.clone().unwrap_or_default();
-                let placeholder = self.i18n.tr("Other").to_owned();
-                let input = self
-                    .cards
-                    .text_inputs
-                    .entry((request_id.clone(), q.id.clone()))
-                    .or_insert_with(|| {
-                        cx.new(|cx| {
-                            let mut state = InputState::new(window, cx).placeholder(placeholder);
-                            state.set_value(initial, window, cx);
-                            state
-                        })
-                    })
-                    .clone();
-                block = block.child(div().pt(px(4.0)).child(Input::new(&input)));
-            }
-            body = body.child(block);
-        }
-        let drafts = self.current_drafts(&request_id, &questions, cx);
-        let answers = build_answers(&questions, &drafts);
-        let (tid, rid, qs) = (thread_id, request_id.clone(), questions);
-        let submit = Button::new(SharedString::from(format!("q-submit-{request_id}")))
-            .label(self.i18n.tr("Submit").to_owned())
-            .primary()
-            .compact()
-            .disabled(answers.is_none())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let drafts = this.current_drafts(&rid, &qs, cx);
-                let Some(answers) = build_answers(&qs, &drafts) else {
-                    return;
-                };
-                this.cards.answered.insert(rid.clone());
-                this.bridge
-                    .answer_user_input(&env, tid.clone(), rid.clone(), answers);
-                this.sync_feed(cx);
-                cx.notify();
-            }));
-        Some(
-            div()
-                .mx(px(22.0))
-                .rounded_t(px(p0_theme::RADIUS_X2XL))
-                .bg(colors.surface)
-                .border_1()
-                .border_b_0()
-                .border_color(colors.outline)
-                .child(body)
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .px(px(16.0))
-                        .pt(px(4.0))
-                        .pb(px(8.0))
-                        .child(submit),
-                )
-                .into_any_element(),
-        )
-    }
-
-    fn drafts_for(&self, request_id: &str) -> BTreeMap<String, DraftAnswer> {
-        self.cards
-            .drafts
-            .get(request_id)
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    /// Selections plus whatever is typed in each question's text field right now.
-    fn current_drafts(
-        &self,
-        request_id: &str,
-        questions: &[UserInputQuestion],
-        cx: &Context<Self>,
-    ) -> BTreeMap<String, DraftAnswer> {
-        let mut drafts = self.drafts_for(request_id);
-        for q in questions {
-            let Some(input) = self
-                .cards
-                .text_inputs
-                .get(&(request_id.to_owned(), q.id.clone()))
-            else {
-                continue;
-            };
-            let text = input.read(cx).value().to_string();
-            let current = drafts.get(&q.id).cloned().unwrap_or_default();
-            if !text.is_empty() || q.initial_answer.is_some() {
-                drafts.insert(q.id.clone(), set_custom(q, &current, &text));
-            }
-        }
-        drafts
     }
 }
 
