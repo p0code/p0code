@@ -22,8 +22,14 @@ touch "$picked" "$conflicts" "$manual" "$other" "$work/next"
 git log --format=%B | sed -n 's/^(cherry picked from commit \([0-9a-f]*\))$/\1/p' >"$history"
 git log --format=%s >"$subjects"
 
+if [ -f "$skip" ] && grep -vnE '^[0-9a-f]{40} [^[:space:]]' "$skip" >&2; then
+  echo "Bad line in $skip: write the full commit SHA, a space and a reason" >&2
+  exit 1
+fi
+
 pick_commit() {
   local commit=$1 subject line files
+  # Also drops it from the conflict queue.
   if [ -f "$skip" ] && grep -q "^$commit " "$skip"; then return 0; fi
   subject=$(git log -1 --format=%s "$commit")
   # "owner/repo#123" would post a backlink on every upstream PR listed, so spell it without the "#".

@@ -6287,7 +6287,8 @@ describe("PiAdapterV2", () => {
   it.effect.each([
     { outcome: "Pi reads it", status: "completed" },
     { outcome: "Stop clears it unread", status: "cancelled" },
-  ] as const)("reports a queued steer unread until $outcome", ({ status }) =>
+    { outcome: "Pi exits", status: "cancelled" },
+  ] as const)("reports a queued steer unread until $outcome", ({ outcome, status }) =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
       fake.setClearQueue({ steering: ["Steer behind a command"], followUp: [] });
@@ -6329,6 +6330,8 @@ describe("PiAdapterV2", () => {
 
       if (status === "completed") {
         yield* fake.emit({ type: "message_start", message: { role: "user" } });
+      } else if (outcome === "Pi exits") {
+        yield* fake.closeStdout;
       } else {
         yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId! });
         yield* fake.takeRequest("abort");

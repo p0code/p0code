@@ -62,3 +62,18 @@ test ! -s "$queue"
 test "$(cat .github/upstream-sync-base)" = "$skipped"
 grep -qx -- "- ${skipped:0:10} not wanted here" "$tmp/report"
 grep -qx '## Left out by hand (1)' "$tmp/report"
+
+# A skipped commit already waiting in the queue leaves it.
+echo "$skipped" >"$queue"
+git commit -qam 'queue the skipped one'
+"$sync" "$tmp/report"
+test ! -s "$queue"
+test ! -e unwanted
+
+# A line the script could not match must stop the run, not be ignored.
+head=$(git rev-parse HEAD)
+for bad in "${skipped:0:10} short" "$skipped"; do
+  echo "$bad" >.github/upstream-sync-skip
+  if "$sync" "$tmp/report" 2>/dev/null; then exit 1; fi
+  test "$(git rev-parse HEAD)" = "$head"
+done
