@@ -30,7 +30,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -2108,6 +2111,159 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
+  it.effect.each([{ from: "the turn" }, { from: "a subagent" }])(
+    "coalesces streamed text from $from without losing or reordering it",
+    ({ from }) =>
+      Effect.gen(function* () {
+        const inTask = from === "a subagent";
+        const task = {
+          type: "task" as const,
+          args: {
+            description: "Explore",
+            prompt: "Read package.json.",
+            subagentType: { kind: "unspecified" as const },
+            agentId: "cursor-task-agent",
+            mode: "unspecified" as const,
+          },
+        };
+        const text = (type: "text-delta" | "thinking-delta", delta: string): InteractionUpdate =>
+          inTask
+            ? {
+                type: "tool-call-delta",
+                modelCallId: "model-call",
+                callId: "task-call",
+                taskUpdate: { type, text: delta },
+              }
+            : { type, text: delta };
+        const read = (type: "tool-call-started" | "tool-call-completed"): InteractionUpdate => {
+          const update = {
+            type,
+            modelCallId: "model-call",
+            callId: "read-call",
+            toolCall: { type: "read" as const, args: { path: "package.json" } },
+          };
+          return inTask
+            ? {
+                type: "tool-call-delta",
+                modelCallId: "model-call",
+                callId: "task-call",
+                taskUpdate: update,
+              }
+            : update;
+        };
+        const runtime = yield* startCursorTurn((input) =>
+          Effect.succeed({
+            agentId: "native-cursor-task",
+            runId: "native-cursor-run",
+            cancel: Effect.void,
+            wait: Effect.gen(function* () {
+              const send = (update: InteractionUpdate) => input.onDelta!(update);
+              if (inTask) {
+                yield* send({
+                  type: "tool-call-started",
+                  modelCallId: "model-call",
+                  callId: "task-call",
+                  toolCall: task,
+                });
+              }
+              yield* send(text("thinking-delta", "a"));
+              yield* send(text("thinking-delta", "b"));
+              yield* send(text("text-delta", "c"));
+              yield* send(text("text-delta", "d"));
+              yield* Effect.sleep("30 millis");
+              yield* send(text("text-delta", "e"));
+              yield* Effect.sleep("30 millis");
+              yield* send(text("text-delta", "f"));
+              yield* send(read("tool-call-started"));
+              yield* send(text("text-delta", "g"));
+              yield* send(text("text-delta", "h"));
+              // The flush scheduled for "f" must not reopen its finished segment.
+              yield* Effect.sleep("200 millis");
+              yield* send(read("tool-call-completed"));
+              yield* send(text("text-delta", "i"));
+              yield* send(text("text-delta", "j"));
+              return {
+                id: "native-cursor-run",
+                requestId: "native-request",
+                status: "finished" as const,
+                durationMs: 1,
+              };
+            }).pipe(Effect.orDie),
+          }),
+        );
+        yield* TestClock.adjust("1 second");
+        const events = yield* runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+        );
+        const timeline = events.flatMap((event) => {
+          if (event.type !== "turn_item.updated") return [];
+          const item = event.turnItem;
+          const at = `${DateTime.toEpochMillis(item.updatedAt)}ms #${item.ordinal % 100} ${item.status}`;
+          return item.type === "reasoning" || item.type === "assistant_message"
+            ? [`${at} ${item.type} ${item.text}`]
+            : item.type === "dynamic_tool"
+              ? [`${at} tool`]
+              : [];
+        });
+        assert.deepEqual(timeline, [
+          "0ms #1 running reasoning a",
+          "0ms #1 completed reasoning ab",
+          "0ms #2 running assistant_message c",
+          "50ms #2 running assistant_message cde",
+          "60ms #2 completed assistant_message cdef",
+          "60ms #3 running tool",
+          "60ms #4 running assistant_message g",
+          "110ms #4 running assistant_message gh",
+          "260ms #4 completed assistant_message gh",
+          "260ms #3 completed tool",
+          "260ms #5 running assistant_message i",
+          "260ms #5 running assistant_message ij",
+          "260ms #5 completed assistant_message ij",
+        ]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+        ),
+      ),
+  );
+
+  it.effect("emits text still waiting for a flush when the session closes", () =>
+    Effect.gen(function* () {
+      const sessionScope = yield* Scope.make();
+      const streamed = yield* Deferred.make<void>();
+      const runtime = yield* startCursorTurn((input) =>
+        Effect.succeed({
+          agentId: "native-cursor-task",
+          runId: "native-cursor-run",
+          cancel: Effect.void,
+          wait: Effect.gen(function* () {
+            yield* input.onDelta!({ type: "text-delta", text: "Partial" });
+            yield* input.onDelta!({ type: "text-delta", text: " answer" });
+            yield* Deferred.succeed(streamed, undefined);
+            return yield* Effect.never;
+          }).pipe(Effect.orDie),
+        }),
+      ).pipe(Scope.provide(sessionScope));
+      yield* Deferred.await(streamed);
+      yield* Scope.close(sessionScope, Exit.void);
+      const texts = yield* runtime.events.pipe(
+        Stream.filterMap((event) =>
+          event.type === "message.updated" ? Result.succeed(event.message.text) : Result.failVoid,
+        ),
+        Stream.take(2),
+        Stream.runCollect,
+      );
+      assert.deepEqual(texts, ["Partial", "Partial answer"]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+      ),
+    ),
+  );
+
   it.effect("fills a Cursor Task child from its saved steps where live updates fell short", () =>
     Effect.gen(function* () {
       const { events, childThreadId } = yield* runCursorTaskTurn(
@@ -3568,11 +3724,9 @@ type CursorTaskUpdate = Extract<
   { readonly type: "tool-call-delta" }
 >["taskUpdate"];
 
-// Runs one Cursor turn whose only tool is a Task that streams `taskUpdates`, then completes with
-// `conversationSteps` as the saved transcript.
-const runCursorTaskTurn = Effect.fnUntraced(function* (
-  taskUpdates: ReadonlyArray<CursorTaskUpdate>,
-  conversationSteps: ReadonlyArray<unknown>,
+// Opens a session whose agent answers with `send`, and starts one turn on it.
+const startCursorTurn = Effect.fnUntraced(function* (
+  send: CursorAgentSdk.CursorAgentSdkSession["send"],
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-task-" });
@@ -3584,13 +3738,6 @@ const runCursorTaskTurn = Effect.fnUntraced(function* (
     interactionMode: "default",
     cwd: workspace,
   });
-  const args = {
-    description: "Explore",
-    prompt: "Read package.json.",
-    subagentType: { kind: "unspecified" as const },
-    agentId: "cursor-task-agent",
-    mode: "unspecified" as const,
-  };
   const adapter = yield* makeCursorAdapterV2({
     instanceId,
     environment: { HOME: workspace },
@@ -3602,52 +3749,7 @@ const runCursorTaskTurn = Effect.fnUntraced(function* (
           agentId: "native-cursor-task",
           listMessages: Effect.succeed([]),
           close: Effect.void,
-          send: (input) =>
-            Effect.gen(function* () {
-              yield* input.onDelta!({
-                type: "tool-call-started",
-                modelCallId: "model-call",
-                callId: "task-call",
-                toolCall: { type: "task", args },
-              });
-              for (const taskUpdate of taskUpdates) {
-                yield* input.onDelta!({
-                  type: "tool-call-delta",
-                  modelCallId: "model-call",
-                  callId: "task-call",
-                  taskUpdate,
-                });
-              }
-              yield* input.onDelta!({
-                type: "tool-call-completed",
-                modelCallId: "model-call",
-                callId: "task-call",
-                toolCall: {
-                  type: "task",
-                  args,
-                  result: {
-                    status: "success",
-                    value: {
-                      conversationSteps: [...conversationSteps],
-                      isBackground: false,
-                      backgroundReason: "unspecified",
-                    },
-                  },
-                },
-              });
-              return {
-                agentId: "native-cursor-task",
-                runId: "native-cursor-run",
-                wait: Effect.succeed({
-                  id: "native-cursor-run",
-                  requestId: "native-request",
-                  status: "finished" as const,
-                  model: { id: "composer-2.5" },
-                  durationMs: 1,
-                }),
-                cancel: Effect.void,
-              };
-            }).pipe(Effect.orDie),
+          send,
         }),
     }),
     Effect.provide(TestProviderHost.layer({ cwd: workspace })),
@@ -3701,6 +3803,69 @@ const runCursorTaskTurn = Effect.fnUntraced(function* (
       attachments: [],
     },
   });
+  return runtime;
+});
+
+// Runs one Cursor turn whose only tool is a Task that streams `taskUpdates`, then completes with
+// `conversationSteps` as the saved transcript.
+const runCursorTaskTurn = Effect.fnUntraced(function* (
+  taskUpdates: ReadonlyArray<CursorTaskUpdate>,
+  conversationSteps: ReadonlyArray<unknown>,
+) {
+  const args = {
+    description: "Explore",
+    prompt: "Read package.json.",
+    subagentType: { kind: "unspecified" as const },
+    agentId: "cursor-task-agent",
+    mode: "unspecified" as const,
+  };
+  const runtime = yield* startCursorTurn((input) =>
+    Effect.gen(function* () {
+      yield* input.onDelta!({
+        type: "tool-call-started",
+        modelCallId: "model-call",
+        callId: "task-call",
+        toolCall: { type: "task", args },
+      });
+      for (const taskUpdate of taskUpdates) {
+        yield* input.onDelta!({
+          type: "tool-call-delta",
+          modelCallId: "model-call",
+          callId: "task-call",
+          taskUpdate,
+        });
+      }
+      yield* input.onDelta!({
+        type: "tool-call-completed",
+        modelCallId: "model-call",
+        callId: "task-call",
+        toolCall: {
+          type: "task",
+          args,
+          result: {
+            status: "success",
+            value: {
+              conversationSteps: [...conversationSteps],
+              isBackground: false,
+              backgroundReason: "unspecified",
+            },
+          },
+        },
+      });
+      return {
+        agentId: "native-cursor-task",
+        runId: "native-cursor-run",
+        wait: Effect.succeed({
+          id: "native-cursor-run",
+          requestId: "native-request",
+          status: "finished" as const,
+          model: { id: "composer-2.5" },
+          durationMs: 1,
+        }),
+        cancel: Effect.void,
+      };
+    }).pipe(Effect.orDie),
+  );
   const events = yield* runtime.events.pipe(
     Stream.takeUntil((event) => event.type === "turn.terminal"),
     Stream.runCollect,
