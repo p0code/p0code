@@ -21,4 +21,16 @@ export default Effect.gen(function* () {
     )
     WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.tokenUsage') IS NOT NULL END
   `;
+
+  // A turn start reads a thread's attempts and provider turns in this order without sorting them.
+  yield* sql`DROP INDEX IF EXISTS orchestration_v2_projection_run_attempts_thread_idx`;
+  yield* sql`
+    CREATE INDEX orchestration_v2_projection_run_attempts_thread_idx
+    ON orchestration_v2_projection_run_attempts(thread_id, run_id, attempt_ordinal)
+  `;
+  yield* sql`DROP INDEX IF EXISTS orchestration_v2_projection_provider_turns_thread_idx`;
+  yield* sql`
+    CREATE INDEX orchestration_v2_projection_provider_turns_thread_idx
+    ON orchestration_v2_projection_provider_turns(thread_id, provider_thread_id, ordinal)
+  `;
 });
