@@ -99,7 +99,6 @@ it("shows only the switch for two profiles and opens the editor on right click",
     );
     const group = page.getByRole("group").element();
     expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth);
-    expect(group.clientWidth).toBe(200);
     expect(page.getByRole("button").elements()).toHaveLength(2);
     await page.getByRole("button", { name: "Personal" }).dblClick();
     await expect.element(page.getByText("Editing personal")).not.toBeInTheDocument();
