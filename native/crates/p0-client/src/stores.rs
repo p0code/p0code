@@ -1,9 +1,9 @@
 //! Reactive `ShellStore` and `ThreadStore` applying snapshots and incremental deltas.
 
 use p0_protocol::{
-    DomainEvent, ProjectShell, ProjectedTurnItem, RuntimeRequest, RuntimeRequestStatus,
-    ShellSnapshot, ShellStreamItem, ShellThreadLocation, ThreadHistoryPage, ThreadProjection,
-    ThreadShell, ThreadStreamItem, TurnItem,
+    DomainEvent, OrchestrationRun, ProjectShell, ProjectedTurnItem, ProviderThread, ProviderTurn,
+    RuntimeRequest, RuntimeRequestStatus, ShellSnapshot, ShellStreamItem, ShellThreadLocation,
+    ThreadHistoryPage, ThreadProjection, ThreadShell, ThreadStatus, ThreadStreamItem, TurnItem,
 };
 use std::collections::{HashMap, HashSet};
 use tokio::sync::watch;
@@ -202,13 +202,19 @@ impl ThreadState {
         self.projection.as_ref().map(|_| self.last_sequence)
     }
 
-    pub fn active_run_id(&self) -> Option<&str> {
-        let proj = self.projection.as_ref()?;
-        proj.runs
+    /// The run the agent is on. A queued run behind it is not it, so a stop or a steer never
+    /// names one that has not started.
+    pub fn active_run(&self) -> Option<&OrchestrationRun> {
+        self.projection
+            .as_ref()?
+            .runs
             .iter()
             .rev()
-            .find(|r| r.status.is_active())
-            .map(|r| r.id.as_str())
+            .find(|r| r.status.is_active() && r.status != ThreadStatus::Queued)
+    }
+
+    pub fn active_run_id(&self) -> Option<&str> {
+        self.active_run().map(|r| r.id.as_str())
     }
 }
 
@@ -497,7 +503,7 @@ fn apply_domain_event(proj: &mut ThreadProjection, event: DomainEvent) {
             occurred_at,
             payload,
         } => {
-            upsert_by_id(&mut proj.runs, payload, |r| r.id.as_str());
+            apply_run(proj, payload);
             proj.updated_at = occurred_at;
         }
         DomainEvent::RuntimeRequestUpdated {
@@ -524,12 +530,17 @@ fn apply_domain_event(proj: &mut ThreadProjection, event: DomainEvent) {
                     .map(ToOwned::to_owned)
                     .unwrap_or_else(|| proj.thread.id.clone());
                 upsert_turn_item(&mut proj.turn_items, payload.clone(), &item_id);
-                upsert_visible_turn_item(
-                    &mut proj.visible_turn_items,
-                    payload,
-                    &thread_id,
-                    &item_id,
-                );
+                if shows_in_timeline(&proj.runs, &payload) {
+                    upsert_visible_turn_item(
+                        &mut proj.visible_turn_items,
+                        payload,
+                        &thread_id,
+                        &item_id,
+                    );
+                } else {
+                    proj.visible_turn_items
+                        .retain(|row| row.source_item_id != item_id);
+                }
             }
             proj.updated_at = occurred_at;
         }
@@ -537,7 +548,56 @@ fn apply_domain_event(proj: &mut ThreadProjection, event: DomainEvent) {
             occurred_at,
             payload,
         } => {
-            upsert_by_id(&mut proj.checkpoints, payload, |c| c.id.as_str());
+            proj.checkpoints.upsert(payload);
+            proj.updated_at = occurred_at;
+        }
+        DomainEvent::CheckpointScopeCreated {
+            occurred_at,
+            payload,
+        } => {
+            upsert_by_id(&mut proj.checkpoint_scopes, payload, |s| s.id.as_str());
+            proj.updated_at = occurred_at;
+        }
+        DomainEvent::RunAttemptUpdated {
+            occurred_at,
+            payload,
+        } => {
+            upsert_by_id(&mut proj.attempts, payload, |a| a.id.as_str());
+            proj.updated_at = occurred_at;
+        }
+        // A session coming and going is not activity, as on the server.
+        DomainEvent::ProviderSessionUpdated { payload } => {
+            upsert_by_id(&mut proj.provider_sessions, payload, |s| s.id.as_str());
+        }
+        DomainEvent::ProviderSessionDetached { payload } => {
+            proj.provider_sessions
+                .retain(|s| s.id != payload.provider_session_id);
+        }
+        DomainEvent::ProviderThreadUpdated {
+            occurred_at,
+            payload,
+        } => {
+            if payload.app_thread_id.as_deref() == Some(proj.thread.id.as_str())
+                && !is_queued_placeholder(&payload)
+            {
+                proj.thread.active_provider_thread_id = Some(payload.id.clone());
+            }
+            upsert_by_id(&mut proj.provider_threads, payload, |t| t.id.as_str());
+            proj.updated_at = occurred_at;
+        }
+        DomainEvent::ProviderTurnUpdated {
+            occurred_at,
+            mut payload,
+        } => {
+            keep_reported_usage(&proj.provider_turns, &mut payload);
+            upsert_by_id(&mut proj.provider_turns, payload, |t| t.id.as_str());
+            proj.updated_at = occurred_at;
+        }
+        DomainEvent::ContextTransferUpdated {
+            occurred_at,
+            payload,
+        } => {
+            upsert_by_id(&mut proj.context_transfers, payload, |t| t.id.as_str());
             proj.updated_at = occurred_at;
         }
         DomainEvent::PlanUpdated {
@@ -563,6 +623,102 @@ fn apply_domain_event(proj: &mut ThreadProjection, event: DomainEvent) {
             proj.updated_at = occurred_at;
         }
         DomainEvent::Unknown => {}
+    }
+}
+
+/// A rolled back run leaves the conversation, and a queued message joins it once its run starts.
+fn shows_in_timeline(runs: &[OrchestrationRun], item: &TurnItem) -> bool {
+    let run_id = match item {
+        TurnItem::UserMessage { run_id, .. }
+        | TurnItem::AssistantMessage { run_id, .. }
+        | TurnItem::Reasoning { run_id, .. }
+        | TurnItem::ProposedPlan { run_id, .. }
+        | TurnItem::TodoList { run_id, .. }
+        | TurnItem::CommandExecution { run_id, .. }
+        | TurnItem::FileChange { run_id, .. }
+        | TurnItem::FileSearch { run_id, .. }
+        | TurnItem::WebSearch { run_id, .. }
+        | TurnItem::DynamicTool { run_id, .. }
+        | TurnItem::ApprovalRequest { run_id, .. }
+        | TurnItem::UserInputRequest { run_id, .. }
+        | TurnItem::SecretRequest { run_id, .. }
+        | TurnItem::SystemNotice { run_id, .. }
+        | TurnItem::Error { run_id, .. }
+        | TurnItem::Notification { run_id, .. }
+        | TurnItem::Subagent { run_id, .. }
+        | TurnItem::HandoffRequest { run_id, .. }
+        | TurnItem::Compaction { run_id, .. }
+        | TurnItem::RunInterruptRequest { run_id, .. } => run_id.as_deref(),
+        TurnItem::Unknown => None,
+    };
+    // Runs are in order, so a streaming item's run is usually the last one.
+    let Some(run) = run_id.and_then(|id| runs.iter().rev().find(|run| run.id == id)) else {
+        return true;
+    };
+    if run.status == ThreadStatus::RolledBack {
+        return false;
+    }
+    let queued =
+        matches!(item, TurnItem::UserMessage { input_intent, .. } if input_intent == "queued_turn");
+    !(queued && run.holds_queued_message())
+}
+
+fn apply_run(proj: &mut ThreadProjection, run: OrchestrationRun) {
+    let id = run.id.clone();
+    let was_queued = proj
+        .runs
+        .iter()
+        .any(|r| r.id == id && r.status == ThreadStatus::Queued);
+    let starts = was_queued && run.status != ThreadStatus::Queued;
+    let hides = run.status == ThreadStatus::RolledBack || run.holds_queued_message();
+    upsert_by_id(&mut proj.runs, run, |r| r.id.as_str());
+    if hides {
+        let runs = &proj.runs;
+        proj.visible_turn_items
+            .retain(|row| row.visibility != "local" || shows_in_timeline(runs, &row.item));
+        renumber(&mut proj.visible_turn_items);
+    } else if starts {
+        let started: Vec<TurnItem> = proj
+            .turn_items
+            .iter()
+            .filter(|item| {
+                matches!(item, TurnItem::UserMessage { run_id, input_intent, .. }
+                    if run_id.as_deref() == Some(id.as_str()) && input_intent == "queued_turn")
+            })
+            .cloned()
+            .collect();
+        let thread_id = proj.thread.id.clone();
+        for item in started {
+            if let Some(item_id) = item.id().map(ToOwned::to_owned) {
+                upsert_visible_turn_item(&mut proj.visible_turn_items, item, &thread_id, &item_id);
+            }
+        }
+    }
+}
+
+/// The empty provider thread a queued run holds until it starts is not the active one.
+fn is_queued_placeholder(thread: &ProviderThread) -> bool {
+    thread.status == "not_loaded"
+        && thread.first_run_ordinal.is_none()
+        && thread.native_thread_ref.is_none()
+        && thread.provider_session_id.is_none()
+}
+
+/// An update that leaves the context size out keeps the one reported before, as
+/// `withPreviousProviderTurnUsage` does.
+fn keep_reported_usage(turns: &[ProviderTurn], next: &mut ProviderTurn) {
+    // OpenCode's final report leaves it out when the session compacted after that step.
+    let compacted = next
+        .native_turn_ref
+        .as_ref()
+        .is_some_and(|r| r.driver == "opencode")
+        && next.completed_at.is_some()
+        && next.turn_token_usage.is_some();
+    if next.token_usage.is_none() && !compacted {
+        next.token_usage = turns
+            .iter()
+            .find(|turn| turn.id == next.id)
+            .and_then(|turn| turn.token_usage.clone());
     }
 }
 

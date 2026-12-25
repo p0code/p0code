@@ -65,6 +65,7 @@ mod thread_team;
 pub(crate) use project_page::ProjectTarget;
 mod project_icon;
 mod pull_request;
+mod queue;
 mod shelves;
 mod sidebar;
 mod thread_drag;
@@ -223,6 +224,7 @@ pub struct P0App {
     pub(crate) model_picker: crate::model_picker::PickerState,
     composer_input: Entity<TextareaState>,
     drafts: drafts::Drafts,
+    queue: queue::QueueUi,
     project_page: project_page::ProjectPage,
     pub(crate) palette: Option<Palette>,
     pub(crate) settings_ui: crate::settings::SettingsUiState,
@@ -308,6 +310,7 @@ impl P0App {
             thread: bridge.thread_state(),
             drafts: drafts::Drafts::load(bridge.home()),
             project_page: Default::default(),
+            queue: Default::default(),
             bridge,
             i18n,
             prefs,
@@ -388,6 +391,7 @@ impl P0App {
         self.surface_errors(cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(window, cx);
+        self.sync_queued_edit(window, cx);
         self.sync_checkout(cx);
         self.sync_visit(window);
         self.sync_feed(cx);
@@ -550,7 +554,10 @@ impl P0App {
         }
         self.model_picker.open = false;
         self.save_composer_draft(cx);
-        if let Some(tid) = &self.selected_thread_id {
+        // The rewrite of a queued message carries its own model.
+        if self.queued_edit_key().is_none()
+            && let Some(tid) = &self.selected_thread_id
+        {
             self.bridge
                 .set_model_selection(&self.selected_env, tid.clone(), selection);
         }
@@ -591,6 +598,9 @@ impl P0App {
             || self.attachments.blocks_send()
         {
             return;
+        }
+        if matches!(key, ComposerKey::Queued(..)) {
+            return self.save_queued_edit(text, cx);
         }
         if let Some(tid) = self.selected_thread_id.clone() {
             let active_run = self.thread.active_run_id().map(ToOwned::to_owned);
@@ -1209,6 +1219,7 @@ impl P0App {
         // The composer's own 16px padding sits outside the lane.
         let drawer = self.render_question_drawer(&palette, window, cx);
         let handoff_banner = self.render_handoff_banner(&palette, cx);
+        let queue = self.render_queue(&palette, cx);
         let composer = div()
             .w_full()
             .flex_none()
@@ -1218,6 +1229,7 @@ impl P0App {
                     .w(px(lane + 32.0))
                     .flex()
                     .flex_col()
+                    .children(queue)
                     .children(drawer.map(|d| div().px(px(16.0)).child(d)))
                     .children(handoff_banner)
                     .child(render_composer(self, &palette, cx)),

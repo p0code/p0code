@@ -1539,6 +1539,27 @@ impl AppBridge {
         self.touch();
     }
 
+    /// Runs one command about a thread; the caller shows what came of it.
+    pub fn command(
+        &self,
+        label: &'static str,
+        env: &EnvKey,
+        command: OrchestrationCommand,
+        on_done: impl FnOnce(Result<(), ClientError>) + Send + 'static,
+    ) {
+        let Some(client) = self.client_for(label, env) else {
+            on_done(Err(ClientError::Transport(
+                "that environment is not connected".to_owned(),
+            )));
+            self.touch();
+            return;
+        };
+        self.report_error(
+            async move { client.dispatch_command(&command).await.map(|_| ()) },
+            on_done,
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn send_message(
         &self,
@@ -1625,6 +1646,7 @@ impl AppBridge {
                 command_id,
                 thread_id,
                 run_id,
+                hold_queue: Some(true),
                 reason: Some("user_stop".to_owned()),
             },
             None => OrchestrationCommand::ThreadStop {

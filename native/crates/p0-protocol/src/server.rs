@@ -190,6 +190,9 @@ pub struct ServerProvider {
     pub supported_runtime_modes: Option<Vec<RuntimeMode>>,
     #[serde(default)]
     pub models: Vec<ServerProviderModel>,
+    /// `Some(false)` when the provider cannot rewind its conversation.
+    #[serde(rename = "supportsConversationRollback", default)]
+    pub supports_conversation_rollback: Option<bool>,
     #[serde(rename = "slashCommands", default)]
     pub slash_commands: Vec<ProviderSlashCommand>,
     #[serde(default)]

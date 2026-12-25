@@ -247,6 +247,23 @@ impl P0App {
         .detach();
         FeedImageState::Loading
     }
+    pub(crate) fn add_attachment_bytes(
+        &mut self,
+        attachment: &ChatAttachment,
+        bytes: Vec<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        let preview = image_format_for_mime(&attachment.mime_type, &attachment.name)
+            .map(|format| Preview::Image(Arc::new(Image::from_bytes(format, bytes.clone()))));
+        self.add_attachment(
+            attachment.name.clone(),
+            attachment.mime_type.clone(),
+            bytes,
+            preview,
+            cx,
+        );
+    }
+
     fn add_attachment(
         &mut self,
         name: String,

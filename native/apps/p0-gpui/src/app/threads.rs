@@ -23,6 +23,11 @@ pub enum Outcome {
     /// The first message of a new thread: the thread's id.
     Launched(uuid::Uuid, EnvKey, Result<String, ClientError>),
     Sent(super::ComposerKey, Result<(), ClientError>),
+    /// The server holds a queued message for the composer to rewrite.
+    QueueHeld(super::ComposerKey, Result<(), ClientError>),
+    QueueSaved(super::ComposerKey, Result<(), ClientError>),
+    /// A send, move or removal in the queue, with the title of its failure.
+    QueueDone(&'static str, Result<(), ClientError>),
     /// The scratch project is ready for a thread.
     ScratchReady(Result<String, String>),
     ProjectAdded(Result<String, String>),
@@ -357,6 +362,9 @@ impl P0App {
                         Err(error) => self.bridge.set_notice(error.to_string()),
                     }
                 }
+                Outcome::QueueHeld(key, result) => self.queued_edit_held(key, result, window, cx),
+                Outcome::QueueSaved(key, result) => self.queued_edit_saved(key, result, window, cx),
+                Outcome::QueueDone(failure, result) => self.queue_done(failure, result, cx),
                 Outcome::Launched(draft, env, result) => {
                     let key = super::ComposerKey::Draft(draft);
                     self.sending.remove(&key);

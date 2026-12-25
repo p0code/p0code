@@ -602,31 +602,45 @@ impl P0App {
     }
 
     /// The pending question, as the web's drawer attached to the top of the composer.
-    pub(crate) fn render_question_drawer(
-        &mut self,
-        palette: &AppPalette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let (request_id, questions) = self
-            .thread
-            .projection
-            .as_ref()?
-            .visible_turn_items
+    /// The request the drawer asks, its questions, and whether it may be left unanswered.
+    fn open_question(&self) -> Option<(String, Vec<UserInputQuestion>, bool)> {
+        let proj = self.thread.projection.as_ref()?;
+        proj.visible_turn_items
             .iter()
             .rev()
             .find_map(|row| match &row.item {
                 TurnItem::UserInputRequest {
                     request_id,
                     questions,
+                    response_mode,
                     ..
                 } if is_pending(&self.thread, request_id)
                     && !self.cards.answered.contains(request_id) =>
                 {
-                    Some((request_id.clone(), questions.clone()))
+                    let by_message = response_mode.as_deref() == Some("message")
+                        || proj.runtime_requests.iter().any(|r| {
+                            r.id == *request_id
+                                && r.response_capability
+                                    .as_ref()
+                                    .is_some_and(|c| c.kind == "message")
+                        });
+                    Some((request_id.clone(), questions.clone(), by_message))
                 }
                 _ => None,
-            })?;
+            })
+    }
+
+    pub(crate) fn question_open(&self) -> bool {
+        self.open_question().is_some()
+    }
+
+    pub(crate) fn render_question_drawer(
+        &mut self,
+        palette: &AppPalette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (request_id, questions, _) = self.open_question()?;
         let thread_id = self.thread.thread_id.clone().unwrap_or_default();
         let env = self.selected_env.clone();
         let colors = ComposerColors::new(palette);

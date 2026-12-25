@@ -690,7 +690,9 @@ impl P0App {
             | TurnItem::UserInputRequest { .. }
             | TurnItem::SecretRequest { .. } => self.render_card(row, palette, window, cx),
             TurnItem::HandoffRequest { .. } => self.render_handoff_request(row, palette, cx),
-            TurnItem::Unknown => div().into_any_element(),
+            TurnItem::Compaction { .. }
+            | TurnItem::RunInterruptRequest { .. }
+            | TurnItem::Unknown => div().into_any_element(),
             _ => self.render_work_item(row, false, palette, window, cx),
         }
     }
@@ -1003,6 +1005,7 @@ mod tests {
                 text: "see attached".into(),
                 attachments,
                 context: None,
+                input_intent: "turn_start".into(),
             },
         };
         let plain = make(vec![]);

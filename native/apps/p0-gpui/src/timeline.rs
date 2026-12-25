@@ -89,7 +89,9 @@ pub fn run_id(item: &TurnItem) -> Option<&str> {
         | TurnItem::Error { run_id, .. }
         | TurnItem::Notification { run_id, .. }
         | TurnItem::Subagent { run_id, .. }
-        | TurnItem::HandoffRequest { run_id, .. } => run_id.as_deref(),
+        | TurnItem::HandoffRequest { run_id, .. }
+        | TurnItem::Compaction { run_id, .. }
+        | TurnItem::RunInterruptRequest { run_id, .. } => run_id.as_deref(),
         TurnItem::Unknown => None,
     }
 }
@@ -140,7 +142,9 @@ fn is_hidden(item: &TurnItem) -> bool {
     match item {
         TurnItem::CommandExecution { input, .. } => input == "Preparing workspace",
         TurnItem::Reasoning { text, .. } => text.trim().is_empty(),
-        TurnItem::Unknown => true,
+        TurnItem::Compaction { .. } | TurnItem::RunInterruptRequest { .. } | TurnItem::Unknown => {
+            true
+        }
         _ => false,
     }
 }
