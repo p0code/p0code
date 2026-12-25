@@ -32,6 +32,8 @@ const { values, positionals } = NodeUtil.parseArgs({
     "public-domain": { type: "string" },
     "allow-signup": { type: "boolean" },
     "proxy-protocol-from": { type: "string" },
+    "behind-proxy": { type: "boolean" },
+    "trusted-proxies": { type: "string" },
   },
 });
 const statePath = NodePath.resolve(
@@ -158,6 +160,9 @@ if (command === "enroll") {
   if (!configuredHost) throw new Error("RELAY_HOST or --host is required");
   const relayHost = normalizeRelayHost(configuredHost);
   const cert = values.cert ?? process.env.RELAY_CERT;
+  const behindProxy =
+    values["behind-proxy"] ??
+    /^(1|true|yes|on)$/i.test((process.env.RELAY_BEHIND_PROXY ?? "").trim());
   const ok = await runRelayDoctor({
     relayHost,
     certDir: NodePath.resolve(
@@ -166,6 +171,7 @@ if (command === "enroll") {
     httpPort: number(values["http-port"] ?? process.env.RELAY_HTTP_PORT, 80, 65535),
     tlsPort: number(values["tls-port"] ?? process.env.RELAY_TLS_PORT, 443, 65535),
     ...(cert ? { cert } : {}),
+    ...(behindProxy ? { behindProxy: true } : {}),
   });
   state.close();
   if (!ok) process.exitCode = 1;
@@ -191,29 +197,39 @@ if (command === "enroll") {
   const allowSignup =
     values["allow-signup"] ??
     /^(1|true|yes|on)$/i.test((process.env.RELAY_ALLOW_SIGNUP ?? "").trim());
+  const behindProxy =
+    values["behind-proxy"] ??
+    /^(1|true|yes|on)$/i.test((process.env.RELAY_BEHIND_PROXY ?? "").trim());
+  const trustedProxies = (values["trusted-proxies"] ?? process.env.RELAY_TRUSTED_PROXIES ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
   let served = false;
   const serving = (): void => {
     if (served) return;
     served = true;
     console.log(
       `hhh-relay serving ${relayHost}` +
+        (behindProxy ? " (behind reverse proxy)" : "") +
         (publicHosts ? `, public hosts under ${publicDomain ?? relayHost}` : ""),
     );
   };
-  const challenges = new HttpChallengeStore();
-  const certificates = new AcmeCertificateManager({
-    challenges,
-    directory: NodePath.resolve(
-      values["cert-dir"] ?? process.env.RELAY_CERT_DIR ?? "./relay-data/certs",
-    ),
-    ...(cert && key ? { byo: { cert, key } } : {}),
-    ...(email ? { email } : {}),
-    ...(directoryUrl ? { directoryUrl } : {}),
-    onError: (error, retryAt) =>
-      console.error(`[relay] ${describeRelayCertificateError(error, relayHost, retryAt)}`),
-    // A retry can succeed long after the first attempt, and the installer greps for this line.
-    onSuccess: () => serving(),
-  });
+  const challenges = behindProxy ? undefined : new HttpChallengeStore();
+  const certificates = behindProxy
+    ? undefined
+    : new AcmeCertificateManager({
+        challenges: challenges!,
+        directory: NodePath.resolve(
+          values["cert-dir"] ?? process.env.RELAY_CERT_DIR ?? "./relay-data/certs",
+        ),
+        ...(cert && key ? { byo: { cert, key } } : {}),
+        ...(email ? { email } : {}),
+        ...(directoryUrl ? { directoryUrl } : {}),
+        onError: (error, retryAt) =>
+          console.error(`[relay] ${describeRelayCertificateError(error, relayHost, retryAt)}`),
+        // A retry can succeed long after the first attempt, and the installer greps for this line.
+        onSuccess: () => serving(),
+      });
   const relay = new RelayServer({
     relayHost,
     state,
@@ -235,6 +251,8 @@ if (command === "enroll") {
     publicHosts,
     ...(publicDomain ? { publicDomain } : {}),
     allowSignup,
+    behindProxy,
+    ...(trustedProxies.length ? { trustedProxies } : {}),
     proxyProtocolFrom: (
       values["proxy-protocol-from"] ??
       process.env.RELAY_PROXY_PROTOCOL_FROM ??
@@ -243,8 +261,10 @@ if (command === "enroll") {
       .split(",")
       .map((entry) => entry.trim())
       .filter(Boolean),
-    challenges,
-    getSecureContext: (hostname) => certificates.getSecureContext(hostname),
+    ...(challenges ? { challenges } : {}),
+    ...(certificates
+      ? { getSecureContext: (hostname: string) => certificates.getSecureContext(hostname) }
+      : {}),
     bindHost: values["bind-host"] ?? process.env.RELAY_BIND_HOST ?? "0.0.0.0",
     tlsPort: number(values["tls-port"] ?? process.env.RELAY_TLS_PORT, 443, 65535),
     httpPort: number(values["http-port"] ?? process.env.RELAY_HTTP_PORT, 80, 65535),
@@ -257,7 +277,7 @@ if (command === "enroll") {
   });
   await relay.start();
   const shutdown = async (): Promise<void> => {
-    certificates.close();
+    certificates?.close();
     await relay.close();
     state.close();
   };
@@ -267,9 +287,11 @@ if (command === "enroll") {
   process.once("SIGTERM", () => {
     void shutdown();
   });
-  if (cert && key) {
+  if (behindProxy) {
+    serving();
+  } else if (cert && key) {
     // A private CA certificate is a fixed file, so a bad path is fatal instead of retried.
-    await certificates.getSecureContext(relayHost).catch(async (error: unknown) => {
+    await certificates!.getSecureContext(relayHost).catch(async (error: unknown) => {
       await shutdown();
       throw error;
     });
@@ -286,7 +308,7 @@ if (command === "enroll") {
         return;
       }
       try {
-        await certificates.getSecureContext(relayHost);
+        await certificates!.getSecureContext(relayHost);
       } catch {
         // onError logged the reason and scheduled the next attempt with backoff.
         return;

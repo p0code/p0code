@@ -13,6 +13,13 @@ check_port() {
     die "Port $1 is already in use. For Nginx Proxy Manager enter its private address. For an existing local TCP proxy enter passthrough. To change the router ports set EDGE_HTTP_PORT and EDGE_TLS_PORT."
   fi
 }
+# curl and libc read 10.99.15 as 10.99.0.15, so a missing octet would reach the wrong host.
+check_proxy_address() {
+  [[ "$1" =~ ^[0-9.]+$ ]] || return 0
+  [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] &&
+    (( 10#${BASH_REMATCH[1]} <= 255 && 10#${BASH_REMATCH[2]} <= 255 && 10#${BASH_REMATCH[3]} <= 255 && 10#${BASH_REMATCH[4]} <= 255 )) ||
+    die "$1 is not a complete IPv4 address. $2"
+}
 check_compose() {
   version=$(docker compose version --short)
   [[ "$version" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+) ]] &&
@@ -49,14 +56,23 @@ main() {
     [[ "$host" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$ ]] || die "Enter a DNS hostname without a path or port."
     [[ ! "$host" =~ (^|\.)example\.(org|com|net)$ ]] || die "Use a domain you own."
     proxy=${PROXY_IP:-${RELAY_NPM_IP:-}}
-    if [[ -z "$proxy" && -t 1 ]]; then
-      ask proxy "For Nginx Proxy Manager or another HTTP proxy enter its private IP or internal DNS name. For a local TCP proxy type passthrough. For free ports 80 and 443 leave blank"
+    if [[ -z "$proxy" && "${RELAY_BEHIND_PROXY:-}" =~ ^(1|true|yes|on)$ ]]; then
+      proxy=reverse-proxy
     fi
-    if [[ "$proxy" == passthrough ]]; then
+    if [[ -z "$proxy" && -t 1 ]]; then
+      ask proxy "For Nginx Proxy Manager / Caddy / Traefik (no router changes) type reverse-proxy. For a local TCP SNI proxy type passthrough. For a shared HAProxy edge enter the proxy private IP. For free ports 80 and 443 leave blank"
+    fi
+    if [[ "$proxy" == reverse-proxy || "$proxy" == behind-proxy ]]; then
+      proxy=reverse-proxy
+      proxy_port=${RELAY_PROXY_PORT:-8080}
+      check_port "$proxy_port"
+      echo "Add a reverse proxy host for $host and *.$host pointing to http://<this-host-ip>:$proxy_port with WebSockets enabled and a wildcard SSL certificate. No router port forwarding changes are needed."
+    elif [[ "$proxy" == passthrough ]]; then
       check_port 18080
       check_port 18443
       echo "Send HTTP to 127.0.0.1:18080 and raw TLS to 127.0.0.1:18443 for $host and *.$host."
     elif [[ -n "$proxy" ]]; then
+      check_proxy_address "$proxy" "Enter all four numbers, like 192.168.1.10."
       check_compose
       edge_http=${EDGE_HTTP_PORT:-8080}
       edge_tls=${EDGE_TLS_PORT:-8443}
@@ -82,7 +98,9 @@ main() {
     [[ -z "$deploy" || "$deploy" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || die "Use only the HTTPS panel origin, without a token."
     touch .p0code-installer
     printf 'RELAY_HOST=%s\nRELAY_DEPLOY_SERVERS=%s\n' "$host" "${deploy%/}" >.env
-    if [[ "$proxy" == passthrough ]]; then
+    if [[ "$proxy" == reverse-proxy ]]; then
+      printf 'RELAY_BEHIND_PROXY=1\nRELAY_HTTP_BIND=%s\nRELAY_TLS_BIND=127.0.0.1:0\n' "$proxy_port" >>.env
+    elif [[ "$proxy" == passthrough ]]; then
       printf 'RELAY_HTTP_BIND=127.0.0.1:18080\nRELAY_TLS_BIND=127.0.0.1:18443\n' >>.env
     elif [[ -n "$proxy" ]]; then
       printf 'EDGE_HTTP_PORT=%s\nEDGE_TLS_PORT=%s\n' "$edge_http" "$edge_tls" >>.env
@@ -101,7 +119,11 @@ main() {
     mv "$tmp/compose" docker-compose.yml
   fi
   files=(-f docker-compose.yml)
+  if grep -qx 'RELAY_BEHIND_PROXY=1' "$tmp/settings"; then
+    echo "In your reverse proxy (e.g. Nginx Proxy Manager / NPMplus), point $host and *.$host to http://<this-host-ip>:$(compose port relay 80 | head -1 | sed 's/.*://') with WebSockets enabled and a wildcard SSL certificate."
+  fi
   if grep -qx 'RELAY_IP=relay' "$tmp/settings"; then
+    check_proxy_address "$(sed -n 's/^PROXY_IP=//p' "$tmp/settings")" "Correct PROXY_IP in $dir/.env and rerun."
     check_compose
     if [[ ! -f docker-compose.override.yml ]]; then
       curl -fsSL --retry 2 "https://raw.githubusercontent.com/p0code/p0code/$ref/docs/relay/shared-ip.yml" -o "$tmp/router"
@@ -120,6 +142,9 @@ main() {
     printf 'RELAY_IMAGE=p0code-relay\nRELAY_VERSION=local\nRELAY_SOURCE_REF=%s\n' "$ref" >"$tmp/image"
     sed '/^RELAY_IMAGE=/d; /^RELAY_VERSION=/d; /^RELAY_SOURCE_REF=/d' "$tmp/settings" >>"$tmp/image"
     cp "$tmp/image" .env
+  fi
+  if grep -qx 'RELAY_BEHIND_PROXY=1' "$tmp/settings"; then
+    echo "In your reverse proxy (e.g. Nginx Proxy Manager / NPMplus), point $host and *.$host to http://<this-host-ip>:$(compose port relay 80 | head -1 | sed 's/.*://') with WebSockets enabled and a wildcard SSL certificate."
   fi
   if grep -qx 'RELAY_IP=relay' "$tmp/settings"; then
     compose pull router
@@ -143,6 +168,9 @@ main() {
   if [[ "$users" == "[]" ]]; then
     echo "Create the relay user admin. Choose a password of at least 12 characters."
     compose exec relay node apps/relay/src/cli.ts user add admin </dev/tty
+  fi
+  if grep -qx 'RELAY_BEHIND_PROXY=1' "$tmp/settings"; then
+    echo "In your reverse proxy (e.g. Nginx Proxy Manager / NPMplus), point $host and *.$host to http://<this-host-ip>:$(compose port relay 80 | head -1 | sed 's/.*://') with WebSockets enabled and a wildcard SSL certificate."
   fi
   if grep -qx 'RELAY_IP=relay' "$tmp/settings"; then
     echo "Before switching traffic, test an existing site through these router ports."

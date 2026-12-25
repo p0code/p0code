@@ -21,11 +21,16 @@ services:
         - -e
         - |
           const host = process.env.RELAY_HOST.trim().toLowerCase().replace(/\.$/, "");
+          const behindProxy = /^(1|true|yes|on)$/i.test((process.env.RELAY_BEHIND_PROXY || "").trim());
           const cert = process.env.RELAY_CERT;
-          require("node:https").get({
-            hostname: "127.0.0.1", servername: host, headers: { host }, path: "/healthz",
-            ...(cert ? { ca: require("node:fs").readFileSync(cert), allowPartialTrustChain: true } : {})
-          }, async response => {
+          const client = behindProxy ? require("node:http") : require("node:https");
+          const options = behindProxy
+            ? { hostname: "127.0.0.1", port: Number(process.env.RELAY_HTTP_PORT || 80), headers: { host }, path: "/healthz" }
+            : {
+                hostname: "127.0.0.1", servername: host, headers: { host }, path: "/healthz",
+                ...(cert ? { ca: require("node:fs").readFileSync(cert), allowPartialTrustChain: true } : {})
+              };
+          client.get(options, async response => {
             let body = "";
             for await (const chunk of response) body += chunk;
             process.exitCode = response.statusCode === 200 && body.trim() === "ok" ? 0 : 1;
@@ -45,6 +50,8 @@ services:
       RELAY_PUBLIC_DOMAIN: ${RELAY_PUBLIC_DOMAIN:-}
       RELAY_ALLOW_SIGNUP: ${RELAY_ALLOW_SIGNUP:-}
       RELAY_PROXY_PROTOCOL_FROM: ${RELAY_PROXY_PROTOCOL_FROM:-}
+      RELAY_BEHIND_PROXY: ${RELAY_BEHIND_PROXY:-}
+      RELAY_TRUSTED_PROXIES: ${RELAY_TRUSTED_PROXIES:-}
       # BYO certificate and key, as paths inside the volume. Leave both unset for ACME.
       RELAY_CERT: ${RELAY_CERT:-}
       RELAY_KEY: ${RELAY_KEY:-}

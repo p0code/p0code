@@ -31,8 +31,13 @@ TEST_VERSION=2.22.0 install_fixture '2.23.1 or newer'
 test ! -e "$RELAY_INSTALL_DIR/.env"
 EDGE_TLS_PORT=29080 install_fixture 'different HTTP'
 test ! -e "$RELAY_INSTALL_DIR/.env"
+PROXY_IP=10.99.15 install_fixture 'not a complete IPv4'
+test ! -e "$RELAY_INSTALL_DIR/.env"
 install_fixture configured
 unset EDGE_HTTP_PORT EDGE_TLS_PORT PROXY_IP
+sed -i.bak 's/^PROXY_IP=.*/PROXY_IP=10.99.15/' "$RELAY_INSTALL_DIR/.env"
+install_fixture 'Correct PROXY_IP'
+mv "$RELAY_INSTALL_DIR/.env.bak" "$RELAY_INSTALL_DIR/.env"
 install_fixture configured
 cd "$RELAY_INSTALL_DIR"
 grep -qx EDGE_HTTP_PORT=29080 .env
@@ -41,3 +46,14 @@ grep -qx EDGE_TLS_PORT=29443 .env
 docker compose config --format json | node -e '
 const config = JSON.parse(require("fs").readFileSync(0,"utf8"));
 if (config.name !== "p0code-relay" || config.services.router.ports.map(p => p.published).join() !== "29080,29443") process.exit(1);'
+
+# Behind-proxy mode writes RELAY_BEHIND_PROXY=1 without the HAProxy router override.
+cd "$RELAY_SOURCE_DIR"
+export RELAY_INSTALL_DIR="$tmp/behind-proxy" RELAY_BEHIND_PROXY=1 RELAY_PROXY_PORT=29081
+unset PROXY_IP EDGE_HTTP_PORT EDGE_TLS_PORT
+install_fixture configured
+cd "$RELAY_INSTALL_DIR"
+grep -qx RELAY_BEHIND_PROXY=1 .env
+grep -qx RELAY_HTTP_BIND=29081 .env
+grep -qx RELAY_TLS_BIND=127.0.0.1:0 .env
+test ! -e docker-compose.override.yml

@@ -6,7 +6,7 @@ import { testCertificate } from "../../../packages/relay-tunnel/src/testing/cert
 import * as NodeHttp from "node:http";
 import * as NodeEvents from "node:events";
 import { expect, it } from "vite-plus/test";
-import { challengeRouteProblem, healthProblem } from "./doctor.ts";
+import { challengeRouteProblem, healthProblem, proxyWildcardProblem } from "./doctor.ts";
 
 it("checks HTTP-01 without following the proxy's Force SSL redirect", async () => {
   let mode = "redirect";
@@ -62,6 +62,35 @@ it("distinguishes the relay from another HTTPS backend with the same certificate
     expect(await check()).toContain("TLS passthrough");
     mode = "relay";
     expect(await check()).toBeUndefined();
+  } finally {
+    server.close();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("verifies wildcard reverse-proxy routing and certificates in behind-proxy mode", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "doctor-proxy-"));
+  const fixture = testCertificate(dir, "localhost");
+  let mode = "other";
+  const server = NodeHttps.createServer(fixture, (_request, response) => {
+    if (mode === "relay") {
+      response.writeHead(502, { "X-P0code-Relay": "proxy" }).end();
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  try {
+    server.listen(0, "localhost");
+    await NodeEvents.EventEmitter.once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing port");
+    expect(
+      await proxyWildcardProblem("localhost", "relay.test", address.port, fixture.certFile),
+    ).toContain("did not reach the relay");
+    mode = "relay";
+    expect(
+      await proxyWildcardProblem("localhost", "relay.test", address.port, fixture.certFile),
+    ).toBeUndefined();
   } finally {
     server.close();
     await NodeFSP.rm(dir, { recursive: true, force: true });

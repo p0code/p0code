@@ -10,6 +10,7 @@ export interface RelayDoctorOptions {
   httpPort: number;
   tlsPort: number;
   cert?: string;
+  behindProxy?: boolean;
 }
 
 async function checkCertificate(
@@ -73,8 +74,9 @@ export async function healthProblem(options: RelayDoctorOptions): Promise<string
         ...(ca ? { ca, allowPartialTrustChain: true } : {}),
       },
       (response) => {
-        const wrong =
-          "HTTPS did not return the relay health response. Check TLS passthrough on port 443.";
+        const wrong = options.behindProxy
+          ? `HTTPS did not return the relay health response. Point your reverse proxy host for ${options.relayHost} at the relay HTTP port.`
+          : "HTTPS did not return the relay health response. Check TLS passthrough on port 443.";
         if (response.statusCode !== 200 || response.headers["x-p0code-relay"] !== "health") {
           response.destroy();
           resolve(wrong);
@@ -101,6 +103,47 @@ export async function healthProblem(options: RelayDoctorOptions): Promise<string
   });
 }
 
+export async function proxyWildcardProblem(
+  host: string,
+  relayHost: string,
+  tlsPort: number,
+  cert?: string,
+): Promise<string | undefined> {
+  const ca = cert ? await NodeFSP.readFile(cert) : undefined;
+  return new Promise((resolve) => {
+    const request = NodeHttps.get(
+      {
+        hostname: host,
+        port: tlsPort,
+        path: "/",
+        signal: AbortSignal.timeout(5000),
+        ...(ca ? { ca, allowPartialTrustChain: true } : {}),
+      },
+      (response) => {
+        response.resume();
+        if (response.statusCode === 502 && response.headers["x-p0code-relay"] === "proxy") {
+          resolve(undefined);
+          return;
+        }
+        resolve(
+          `Wildcard HTTPS for *.${relayHost} did not reach the relay (HTTP ${response.statusCode}). Add *.${relayHost} to the reverse proxy host pointing at the relay.`,
+        );
+      },
+    );
+    request.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ERR_TLS_CERT_ALTNAME_INVALID") {
+        resolve(
+          `The reverse proxy certificate does not cover *.${relayHost}. Attach a wildcard certificate covering ${relayHost} and *.${relayHost}.`,
+        );
+        return;
+      }
+      resolve(
+        `Wildcard HTTPS for *.${relayHost} failed (${error.message}). Check wildcard DNS, TLS certificate, and reverse proxy host.`,
+      );
+    });
+  });
+}
+
 export async function runRelayDoctor(options: RelayDoctorOptions): Promise<boolean> {
   const problems: string[] = [];
   const report = (ok: boolean, message: string): void => {
@@ -113,6 +156,40 @@ export async function runRelayDoctor(options: RelayDoctorOptions): Promise<boole
 
   const dnsProblem = await relayDnsProblem(options.relayHost);
   report(dnsProblem === undefined, dnsProblem ?? `${options.relayHost} resolves.`);
+
+  if (options.behindProxy) {
+    const tlsReachable = await probePort(options.relayHost, options.tlsPort);
+    report(
+      tlsReachable === undefined,
+      tlsReachable ?? `Port ${options.tlsPort} at ${options.relayHost} is reachable.`,
+    );
+    if (!hostProblem && !dnsProblem) {
+      const problem = await healthProblem(options);
+      report(!problem, problem ?? "HTTPS reaches the relay through the reverse proxy.");
+    }
+    if (!hostProblem) {
+      const wildcard = `probe-${NodeCrypto.randomUUID()}.${options.relayHost}`;
+      if (await relayDnsProblem(wildcard)) {
+        report(false, `Add wildcard DNS for *.${options.relayHost} pointing at your proxy.`);
+      } else {
+        const problem = await proxyWildcardProblem(
+          wildcard,
+          options.relayHost,
+          options.tlsPort,
+          options.cert,
+        );
+        report(!problem, problem ?? `Wildcard HTTPS for *.${options.relayHost} reaches the relay.`);
+      }
+    }
+    if (problems.length > 0) {
+      console.log(
+        "\nCheck failed items from outside your LAN too. A router without NAT loopback may block local checks.",
+      );
+      return false;
+    }
+    console.log("\nDNS, wildcard TLS, and reverse proxy routing look ready.");
+    return true;
+  }
 
   for (const port of [options.httpPort, options.tlsPort]) {
     const problem = await probePort(options.relayHost, port);

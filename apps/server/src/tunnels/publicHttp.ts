@@ -2,7 +2,8 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
-import type * as NodeTls from "node:tls";
+import type * as NodeStream from "node:stream";
+import type { RelayConnectionSocket } from "@t3tools/relay-tunnel/client";
 import {
   isValidPublicTunnelSlug,
   type PublicTunnel,
@@ -56,7 +57,7 @@ interface PublicHttpOptions {
 }
 
 export interface PublicHttpServerHandle {
-  readonly accept: (socket: NodeTls.TLSSocket, metadata: StreamLabel) => void;
+  readonly accept: (socket: RelayConnectionSocket, metadata: StreamLabel) => void;
   readonly revokeTunnel: (tunnelId: PublicTunnelId) => void;
   readonly revokeAll: () => void;
   readonly close: () => void;
@@ -128,15 +129,15 @@ function sendPlainText(
   response.end(body);
 }
 
-function sendUpgradeError(socket: NodeNet.Socket, statusLine: string): void {
+function sendUpgradeError(socket: NodeStream.Duplex, statusLine: string): void {
   if (!socket.destroyed) {
     socket.end(`HTTP/1.1 ${statusLine}\r\nConnection: close\r\n\r\n`);
   }
 }
 
 export function createPublicHttpServer(options: PublicHttpOptions): PublicHttpServerHandle {
-  const connections = new WeakMap<NodeNet.Socket, ConnectionMetadata>();
-  const socketsByTunnel = new Map<PublicTunnelId, Map<NodeNet.Socket, () => void>>();
+  const connections = new WeakMap<NodeStream.Duplex, ConnectionMetadata>();
+  const socketsByTunnel = new Map<PublicTunnelId, Map<NodeStream.Duplex, () => void>>();
   const activeCountByTunnel = new Map<PublicTunnelId, number>();
   const rateBuckets = new Map<string, RateBucket>();
 
@@ -163,7 +164,7 @@ export function createPublicHttpServer(options: PublicHttpOptions): PublicHttpSe
     return true;
   };
 
-  const trackTunnelSocket = (socket: NodeNet.Socket, tunnel: PublicTunnel) => {
+  const trackTunnelSocket = (socket: NodeStream.Duplex, tunnel: PublicTunnel) => {
     let perTunnel = socketsByTunnel.get(tunnel.id);
     if (!perTunnel) {
       perTunnel = new Map();
