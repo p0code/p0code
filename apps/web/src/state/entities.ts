@@ -171,6 +171,11 @@ export function useVisibleThreadShells(enabled = true): ReadonlyArray<Environmen
   );
 }
 
+/** Visible thread shells for search and pickers, held through streaming ticks but not opens. */
+export function useSteadyThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(environmentThreadShells.steadyThreadShellsAtom);
+}
+
 const EMPTY_PROFILE_VISIBILITY_ATOM = Atom.make(null).pipe(
   Atom.withLabel("web-profile-thread-visibility:disabled"),
 );
