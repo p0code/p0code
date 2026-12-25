@@ -5,6 +5,7 @@ import {
   ChatAttachmentId,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   ComposerContextId,
+  AuthSessionId,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -45,6 +46,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { QueuedRunEditor } from "./QueuedRunEditor.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -1362,10 +1364,35 @@ it.effect.each(["save", "cancel", "restart"] as const)(
           runId: queued.id,
           held: true,
         } as const;
-        yield* orchestrator.dispatch({ ...hold, commandId: CommandId.make("hold") });
+        const save = {
+          type: "queued-run.edit",
+          threadId,
+          runId: queued.id,
+          text: "edited",
+        } as const;
+        const editor = { sessionId: AuthSessionId.make("mine"), socketId: "new" };
+        const other = { sessionId: AuthSessionId.make("theirs"), socketId: "other" };
+        yield* orchestrator
+          .dispatch({ ...hold, commandId: CommandId.make("hold") })
+          .pipe(Effect.provideService(QueuedRunEditor, { ...editor, socketId: "old" }));
         yield* orchestrator
           .dispatch({ ...hold, commandId: CommandId.make("duplicate") })
           .pipe(Effect.flip);
+        // Another device, an agent, and the end of a socket that no longer has the hold.
+        for (const [id, by] of [
+          ["other", other],
+          ["agent", undefined],
+          ["closed", { ...other, closing: true }],
+          ["closed-same-session", { ...editor, closing: true }],
+        ] as const) {
+          const refused = yield* orchestrator
+            .dispatch({ ...hold, held: false, commandId: CommandId.make(`${id}-release`) })
+            .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
+          assert.equal(refused._tag, "OrchestratorDispatchError");
+          yield* orchestrator
+            .dispatch({ ...save, commandId: CommandId.make(`${id}-save`) })
+            .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
+        }
         const done = yield* runSettled(
           (run) => run.id === started[0]!.runId && run.status === "completed",
         );
@@ -1376,19 +1403,13 @@ it.effect.each(["save", "cancel", "restart"] as const)(
         yield* worker.drain();
         assert.lengthOf(started, 1);
         if (end === "save")
-          yield* orchestrator.dispatch({
-            type: "queued-run.edit",
-            threadId,
-            runId: queued.id,
-            text: "edited",
-            commandId: CommandId.make("save"),
-          });
+          yield* orchestrator
+            .dispatch({ ...save, commandId: CommandId.make("save") })
+            .pipe(Effect.provideService(QueuedRunEditor, editor));
         else if (end === "cancel")
-          yield* orchestrator.dispatch({
-            ...hold,
-            held: false,
-            commandId: CommandId.make("cancel"),
-          });
+          yield* orchestrator
+            .dispatch({ ...hold, held: false, commandId: CommandId.make("cancel") })
+            .pipe(Effect.provideService(QueuedRunEditor, editor));
         else yield* orchestrator.releaseEditHolds;
         yield* worker.drain();
         assert.lengthOf(started, 2);

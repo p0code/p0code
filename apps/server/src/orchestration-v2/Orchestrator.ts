@@ -203,6 +203,11 @@ import {
   threadsStartingWork,
 } from "./DispatchModeLimit.ts";
 import {
+  mayEndQueuedRunEdit,
+  QueuedRunEditor,
+  type QueuedRunEditorValue,
+} from "./QueuedRunEditor.ts";
+import {
   applyToProjection,
   emptyProjection,
   isSnoozed,
@@ -1904,6 +1909,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  // Who took the hold of a run. It only counts while the stored run is held, so entries may be old.
+  const queuedRunEditors = new Map<RunId, QueuedRunEditorValue>();
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
@@ -13906,6 +13913,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  const refuseEndingForeignEdit = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2Command,
+      { readonly type: "queued-run.edit-hold" | "queued-run.edit" }
+    >,
+    run: OrchestrationV2Run,
+  ) {
+    if (
+      run.editHeld !== true ||
+      mayEndQueuedRunEdit(queuedRunEditors.get(run.id), yield* QueuedRunEditor)
+    )
+      return;
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "This queued message is being edited somewhere else.",
+    });
+  });
+
   const dispatchQueuedRunEditHold = Effect.fn("Orchestrator.dispatchQueuedRunEditHold")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "queued-run.edit-hold" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -13930,6 +13956,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     if (!command.held && queuedRun.editHeld !== true) return;
+    if (command.held) {
+      const editor = yield* QueuedRunEditor;
+      if (editor === undefined) queuedRunEditors.delete(queuedRun.id);
+      else queuedRunEditors.set(queuedRun.id, editor);
+    } else yield* refuseEndingForeignEdit(command, queuedRun);
     const { editHeld: _, ...released } = queuedRun;
     yield* emit(
       events,
@@ -13969,6 +14000,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Run ${command.runId} is not queued.`,
       });
     }
+    yield* refuseEndingForeignEdit(command, queuedRun);
     const queuedMessage = projection.messages.find(
       (candidate) => candidate.id === queuedRun.userMessageId,
     );
@@ -19390,6 +19422,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   const releaseEditHolds = Effect.gen(function* () {
+    queuedRunEditors.clear();
     const threadIds = yield* projectionStore.getRecoveryThreadIds("edit-holds");
     const releasedAt = DateTime.toEpochMillis(yield* DateTime.now);
     for (const threadId of threadIds) {
