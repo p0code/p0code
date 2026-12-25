@@ -13960,7 +13960,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const editor = yield* QueuedRunEditor;
       if (editor === undefined) queuedRunEditors.delete(queuedRun.id);
       else queuedRunEditors.set(queuedRun.id, editor);
-    } else yield* refuseEndingForeignEdit(command, queuedRun);
+    } else {
+      yield* refuseEndingForeignEdit(command, queuedRun);
+      queuedRunEditors.delete(queuedRun.id);
+    }
     const { editHeld: _, ...released } = queuedRun;
     yield* emit(
       events,
@@ -14056,6 +14059,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // Saving ends the edit, so it releases the edit's hold.
+    queuedRunEditors.delete(queuedRun.id);
     const { editHeld: _editHeld, ...releasedRun } = queuedRun;
     let updatedRun =
       command.modelSelection === undefined
