@@ -66,8 +66,6 @@ export interface SettingsSearchItem {
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   readonly pluginsOnly?: boolean;
-  /** Shown only where the Labs MCP gateway is on. */
-  readonly mcpGatewayOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
@@ -102,7 +100,6 @@ export interface SettingsSearchAvailability {
   readonly hasPluginsEnvironment?: boolean;
   /** The saved catalog could not be read, so capabilities are unknown; keep the rows, disabled. */
   readonly catalogUnavailable?: boolean;
-  readonly hasMcpGatewayEnvironment?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -202,12 +199,10 @@ const navGroupsCache = new Map<string, ReturnType<typeof navGroupsWithout>>();
 
 /**
  * Sidebar groups. Secrets and Plugins (with Deploy, whose providers are plugins) show only when
- * some environment's server offers them, and Tools only when some environment has the Labs MCP
- * gateway on.
+ * some environment's server offers them.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
-  hasMcpGatewayEnvironment: boolean,
   hasPluginsEnvironment = false,
   catalogUnavailable = false,
 ) {
@@ -215,12 +210,11 @@ export function settingsNavGroups(
   // are disabled instead of making settings the user used before vanish.
   const secrets = hasSecretProvidersEnvironment || catalogUnavailable;
   const plugins = hasPluginsEnvironment || catalogUnavailable;
-  const key = `${secrets ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}${plugins ? 1 : 0}`;
+  const key = `${secrets ? 1 : 0}${plugins ? 1 : 0}`;
   let groups = navGroupsCache.get(key);
   if (groups === undefined) {
     const hidden = new Set<string>();
     if (!secrets) hidden.add("/settings/secrets");
-    if (!hasMcpGatewayEnvironment) hidden.add("/settings/tools");
     if (!plugins) {
       hidden.add("/settings/plugins");
       hidden.add("/settings/deploy");
@@ -1064,6 +1058,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "file-link-open-target",
+    title: msg("Open file links in"),
+    to: "/settings/chat",
+    searchTerms: [msg("click file path chip preview dialog popup modal right panel side panel")],
+  },
+  {
     id: "provider-update-checks",
     title: msg("Provider update checks"),
     to: "/settings/maintenance",
@@ -1373,11 +1373,10 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("MCP servers"),
     to: "/settings/tools",
     scope: "environment",
-    mcpGatewayOnly: true,
     // One entry: Found in your agents is hidden from connections that can't add servers.
     searchTerms: [
       msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
-      msg("import mcp servers claude codex grok cursor kiro antigravity config"),
+      msg("import mcp servers claude codex opencode grok cursor kiro antigravity config"),
     ],
   },
   {
@@ -1938,8 +1937,7 @@ export function filterAvailableSettingsSearchItems(
         availability.catalogUnavailable === true) &&
       (!item.pluginsOnly ||
         availability.hasPluginsEnvironment === true ||
-        availability.catalogUnavailable === true) &&
-      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
+        availability.catalogUnavailable === true),
   );
 }
 

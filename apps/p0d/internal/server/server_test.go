@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	"p0d/internal/authtest"
+	"p0d/internal/sidecar/sidecartest"
 )
 
 // The test binary doubles as a fake legacy server when P0D_FAKE_LEGACY is set, so the
@@ -31,12 +32,9 @@ func TestMain(m *testing.M) {
 }
 
 func runFakeLegacy() {
-	var port, baseDir string
+	var baseDir string
 	for i, arg := range os.Args {
-		switch arg {
-		case "--port":
-			port = os.Args[i+1]
-		case "--base-dir":
+		if arg == "--base-dir" {
 			baseDir = os.Args[i+1]
 		}
 	}
@@ -73,13 +71,17 @@ func runFakeLegacy() {
 		}
 		json.NewEncoder(w).Encode(map[string]bool{"busy": turns.Load() > 0})
 	})
-	mux.HandleFunc("/.well-known/t3/environment", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("{}")) })
 	mux.HandleFunc("/api/echo", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "t3_session_9_abc", Value: "issued"})
+		cookie := "t3_session_9_abc"
+		if r.Header.Get("X-Forwarded-Proto") == "https" {
+			cookie = "__Host-" + cookie
+		}
+		http.SetCookie(w, &http.Cookie{Name: cookie, Value: "issued"})
 		json.NewEncoder(w).Encode(map[string]string{
 			"token":         r.Header.Get("X-P0d-Internal-Token"),
 			"session":       r.Header.Get("X-P0d-Session-Id"),
 			"authorization": r.Header.Get("Authorization"),
+			"cookie":        r.Header.Get("Cookie"),
 			"host":          r.Host,
 			"forwardedFor":  r.Header.Get("X-Forwarded-For"),
 		})
@@ -160,7 +162,7 @@ func runFakeLegacy() {
 			}
 		}
 	})
-	log.Fatal(http.ListenAndServe("127.0.0.1:"+port, mux))
+	sidecartest.Serve(mux)
 }
 
 type harness struct {
@@ -363,21 +365,83 @@ func TestScopeCheck(t *testing.T) {
 	}
 }
 
-func TestSessionRevocationClosesSocket(t *testing.T) {
-	old := sessionCheckInterval
-	sessionCheckInterval = 50 * time.Millisecond
-	t.Cleanup(func() { sessionCheckInterval = old })
-	h := start(t, false)
-	c := h.dial("", h.token)
-	h.home.Revoke(t, "s1")
+// waitClosed reads until the server ends the socket.
+func (c *client) waitClosed() {
+	c.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for {
-		if _, _, err := c.ws.Read(ctx); err != nil {
-			if websocket.CloseStatus(err) != websocket.StatusNormalClosure {
-				t.Fatalf("want normal close, got %v", err)
+		_, data, err := c.ws.Read(ctx)
+		if err == nil {
+			if strings.Contains(string(data), "Exit") {
+				c.t.Fatalf("request answered after its session ended: %s", data)
 			}
+			continue
+		}
+		if websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+			c.t.Fatalf("want normal close, got %v", err)
+		}
+		return
+	}
+}
+
+func setFor[T any](t *testing.T, target *T, value T) {
+	old := *target
+	*target = value
+	t.Cleanup(func() { *target = old })
+}
+
+func TestSessionRevocationClosesSocket(t *testing.T) {
+	setFor(t, &sessionCheckInterval, 50*time.Millisecond)
+	h := start(t, false)
+	c := h.dial("", h.token)
+	h.home.Revoke(t, "s1")
+	c.waitClosed()
+}
+
+func TestRequestAfterRevocationIsRefused(t *testing.T) {
+	setFor(t, &sessionCheckInterval, time.Hour)
+	setFor(t, &requestCheckAge, 0)
+	h := start(t, false)
+	c := h.dial("", h.token)
+	probe := `{"_tag":"Request","id":1,"tag":"server.probe","payload":{},"headers":[]}`
+	c.send(probe)
+	if exitOf(t, c.next())["_tag"] != "Success" {
+		t.Fatal("live session refused")
+	}
+	h.home.Revoke(t, "s1")
+	c.send(probe)
+	c.waitClosed()
+}
+
+func TestSocketClosesAtExpiry(t *testing.T) {
+	setFor(t, &sessionCheckInterval, time.Hour)
+	h := start(t, false)
+	h.home.ExpireAt(t, "s1", time.Now().Add(time.Second))
+	h.dial("", h.token).waitClosed()
+}
+
+func TestReplayMarkersArePruned(t *testing.T) {
+	home := authtest.New(t)
+	marker := filepath.Join(home.Dir, "secrets", "dpop-proof-old.bin")
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	aged := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(marker, aged, aged); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := Start(Config{Home: home.Dir, Host: "127.0.0.1", Logger: log.New(io.Discard, "", 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { srv.Close() })
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(marker); os.IsNotExist(err) {
 			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("old marker still there")
 		}
 	}
 }
@@ -449,6 +513,21 @@ func TestProxyToLegacy(t *testing.T) {
 		t.Fatalf("cookie not renamed: %s", res.Header.Get("Set-Cookie"))
 	}
 	req, _ = http.NewRequest("GET", h.srv.URL()+"/api/echo", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("Cookie", "__Host-"+h.srv.auth.CookieName+"="+h.token)
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen = nil
+	json.NewDecoder(res.Body).Decode(&seen)
+	if seen["session"] != "s1" || seen["cookie"] != "" {
+		t.Fatalf("legacy saw %v over HTTPS", seen)
+	}
+	if !strings.HasPrefix(res.Header.Get("Set-Cookie"), "__Host-"+h.srv.auth.CookieName+"=issued") {
+		t.Fatalf("HTTPS cookie not renamed: %s", res.Header.Get("Set-Cookie"))
+	}
+	req, _ = http.NewRequest("GET", h.srv.URL()+"/api/echo", nil)
 	req.Header.Set("X-P0d-Session-Id", "s1")
 	req.Header.Set("X-P0d-Internal-Token", "guess")
 	res, err = http.DefaultClient.Do(req)
@@ -459,6 +538,17 @@ func TestProxyToLegacy(t *testing.T) {
 	json.NewDecoder(res.Body).Decode(&seen)
 	if seen["session"] != "" || seen["token"] != "" {
 		t.Fatalf("spoofed identity reached legacy: %v", seen)
+	}
+
+	// A ticket is not a session: the legacy server decides which routes take it.
+	res, err = http.Get(h.srv.URL() + "/api/echo?wsTicket=" + h.home.Ticket("s1", "media", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen = nil
+	json.NewDecoder(res.Body).Decode(&seen)
+	if seen["session"] != "" || seen["token"] != "" {
+		t.Fatalf("media ticket became a session: %v", seen)
 	}
 
 	// Idle: the client's legacy socket closes, then the legacy server stops.

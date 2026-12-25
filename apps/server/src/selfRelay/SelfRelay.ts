@@ -45,6 +45,8 @@ const LinkState = Schema.Struct({
   privateKey: Schema.String,
   publicKey: Schema.String,
   ports: Schema.Array(PortRecord),
+  /** Domain public tunnel names live under, kept from the first connection after linking. */
+  publicDomain: Schema.optionalKey(Schema.String),
 });
 type LinkState = typeof LinkState.Type;
 // link.json without its private key, which lives in the secret store (the OS keychain).
@@ -252,14 +254,33 @@ const make = Effect.gen(function* () {
       }
     | undefined;
   let publicTunnels: SelfRelayPublicTunnelsHooks | undefined;
-  const currentPublicState = (): SelfRelayPublicState => ({
-    linked: state !== null,
-    connected,
-    slug: state?.slug ?? null,
-    relayUrl: state?.relayUrl ?? null,
-    publicHosts: client?.relayInfo?.features.includes("public-hosts") ?? false,
-    publicDomain: client?.relayInfo?.publicDomain ?? null,
-  });
+  /** Where the connected relay puts public names, or null when it does not route any. */
+  const advertisedDomain = () =>
+    state && client?.relayInfo?.features.includes("public-hosts")
+      ? (client.relayInfo.publicDomain ?? new URL(state.relayUrl).hostname)
+      : null;
+  // The relay is untrusted for content: on a domain of its choosing it could terminate TLS itself.
+  const publicDomainChanged = () => {
+    const advertised = advertisedDomain();
+    return (
+      advertised !== null && state?.publicDomain !== undefined && state.publicDomain !== advertised
+    );
+  };
+  const publicDomainProblem = () =>
+    publicDomainChanged()
+      ? `The relay moved public tunnels from ${state?.publicDomain} to ${advertisedDomain()}, so they are off. If you expected this, link the relay again to accept the new domain.`
+      : null;
+  const currentPublicState = (): SelfRelayPublicState => {
+    const refused = publicDomainChanged();
+    return {
+      linked: state !== null,
+      connected,
+      slug: state?.slug ?? null,
+      relayUrl: state?.relayUrl ?? null,
+      publicHosts: !refused && advertisedDomain() !== null,
+      publicDomain: refused ? null : (client?.relayInfo?.publicDomain ?? null),
+    };
+  };
   const notifyPublicTunnels = () => {
     publicTunnels?.onStateChange?.(currentPublicState());
   };
@@ -340,7 +361,7 @@ const make = Effect.gen(function* () {
               (entry) =>
                 entry.port === label.port && entry.expiresAt > clock.currentTimeMillisUnsafe(),
             ) ?? false)
-          : (publicTunnels?.allowName(label.name) ?? false),
+          : !publicDomainChanged() && (publicTunnels?.allowName(label.name) ?? false),
       getSecureContext: async (hostname) => {
         try {
           const context = await manager.getSecureContext(hostname);
@@ -390,6 +411,12 @@ const make = Effect.gen(function* () {
       connected = true;
       tunnelProblem = null;
       notifyPublicTunnels();
+      void runPromise(
+        keepPublicDomain.pipe(
+          lock.withPermits(1),
+          Effect.catch((error) => Effect.logWarning(error.message)),
+        ),
+      );
       void manager.getSecureContext(current.slug + "." + new URL(current.relayUrl).hostname).then(
         () => {
           if (certificates === manager) {
@@ -490,6 +517,12 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+  const keepPublicDomain = Effect.suspend(() => {
+    const domain = advertisedDomain();
+    return state && domain !== null && state.publicDomain === undefined
+      ? persist({ ...state, publicDomain: domain }, "link")
+      : Effect.void;
+  });
   const publicOrigin = Effect.sync(origin);
   const status = Effect.gen(function* () {
     const stored = yield* fs
@@ -527,7 +560,7 @@ const make = Effect.gen(function* () {
       relayUrl: state?.relayUrl ?? null,
       publicOrigin: origin(),
       certificate,
-      problem: tunnelProblem ?? certificateProblem,
+      problem: tunnelProblem ?? publicDomainProblem() ?? certificateProblem,
       acmeAccountUri: accountUri,
       caaRecords:
         accountUri === null
@@ -655,6 +688,9 @@ const make = Effect.gen(function* () {
           .set(TUNNEL_KEY_SECRET, new TextEncoder().encode(next.privateKey))
           .pipe(Effect.mapError((cause) => new SelfRelayError({ operation: "link", cause })));
         yield* persist(next, "link");
+        // Linking the same slug again keeps the tunnel up, so no new connection does this.
+        yield* keepPublicDomain;
+        notifyPublicTunnels();
         return yield* status;
       }).pipe(lock.withPermits(1));
     }),

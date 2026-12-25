@@ -7722,11 +7722,21 @@
   "be9c6f9e4e9bd781": "转换为项目",
   "95862f39fbe2b17d": "标记为长期会话",
   "05455fa0266978c0": "恢复自动收尾",
-  "1f8bf7d711574275": "会话",
+  "5d17cc8341b19ee1": "对话链接",
   "53f81ff92ff07943": "会话 ID",
   "a1e2d4fb940a96bf": "部署…",
   "875235e18aff9e7e": "归档会话",
   "22cdd22bba830acc": "删除",
+  "fcdec2506ba52c87": "整理",
+  "4412f47232ce48f8": "移交",
+  "1d0c0c1419decff5": "置顶",
+  "f9849d33b5718e2e": "取消置顶",
+  "7e902de2e09b5afc": "唤醒",
+  "aefb74928bd5de6a": "搞定",
+  "f80e32a081fb3147": "恢复会话",
+  "73d28359cd450c43": "重命名…",
+  "232e5d23fb153493": "归档",
+  "3929694003d683ca": "删除…",
   "6ac6617c5cc58099": "标题生成失败。",
   "9c3335ce1b33fac4": "重新生成会话标题失败",
   "c08c99c7d9ab54c8": [
@@ -8583,6 +8593,7 @@
   "ed9c6eb7c5321dcf": "请重新添加中断的文件，或将其移除",
   "9c1fd8d1616cfe23": "请重新添加中断的文件，或将它们移除",
   "2221248c726b52db": "请至少选择一个模型。",
+  "5e9c35f11c5fc13a": "Manage MCP servers",
   "971b21465081ce11": "就绪后发送",
   "80391d61ed9e0839": "继续会话",
   "c15fea239e040477": "打开输入框以压缩并发送",
@@ -8990,12 +9001,12 @@
   "51e0f242bd644054": "展开的视频预览",
   "3ec8b826fe5d5456": "展开的图片预览",
   "d9a3a57899d29e65": "取消绘制",
+  "5e042a9c692125e7": "上一个媒体",
+  "99a118d99dd0626c": "在图片上绘制",
   "10f12314e3757c24": "关闭视频预览",
   "1b151e9e571d226f": "关闭图片预览",
-  "5e042a9c692125e7": "上一个媒体",
   "ee904ce2d9eb12e8": "这张图片无法加载。",
   "66641d0669ac2b37": "图片不可用，文件可能已被移动或删除。",
-  "99a118d99dd0626c": "在图片上绘制",
   "2b36dc7c5be8ad4e": "下一个媒体",
   "49e543f73bb88d18": "请重新连接这个环境，然后再打开媒体。",
   "d6b607cda6d4b09c": "环境返回了无效的媒体 URL。",
@@ -9055,9 +9066,9 @@
   "f857fb59247dda45": "将此会话移动到另一台机器？",
   "1ad453f8658db1fe": "它会连同对话和代码一起移动，包括未提交的更改。此副本将变为只读。",
   "6b2743e5e1d65c18": "只有能在这台机器上运行智能体的人，才能移动此会话或拒绝。",
-  "21d0ab2cb7685f9c": "暂不",
   "599ad83173ef7607": "移动",
   "8d565e4ae2a09706": "关联并移动",
+  "21d0ab2cb7685f9c": "暂不",
   "7a8be2a02eeeb420": ["展开的 ", ["title"], " 预览"],
   "d14a69aabac45068": "缩小",
   "f4dee37d2c7da429": "重置缩放",
@@ -9528,6 +9539,7 @@
   "5582011065039481": "智能体",
   "d506b798402041ab": "立即发送",
   "0a390286be34ef82": "正在保存",
+  "7a2d38e41d2561f0": "Held for editing",
   "aa48b4d278b7fae5": "正在输入框中编辑",
   "49414ffb9aed57ab": "从队列中移除",
   "2d9e677b5a806ca3": "由 p0code 发送",
@@ -9549,6 +9561,7 @@
   "c7d4c826b797f66a": "请更新此环境的 p0code 服务器以浏览 issue。",
   "d11234c744676a1e": ["显示", ["label"]],
   "993dcd04611f9571": "安全保存",
+  "de2fd52f16be1781": "Also save for this project. New project terminals and scripts can read it. Manage in Project settings.",
   "37369a29116b293b": "返回子智能体列表",
   "c4e024a0269050de": ["删除侧聊“", ["title"], "”？"],
   "a64b88f40d61fcbb": "这会永久清除它的对话记录。",
@@ -10006,6 +10019,8 @@
   ],
   "14172f88d51d8511": "失败",
   "2a61b633ec5035a5": "还没有智能体",
+  "d11beda88dc3fc1a": "MCP servers",
+  "39692bcaa0481c4a": "Shared server changes apply to all projects on this machine.",
   "46a1f59b084a6fbe": "正在启动",
   "9d5919ee08628e3e": "运行中",
   "e5a415ec6e6134ad": "排队中",
@@ -11271,6 +11286,7 @@
   "56d3f4a265db57b9": "正在刷新…",
   "17b6d4a362afabc4": "刷新文件",
   "3e7ac644de5ef747": "搜索文件",
+  "fa7de5b27d4622aa": "在新标签页中打开",
   "c505637f45050dc1": "打开预览",
   "9b06e8601b5b3727": "复制提及",
   "b0e67819483ba238": "复制提及失败",
@@ -11286,6 +11302,7 @@
   "6e121d73fc197357": "调整文件浏览器宽度",
   "d4f11bddd5433567": "文件密码",
   "51cbb1c3dc221ce0": "解锁",
+  "8251def45cd3f5ad": "在面板中打开",
   "d3712f31ab236465": "此文件不可用。",
   "7cf00bd57f039338": "文件",
   "d78cfeb7477ba03b": "此连接无法读取主机文件。",
@@ -14004,22 +14021,31 @@
   "4b45e056cfaefaf6": "从会话中忽略",
   "5f029a6440de2840": "已关联项不可用",
   "f4c3f09d10b451b3": "此会话的环境不可用。",
-  "7079fde621bea037": [
+  "d2645d42c8609ac7": [
     [
-      "openCount",
+      "count",
       "plural",
       {
-        "other": [["openCount"], " 个开放"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "other": [["linkCount"], " 个已关联"]
+        "other": ["已关联 ", ["count"], " 个"]
       }
     ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个开放"]
+      }
+    ]
+  ],
+  "a3d03da7c8b9912e": [
+    "关联于",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "106c1bf3308a8c33": "关注中：检查完成、有人评论或分支出现冲突时，智能体会被唤醒",
   "15a560968264b0ed": "打开",
@@ -15658,7 +15684,7 @@
   "ebc96318d9b04852": [["name"], " did not start."],
   "3248f7a3dcd616d7": "Deploy a site or app to a Vercel project",
   "7d7eb130a175b4e6": "Deploy to Cloudflare with Wrangler",
-  "b1e3ee0eb47dec79": "Paste the connection line from p0s connect",
+  "0d80936b656f8314": "粘贴 p0server 面板的配对链接",
   "538490d1402d47d4": "Use SSH hosts defined in p0deploy.json",
   "a3efed4046a85a42": ["Run containers on ", ["environment"]],
   "9ab8ff1c4058c0e1": "Connect to your Dokploy dashboard",
@@ -15695,10 +15721,11 @@
   "205bb7d225712243": "选择用于发布的账号。支持普通网页，例如构建后的 React 或 Vite 网站，不支持服务器代码或数据库。",
   "9b5f32e6a9547723": "发布账号",
   "83e7fe6401f0176f": "关联",
-  "aa5120324b362798": "Paste the full p0s connect link for the selected server, or choose Bring your own.",
+  "f8aac1131cd78a4b": "请粘贴所选服务器的配对链接，或选择自定义服务器。",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
-  "b108c23ec62ee9d9": "p0s connect 输出的连接行",
+  "68f64ee0d9349be2": "配对链接或 p0s connect 连接字符串",
+  "e6dc5fe4cc28bfe9": ["服务器：", ["host"]],
   "68ef4fc97532f710": "访问 token",
   "cfefe70d8d1f646e": [["provider"], " 访问令牌"],
   "97aeb8aa6a6a52f3": "团队 ID（可选）",
@@ -15776,6 +15803,16 @@
   "f78dd5dd78366ead": "项目",
   "7f485136a11519ef": "应用",
   "f59d5b9846c2a3c6": "连接运行此版本的环境，即可从该环境部署。",
+  "cd8657582c217030": [
+    "Link or enable an account in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Deploy settings"
+    },
+    "."
+  ],
   "f3915c36dd23147f": [
     "Deploys to ",
     {
@@ -15800,16 +15837,6 @@
     }
   ],
   "42ff68458bdb217c": "尚未映射部署目标。",
-  "cd8657582c217030": [
-    "Link or enable an account in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Deploy settings"
-    },
-    "."
-  ],
   "88de3ba4187a7749": "环境变量",
   "d19489304afd8497": [
     "无完全访问权限的线程请求回滚 ",
@@ -17087,6 +17114,9 @@
   "a8f1086a51ee475d": "移除变量",
   "6c0859dc1af3b156": "每个智能体都从 T3 Code 获取它。智能体自己的配置保持不变。",
   "c6441dec648218e1": "此环境中的每个智能体都会获取它。",
+  "a00e76330495b01d": "Available to",
+  "93ce5b0466ca1b4c": "All accounts",
+  "a64cd4ce499fb678": "已启用",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "参数，每行一个",
   "6447d18e36447191": "标头",
@@ -17479,6 +17509,15 @@
   "cd2acbace965052d": "一个或两个字母或数字。",
   "fc10b8da35c8560e": "或粘贴任意表情",
   "4051af9bdf152942": "保存图标",
+  "90f1e2f21b6e45a3": "Test keys",
+  "91a873e8bb09d6dc": "Stored on this machine for new terminals and actions in this project. Trusted scripts can read and print them. Restart existing terminals after changes.",
+  "44b35526644a4fe0": "Replace",
+  "dde0da569cfe0210": "Test key name",
+  "51187b142a370efb": "Test key value",
+  "5df3ff22d75d2d30": "Secret value",
+  "e3c55a589a37b325": "Add key",
+  "e901ba94d98915dc": "Use an uppercase name like STRIPE_TEST_KEY or TEST_API_TOKEN.",
+  "00d6e08dd1f3649f": "Could not access project test keys. Try again.",
   "bf3283f05a785a2d": "文件夹",
   "e9e59cea46148bff": "缺失",
   "880416cf8c4578ec": "无法添加文件夹",
@@ -18447,7 +18486,6 @@
   "aceef99b454c3fd2": "运行时间",
   "06c1387ed52a09c7": "星期",
   "c252355a8f2e8f2d": "运行间隔",
-  "a64cd4ce499fb678": "已启用",
   "a8fad08ceff4e04f": "已停用的任务仍会保存，但不会运行。",
   "defe064067aaf23a": "已保存凭据，输入新值可替换",
   "baae238d32303934": "未设置",
@@ -18707,6 +18745,7 @@
   "707775b217e0ff0b": "发送快捷键",
   "606a5e428d8689d7": "追加消息行为",
   "a31a6194d7041928": "子智能体和侧聊的打开位置",
+  "fef3b2a44c4bbc0f": "文件链接的打开位置",
   "9ef3a733ac26bb62": "聊天中的工具调用",
   "a9790e6e86fd66cb": "屏幕阅读器播报",
   "b885cead8901c361": "屏幕阅读器窗口标题",
@@ -18793,6 +18832,10 @@
   "18b71ad624469523": "将子智能体和侧聊的打开位置重置为默认值",
   "8467ff4782eb3d00": "侧边面板",
   "2843b5e02c1d158e": "主视图",
+  "43101688c1b8ad39": "文件链接",
+  "f1cf825eb937c677": "点击聊天中的文件时在哪里打开。对话框不会改变侧边面板。",
+  "39e88767c80a4321": "将文件链接的打开位置重置为默认值",
+  "50abca311e4884c6": "对话框",
   "67ade6d93560c517": "屏幕阅读器",
   "f81a46ae2bdf1781": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
   "d9507e2ba61f5d8a": "重置聊天中的工具调用为默认值",
@@ -18889,6 +18932,7 @@
   "c711b55bc1500f08": "引导当前执行",
   "e79128045796685d": "侧边面板",
   "d81dc62319ba223e": "主视图",
+  "fd95adc37a0f38d4": "对话框",
   "54139af0114a2729": "红色与绿色（默认）",
   "8d4a851d370639e4": "蓝色与橙色",
   "b1d7c1ea891b7db5": "展开",
@@ -19200,6 +19244,21 @@
     " ",
     "指向此网关）。"
   ],
+  "c13bd0449f147474": "GitHub owner/repo or absolute folder",
+  "315aee46c0290fe2": "Skill source",
+  "c0fb7f23cb90dd07": ["Check skills on ", ["machine"]],
+  "1fe4639e50fea576": "Check for new and updated skills",
+  "0475363ab0dea4b0": "New",
+  "6d5fe0f3ed0e8102": "Shared skills",
+  "9a113d8ebaf71bc9": "Install only trusted skills. One switch controls the default Claude and Codex skill folders on this machine. Start a fresh session after changes.",
+  "38dc18a023d29ca8": "Find skills",
+  "94ed346aa788f4ed": "Scan package skills",
+  "10f172b560fd1441": "For TanStack Intent, enter a project folder to scan its installed packages for skills.",
+  "2ec4d301c183948c": "Installed skills",
+  "f76e18a67a7289a6": "Checking skills…",
+  "16d2f0c5a8c262a3": "No matching skills.",
+  "558dda482079e018": "Name conflict",
+  "56d8a0d7d6c7c76b": "Install selected skills",
   "aea955d43377a7fc": "正在检查快照…",
   "47c140553625f808": "此平台不支持。",
   "b86ef3ff81126e2d": "开启后设置快照。",
@@ -20283,6 +20342,7 @@
   "df44fd2648fe2216": "在本机运行，由代理自行启动。",
   "09d6c6076ef8326d": "通往其他机器的未加密 HTTP，p0code 不会向其发送登录信息。",
   "87f474254f5564fe": "已在设置中关闭。",
+  "7595d46632ab127d": "Provider account",
   "d7bf7c4fdd617190": "正在检查你的 MCP 服务器…",
   "0b5843cf39b250c2": "无法检查你的 MCP 服务器",
   "91024f68f8908901": "没有 MCP 服务器",
@@ -20304,7 +20364,7 @@
   "7d15dc75ec276b91": "正在读取智能体的配置…",
   "14f96c8b70800339": "无法读取智能体的配置",
   "afa0931235ed3081": "未找到 MCP 服务器",
-  "4002187b09b9de57": "Claude、Codex、Grok Build、Kiro、Antigravity 和 fx 的配置中都没有服务器。",
+  "fb3fea124563ee81": "Claude、Codex、OpenCode、Grok Build、Kiro、Antigravity 和 fx 的配置中都没有服务器。",
   "3a47c1420ef44a91": "所有智能体",
   "e9f4c03a60bb16e0": "来源",
   "1c5d25b5c3efcf91": "SSE 传输",
@@ -20794,6 +20854,7 @@
   "6aa85bf2d9d5f5e1": "enter 回车 command ctrl 多行 提示词 换行 输入框",
   "f4746c09bca05263": "排队 引导 运行中 轮次 发送 默认行为 输入框",
   "638e14382e89a758": "子智能体 侧聊 关联会话 单击 右侧面板 侧边面板 主视图 command ctrl 中键单击",
+  "9c14669e3cb7e075": "点击 文件 路径 标签 预览 对话框 弹窗 模态 右侧面板 侧边面板",
   "dc537c6650e2c7b3": "已安装 cli 版本 更新 可用 codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "恢复 运行中 活跃 中断 工作 重启 重新启动 机器 崩溃 桌面 更新 自动",
   "613eaeb9848690c9": "caffeinate 睡眠 阻止 保持唤醒 电源 笔记本 盖子 抑制",
@@ -20844,7 +20905,7 @@
   "ba742ef27be1950e": "健康检查间隔",
   "17705d2a5c2f4986": "刷新 可用性 版本 认证状态 模型 后台 探测 秒 关闭",
   "d0a704131bf21945": "工具 tools mcp 服务器 添加 编辑 移除 登录 退出 oauth 网关 连接器 令牌 撤销",
-  "152ac21fae301582": "导入 mcp 服务器 claude codex grok cursor kiro antigravity 配置",
+  "fe104b5de30b3ba4": "导入 mcp 服务器 claude codex opencode grok cursor kiro antigravity 配置",
   "9218dce2812c9f0d": "允许 禁用 启用 打开 操控 预览 工具 智能体会话 项目 覆盖",
   "81aca3de1b2118ca": "设备 主机 ssh 远程 mac mini 身份 密钥 连接 eas expo 云 simlock 池 网关 本地 模拟器",
   "13af20be1cca2a7e": "允许智能体使用设备",
@@ -21079,7 +21140,6 @@
       }
     ]
   ],
-  "4eee0e126aaba815": "忽略已唤醒通知",
   "2e39e8c8279662d7": "立即唤醒会话",
   "a8f30f631e2b010e": "正在等待与其环境同步",
   "374dac09151d4578": "待同步",
@@ -21102,7 +21162,6 @@
   "b0b811c800c8af57": "取消置顶会话",
   "4851fe12e61ec84b": "忽略已唤醒通知",
   "4fca00950ff1db87": "正在重新生成标题",
-  "6bf3499c98fc67f2": "已唤醒",
   "467c8192b9726ba6": "恢复会话",
   "9e8470dfcf1004d6": "搞定",
   "a50ebf873ed7e8af": [
@@ -21211,6 +21270,7 @@
   "bd552766bcbbe3b3": "桌面应用",
   "8d3523b4fafff051": "部署服务器",
   "d34613bf880c6c24": "没有可更新的内容",
+  "e4dcbd093869fce0": "查看更新",
   "9f1635a2f4fa4dad": [
     [
       "count",
@@ -21280,9 +21340,8 @@
       }
     }
   ],
-  "3d9a2f6b9c114039": "智能体提供方",
-  "f4baf8deafbb227d": "已跳过",
   "f938bb483eb3d189": "最后重启",
+  "f4baf8deafbb227d": "已跳过",
   "b9e0dc38b63f7fb2": "请在该机器上更新 p0code",
   "4a537961b4c9ed6d": "未连接",
   "b65827a0bb2842d9": "需要手动更新",
@@ -21642,6 +21701,7 @@
   "9be2f7b6831b596e": "按类型统计的 token",
   "c29302a15d3678f6": "按速度统计的费用",
   "aba7794d3615402e": [["tokens"], " token 没有已知价格"],
+  "3d9a2f6b9c114039": "智能体提供方",
   "bdd13272e8285146": "设置价格",
   "0d636809b805bdd5": [
     "溢价",

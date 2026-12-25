@@ -76,6 +76,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
+import { isThreadMcpCommand, withThreadMcpCommand } from "./threadMcpCommand";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -278,6 +279,8 @@ import {
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
+import { FileLinkOpenerContext } from "../files/fileLinkOpener";
+import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { useBoxesFailed, useBoxesSending } from "./ComposerBoxesSend";
@@ -489,6 +492,7 @@ export interface ChatComposerProps {
   resumeCompactionTokens: number | null;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
+  onMcpCommand?: (() => void) | undefined;
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
@@ -946,26 +950,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const openPrLink = useOpenPrLink(routeThreadRef);
   const [previewFileId, setPreviewFileId] = useState<string | null>(null);
   const previewFile = composerFiles.find((file) => file.id === previewFileId);
-  const composerContextActions = {
+  const expandComposerImage = (imageId: string) => {
+    const preview =
+      buildExpandedImagePreview(
+        composerImages,
+        imageId,
+        copyComposerSnapshotStable,
+        saveComposerImageEditStable,
+      ) ??
+      buildExpandedImagePreview(
+        (activeEditingQueuedAttachments ?? []).flatMap(({ attachment, url }) =>
+          isQueuedImageAttachment(attachment) && url ? [{ ...attachment, previewUrl: url }] : [],
+        ),
+        imageId,
+      );
+    if (preview) onExpandImage(preview);
+  };
+  const composerContextActionsBase = {
     environmentId,
     cwd: gitCwd ?? undefined,
     projectId: activeProjectId ?? undefined,
-    expandImage: (imageId: string) => {
-      const preview =
-        buildExpandedImagePreview(
-          composerImages,
-          imageId,
-          copyComposerSnapshotStable,
-          saveComposerImageEditStable,
-        ) ??
-        buildExpandedImagePreview(
-          (activeEditingQueuedAttachments ?? []).flatMap(({ attachment, url }) =>
-            isQueuedImageAttachment(attachment) && url ? [{ ...attachment, previewUrl: url }] : [],
-          ),
-          imageId,
-        );
-      if (preview) onExpandImage(preview);
-    },
     openFile: (fileId: string) => {
       if (composerFiles.some((file) => file.id === fileId)) {
         setPreviewFileId(fileId);
@@ -1236,9 +1240,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SKILLS;
-  const selectedProviderSlashCommands = selectedProviderStatus
+  const nativeSlashCommands = selectedProviderStatus
     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SLASH_COMMANDS;
+  const selectedProviderSlashCommands = props.onMcpCommand
+    ? withThreadMcpCommand(nativeSlashCommands, gt`Manage MCP servers`)
+    : nativeSlashCommands;
   const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
     useProviderWorkspaceSnapshotRefresh({
       environmentId,
@@ -1699,6 +1706,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return stored ? { src: stored.previewUrl, file: stored.file } : null;
   };
   const saveComposerImageEditStable = useStableCallback(saveComposerImageEdit);
+  // Stable after the callbacks it reads, so the compiler can cache the actions every chip reads.
+  const expandImageStable = useStableCallback(expandComposerImage);
+  const composerContextActions = { ...composerContextActionsBase, expandImage: expandImageStable };
   const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
   const {
     loadThreadTranscript,
@@ -2453,14 +2463,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     if (item.type === "provider-slash-command") {
-      if (item.command.name === USAGE_LIMITS_COMMAND.name && onUsageLimitsCommand) {
+      const openPanel =
+        item.command.name === "mcp"
+          ? props.onMcpCommand
+          : item.command.name === USAGE_LIMITS_COMMAND.name
+            ? onUsageLimitsCommand
+            : undefined;
+      if (openPanel) {
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
           focusEditorAfterReplace: false,
         });
         if (applied) {
           setComposerHighlightedItemId(null);
-          onUsageLimitsCommand();
+          openPanel();
         }
         return;
       }
@@ -3203,7 +3219,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     codexFeedbackOffered &&
     holdsNoAttachedContext &&
     parseCodexFeedbackCommand(composerSendState.trimmedPrompt) !== null;
-  const draftRunsLocally = commandRunsLocally || feedbackRunsLocally;
+  const draftRunsLocally =
+    commandRunsLocally ||
+    feedbackRunsLocally ||
+    (props.onMcpCommand !== undefined &&
+      holdsNoAttachedContext &&
+      replyTo === null &&
+      isThreadMcpCommand(prompt));
   const replyBannerItems: readonly ComposerBannerStackItem[] = replyTo
     ? [
         {
@@ -4488,22 +4510,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               <ComposerBanner.Attachment>
                 <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
                   {pendingUserInputs.length > 0 ? (
-                    <ComposerPendingUserInputPanel
-                      pendingUserInputs={pendingUserInputs}
-                      cwd={gitCwd ?? undefined}
-                      threadRef={routeThreadRef}
-                      disabled={!canOperateThread}
-                      respondingRequestIds={
-                        activePendingIsResponding && activePendingUserInput
-                          ? [...respondingRequestIds, activePendingUserInput.requestId]
-                          : respondingRequestIds
-                      }
-                      answers={activePendingDraftAnswers}
-                      questionIndex={activePendingQuestionIndex}
-                      onToggleOption={onSelectActivePendingUserInputOption}
-                      onAdvance={onAdvanceActivePendingUserInput}
-                      onDismiss={onDismissActivePendingUserInput}
-                    />
+                    <FileLinkOpenerContext value={openFileLinkFromChat}>
+                      <ComposerPendingUserInputPanel
+                        pendingUserInputs={pendingUserInputs}
+                        cwd={gitCwd ?? undefined}
+                        threadRef={routeThreadRef}
+                        disabled={!canOperateThread}
+                        respondingRequestIds={
+                          activePendingIsResponding && activePendingUserInput
+                            ? [...respondingRequestIds, activePendingUserInput.requestId]
+                            : respondingRequestIds
+                        }
+                        answers={activePendingDraftAnswers}
+                        questionIndex={activePendingQuestionIndex}
+                        onToggleOption={onSelectActivePendingUserInputOption}
+                        onAdvance={onAdvanceActivePendingUserInput}
+                        onDismiss={onDismissActivePendingUserInput}
+                      />
+                    </FileLinkOpenerContext>
                   ) : null}
                 </ComposerBanner.Root>
               </ComposerBanner.Attachment>
@@ -4779,7 +4803,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             type="button"
                             tabIndex={-1}
                             aria-label={gt`Use suggested prompt`}
-                            className="pointer-events-auto relative ms-2 inline-flex cursor-pointer rounded align-[1px] pointer-coarse:after:absolute pointer-coarse:after:left-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&:hover_kbd]:text-foreground"
+                            className="pointer-events-auto relative ms-2 -top-px inline-flex cursor-pointer rounded pointer-coarse:after:absolute pointer-coarse:after:left-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&:hover_kbd]:text-foreground"
                             onPointerDown={(event) => event.preventDefault()}
                             onClick={() => {
                               const accepted = promptSuggestionToAccept(

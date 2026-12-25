@@ -11550,6 +11550,7 @@
   "7e1dfa006cfc266b": "Supprimer",
   "88fd7892a67d9bac": "Ouvre ce message dans la zone de saisie pour le modifier",
   "79dc8f0e03d92a29": "En cours de modification",
+  "ae1ef9203d641a4a": "Held for editing",
   "b5e9dcc6e500bf20": ["Envoyer maintenant le message en file d’attente ", ["number"]],
   "9ebb6f7648b9bd30": "En file d’attente",
   "2ef0a0cae25e2ffd": "File d’attente en pause",

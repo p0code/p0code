@@ -30,6 +30,7 @@ import {
   buildRunning,
   type Logs,
   type Session,
+  type Site,
   useBuilds,
   usePoll,
 } from "../api";
@@ -73,6 +74,7 @@ import {
 const TABS = [
   { id: "", label: "Logs" },
   { id: "deployments", label: "Deployments" },
+  { id: "traffic", label: "Traffic" },
   { id: "environment", label: "Environment" },
   { id: "settings", label: "Settings" },
 ] as const;
@@ -344,7 +346,9 @@ export function AppDetailPage({
         ))}
       </nav>
 
-      {tab === "" ? (
+      {tab === "traffic" ? (
+        <Traffic key={name} name={name} />
+      ) : tab === "" ? (
         <LogView
           title="Logs"
           lines={logs.data?.lines}
@@ -462,7 +466,8 @@ function Trouble({
   const showDiagnosticsCopy = diagnosis.kind !== "stopped" && diagnosis.kind !== "no-address";
   const showRollback =
     app.canRollback &&
-    (diagnosis.kind === "crashing" ||
+    (diagnosis.kind === "out-of-memory" ||
+      diagnosis.kind === "crashing" ||
       diagnosis.kind === "crashed" ||
       diagnosis.kind === "unhealthy" ||
       diagnosis.kind === "restarted");
@@ -1021,6 +1026,8 @@ function AppSettings({
   const rawDigestImage = app.image.startsWith("sha256:");
   const canEditImage = !imageInfo.built && !rawDigestImage;
 
+  const [domain, setDomain] = useState("");
+  const sites = usePoll<Site[]>("/api/portal/sites", 60000, undefined, !app.domains?.length);
   const [subdomain, setSubdomain] = useState(app.subdomain);
   const [port, setPort] = useState(app.port ? String(app.port) : "");
   const [image, setImage] = useState(app.image);
@@ -1072,6 +1079,22 @@ function AppSettings({
     );
   };
 
+  const removeDomain = async (host: string) => {
+    const ok = await confirm({
+      title: `Remove ${host}?`,
+      body: (
+        <>
+          <p>The app stays available at its original address. Remove the DNS record separately.</p>
+          {app.requireSignIn ? (
+            <p className="mt-2">Visitors will be signed out on every address for this app.</p>
+          ) : null}
+        </>
+      ),
+      action: "Remove domain",
+      danger: true,
+    });
+    if (ok) await act("remove-domain", { domain: host });
+  };
   const toggleSignIn = async () => {
     if (app.requireSignIn) {
       const ok = await confirm({
@@ -1090,7 +1113,8 @@ function AppSettings({
       body: (
         <>
           <p>
-            This deletes the container, its files and anonymous volumes, and frees{" "}
+            This deletes the container, its files and anonymous volumes, detaches all custom domains
+            and frees{" "}
             {app.url ? (
               <b className="font-medium text-ink">{app.url.replace(/^https?:\/\//, "")}</b>
             ) : (
@@ -1235,6 +1259,91 @@ function AppSettings({
           ) : null}
         </div>
       </Card>
+      <Card title="Custom domains">
+        <div className="space-y-3 p-4">
+          {app.domains?.length ? (
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm text-muted">
+                  Certificates are checked on this server. Verify public DNS separately.
+                </p>
+                <Button onClick={sites.reload} disabled={sites.fetching}>
+                  Recheck certificates
+                </Button>
+              </div>
+              <ErrorNote message={sites.error} onRetry={sites.reload} />
+            </>
+          ) : null}
+          {app.domains?.map((host) => {
+            const site = sites.data?.find((entry) => entry.host === host);
+            return (
+              <div key={host} className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <Address url={"https://" + host} />
+                  <p
+                    className={cx("text-xs", site?.certificate?.valid ? "text-good" : "text-muted")}
+                  >
+                    {sites.fetching
+                      ? "Checking certificate…"
+                      : sites.error
+                        ? "Certificate status unavailable"
+                        : site?.certificate?.valid
+                          ? "Valid HTTPS certificate"
+                          : "HTTPS unverified. Check DNS and retry after Caddy issues the certificate."}
+                  </p>
+                </div>
+                <Button
+                  disabled={!!busy}
+                  aria-label={`Remove ${host}`}
+                  onClick={() => void removeDomain(host)}
+                >
+                  Remove
+                </Button>
+              </div>
+            );
+          })}
+          {app.url?.startsWith("https://") ? (
+            <form
+              className="space-y-3"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (domain.trim() && !busy && (await act("add-domain", { domain }))) {
+                  setDomain("");
+                  sites.reload();
+                }
+              }}
+            >
+              <Field
+                label="Domain name"
+                hint={
+                  "Point an A or AAAA record to this server, or a CNAME to " +
+                  app.url.slice(8) +
+                  ". Caddy sets up HTTPS automatically. Your original address stays active."
+                }
+              >
+                <input
+                  className={inputClass}
+                  value={domain}
+                  onChange={(event) => setDomain(event.target.value)}
+                  placeholder="www.example.com"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                />
+              </Field>
+              <Button
+                type="submit"
+                disabled={!domain.trim() || !!busy}
+                busy={busy === "add-domain"}
+              >
+                Add domain
+              </Button>
+            </form>
+          ) : (
+            <p>Set a base domain and enable TLS to add custom domains.</p>
+          )}
+        </div>
+      </Card>
       <Card title="Access">
         <div className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex min-w-0 items-start gap-3">
@@ -1291,6 +1400,140 @@ function AppSettings({
             {busy === "remove" ? null : <Trash2 className="size-3.5" />}
             Remove app
           </Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+type TrafficStats = {
+  waf: boolean;
+  analytics: boolean;
+  available: boolean;
+  geo: boolean;
+  blockedIps: string[];
+  requests: number;
+  unique: number;
+  forbidden: number;
+  errors: number;
+  top: { ip: string; country: string; requests: number; last: string }[];
+};
+function Traffic({ name }: { name: string }) {
+  const path = "/api/portal/traffic";
+  const { data, error, reload } = usePoll<TrafficStats>(
+    path + "?name=" + encodeURIComponent(name),
+    15000,
+  );
+  const { busy, run, failure } = useAction();
+  const [draft, setDraft] = useState<string>();
+  const save = (patch: Partial<Pick<TrafficStats, "analytics" | "waf" | "blockedIps">>) =>
+    run(
+      "save",
+      async () => {
+        await api(path, { name, ...patch });
+        if (patch.blockedIps) setDraft(undefined);
+        reload();
+      },
+      "Traffic settings saved",
+    );
+  if (!data) return error ? <ErrorNote message={error} onRetry={reload} /> : <Loading />;
+  return (
+    <div className="space-y-4">
+      <ErrorNote message={error || failure?.message} onRetry={reload} />
+      <Card title="Web application firewall">
+        <div className="space-y-3 p-4">
+          <p className="text-muted">
+            Block common probes for private files such as .env and .git, TRACE, TRACK and CONNECT
+            requests, and the addresses below. Uses direct connections. Behind a proxy, blocking its
+            address can block all visitors.
+          </p>
+          <Button disabled={!!busy} onClick={() => void save({ waf: !data.waf })}>
+            {data.waf ? "Disable WAF" : "Enable WAF"}
+          </Button>
+          <Field
+            label="Blocked IPs and CIDR networks"
+            hint="One per line, up to 64. Only enforced when the WAF is on."
+          >
+            <textarea
+              className={inputClass}
+              rows={3}
+              value={draft ?? data.blockedIps.join("\n")}
+              placeholder="192.0.2.1"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+          </Field>
+          <Button
+            disabled={!!busy || draft === undefined}
+            onClick={() => void save({ blockedIps: (draft ?? "").split(/\s+/).filter(Boolean) })}
+          >
+            Save blocklist
+          </Button>
+        </div>
+      </Card>
+      <Card title="Traffic analytics">
+        <div className="space-y-3 p-4">
+          <p className="text-muted">
+            Counts direct connections by IP. The server keeps up to 8,192 requests across apps in
+            memory. Shows up to 24 hours since enabling or restarting. Proxies may hide visitor
+            addresses.
+          </p>
+          <Button
+            disabled={!!busy || (!data.available && !data.analytics)}
+            onClick={() => void save({ analytics: !data.analytics })}
+          >
+            {data.analytics ? "Disable analytics" : "Enable analytics"}
+          </Button>
+          {!data.available && <p>Analytics listener unavailable. Check the p0server journal.</p>}
+          {data.analytics && (
+            <>
+              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  ["Requests", data.requests],
+                  ["Unique IPs", data.unique],
+                  ["403 responses", data.forbidden],
+                  ["Server errors", data.errors],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-lg bg-page p-3">
+                    <dt className="text-xs text-muted">{label}</dt>
+                    <dd className="text-lg font-medium tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="text-xs text-muted">
+                403 includes refusals by the app.{" "}
+                {!data.geo &&
+                  "Add country.mmdb to the server data directory and restart for country codes."}
+              </p>
+              {data.top.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr>
+                        <th>Top IPs</th>
+                        <th>Country</th>
+                        <th>Requests</th>
+                        <th>Last seen</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.top.map((row) => (
+                        <tr key={row.ip} className="border-t border-line">
+                          <td className="py-2 pr-3 font-mono">{row.ip}</td>
+                          <td>{row.country || "—"}</td>
+                          <td>{row.requests}</td>
+                          <td>
+                            <Ago at={row.last} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p>No requests recorded yet.</p>
+              )}
+            </>
+          )}
         </div>
       </Card>
     </div>

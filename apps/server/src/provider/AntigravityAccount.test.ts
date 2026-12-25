@@ -47,13 +47,14 @@ it.effect("names a Google account from the CLI's saved sign-in and stores the em
     yield* TestClock.setTime(at("2026-11-25T12:00:00Z"));
     const profile = yield* fs.makeTempDirectoryScoped();
     yield* writeCliToken(profile, {
-      expiry: "2026-11-26T12:00:00Z",
+      expiry: "2026-11-25T13:00:00Z",
       refreshToken: "refresh",
       email: "paid@example.com",
     });
 
     const state = yield* readAntigravityAccountState(profile, "oauth-personal");
     expect(yield* readAntigravityAccountState(profile, "gemini-api-key")).toEqual(state);
+    expect(state.expiresAt).toBeUndefined();
     expect(state.credentialFingerprint).toMatch(/^[a-f0-9]{64}$/);
     expect(state).toMatchObject({
       email: "paid@example.com",
@@ -78,6 +79,7 @@ it.effect("keeps a lapsed sign-in visible and honest about its expiry", () =>
     yield* writeCliToken(profile, { expiry: "2026-11-25T11:00:00Z" });
 
     const expired = yield* readAntigravityAccountState(profile, "oauth-personal");
+    expect(expired.expiresAt).toBe("2026-11-25T11:00:00Z");
     expect(expired.credentialStatus).toBe("expired");
     expect(expired.canRenew).toBe(true);
     expect(expired.hasSignIn).toBe(true);
@@ -102,6 +104,7 @@ it.effect("treats a refresh token as a live sign-in even after the access token 
     });
     const state = yield* readAntigravityAccountState(profile, "oauth-personal");
     expect(state.credentialStatus).toBe("valid");
+    expect(state.expiresAt).toBeUndefined();
     expect(state.email).toBe("paid@example.com");
 
     // A refresh-only ACP token has no expiry to report.

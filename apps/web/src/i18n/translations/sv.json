@@ -8373,11 +8373,21 @@
   "be9c6f9e4e9bd781": "Gör om till projekt",
   "95862f39fbe2b17d": "Markera som långvarig",
   "05455fa0266978c0": "Återuppta automatiskt avslut",
-  "1f8bf7d711574275": "Tråd",
+  "5d17cc8341b19ee1": "Trådlänk",
   "53f81ff92ff07943": "Tråd-ID",
   "a1e2d4fb940a96bf": "Driftsätt…",
   "875235e18aff9e7e": "Arkivera tråd",
   "22cdd22bba830acc": "Ta bort",
+  "fcdec2506ba52c87": "Organisera",
+  "4412f47232ce48f8": "Lämna över",
+  "1d0c0c1419decff5": "Fäst",
+  "f9849d33b5718e2e": "Lossa",
+  "7e902de2e09b5afc": "Väck",
+  "aefb74928bd5de6a": "Markera som klar",
+  "f80e32a081fb3147": "Markera som ej klar",
+  "73d28359cd450c43": "Byt namn…",
+  "232e5d23fb153493": "Arkivera",
+  "3929694003d683ca": "Ta bort…",
   "6ac6617c5cc58099": "Titelgenereringen misslyckades.",
   "9c3335ce1b33fac4": "Det gick inte att generera om trådens titel",
   "c08c99c7d9ab54c8": [
@@ -9291,6 +9301,7 @@
   "ed9c6eb7c5321dcf": "Bifoga den avbrutna filen igen eller ta bort den",
   "9c1fd8d1616cfe23": "Bifoga de avbrutna filerna igen eller ta bort dem",
   "2221248c726b52db": "Välj minst en modell.",
+  "5e9c35f11c5fc13a": "Manage MCP servers",
   "971b21465081ce11": "Skickar när det är klart",
   "80391d61ed9e0839": "Återuppta tråd",
   "c15fea239e040477": "Öppna inmatningsfältet för att komprimera och skicka",
@@ -9717,12 +9728,12 @@
   "51e0f242bd644054": "Expanderad videoförhandsvisning",
   "3ec8b826fe5d5456": "Expanderad bildförhandsvisning",
   "d9a3a57899d29e65": "Avbryt ritning",
+  "5e042a9c692125e7": "Föregående media",
+  "99a118d99dd0626c": "Rita på bilden",
   "10f12314e3757c24": "Stäng videoförhandsvisningen",
   "1b151e9e571d226f": "Stäng bildförhandsvisningen",
-  "5e042a9c692125e7": "Föregående media",
   "ee904ce2d9eb12e8": "Bilden kunde inte läsas in.",
   "66641d0669ac2b37": "Bilden är inte tillgänglig. Filen kan ha flyttats eller tagits bort.",
-  "99a118d99dd0626c": "Rita på bilden",
   "2b36dc7c5be8ad4e": "Nästa media",
   "49e543f73bb88d18": "Återanslut till den här miljön och öppna mediet igen.",
   "d6b607cda6d4b09c": "Miljön returnerade en ogiltig media-URL.",
@@ -9784,9 +9795,9 @@
   "f857fb59247dda45": "Flytta den här tråden till en annan maskin?",
   "1ad453f8658db1fe": "Den flyttas med sin konversation och sin kod, även ändringar som inte har committats. Den här kopian blir skrivskyddad.",
   "6b2743e5e1d65c18": "Bara den som kan köra agenter på den här datorn kan flytta tråden eller avböja.",
-  "21d0ab2cb7685f9c": "Inte nu",
   "599ad83173ef7607": "Flytta",
   "8d565e4ae2a09706": "Länka och flytta",
+  "21d0ab2cb7685f9c": "Inte nu",
   "7a8be2a02eeeb420": ["Expanderad förhandsvisning av ", ["title"]],
   "d14a69aabac45068": "Zooma ut",
   "f4dee37d2c7da429": "Återställ zoom",
@@ -10278,6 +10289,7 @@
   "5582011065039481": "Agent",
   "d506b798402041ab": "Skicka nu",
   "0a390286be34ef82": "Sparar",
+  "7a2d38e41d2561f0": "Held for editing",
   "aa48b4d278b7fae5": "Redigeras i inmatningsfältet",
   "49414ffb9aed57ab": "Ta bort från kön",
   "2d9e677b5a806ca3": "Skickat av p0code",
@@ -10299,6 +10311,7 @@
   "c7d4c826b797f66a": "Uppdatera p0code-servern i den här miljön för att bläddra bland ärenden.",
   "d11234c744676a1e": ["Visa ", ["label"]],
   "993dcd04611f9571": "Spara säkert",
+  "de2fd52f16be1781": "Also save for this project. New project terminals and scripts can read it. Manage in Project settings.",
   "37369a29116b293b": "Tillbaka till subagenter",
   "c4e024a0269050de": ["Ta bort sidochatten ”", ["title"], "”?"],
   "a64b88f40d61fcbb": "Det här rensar dess konversationshistorik permanent.",
@@ -10782,6 +10795,8 @@
   ],
   "14172f88d51d8511": "Misslyckad",
   "2a61b633ec5035a5": "Inga agenter än",
+  "d11beda88dc3fc1a": "MCP servers",
+  "39692bcaa0481c4a": "Shared server changes apply to all projects on this machine.",
   "46a1f59b084a6fbe": "Startar",
   "9d5919ee08628e3e": "Körs",
   "e5a415ec6e6134ad": "I kö",
@@ -12121,6 +12136,7 @@
   "56d3f4a265db57b9": "Uppdaterar…",
   "17b6d4a362afabc4": "Uppdatera filer",
   "3e7ac644de5ef747": "Sök filer",
+  "fa7de5b27d4622aa": "Öppna i ny flik",
   "c505637f45050dc1": "Öppna förhandsvisning",
   "9b06e8601b5b3727": "Kopiera omnämnande",
   "b0e67819483ba238": "Det gick inte att kopiera omnämnandet",
@@ -12136,6 +12152,7 @@
   "6e121d73fc197357": "Ändra storlek på filutforskaren",
   "d4f11bddd5433567": "Filens lösenord",
   "51cbb1c3dc221ce0": "Lås upp",
+  "8251def45cd3f5ad": "Öppna i panelen",
   "d3712f31ab236465": "Den här filen är inte tillgänglig.",
   "7cf00bd57f039338": "Fil",
   "d78cfeb7477ba03b": "Den här anslutningen kan inte läsa värdens filer.",
@@ -15010,24 +15027,33 @@
   "4b45e056cfaefaf6": "Avfärda från tråden",
   "5f029a6440de2840": "Länkade objekt är inte tillgängliga",
   "f4c3f09d10b451b3": "Trådens miljö är inte tillgänglig.",
-  "7079fde621bea037": [
+  "d2645d42c8609ac7": [
     [
-      "openCount",
+      "count",
       "plural",
       {
-        "one": [["openCount"], " öppen"],
-        "other": [["openCount"], " öppna"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "one": [["linkCount"], " länkad"],
-        "other": [["linkCount"], " länkade"]
+        "one": [["count"], " länkad"],
+        "other": [["count"], " länkade"]
       }
     ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppen"],
+        "other": [["count"], " öppna"]
+      }
+    ]
+  ],
+  "a3d03da7c8b9912e": [
+    "länkad",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "106c1bf3308a8c33": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter",
   "15a560968264b0ed": "Öppna",
@@ -16724,7 +16750,7 @@
   "ebc96318d9b04852": [["name"], " did not start."],
   "3248f7a3dcd616d7": "Deploy a site or app to a Vercel project",
   "7d7eb130a175b4e6": "Deploy to Cloudflare with Wrangler",
-  "b1e3ee0eb47dec79": "Paste the connection line from p0s connect",
+  "0d80936b656f8314": "Klistra in en parkopplingslänk från p0server-panelen",
   "538490d1402d47d4": "Use SSH hosts defined in p0deploy.json",
   "a3efed4046a85a42": ["Run containers on ", ["environment"]],
   "9ab8ff1c4058c0e1": "Connect to your Dokploy dashboard",
@@ -16761,10 +16787,11 @@
   "205bb7d225712243": "Välj kontot som publicerar. Stöder vanliga webbsidor, till exempel en byggd React- eller Vite-webbplats, utan serverkod eller databas.",
   "9b5f32e6a9547723": "Publiceringskonto",
   "83e7fe6401f0176f": "Länka",
-  "aa5120324b362798": "Paste the full p0s connect link for the selected server, or choose Bring your own.",
+  "f8aac1131cd78a4b": "Klistra in länken för den valda servern eller välj en egen server.",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
-  "b108c23ec62ee9d9": "Anslutningsrad från p0s connect",
+  "68f64ee0d9349be2": "Parkopplingslänk eller rad från p0s connect",
+  "e6dc5fe4cc28bfe9": ["Server: ", ["host"]],
   "68ef4fc97532f710": "Åtkomsttoken",
   "cfefe70d8d1f646e": ["Åtkomsttoken för ", ["provider"]],
   "97aeb8aa6a6a52f3": "Team-ID (valfritt)",
@@ -16842,6 +16869,16 @@
   "f78dd5dd78366ead": "Projekt",
   "7f485136a11519ef": "App",
   "f59d5b9846c2a3c6": "Anslut en miljö som kör den här versionen för att driftsätta från den.",
+  "cd8657582c217030": [
+    "Link or enable an account in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Deploy settings"
+    },
+    "."
+  ],
   "f3915c36dd23147f": [
     "Deploys to ",
     {
@@ -16866,16 +16903,6 @@
     }
   ],
   "42ff68458bdb217c": "Inte kopplad till ett driftsättningsmål.",
-  "cd8657582c217030": [
-    "Link or enable an account in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Deploy settings"
-    },
-    "."
-  ],
   "88de3ba4187a7749": "Miljövariabler",
   "d19489304afd8497": [
     "En tråd utan full åtkomst bad att få återställa ",
@@ -18198,6 +18225,9 @@
   "a8f1086a51ee475d": "Ta bort variabel",
   "6c0859dc1af3b156": "Alla agenter får den från T3 Code. Agentens egen konfiguration förblir som den är.",
   "c6441dec648218e1": "Alla agenter i den här miljön får den.",
+  "a00e76330495b01d": "Available to",
+  "93ce5b0466ca1b4c": "All accounts",
+  "a64cd4ce499fb678": "Aktiverad",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Argument, ett per rad",
   "6447d18e36447191": "Rubriker",
@@ -18605,6 +18635,15 @@
   "cd2acbace965052d": "En eller två bokstäver eller siffror.",
   "fc10b8da35c8560e": "Eller klistra in valfri emoji",
   "4051af9bdf152942": "Spara ikon",
+  "90f1e2f21b6e45a3": "Test keys",
+  "91a873e8bb09d6dc": "Stored on this machine for new terminals and actions in this project. Trusted scripts can read and print them. Restart existing terminals after changes.",
+  "44b35526644a4fe0": "Replace",
+  "dde0da569cfe0210": "Test key name",
+  "51187b142a370efb": "Test key value",
+  "5df3ff22d75d2d30": "Secret value",
+  "e3c55a589a37b325": "Add key",
+  "e901ba94d98915dc": "Use an uppercase name like STRIPE_TEST_KEY or TEST_API_TOKEN.",
+  "00d6e08dd1f3649f": "Could not access project test keys. Try again.",
   "bf3283f05a785a2d": "Mapp",
   "e9e59cea46148bff": "Saknas",
   "880416cf8c4578ec": "Det gick inte att lägga till mappen",
@@ -19630,7 +19669,6 @@
   "aceef99b454c3fd2": "Kör kl.",
   "06c1387ed52a09c7": "på",
   "c252355a8f2e8f2d": "Kör var",
-  "a64cd4ce499fb678": "Aktiverad",
   "a8fad08ceff4e04f": "Inaktiverade uppgifter sparas men körs inte.",
   "defe064067aaf23a": "Sparad hemlighet, ange ett nytt värde för att ersätta den",
   "baae238d32303934": "Inte angiven",
@@ -19898,6 +19936,7 @@
   "707775b217e0ff0b": "Kortkommando för att skicka",
   "606a5e428d8689d7": "Beteende för uppföljningar",
   "a31a6194d7041928": "Öppna subagenter och sidochattar i",
+  "fef3b2a44c4bbc0f": "Öppna fillänkar i",
   "9ef3a733ac26bb62": "Verktygsanrop i chatten",
   "a9790e6e86fd66cb": "Uppläsningar för skärmläsare",
   "b885cead8901c361": "Fönstertitel för skärmläsare",
@@ -19984,6 +20023,10 @@
   "18b71ad624469523": "Återställ var subagenter och sidochattar öppnas till standard",
   "8467ff4782eb3d00": "Sidopanel",
   "2843b5e02c1d158e": "Huvudvy",
+  "43101688c1b8ad39": "Fillänkar",
+  "f1cf825eb937c677": "Var en fil öppnas när du klickar på den i chatten. Dialogrutan lämnar sidopanelen som den är.",
+  "39e88767c80a4321": "Återställ var fillänkar öppnas till standard",
+  "50abca311e4884c6": "Dialogruta",
   "67ade6d93560c517": "Skärmläsare",
   "f81a46ae2bdf1781": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
   "d9507e2ba61f5d8a": "Återställ verktygsanrop i chatten till standard",
@@ -20084,6 +20127,7 @@
   "c711b55bc1500f08": "Styr om",
   "e79128045796685d": "Sidopanel",
   "d81dc62319ba223e": "Huvudvy",
+  "fd95adc37a0f38d4": "Dialogruta",
   "54139af0114a2729": "Rött och grönt (standard)",
   "8d4a851d370639e4": "Blått och orange",
   "b1d7c1ea891b7db5": "Utfällda",
@@ -20389,6 +20433,21 @@
     },
     " är den här gatewayen."
   ],
+  "c13bd0449f147474": "GitHub owner/repo or absolute folder",
+  "315aee46c0290fe2": "Skill source",
+  "c0fb7f23cb90dd07": ["Check skills on ", ["machine"]],
+  "1fe4639e50fea576": "Check for new and updated skills",
+  "0475363ab0dea4b0": "New",
+  "6d5fe0f3ed0e8102": "Shared skills",
+  "9a113d8ebaf71bc9": "Install only trusted skills. One switch controls the default Claude and Codex skill folders on this machine. Start a fresh session after changes.",
+  "38dc18a023d29ca8": "Find skills",
+  "94ed346aa788f4ed": "Scan package skills",
+  "10f172b560fd1441": "For TanStack Intent, enter a project folder to scan its installed packages for skills.",
+  "2ec4d301c183948c": "Installed skills",
+  "f76e18a67a7289a6": "Checking skills…",
+  "16d2f0c5a8c262a3": "No matching skills.",
+  "558dda482079e018": "Name conflict",
+  "56d8a0d7d6c7c76b": "Install selected skills",
   "aea955d43377a7fc": "Kontrollerar ögonblicksbilder…",
   "47c140553625f808": "Stöds inte på den här plattformen.",
   "b86ef3ff81126e2d": "Slå på detta för att konfigurera ögonblicksbilder.",
@@ -21531,6 +21590,7 @@
   "df44fd2648fe2216": "Körs på den här datorn; agenter startar den själva.",
   "09d6c6076ef8326d": "Okrypterad HTTP till en annan dator; p0code skickar ingen inloggning dit.",
   "87f474254f5564fe": "Avstängd i inställningarna.",
+  "7595d46632ab127d": "Provider account",
   "d7bf7c4fdd617190": "Kontrollerar dina MCP-servrar …",
   "0b5843cf39b250c2": "Kunde inte kontrollera dina MCP-servrar",
   "91024f68f8908901": "Inga MCP-servrar",
@@ -21552,7 +21612,7 @@
   "7d15dc75ec276b91": "Läser dina agenters konfigurationer …",
   "14f96c8b70800339": "Det gick inte att läsa dina agenters konfigurationer",
   "afa0931235ed3081": "Inga MCP-servrar hittades",
-  "4002187b09b9de57": "Varken Claude, Codex, Grok Build, Kiro, Antigravity eller fx anger någon i sin konfiguration.",
+  "fb3fea124563ee81": "Varken Claude, Codex, OpenCode, Grok Build, Kiro, Antigravity eller fx anger någon i sin konfiguration.",
   "3a47c1420ef44a91": "Alla agenter",
   "e9f4c03a60bb16e0": "Från",
   "1c5d25b5c3efcf91": "SSE-transport",
@@ -22050,6 +22110,7 @@
   "6aa85bf2d9d5f5e1": "enter retur command ctrl flera rader prompt ny rad inmatningsfält",
   "f4746c09bca05263": "kö styr om pågående omgång skicka standardbeteende inmatningsfält",
   "638e14382e89a758": "subagent sidochatt länkad tråd klick högerpanel sidopanel huvudvy kommando ctrl mittenklick",
+  "9c14669e3cb7e075": "klick fil sökväg chip förhandsvisning dialogruta popup modal högerpanel sidopanel",
   "dc537c6650e2c7b3": "installerade cli versioner nyare tillgänglig codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "återuppta pågående aktiv avbrutet arbete omstart starta om dator krasch skrivbord uppdatering automatiskt",
   "613eaeb9848690c9": "caffeinate viloläge förhindra håll vaken ström laptop lock förhindra",
@@ -22100,7 +22161,7 @@
   "ba742ef27be1950e": "Intervall för hälsokontroll",
   "17705d2a5c2f4986": "uppdatera tillgänglighet versioner autentiseringsstatus modeller bakgrundskontroller sekunder av",
   "d0a704131bf21945": "verktyg tools mcp server lägg till redigera ta bort logga in logga ut oauth gateway koppling token återkalla",
-  "152ac21fae301582": "importera mcp servrar claude codex grok cursor kiro antigravity konfiguration",
+  "fe104b5de30b3ba4": "importera mcp servrar claude codex opencode grok cursor kiro antigravity konfiguration",
   "9218dce2812c9f0d": "tillåt inaktivera aktivera öppna styr förhandsvisning verktyg sessioner projekt åsidosätt",
   "81aca3de1b2118ca": "enhetsvärdar ssh fjärr mac mini identitet nyckel anslutning eas expo moln simlock pool gateway lokala simulatorer",
   "13af20be1cca2a7e": "Agenter kan använda enheter",
@@ -22383,7 +22444,6 @@
       }
     ]
   ],
-  "4eee0e126aaba815": "Stäng aviseringen Väckt",
   "2e39e8c8279662d7": "Väck tråden nu",
   "a8f30f631e2b010e": "Väntar på synkronisering med sin miljö",
   "374dac09151d4578": "Väntar",
@@ -22405,7 +22465,6 @@
   "b0b811c800c8af57": "Lossa tråd",
   "4851fe12e61ec84b": "Stäng aviseringen Väckt",
   "4fca00950ff1db87": "Genererar om titeln",
-  "6bf3499c98fc67f2": "Väckt",
   "467c8192b9726ba6": "Markera tråden som ej klar",
   "9e8470dfcf1004d6": "Markera tråden som klar",
   "a50ebf873ed7e8af": [
@@ -22516,6 +22575,7 @@
   "bd552766bcbbe3b3": "Skrivbordsapp",
   "8d3523b4fafff051": "Distributionsservrar",
   "d34613bf880c6c24": "Inget att uppdatera",
+  "e4dcbd093869fce0": "Granska uppdateringar",
   "9f1635a2f4fa4dad": [
     [
       "count",
@@ -22591,9 +22651,8 @@
       }
     }
   ],
-  "3d9a2f6b9c114039": "Leverantörer",
-  "f4baf8deafbb227d": "Överhoppad",
   "f938bb483eb3d189": "startar om sist",
+  "f4baf8deafbb227d": "Överhoppad",
   "b9e0dc38b63f7fb2": "uppdatera p0code på den datorn",
   "4a537961b4c9ed6d": "inte ansluten",
   "b65827a0bb2842d9": "behöver uppdateras manuellt",
@@ -22985,6 +23044,7 @@
   "9be2f7b6831b596e": "Token per typ",
   "c29302a15d3678f6": "Kostnad per hastighet",
   "aba7794d3615402e": [["tokens"], " token har inget känt pris"],
+  "3d9a2f6b9c114039": "Leverantörer",
   "bdd13272e8285146": "Ange pris",
   "0d636809b805bdd5": [
     "Premium",

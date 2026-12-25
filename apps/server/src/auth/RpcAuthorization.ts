@@ -30,6 +30,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
+  AuthStandardClientScopes,
   AuthTerminalReadScope,
   type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
@@ -168,6 +169,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.workflowsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsAbout]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsGetDefinition]: AuthFilesystemReadScope,
+  [WS_METHODS.secretsProjectKeys]: AuthProvidersManageScope,
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
 
   // Delivery logs hold request bodies, so they need the same scope as the URL.
@@ -405,6 +407,11 @@ export const requiredScopesForRpcCall = (
     ];
   }
   if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);
+  // Automatic T3 Connect pairing hands back a standard full-access pairing credential for the
+  // target environment, so a caller may only ask for it while already holding that access.
+  if (method === WS_METHODS.t3ConnectPair) {
+    return [...AuthStandardClientScopes, AuthRelayConfigureScope];
+  }
   // Checking unsaved provider settings names an endpoint the caller has not saved: a manager's call.
   if (method === WS_METHODS.serverListTextGeneratorModels) {
     const input = decodeListTextGeneratorModelsInput(payload);
@@ -423,11 +430,10 @@ export const requiredScopesForRpcCall = (
   }
   // A reference answer has the server read a secret the caller names, as a saved reference does.
   // Typed values can use any field names, so the answer's type decides, not its shape.
-  if (
-    method === WS_METHODS.secretsAnswerRequest &&
-    decodeSecretRequestAnswer(payload).answer.type === "reference"
-  ) {
-    return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+  if (method === WS_METHODS.secretsAnswerRequest) {
+    const { answer } = decodeSecretRequestAnswer(payload);
+    if (answer.type === "reference" || ("saveForProject" in answer && answer.saveForProject))
+      return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
   }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));

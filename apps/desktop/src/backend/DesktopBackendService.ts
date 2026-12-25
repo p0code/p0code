@@ -48,6 +48,8 @@ const LEGACY_HEALTH_PATH = "/.well-known/t3/environment";
 const HEALTH_PROBE_TIMEOUT = Duration.seconds(1);
 const SERVICE_START_WAIT_TIMEOUT = Duration.seconds(30);
 const SERVICE_START_POLL_INTERVAL = Duration.millis(200);
+const STILL_SHUTTING_DOWN_MESSAGE =
+  "The local backend service is still shutting down. Try again in a moment.";
 const COMMAND_TIMEOUT = Duration.seconds(15);
 // p0d gives its Node sidecar up to 10 seconds to stop before it exits itself.
 const P0D_STOP_GRACE = Duration.seconds(15);
@@ -1290,6 +1292,18 @@ export function makeLegacyNodeServiceDriver(
       url,
     );
 
+  // A stopping server holds the home's lock until it exits.
+  const killAndAwaitExit = (pid: number) =>
+    killProcess(pid).pipe(
+      Effect.andThen(
+        isProcessAlive(pid).pipe(
+          Effect.repeat({ until: (alive) => !alive, schedule: Schedule.spaced(pollInterval) }),
+        ),
+      ),
+      Effect.timeoutOption(waitTimeout),
+      Effect.map(Option.isSome),
+    );
+
   // Only the ready file names our service; probing a default port would adopt any server there.
   const readOwnService = Effect.gen(function* () {
     const readyFile = yield* readReadyFileFromDisk(input.fileSystem, input.readyFilePath);
@@ -1459,17 +1473,19 @@ export function makeLegacyNodeServiceDriver(
     const own = yield* readOwnService;
     // A dead service's recorded pid may since belong to an unrelated process.
     const pid = Option.isSome(own) ? (own.value.readyFile?.pid ?? null) : null;
-    if (pid !== null) {
-      yield* killProcess(pid);
+    if (pid === null) return;
+    // Its ready file is how a later launch recognizes it, so the file outlives a failed stop.
+    if (!(yield* killAndAwaitExit(pid))) {
+      return yield* new BackendServiceDriverError({
+        operation: "stop",
+        message: STILL_SHUTTING_DOWN_MESSAGE,
+      });
     }
     yield* input.fileSystem.remove(input.readyFilePath, { force: true }).pipe(Effect.ignore);
   });
 
-  const restart: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = Effect.gen(
-    function* () {
-      yield* stop.pipe(Effect.ignore);
-      return yield* start;
-    },
+  const restart: Effect.Effect<BackendServiceInfo, BackendServiceDriverError> = stop.pipe(
+    Effect.andThen(start),
   );
 
   // Only ever upward, and only between real versions: an older app, or a label that does not
@@ -1496,17 +1512,11 @@ export function makeLegacyNodeServiceDriver(
         from: version,
         to: input.version,
       });
-      yield* killProcess(pid);
-      // It holds the home's lock until it exits. The new one overwrites the ready file.
-      const exited = yield* isProcessAlive(pid).pipe(
-        Effect.repeat({ until: (alive) => !alive, schedule: Schedule.spaced(pollInterval) }),
-        Effect.timeoutOption(waitTimeout),
-        Effect.map(Option.isSome),
-      );
-      if (!exited) {
+      // The new one overwrites the ready file.
+      if (!(yield* killAndAwaitExit(pid))) {
         return yield* new BackendServiceDriverError({
           operation: "replaceOutdated",
-          message: "The older local backend is still shutting down. Reopen p0code in a moment.",
+          message: STILL_SHUTTING_DOWN_MESSAGE,
         });
       }
       return yield* start;
@@ -1559,6 +1569,11 @@ export class DesktopBackendService extends Context.Service<
     readonly controlService: (
       action: DesktopBackendAction,
     ) => Effect.Effect<void, BackendServiceDriverError>;
+    /**
+     * Stops the Node service this app started for this home, and waits for it to exit. It only
+     * answers to this app's secret, so another server is never stopped.
+     */
+    readonly stopOwnNodeService: Effect.Effect<void, BackendServiceDriverError>;
     /**
      * After the saved connection list is lost, adopt a local p0d/service that is already serving
      * this home instead of starting another backend over it.
@@ -1654,7 +1669,8 @@ export const make = Effect.gen(function* () {
   // A Node service an earlier version ran for local-service mode holds this home's lock, which
   // would stop p0d's sidecar from starting. It only answers to its own secret, so this never
   // stops anything else.
-  const stopLegacyNodeService = Effect.gen(function* () {
+  const stopOwnNodeService = Effect.gen(function* () {
+    // Without a ready file there is nothing to stop, and no reason to create the service secrets.
     if (
       !(yield* fileSystem
         .exists(legacyServiceReadyFilePath)
@@ -1681,8 +1697,8 @@ export const make = Effect.gen(function* () {
       pickPort: () => Effect.succeed(DEFAULT_SERVICE_PORT),
     });
     yield* logServiceInfo("stopping the Node backend service an earlier version started");
-    yield* legacy.stop.pipe(Effect.ignore);
-  });
+    yield* legacy.stop;
+  }).pipe(Effect.withSpan("desktop.backendService.stopOwnNodeService"));
 
   const p0dListenAddress = Effect.gen(function* () {
     if (Option.isNone(serverExposure)) {
@@ -1792,7 +1808,7 @@ export const make = Effect.gen(function* () {
       httpClient,
       child: p0dChild,
       version: environment.appVersion,
-      beforeStart: stopLegacyNodeService,
+      beforeStart: stopOwnNodeService.pipe(Effect.ignore),
     });
   });
 
@@ -1969,6 +1985,7 @@ export const make = Effect.gen(function* () {
     getStatus,
     updateConfig,
     controlService,
+    stopOwnNodeService,
     reattachLocalEnvironment,
   });
 });
@@ -2010,6 +2027,7 @@ export const layerTest = (
       controlService: Effect.fn("DesktopBackendService.controlService")(function () {
         return logServiceWarning("controlService called on DesktopBackendService.layerTest");
       }),
+      stopOwnNodeService: Effect.void,
       reattachLocalEnvironment: Effect.succeed(false),
       ...overrides,
     }),

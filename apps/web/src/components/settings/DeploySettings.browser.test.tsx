@@ -334,6 +334,7 @@ vi.mock("../../state/environments", async (importOriginal) => ({
 vi.mock("../../state/entities", () => ({
   useProfileProjects: <T,>(projects: ReadonlyArray<T>) => projects,
   useProjects: () => [
+    { id: "scratch", environmentId: ENV, title: "No project", isScratch: true, archivedAt: null },
     {
       id: PROJECT,
       environmentId: ENV,
@@ -432,6 +433,37 @@ const dockerProvider = (running: boolean): DeployOverview["providers"][number] =
 });
 
 describe("DeploySettingsPanel", () => {
+  it("shows the p0server hostname but masks the one-time code and submits the pairing link", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("p0server"),
+          label: "Your server (p0server)",
+          icon: null,
+          running: true,
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("radio", { name: "Your server (p0server)" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Next with/ }));
+    const field = dialog.getByLabelText("Pairing link or p0s connect line");
+    const token = "https://panel.example.com/#pair=ABCD-EFGH-JKLM";
+    await userEvent.fill(field, token);
+    await expect.element(field).toHaveAttribute("type", "password");
+    await expect.element(dialog.getByText("Server: panel.example.com")).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "link",
+      input: { pluginId: "p0server", token },
+    });
+  });
+
   it("shows an empty state and keeps unavailable providers in the picker", async () => {
     setup(EMPTY_OVERVIEW);
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
@@ -1274,6 +1306,7 @@ describe("DeploySettingsPanel", () => {
       router: "/settings/deploy",
     });
     await userEvent.click(page.getByRole("combobox", { name: "Choose project" }));
+    await expect.element(page.getByRole("option", { name: "No project" })).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("option", { name: "Acme Web" }));
     await expect.element(page.getByTestId("deploy-existing-targets")).toBeVisible();
     expect(mocks.commandCalls.map((call) => call.name)).not.toContain("start");
@@ -1345,6 +1378,59 @@ describe("DeploySettingsPanel", () => {
     expect(page.getByRole("button", { name: "Env vars" }).elements()).toHaveLength(0);
   });
 
+  it("drops the hidden folder and outside-project permission when switching back to Git", async () => {
+    setup();
+    await using _screen = await render(
+      <DeploySettingsPanel preselect={{ projectId: PROJECT, branch: "feature" }} />,
+      { router: "/settings/deploy" },
+    );
+    const dialog = page.getByRole("dialog");
+    const source = dialog.getByRole("combobox", { name: /Source/ });
+    await userEvent.click(source);
+    await userEvent.click(page.getByRole("option", { name: "Local build" }));
+    await userEvent.fill(dialog.getByPlaceholder("Project root"), "../other");
+    await userEvent.click(dialog.getByRole("checkbox"));
+    await userEvent.click(source);
+    await userEvent.click(page.getByRole("option", { name: "Git branch" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Deploy" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "start",
+      input: {
+        projectId: PROJECT,
+        accountId: "acc-biz",
+        environment: "production",
+        sourceKind: "git",
+        branch: "feature",
+      },
+    });
+  });
+
+  it("uses the project root and omits the Git branch when clearing a mapped local folder", async () => {
+    setup({
+      ...OVERVIEW,
+      mappings: { [PROJECT]: { ...OVERVIEW.mappings[PROJECT]!, directory: "apps/web" } },
+    });
+    await using _screen = await render(
+      <DeploySettingsPanel preselect={{ projectId: PROJECT, branch: "feature" }} />,
+      { router: "/settings/deploy" },
+    );
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("combobox", { name: /Source/ }));
+    await userEvent.click(page.getByRole("option", { name: "Local build" }));
+    await userEvent.fill(dialog.getByPlaceholder("Project root"), "");
+    await userEvent.click(dialog.getByRole("button", { name: "Deploy" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "start",
+      input: {
+        projectId: PROJECT,
+        accountId: "acc-biz",
+        environment: "production",
+        sourceKind: "local-build",
+        directory: ".",
+      },
+    });
+  });
+
   it("passes accountId on deploy and shows approval gating for non-full-access threads", async () => {
     setup();
     await using _screen = await render(
@@ -1370,6 +1456,71 @@ describe("DeploySettingsPanel", () => {
       },
     });
     await expect.element(dialog.getByRole("button", { name: "Approve and deploy" })).toBeVisible();
+  });
+
+  it("shows scratch approvals and rolls back only the deployment’s own thread", async () => {
+    const scratch = ProjectId.make("scratch");
+    setup({
+      ...OVERVIEW,
+      mappings: {
+        [scratch]: {
+          projectId: scratch,
+          accountId: "acc-biz",
+          targetKind: "docker-app",
+          targetId: "scratch",
+          targetName: "scratch",
+          defaultEnvironment: "production",
+        },
+      },
+      approvals: [
+        {
+          id: "appr-queue-1",
+          projectId: scratch,
+          pluginId: PluginId.make("p0server"),
+          accountId: "acc-biz",
+          targetName: "acme-web",
+          environment: "production",
+          branch: "main",
+          directory: "/work/acme",
+          threadId: THREAD,
+          requestedAt: "2026-11-27T02:00:00.000Z",
+        },
+      ],
+      deployments: [
+        {
+          pluginId: PluginId.make("p0server"),
+          accountId: "acc-biz",
+          deploymentId: "dpl-1",
+          projectId: scratch,
+          threadId: THREAD,
+          targetKind: "docker-app",
+          targetName: "acme-web",
+          environment: "production",
+          branch: "main",
+          url: "https://acme.vercel.app",
+          state: "ready",
+          createdAt: "2026-11-27T01:00:00.000Z",
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Approve and deploy" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "decideApproval",
+      input: { approvalId: "appr-queue-1", approve: true },
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Roll back" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "rollback",
+      input: { projectId: scratch, threadId: THREAD },
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Logs" }));
+    await expect.element(page.getByText(/Deployment ready/)).toBeVisible();
   });
 
   it("preserves approval queue, deployment logs, and rollback workflows", async () => {

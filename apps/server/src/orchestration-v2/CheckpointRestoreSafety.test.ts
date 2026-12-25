@@ -118,6 +118,7 @@ it.effect.each([
           Layer.mock(ProjectionStoreV2)({
             getThread: () => Effect.succeed(projection.thread),
             getCheckpointRollbackContext: () => Effect.succeed(projection),
+            getCheckpointScopeCwds: () => Effect.succeed(new Map()),
             getShellSnapshot: () =>
               Effect.succeed({
                 schemaVersion: 1,
@@ -209,6 +210,7 @@ it.effect("lets rollback recreate a worktree storage cleanup removed", () =>
         fileSystem,
         path,
         projections: {
+          getCheckpointScopeCwds: () => Effect.succeed(new Map()),
           getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
         } as never,
         projects: {} as never,
@@ -255,6 +257,7 @@ it.effect("counts a task folder's repository worktrees as part of what a restore
           fileSystem,
           path,
           projections: {
+            getCheckpointScopeCwds: () => Effect.succeed(new Map()),
             getShellSnapshot: () => Effect.succeed({ threads: [other], archivedThreads: [] }),
             getCheckpointContext: () => Effect.succeed({ checkpointScopes: [] }),
             getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
@@ -265,6 +268,47 @@ it.effect("counts a task folder's repository worktrees as part of what a restore
 
     assert.isTrue(yield* isolated([]));
     assert.isFalse(yield* isolated([path.join(named, "web")]));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("counts another thread's checkpoint scope folders as shared", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const parent = yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-v2-restore-scope-cwd-" }),
+    );
+    const restored = path.join(parent, "restored");
+    const otherWorktree = path.join(parent, "other");
+    yield* fileSystem.makeDirectory(restored);
+    yield* fileSystem.makeDirectory(otherWorktree);
+    const otherId = ThreadId.make("restore-scope-cwd-other");
+    const other = {
+      id: otherId,
+      projectId: ProjectId.make("restore-project"),
+      worktreePath: otherWorktree,
+      deletedAt: null,
+      activeRunId: null,
+      lineage: {},
+    };
+    const check = (scopes: ReadonlyArray<{ cwd: string }>) =>
+      isCheckpointRestoreIsolated(
+        { id: ThreadId.make("restore-scope-cwd"), worktreePath: restored },
+        { cwd: restored },
+        null,
+        {
+          fileSystem,
+          path,
+          projections: {
+            getShellSnapshot: () => Effect.succeed({ threads: [other], archivedThreads: [] }),
+            getCheckpointScopeCwds: () => Effect.succeed(new Map([[otherId, scopes]])),
+            getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
+          } as never,
+          projects: {} as never,
+        },
+      );
+    assert.isTrue(yield* check([]));
+    assert.isFalse(yield* check([{ cwd: restored }]));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -303,6 +347,7 @@ it.effect.each([
           fileSystem,
           path,
           projections: {
+            getCheckpointScopeCwds: () => Effect.succeed(new Map()),
             getShellSnapshot: () => Effect.succeed({ threads: [sideChat], archivedThreads: [] }),
             getThreadRecords: () =>
               Effect.succeed({
@@ -403,6 +448,7 @@ it.effect.each([
         ? [child, ancestor]
         : [child];
     const projections = {
+      getCheckpointScopeCwds: () => Effect.succeed(new Map()),
       getShellSnapshot: () =>
         Effect.succeed({
           threads: children,
@@ -567,6 +613,7 @@ it.effect(
             Layer.mock(ProjectionStoreV2)({
               getThread: () => Effect.succeed(projection.thread),
               getCheckpointRollbackContext: () => Effect.succeed(projection),
+              getCheckpointScopeCwds: () => Effect.succeed(new Map()),
               getShellSnapshot: () =>
                 Effect.succeed({
                   schemaVersion: 1,

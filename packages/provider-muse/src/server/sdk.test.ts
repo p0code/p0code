@@ -91,9 +91,7 @@ describe("Muse SDK host", () => {
         command: "/custom/muse",
         cwd: "/workspace",
         args:
-          mode === "full-access"
-            ? ["serve", "--trust-workspace", "--disable-sandbox"]
-            : ["serve", "--trust-workspace"],
+          mode === "full-access" ? ["serve", "--trust-workspace", "--disable-sandbox"] : ["serve"],
       });
       expect(museApprovalMode(mode)).toBe(mode === "full-access" ? "allowAll" : "promptUnmatched");
       fake.startup.resolve(fake.ready);

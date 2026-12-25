@@ -87,8 +87,11 @@ const TargetErrorBody = Schema.Struct({ code: Schema.optional(Schema.String) });
 /** Whether `httpBaseUrl` answers as `environmentId`: the descriptor read any client makes first. */
 export const answersAs = Effect.fn("bridge.answersAs")(
   function* (httpBaseUrl: string, environmentId: string) {
+    const url = new URL("/.well-known/t3/environment", httpBaseUrl);
+    // The relay supplies this address, and a pairing credential goes to it next.
+    if (url.protocol !== "https:") return false;
     const client = yield* HttpClient.HttpClient;
-    const response = yield* client.get(new URL("/.well-known/t3/environment", httpBaseUrl));
+    const response = yield* client.get(url);
     const descriptor = yield* HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)(
       response,
     );

@@ -54,7 +54,7 @@ func (s *Server) ownerSession(ctx context.Context) (*auth.Session, *auth.Error) 
 	s.owner.mu.Lock()
 	defer s.owner.mu.Unlock()
 	if s.owner.session != nil {
-		ok, err := s.auth.StillValid(s.owner.session)
+		ok, _, err := s.auth.WatchSession(s.owner.session).Valid(0)
 		if err != nil {
 			s.cfg.Logger.Printf("session check failed: %v", err)
 		}

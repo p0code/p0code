@@ -153,6 +153,20 @@ func (h *Home) Revoke(t testing.TB, sessionID string) {
 	}
 }
 
+// Expire moves a session's expiry into the past.
+func (h *Home) Expire(t testing.TB, sessionID string) {
+	t.Helper()
+	h.ExpireAt(t, sessionID, time.Now().Add(-time.Second))
+}
+
+// ExpireAt sets a session's expiry.
+func (h *Home) ExpireAt(t testing.TB, sessionID string, at time.Time) {
+	t.Helper()
+	if _, err := h.db.Exec(`UPDATE auth_sessions SET expires_at = ? WHERE session_id = ?`, iso(at), sessionID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Sign produces "<base64url claims>.<base64url HMAC-SHA256>", the legacy token format.
 func (h *Home) Sign(claims map[string]any) string {
 	payload, _ := json.Marshal(claims)

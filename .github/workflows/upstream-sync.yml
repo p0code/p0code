@@ -44,13 +44,14 @@ jobs:
           git switch -C "$BRANCH"
           start=$(git rev-parse HEAD)
           scripts/upstream-sync.sh "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
           [ "$(git rev-parse HEAD)" != "$start" ] || exit 0
           git push --force-with-lease origin "$BRANCH"
           echo "pushed=true" >>"$GITHUB_OUTPUT"
-          cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
           # Needs "Allow GitHub Actions to create and approve pull requests" in the repo settings.
           if ! gh pr create --base main --head "$BRANCH" \
             --title "Upstream T3 Code fixes ($(date -u +%F))" --body-file "$RUNNER_TEMP/report.md"; then
+            echo "::warning::PR creation failed. Review $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH"
             echo "Open the PR by hand: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH" >>"$GITHUB_STEP_SUMMARY"
           fi
 
@@ -72,6 +73,9 @@ jobs:
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
+        with:
+          # Nobody has reviewed this code, and release jobs restore what this branch could save.
+          cache: "false"
 
       - name: Typecheck
         run: pnpm run typecheck

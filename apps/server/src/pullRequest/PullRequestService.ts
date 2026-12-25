@@ -459,7 +459,12 @@ function nextListCursor(
   cursorAdvance = delivered.length,
   resumeAfter?: string,
 ): string | null {
-  if (fetched.length === 0) return null;
+  if (fetched.length === 0) {
+    // A host that filters rows itself can empty a whole slice and still have a place to resume.
+    if (resumeAfter === undefined) return null;
+    const boundary = previous?.updatedBefore ?? "1970-01-01T00:00:00.000Z";
+    return listCursorAt(previous, boundary, fetched, cursorAdvance, resumeAfter);
+  }
   // Use all fetched rows: a slice containing only duplicates must still advance to older rows.
   const oldest = fetched.reduce((left, right) => (right.updatedAt < left.updatedAt ? right : left));
   return listCursorAt(previous, oldest.updatedAt, fetched, cursorAdvance, resumeAfter);
@@ -738,6 +743,7 @@ function withRateLimitBackoff(
 }
 
 const FILTER_OPTIONS_LIMIT = 100;
+const compareFilterOptionKeys = new Intl.Collator(undefined, { sensitivity: "base" }).compare;
 
 /**
  * Exact matches first, then names that begin with the query, then the rest, so a short query
@@ -762,10 +768,10 @@ function rankFilterOptions<A>(
     }
   }
   const rank = (item: A) => {
+    if (query.length === 0) return 0;
     const texts = input
       .textsOf(item)
       .flatMap((text) => (text ? [foldPullRequestCompletionSearch(text)] : []));
-    if (query.length === 0) return 0;
     if (texts.includes(query)) return 0;
     if (texts.some((text) => text.startsWith(query))) return 1;
     if (texts.some((text) => text.includes(query))) return 2;
@@ -779,9 +785,7 @@ function rankFilterOptions<A>(
     .toSorted(
       (left, right) =>
         left.score - right.score ||
-        (input.hostOrder === true
-          ? 0
-          : left.key.localeCompare(right.key, undefined, { sensitivity: "base" })),
+        (input.hostOrder === true ? 0 : compareFilterOptionKeys(left.key, right.key)),
     );
   return {
     items: ranked.slice(0, FILTER_OPTIONS_LIMIT).map(({ item }) => item),
@@ -2202,6 +2206,15 @@ export const make = Effect.gen(function* () {
 
   const detailUncached: PullRequestService["Service"]["detail"] = (input) =>
     requireProject(input).pipe(
+      // This read's answer is held for the detail TTL, so it has to be the host's: a provider's
+      // own copy can be nearly as old again, kept warm by the checks reads that share it.
+      Effect.tap(
+        (project) =>
+          project.api.forgetChangeRequestReads?.({
+            repository: project.repository,
+            number: input.number,
+          }) ?? Effect.void,
+      ),
       Effect.flatMap((project) =>
         Effect.all(
           [
@@ -4532,6 +4545,9 @@ export const make = Effect.gen(function* () {
     // change request reached through another repository, and no epoch may move until those
     // reads are gone, or a reader in between keeps the old one under the new epoch.
     yield* forgetProviderReads();
+    // The epochs below move only this project's repositories, and the pull request a turn
+    // edited with the host's CLI can be in any other, also one this project has no remote for.
+    yield* Cache.invalidateAll(detailCache);
     const indexFresh = yield* isWorkspaceRepoIndexFresh();
     const affectedProjectIds = new Set<ProjectId>([projectId]);
     const repositories: Array<PullRequestRefreshRepository> = [];

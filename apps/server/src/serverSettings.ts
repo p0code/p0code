@@ -547,7 +547,10 @@ function readMcpServerSnippet(entry: unknown): unknown {
           ...(sensitive && { sensitive }),
         }))
       : values;
-  const enabled = "enabled" in entry ? { enabled: entry.enabled } : {};
+  const enabled = {
+    ...("enabled" in entry ? { enabled: entry.enabled } : {}),
+    ...("providerInstanceId" in entry ? { providerInstanceId: entry.providerInstanceId } : {}),
+  };
   if (typeof entry.command === "string") {
     const { args, env } = entry;
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };

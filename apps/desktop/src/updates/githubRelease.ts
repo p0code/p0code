@@ -72,11 +72,14 @@ export function verifyChecksum(actual: string, expected: string): void {
     );
 }
 
+// Under the 24-hour poll, whose first turn comes 15 seconds short of a day after the startup check.
+const BACKGROUND_CHECK_MIN_AGE_MS = 23 * 60 * 60 * 1000;
+
 export function shouldCheckInBackground(lastCheck: number | null, now: number): boolean {
   return (
     lastCheck === null ||
     !Number.isFinite(lastCheck) ||
-    now - lastCheck >= 24 * 60 * 60 * 1000 ||
+    now - lastCheck >= BACKGROUND_CHECK_MIN_AGE_MS ||
     now < lastCheck
   );
 }

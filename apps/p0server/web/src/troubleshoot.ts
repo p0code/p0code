@@ -57,6 +57,7 @@ export interface AppDiagnosis {
   hints: string[];
   logExcerpt: string[];
   kind:
+    | "out-of-memory"
     | "missing"
     | "crashing"
     | "crashed"
@@ -95,6 +96,19 @@ export function diagnoseApp(
     .filter((line) => line.trim())
     .slice(-5);
 
+  if (app.oomKilled && ["dead", "exited", "restarting"].includes(app.state)) {
+    return {
+      kind: "out-of-memory",
+      tone: "bad",
+      title: app.name + " ran out of memory",
+      summary: "Docker reported that the operating system killed the app under memory pressure.",
+      hints: [
+        "Check available memory on the host and the container's memory limit.",
+        "Review memory usage during startup and reduce worker count if needed.",
+      ],
+      logExcerpt,
+    };
+  }
   if (app.state === "dead") {
     return {
       kind: "missing",
@@ -240,9 +254,8 @@ export function buildDiagnosticsReport(
   if (status?.exitCode !== null && status?.exitCode !== undefined) {
     lines.push(`Exit code: ${status.exitCode}`);
   }
-  if (status?.error) {
-    lines.push(`Docker error: ${status.error}`);
-  }
+  if (app.oomKilled) lines.push("Docker reported an out-of-memory kill.");
+  if (status?.error) lines.push("Docker reported an error. See app details.");
   lines.push(`Image: ${image.built ? `${image.text} (${app.image})` : app.image}`);
   if (app.port) lines.push(`Container port: ${app.port}`);
   lines.push(`Deployed at: ${app.deployedAt}`);
@@ -310,11 +323,13 @@ export function describeCertificateProblem(message: string): string | undefined 
 /** Concise hint for a failed build based on its error text. */
 export function describeBuildFailure(error: string): string | undefined {
   const lower = error.toLowerCase();
+  if (lower.includes("out-of-memory kill"))
+    return "Check available host memory and the container memory limit before retrying.";
   if (lower.includes("did not become ready") || lower.includes("listening port")) {
     return "Make sure your app binds to 0.0.0.0 (not 127.0.0.1) on the port in EXPOSE or PORT, and responds to HTTP requests on /.";
   }
   if (lower.includes("out of disk space") || lower.includes("no space left")) {
-    return "Free disk space on the server (for example, run docker system prune -f), then deploy again.";
+    return "Review disk usage with docker system df and free space on the server before retrying.";
   }
   if (lower.includes("exited during startup")) {
     return "Scroll to the bottom of the build output for “Startup logs” — usually a missing environment variable or failing startup command.";

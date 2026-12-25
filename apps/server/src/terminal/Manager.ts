@@ -90,6 +90,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../processRunner.ts";
+import * as WindowsProcessTable from "../process/windowsProcessTable.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
@@ -190,6 +191,10 @@ class TerminalProcessSignalError extends Schema.TaggedError<TerminalProcessSigna
     return `Failed to send ${this.signal} to terminal process ${this.terminalPid}`;
   }
 }
+
+export class TerminalProjectKeys extends Context.Reference<
+  (threadId: string, cwd: string) => Effect.Effect<Readonly<Record<string, string>>>
+>("p0/terminal/TerminalProjectKeys", { defaultValue: () => () => Effect.succeed({}) }) {}
 
 export class TerminalCwdRecovery extends Context.Reference<
   (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
@@ -1144,6 +1149,10 @@ const windowsProcessTableSnapshot = Effect.fn("terminal.windowsProcessTableSnaps
   TerminalSubprocessCheckError,
   ProcessRunner.ProcessRunner
 > {
+  const native = yield* WindowsProcessTable.readWindowsProcessTableNative();
+  if (native !== null) {
+    return processTableSnapshotFromProcesses(native);
+  }
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const powershell = windowsPowerShellPath(yield* HostProcess.Environment);
   const command =
@@ -3545,6 +3554,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 }
               }
             }
+            const resolveKeys = yield* TerminalProjectKeys;
+            Object.assign(terminalEnv, yield* resolveKeys(session.threadId, session.cwd));
             const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
             ptyProcess = spawnResult.process;
             startedShell = spawnResult.shellLabel;

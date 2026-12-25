@@ -239,6 +239,12 @@ export function useQueuedRunEdit(input: {
   const editQueuedRunCommand = useEditQueuedRunCommand();
   const promoteQueuedRun = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const cancelQueuedRun = useAtomCommand(threadEnvironment.cancelQueuedRun);
+  const holdQueuedRun = useAtomCommand(threadEnvironment.holdQueuedRunForEdit, {
+    reportFailure: false,
+  });
+  const setEditHold = (threadId: ThreadId, runId: RunId, held: boolean) => {
+    void holdQueuedRun({ environmentId, input: { threadId, runId, held } });
+  };
   const editKey = scopedThreadKey(routeThreadRef);
   const storedEdit = useAtomValue(queuedRunEdits.atom)[editKey] ?? null;
   const editing = activeThreadId === null ? null : storedEdit;
@@ -308,9 +314,19 @@ export function useQueuedRunEdit(input: {
     } else discardQueuedEditDraft(target);
   };
 
-  const beginEdit = useStableCallback((request: EditQueuedRunRequest) => {
+  const beginEdit = useStableCallback(async (request: EditQueuedRunRequest) => {
     if (activeThreadId === null) return;
-    if (editing !== null && editing.runId !== request.runId) clearEditDraft(editing.runId);
+    const hold = await holdQueuedRun({
+      environmentId,
+      input: { threadId: activeThreadId, runId: request.runId, held: true },
+    });
+    if (hold._tag !== "Success" || !hold.value) return;
+
+    const previous = queuedRunEdits.get(editKey);
+    if (previous !== null && previous.runId !== request.runId) {
+      clearEditDraft(previous.runId);
+      setEditHold(previous.threadId, previous.runId, false);
+    }
     const target = queuedRunEditDraftId(routeThreadRef, request.runId);
     const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
@@ -417,6 +433,7 @@ export function useQueuedRunEdit(input: {
     if (editing === null) return;
     clearEditDraft(editing.runId);
     queuedRunEdits.end(editKey);
+    setEditHold(editing.threadId, editing.runId, false);
     focusComposerSoon();
   });
   /** Cancels the queued run of an edit already written to the stash. */

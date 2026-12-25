@@ -633,3 +633,59 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
     }),
   );
 });
+
+it.layer(NodeServices.layer)("WorkspaceFolders.namesCommands", (it) => {
+  it.effect("reports a repository whose own configuration names commands", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* makeTempDir;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const { namesCommands } = yield* WorkspaceFolders.WorkspaceFolders;
+      const repository = Effect.fnUntraced(function* (
+        name: string,
+        ...entries: ReadonlyArray<readonly [string, string]>
+      ) {
+        const cwd = path.join(root, name);
+        yield* gitRepository(cwd, true);
+        for (const [key, value] of entries) {
+          yield* git.execute({ operation: "test.config", cwd, args: ["config", key, value] });
+        }
+        return cwd;
+      });
+
+      assert.isFalse(yield* namesCommands(yield* repository("plain")));
+      assert.isFalse(
+        yield* namesCommands(
+          yield* repository(
+            "lfs",
+            ["filter.lfs.clean", "git-lfs clean -- %f"],
+            ["filter.lfs.smudge", "git-lfs smudge -- %f"],
+            ["filter.lfs.process", "git-lfs filter-process"],
+            ["filter.lfs.required", "true"],
+          ),
+        ),
+      );
+      for (const [name, key] of [
+        ["clean", "filter.own.clean"],
+        ["process", "filter.own.process"],
+        ["lfs-name", "filter.lfs.clean"],
+        ["lfs-extension", "lfs.extension.own.clean"],
+        ["hook", "hook.own.command"],
+      ] as const) {
+        assert.isTrue(yield* namesCommands(yield* repository(name, [key, "own-command"])), name);
+      }
+
+      const including = yield* repository("including", ["include.path", "more"]);
+      yield* fileSystem.writeFileString(
+        path.join(including, ".git", "more"),
+        '[filter "own"]\n\tclean = own-command\n',
+      );
+      assert.isTrue(yield* namesCommands(including));
+
+      const unreadable = yield* repository("unreadable");
+      yield* fileSystem.writeFileString(path.join(unreadable, ".git", "config"), "[broken\n");
+      assert.isTrue(yield* namesCommands(unreadable));
+    }).pipe(Effect.provide(layerFor()), Effect.scoped),
+  );
+});

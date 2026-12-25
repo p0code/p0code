@@ -1673,6 +1673,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           defaultRuntimeMode: "full-access",
           mcpServers: {
             linear: {
+              providerInstanceId: "codex",
               url: "https://mcp.linear.app/mcp",
               headers: { Authorization: "Bearer hand-edited" },
             },
@@ -1698,6 +1699,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.equal(settings.defaultRuntimeMode, "full-access");
         assert.deepEqual(settings.mcpServers, {
           linear: {
+            providerInstanceId: ProviderInstanceId.make("codex"),
             enabled: true,
             transport: {
               type: "http",
@@ -1759,6 +1761,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         });
         const saved = yield* serverSettings.getSettings;
         assert.equal(headers(saved.mcpServers.linear)[0]?.value, "Bearer hand-edited");
+        assert.equal(saved.mcpServers.linear?.providerInstanceId, "codex");
         assert.equal(clientSecret(saved.mcpServers.gmail)?.value, "hand-edited-secret");
         const savedFile = yield* fileSystem.readFileString(serverConfig.settingsPath);
         assert.notInclude(savedFile, "Bearer hand-edited");

@@ -152,8 +152,8 @@ export function museServeArgs(
     args.push("--disable-shell", "--disable-write");
     if (options.sessionLogging !== true) args.push("--no-session-log");
   } else {
-    args.push("--trust-workspace");
-    if (options.runtimeMode === "full-access") args.push("--disable-sandbox");
+    // Trust starts the repository's own MCP servers before anything asks for approval.
+    if (options.runtimeMode === "full-access") args.push("--trust-workspace", "--disable-sandbox");
   }
   return args;
 }

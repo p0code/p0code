@@ -923,7 +923,7 @@ describe("makeLegacyNodeServiceDriver", () => {
       const mac = yield* Mac.Mac;
       const random = yield* SecureRandom.SecureRandom;
       const world = makeLoopbackWorld(mac);
-      const { fileSystem } = makeMemoryFileSystem();
+      const { files, fileSystem } = makeMemoryFileSystem();
       let unreffed = false;
       const spawned: Array<{
         readonly args: ReadonlyArray<string>;
@@ -973,6 +973,7 @@ describe("makeLegacyNodeServiceDriver", () => {
             Effect.sync(() => {
               killedPids.push(pid);
             }),
+          isProcessAlive: () => Effect.succeed(false),
         });
       const driver = makeDriver();
 
@@ -1035,8 +1036,15 @@ describe("makeLegacyNodeServiceDriver", () => {
       assert.equal((yield* Fiber.join(refused)).operation, "replaceOutdated");
       assert.equal(spawned.length, 2);
 
+      // Without its ready file, no later launch could recognize a service that has yet to exit.
+      const unstopped = yield* stuck.stop.pipe(Effect.flip, Effect.forkChild);
+      yield* TestClock.adjust("5 minutes");
+      assert.equal((yield* Fiber.join(unstopped)).operation, "stop");
+      assert.isTrue(files.has(legacyDriverInput.readyFilePath));
+
       yield* driver.stop;
       assert.deepEqual(killedPids, [5511, 5511]);
+      assert.isFalse(files.has(legacyDriverInput.readyFilePath));
     }).pipe(Effect.provide(NodeCrypto.layer)),
   );
 
@@ -1133,6 +1141,18 @@ describe("DesktopBackendService.layer", () => {
         Effect.provide(layerService(baseDir, DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS)),
       );
       assert.deepEqual(runLikeSyncIpc(service.resolveEffectiveMode), Exit.succeed("local-service"));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("creates no service secrets when there is no service to stop", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped();
+      yield* DesktopBackendService.DesktopBackendService.pipe(
+        Effect.flatMap((service) => service.stopOwnNodeService),
+        Effect.provide(layerService(baseDir, DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS)),
+      );
+      assert.deepEqual(yield* fileSystem.readDirectory(baseDir), []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

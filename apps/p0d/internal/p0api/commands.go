@@ -27,7 +27,9 @@ type API struct{ C *rpcclient.Client }
 
 // Command dispatches one orchestration command. The command's commandId is filled in.
 func (a API) Command(ctx context.Context, command map[string]any) error {
-	command["commandId"] = NewID()
+	if command["commandId"] == nil {
+		command["commandId"] = NewID()
+	}
 	return a.C.Call(ctx, "orchestration.dispatchCommand", command, nil)
 }
 
@@ -65,23 +67,27 @@ func (a API) Launch(ctx context.Context, in LaunchInput) (*LaunchResult, error) 
 	return &out, err
 }
 
+// Message is one message to send. Sending the same one twice delivers it once.
+type Message struct{ ThreadID, Text, ID, CommandID string }
+
+func NewMessage(threadID, text string) Message {
+	return Message{ThreadID: threadID, Text: text, ID: NewID(), CommandID: NewID()}
+}
+
 // Send starts a turn, or queues/steers it when one is running (the server decides).
-func (a API) Send(ctx context.Context, threadID, text string, model *ModelSelection) error {
-	cmd := map[string]any{
+func (a API) Send(ctx context.Context, m Message) error {
+	return a.Command(ctx, map[string]any{
+		"commandId":      m.CommandID,
 		"type":           "message.dispatch",
 		"createdBy":      "user",
 		"creationSource": "web",
-		"threadId":       threadID,
-		"messageId":      NewID(),
-		"text":           text,
+		"threadId":       m.ThreadID,
+		"messageId":      m.ID,
+		"text":           m.Text,
 		"attachments":    []any{},
 		"dispatchMode":   map[string]string{"type": "start_immediately"},
 		"deliveryIntent": "auto",
-	}
-	if model != nil {
-		cmd["modelSelection"] = model
-	}
-	return a.Command(ctx, cmd)
+	})
 }
 
 // Interrupt stops the thread's running turn.

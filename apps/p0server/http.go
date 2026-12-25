@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -28,21 +29,39 @@ var web embed.FS
 type rateLimit struct {
 	mu    sync.Mutex
 	since time.Time
-	count int
+	count map[string]int
 }
 
-func (l *rateLimit) allow() bool {
+func (l *rateLimit) allow(client string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if time.Since(l.since) >= time.Minute {
 		l.since = time.Now()
-		l.count = 0
+		l.count = map[string]int{}
 	}
-	if l.count >= 20 {
+	if l.count[client] >= 20 {
 		return false
 	}
-	l.count++
+	// Codes are too long to guess, so starting over is a safe way to bound memory.
+	if len(l.count) >= 4096 {
+		clear(l.count)
+	}
+	l.count[client]++
 	return true
+}
+
+// Caddy overwrites X-Real-IP on the panel route. Other callers are on this machine and share
+// one allowance. One IPv6 subscriber controls a whole /64.
+func clientAddress(r *http.Request) string {
+	ip, err := netip.ParseAddr(r.Header.Get("X-Real-IP"))
+	if err != nil {
+		return ""
+	}
+	if ip = ip.Unmap(); ip.Is6() {
+		network, _ := ip.WithZone("").Prefix(64)
+		return network.String()
+	}
+	return ip.String()
 }
 
 func secret() string {
@@ -78,6 +97,15 @@ func issue(st *state, label string, session bool) (credential, string) {
 		}
 	}
 	st.Tokens = append(active, c)
+	return c, token
+}
+
+// Issues a token that belongs to the administrator who asked for it, so that
+// revokeAdmins ends it with their access. Pair-code sessions have no identity.
+func issueFor(st *state, owner credential, label string) (credential, string) {
+	c, token := issue(st, label, false)
+	last := &st.Tokens[len(st.Tokens)-1]
+	last.Email, last.Username = owner.Email, owner.Username
 	return c, token
 }
 
@@ -142,6 +170,21 @@ func (s service) pair(w http.ResponseWriter, r *http.Request, browser bool) {
 			status = 403
 			return errors.New("use browser login")
 		}
+		// Portal links grant deploy credentials only. Consume under the state lock,
+		// before returning a token, so concurrent exchanges cannot both succeed.
+		if !browser {
+			now := time.Now()
+			for i := range st.Tokens {
+				session := &st.Tokens[i]
+				if !session.Session || !matches(session.DeployPairHash, hash) || !now.Before(session.DeployPairExpires) || (!session.Expires.IsZero() && !now.Before(session.Expires)) {
+					continue
+				}
+				session.DeployPairHash = ""
+				session.DeployPairExpires = time.Time{}
+				c, token = issueFor(st, *session, "p0code deploy")
+				return s.store.save(st)
+			}
+		}
 		index := -1
 		for i, code := range st.Codes {
 			matched := matches(code.Hash, hash)
@@ -199,6 +242,32 @@ func authorized(r *http.Request, st *state) (bool, bool) {
 	return valid, session
 }
 
+// Rejects anonymous requests before they can queue for the deployment lock. Callers check
+// again under the lock, where the answer is final.
+func (s service) mayWait(w http.ResponseWriter, r *http.Request) bool {
+	st, err := s.store.read()
+	if err != nil {
+		apiError(w, 500, "failed", errors.New("could not read state"))
+		return false
+	}
+	if valid, _ := authorized(r, &st); !valid {
+		apiError(w, 401, "failed", errors.New("authentication required"))
+		return false
+	}
+	return true
+}
+
+// The signed-in administrator's session, once authorized has accepted the request.
+func (st *state) session(r *http.Request) *credential {
+	hash := digest(cookieValue(r, cookieName))
+	for i := range st.Tokens {
+		if c := &st.Tokens[i]; c.Session && matches(c.Hash, hash) {
+			return c
+		}
+	}
+	return nil
+}
+
 func (s service) handler() http.Handler {
 	if s.builds == nil {
 		s.builds = newBuilds()
@@ -215,7 +284,7 @@ func (s service) handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { respond(w, 200, map[string]string{"status": "ok"}) })
 	for _, path := range []string{"/api/auth/pair", "/api/auth/login"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
-			if !limit.allow() {
+			if !limit.allow(clientAddress(r)) {
 				w.Header().Set("Retry-After", "60")
 				apiError(w, 429, "failed", errors.New("too many pairing attempts"))
 				return
@@ -230,6 +299,8 @@ func (s service) handler() http.Handler {
 			access := s.store.access
 			if r.Method == http.MethodGet {
 				access = s.store.snapshot
+			} else if !s.mayWait(w, r) {
+				return
 			}
 			err := access(func(st *state) error {
 				valid, cookie := authorized(r, st)
@@ -256,7 +327,7 @@ func (s service) handler() http.Handler {
 				switch {
 				case errors.Is(err, errMissing):
 					apiError(w, 404, "not-found", err)
-				case errors.Is(err, errConflict):
+				case errors.Is(err, errConflict), errors.Is(err, errDomainConflict):
 					apiError(w, 409, "invalid", err)
 				default:
 					apiError(w, 400, "failed", err)
@@ -277,6 +348,7 @@ func (s service) handler() http.Handler {
 }
 
 type appView struct {
+	OOMKilled     bool      `json:"oomKilled,omitempty"`
 	RequireSignIn bool      `json:"requireSignIn"`
 	Name          string    `json:"name"`
 	ContainerID   string    `json:"containerId"`
@@ -289,6 +361,7 @@ type appView struct {
 	Port          *int      `json:"port"`
 	LocalURL      *string   `json:"localUrl"`
 	CanRollback   bool      `json:"canRollback"`
+	Domains       []string  `json:"domains,omitempty"`
 	Subdomain     string    `json:"subdomain"`
 	URL           string    `json:"url"`
 }
@@ -321,7 +394,7 @@ type appDetailView struct {
 }
 
 func view(st *state, name string, a app, c container) appView {
-	v := appView{RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
+	v := appView{OOMKilled: c.State.OOMKilled, Domains: a.Domains, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
 	if v.State == "" {
 		v.State = "dead"
 	}
@@ -361,15 +434,32 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	}
 	if r.Method == http.MethodPost {
 		var body struct {
+			Domain        string `json:"domain"`
 			Action        string `json:"action"`
 			RequireSignIn *bool  `json:"requireSignIn"`
 		}
 		if err := decode(w, r, &body); err != nil {
 			return nil, err
 		}
-		if body.Action == "sign-in" {
+		if body.Action == "add-domain" || body.Action == "remove-domain" {
+			if valid, browser := authorized(r, st); !valid || !browser {
+				return nil, errors.New("manage custom domains in the signed-in portal")
+			}
+			if err := st.claimApp(name); err != nil {
+				return nil, err
+			}
+			if err := st.changeDomain(name, body.Domain, body.Action == "add-domain"); err != nil {
+				return nil, err
+			}
+			if err := s.apply(ctx, st); err != nil {
+				return nil, err
+			}
+		} else if body.Action == "sign-in" {
 			if body.RequireSignIn == nil {
 				return nil, errors.New("requireSignIn is required")
+			}
+			if err := st.claimApp(name); err != nil {
+				return nil, err
 			}
 			a.setSignIn(*body.RequireSignIn)
 			st.Apps[name] = a
@@ -427,7 +517,10 @@ func (s service) appDetail(ctx context.Context, st *state, name string) (appDeta
 		return appDetailView{}, errMissing
 	}
 	c, err := s.docker.inspect(ctx, name, a.ID)
-	if err != nil {
+	if errors.Is(err, errNoContainer) {
+		// The panel needs a view to offer Redeploy and Remove.
+		c.State.Error = "The container was deleted from Docker. Redeploy the app to recreate it."
+	} else if err != nil {
 		return appDetailView{}, err
 	}
 	checks := []healthCheckView{}
@@ -441,7 +534,7 @@ func (s service) appDetail(ctx context.Context, st *state, name string) (appDeta
 	if c.State.Error != "" {
 		message = c.State.Error
 	}
-	if c.State.Status == "exited" || c.State.Status == "dead" {
+	if c.State.Status == "exited" || c.State.Status == "dead" || c.State.Status == "restarting" {
 		exitCode = c.State.ExitCode
 	}
 	history := slices.Clone(a.History)

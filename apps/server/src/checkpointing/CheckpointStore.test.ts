@@ -120,6 +120,31 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
       expect(yield* checkpointStore.isGitRepository(nested)).toBe(true);
     }),
   );
+  it.effect("runs none of the repository's hooks", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const tmp = yield* makeTmpDir();
+      yield* initRepoWithCommit(tmp);
+      yield* git(tmp, ["config", "core.hooksPath", ".hooks"]);
+      const marker = NodePath.join(yield* makeTmpDir(), "ran");
+      yield* fileSystem.makeDirectory(NodePath.join(tmp, ".hooks"));
+      for (const hook of ["reference-transaction", "post-index-change", "post-checkout"]) {
+        const file = NodePath.join(tmp, ".hooks", hook);
+        yield* writeTextFile(file, `#!/bin/sh\necho ${hook} >> '${marker}'\n`);
+        yield* fileSystem.chmod(file, 0o755);
+      }
+      const checkpointStore = yield* CheckpointStore.CheckpointStore;
+      const checkpointRef = checkpointRefForThreadTurn(ThreadId.make("thread-hooks"), 0);
+      yield* writeTextFile(NodePath.join(tmp, "README.md"), "# changed\n");
+      yield* checkpointStore.captureCheckpoint({ cwd: tmp, checkpointRef });
+      yield* writeTextFile(NodePath.join(tmp, "README.md"), "# changed again\n");
+      yield* checkpointStore.restoreCheckpoint({ cwd: tmp, checkpointRef });
+      yield* checkpointStore.deleteCheckpointRefs({ cwd: tmp, checkpointRefs: [checkpointRef] });
+      expect(yield* fileSystem.readFileString(marker).pipe(Effect.orElseSucceed(() => ""))).toBe(
+        "",
+      );
+    }),
+  );
   describe("diffCheckpoints", () => {
     it.effect("returns full oversized checkpoint diffs without truncation", () =>
       Effect.gen(function* () {

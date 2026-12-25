@@ -56,6 +56,12 @@ import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeade
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 
+// Everything the app's own frames delegate that needs no user consent.
+const SUBFRAME_PERMISSIONS: ReadonlySet<string> = new Set([
+  "clipboard-sanitized-write",
+  "fullscreen",
+  "pointerLock",
+]);
 const WINDOWS_TITLEBAR_HEIGHT = 40;
 
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
@@ -841,8 +847,15 @@ export const make = Effect.gen(function* () {
     });
     // Chromium asks this before handing a navigation to an OS protocol handler, and grants it
     // when nothing answers. External links are opened through ElectronShell only.
-    window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
-      callback(permission !== "openExternal"),
+    // Frames hold content the app did not write, such as MCP apps and HTML previews.
+    const allowsPermission = (permission: string, isMainFrame: boolean) =>
+      permission !== "openExternal" && (isMainFrame || SUBFRAME_PERMISSIONS.has(permission));
+    const { session: appSession } = window.webContents;
+    appSession.setPermissionRequestHandler((_contents, permission, callback, details) =>
+      callback(allowsPermission(permission, details.isMainFrame)),
+    );
+    appSession.setPermissionCheckHandler((_contents, permission, _origin, details) =>
+      allowsPermission(permission, details.isMainFrame),
     );
     // macOS's native checker follows the system languages; elsewhere Chromium keeps en-US.
     if (environment.platform !== "darwin") {

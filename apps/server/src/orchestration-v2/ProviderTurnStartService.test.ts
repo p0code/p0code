@@ -381,6 +381,8 @@ effectIt.effect("restores a missing worktree before a send only under the worksp
           projectId,
           worktreePath,
           branch: "feature/restore",
+          runtimeMode: "full-access",
+          interactionMode: "default",
         }).pipe(Effect.forkChild({ startImmediately: true }));
         expect(restoreLeaseExists).not.toHaveBeenCalled();
         return restoring;
@@ -396,6 +398,33 @@ effectIt.effect("restores a missing worktree before a send only under the worksp
     expect(yield* pendingSetup({ projectId, worktreePath })).toMatchObject({ worktreePath });
     yield* setupDone(worktreePath);
     expect(yield* pendingSetup({ projectId, worktreePath })).toBeUndefined();
+  }).pipe(Effect.provide(layerRestoreLeaseTest())),
+);
+
+effectIt.effect("runs repository hooks for a recreated worktree only in Full access", () =>
+  Effect.gen(function* () {
+    const { restore } = yield* ThreadWorktreeRestore;
+    const policies: Array<string> = [];
+    restoreLeaseCreateWorktree.mockImplementation(() =>
+      Effect.map(GitVcsDriver.RepositoryHooks, (policy) => {
+        policies.push(policy._tag);
+        return {} as never;
+      }),
+    );
+    for (const modes of [
+      { runtimeMode: "full-access", interactionMode: "default" },
+      { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+      { runtimeMode: "full-access", interactionMode: "plan" },
+    ] as const) {
+      yield* restore({
+        id: ThreadId.make("thread_restore_hooks"),
+        projectId: ProjectId.make("project_restore_hooks"),
+        worktreePath: `${managedWorktreesDir}/project/feature-restore`,
+        branch: "feature/restore",
+        ...modes,
+      });
+    }
+    expect(policies).toEqual(["all", "none", "none"]);
   }).pipe(Effect.provide(layerRestoreLeaseTest())),
 );
 
@@ -422,6 +451,8 @@ effectIt.effect("hands a checkout left by a failed recreate to the next restore 
       projectId,
       worktreePath,
       branch: "feature/restore",
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
     };
     const failed = yield* restore(retry).pipe(Effect.flip);
     expect(failed._tag).toBe("WorktreeRecreateError");
@@ -493,6 +524,8 @@ it.each([
       projectId: ProjectId.make("project_scratch_restore"),
       worktreePath: input.folder,
       branch: null,
+      runtimeMode: "full-access",
+      interactionMode: "default",
     });
   }).pipe(
     Effect.provide(
@@ -540,6 +573,7 @@ function makeLocalCommandHarness(input: {
   readonly goalDriver?: "opencode" | "antigravity";
   readonly worktreePath?: string;
   readonly worktreesDir?: string;
+  readonly threadRuntimeMode?: OrchestrationV2ThreadProjection["thread"]["runtimeMode"];
   readonly workspaceRoot?: string;
   readonly gitWorkflow?: GitWorkflow.GitWorkflowService["Service"];
   readonly fileSystem?: FileSystem.FileSystem;
@@ -662,7 +696,7 @@ function makeLocalCommandHarness(input: {
       id: threadId,
       activeProviderThreadId: providerThreadId,
       projectId: ProjectId.make("project-native-account-command"),
-      runtimeMode: "full-access",
+      runtimeMode: input.threadRuntimeMode ?? "full-access",
       interactionMode: "default",
       branch: input.worktreePath === undefined ? null : "feature/restore",
       worktreePath: input.worktreePath ?? null,
@@ -2167,6 +2201,30 @@ effectIt.effect("runs setup for a worktree a send recreated before dispatch", ()
     expect(harness.createWorktree).not.toHaveBeenCalled();
     expect(runSetup).toHaveBeenCalledWith(expect.objectContaining({ worktreePath }));
     expect(harness.open).toHaveBeenCalledTimes(1);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+effectIt.effect("skips restored worktree setup for a thread below Full access", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const worktreesDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-sent-setup-" });
+    const worktreePath = path.join(worktreesDir, "project", "restore");
+    yield* fileSystem.makeDirectory(path.join(worktreePath, ".git"), { recursive: true });
+    const runSetup = vi.fn(() => Effect.succeed({ status: "no-script" as const }));
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      worktreesDir,
+      worktreePath,
+      threadRuntimeMode: "approval-required",
+      fileSystem,
+      failReadsAfterRunning: true,
+      recreatedBeforeDispatch: true,
+      runSetup,
+    });
+    yield* harness.start;
+    expect(runSetup).not.toHaveBeenCalled();
+    expect(harness.setupDone).toHaveBeenCalledWith(worktreePath);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 

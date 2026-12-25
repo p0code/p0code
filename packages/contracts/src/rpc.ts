@@ -121,6 +121,8 @@ import {
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
+  SkillManagerInput,
+  SkillManagerResult,
   AgentMcpServers,
   AgentToolsList,
   AgentToolsListError,
@@ -635,7 +637,7 @@ import {
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
-import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
+import { ProjectKeyInput, SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { T3ImportAcceptInput, T3ImportError, T3ImportStatus } from "./t3Import.ts";
 import {
   ProjectCloneActionInput,
@@ -781,6 +783,7 @@ export const WS_METHODS = {
   serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
+  toolsSkillManager: "tools.skillManager",
   toolsAgentMcpServers: "tools.agentMcpServers",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
@@ -867,6 +870,7 @@ export const WS_METHODS = {
   scheduledTasksDelete: "scheduledTasks.delete",
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
+  secretsProjectKeys: "secrets.projectKeys",
   secretsAnswerRequest: "secrets.answerRequest",
 
   guestShareCreate: "guestShare.create",
@@ -1281,11 +1285,17 @@ const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
   error: Schema.Union([AgentToolsListError, ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
+const WsToolsSkillManagerRpc = Rpc.make(WS_METHODS.toolsSkillManager, {
+  payload: SkillManagerInput,
+  success: SkillManagerResult,
+  error: Schema.Union([AgentToolsListError, EnvironmentAuthorizationError]),
+});
+
 /** Servers the environment's agents load from their own configs, ready to add to T3's list. */
 const WsToolsAgentMcpServersRpc = Rpc.make(WS_METHODS.toolsAgentMcpServers, {
   payload: Schema.Struct({}),
   success: AgentMcpServers,
-  error: EnvironmentAuthorizationError,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
 const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup, {
@@ -3344,6 +3354,11 @@ const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectKeysRpc = Rpc.make(WS_METHODS.secretsProjectKeys, {
+  payload: ProjectKeyInput,
+  success: Schema.Array(Schema.String),
+  error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
+});
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -3406,6 +3421,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
   WsToolsListRpc,
+  WsToolsSkillManagerRpc,
   WsToolsAgentMcpServersRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
@@ -3510,6 +3526,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksDeleteRpc,
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
+  WsProjectKeysRpc,
   WsSecretsAnswerRequestRpc,
 
   WsScheduledTasksListWebhookDeliveriesRpc,

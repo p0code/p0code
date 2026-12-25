@@ -1225,6 +1225,7 @@ const runReplaySession = Effect.fn("record-codex-app-server-replay-fixture.runRe
       approvalGate ? Deferred.await(approvalGate) : Effect.void;
     const model = scenarioModel(scenario);
     const threadRuntimeParams = { cwd: process.cwd(), model, config: CODEX_THREAD_CONFIG };
+    const threadStartParams = { ...threadRuntimeParams, sandbox: "read-only" } as const;
     const turnIdsByThread = new Map<string, Array<string>>();
     const runningCommandProcessIds = new Map<string, Map<string, string>>();
 
@@ -1346,7 +1347,7 @@ const runReplaySession = Effect.fn("record-codex-app-server-replay-fixture.runRe
 
       const firstThread = yield* Effect.gen(function* () {
         const client = yield* initializeClient;
-        const thread = yield* client.request("thread/start", threadRuntimeParams);
+        const thread = yield* client.request("thread/start", threadStartParams);
         yield* runTurnStep(client, thread.thread.id, firstStep);
         return thread;
       }).pipe(
@@ -1401,7 +1402,7 @@ const runReplaySession = Effect.fn("record-codex-app-server-replay-fixture.runRe
 
       const threadId = yield* Effect.gen(function* () {
         const client = yield* initializeClient;
-        const thread = yield* client.request("thread/start", threadRuntimeParams);
+        const thread = yield* client.request("thread/start", threadStartParams);
         yield* runTurnStep(client, thread.thread.id, first);
         yield* runTurnStep(client, thread.thread.id, second);
         return thread.thread.id;
@@ -1428,7 +1429,7 @@ const runReplaySession = Effect.fn("record-codex-app-server-replay-fixture.runRe
     yield* Effect.gen(function* () {
       const client = yield* initializeClient;
       const thread = yield* client.request("thread/start", {
-        ...threadRuntimeParams,
+        ...threadStartParams,
         config: { ...threadRuntimeParams.config, ...run.threadConfig },
       });
       let activeThreadId = thread.thread.id;

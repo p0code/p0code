@@ -11360,6 +11360,7 @@
   "7e1dfa006cfc266b": "Remove",
   "88fd7892a67d9bac": "Opens this message in the composer for editing",
   "79dc8f0e03d92a29": "Editing",
+  "ae1ef9203d641a4a": "Held for editing",
   "b5e9dcc6e500bf20": ["Send now, queued message ", ["number"]],
   "9ebb6f7648b9bd30": "Queued",
   "2ef0a0cae25e2ffd": "Queue paused",

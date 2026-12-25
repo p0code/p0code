@@ -36,7 +36,7 @@ import {
   type SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { useThreadShells, waitForProjectRemoval } from "../../state/entities";
+import { readThreadShells, waitForProjectRemoval } from "../../state/entities";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
 import {
@@ -65,6 +65,7 @@ import {
   canPickExternalProjectFavicon,
   ProjectFaviconPickerDialog,
 } from "./ProjectFaviconPickerDialog";
+import { ProjectKeysSettings } from "./ProjectKeysSettings";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDeploySettings } from "./DeploySettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
@@ -341,6 +342,7 @@ function ProjectDetail({
     environments.map((environment) => [environment.environmentId, environment]),
   );
   const deployCheckouts = group.memberProjects.filter((member) => {
+    if (member.isScratch) return false;
     const environment = environmentById.get(member.environmentId);
     return (
       environment?.connection.phase === "connected" &&
@@ -356,7 +358,6 @@ function ProjectDetail({
     group.memberProjects.find(
       (member) => environmentById.get(member.environmentId)?.serverConfig != null,
     ) ?? group.memberProjects[0]!;
-  const threads = useThreadShells();
   const deleteProject = useOrchestrationCommand(projectEnvironment.delete, {
     reportFailure: false,
   });
@@ -432,6 +433,7 @@ function ProjectDetail({
     const api = readLocalApi();
     if (!api) return;
 
+    const threads = readThreadShells();
     const { projectThreads, isWholeGroup, confirmationMessage } = planProjectRemoval(
       {
         members,
@@ -781,6 +783,15 @@ function ProjectDetail({
           </SettingsSection>
         ) : null}
         <ProjectActionsSettings />
+        {group.memberProjects.length === 1 &&
+        group.memberProjects[0] &&
+        !group.memberProjects[0].isScratch ? (
+          <ProjectKeysSettings
+            key={group.memberProjects[0].physicalProjectKey}
+            projectId={group.memberProjects[0].id}
+            environmentId={group.memberProjects[0].environmentId}
+          />
+        ) : null}
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
         {checkoutChoices}

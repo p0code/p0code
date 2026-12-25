@@ -47,7 +47,7 @@ project folder, relative to that folder:
 
 ## Review, commit, and open pull requests
 
-- **Turn diffs**: Each turn groups changed files by repository. In the Diff pane (web/desktop), **Uncommitted**, **Changes**, and **Commits** read one repository at a time via the repository picker. See [Review turn changes](./source-control.md#review-turn-changes).
+- **Turn diffs**: Each turn groups changed files by repository. In the Diff pane (web/desktop), **Uncommitted**, **Changes**, and **Commits** read one repository at a time via the repository picker. See [Review turn changes](./source-control.md#review-turn-changes). A repository inside the project whose own Git config sets up filter or hook commands, other than Git LFS, is left out of turn diffs and rewinds. Set those commands up in your global Git config to include it.
 - **Git actions**: Commit, push, and PR actions run per repository—expand a repository in the thread details panel (web/desktop) or open **Git controls** (mobile). Use **Other repositories…** to include untouched repos. PRs link under their own repository.
 
 ## Worktree threads

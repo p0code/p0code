@@ -28,6 +28,7 @@ import {
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import { manageSkills } from "./skillManager.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -139,9 +140,11 @@ import {
   ChatAttachmentId,
   PersistChatAttachmentsError,
   RpcClientId,
+  RunId,
   EnvironmentAuthorizationError,
   T3ImportError,
   ThreadId,
+  SecretRequestError,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
   WS_METHODS,
@@ -176,6 +179,7 @@ import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
+import { manageKeys, loadProjectKeys } from "./secrets/ProjectKeys.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 
 import * as GuestShareService from "./guest/GuestShareService.ts";
@@ -1994,6 +1998,29 @@ export const layerWsRpc = (
       const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
         new WorkflowRequestError({ message: error.message });
       const secretRequests = yield* SecretRequests.SecretRequests;
+      const keyStore = Option.getOrUndefined(
+        yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore),
+      );
+      const keysFs = yield* FileSystem.FileSystem;
+      const keysPath = yield* Path.Path;
+      const terminalProjectKeys = Effect.fn("ProjectKeys.terminal")(
+        function* (id: string, cwd: string) {
+          if (!keyStore || !currentSession.scopes.includes(AuthProvidersManageScope)) return {};
+          const thread = yield* threadManagement.getThreadShell(ThreadId.make(id));
+          if (!thread || thread.linkOrigin || thread.archivedAt || thread.deletedAt) return {};
+          const project = Option.getOrUndefined(yield* projectService.getShell(thread.projectId));
+          if (
+            !project ||
+            project.archivedAt ||
+            (yield* managedFolders.isScratchProject(thread.projectId))
+          )
+            return {};
+          const root = yield* keysFs.realPath(thread.worktreePath ?? project.workspaceRoot);
+          if (keysPath.resolve(yield* keysFs.realPath(cwd)) !== keysPath.resolve(root)) return {};
+          return yield* loadProjectKeys(keyStore, thread.projectId);
+        },
+        Effect.orElseSucceed(() => ({})),
+      );
 
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
@@ -2017,6 +2044,32 @@ export const layerWsRpc = (
           Effect.orDie,
           Effect.map((id) => CommandId.make(`server:${tag}:${id}`)),
         );
+      // An edit hold lasts only while the socket that set it is open: a client that reloads, quits
+      // or loses its connection mid-edit must not leave the queue waiting.
+      const editHolds = yield* Ref.make(new Map<RunId, ThreadId>());
+      yield* Effect.addFinalizer(() =>
+        Ref.get(editHolds).pipe(
+          Effect.flatMap((holds) =>
+            Effect.forEach(
+              holds,
+              ([runId, threadId]) =>
+                serverCommandId("release-edit-hold").pipe(
+                  Effect.flatMap((commandId) =>
+                    orchestrationEngine.dispatch({
+                      type: "queued-run.edit-hold",
+                      commandId,
+                      threadId,
+                      runId,
+                      held: false,
+                    }),
+                  ),
+                  Effect.ignore,
+                ),
+              { discard: true },
+            ),
+          ),
+        ),
+      );
       const resolvePullRequestSyncKey = (reference: PullRequestRef) =>
         reference.host !== undefined && reference.repository.includes("/")
           ? Effect.succeed(pullRequestSyncKey(reference))
@@ -2528,6 +2581,7 @@ export const layerWsRpc = (
           threadFindServerSkills: true,
           secretProviderSettings: true,
           secretReferences: true,
+          projectTestKeys: keyStore?.list !== undefined,
           secretRequestReferences: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
@@ -2698,6 +2752,27 @@ export const layerWsRpc = (
                   ).pipe(Effect.provide(intakeContext)),
                 )
                 .pipe(
+                  Effect.tap(() =>
+                    command.type === "queued-run.edit-hold" ||
+                    command.type === "queued-run.edit" ||
+                    command.type === "queued-run.start" ||
+                    command.type === "queued-run.cancel" ||
+                    command.type === "queued-message.promote-to-steer"
+                      ? Ref.update(editHolds, (holds) => {
+                          const next = new Map(holds);
+                          if (command.type === "queued-run.edit-hold" && command.held) {
+                            next.set(command.runId, command.threadId);
+                          } else {
+                            next.delete(
+                              command.type === "queued-message.promote-to-steer"
+                                ? command.queuedRunId
+                                : command.runId,
+                            );
+                          }
+                          return next;
+                        })
+                      : Effect.void,
+                  ),
                   Effect.map((result) => ({ sequence: result.sequence })),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;
@@ -3180,9 +3255,39 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(guestShares.create(input)),
           ),
+        [WS_METHODS.secretsProjectKeys]: Effect.fn("ProjectKeys.manage")(function* (input) {
+          if (
+            !keyStore ||
+            !keyStore.list ||
+            Option.isNone(
+              yield* projectService
+                .getShell(input.projectId)
+                .pipe(Effect.orElseSucceed(Option.none)),
+            ) ||
+            (yield* managedFolders.isScratchProject(input.projectId))
+          )
+            return yield* new SecretRequestError({ reason: "invalid_project_key" });
+          return yield* manageKeys(keyStore, input);
+        }),
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(secretRequests.answer(input)),
+            Effect.andThen(
+              Effect.gen(function* () {
+                if (!("saveForProject" in input.answer && input.answer.saveForProject))
+                  return yield* secretRequests.answer(input);
+                const thread = yield* threadManagement
+                  .getThreadShell(input.threadId)
+                  .pipe(Effect.orElseSucceed(() => null));
+                if (
+                  !thread ||
+                  thread.linkOrigin ||
+                  !keyStore?.list ||
+                  (yield* managedFolders.isScratchProject(thread.projectId))
+                )
+                  return yield* new SecretRequestError({ reason: "invalid_project_key" });
+                return yield* secretRequests.answer(input, thread.projectId);
+              }),
+            ),
           ),
 
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
@@ -3634,7 +3739,9 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
-        [WS_METHODS.toolsAgentMcpServers]: () => agentMcpServers.list,
+        [WS_METHODS.toolsSkillManager]: (input) => manageSkills(config.stateDir, input),
+        [WS_METHODS.toolsAgentMcpServers]: () =>
+          Effect.flatMap(serverSettings.getSettings, agentMcpServers.list),
         [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
           const thread =
             input.threadId === undefined
@@ -3676,6 +3783,7 @@ export const layerWsRpc = (
             );
           }
           return listAgentTools({
+            providerInstanceId: thread?.providerInstanceId,
             settings: yield* serverSettings.getSettings,
             projectId,
             overrides: thread?.toolOverrides,
@@ -4476,7 +4584,10 @@ export const layerWsRpc = (
             Effect.flatMap((launch) =>
               terminalManager
                 .open(launch.input)
-                .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                .pipe(
+                  Effect.provideService(TerminalManager.TerminalProjectKeys, terminalProjectKeys),
+                  Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover),
+                ),
             ),
           ),
         [WS_METHODS.terminalAttach]: (input, metadata) =>
@@ -4485,7 +4596,10 @@ export const layerWsRpc = (
               Effect.map((launch) =>
                 terminalManager
                   .attachOutputStream(launch.input, terminalViewerId(metadata))
-                  .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                  .pipe(
+                    Stream.provideService(TerminalManager.TerminalProjectKeys, terminalProjectKeys),
+                    Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover),
+                  ),
               ),
             ),
           ),

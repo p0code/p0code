@@ -135,7 +135,7 @@ const installTool = Effect.fn("DeviceToolchain.installTool")(function* (
       `${spec.name}@${spec.version}`,
     ];
     const result = yield* runner
-      .run({ command: "npm", args: installArgs, timeout: INSTALL_TIMEOUT })
+      .run({ command: "npm", args: installArgs, cwd: stagingDir, timeout: INSTALL_TIMEOUT })
       .pipe(
         Effect.catchTags({
           ProcessSpawnError: (error) =>
@@ -143,6 +143,8 @@ const installTool = Effect.fn("DeviceToolchain.installTool")(function* (
               ? runner.run({
                   command: "pnpm",
                   args: ["--package=npm@11", "dlx", "npm", ...installArgs],
+                  // pnpm takes its registry from the folder it starts in.
+                  cwd: stagingDir,
                   timeout: INSTALL_TIMEOUT,
                 })
               : Effect.fail(error),

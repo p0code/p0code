@@ -360,6 +360,12 @@ Retry, or run the deprecated Node backend until you quit. Your saved choice stay
   }
   if (!isExternalMode) {
     yield* DesktopBackendPool.recoverLocalBackend;
+    // A service left from background-service mode holds the home the in-app backend needs.
+    yield* backendService.stopOwnNodeService.pipe(
+      Effect.catch((error) =>
+        logBootstrapWarning("failed to stop the background service", { error: error.message }),
+      ),
+    );
     // A backend started while another server holds this home's lock can only exit with code 78.
     if (
       !(settings.wslOnly && settings.wslBackendEnabled) &&

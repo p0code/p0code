@@ -103,7 +103,7 @@ func TestMcpListApps(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"list_apps", "deploy_app", "app_status", "app_logs", "app_action"} {
+	for _, want := range []string{"list_apps", "deploy_app", "app_status", "app_logs", "app_action", "app_traffic", "configure_app_traffic"} {
 		if !names[want] {
 			t.Fatalf("missing tool %s in %v", want, names)
 		}
@@ -148,4 +148,60 @@ func TestLoopbackMcpURL(t *testing.T) {
 			t.Errorf("loopbackMcpURL(%q) = %q, want %q", test.listen, got, test.want)
 		}
 	}
+}
+
+func TestPortalMcpClient(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	st := authState()
+	_, cookie := issue(&st, "admin", true)
+	deploy, bearer := issue(&st, "deploy", false)
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	origin := st.Config.url(st.Config.Admin)
+	const path = "/api/portal/mcp-tokens"
+	call := func(method, url, body, token, from string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, origin+url, strings.NewReader(body))
+		if token == "" {
+			r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
+		} else {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		if from != "" {
+			r.Header.Set("Origin", from)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: got %d want %d", url, w.Code, want)
+		}
+		if url == path && want == 200 && w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("cacheable client response")
+		}
+		return w.Body.String()
+	}
+	const body = `{"label":"Claude"}`
+	call("POST", path, body, "", "https://other.example", 403)
+	call("POST", path, body, bearer, origin, 401)
+	call("POST", path, `{"label":" "}`, "", origin, 400)
+	var client struct{ ID, Token string }
+	if err := json.Unmarshal([]byte(call("POST", path, body, "", origin, 200)), &client); err != nil || client.Token == "" || client.ID == "" {
+		t.Fatal("missing client")
+	}
+	list := call("GET", path, "", "", "", 200)
+	if strings.Contains(list, client.Token) || strings.Contains(list, digest(client.Token)) || !strings.Contains(list, "Claude") || strings.Contains(list, deploy.ID) {
+		t.Fatal("unsafe token list")
+	}
+	const init = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
+	call("POST", mcpPath, init, client.Token, "", 200)
+	call("GET", "/api/deploy/server", "", client.Token, "", 401)
+	call("GET", path, "", client.Token, "", 401)
+	call("POST", path+"/revoke", `{"id":"`+deploy.ID+`"}`, "", origin, 400)
+	call("POST", path+"/revoke", `{"id":"`+client.ID+`"}`, "", origin, 200)
+	call("POST", mcpPath, init, client.Token, "", 401)
+	call("POST", mcpPath, init, bearer, "", 200)
 }

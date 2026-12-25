@@ -8448,11 +8448,21 @@
   "be9c6f9e4e9bd781": "In Projekt umwandeln",
   "95862f39fbe2b17d": "Als langfristig markieren",
   "05455fa0266978c0": "Automatischen Abschluss fortsetzen",
-  "1f8bf7d711574275": "Thread",
+  "5d17cc8341b19ee1": "Thread-Link",
   "53f81ff92ff07943": "Thread-ID",
   "a1e2d4fb940a96bf": "Bereitstellen…",
   "875235e18aff9e7e": "Thread archivieren",
   "22cdd22bba830acc": "Löschen",
+  "fcdec2506ba52c87": "Organisieren",
+  "4412f47232ce48f8": "Übergeben",
+  "1d0c0c1419decff5": "Anheften",
+  "f9849d33b5718e2e": "Loslösen",
+  "7e902de2e09b5afc": "Wecken",
+  "aefb74928bd5de6a": "Erledigen",
+  "f80e32a081fb3147": "Erledigt aufheben",
+  "73d28359cd450c43": "Umbenennen…",
+  "232e5d23fb153493": "Archivieren",
+  "3929694003d683ca": "Löschen…",
   "6ac6617c5cc58099": "Titelerzeugung fehlgeschlagen.",
   "9c3335ce1b33fac4": "Thread-Titel konnte nicht neu erzeugt werden",
   "c08c99c7d9ab54c8": [
@@ -9391,6 +9401,7 @@
   "ed9c6eb7c5321dcf": "Hänge die unterbrochene Datei erneut an oder entferne sie",
   "9c1fd8d1616cfe23": "Hänge die unterbrochenen Dateien erneut an oder entferne sie",
   "2221248c726b52db": "Wähle mindestens ein Modell.",
+  "5e9c35f11c5fc13a": "Manage MCP servers",
   "971b21465081ce11": "Wird gesendet, sobald bereit",
   "80391d61ed9e0839": "Thread fortsetzen",
   "c15fea239e040477": "Eingabefeld öffnen, um zu komprimieren und zu senden",
@@ -9822,12 +9833,12 @@
   "51e0f242bd644054": "Vergrößerte Videovorschau",
   "3ec8b826fe5d5456": "Vergrößerte Bildvorschau",
   "d9a3a57899d29e65": "Zeichnen abbrechen",
+  "5e042a9c692125e7": "Vorheriges Medium",
+  "99a118d99dd0626c": "Auf Bild zeichnen",
   "10f12314e3757c24": "Videovorschau schließen",
   "1b151e9e571d226f": "Bildvorschau schließen",
-  "5e042a9c692125e7": "Vorheriges Medium",
   "ee904ce2d9eb12e8": "Dieses Bild konnte nicht geladen werden.",
   "66641d0669ac2b37": "Bild nicht verfügbar. Die Datei wurde möglicherweise verschoben oder gelöscht.",
-  "99a118d99dd0626c": "Auf Bild zeichnen",
   "2b36dc7c5be8ad4e": "Nächstes Medium",
   "49e543f73bb88d18": "Verbinde dich erneut mit dieser Umgebung und öffne das Medium noch einmal.",
   "d6b607cda6d4b09c": "Die Umgebung hat eine ungültige Medien-URL zurückgegeben.",
@@ -9889,9 +9900,9 @@
   "f857fb59247dda45": "Diesen Thread auf einen anderen Rechner verschieben?",
   "1ad453f8658db1fe": "Er zieht mit seiner Unterhaltung und seinem Code um, einschließlich nicht committeter Änderungen. Diese Kopie wird schreibgeschützt.",
   "6b2743e5e1d65c18": "Nur wer auf diesem Rechner Agenten ausführen kann, kann den Thread verschieben oder ablehnen.",
-  "21d0ab2cb7685f9c": "Nicht jetzt",
   "599ad83173ef7607": "Verschieben",
   "8d565e4ae2a09706": "Verknüpfen und verschieben",
+  "21d0ab2cb7685f9c": "Nicht jetzt",
   "7a8be2a02eeeb420": ["Vergrößerte Vorschau von ", ["title"]],
   "d14a69aabac45068": "Verkleinern",
   "f4dee37d2c7da429": "Zoom zurücksetzen",
@@ -10391,6 +10402,7 @@
   "5582011065039481": "Agent",
   "d506b798402041ab": "Jetzt senden",
   "0a390286be34ef82": "Wird gespeichert",
+  "7a2d38e41d2561f0": "Held for editing",
   "aa48b4d278b7fae5": "Wird im Eingabefeld bearbeitet",
   "49414ffb9aed57ab": "Aus der Warteschlange entfernen",
   "2d9e677b5a806ca3": "Von p0code gesendet",
@@ -10412,6 +10424,7 @@
   "c7d4c826b797f66a": "Aktualisiere den p0code-Server dieser Umgebung, um Issues zu durchsuchen.",
   "d11234c744676a1e": [["label"], " anzeigen"],
   "993dcd04611f9571": "Sicher speichern",
+  "de2fd52f16be1781": "Also save for this project. New project terminals and scripts can read it. Manage in Project settings.",
   "37369a29116b293b": "Zurück zu Subagenten",
   "c4e024a0269050de": ["Nebenchat „", ["title"], "“ löschen?"],
   "a64b88f40d61fcbb": "Dadurch wird sein Gesprächsverlauf dauerhaft gelöscht.",
@@ -10919,6 +10932,8 @@
   ],
   "14172f88d51d8511": "Fehlgeschlagen",
   "2a61b633ec5035a5": "Noch keine Agenten",
+  "d11beda88dc3fc1a": "MCP servers",
+  "39692bcaa0481c4a": "Shared server changes apply to all projects on this machine.",
   "46a1f59b084a6fbe": "Startet",
   "9d5919ee08628e3e": "Läuft",
   "e5a415ec6e6134ad": "Eingereiht",
@@ -12270,6 +12285,7 @@
   "56d3f4a265db57b9": "Wird aktualisiert…",
   "17b6d4a362afabc4": "Dateien aktualisieren",
   "3e7ac644de5ef747": "Dateien durchsuchen",
+  "fa7de5b27d4622aa": "In neuem Tab öffnen",
   "c505637f45050dc1": "Vorschau öffnen",
   "9b06e8601b5b3727": "Erwähnung kopieren",
   "b0e67819483ba238": "Erwähnung konnte nicht kopiert werden",
@@ -12285,6 +12301,7 @@
   "6e121d73fc197357": "Größe des Datei-Explorers ändern",
   "d4f11bddd5433567": "Dateipasswort",
   "51cbb1c3dc221ce0": "Entsperren",
+  "8251def45cd3f5ad": "Im Panel öffnen",
   "d3712f31ab236465": "Diese Datei ist nicht verfügbar.",
   "7cf00bd57f039338": "Datei",
   "d78cfeb7477ba03b": "Diese Verbindung kann keine Host-Dateien lesen.",
@@ -15098,24 +15115,33 @@
   "4b45e056cfaefaf6": "Aus dem Thread entfernen",
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
-  "7079fde621bea037": [
+  "d2645d42c8609ac7": [
     [
-      "openCount",
+      "count",
       "plural",
       {
-        "one": [["openCount"], " offen"],
-        "other": [["openCount"], " offen"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "one": [["linkCount"], " verknüpft"],
-        "other": [["linkCount"], " verknüpft"]
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
       }
     ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
+  ],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -16849,7 +16875,7 @@
   "ebc96318d9b04852": [["name"], " did not start."],
   "3248f7a3dcd616d7": "Deploy a site or app to a Vercel project",
   "7d7eb130a175b4e6": "Deploy to Cloudflare with Wrangler",
-  "b1e3ee0eb47dec79": "Paste the connection line from p0s connect",
+  "0d80936b656f8314": "Kopplungslink aus dem p0server-Panel einfügen",
   "538490d1402d47d4": "Use SSH hosts defined in p0deploy.json",
   "a3efed4046a85a42": ["Run containers on ", ["environment"]],
   "9ab8ff1c4058c0e1": "Connect to your Dokploy dashboard",
@@ -16886,10 +16912,11 @@
   "205bb7d225712243": "Wähle das Konto zum Veröffentlichen. Unterstützt einfache Webseiten, etwa eine erstellte React- oder Vite-Website, ohne Servercode oder Datenbank.",
   "9b5f32e6a9547723": "Konto zum Veröffentlichen",
   "83e7fe6401f0176f": "Verbinden",
-  "aa5120324b362798": "Paste the full p0s connect link for the selected server, or choose Bring your own.",
+  "f8aac1131cd78a4b": "Kopplungslink für den ausgewählten Server einfügen oder eigenen Server wählen.",
   "6fab0e9b3a793109": "Sign in with an access token.",
   "fa3be192dedbc95e": "Link with access token",
-  "b108c23ec62ee9d9": "Verbindungszeile aus p0s connect",
+  "68f64ee0d9349be2": "Kopplungslink oder Zeile aus p0s connect",
+  "e6dc5fe4cc28bfe9": ["Server: ", ["host"]],
   "68ef4fc97532f710": "Zugriffstoken",
   "cfefe70d8d1f646e": ["Zugriffstoken für ", ["provider"]],
   "97aeb8aa6a6a52f3": "Team-ID (optional)",
@@ -16967,6 +16994,16 @@
   "f78dd5dd78366ead": "Projekt",
   "7f485136a11519ef": "App",
   "f59d5b9846c2a3c6": "Verbinde eine Umgebung mit dieser Version, um daraus bereitzustellen.",
+  "cd8657582c217030": [
+    "Link or enable an account in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Deploy settings"
+    },
+    "."
+  ],
   "f3915c36dd23147f": [
     "Deploys to ",
     {
@@ -16991,16 +17028,6 @@
     }
   ],
   "42ff68458bdb217c": "Keinem Bereitstellungsziel zugeordnet.",
-  "cd8657582c217030": [
-    "Link or enable an account in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Deploy settings"
-    },
-    "."
-  ],
   "88de3ba4187a7749": "Umgebungsvariablen",
   "d19489304afd8497": [
     "Ein Thread ohne Vollzugriff bat darum, ",
@@ -18342,6 +18369,9 @@
   "a8f1086a51ee475d": "Variable entfernen",
   "6c0859dc1af3b156": "Jeder Agent erhält ihn über T3 Code. Die eigene Konfiguration des Agenten bleibt unverändert.",
   "c6441dec648218e1": "Jeder Agent in dieser Umgebung erhält ihn.",
+  "a00e76330495b01d": "Available to",
+  "93ce5b0466ca1b4c": "All accounts",
+  "a64cd4ce499fb678": "Aktiviert",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Argumente, eines pro Zeile",
   "6447d18e36447191": "Header",
@@ -18753,6 +18783,15 @@
   "cd2acbace965052d": "Ein oder zwei Buchstaben oder Ziffern.",
   "fc10b8da35c8560e": "Oder füge ein beliebiges Emoji ein",
   "4051af9bdf152942": "Symbol speichern",
+  "90f1e2f21b6e45a3": "Test keys",
+  "91a873e8bb09d6dc": "Stored on this machine for new terminals and actions in this project. Trusted scripts can read and print them. Restart existing terminals after changes.",
+  "44b35526644a4fe0": "Replace",
+  "dde0da569cfe0210": "Test key name",
+  "51187b142a370efb": "Test key value",
+  "5df3ff22d75d2d30": "Secret value",
+  "e3c55a589a37b325": "Add key",
+  "e901ba94d98915dc": "Use an uppercase name like STRIPE_TEST_KEY or TEST_API_TOKEN.",
+  "00d6e08dd1f3649f": "Could not access project test keys. Try again.",
   "bf3283f05a785a2d": "Ordner",
   "e9e59cea46148bff": "Fehlt",
   "880416cf8c4578ec": "Ordner konnte nicht hinzugefügt werden",
@@ -19765,7 +19804,6 @@
   "aceef99b454c3fd2": "Ausführen um",
   "06c1387ed52a09c7": "am",
   "c252355a8f2e8f2d": "Ausführen alle",
-  "a64cd4ce499fb678": "Aktiviert",
   "a8fad08ceff4e04f": "Deaktivierte Aufgaben bleiben gespeichert, werden aber nicht ausgeführt.",
   "defe064067aaf23a": "Gespeichertes Geheimnis, gib einen neuen Wert ein, um es zu ersetzen",
   "baae238d32303934": "Nicht festgelegt",
@@ -20033,6 +20071,7 @@
   "707775b217e0ff0b": "Tastenkürzel zum Senden",
   "606a5e428d8689d7": "Verhalten bei Folgenachrichten",
   "a31a6194d7041928": "Subagenten und Nebenchats öffnen in",
+  "fef3b2a44c4bbc0f": "Dateilinks öffnen in",
   "9ef3a733ac26bb62": "Tool-Aufrufe im Chat",
   "a9790e6e86fd66cb": "Screenreader-Ansagen",
   "b885cead8901c361": "Fenstertitel für Screenreader",
@@ -20119,6 +20158,10 @@
   "18b71ad624469523": "Öffnungsort für Subagenten und Nebenchats auf Standard zurücksetzen",
   "8467ff4782eb3d00": "Seitenleiste",
   "2843b5e02c1d158e": "Hauptansicht",
+  "43101688c1b8ad39": "Dateilinks",
+  "f1cf825eb937c677": "Wo ein Klick auf eine Datei im Chat sie öffnet. Der Dialog lässt die Seitenleiste unverändert.",
+  "39e88767c80a4321": "Öffnungsort für Dateilinks auf Standard zurücksetzen",
+  "50abca311e4884c6": "Dialog",
   "67ade6d93560c517": "Screenreader",
   "f81a46ae2bdf1781": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
   "d9507e2ba61f5d8a": "Tool-Aufrufe im Chat auf Standard zurücksetzen",
@@ -20219,6 +20262,7 @@
   "c711b55bc1500f08": "Umlenken",
   "e79128045796685d": "Seitenleiste",
   "d81dc62319ba223e": "Hauptansicht",
+  "fd95adc37a0f38d4": "Dialog",
   "54139af0114a2729": "Rot & Grün (Standard)",
   "8d4a851d370639e4": "Blau & Orange",
   "b1d7c1ea891b7db5": "Ausgeklappt",
@@ -20528,6 +20572,21 @@
     },
     " dieses Gateway ist."
   ],
+  "c13bd0449f147474": "GitHub owner/repo or absolute folder",
+  "315aee46c0290fe2": "Skill source",
+  "c0fb7f23cb90dd07": ["Check skills on ", ["machine"]],
+  "1fe4639e50fea576": "Check for new and updated skills",
+  "0475363ab0dea4b0": "New",
+  "6d5fe0f3ed0e8102": "Shared skills",
+  "9a113d8ebaf71bc9": "Install only trusted skills. One switch controls the default Claude and Codex skill folders on this machine. Start a fresh session after changes.",
+  "38dc18a023d29ca8": "Find skills",
+  "94ed346aa788f4ed": "Scan package skills",
+  "10f172b560fd1441": "For TanStack Intent, enter a project folder to scan its installed packages for skills.",
+  "2ec4d301c183948c": "Installed skills",
+  "f76e18a67a7289a6": "Checking skills…",
+  "16d2f0c5a8c262a3": "No matching skills.",
+  "558dda482079e018": "Name conflict",
+  "56d8a0d7d6c7c76b": "Install selected skills",
   "aea955d43377a7fc": "Snapshots werden geprüft…",
   "47c140553625f808": "Auf dieser Plattform nicht unterstützt.",
   "b86ef3ff81126e2d": "Schalte das ein, um Snapshots einzurichten.",
@@ -21670,6 +21729,7 @@
   "df44fd2648fe2216": "Läuft auf diesem Rechner; Agenten starten ihn selbst.",
   "09d6c6076ef8326d": "Unverschlüsseltes HTTP zu einem anderen Rechner; p0code sendet keine Anmeldung dorthin.",
   "87f474254f5564fe": "In den Einstellungen deaktiviert.",
+  "7595d46632ab127d": "Provider account",
   "d7bf7c4fdd617190": "MCP-Server werden geprüft …",
   "0b5843cf39b250c2": "MCP-Server konnten nicht geprüft werden",
   "91024f68f8908901": "Keine MCP-Server",
@@ -21691,7 +21751,7 @@
   "7d15dc75ec276b91": "Konfigurationen deiner Agenten werden gelesen …",
   "14f96c8b70800339": "Konfigurationen deiner Agenten konnten nicht gelesen werden",
   "afa0931235ed3081": "Keine MCP-Server gefunden",
-  "4002187b09b9de57": "Weder Claude, Codex, Grok Build, Kiro, Antigravity noch fx nennt einen in seiner Konfiguration.",
+  "fb3fea124563ee81": "Weder Claude, Codex, OpenCode, Grok Build, Kiro, Antigravity noch fx nennt einen in seiner Konfiguration.",
   "3a47c1420ef44a91": "Alle Agenten",
   "e9f4c03a60bb16e0": "Von",
   "1c5d25b5c3efcf91": "SSE-Transport",
@@ -22193,6 +22253,7 @@
   "6aa85bf2d9d5f5e1": "enter return befehl strg ctrl mehrzeilig prompt neue zeile eingabefeld",
   "f4746c09bca05263": "warteschlange einreihen umlenken laufende runde senden standardverhalten eingabefeld",
   "638e14382e89a758": "subagent nebenchat verknüpfter thread klick rechte leiste seitenleiste hauptansicht befehl strg mittelklick",
+  "9c14669e3cb7e075": "klick datei pfad chip vorschau dialog popup modal rechte seitenleiste panel",
   "dc537c6650e2c7b3": "installierte cli versionen neuer verfügbar codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "fortsetzen laufende aktive unterbrochene arbeit neustart rechner absturz desktop update automatisch",
   "613eaeb9848690c9": "caffeinate ruhezustand verhindern wach bleiben energie laptop deckel inhibit",
@@ -22243,7 +22304,7 @@
   "ba742ef27be1950e": "Intervall der Zustandsprüfung",
   "17705d2a5c2f4986": "aktualisieren verfügbarkeit versionen anmeldestatus modelle hintergrund prüfungen sekunden aus",
   "d0a704131bf21945": "werkzeuge tools mcp server hinzufügen bearbeiten entfernen anmelden abmelden oauth gateway connector token widerrufen",
-  "152ac21fae301582": "importieren übernehmen mcp server claude codex grok cursor kiro antigravity konfiguration",
+  "fe104b5de30b3ba4": "importieren übernehmen mcp server claude codex opencode grok cursor kiro antigravity konfiguration",
   "9218dce2812c9f0d": "erlauben deaktivieren aktivieren öffnen steuern vorschau tools sitzungen projekt überschreiben",
   "81aca3de1b2118ca": "gerät hosts ssh remote mac mini identität schlüssel verbindung eas expo cloud simlock pool gateway lokale simulatoren",
   "13af20be1cca2a7e": "Agenten können Geräte nutzen",
@@ -22535,7 +22596,6 @@
       }
     ]
   ],
-  "4eee0e126aaba815": "Aufgeweckt-Hinweis schließen",
   "2e39e8c8279662d7": "Thread jetzt aufwecken",
   "a8f30f631e2b010e": "Wartet auf die Synchronisierung mit seiner Umgebung",
   "374dac09151d4578": "Ausstehend",
@@ -22557,7 +22617,6 @@
   "b0b811c800c8af57": "Thread loslösen",
   "4851fe12e61ec84b": "Aufgeweckt-Hinweis schließen",
   "4fca00950ff1db87": "Titel wird neu generiert",
-  "6bf3499c98fc67f2": "Aufgeweckt",
   "467c8192b9726ba6": "Erledigt aufheben",
   "9e8470dfcf1004d6": "Thread erledigen",
   "a50ebf873ed7e8af": [
@@ -22668,6 +22727,7 @@
   "bd552766bcbbe3b3": "Desktop-App",
   "8d3523b4fafff051": "Deployment-Server",
   "d34613bf880c6c24": "Nichts zu aktualisieren",
+  "e4dcbd093869fce0": "Updates prüfen",
   "9f1635a2f4fa4dad": [
     [
       "count",
@@ -22749,9 +22809,8 @@
       }
     }
   ],
-  "3d9a2f6b9c114039": "Anbieter",
-  "f4baf8deafbb227d": "Übersprungen",
   "f938bb483eb3d189": "startet zuletzt neu",
+  "f4baf8deafbb227d": "Übersprungen",
   "b9e0dc38b63f7fb2": "p0code auf diesem Rechner aktualisieren",
   "4a537961b4c9ed6d": "nicht verbunden",
   "b65827a0bb2842d9": "erfordert manuelles Update",
@@ -23157,6 +23216,7 @@
       }
     ]
   ],
+  "3d9a2f6b9c114039": "Anbieter",
   "bdd13272e8285146": "Preis festlegen",
   "0d636809b805bdd5": [
     "Premium",

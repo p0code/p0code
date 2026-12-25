@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -21,11 +23,13 @@ type config struct {
 	Admin      string `json:"admin-subdomain"`
 }
 type credential struct {
-	ID      string    `json:"id"`
-	Label   string    `json:"label,omitempty"`
-	Hash    string    `json:"hash"`
-	Expires time.Time `json:"expires,omitempty"`
-	Session bool      `json:"session,omitempty"`
+	DeployPairHash    string    `json:"deployPairHash,omitempty"`
+	DeployPairExpires time.Time `json:"deployPairExpires,omitzero"`
+	ID                string    `json:"id"`
+	Label             string    `json:"label,omitempty"`
+	Hash              string    `json:"hash"`
+	Expires           time.Time `json:"expires,omitempty"`
+	Session           bool      `json:"session,omitempty"`
 	// Set on portal sessions created through the OAuth provider.
 	Email    string `json:"email,omitempty"`
 	Username string `json:"username,omitempty"`
@@ -51,15 +55,20 @@ type adminList struct {
 	Usernames []string `json:"usernames"`
 }
 type app struct {
-	History   []event `json:",omitempty"`
-	label     string  // history name for the change in progress
-	SignInKey string  `json:",omitempty"`
-	Subdomain string
-	ID        string
-	Current   revision
-	Previous  *revision
+	AnalyticsSince time.Time `json:",omitzero"`
+	WAF            bool      `json:",omitempty"`
+	BlockedIPs     []string  `json:",omitempty"`
+	History        []event   `json:",omitempty"`
+	label          string    // history name for the change in progress
+	Domains        []string  `json:",omitempty"`
+	SignInKey      string    `json:",omitempty"`
+	Subdomain      string
+	ID             string
+	Current        revision
+	Previous       *revision
 }
 type state struct {
+	writer      *stateWriter
 	Provider    signInProvider `json:",omitzero"`
 	Admins      adminList      `json:",omitzero"`
 	AuthEpoch   string         `json:",omitempty"`
@@ -73,7 +82,15 @@ type state struct {
 }
 type store struct{ dir string }
 
+// flock blocks an OS thread, and enough of those end the process. Only one goroutine
+// waits there; the rest queue here.
+var lockQueue sync.Mutex
+
 func lockFile(path string, flags int) (func(), error) {
+	if flags&syscall.LOCK_NB == 0 {
+		lockQueue.Lock()
+		defer lockQueue.Unlock()
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
@@ -93,12 +110,80 @@ func (s store) access(fn func(*state) error) error {
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	writer := &stateWriter{store: s, unlock: unlock}
+	defer func() {
+		if writer.unlock != nil {
+			writer.unlock()
+		}
+		if writer.releaseApp != nil {
+			writer.releaseApp()
+		}
+	}()
 	st, err := s.read()
 	if err != nil {
 		return err
 	}
+	st.writer = writer
+	defer func() { st.writer = nil }()
 	return fn(&st)
+}
+
+type stateWriter struct {
+	store      store
+	unlock     func()
+	releaseApp func()
+}
+
+// Never wait for an app while holding state.lock. The app owner needs it to commit.
+func (st *state) claimApp(name string) error {
+	w := st.writer
+	if w == nil {
+		return nil
+	}
+	if !appPattern.MatchString(name) {
+		return errors.New("invalid app name")
+	}
+	unlock, err := lockFile(filepath.Join(w.store.dir, "app-"+name+".lock"), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return errors.New("another deployment or action is in progress for this app")
+	}
+	if err == nil {
+		w.releaseApp = unlock
+	}
+	return err
+}
+
+// Keep the app reservation through Docker work, then merge only into fresh state.
+// No route or committed container may be changed while the writer is released.
+func (st *state) prepareApp(name, subdomain string, work func() error) error {
+	w := st.writer
+	if w == nil {
+		return work()
+	}
+	w.unlock()
+	w.unlock = nil
+	workErr := work()
+	unlock, err := lockFile(filepath.Join(w.store.dir, "state.lock"), syscall.LOCK_EX)
+	if err != nil {
+		return errors.Join(workErr, err)
+	}
+	w.unlock = unlock
+	if workErr != nil {
+		return workErr
+	}
+	fresh, err := w.store.read()
+	if err != nil {
+		return err
+	}
+	if st.Config != fresh.Config || st.AuthEpoch != fresh.AuthEpoch || !reflect.DeepEqual(st.Provider, fresh.Provider) || !reflect.DeepEqual(st.Admins, fresh.Admins) || !reflect.DeepEqual(st.Apps[name], fresh.Apps[name]) {
+		return errors.New("app or server configuration changed during deployment; retry")
+	}
+	if err := fresh.available(subdomain, name); err != nil {
+		return err
+	}
+	fresh.writer = w
+	*st = fresh
+	return nil
 }
 
 func (s store) snapshot(fn func(*state) error) error {
@@ -155,7 +240,7 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 	return commit()
 }
 
-// Prepare all bytes before the caller switches traffic; committing only renames the file.
+// Prepare all bytes before the caller switches traffic; commit publishes the rename and syncs its directory.
 func prepareAtomic(path string, data []byte, mode os.FileMode) (commit func() error, cleanup func(), err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), ".p0server-*")
 	if err != nil {
@@ -179,7 +264,21 @@ func prepareAtomic(path string, data []byte, mode os.FileMode) (commit func() er
 	if err = f.Close(); err != nil {
 		return nil, nil, err
 	}
-	return func() error { return os.Rename(f.Name(), path) }, discard, nil
+	return func() error {
+		dir, err := os.Open(filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		if err := os.Rename(f.Name(), path); err != nil {
+			return err
+		}
+		// The rename is visible. Returning a failure now would roll back routes alone.
+		if err := dir.Sync(); err != nil {
+			fmt.Fprintln(os.Stderr, "p0s: rename committed but crash durability uncertain:", path, err)
+		}
+		return nil
+	}, discard, nil
 }
 
 func digest(value string) string {

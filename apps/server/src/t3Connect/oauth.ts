@@ -1,4 +1,4 @@
-import { BridgeError } from "./context.ts";
+import { BridgeError, transientLinkErrors } from "./context.ts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -199,11 +199,18 @@ export const refreshIfNeeded = Effect.fn("bridge.oauth.refresh")(function* (
     refresh_token: token.refreshToken,
     client_id: config.cliOAuthClientId,
   }).pipe(
-    Effect.mapError(
-      (cause) => new BridgeError({ message: "Could not reach T3 Connect sign-in.", cause }),
-    ),
+    Effect.mapError((cause) => {
+      const error = new BridgeError({ message: "Could not reach T3 Connect sign-in.", cause });
+      transientLinkErrors.add(error);
+      return error;
+    }),
   );
-  if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+  if (response.status === 408 || response.status === 429 || response.status >= 500) {
+    const error = new BridgeError({ message: "Could not refresh the T3 Connect sign-in." });
+    transientLinkErrors.add(error);
+    return yield* error;
+  }
+  if (response.status >= 400 && response.status < 500) {
     return Option.none<StoredToken>();
   }
   const body = yield* HttpClientResponse.filterStatusOk(response).pipe(

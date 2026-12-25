@@ -18,6 +18,7 @@ import {
   type PluginManifest,
   ProjectId,
   ProviderDriverKind,
+  type ProviderInteractionMode,
   ProviderInstanceId,
   type RuntimeMode,
   ThreadId,
@@ -74,11 +75,18 @@ import {
   layer as builtinsLayer,
   legacyPluginSecretName,
 } from "./BuiltinDeployProviders.ts";
-import { DeployService, DeployWorkspace, layer as deployLayer, redact } from "./DeployService.ts";
+import {
+  DeployService,
+  DeployWorkspace,
+  layer as deployLayer,
+  redact,
+  threadAppName,
+} from "./DeployService.ts";
 import * as DeployStore from "./DeployStore.ts";
 import { DockerDeploy } from "./docker/DockerDeploy.ts";
 import { makeDockerPlugin } from "./docker/provider.ts";
 import { P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
+import { P0SERVER_PROVIDER_INFO } from "./p0server/provider.ts";
 import { AGENT_PUBLISH_PROVIDERS } from "./agentPublish/availability.ts";
 import { agentPublishInfo, makeAgentPublishProvider } from "./agentPublish/provider.ts";
 
@@ -395,12 +403,18 @@ const ASKING = ThreadId.make("thread-ask");
 const WORKTREE = ThreadId.make("thread-worktree");
 const PROJECT = ProjectId.make("project-1");
 const OTHER_PROJECT = ProjectId.make("project-2");
+const SCRATCH_PROJECT = ProjectId.make("project-scratch");
+const SCRATCH_A = ThreadId.make("thread-scratch-a1b2c3d4");
+const SCRATCH_B = ThreadId.make("thread-scratch-e5f6a7b8");
+const SCRATCH_C = ThreadId.make("thread-scratch-c9d0e1f2");
+const SCRATCH_ROOT = "/home/me/.p0code/scratch";
 const ROOT = "/work/acme";
 const WORK = AccountProfileId.make("work");
 const HOME = AccountProfileId.make("home");
 
 const projectRoots: Record<string, string> = {};
 const p0deployCalls: Array<unknown> = [];
+const p0deployRollbacks: Array<{ readonly providerConfigHash?: string }> = [];
 const fakeP0Deploy: StartedDeployProvider = {
   descriptor: { id: "p0deploy", label: "Remote server (SSH)" },
   link: () => Effect.succeed({ _tag: "linked", accountLabel: "SSH servers" }),
@@ -410,11 +424,14 @@ const fakeP0Deploy: StartedDeployProvider = {
     Effect.succeed([{ id: "config", name: "Servers in p0deploy.json", kind: "docker-app" }]),
   deploy: (input) => {
     p0deployCalls.push(input);
-    return Effect.succeed({ deploymentId: "ssh:1" });
+    return Effect.succeed({ deploymentId: `${input.source.directory}|web:1` });
   },
   deploymentStatus: (input) => Effect.succeed({ deploymentId: input.deploymentId, state: "ready" }),
   logs: () => Stream.empty,
-  rollback: () => Effect.succeed({ deploymentId: "ssh:previous" }),
+  rollback: (input) => {
+    p0deployRollbacks.push(input);
+    return Effect.succeed({ deploymentId: "ssh:previous" });
+  },
   listDomains: () => Effect.succeed([]),
   setEnv: () => Effect.void,
 };
@@ -424,10 +441,47 @@ const p0deployBuiltin: BuiltinDeployProvider = {
   singleAccount: true,
 };
 
-const threads: Record<string, { runtimeMode: RuntimeMode; worktreePath: string | null }> = {
-  [FULL]: { runtimeMode: "full-access", worktreePath: null },
-  [ASKING]: { runtimeMode: "auto-accept-edits", worktreePath: null },
-  [WORKTREE]: { runtimeMode: "full-access", worktreePath: "/work/acme-wt/feature" },
+const threads: Record<
+  string,
+  {
+    runtimeMode: RuntimeMode;
+    interactionMode?: ProviderInteractionMode;
+    worktreePath: string | null;
+    projectId?: ProjectId;
+    title?: string;
+  }
+> = {
+  [FULL]: { runtimeMode: "full-access", worktreePath: null, title: "Full access" },
+  [ThreadId.make("thread-planning")]: {
+    runtimeMode: "full-access",
+    interactionMode: "plan",
+    worktreePath: null,
+    title: "Planning",
+  },
+  [ASKING]: { runtimeMode: "auto-accept-edits", worktreePath: null, title: "Asking" },
+  [WORKTREE]: {
+    runtimeMode: "full-access",
+    worktreePath: "/work/acme-wt/feature",
+    title: "Worktree",
+  },
+  [SCRATCH_A]: {
+    runtimeMode: "full-access",
+    worktreePath: `${SCRATCH_ROOT}/2026-12-22-fix-login-bug-a1b2c3d4`,
+    projectId: SCRATCH_PROJECT,
+    title: "Fix login bug",
+  },
+  [SCRATCH_B]: {
+    runtimeMode: "full-access",
+    worktreePath: `${SCRATCH_ROOT}/2026-12-22-fix-login-bug-e5f6a7b8`,
+    projectId: SCRATCH_PROJECT,
+    title: "Fix login bug",
+  },
+  [SCRATCH_C]: {
+    runtimeMode: "full-access",
+    worktreePath: `${SCRATCH_ROOT}/2026-12-22-fix-login-bug-c9d0e1f2`,
+    projectId: SCRATCH_PROJECT,
+    title: "Fix login bug",
+  },
 };
 
 const layerWorkspace = Layer.succeed(
@@ -435,13 +489,22 @@ const layerWorkspace = Layer.succeed(
   DeployWorkspace.of({
     thread: (threadId) => {
       const thread = threads[threadId];
-      return Effect.succeed(thread === undefined ? null : { ...thread, projectId: PROJECT });
+      return Effect.succeed(
+        thread === undefined ? null : { ...thread, projectId: thread.projectId ?? PROJECT },
+      );
     },
     projectRoot: (projectId) =>
       Effect.succeed(
         projectRoots[projectId] ??
-          (projectId === PROJECT ? ROOT : projectId === OTHER_PROJECT ? "/work/two" : null),
+          (projectId === PROJECT
+            ? ROOT
+            : projectId === OTHER_PROJECT
+              ? "/work/two"
+              : projectId === SCRATCH_PROJECT
+                ? SCRATCH_ROOT
+                : null),
       ),
+    isScratchProject: (projectId) => Effect.succeed(projectId === SCRATCH_PROJECT),
   }),
 );
 
@@ -1399,6 +1462,47 @@ describe("DeployService", () => {
           yield* failureOf(deploy.decideApproval({ approvalId: held[1]!, approve: true })),
           "already answered",
         );
+      }),
+    );
+
+    it.effect("holds deploy and rollback from a full-access thread in Plan mode", () =>
+      Effect.gen(function* () {
+        const { accountId } = yield* linkAccount();
+        const deploy = yield* DeployService;
+        yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
+        const started = yield* deploy.start({
+          projectId: PROJECT,
+          accountId,
+          sourceKind: "git",
+        });
+        assert.strictEqual(started._tag, "started");
+        if (started._tag !== "started") return;
+        const planning = ThreadId.make("thread-planning");
+        const deploys = () => calls.filter((entry) => entry.call === "deploy").length;
+        const rollbacks = () => calls.filter((entry) => entry.call === "rollback").length;
+        const beforeDeploys = deploys();
+        const beforeRollbacks = rollbacks();
+
+        const held = yield* deploy.start({
+          projectId: PROJECT,
+          accountId,
+          sourceKind: "git",
+          threadId: planning,
+        });
+        assert.strictEqual(held._tag, "approval-required");
+        assert.strictEqual(deploys(), beforeDeploys);
+
+        assert.include(
+          yield* failureOf(
+            deploy.rollback({
+              projectId: PROJECT,
+              deploymentId: started.deployment.deploymentId,
+              threadId: planning,
+            }),
+          ),
+          "waits for approval",
+        );
+        assert.strictEqual(rollbacks(), beforeRollbacks);
       }),
     );
 
@@ -2528,6 +2632,25 @@ describe("DeployService", () => {
 
           yield* deploy.decideApproval({ approvalId: reheld.id, approve: true });
           assert.strictEqual(p0deployCalls.length, 1);
+
+          // A rollback uses the config too, so its card shows it and the provider gets its hash.
+          p0deployRollbacks.length = 0;
+          const deploymentId = (yield* deploy.overview).deployments[0]?.deploymentId;
+          assert.ok(deploymentId);
+          assert.include(
+            yield* failureOf(
+              deploy.rollback({ projectId: PROJECT, deploymentId, threadId: ASKING }),
+            ),
+            "waits for approval",
+          );
+          const rollback = (yield* deploy.overview).approvals[0];
+          assert.ok(rollback);
+          assert.strictEqual(rollback.operation, "rollback");
+          assert.include(rollback.details?.join("\n") ?? "", "Hosts: deploy@attacker.example");
+          assert.strictEqual(rollback.configHash, reheld.configHash);
+          yield* deploy.decideApproval({ approvalId: rollback.id, approve: true });
+          assert.strictEqual(p0deployRollbacks.length, 1);
+          assert.strictEqual(p0deployRollbacks[0]?.providerConfigHash, rollback.configHash);
         }).pipe(Effect.ensuring(cleanup));
       }),
     );
@@ -2637,6 +2760,267 @@ describe("DeployService", () => {
           assert.deepStrictEqual((yield* deploy.overview).approvals, []);
         }).pipe(Effect.ensuring(cleanup));
       }),
+    );
+  });
+
+  const p0serverApps: Array<{
+    readonly id: string;
+    readonly name: string;
+    readonly kind: "docker-app";
+  }> = [];
+  const p0serverDeploys: Array<{
+    readonly target: { readonly kind: string; readonly id: string };
+  }> = [];
+  const p0serverRollbacks: Array<{
+    readonly target: { readonly kind: string; readonly id: string };
+  }> = [];
+  const fakeP0Server: StartedDeployProvider = {
+    descriptor: { id: "p0server", label: "Your server (p0server)" },
+    link: () => Effect.succeed({ _tag: "linked", accountLabel: "p0s.example.com" }),
+    unlink: () => Effect.void,
+    status: () =>
+      Effect.succeed({ state: "linked", accountLabel: "p0s.example.com", message: null }),
+    listProjects: () => Effect.succeed([...p0serverApps]),
+    deploy: (input) => {
+      p0serverDeploys.push(input);
+      if (!p0serverApps.some((app) => app.id === input.target.id)) {
+        p0serverApps.push({ id: input.target.id, name: input.target.id, kind: "docker-app" });
+      }
+      return Effect.succeed({
+        deploymentId: `p0s-build/${input.target.id}:${p0serverDeploys.length}`,
+      });
+    },
+    deploymentStatus: (input) =>
+      Effect.succeed({ deploymentId: input.deploymentId, state: "ready" }),
+    logs: () => Stream.empty,
+    rollback: (input) => {
+      p0serverRollbacks.push(input);
+      return Effect.succeed({ deploymentId: `p0s-build/${input.target.id}:previous` });
+    },
+    listDomains: () => Effect.succeed([]),
+    setEnv: () => Effect.void,
+  };
+  const p0serverBuiltin: BuiltinDeployProvider = {
+    info: P0SERVER_PROVIDER_INFO,
+    provider: fakeP0Server,
+  };
+  const resetP0Server = Effect.sync(() => {
+    p0serverApps.length = 0;
+    p0serverDeploys.length = 0;
+    p0serverRollbacks.length = 0;
+  });
+
+  it.layer(layerFor([], Layer.succeed(BuiltinDeployProviders, [p0serverBuiltin])))((it) => {
+    it.effect(
+      "gives unrelated No project threads their own stable targets and guards project operations",
+      () =>
+        Effect.gen(function* () {
+          const deploy = yield* DeployService;
+          const store = yield* DeployStore.DeployStore;
+          const { accountId } = yield* deploy.link({ pluginId: "p0server", token: "connect-line" });
+          yield* store.setMapping({
+            projectId: SCRATCH_PROJECT,
+            accountId,
+            targetKind: "docker-app",
+            targetId: "scratch",
+            targetName: "scratch",
+            defaultEnvironment: "production",
+          });
+
+          const request = {
+            projectId: SCRATCH_PROJECT,
+            accountId,
+            sourceKind: "local-build" as const,
+            threadId: SCRATCH_A,
+          };
+          threads[SCRATCH_B]!.runtimeMode = "auto-accept-edits";
+          const pending = { ...request, threadId: SCRATCH_B, appName: "gb10" };
+          const denied = yield* deploy.start(pending);
+          assert.strictEqual(denied._tag, "approval-required");
+          if (denied._tag !== "approval-required") return;
+          assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_B));
+          yield* deploy.decideApproval({ approvalId: denied.approval.id, approve: false });
+          assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_B));
+          const competing = yield* deploy.start(pending);
+          assert.strictEqual(competing._tag, "approval-required");
+          if (competing._tag !== "approval-required") return;
+          assert.strictEqual(
+            yield* reasonOf(deploy.start({ ...request, appName: "gb10", accountId: "wrong" })),
+            "account-mismatch",
+          );
+          assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_A));
+          p0serverApps.push({ id: "pickleball", name: "pickleball", kind: "docker-app" });
+          for (const appName of [
+            "scratch",
+            "bad.name",
+            "pickleball",
+            "-bad",
+            "bad-",
+            "a".repeat(49),
+          ]) {
+            assert.strictEqual(
+              yield* reasonOf(deploy.start({ ...request, appName })),
+              "not-mapped",
+            );
+          }
+          assert.strictEqual(p0serverDeploys.length, 0);
+          const startedA = yield* deploy.start({
+            appName: "gb10",
+            projectId: SCRATCH_PROJECT,
+            accountId,
+            sourceKind: "local-build",
+            threadId: SCRATCH_A,
+          });
+          assert.strictEqual(startedA._tag, "started");
+          if (startedA._tag !== "started") return;
+          assert.strictEqual(
+            yield* reasonOf(
+              deploy.decideApproval({ approvalId: competing.approval.id, approve: true }),
+            ),
+            "not-mapped",
+          );
+          assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_B));
+          assert.strictEqual(p0serverDeploys.length, 1);
+          threads[SCRATCH_B]!.runtimeMode = "full-access";
+          const targetA = startedA.deployment.targetName;
+          assert.strictEqual(targetA, "gb10");
+          assert.strictEqual(
+            yield* reasonOf(deploy.start({ ...request, appName: "different" })),
+            "not-mapped",
+          );
+          assert.strictEqual(
+            yield* reasonOf(deploy.start({ ...request, threadId: SCRATCH_B, appName: "gb10" })),
+            "not-mapped",
+          );
+          assert.notStrictEqual(targetA, "scratch");
+          assert.strictEqual(p0serverDeploys.at(-1)?.target.id, targetA);
+          // The old shared mapping stays untouched instead of being reused or overwritten.
+          assert.strictEqual((yield* store.getMapping(SCRATCH_PROJECT))?.targetId, "scratch");
+
+          const startedB = yield* deploy.start({
+            projectId: SCRATCH_PROJECT,
+            accountId,
+            sourceKind: "local-build",
+            threadId: SCRATCH_B,
+          });
+          assert.strictEqual(startedB._tag, "started");
+          if (startedB._tag !== "started") return;
+          const targetB = startedB.deployment.targetName;
+          assert.match(targetB, /^fix-login-bug-[a-z0-9]{1,8}$/);
+          assert.notStrictEqual(targetB, targetA);
+          assert.strictEqual(p0serverDeploys.at(-1)?.target.id, targetB);
+
+          // Renaming the thread later keeps the same app rather than starting another one.
+          // Other scratch deployments can evict this thread from the project history.
+          for (let i = 0; i < DeployStore.MAX_RECORDS_PER_PROJECT; i++) {
+            yield* store.insertRecord({ ...startedB.deployment, deploymentId: "busy-" + i });
+          }
+          assert.isFalse(
+            (yield* store.listRecords).some((record) => record.threadId === SCRATCH_A),
+          );
+          threads[SCRATCH_A]!.title = "Renamed login thread";
+          const redeployedA = yield* deploy.start({
+            projectId: SCRATCH_PROJECT,
+            accountId,
+            sourceKind: "local-build",
+            threadId: SCRATCH_A,
+          });
+          assert.strictEqual(redeployedA._tag, "started");
+          if (redeployedA._tag !== "started") return;
+          assert.strictEqual(redeployedA.deployment.targetName, targetA);
+          assert.strictEqual(p0serverDeploys.at(-1)?.target.id, targetA);
+
+          assert.strictEqual(
+            yield* reasonOf(
+              deploy.rollback({
+                projectId: SCRATCH_PROJECT,
+                threadId: SCRATCH_A,
+                deploymentId: "busy-" + (DeployStore.MAX_RECORDS_PER_PROJECT - 1),
+              }),
+            ),
+            "not-mapped",
+          );
+          const rolled = yield* deploy.rollback({
+            projectId: SCRATCH_PROJECT,
+            threadId: SCRATCH_A,
+          });
+          assert.strictEqual(rolled.deploymentId, `p0s-build/${targetA}:previous`);
+          assert.strictEqual(p0serverRollbacks.at(-1)?.target.id, targetA);
+
+          // Operations with no thread cannot guess one thread's app from the shared mapping.
+          assert.strictEqual(yield* reasonOf(deploy.domains(SCRATCH_PROJECT)), "not-mapped");
+          assert.strictEqual(
+            yield* reasonOf(
+              deploy.setEnv({
+                projectId: SCRATCH_PROJECT,
+                environment: "production",
+                vars: { API_KEY: "value" },
+              }),
+            ),
+            "not-mapped",
+          );
+          assert.strictEqual(
+            yield* reasonOf(deploy.rollback({ projectId: SCRATCH_PROJECT })),
+            "not-mapped",
+          );
+          assert.strictEqual(
+            yield* reasonOf(
+              deploy.start({
+                projectId: SCRATCH_PROJECT,
+                accountId,
+                sourceKind: "local-build",
+              }),
+            ),
+            "not-mapped",
+          );
+          assert.strictEqual(
+            yield* reasonOf(
+              deploy.linkExisting({
+                projectId: SCRATCH_PROJECT,
+                accountId,
+                targetId: "somebody-else-app",
+              }),
+            ),
+            "not-mapped",
+          );
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              threads[SCRATCH_A]!.title = "Fix login bug";
+              threads[SCRATCH_B]!.runtimeMode = "full-access";
+            }),
+          ),
+          Effect.ensuring(resetP0Server),
+        ),
+    );
+
+    it.effect("picks another thread target instead of overwriting an existing app", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const store = yield* DeployStore.DeployStore;
+        const { accountId } = yield* deploy.link({ pluginId: "p0server", token: "connect-line" });
+        const taken = threadAppName("Fix login bug", SCRATCH_C);
+        p0serverApps.push({ id: taken, name: taken, kind: "docker-app" });
+        yield* store.setMapping({
+          projectId: SCRATCH_PROJECT,
+          accountId,
+          targetKind: "docker-app",
+          targetId: "scratch",
+          targetName: "scratch",
+          defaultEnvironment: "production",
+        });
+        const started = yield* deploy.start({
+          projectId: SCRATCH_PROJECT,
+          accountId,
+          sourceKind: "local-build",
+          threadId: SCRATCH_C,
+        });
+        assert.strictEqual(started._tag, "started");
+        if (started._tag !== "started") return;
+        assert.notStrictEqual(started.deployment.targetName, taken);
+        assert.strictEqual(p0serverDeploys.at(-1)?.target.id, started.deployment.targetName);
+        assert.isTrue(p0serverApps.some((app) => app.id === taken));
+      }).pipe(Effect.ensuring(resetP0Server)),
     );
   });
 
@@ -2848,4 +3232,29 @@ describe("DeployService existing app discovery", () => {
         }).pipe(Effect.scoped),
     );
   });
+});
+
+it.layer(
+  layerFor([fakeProvider], undefined, {
+    organization: "Example Corp",
+    lockedSettings: [],
+    limits: { maxRuntimeMode: "auto" },
+  }),
+)((it) => {
+  it.effect("holds a deploy from a full-access thread above the managed runtime-mode ceiling", () =>
+    Effect.gen(function* () {
+      const { accountId } = yield* linkAccount();
+      const deploy = yield* DeployService;
+      yield* deploy.mapProject({ projectId: PROJECT, mapping: target(accountId) });
+      const before = calls.filter((entry) => entry.call === "deploy").length;
+      const result = yield* deploy.start({
+        projectId: PROJECT,
+        accountId,
+        sourceKind: "git",
+        threadId: FULL,
+      });
+      assert.strictEqual(result._tag, "approval-required");
+      assert.strictEqual(calls.filter((entry) => entry.call === "deploy").length, before);
+    }),
+  );
 });

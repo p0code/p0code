@@ -21,7 +21,7 @@ import * as Schema from "effect/Schema";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ServerConfig from "../config.ts";
-import type * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import {
@@ -144,6 +144,7 @@ export const layer: Layer.Layer<
     const projects = yield* ProjectStore.ProjectStoreV2;
     const path = yield* Path.Path;
     const taskFolders = yield* TaskFolders.TaskFolders;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
@@ -316,13 +317,21 @@ export const layer: Layer.Layer<
         expectedDriver,
       });
 
+      // The branch being checked out can carry hooks its agent wrote, so its modes decide.
+      const projectCommands = TaskFolders.projectCommandsForAgent(
+        context.thread.linkOrigin,
+        context.thread,
+        serverSettings.managedPolicy?.limits?.maxRuntimeMode,
+      );
+      const withHooks = TaskFolders.withRepositoryHooksFor(Effect.succeed(projectCommands));
+
       if (taskFolder !== null && branch != null) {
         yield* ensureProviderCanOpen;
         // Cleanup can remove any of the folder's checkouts; the linked project folder has none.
         yield* taskFolders.restore({
           taskFolder,
           branch,
-          projectCommands: TaskFolders.projectCommandsForLink(context.thread.linkOrigin),
+          projectCommands,
           recreate: (checkout) =>
             gitWorkflow.pruneWorktrees({ cwd: checkout.repositoryPath }).pipe(
               Effect.andThen(
@@ -332,6 +341,7 @@ export const layer: Layer.Layer<
                   { refreshIndexBeforeReturning: true },
                 ),
               ),
+              withHooks,
             ),
         });
       } else if (worktreePath != null && branch != null) {
@@ -357,6 +367,7 @@ export const layer: Layer.Layer<
                     { refreshIndexBeforeReturning: true },
                   ),
                 ),
+                withHooks,
               );
             if (leftover) {
               if (!(yield* isolated)) return yield* sharedWorkspace();

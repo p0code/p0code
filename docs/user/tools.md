@@ -4,10 +4,22 @@ T3 Code can add MCP servers to the agent sessions on an environment and hide ski
 agents. Add, edit and remove servers in **Settings → Tools**, or ask an agent to add one: it asks you
 for any key in a private card. Either way, a value marked **Secret** goes to T3 Code's secret store,
 never into settings.json. You can also edit the environment's `<t3-home>/userdata/settings.json`
-(`~/.t3/userdata/settings.json` by default) yourself. T3 Code reads the file as soon as it's saved.
+(`~/.p0code/userdata/settings.json` by default) yourself. T3 Code reads the file as soon as it's saved.
 Agent sessions get the change when they next start.
 
-**Found in your agents** in Settings → Tools lists the servers Claude, Codex, Grok Build, Kiro,
+You can use **Settings → Tools** with the MCP gateway off. Select the machine that runs
+the agent. **Refresh** rereads its configuration files. The default locations are
+
+- Codex uses `~/.codex/config.toml` under `mcp_servers`.
+- Claude uses `~/.claude.json` under `mcpServers`, including entries saved for individual projects.
+- OpenCode uses `mcp` in `~/.config/opencode/opencode.json`, `opencode.jsonc` or `config.json`.
+
+Discovery checks enabled accounts in the active profile. Account home overrides and
+`OPENCODE_CONFIG_DIR` replace the default search directories. It shows file
+entries, so project files, inline configuration and servers supplied by a remote agent
+may differ from what appears here.
+
+**Found in your agents** in Settings → Tools lists the servers Claude, Codex, OpenCode, Grok Build, Kiro,
 Antigravity and fx load from their own config files on that environment. **Add** copies one
 into T3 Code's list, so every agent gets it. `${NAME}` references come along; keys and other values
 written into the agent's config don't, so the form asks for them again. T3 Code never changes those
@@ -17,6 +29,14 @@ If the file isn't valid JSON or holds a value T3 Code can't read, T3 Code runs o
 until the file is fixed. The server log says what it couldn't read.
 
 ## MCP servers
+
+On web or desktop, type `/mcp` by itself to open **Settings → Tools** inside the thread.
+The list includes shared servers and those assigned to the selected provider account.
+Choose **Add server → Available to** to restrict a server to one account. A server added
+from a thread defaults to that account. Existing shared servers stay shared unless you
+edit them. The **Enabled** switch controls the saved configuration across projects.
+Changes apply when the agent session is next prepared. Servers discovered in an agent's
+own configuration remain managed by that agent. Importing one creates a separate p0code entry.
 
 Servers go under `mcpServers`, keyed by name. A name starts with a lowercase letter and uses only
 lowercase letters, digits, `-` and `_`, up to 48 characters. Otherwise the JSON from a server's docs
@@ -81,6 +101,17 @@ them only when T3 Code starts the OpenCode server, not on one set by URL. Muse C
 supported yet.
 
 ## Skills
+
+Under **Settings → Tools → Shared skills**, enter a public GitHub repository URL,
+`owner/repo`, or an absolute folder on the selected machine. Choose **Find skills**, review the
+list and install only the skills you trust. To discover TanStack Intent skills, enter the
+absolute project folder and choose **Scan package skills**. This scans installed packages
+under the project's node_modules directory without running package scripts.
+
+One switch manages links in the default Claude and Codex folders (~/.claude/skills and
+~/.agents/skills). Existing unmanaged skills are left alone. Start a new session after
+changes. **Update Everything** and **Check for new and updated skills** compare your
+installed skills with their sources. Select which updates and new skills to install.
 
 `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's
 exact name. Only Claude, Codex and OpenCode apply it; other agents have no way to hide one skill, so they

@@ -222,6 +222,8 @@ export const DeployRollbackInput = Schema.Struct({
   target: DeployTarget,
   /** The deployment to restore; absent rolls back to the one before the current. */
   deploymentId: Schema.optionalKey(TrimmedNonEmptyString),
+  /** As `DeploySource.providerConfigHash`. */
+  providerConfigHash: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type DeployRollbackInput = typeof DeployRollbackInput.Type;
 
@@ -468,6 +470,8 @@ export const DeployMapProjectInput = Schema.Struct({
 export type DeployMapProjectInput = typeof DeployMapProjectInput.Type;
 
 export const DeployStartInput = Schema.Struct({
+  /** Exact app name requested for the first No project deployment. */
+  appName: Schema.optionalKey(TrimmedNonEmptyString),
   projectId: ProjectId,
   /** The account the deploy targets; it must be the one the project is mapped to. */
   accountId: DeployAccountId,

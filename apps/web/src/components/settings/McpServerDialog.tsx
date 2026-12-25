@@ -1,4 +1,10 @@
-import type { AgentMcpServer, EnvironmentId, McpServerConfig } from "@t3tools/contracts";
+import type {
+  AgentMcpServer,
+  ProviderInstanceId,
+  ServerProvider,
+  EnvironmentId,
+  McpServerConfig,
+} from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -40,13 +46,19 @@ type Mode =
 
 /** Adding, editing and importing an environment's MCP servers, which every agent there gets. */
 export function useMcpServerDialog(options: {
+  readonly initialInstanceId: ProviderInstanceId | undefined;
+  readonly providers: readonly ServerProvider[];
+  readonly scoped: boolean;
   readonly environmentId: EnvironmentId;
   /** The environment's server names. */
   readonly names: ReadonlySet<string>;
   /** After a server is added, by hand or from an agent's config. */
   readonly onAdded?: (name: string, config: McpServerConfig) => void;
 }) {
-  const [session, setSession] = useState<{ readonly mode: Mode; readonly id: number } | null>(null);
+  const [session, setSession] = useState<{
+    readonly mode: Mode;
+    readonly id: number;
+  } | null>(null);
   // Never reset, so a save that finishes late can't match a dialog opened after it.
   const sessions = useRef(0);
   const open = (mode: Mode) => setSession({ mode, id: ++sessions.current });
@@ -64,6 +76,9 @@ export function useMcpServerDialog(options: {
             mode={session.mode}
             environmentId={options.environmentId}
             names={options.names}
+            initialInstanceId={options.initialInstanceId}
+            providers={options.providers}
+            scoped={options.scoped}
             {...(options.onAdded === undefined ? {} : { onAdded: options.onAdded })}
             // A save that finishes after this dialog was replaced leaves the new one open.
             onClose={() => setSession((current) => (current?.id === session.id ? null : current))}
@@ -95,10 +110,16 @@ function McpServerForm({
   mode,
   environmentId,
   names,
+  initialInstanceId,
+  providers,
+  scoped,
   onAdded,
   onClose,
 }: {
   readonly mode: Mode;
+  readonly initialInstanceId: ProviderInstanceId | undefined;
+  readonly providers: readonly ServerProvider[];
+  readonly scoped: boolean;
   readonly environmentId: EnvironmentId;
   readonly names: ReadonlySet<string>;
   readonly onAdded?: (name: string, config: McpServerConfig) => void;
@@ -109,6 +130,10 @@ function McpServerForm({
   const formId = useId();
   const save = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
+  const [enabled, setEnabled] = useState(mode.kind === "edit" ? mode.config.enabled : true);
+  const [account, setAccount] = useState(
+    mode.kind === "edit" ? mode.config.providerInstanceId : initialInstanceId,
+  );
   const [draft, setDraft] = useState(() => initialDraft(mode));
   const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -133,7 +158,11 @@ function McpServerForm({
     setAttempted(true);
     if (removed || draftProblem(draft, taken) !== undefined) return;
     const name = draft.name.trim();
-    const config = configOf(draft, mode.kind === "edit" ? mode.config : undefined);
+    const config = {
+      ...configOf(draft, mode.kind === "edit" ? mode.config : undefined),
+      enabled,
+      ...(account ? { providerInstanceId: account } : {}),
+    };
     setSaving(true);
     setFailure(null);
     // T3's sign-in belongs to the server's address: a new one would strand the old grant, out of
@@ -192,6 +221,34 @@ function McpServerForm({
             void submit();
           }}
         >
+          {scoped ? (
+            <label className="grid gap-1 text-sm">
+              <T>Available to</T>
+              <select
+                className="rounded-md border bg-background px-2 py-1.5"
+                value={account ?? ""}
+                onChange={(e) =>
+                  setAccount(providers.find((p) => p.instanceId === e.target.value)?.instanceId)
+                }
+              >
+                <option value="">
+                  <T>All accounts</T>
+                </option>
+                {account && !providers.some((p) => p.instanceId === account) ? (
+                  <option value={account}>{account}</option>
+                ) : null}
+                {providers.map((p) => (
+                  <option key={p.instanceId} value={p.instanceId}>
+                    {p.displayName ?? p.instanceId}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={enabled} onCheckedChange={setEnabled} />
+            <T>Enabled</T>
+          </label>
           <Field label={<T>Name</T>} problem={problem?.field === "name" ? problem : undefined}>
             <Input
               value={draft.name}

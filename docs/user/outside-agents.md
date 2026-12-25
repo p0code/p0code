@@ -176,6 +176,7 @@ p0 thread list
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
+- `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
 
 ## Computer use on the desktop
 
@@ -207,6 +208,11 @@ if the client supports it. Only a directly connected full-access client can
 request computer use. Full access grants other permissions across the
 environment, so reserve it for trusted clients. Outside clients need fresh
 approval for each snapshot and should call `stop` when done.
+
+On Linux Wayland, run p0code Desktop and the target app in the same
+graphical session with AT-SPI accessibility enabled. The compositor places
+the approval and Stop windows. Use the control label in each prompt to
+verify the target since there is no pointer overlay on Wayland.
 
 This requires the local desktop backend and OS accessibility access.
 The tool uses native accessibility controls. Apps that only draw pixels

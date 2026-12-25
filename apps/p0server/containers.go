@@ -31,7 +31,6 @@ func jsonLines[T any](out []byte) []T {
 	var all []T
 	for line := range strings.Lines(string(out)) {
 		var value T
-		// stderr shares the stream, so skip anything that is not a record.
 		if json.Unmarshal([]byte(line), &value) == nil {
 			all = append(all, value)
 		}

@@ -348,3 +348,78 @@ func TestUpdaterOutputAndTerminalTransition(t *testing.T) {
 		t.Fatalf("bounded UTF-8 output: length %d, error %v", len(status.Output), err)
 	}
 }
+
+func TestUpdateBuildGuard(t *testing.T) {
+	b := newBuilds()
+	b.uploads["demo"] = &uploadReservation{}
+	if !b.hasWork() {
+		t.Fatal("missed upload")
+	}
+	delete(b.uploads, "demo")
+	b.all = []*buildView{{State: "ready"}, {State: "failed"}, {State: "queued"}}
+	if !b.hasWork() {
+		t.Fatal("missed queued build")
+	}
+	b.all[2].State = "ready"
+	if b.hasWork() {
+		t.Fatal("completed builds blocked update")
+	}
+}
+
+func TestPortalUpdates(t *testing.T) {
+	u := testUpdater(t)
+	s := service{store: store{dir: u.dataDir}, updater: u}
+	var session, token string
+	if err := s.store.access(func(st *state) error {
+		st.Config = config{BaseDomain: "example.com", TLS: true, Admin: "deploy"}
+		_, session = issue(st, "panel", true)
+		_, token = issue(st, "deploy", false)
+		return s.store.save(st)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	const origin = "https://deploy.example.com"
+	for _, tc := range []struct {
+		path, from string
+		browser    bool
+		want       int
+	}{
+		{"", "", false, 401}, {"", "", true, 200}, {"/check", origin, false, 401}, {"/check", "", true, 403}, {"/update", origin, false, 401}, {"/update", "https://other.example.com", true, 403}, {"/update", origin, true, 202}, {"/update", origin, true, 409},
+	} {
+		method := "POST"
+		if tc.path == "" {
+			method = "GET"
+		}
+		r := httptest.NewRequest(method, origin+"/api/portal/server"+tc.path, strings.NewReader(`{"version":"0.2.8"}`))
+		if tc.browser {
+			r.AddCookie(&http.Cookie{Name: cookieName, Value: session})
+		} else {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		r.Header.Set("Origin", tc.from)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatalf("%+v: %d %s", tc, w.Code, w.Body)
+		}
+	}
+}
+
+func TestReleaseTarget(t *testing.T) {
+	const assets = `"assets":[{"name":"p0s-linux-arm64.tar.gz"},{"name":"p0s-linux-arm64.tar.gz.sha256"}]`
+	stable := `{"tag_name":"v1.2.3",` + assets + `}`
+	nightly := `[{"tag_name":"v2.0.0-nightly.10","prerelease":true,` + assets + `},{"tag_name":"v2.0.0-nightly.9","prerelease":true,` + assets + `},{"tag_name":"v2.0.0-nightly.11","prerelease":true,"assets":[{"name":"p0s-linux-arm64.tar.gz"}]},{"tag_name":"v3.0.0",` + assets + `}]`
+	for _, tc := range []struct {
+		data, arch string
+		nightly    bool
+		want       string
+	}{
+		{stable, "arm64", false, "1.2.3"}, {stable, "amd64", false, ""}, {nightly, "arm64", true, "2.0.0-nightly.10"}, {`{"tag_name":"v1.2.3","draft":true,` + assets + `}`, "arm64", false, ""}, {"broken", "arm64", false, ""},
+	} {
+		v, err := releaseTarget(strings.NewReader(tc.data), tc.nightly, tc.arch)
+		if v != tc.want || (err == nil) != (tc.want != "") {
+			t.Fatalf("%s: %q %v", tc.data, v, err)
+		}
+	}
+}

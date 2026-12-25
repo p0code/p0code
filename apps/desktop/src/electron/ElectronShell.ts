@@ -35,7 +35,13 @@ const isAppLaunchUrl = (url: URL) =>
 // Zed embeds [user@]host in the path; reject passwords and ports there.
 const ZED_SSH_PATHNAME = /^\/(?:[^/@:]+@)?[^/@:]+\/.*$/;
 
+// ssh would read a destination that starts with "-" as an option.
+const REMOTE_EDITOR_OPTION_HOST = /^\/(?:ssh-remote\+)?(?:[^/@]*(?:@|%40))?(?:-|%2d)/i;
+
 const isRemoteEditorUrl = (url: URL) =>
+  !REMOTE_EDITOR_OPTION_HOST.test(url.pathname) &&
+  !/^-/.test(url.searchParams.get("h") ?? "") &&
+  !/^-/.test(url.searchParams.get("u") ?? "") &&
   REMOTE_EDITOR_PROTOCOLS.has(url.protocol) &&
   url.username.length === 0 &&
   url.password.length === 0 &&

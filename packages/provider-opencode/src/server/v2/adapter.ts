@@ -73,6 +73,7 @@ import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { GIT_METADATA_PATTERNS } from "../gitMetadata.ts";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
@@ -514,6 +515,13 @@ const sessionRules = (
     : [
         rule("shell", "ask"),
         rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
+        ...(policy.runtimeMode === "auto-accept-edits"
+          ? GIT_METADATA_PATTERNS.map((resource): Rule => ({
+              action: "edit",
+              resource,
+              effect: "ask",
+            }))
+          : []),
         rule("external_directory", "ask"),
         // The thread's other folders count as workspace; `edit` still decides whether writes ask.
         // A glob character in the path would allow sibling folders, so such a root keeps asking.

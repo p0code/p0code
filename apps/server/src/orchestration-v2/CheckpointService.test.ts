@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointRef,
   CheckpointScopeId,
   NodeId,
   ProjectId,
@@ -34,6 +35,7 @@ const layerNoTrackedFolders = Layer.merge(
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({
     forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
     submodules: () => Effect.succeed([]),
+    namesCommands: () => Effect.succeed(false),
   }),
 );
 
@@ -115,6 +117,74 @@ it.effect(
         }).pipe(Effect.provide(layerTest));
       }
     }),
+);
+
+it.effect("a failed background preparation can retry only after a checkpoint succeeds", () =>
+  Effect.gen(function* () {
+    const cwd = "/repo/slow";
+    const timeout = new VcsProcessTimeoutError({
+      operation: "test.capture",
+      command: "git",
+      cwd,
+      timeoutMs: 30_000,
+    });
+    const attempts = yield* Ref.make(0);
+    const prepare = Ref.update(attempts, (n) => n + 1).pipe(Effect.andThen(Effect.fail(timeout)));
+    let canStage = false;
+    const layerTest = CheckpointService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          layerNoTrackedFolders,
+          Layer.mock(CheckpointStore.CheckpointStore)({
+            isGitRepository: () => Effect.succeed(true),
+            captureCheckpoint: ({ onStagingTimeout }) => {
+              if (canStage) return Effect.succeed(null);
+              onStagingTimeout?.(prepare);
+              return Effect.fail(timeout);
+            },
+          }),
+        ),
+      ),
+      Layer.provideMerge(NodeCrypto.layer),
+    );
+
+    yield* Effect.gen(function* () {
+      const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+      const rootNodeId = NodeId.make("node:slow");
+      const scope = yield* checkpoints.prepareRootRunScope({
+        threadId: ThreadId.make("thread:slow"),
+        runId: RunId.make("run:slow"),
+        rootNodeId,
+        providerThreadId: ProviderThreadId.make("provider-thread:slow"),
+        cwd,
+        createdAt: yield* DateTime.now,
+      });
+      const capture = (ordinal: number) =>
+        checkpoints.capture({
+          scope,
+          runId: scope.runId,
+          nodeId: rootNodeId,
+          ordinalWithinScope: ordinal,
+          appRunOrdinal: ordinal,
+          capturedAt: scope.createdAt,
+        });
+
+      assert.strictEqual((yield* capture(1)).status, "error");
+      yield* TestClock.adjust("1 hour");
+      assert.strictEqual(yield* Ref.get(attempts), 1);
+      assert.strictEqual((yield* capture(2)).status, "error");
+      yield* TestClock.adjust(0);
+      assert.strictEqual(yield* Ref.get(attempts), 1);
+
+      canStage = true;
+      assert.strictEqual((yield* capture(3)).status, "ready");
+      canStage = false;
+      assert.strictEqual((yield* capture(4)).status, "error");
+      yield* TestClock.adjust(0);
+      assert.strictEqual(yield* Ref.get(attempts), 2);
+    }).pipe(Effect.provide(layerTest));
+  }),
 );
 
 it.effect(
@@ -300,10 +370,12 @@ it.effect(
                       ...(path === repositories[0] ? { repositoryPath: "/tracked/repo-0" } : {}),
                     })),
                     { name: "notes", path: "/wrapper/notes", isGitRepository: false },
+                    { name: "commands", path: "/wrapper/commands", isGitRepository: true },
                   ],
                   extraRoots: [],
                 }),
               submodules: () => Effect.succeed([]),
+              namesCommands: (folder) => Effect.succeed(folder === "/wrapper/commands"),
             }),
             Layer.mock(CheckpointStore.CheckpointStore)({
               isGitRepository: (cwd) => record(`probe ${cwd}`).pipe(Effect.as(cwd !== "/wrapper")),
@@ -350,11 +422,28 @@ it.effect(
       yield* Effect.gen(function* () {
         const checkpoints = yield* CheckpointService.CheckpointServiceV2;
         const scopes = yield* checkpoints.repositoryScopes({ rootScope: scope, ...thread });
-        // The plain folder gets no scope.
+        // The plain folder gets no scope, nor does a repository that names commands to run.
         assert.deepEqual(
           scopes.map((repository) => repository.cwd),
           repositories,
         );
+        // Nor is one restored that got its commands after it was last snapshotted.
+        const refused = yield* checkpoints
+          .restore({
+            targets: [
+              {
+                scope: { id: scopes[0]!.id, cwd: "/wrapper/commands" },
+                checkpoint: {
+                  ordinalWithinScope: 1,
+                  ref: CheckpointRef.make("refs/t3/checkpoints/commands"),
+                  status: "ready",
+                },
+              },
+            ],
+            scopes: [scope],
+          })
+          .pipe(Effect.flip);
+        assert.include(String((refused as { cause?: unknown }).cause), "names commands to run");
         // A scope works in the thread's checkout and is known by the tracked folder it stands for.
         assert.deepEqual(
           scopes.slice(0, 2).map((repository) => repository.repositoryPath),
@@ -565,6 +654,7 @@ it.effect(
                       extraRoots: [],
                     }),
                   submodules: () => Effect.succeed([]),
+                  namesCommands: () => Effect.succeed(false),
                 }),
               ),
               Layer.mock(CheckpointStore.CheckpointStore)({

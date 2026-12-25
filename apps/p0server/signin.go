@@ -73,6 +73,9 @@ func (a *app) setSignIn(enabled bool) {
 }
 
 func (s service) providerSettings(w http.ResponseWriter, r *http.Request) {
+	if !s.mayWait(w, r) {
+		return
+	}
 	err := s.store.access(func(st *state) error {
 		valid, browser := authorized(r, st)
 		if !valid || !browser {
@@ -185,12 +188,24 @@ type destination struct {
 	name, url, key, epoch string
 }
 
-func (st state) destination(name string) (destination, bool) {
+func (st state) destination(name, address string) (destination, bool) {
 	a, ok := st.Apps[name]
 	if !ok || a.SignInKey == "" || !st.signInReady() {
 		return destination{}, false
 	}
-	return destination{name, st.Config.url(a.Subdomain), a.SignInKey, st.AuthEpoch}, true
+	if address != st.Config.url(a.Subdomain) {
+		found := false
+		for _, domain := range a.Domains {
+			if address == "https://"+domain {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return destination{}, false
+		}
+	}
+	return destination{name, address, a.SignInKey, st.AuthEpoch}, true
 }
 
 type loginRecord struct {
@@ -283,9 +298,15 @@ func (s *signIn) app(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
 	st, err := s.store.read()
-	dest, ok := st.destination(r.Header.Get("X-P0s-App"))
-	if err != nil || !ok || "https://"+r.Host != dest.url {
+	host := strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(r.Host), ":443"), ".")
+	dest, ok := st.destination(r.Header.Get("X-P0s-App"), "https://"+host)
+	if err != nil || !ok {
 		http.Error(w, "Sign-in unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	// Keep the browser cookie and OAuth callback on the same canonical host.
+	if strings.HasSuffix(strings.TrimSuffix(r.Host, ":443"), ".") && r.URL.Path == "/__p0s/login" {
+		http.Redirect(w, r, dest.url+"/__p0s/login", http.StatusFound)
 		return
 	}
 	session := cookieValue(r, appCookie)
@@ -361,7 +382,7 @@ func (s *signIn) portal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current := func(record loginRecord) bool {
-		dest, ok := st.destination(record.dest.name)
+		dest, ok := st.destination(record.dest.name, record.dest.url)
 		return ok && dest == record.dest
 	}
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(r.Context(), s.client), 20*time.Second)

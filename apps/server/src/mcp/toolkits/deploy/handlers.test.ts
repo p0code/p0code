@@ -1,5 +1,8 @@
 import {
+  type DeployMapProjectInput,
   type DeployOverview,
+  type DeployRecord,
+  type DeployStartInput,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
@@ -19,10 +22,16 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 
 const PROJECT = ProjectId.make("project:mcp-test");
+const SCRATCH_PROJECT = ProjectId.make("project:scratch");
 const threadId = ThreadId.make("thread-mcp-deploy");
+const OTHER_THREAD = ThreadId.make("thread-mcp-other");
 const accountId = "account-1";
 let runtimeMode: RuntimeMode = "full-access";
 let threadTitle: string | null = null;
+let scratchProjectId: ProjectId | null = null;
+let activeOverview: DeployOverview;
+const mapped: Array<DeployMapProjectInput> = [];
+const started: Array<DeployStartInput> = [];
 const rolledBack: Array<{ readonly threadId?: string; readonly projectId: string }> = [];
 
 const overview: DeployOverview = {
@@ -79,8 +88,58 @@ const overview: DeployOverview = {
   approvals: [],
 };
 
+activeOverview = overview;
+
 const deployLayer = Layer.mock(DeployService.DeployService)({
-  overview: Effect.succeed(overview),
+  overview: Effect.suspend(() => Effect.succeed(activeOverview)),
+  getThreadTarget: () =>
+    Effect.succeed(
+      activeOverview.deployments.find((record) => record.threadId === threadId)?.targetName ?? null,
+    ),
+  isScratchProject: (projectId) => Effect.succeed(projectId === scratchProjectId),
+  projectRoot: (projectId) =>
+    Effect.succeed(
+      projectId === SCRATCH_PROJECT
+        ? "/home/me/.p0code/scratch"
+        : projectId === PROJECT
+          ? "/work/acme"
+          : null,
+    ),
+  listProjects: () => Effect.succeed([]),
+  mapProject: (input) =>
+    Effect.sync(() => {
+      mapped.push(input);
+      if (input.mapping !== null) {
+        activeOverview = {
+          ...activeOverview,
+          mappings: {
+            ...activeOverview.mappings,
+            [input.projectId]: { projectId: input.projectId, ...input.mapping },
+          },
+        };
+      }
+    }),
+  start: (input) =>
+    Effect.sync(() => {
+      started.push(input);
+      const mapping = activeOverview.mappings[input.projectId];
+      const deployment: DeployRecord = {
+        pluginId: mapping?.accountId === accountId ? "vercel" : "p0server",
+        accountId: input.accountId,
+        deploymentId: `dpl_${started.length}`,
+        projectId: input.projectId,
+        threadId: input.threadId ?? null,
+        targetKind: mapping?.targetKind ?? "docker-app",
+        targetName: mapping?.targetName ?? "app",
+        environment: input.environment ?? mapping?.defaultEnvironment ?? "production",
+        branch: null,
+        url: null,
+        state: "queued",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      };
+      return { _tag: "started" as const, deployment };
+    }),
+  status: ({ deploymentId }) => Effect.succeed({ deploymentId, state: "ready" as const }),
   logs: () => Stream.make("line one", "line two"),
   rollback: (input) => {
     rolledBack.push(input);
@@ -93,7 +152,14 @@ const threadsLayer = Layer.mock(ThreadManagementService.ThreadManagementService)
     const shell = liveThreadShell(id, {
       runtimeMode: id === threadId ? runtimeMode : "approval-required",
     });
-    return Effect.succeed(threadTitle === null ? shell : { ...shell, title: threadTitle });
+    const scratchProject = scratchProjectId !== null && id === threadId ? scratchProjectId : null;
+    const scratch = scratchProject !== null;
+    return Effect.succeed({
+      ...shell,
+      projectId: scratchProject ?? shell.projectId,
+      ...(threadTitle === null ? {} : { title: threadTitle }),
+      ...(scratch ? { worktreePath: "/home/me/.p0code/scratch/2026-12-22-thread-abc12345" } : {}),
+    });
   },
 });
 
@@ -242,5 +308,221 @@ it.effect("refuses a rollback for another project before it reaches the provider
       expect(result.isError).toBe(true);
       expect(rolledBack).toHaveLength(before);
     }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
+const scratchAccount = {
+  id: "server-1",
+  pluginId: "p0server",
+  label: null,
+  teamId: null,
+  enabled: true,
+  profileIds: [],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  status: { state: "linked" as const, accountLabel: "p0s.example.com", message: null },
+} as const;
+
+const p0serverProvider = {
+  pluginId: "p0server",
+  label: "Your server (p0server)",
+  icon: null,
+  running: true,
+  origin: "builtin" as const,
+  supportedSourceKinds: ["local-build" as const],
+};
+
+const deployRecord = (input: {
+  readonly deploymentId: string;
+  readonly threadId: ThreadId | null;
+  readonly targetName: string;
+}): DeployRecord => ({
+  pluginId: "p0server",
+  accountId: scratchAccount.id,
+  deploymentId: input.deploymentId,
+  projectId: SCRATCH_PROJECT,
+  threadId: input.threadId,
+  targetKind: "docker-app",
+  targetName: input.targetName,
+  environment: "production",
+  branch: null,
+  url: null,
+  state: "ready",
+  createdAt: "2026-01-01T00:00:00.000Z",
+});
+
+const scratchState = (overrides: Partial<DeployOverview> = {}) => {
+  scratchProjectId = SCRATCH_PROJECT;
+  activeOverview = {
+    ...overview,
+    providers: [p0serverProvider],
+    accounts: [scratchAccount],
+    mappings: {},
+    deployments: [],
+    approvals: [],
+    ...overrides,
+  };
+};
+
+const resetScratch = Effect.sync(() => {
+  scratchProjectId = null;
+  activeOverview = overview;
+  threadTitle = null;
+  mapped.length = 0;
+  started.length = 0;
+  rolledBack.length = 0;
+});
+
+const callTool = (name: string, arguments_: Record<string, unknown>) =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    return yield* server
+      .callTool({ name, arguments: arguments_ })
+      .pipe(
+        Effect.provideService(
+          McpInvocationContext.McpInvocationContext,
+          invocation(["orchestration", "background-wait"]),
+        ),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+  });
+
+it.effect("auto-maps a No project thread to its own app named from the thread title and id", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      runtimeMode = "full-access";
+      threadTitle = "Fix login page";
+      scratchState();
+      const result = yield* callTool("deploy_project", { projectId: SCRATCH_PROJECT });
+      expect(result.isError).toBe(false);
+      const mapping = mapped.at(-1)?.mapping;
+      expect(mapping).toMatchObject({
+        accountId: "server-1",
+        targetKind: "docker-app",
+        defaultEnvironment: "production",
+      });
+      expect(mapping?.targetId).toMatch(/^fix-login-page-[a-z0-9]{1,8}$/);
+      expect(mapping?.targetId).not.toBe("scratch");
+      expect(mapping?.targetName).toBe(mapping?.targetId);
+      expect(started.at(-1)).toMatchObject({
+        projectId: SCRATCH_PROJECT,
+        accountId: "server-1",
+        threadId,
+      });
+
+      const before = mapped.length;
+      const again = yield* callTool("deploy_project", {
+        projectId: SCRATCH_PROJECT,
+        appName: mapping?.targetId,
+      });
+      expect(again.isError).toBe(false);
+      expect(mapped).toHaveLength(before);
+      expect(started.at(-1)).toMatchObject({ appName: mapping?.targetId });
+      expect(started.at(-1)).toMatchObject({ projectId: SCRATCH_PROJECT, threadId });
+    }).pipe(Effect.ensuring(resetScratch)),
+  ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("does not reuse or overwrite an old shared scratch mapping", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      runtimeMode = "full-access";
+      threadTitle = "Landing page";
+      const oldMapping = {
+        projectId: SCRATCH_PROJECT,
+        accountId: "server-1",
+        targetKind: "docker-app" as const,
+        targetId: "scratch",
+        targetName: "scratch",
+        defaultEnvironment: "production" as const,
+      };
+      scratchState({ mappings: { [SCRATCH_PROJECT]: oldMapping } });
+
+      const status = yield* callTool("deploy_status", { projectId: SCRATCH_PROJECT });
+      expect(status.isError).toBe(false);
+      expect(status.structuredContent).toMatchObject({
+        target: null,
+      });
+
+      const deploy = yield* callTool("deploy_project", { projectId: SCRATCH_PROJECT });
+      expect(deploy.isError).toBe(false);
+      expect(mapped).toHaveLength(0);
+      expect(activeOverview.mappings[SCRATCH_PROJECT]).toEqual(oldMapping);
+      expect(started.at(-1)).toMatchObject({
+        projectId: SCRATCH_PROJECT,
+        accountId: "server-1",
+        threadId,
+      });
+    }).pipe(Effect.ensuring(resetScratch)),
+  ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("scopes deploy status, logs and rollback to the calling No project thread", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      runtimeMode = "full-access";
+      threadTitle = "My thread";
+      scratchState({
+        mappings: {
+          [SCRATCH_PROJECT]: {
+            projectId: SCRATCH_PROJECT,
+            accountId: "server-1",
+            targetKind: "docker-app",
+            targetId: "scratch",
+            targetName: "scratch",
+            defaultEnvironment: "production",
+          },
+        },
+        deployments: [
+          deployRecord({
+            deploymentId: "dpl_other",
+            threadId: OTHER_THREAD,
+            targetName: "other-thread-a1b2c3d4",
+          }),
+          deployRecord({
+            deploymentId: "dpl_mine",
+            threadId,
+            targetName: "my-thread-a1b2c3d4",
+          }),
+        ],
+      });
+
+      const status = yield* callTool("deploy_status", { projectId: SCRATCH_PROJECT });
+      expect(status.isError).toBe(false);
+      expect(status.structuredContent).toMatchObject({
+        target: { targetName: "my-thread-a1b2c3d4" },
+        deployments: [{ deploymentId: "dpl_mine" }],
+      });
+      expect(
+        (status.structuredContent as { deployments: ReadonlyArray<DeployRecord> }).deployments,
+      ).toHaveLength(1);
+
+      const ownLogs = yield* callTool("deploy_logs", { projectId: SCRATCH_PROJECT });
+      expect(ownLogs.isError).toBe(false);
+      expect(ownLogs.structuredContent).toMatchObject({ deploymentId: "dpl_mine" });
+
+      const otherLogs = yield* callTool("deploy_logs", {
+        projectId: SCRATCH_PROJECT,
+        deploymentId: "dpl_other",
+      });
+      expect(otherLogs.isError).toBe(true);
+
+      const otherRollback = yield* callTool("deploy_rollback", {
+        projectId: SCRATCH_PROJECT,
+        deploymentId: "dpl_other",
+      });
+      expect(otherRollback.isError).toBe(true);
+      expect(rolledBack).toHaveLength(0);
+
+      const ownRollback = yield* callTool("deploy_rollback", {
+        projectId: SCRATCH_PROJECT,
+        deploymentId: "dpl_mine",
+      });
+      expect(ownRollback.isError).toBe(false);
+      expect(rolledBack.at(-1)).toMatchObject({
+        projectId: SCRATCH_PROJECT,
+        threadId,
+        deploymentId: "dpl_mine",
+      });
+    }).pipe(Effect.ensuring(resetScratch)),
   ).pipe(Effect.provide(layerTest)),
 );

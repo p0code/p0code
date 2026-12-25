@@ -8,10 +8,8 @@ import * as Schema from "effect/Schema";
 import type { P0ApiError } from "./api.ts";
 
 /**
- * Runs an agent's snippet in a worker thread (a busy loop is stopped by terminating it) inside a
- * `vm` context with no `require`, `process`, `fetch`, or timers. `p0` and `console` are built
- * inside that context and talk to the host in JSON strings, so no host object reaches the snippet.
- * Not a boundary against someone hunting for a `vm` escape.
+ * Runs a snippet in a worker thread, so a busy loop can be terminated, inside a `vm` context.
+ * Not a security boundary: callers must already have Full access. Narrower ones need a real isolate.
  */
 
 export interface SandboxLimits {

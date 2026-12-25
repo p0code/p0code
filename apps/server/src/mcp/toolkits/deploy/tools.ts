@@ -35,9 +35,15 @@ const projectId = ProjectId.annotate({
 const DeployProjectTool = Tool.make("deploy_project", {
   ...shared,
   description:
-    "Deploy the project to the target mapped in Settings → Deploy (Vercel, Cloudflare, Docker, an SSH server or an AI-hosted site), on behalf of the calling thread. A thread below Full access gets an approval request instead of a deploy. A Docker deploy may write .p0code/Dockerfile when the project has none.",
+    "Deploy this thread’s project. Below Full access requires approval. Docker may create .p0code/Dockerfile. For a first No project deployment to Docker or p0server, set appName to an unused slug like gb10. Omit it to generate a name.",
   parameters: Schema.Struct({
     projectId,
+    appName: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description:
+          "First No project Docker/p0server deploy only. Exact unused name (1-48 lowercase letters, digits and hyphens), e.g. gb10.",
+      }),
+    ),
     environment: Schema.optional(
       DeployEnvironment.annotate({
         description: "Preview or production; the project's default when omitted.",

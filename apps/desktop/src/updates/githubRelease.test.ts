@@ -53,8 +53,8 @@ describe("GitHub release updates", () => {
   });
   it("allows one background check a day and recovers from clock changes", () => {
     expect(shouldCheckInBackground(null, 0)).toBe(true);
-    expect(shouldCheckInBackground(0, 86_399_999)).toBe(false);
-    expect(shouldCheckInBackground(0, 86_400_000)).toBe(true);
+    expect(shouldCheckInBackground(0, 82_799_999)).toBe(false);
+    expect(shouldCheckInBackground(0, 82_800_000)).toBe(true);
     expect(shouldCheckInBackground(100, 50)).toBe(true);
   });
   it("generates a quoted helper with verification before replacement and rollback", () => {
@@ -75,6 +75,44 @@ describe("GitHub release updates", () => {
     expect(script).toContain("xattr -dr com.apple.quarantine");
     expect(script).toContain("Howard'\\''s");
   });
+  it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "clears a backup left by an interrupted update only once the current app verifies",
+    async () => {
+      const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0-mac-backup-test-"));
+      try {
+        const app = NodePath.join(root, "p0code.app");
+        const backup = `${app}.previous-update`;
+        const script = NodePath.join(root, "install.sh");
+        const codesign = NodePath.join(root, "codesign");
+        await NodeFSP.mkdir(app);
+        await NodeFSP.mkdir(backup);
+        await NodeFSP.writeFile(
+          script,
+          macUpdateHelper({
+            app,
+            dmg: NodePath.join(root, "missing.dmg"),
+            directory: root,
+            pid: 1,
+            checksum: "a".repeat(64),
+          }).replace("export PATH=", `export PATH='${root}':`),
+        );
+        const backupAfterPrepare = async (verifies: boolean) => {
+          await NodeFSP.writeFile(codesign, `#!/bin/sh\nexit ${verifies ? 0 : 1}\n`, {
+            mode: 0o755,
+          });
+          NodeChildProcess.spawnSync("/bin/bash", [script, "prepare"]);
+          return NodeFSP.access(backup).then(
+            () => "kept",
+            () => "cleared",
+          );
+        };
+        expect(await backupAfterPrepare(false)).toBe("kept");
+        expect(await backupAfterPrepare(true)).toBe("cleared");
+      } finally {
+        await NodeFSP.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
   it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "extracts certs with = syntax, cleans multi-cert files, and rejects ad-hoc bundles in install",
     async () => {

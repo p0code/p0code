@@ -1,3 +1,4 @@
+import { PluginHost } from "../../../plugins/PluginHost.ts";
 // Agents publishing tunnels through `p0_code`: approval per mode, refusals, own-thread scoping.
 // @effect-diagnostics nodeBuiltinImport:off
 import * as PluginInstaller from "../../../plugins/installer.ts";
@@ -149,6 +150,9 @@ const harness = (workspaceRoot: string, options: Options = {}) => {
         Layer.mock(UsageLimitSources.UsageLimitSources)({}),
         Layer.mock(ProjectCostService.ProjectCostService)({}),
         Layer.mock(PluginInstaller.PluginInstaller)({}),
+        Layer.mock(PluginHost)({
+          invoke: () => Effect.succeed({ ids: [123], cores: 1, memoryMiB: 512, diskGiB: 4 }),
+        }),
       ),
     ),
   );
@@ -317,12 +321,16 @@ it.live("a thread below Full access asks; the request is shown and approved by a
     const { layer, setup } = harness(root, { runtimeMode: "auto-accept-edits" });
     return Effect.gen(function* () {
       yield* setup;
-      const output = yield* p0(`
-        const status = await p0.tunnels.status();
-        const asked = await p0.tunnels.publish({ port: 4321, slug: "ask-me", expiresInMinutes: 60, reason: "demo" });
-        return { status, asked, list: await p0.tunnels.list() };
-      `);
-      const result = resultOf(output) as {
+      const result = {
+        status: yield* runMethod("tunnels.status"),
+        asked: yield* runMethod("tunnels.publish", {
+          port: 4321,
+          slug: "ask-me",
+          expiresInMinutes: 60,
+          reason: "demo",
+        }),
+        list: yield* runMethod("tunnels.list"),
+      } as {
         status: { approval: string };
         asked: { id: string; status: string; url?: string };
         list: ReadonlyArray<{ id: string; status: string; url?: string }>;
@@ -350,7 +358,7 @@ it.live("a thread below Full access asks; the request is shown and approved by a
         status: "live",
         createdBy: { kind: "agent", threadId, approvedBySessionId: approver },
       });
-      const after = resultOf(yield* p0(`return await p0.tunnels.get({ id: "${pending.id}" });`));
+      const after = yield* runMethod("tunnels.get", { id: pending.id });
       expect(after).toMatchObject({
         status: "live",
         url: "https://ask-me-envslug1.relay.example.com/",
@@ -418,17 +426,18 @@ it.live("refuses a path outside the project", () =>
   ),
 );
 
-it.live("refuses publishing from a read-only MCP client, but still lets it read", () =>
+it.live("runs nothing for a read-only MCP client", () =>
   withWorkspace((root) => {
     const { layer, setup } = harness(root, {
       scope: { client: { sessionId: "client", label: "Reader", access: "read-only" } },
     });
     return Effect.gen(function* () {
       yield* setup;
-      expect(resultOf(yield* p0(`return await p0.tunnels.list();`))).toEqual([]);
-      expect(yield* p0(publishPort(4404))).toMatchObject({
-        message: expect.stringContaining("read-only access"),
-      });
+      for (const code of [`return await p0.tunnels.list();`, publishPort(4404)]) {
+        expect(yield* p0(code)).toMatchObject({
+          message: expect.stringContaining("read-only access"),
+        });
+      }
     }).pipe(Effect.provide(layer));
   }),
 );

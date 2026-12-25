@@ -27,6 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { loadProjectKeys, manageKeys } from "./ProjectKeys.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 
 const threadId = ThreadId.make("thread-orchestrator");
@@ -65,11 +66,13 @@ const fakeVault = () => {
 const withService = <A, E>(
   body: (input: {
     readonly service: SecretRequests.SecretRequests["Service"];
+    readonly store: ServerSecretStore.ServerSecretStore["Service"];
     readonly stored: Map<string, Uint8Array>;
     readonly dispatched: Array<OrchestrationV2ServerCommand>;
   }) => Effect.Effect<A, E>,
   options: {
     readonly threadId?: ThreadId;
+    readonly label?: string;
     readonly delivery?: "file";
     readonly fields?: ReadonlyArray<{ readonly name: string; readonly label: string }>;
     readonly directory?: string;
@@ -95,6 +98,7 @@ const withService = <A, E>(
         ServerSecretStore.ServerSecretStore,
         ServerSecretStore.ServerSecretStore.of({
           ...(options.directory === undefined ? {} : { directory: options.directory }),
+          list: (prefix) => Effect.succeed([...stored.keys()].filter((k) => k.startsWith(prefix))),
           get: (name) => Effect.yieldNow.pipe(Effect.as(Option.fromNullishOr(stored.get(name)))),
           set: (name, value) => Effect.sync(() => void stored.set(name, value)),
           create: (name, value) =>
@@ -147,7 +151,7 @@ const withService = <A, E>(
                   runId: "run-1",
                   nodeId: "node-root",
                   type: "secret_request",
-                  label: "GitHub token",
+                  label: options.label ?? "GitHub token",
                   reason: "Used as GH_TOKEN.",
                   url: "https://github.com/settings/tokens",
                   ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
@@ -176,8 +180,13 @@ const withService = <A, E>(
     );
     return yield* Effect.gen(function* () {
       const service = yield* SecretRequests.SecretRequests;
-      return yield* body({ service, stored, dispatched });
-    }).pipe(Effect.provide(SecretRequests.layer.pipe(Layer.provide(layerDependencies))));
+      return yield* body({
+        service,
+        stored,
+        dispatched,
+        store: yield* ServerSecretStore.ServerSecretStore,
+      });
+    }).pipe(Effect.provide(SecretRequests.layer.pipe(Layer.provideMerge(layerDependencies))));
   });
 
 const singleFile = (saved: { readonly file: string } | { readonly files: unknown }) =>
@@ -565,4 +574,77 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
     yield* withService(() => Effect.void, { directory });
     assert.isFalse(yield* fs.exists(file));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("opt-in test keys remain project-scoped after the one-use answer is consumed", () =>
+  withService(
+    ({ service, store, dispatched }) =>
+      Effect.gen(function* () {
+        const name = "STRIPE_TEST_KEY";
+        yield* service.answer(
+          {
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "sample-key", saveForProject: true },
+          },
+          projectId,
+        );
+        assert.notInclude(JSON.stringify(dispatched), "sample-key");
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        assert.equal(yield* service.consume({ ref, projectId }), "sample-key");
+        assert.deepEqual(yield* manageKeys(store, { action: "list", projectId }), [name]);
+        assert.deepEqual(yield* loadProjectKeys(store, projectId), { [name]: "sample-key" });
+        assert.deepEqual(yield* loadProjectKeys(store, ProjectId.make("project-10")), {});
+        yield* manageKeys(store, { action: "add", projectId, name, secret: "duplicate" }).pipe(
+          Effect.flip,
+        );
+        yield* manageKeys(store, { action: "add", projectId, name: "PATH", secret: "bad" }).pipe(
+          Effect.flip,
+        );
+        yield* manageKeys(store, { action: "replace", projectId, name, secret: "replacement" });
+        assert.deepEqual(yield* loadProjectKeys(store, projectId), { [name]: "replacement" });
+        assert.deepEqual(yield* manageKeys(store, { action: "remove", projectId, name }), []);
+      }),
+    { label: "STRIPE_TEST_KEY" },
+  ),
+);
+
+it.effect("rejects project changes without retaining the answer", () =>
+  withService(
+    ({ service, stored }) =>
+      Effect.gen(function* () {
+        yield* service
+          .answer(
+            {
+              threadId,
+              turnItemId,
+              answer: { type: "save", secret: "sample-key", saveForProject: true },
+            },
+            ProjectId.make("other"),
+          )
+          .pipe(Effect.flip);
+        assert.deepEqual(valuesOf(stored), []);
+      }),
+    { label: "TEST_API_TOKEN" },
+  ),
+);
+
+it.effect("failed card recording also removes the persistent test key", () =>
+  withService(
+    ({ service, stored }) =>
+      Effect.gen(function* () {
+        yield* service
+          .answer(
+            {
+              threadId,
+              turnItemId,
+              answer: { type: "save", secret: "sample-key", saveForProject: true },
+            },
+            projectId,
+          )
+          .pipe(Effect.flip);
+        assert.deepEqual(valuesOf(stored), []);
+      }),
+    { label: "TEST_API_TOKEN", failedRecords: 1 },
+  ),
 );

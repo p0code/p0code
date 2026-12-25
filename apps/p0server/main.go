@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -101,7 +102,7 @@ func cli(args []string) error {
 			return err
 		}
 	}
-	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS}
+	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS, routes: new(sync.Map)}
 	switch rest[0] {
 	case "serve":
 		return s.serve(rest[1:])
@@ -198,6 +199,8 @@ func (s service) serve(args []string) error {
 	}
 	stop := make(chan struct{})
 	defer close(stop)
+	s.traffic = startTraffic(s.listen, s.store.dir)
+	defer s.traffic.close()
 	go s.reconcile(stop)
 	go s.metrics.run()
 	server := http.Server{Addr: s.listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 6 * time.Minute, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 64 << 10}
@@ -328,7 +331,14 @@ func (s service) tokenCLI(args []string) error {
 			}
 			for _, c := range st.Tokens {
 				if c.Expires.IsZero() || time.Now().Before(c.Expires) {
-					fmt.Printf("%s\t%q\n", c.ID, c.Label)
+					owner := c.Username
+					if owner == "" {
+						owner = c.Email
+					}
+					if owner == "" {
+						owner = "no known owner"
+					}
+					fmt.Printf("%s\t%q\t%s\n", c.ID, c.Label, owner)
 				}
 			}
 			return nil
@@ -393,6 +403,8 @@ func (s service) configCLI(args []string) error {
 		}
 		if previous != st.Config {
 			st.AuthEpoch = secret()
+			// Session cookies are tied to a hostname, so restoring it would revive them.
+			st.Tokens = slices.DeleteFunc(st.Tokens, func(c credential) bool { return c.Session })
 		}
 		if st.Listen != "" {
 			s.listen = st.Listen

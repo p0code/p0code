@@ -1,4 +1,9 @@
-import { BridgeContext, BridgeError, type BridgeRouteHandler } from "./context.ts";
+import {
+  BridgeContext,
+  BridgeError,
+  transientLinkErrors,
+  type BridgeRouteHandler,
+} from "./context.ts";
 import * as Clock from "effect/Clock";
 import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -113,8 +118,6 @@ interface RuntimeState {
 }
 
 const isBridgeError = Schema.is(BridgeError);
-/** Link failures a retry can outlast: T3 Connect or the network was unavailable, nothing was refused. */
-const transientLinkErrors = new WeakSet<BridgeError>();
 const LINK_RETRY_DELAY = Duration.minutes(1);
 const LINK_RETRY_ATTEMPTS = 3;
 const toBridgeError = (error: RelayRequestError | BridgeError) => {
@@ -432,6 +435,12 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
   const linkReportingError = linkUnlocked.pipe(
     Effect.tapError((error) => setState({ error: error.message })),
   );
+  // Check under the lock so a pending retry cannot undo a newer link or unlink.
+  const retryLink = (generation: number) =>
+    linkLock.withPermits(1)(
+      Effect.suspend(() => (generation === linkRetryGeneration ? linkReportingError : Effect.void)),
+    );
+
   // Any new link request, and any unlink, ends the retries a failed link left pending.
   const link: Effect.Effect<void, BridgeError, BridgeServices> = Effect.sync(
     () => (linkRetryGeneration += 1),
@@ -499,12 +508,7 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
       .pipe(
         Effect.tapError((error) => {
           if (!transientLinkErrors.has(error)) return Effect.void;
-          // Checked under the lock, so a request that got there first cannot be undone by a retry.
-          const attempt = linkLock.withPermits(1)(
-            Effect.suspend(() =>
-              generation === linkRetryGeneration ? linkReportingError : Effect.void,
-            ),
-          );
+          const attempt = retryLink(generation);
           return Effect.gen(function* () {
             for (let tries = 1; tries <= LINK_RETRY_ATTEMPTS; tries += 1) {
               yield* Effect.sleep(LINK_RETRY_DELAY);
@@ -763,12 +767,13 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
   );
 
   /** Relinks a link that was active when the bridge last stopped; its tunnel was released. */
+  const startupGeneration = linkRetryGeneration;
   const resume = Effect.gen(function* () {
     const wanted = yield* ctx.storage.get(KEYS.wantLinked);
     if (Option.isNone(wanted)) return;
-    yield* link.pipe(
+    yield* retryLink(startupGeneration).pipe(
       Effect.retry({
-        while: (error) => error.message.startsWith("Could not reach"),
+        while: (error) => transientLinkErrors.has(error),
         schedule: Schedule.exponential("5 seconds"),
         times: 8,
       }),

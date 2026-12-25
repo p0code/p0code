@@ -14,6 +14,7 @@ import {
   DeployStartInput,
   type DeploymentState,
   type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -56,6 +57,13 @@ export class DeployStore extends Context.Service<
      * Rows the target already has (same project or deployment) stay with the target.
      */
     readonly repointAccount: (fromId: string, toId: string) => Failing<void>;
+    readonly getThreadTarget: (accountId: string, threadId: ThreadId) => Failing<string | null>;
+    readonly listThreadTargets: (accountId: string) => Failing<ReadonlyArray<string>>;
+    readonly reserveThreadTarget: (
+      accountId: string,
+      threadId: ThreadId,
+      candidate: string,
+    ) => Failing<string | null>;
     readonly listMappings: Failing<ReadonlyArray<DeployProjectMapping>>;
     readonly getMapping: (projectId: ProjectId) => Failing<DeployProjectMapping | null>;
     readonly setMapping: (mapping: DeployProjectMapping) => Failing<void>;
@@ -252,6 +260,7 @@ const make = Effect.gen(function* () {
             yield* sql`DELETE FROM deploy_project_mappings WHERE account_id = ${id}`;
             yield* sql`DELETE FROM deploy_records WHERE account_id = ${id}`;
             yield* sql`DELETE FROM deploy_approvals WHERE account_id = ${id}`;
+            yield* sql`DELETE FROM deploy_thread_targets WHERE account_id = ${id}`;
             yield* sql`DELETE FROM deploy_accounts WHERE id = ${id}`;
           }),
         ),
@@ -273,6 +282,8 @@ const make = Effect.gen(function* () {
                 AND project_id NOT IN (
                   SELECT project_id FROM deploy_project_mappings WHERE account_id = ${toId}
                 )`;
+            yield* sql`UPDATE OR IGNORE deploy_thread_targets SET account_id = ${toId} WHERE account_id = ${fromId}`;
+            yield* sql`DELETE FROM deploy_thread_targets WHERE account_id = ${fromId}`;
             yield* sql`DELETE FROM deploy_project_mappings WHERE account_id = ${fromId}`;
             yield* sql`
               UPDATE deploy_records SET account_id = ${toId}
@@ -322,6 +333,36 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
+    getThreadTarget: Effect.fn("DeployStore.getThreadTarget")(function* (accountId, threadId) {
+      const rows = yield* stored(
+        sql<{
+          readonly target_id: string;
+        }>`SELECT target_id FROM deploy_thread_targets WHERE account_id=${accountId} AND thread_id=${threadId}`,
+      );
+      return rows[0]?.target_id ?? null;
+    }),
+    listThreadTargets: Effect.fn("DeployStore.listThreadTargets")(function* (accountId) {
+      const rows = yield* stored(
+        sql<{
+          readonly target_id: string;
+        }>`SELECT target_id FROM deploy_thread_targets WHERE account_id=${accountId}`,
+      );
+      return rows.map((row) => row.target_id);
+    }),
+    // Only claim the name at dispatch. A concurrent first deploy can win the same name.
+    reserveThreadTarget: Effect.fn("DeployStore.reserveThreadTarget")(
+      function* (accountId, threadId, candidate) {
+        yield* stored(
+          sql`INSERT INTO deploy_thread_targets (account_id,thread_id,target_id) VALUES (${accountId},${threadId},${candidate}) ON CONFLICT DO NOTHING`,
+        );
+        const rows = yield* stored(
+          sql<{
+            readonly target_id: string;
+          }>`SELECT target_id FROM deploy_thread_targets WHERE account_id=${accountId} AND thread_id=${threadId}`,
+        );
+        return rows[0]?.target_id ?? null;
+      },
+    ),
     listMappings: stored(
       sql<MappingRow>`SELECT * FROM deploy_project_mappings`.pipe(
         Effect.flatMap((rows) => Effect.forEach(rows, mappingOf)),

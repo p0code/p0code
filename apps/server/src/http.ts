@@ -1,5 +1,4 @@
 import { PublicOrigin } from "./selfRelay/PublicOrigin.ts";
-import * as SelfRelay from "./selfRelay/SelfRelay.ts";
 import * as Mime from "effect/http/Mime";
 import {
   AuthOrchestrationOperateScope,
@@ -65,7 +64,7 @@ import {
 } from "./assets/AttachmentUpload.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
-import * as ActiveRuns from "./background/ActiveRuns.ts";
+import * as P0dBusy from "./background/P0dBusy.ts";
 
 import {
   annotateEnvironmentRequest,
@@ -611,11 +610,9 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
   }),
 );
 
-// p0d stops an idle sidecar only when no client is connected; it asks here first so a turn
-// that outlives its starting request is not killed (apps/p0d/internal/sidecar). A linked
-// self-hosted relay counts as busy too: its visitors reach this server without p0d, and
-// stopping it would take the tunnel down.
-export const P0D_BUSY_PATH = "/api/p0d/busy";
+// p0d stops a sidecar that none of its clients use; it asks here first so work that needs no
+// client is not killed (apps/p0d/internal/sidecar).
+const P0D_BUSY_PATH = "/api/p0d/busy";
 export const layerP0dBusyRoute = HttpRouter.add(
   "GET",
   P0D_BUSY_PATH,
@@ -625,11 +622,7 @@ export const layerP0dBusyRoute = HttpRouter.add(
     if (!(yield* auth.isP0dSupervisorRequest(request))) {
       return HttpServerResponse.empty({ status: 404 });
     }
-    const relay = yield* SelfRelay.SelfRelay;
-    if ((yield* relay.status).linked) {
-      return HttpServerResponse.jsonUnsafe({ busy: true });
-    }
-    return yield* ActiveRuns.hasActiveRun.pipe(
+    return yield* P0dBusy.isBusy.pipe(
       Effect.map((busy) => HttpServerResponse.jsonUnsafe({ busy })),
       Effect.catchCause((cause) =>
         Effect.logWarning("p0d busy check failed", { cause }).pipe(

@@ -4,7 +4,7 @@
 
 ## Quick start
 
-1. Use a Proxmox VE host or a server with Docker Compose. The relay needs public TCP ports **80 and 443**. Use a separate IP if Caddy or another web server already uses those ports.
+1. Use a Proxmox VE host or a server with Docker Compose. The relay needs public TCP ports **80 and 443**. Docker can [share a public IP with Nginx Proxy Manager](#sharing-an-ip-with-nginx-proxy-manager).
 2. Point two DNS records at that IP, e.g. `relay.yourdomain.com` and `*.relay.yourdomain.com`. Use DNS only, with proxying off.
 3. Run this on the server. On Proxmox, run it as root in the host shell.
 
@@ -42,24 +42,92 @@ Point two DNS A records at the relay host:
 For public tunnels on a separate domain (see [Public hosts](#public-hosts)), also point
 `*.usercontent.example` at it.
 
-Open TCP ports **80 and 443** directly to the relay process. Do not put an HTTP reverse proxy or a
-CDN in front of it: anything that terminates the environment hostnames' TLS breaks the encryption
-guarantee, and HTTP-01 needs public port 80 even when you use a custom ACME directory.
+Forward TCP ports **80 and 443** directly or use TLS passthrough as described below.
+Preserve the HTTP Host header and forward HTTP-01 requests without an HTTPS redirect.
+The relay and each environment handle their own TLS.
+
+## Docker hosts and reverse proxies
+
+Use Linux containers on AMD64 or ARM64. The shared router needs Docker Compose
+2.23.1 or newer. On Linux and macOS use Bash. On Windows use WSL2 with Docker
+Desktop integration or the PowerShell commands below. Keep the host awake.
+
+Choose one routing method:
+
+- **Existing TCP router** (for example HAProxy, Nginx stream or Traefik TCP).
+  Enter `passthrough` for a TCP proxy running on the Docker host. For a separate router with direct access to relay ports 80 and 443 leave the answer blank. Send the relay name and its
+  subdomains to the relay's HTTP and TLS listeners. Preserve Host on HTTP and
+  use SNI passthrough on TCP 443. Keep long-lived connections open. For a proxy
+  running on the same host, the passthrough option sets
+  `RELAY_HTTP_BIND=127.0.0.1:18080` and `RELAY_TLS_BIND=127.0.0.1:18443` in
+  `.env`. A proxy container on the same Docker network can use `relay:80`
+  and `relay:443` instead. Loopback inside a container points to itself.
+- **HTTP proxy** (for example a normal Nginx Proxy Manager Proxy Host or Caddy
+  reverse_proxy). Use the included router in front of that proxy. The relay
+  keeps its own TLS connections. Other sites still reach the existing proxy.
+  Use a private IP, an internal DNS name reachable from the router, or
+  `host.docker.internal` on Docker Desktop for a host service. Set
+  `PROXY_HTTP_PORT` and `PROXY_TLS_PORT` for nonstandard backend ports.
+  Never point the backend back at the router. A CDN or tunnel that only
+  forwards decrypted HTTP cannot carry this relay by itself.
+
+For PowerShell, start in an empty directory:
+
+```powershell
+$base = "https://raw.githubusercontent.com/p0code/p0code/main/docs/relay"
+Invoke-WebRequest "$base/docker-compose.yml" -OutFile docker-compose.yml
+Invoke-WebRequest "$base/.env.example" -OutFile .env
+notepad .env
+```
+
+Set the actual relay hostname. For the included router, uncomment the shared
+router settings in `.env`, set the proxy address and run the following. Removing the override’s project name keeps subsequent Compose commands on the same data volume.
+
+```powershell
+Invoke-WebRequest "$base/shared-ip.yml" -OutFile shared-ip.yml
+Get-Content shared-ip.yml | Where-Object { $_ -notmatch "^name:" } | Set-Content -Encoding utf8 docker-compose.override.yml
+```
+
+For direct access skip that download. Keep the project name consistent to
+reuse the same volume:
+
+```powershell
+docker compose -p p0code-relay up -d
+docker compose -p p0code-relay ps
+docker compose -p p0code-relay exec relay node apps/relay/src/cli.ts user add admin
+```
+
+For an older installer-managed directory, back up the Compose files before
+replacing them. Keep the existing project name, data volume and `.env`.
+If `RELAY_VERSION=local`, add `RELAY_SOURCE_REF=main` or the original Git ref
+before rebuilding. Test from outside the LAN after forwarding ports.
 
 ## Sharing an IP with Nginx Proxy Manager
+
+**New Docker installation:** Enter the existing proxy host’s private IP or internal DNS name when prompted
+or set `PROXY_IP` before running the installer. This assumes NPM listens on 80/443
+and your router can remap incoming ports. Leave NPM and its certificates in place.
+The installer adds HAProxy to the relay's Compose project. It reaches the relay over
+Docker's internal network. The installer uses random loopback-only host ports for the relay so it can coexist with other containers.
+Skip step 1 and the standalone Compose command in step 2. Run both curl tests before changing any forwarding.
+If the installer times out while you test, the containers stay up. Rerun it after
+forwarding is ready. Do not add an NPM Proxy Host or a redirect for the relay.
+
+**Existing separate relay and NPM hosts:** Follow all four steps below.
 
 Use [shared-ip.yml](../relay/shared-ip.yml) on a Docker host reachable by your
 router. It puts HAProxy **before** Nginx Proxy Manager (NPM). Port 80 uses the
 Host header, including certificate validation requests. Port 443 passes the
 original TLS stream through based on the requested server name (SNI). Both
 the relay hostname and its subdomains go to the relay. Other hostnames go to
-NPM. This configuration assumes one relay domain without a separate public
-tunnel domain. Leave the existing NPM listeners on ports 80 and 443.
+NPM. If using a separate public domain, set RELAY_PUBLIC_DOMAIN for its wildcard
+routes. Leave the existing NPM listeners in place.
 
 The edge becomes a dependency for both services. Both backends see the
 edge IP as the client. Review IP-based access controls, bans and rate limits
-before switching. Do not allowlist the edge as a trusted end user. If retaining
-source addresses is required, use a separate public IP or transparent routing.
+before switching. Do not allowlist the edge as a trusted end user. NPM needs a separate
+public IP or transparent routing to retain source addresses. The relay can take them from
+the edge; see [Keep client addresses](#keep-client-addresses).
 
 1. Download the Compose file to an empty directory. Set the actual LAN addresses
    in a file named `.env`. Never use the public hostname as a backend or point
@@ -93,10 +161,35 @@ source addresses is required, use a separate public IP or transparent routing.
    Verify a paired environment on its own subdomain. If existing sites break,
    restore the previous NAT rules **before** stopping the edge.
 
+**Single public IP on a VPS without port remapping:** Keep the NPM admin port unchanged. Back up its Compose file and check that you can still reach the VPS independently. Use a maintenance window. Move NPM’s published HTTP and HTTPS ports to 9080 and 9443 (container ports remain 80 and 443). Restrict those backend ports to the router. Use the private host address reachable by the router container. Set `PROXY_HTTP_PORT=9080` and `PROXY_TLS_PORT=9443` in the relay’s `.env`. Test the edge on 8080 and 8443 as in step 2. Then set `EDGE_HTTP_PORT=80` and `EDGE_TLS_PORT=443` and run `docker compose up -d` in the relay directory. Check an existing HTTPS site immediately. To roll back, stop the router with `docker compose stop router`, restore NPM’s original ports and recreate NPM from its saved Compose configuration.
+
+**After cutover:** If the first certificate request ran before forwarding was ready, leave the containers running. The first retry can take five minutes or more. Check `docker compose logs --tail=30 relay` for the retry time. Run `docker compose exec relay node apps/relay/src/cli.ts doctor` to check wildcard DNS, HTTP routing, and the relay HTTPS response. Test a paired environment from mobile data even if all checks pass.
+
 The router works with an existing relay installation. Updated relays add an
 HTTP-01 response marker for `hhh-relay doctor`. Older versions can appear as
 another service to a newer doctor. A host without NAT loopback may also fail
 the local check. Test from outside the LAN to confirm.
+
+### Keep client addresses
+
+Behind the edge every client has the same address, so they share one rate limit: a stranger's
+failed sign-ins can block everyone's. Set `RELAY_PROXY_PROTOCOL_FROM` to the address or CIDR
+range the edge connects from. The edge then sends the PROXY protocol v2 header and the relay
+uses the address in it. It is off by default.
+
+- **Relay and router in one Compose project.** Add the project network to `.env`, then run
+  `docker compose up -d` so both restart together.
+
+  ```sh
+  echo "RELAY_PROXY_PROTOCOL_FROM=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' p0code-relay_default)" >>.env
+  ```
+
+- **Separate hosts.** Set the edge host's address on both sides: in the `.env` beside
+  `shared-ip.yml`, and in the relay's settings.
+
+The relay refuses a connection from a listed address without the header, and ignores headers from
+any other address. List only the edge: anything listed can claim to be any client. Update the relay
+before setting this. An older relay does not understand the header and refuses every connection.
 
 ## Docker (GHCR)
 
@@ -109,6 +202,7 @@ curl -fsSLO https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/dock
 curl -fsSLO https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/.env.example
 mv .env.example .env   # set RELAY_HOST (required) and RELAY_ACME_EMAIL
 docker compose up -d
+docker compose ps
 docker compose exec relay node apps/relay/src/cli.ts user add alice
 ```
 
@@ -126,9 +220,9 @@ If you would rather not use compose, the same image with `docker run`:
 ```sh
 docker run -d --name relay --restart unless-stopped \
   -p 80:80 -p 443:443 -v relay-data:/data \
-  -e RELAY_HOST=relay.example.com -e RELAY_ACME_EMAIL=you@example.com \
+  -e RELAY_HOST="${RELAY_HOST:?Set RELAY_HOST to your real DNS name first}" \
   ghcr.io/p0code/p0code-relay:latest
-docker exec relay node apps/relay/src/cli.ts user add alice
+docker exec -it relay node apps/relay/src/cli.ts user add alice
 ```
 
 What to know about this install:
@@ -141,8 +235,14 @@ What to know about this install:
   replicas against it. Admin commands may run alongside the server.
 - **Tags.** `latest` moves with every push to `main`; releases add `vX.Y.Z` and every build adds
   `sha-<short>`. Set `RELAY_VERSION=vX.Y.Z` in `.env` for a reproducible install.
-- **Private package.** Anonymous pulls require the GHCR package to be public. Until then,
-  `docker login ghcr.io` with a token that can read packages.
+- **Registry access.** If the image is missing and GHCR denies the pull, Compose builds
+  from GitHub. Allow a few minutes on the first run. Leave RELAY_VERSION unset for main,
+  or use a release tag. For other image tags, set RELAY_SOURCE_REF to the matching full
+  Git commit. To refresh a local build, run `docker compose up -d --build`.
+- **Readiness.** `docker compose ps` shows healthy once HTTPS works inside the container.
+  Check `https://<relay-host>/healthz` from outside your network too. Expect `ok`.
+  For DNS, forwarding or certificate problems, run
+  `docker compose exec relay node apps/relay/src/cli.ts doctor`.
 
 To run from a checkout and build the image yourself, use the contributor overlay:
 
@@ -226,6 +326,9 @@ one second and closes the live tunnel; a newer authenticated tunnel for a slug r
 - `ls` — list enrolled environments (slug, public key, creation time) as JSON.
 - `revoke <slug>` — remove an environment: its live tunnel closes and it can no longer
   authenticate.
+  Its slug stays reserved for the same environment key, because saved clients still trust that
+  hostname. `user rm` reserves slugs the same way.
+- `release <slug>` — give up that reservation, so any environment can enroll the slug.
 - `block <name-label>` — refuse one public tunnel name label, such as an abusive public tunnel
   `docs-abcdef`, without unlinking its environment. Live connections to it close within about a
   second. `unblock <name-label>` lifts it; `blocked` lists blocked labels as JSON. Bare `<slug>` and
@@ -270,22 +373,23 @@ route for agents and CI.
 
 ## Flags
 
-| Flag                | Environment variable       | Default                     |
-| ------------------- | -------------------------- | --------------------------- |
-| `--host`            | `RELAY_HOST`               | required for serve          |
-| `--state`           | `RELAY_STATE`              | `./relay-data/state.sqlite` |
-| `--bind-host`       | `RELAY_BIND_HOST`          | `0.0.0.0`                   |
-| `--tls-port`        | `RELAY_TLS_PORT`           | `443`                       |
-| `--http-port`       | `RELAY_HTTP_PORT`          | `80`                        |
-| `--cert-dir`        | `RELAY_CERT_DIR`           | `./relay-data/certs`        |
-| `--cert`, `--key`   | `RELAY_CERT`, `RELAY_KEY`  | ACME when omitted           |
-| `--email`           | `RELAY_ACME_EMAIL`         | optional ACME contact       |
-| `--directory-url`   | `RELAY_ACME_DIRECTORY_URL` | Let's Encrypt production    |
-| `--max-streams`     | `RELAY_MAX_STREAMS`        | `128` per tunnel            |
-| `--idle-timeout-ms` | `RELAY_IDLE_TIMEOUT_MS`    | `120000` per stream         |
-| `--public-hosts`    | `RELAY_PUBLIC_HOSTS=1`     | off                         |
-| `--public-domain`   | `RELAY_PUBLIC_DOMAIN`      | none (names use `--host`)   |
-| `--allow-signup`    | `RELAY_ALLOW_SIGNUP=1`     | off                         |
+| Flag                    | Environment variable        | Default                                        |
+| ----------------------- | --------------------------- | ---------------------------------------------- |
+| `--host`                | `RELAY_HOST`                | required for serve                             |
+| `--state`               | `RELAY_STATE`               | `./relay-data/state.sqlite`                    |
+| `--bind-host`           | `RELAY_BIND_HOST`           | `0.0.0.0`                                      |
+| `--tls-port`            | `RELAY_TLS_PORT`            | `443`                                          |
+| `--http-port`           | `RELAY_HTTP_PORT`           | `80`                                           |
+| `--cert-dir`            | `RELAY_CERT_DIR`            | `./relay-data/certs`                           |
+| `--cert`, `--key`       | `RELAY_CERT`, `RELAY_KEY`   | ACME when omitted                              |
+| `--email`               | `RELAY_ACME_EMAIL`          | optional ACME contact                          |
+| `--directory-url`       | `RELAY_ACME_DIRECTORY_URL`  | Let's Encrypt production                       |
+| `--max-streams`         | `RELAY_MAX_STREAMS`         | `128` per tunnel                               |
+| `--idle-timeout-ms`     | `RELAY_IDLE_TIMEOUT_MS`     | `120000` per stream                            |
+| `--public-hosts`        | `RELAY_PUBLIC_HOSTS=1`      | off                                            |
+| `--public-domain`       | `RELAY_PUBLIC_DOMAIN`       | none (names use `--host`)                      |
+| `--allow-signup`        | `RELAY_ALLOW_SIGNUP=1`      | off                                            |
+| `--proxy-protocol-from` | `RELAY_PROXY_PROTOCOL_FROM` | none; comma-separated addresses or CIDR ranges |
 
 ## Public hosts
 
@@ -306,9 +410,13 @@ by its slug; the relay keeps no registry.
   under `--host`.
 - **Visitor limits.** Every label except an environment's own `<slug>` is a visitor: each source IP
   (IPv6 clients share a /64) gets a burst of 100 new connections, refilled at 20 a second, with at
-  most 64 open. Quiet visitor streams are reaped after 15s. Every label is refused once a tunnel has
-  `min(16, floor(maxStreams/2))` streams left, so the owner's own clients still connect when a
-  tunnel is busy.
+  most 64 open. A visitor stream the environment has not answered closes after 15s; an answered one
+  gets `--idle-timeout-ms`. Visitors are refused once a tunnel has `min(16, floor(maxStreams/2))`
+  streams left. Only the environment's own `<slug>` uses those, and one source IP cannot open more
+  than the visitors' share there, so the owner still connects when a tunnel is busy.
+- **Changing the domain.** Each environment keeps the domain it first saw. After you add, change or
+  remove `--public-domain`, its public tunnels stay off and its relay status asks the owner to link
+  again. Its own host and ports keep working.
 - **Takedown.** `block <name-label>` kills one public tunnel name; `revoke <slug>` kills the whole
   environment.
 
@@ -403,7 +511,7 @@ Environment variables on the environment side:
 - **SQLite busy or a second `serve` fails** — run only one `serve` per state file.
 - **Docker** — compose reads its variables at `docker compose up` and again at each
   `docker compose exec`; keep the `relay-data` volume. `docker compose pull` answering denied or
-  unauthorized means the GHCR package is not public yet or you are not logged in.
+  unauthorized can be handled by running `docker compose up -d --build` with the current Compose file.
 
 ## Desktop passkeys
 

@@ -150,6 +150,8 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
           .spawn(
             ChildProcess.make(resolved.command, resolved.args, {
               shell: resolved.shell,
+              // Package managers load config and code from the folder they start in.
+              cwd: yield* HostProcess.HomeDirectory,
               // Nothing answers an update command, so one that reads stdin must see EOF, not wait.
               stdin: "ignore",
               ...env,

@@ -2,6 +2,8 @@
 
 A self-hosted TCP relay for environment HTTPS and WebSocket traffic. TLS for environment hostnames terminates inside the environment. The relay owns only its control-host certificate. Protect environment traffic with the account-specific CAA records shown by relay status: HTTP-01 alone lets a hostile relay issue another certificate. A DNS operator can remove CAA; Certificate Transparency makes issuance visible. Self-operation avoids a third party. Environment login/pairing remains the environment's responsibility.
 
+Open the relay HTTPS address in a browser to check sign-in availability, copy the address and follow the pairing steps. This page only confirms reachability from that browser. Use `/healthz` for monitoring.
+
 ## Discover deploy servers and environments
 
 Set `RELAY_DEPLOY_SERVERS=https://deploy.example.org,https://build.example.org` on the relay to advertise up to 32 HTTPS panel origins to all enrolled clients. Use bare origins only. Never include a connection line or API token. Restart the relay after changing the list. The relay advertises addresses at tunnel connection time and does not proxy deploy traffic or grant access.
@@ -31,11 +33,21 @@ node apps/relay/src/cli.ts block docs-abcdef
 
 `node apps/relay/src/cli.ts doctor` checks DNS, ports 80/443 and the stored certificate and prints what to fix. `serve` refuses the `relay.example.com` placeholder, checks DNS before ordering, and retries a failed order with exponential backoff instead of exiting.
 
-Docker, from `apps/relay`. The default path pulls the image from GHCR and needs no checkout beyond
-the compose file; `compose.build.yml` builds it from source instead.
+## Docker
+
+From `apps/relay`, copy [`.env.example`](./.env.example) to `.env` if you have no existing configuration.
+Set `RELAY_HOST` to your own DNS hostname, such as `relay.yourdomain.com`.
+See [relay setup](../../docs/operations/02_relay-setup.md) for DNS and reverse proxy options.
+
+Compose pulls the image from GHCR. If the image is unavailable, Compose builds from GitHub. The
+`compose.build.yml` overlay builds from your local checkout.
 
 ```sh
-RELAY_HOST=relay.example.com RELAY_ACME_EMAIL=you@example.com docker compose up -d
+[ -f .env ] || cp .env.example .env
+# Edit .env and set RELAY_HOST before starting.
+docker compose config -q
+docker compose up -d
+docker compose ps
 docker compose exec relay node apps/relay/src/cli.ts user add alice
 docker compose exec relay node apps/relay/src/cli.ts enroll
 docker compose exec relay node apps/relay/src/cli.ts ls
@@ -45,7 +57,7 @@ docker compose exec relay node apps/relay/src/cli.ts revoke abcdef
 docker compose -f docker-compose.yml -f compose.build.yml up -d --build
 ```
 
-Compose environment variables must also be set when running `docker compose exec`.
+Keep `.env` alongside the Compose file for later commands.
 
 ## Accounts
 
@@ -81,22 +93,23 @@ already taken, is refused with `409`.
 The token path is unchanged: `enroll` plus `POST /_hhh/enroll` remains the advanced/automation
 route for agents and CI.
 
-| Flag                | Environment variable       | Default                     |
-| ------------------- | -------------------------- | --------------------------- |
-| `--host`            | `RELAY_HOST`               | required for serve          |
-| `--state`           | `RELAY_STATE`              | `./relay-data/state.sqlite` |
-| `--bind-host`       | `RELAY_BIND_HOST`          | `0.0.0.0`                   |
-| `--tls-port`        | `RELAY_TLS_PORT`           | `443`                       |
-| `--http-port`       | `RELAY_HTTP_PORT`          | `80`                        |
-| `--cert-dir`        | `RELAY_CERT_DIR`           | `./relay-data/certs`        |
-| `--cert`, `--key`   | `RELAY_CERT`, `RELAY_KEY`  | ACME when omitted           |
-| `--email`           | `RELAY_ACME_EMAIL`         | optional ACME contact       |
-| `--directory-url`   | `RELAY_ACME_DIRECTORY_URL` | Let's Encrypt production    |
-| `--max-streams`     | `RELAY_MAX_STREAMS`        | `128` per tunnel            |
-| `--idle-timeout-ms` | `RELAY_IDLE_TIMEOUT_MS`    | `120000` per stream         |
-| `--public-hosts`    | `RELAY_PUBLIC_HOSTS=1`     | off                         |
-| `--public-domain`   | `RELAY_PUBLIC_DOMAIN`      | none (names use `--host`)   |
-| `--allow-signup`    | `RELAY_ALLOW_SIGNUP=1`     | off                         |
+| Flag                    | Environment variable        | Default                     |
+| ----------------------- | --------------------------- | --------------------------- |
+| `--host`                | `RELAY_HOST`                | required for serve          |
+| `--state`               | `RELAY_STATE`               | `./relay-data/state.sqlite` |
+| `--bind-host`           | `RELAY_BIND_HOST`           | `0.0.0.0`                   |
+| `--tls-port`            | `RELAY_TLS_PORT`            | `443`                       |
+| `--http-port`           | `RELAY_HTTP_PORT`           | `80`                        |
+| `--cert-dir`            | `RELAY_CERT_DIR`            | `./relay-data/certs`        |
+| `--cert`, `--key`       | `RELAY_CERT`, `RELAY_KEY`   | ACME when omitted           |
+| `--email`               | `RELAY_ACME_EMAIL`          | optional ACME contact       |
+| `--directory-url`       | `RELAY_ACME_DIRECTORY_URL`  | Let's Encrypt production    |
+| `--max-streams`         | `RELAY_MAX_STREAMS`         | `128` per tunnel            |
+| `--idle-timeout-ms`     | `RELAY_IDLE_TIMEOUT_MS`     | `120000` per stream         |
+| `--public-hosts`        | `RELAY_PUBLIC_HOSTS=1`      | off                         |
+| `--public-domain`       | `RELAY_PUBLIC_DOMAIN`       | none (names use `--host`)   |
+| `--allow-signup`        | `RELAY_ALLOW_SIGNUP=1`      | off                         |
+| `--proxy-protocol-from` | `RELAY_PROXY_PROTOCOL_FROM` | none; see the setup doc     |
 
 BYO certificate/key paths are PEM files covering the relay's own hostname. Mount them in Docker and set `RELAY_CERT` and `RELAY_KEY`. For Let's Encrypt staging use `https://acme-staging-v02.api.letsencrypt.org/directory`. ACME certificates and private keys are saved atomically and renewed at two thirds of their lifetime. Preserve the data volume across restarts. Run only one `serve` process per state file.
 
@@ -116,9 +129,9 @@ with the environment's own origin. With a public domain, names are routed only u
 
 Hosting public content is an abuse and phishing liability on a shared relay. Visitor connections
 (every label but an environment's own `<slug>`) are capped per source IP (burst 100, 20 new
-connections a second, 64 open; IPv6 clients share a /64) and quiet visitor streams are reaped after
-15s. Every label is refused once a tunnel has `min(16, maxStreams/2)` streams left, which stay free
-for the owner's own clients. `block <name-label>` refuses one public tunnel name (for example
+connections a second, 64 open; IPv6 clients share a /64). A visitor stream the environment has not
+answered closes after 15s. Visitors are refused once a tunnel has `min(16, maxStreams/2)` streams
+left, which stay free for the environment's own `<slug>`. `block <name-label>` refuses one public tunnel name (for example
 `docs-abcdef`) and cuts its live connections within a second, without revoking the environment;
 `unblock <name-label>` lifts it and `blocked` lists them. Bare `<slug>` and `<port>-<slug>` labels
 cannot be blocked; use `revoke <slug>` to cut an environment's own host.

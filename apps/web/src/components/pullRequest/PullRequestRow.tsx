@@ -253,6 +253,7 @@ function PullRequestRowImpl({
             </>
           }
           updatedAt={entry.updatedAt}
+          layout="page"
         />
       </button>
       <PullRequestRowStartAgentButton entry={entry} />

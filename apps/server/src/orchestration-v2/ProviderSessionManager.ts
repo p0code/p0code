@@ -584,7 +584,7 @@ export const layerWithOptions = (
           );
       // Read per turn, so the feedback instruction follows the setting without a restart.
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
-        function* (threadId: ThreadId) {
+        function* (threadId: ThreadId, providerInstanceId: ProviderInstanceId) {
           if (Option.isNone(serverSettings))
             return {
               browser: true,
@@ -615,7 +615,12 @@ export const layerWithOptions = (
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
-                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                    resolveAgentTools(
+                      settings,
+                      thread.projectId,
+                      thread.toolOverrides,
+                      providerInstanceId,
+                    ),
                   ),
                 };
             }
@@ -625,7 +630,12 @@ export const layerWithOptions = (
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               tools: yield* withEnvironmentReferences(
                 threadId,
-                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                resolveAgentTools(
+                  settings,
+                  thread.projectId,
+                  thread.toolOverrides,
+                  providerInstanceId,
+                ),
               ),
             };
           }).pipe(
@@ -783,7 +793,7 @@ export const layerWithOptions = (
                   browser: browserToolsAvailable,
                   device: deviceToolsAvailable,
                   tools,
-                } = yield* agentAccessSettings(threadId);
+                } = yield* agentAccessSettings(threadId, providerInstanceId);
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
                 >(["orchestration", "worktree", "pull-requests", "issues"]);

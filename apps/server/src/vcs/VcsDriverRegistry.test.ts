@@ -20,7 +20,7 @@ const processOutput = (stdout: string): VcsProcess.VcsProcessOutput => ({
 });
 
 const normalizeGitArgs = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
-  args[0] === "-C" && args.length >= 2 ? args.slice(2) : args;
+  args.slice(args.indexOf("-C") === -1 ? 0 : args.indexOf("-C") + 2);
 
 const DETECT_COMMAND = "rev-parse --is-inside-work-tree --show-toplevel --git-common-dir";
 

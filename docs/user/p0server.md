@@ -18,7 +18,7 @@ The one-line installer selects your CPU architecture and verifies the release ar
 curl -fsSL https://github.com/p0code/p0code/releases/latest/download/p0s-install.sh | sudo sh
 ```
 
-The installer installs Docker and Caddy from Ubuntu's packages if missing, creates the service user and private state directory, adds the Caddy snippet import, and starts p0server at boot. On a box with an existing Caddyfile, it preserves your sites. Caddy's local admin endpoint must be enabled. The service user needs read access to the main Caddyfile and its imports.
+The installer installs Docker, its buildx plugin and Caddy from Ubuntu's packages if missing, creates the service user and private state directory, adds the Caddy snippet import, and starts p0server at boot. On a box with an existing Caddyfile, it preserves your sites. Caddy's local admin endpoint must be enabled. The service user needs read access to the main Caddyfile and its imports.
 
 Release assets are named `p0s-linux-amd64.tar.gz` and `p0s-linux-arm64.tar.gz`, each with a `.sha256` file. Older p0code releases do not include p0server. If the latest stable release has no installer yet, download `p0s-install.sh` from a [release containing p0server assets](https://github.com/p0code/p0code/releases), then run `sudo sh p0s-install.sh --version TAG` with that release's full tag, including any nightly suffix. No Go, Node or repo checkout is needed on the VPS.
 
@@ -35,7 +35,7 @@ Open the printed `https://deploy.apps.example.com/login` URL and enter the code.
 
 After signing in, run `sudo -u p0server p0s connect` to link p0code. Its secret line belongs in **Settings → Deploy → Add → Your server (p0server)**. Anyone holding it can control Docker on this VPS; save it only in trusted clients. Revoke a lost line with `p0s token list` and `p0s token revoke ID`, running both as the service user.
 
-The service listens on `127.0.0.1:3780`. It owns `/etc/caddy/conf.d/p0server.caddy` and validates and reloads the main Caddyfile when routes change. Changing the base domain updates every app address and ends browser sessions. To disable TLS, first clear the admin subdomain with `sudo -u p0server p0s config set admin-subdomain ''`.
+The service listens on `127.0.0.1:3780`. It owns `/etc/caddy/conf.d/p0server.caddy` and validates and reloads the main Caddyfile when routes change. Changing the base domain, TLS or admin subdomain ends browser sessions, and changing the base domain also updates every app address. Deploy and MCP tokens keep working. To disable TLS, first clear the admin subdomain with `sudo -u p0server p0s config set admin-subdomain ''`.
 
 ### Build from source
 
@@ -60,6 +60,10 @@ For a manual rollback, stop p0server, restore `p0s` and `p0server.service` from 
 
 ### Updating from p0code
 
+In the p0server panel, open **Settings → Server updates → Check for updates**. Stable installs check the latest stable release. Nightly installs check the 20 most recent published releases for a newer nightly. Only releases with a Linux archive and checksum for your CPU are offered. The check contacts GitHub when you click it and never installs automatically.
+
+Review the version, click **Install**, and confirm. An active upload or queued or running build blocks the update. Avoid starting new deployments until the panel reconnects. Running apps stay online. After the restart, check the running version and click **Reload panel** for the new interface. If installation fails, Settings shows the last error and available installer output.
+
 Linked **Your server (p0server)** targets appear in p0code's **Update N machines** dialog. Select a server to install the same release as p0code. The panel briefly disconnects while it restarts; app containers keep running. p0code waits for it to come back and reports the result. Updates from this dialog refuse downgrades.
 
 Older boxes need one manual installer run to enable this feature. Download `p0s-install.sh` from a [release containing the updater](https://github.com/p0code/p0code/releases), then run `sudo sh p0s-install.sh --version TAG`, replacing `TAG` with that release's full tag. This preserves existing configuration, tokens and apps. Afterward updates can start from p0code.
@@ -67,6 +71,13 @@ Older boxes need one manual installer run to enable this feature. Download `p0s-
 Remote updates require the installed systemd service and its default state directory; foreground servers and disabled update watchers do not offer this feature. The installer enables `p0server-update.path`, which hands release requests to a root systemd service. The panel itself stays unprivileged. The updater only installs official p0code releases with verified checksums. Its last result and the end of its log survive panel restarts. If installation fails, the installer restores the previous binary when available and p0code shows the failure. For details, run `sudo journalctl -u p0server-update -n 80 --no-pager`; the last result is also in `/var/lib/p0server-updater/status.json`. To disable remote updates, run `sudo systemctl disable --now p0server-update.path` and remove `/etc/systemd/system/p0server-update.path` and `/etc/systemd/system/p0server-update.service`, then `sudo systemctl daemon-reload`. Rerunning the installer enables updates again.
 
 Downloads have time limits, and an interrupted updater records failure and clears its request through a systemd cleanup step. If the machine loses power during installation or the panel does not recover, check `sudo systemctl status p0server p0server-update.path --no-pager` and the updater journal, then rerun the installer from a working release. If a storage fault prevents the updater from saving its result, repair the storage first and rerun the installer. A corrupt or interrupted last result can be retried from p0code once the service is healthy.
+
+### After updating from an older release
+
+Routes and the systemd unit are corrected when the new release starts. Two things need you:
+
+- **Redeploy each app once.** Older releases let Docker pick a new local port for an app every time Docker started, so after a reboot an app's address could briefly reach a different app, even one that requires sign-in. Apps deployed from this release on keep their port. To find apps that still need it, run `sudo docker ps -a --filter label=dev.p0code.deploy.app --format '{{.Names}} {{.Ports}}'` and look for ports of 32768 or above. Redeploy stopped apps too, and open an app's page and choose **Redeploy** rather than **Restart**.
+- **Install buildx if builds report that it is missing.** The first update started from p0code still runs the previous installer, which does not add it. Run `sudo apt-get install docker-buildx`, or `docker-buildx-plugin` if Docker came from Docker's own repository. Rerunning the installer also adds it.
 
 ## Check the service
 
@@ -79,7 +90,7 @@ sudo -u p0server caddy validate --config /etc/caddy/Caddyfile --adapter caddyfil
 curl -fsS http://127.0.0.1:3780/login >/dev/null
 ```
 
-If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
+p0server keeps running while Docker or Caddy is stopped and picks up again when they return. If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
 
 The unit restricts filesystem writes to its state directory, its Caddy snippet and private temporary files. Docker access still gives administrators effective root control of the VPS. Custom state or Caddy snippet paths also need a systemd override for `ReadWritePaths`; Caddy imports under home directories are hidden from the service.
 
@@ -104,17 +115,29 @@ This keeps your state and backups for recovery, and leaves Docker, Caddy and unr
 
 Enter an app name and an image such as `traefik/whoami` in the dashboard. If the image exposes a TCP port, you can leave the port blank. Otherwise enter the app's listening port. You can choose a subdomain or accept the app name. A subdomain is one or two lowercase names, such as `web` or `api.shop`, and must be unique. The admin hostname is reserved.
 
-The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
+### Use your own domain
+
+Point an A or AAAA record at the server, or point a CNAME at the app’s generated hostname. With TLS enabled, open the app’s settings in the p0server portal and enter the hostname under **Custom domains**. Choose **Add domain**. Caddy provisions HTTPS once DNS resolves and the server is reachable on ports 80 and 443.
+
+The generated address stays active. All domains use the same app and sign-in policy. Only a signed-in portal user can change these routes. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
+
+The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. If Docker briefly stops answering, running apps keep their routes for up to a minute. If an app's container was deleted outside p0server, choose **Redeploy** to recreate it, or **Remove**. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
 
 ## Deploy from p0code
 
 p0code can send a project folder to p0server, which builds it on the server and runs it at `https://<app>.<base domain>`. You don't need Docker or a registry on your own machine.
 
-1. On the server, run `sudo -u p0server p0s connect`. It prints one line: the panel address and a new API token.
-2. In p0code, open **Settings → Deploy → Add**, choose **Your server (p0server)** and paste that line.
+1. Sign in to the p0server panel and open **Settings → Connect p0code**. Click **Create pairing link** and copy the link. You can also run `sudo -u p0server p0s connect` over SSH to get a connection line for older versions.
+2. In p0code, open **Settings → Deploy → Add**, choose **Your server (p0server)** and paste the link or connection line. Verify the hostname and click **Link**.
 3. In a thread, open the rocket menu and choose **Deploy to <your server>**. The app is named after the project. Agents can deploy with `deploy_project` too. A project without a deploy target goes to your server when it is the only one linked.
 
+Keep the link private. Whoever redeems it receives ongoing deploy access on this server. A pairing link works once for up to ten minutes. Signing out or creating another link from that session cancels an unused link. If the exchange fails, create a fresh link. The SSH command prints a reusable API token. To revoke access, use `p0s token list` and `p0s token revoke ID` on the server.
+
 The rocket menu follows the deploy: the upload, the wait for another build, the build step it is on, the app starting, then the live address. If the build fails, the menu says which command failed and opens the build log.
+
+While p0server pulls an image or waits for a replacement container to become ready, you can sign in and work on other apps. If a change to the same app is already in progress, wait for it to finish before retrying. Route changes still run one at a time. If the server configuration or hostname assignment changes during deployment, p0server can refuse the switch. Check the current settings before retrying.
+
+Before starting a replacement, p0server records its container ID, app name, and previous container ID. After a restart it restores the saved routes first, then removes abandoned candidates that match the record and this server's Docker labels. Recovery preserves anonymous volumes. Older, unrecorded candidates newer than the saved deployment remain for manual inspection.
 
 A new build only takes traffic once it is ready. If its image has a Docker `HEALTHCHECK`, a passing check is what counts. Without one, the new container must answer HTTP with a status below 500 at `/` within 60 seconds of starting. If it fails to build, crashes on start, listens on the wrong port or misses that window, the deploy fails and the previous version keeps serving; the rocket menu says so. A 401, or a redirect to a sign-in page, counts as an answer as long as the final status is below 500. If your app's `/` legitimately answers 500 or above, or you want a stricter check, add a `HEALTHCHECK` to its Dockerfile that checks a path that works. Apps with no port are not checked this way: saving their variables, rolling back and redeploying work as before. The app's port is the one given when deploying it (the panel's deploy form; uploads from p0code don't set one), otherwise a `PORT` variable set on the app's page, otherwise the image's own `PORT`, otherwise its Dockerfile's `EXPOSE`. An image with none of these fails with a message saying how to set one. A deploy that would reuse a host port another running app holds fails without touching either app. Each app takes one upload at a time: deploying again while a build runs is refused until it finishes. If p0server restarts mid-build, that build is marked failed; deploy again.
 
@@ -143,7 +166,7 @@ API tokens can deploy and control apps. Containers, sites, server statistics and
 
 ## Sign into the panel with OAuth
 
-Set up a provider as described below, then add accounts under **Settings → Panel administrators**: verified emails, or GitHub usernames. The sign-in page then offers the provider as well as a pair code. There are no roles: every administrator has full control. The app visitor list never grants panel access, and an empty administrator list means pair codes only. Removing an administrator ends their sessions. Pair codes keep working if the provider breaks.
+Set up a provider as described below, then add accounts under **Settings → Panel administrators**: verified emails, or GitHub usernames. The sign-in page then offers the provider as well as a pair code. There are no roles: every administrator has full control. The app visitor list never grants panel access, and an empty administrator list means pair codes only. Removing an administrator ends their sessions and revokes the MCP and deploy tokens they created while signed in with the provider. Tokens made from a pair-code session or over SSH are not tied to a person, and neither are MCP tokens made before this was recorded. They keep working after an administrator is removed. `p0s token list` shows each token's owner, or `no known owner`; revoke the ones you no longer trust. Pair codes keep working if the provider breaks.
 
 ## Require sign-in for an app
 
@@ -181,11 +204,31 @@ Set `"requireSignIn": true` in the deploy body to enable sign-in. Omitting the f
 
 Use `GET /api/deploy/docker/apps` to list apps, `GET /api/deploy/docker/apps/hello` to inspect (its `history` lists the app's last 20 changes, newest first, each with `action`, `image` and `at`), or append `/logs?lines=200` for logs. Send `{"action":"restart"}` to `POST /api/deploy/docker/apps/hello/actions` for a lifecycle action. A script can also exchange a fresh pairing code at `POST /api/auth/pair` with `{"code":"..."}` and read the `token` field. Use HTTPS or the local loopback listener for credentials.
 
+## Traffic and firewall
+
+Open an app’s **Traffic** tab. Analytics and the basic web application firewall (WAF) are independent and off by default. Changes apply to the app’s generated hostname and attached domains. They reload Caddy without rebuilding the app.
+
+- **Analytics** shows request counts, distinct direct IPs, 403 responses, 5xx errors and the 20 busiest IPs with last-seen times. A 403 may come from the app itself. Refreshes every 15 seconds. The window covers up to 24 hours since enabling or restarting, limited to the latest 8,192 records shared across apps. Disabling and re-enabling starts a fresh window.
+- **Country codes** are optional. Place a compatible GeoLite2 Country or GeoIP2 Country database at `/var/lib/p0server/country.mmdb` (or in your custom data directory), readable by p0server, and restart the service. Keep the database updated yourself. A dash means no match or no database. No IP is sent to a lookup service.
+- **WAF** rejects requests to common private paths such as `/.env`, `/.git/` and `/.ssh/`, and the TRACE, TRACK and CONNECT methods. Add up to 64 IPs or canonical CIDR networks, one per line. The saved list only applies while the WAF is enabled. This is a basic request filter. Keep secrets outside the web root and continue validating requests in your app.
+
+Both features use the peer that connects to Caddy. Behind a CDN or proxy, the recorded address may belong to that intermediary. Blocking it can block many visitors. Forwarded client headers are ignored.
+
+Caddy sends filtered events over loopback UDP on the panel’s port (default 3780). p0server keeps only the hostname, IP, status and arrival time in a bounded memory buffer. Samples may be lost under load or injected by local processes. Use the counts as estimates. Enable collection only where appropriate for your visitors. Anyone with MCP access can see the IPs and change these settings.
+
+Agents can read `app_traffic` with `{"name":"demo"}`. Use `configure_app_traffic` with `{"name":"demo","analytics":true,"waf":true}` to enable both, or `{"name":"demo","waf":false}` to turn off only the firewall. Omitted settings stay unchanged. Supplying `blockedIps` replaces the entire list, and `[]` clears it.
+
 ## Publish from an AI agent over MCP
 
-The same server speaks MCP over streamable HTTP at `/mcp`, so any MCP client can deploy without p0code. It uses the deploy API tokens, not the panel sign-in cookie: send one as an `Authorization: Bearer` header and keep the panel login to yourself.
+p0server serves Streamable HTTP at `/mcp` independently of p0code. Use a client that supports custom authorization headers.
 
-The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs` and `app_action` (redeploy, rollback, start, stop, remove). They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
+1. In the p0server panel, open **Settings → Connect an MCP client**. Copy the URL, name the client and click **Create MCP token**.
+2. Copy the token into your client's secret store before clicking **Done**. For a raw HTTP header, use **Copy header value** and name the header `Authorization`. For clients that add the Bearer prefix themselves, use **Copy token**.
+3. Connect and try `list_apps`. The examples below assume the token is available as `P0S_TOKEN`. JSON variable expansion depends on the client.
+
+Give each trusted client a separate token. It grants all seven tools across all apps, including removal, until revoked. It cannot sign into the panel or call the deploy REST API. Choose **Revoke** beside a client to block its next request, or use `p0s token revoke ID` over SSH. Existing general deploy tokens still work with MCP and are managed separately through the CLI.
+
+The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs` `app_action` (redeploy, rollback, start, stop, remove), `app_traffic` and `configure_app_traffic`. They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
 
 Register it with Claude Code:
 

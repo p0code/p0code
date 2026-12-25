@@ -15,12 +15,13 @@ a{padding:7px 14px;border-radius:9px;font-weight:600;background:#334351;color:in
 </style></head><body><main><header>p0code · Computer use</header><strong></strong><pre></pre>
 <footer><a href="https://deny.invalid/">Deny</a><a id="allow">Allow once</a></footer></main></body></html>`;
 
-// An inactive, non-modal panel keeps typing in the user's current application.
+// Wayland needs a regular visible window. Elsewhere, keep focus in the current app.
 // No enter-to-approve shortcut and no untrusted HTML in the consent surface.
 export async function confirmComputerAction(
   message: string,
   detail: string,
   signal: AbortSignal,
+  wayland: boolean,
 ): Promise<boolean> {
   if (signal.aborted) return false;
   const area = Electron.screen.getPrimaryDisplay().workArea;
@@ -36,8 +37,8 @@ export async function confirmComputerAction(
     frame: false,
     acceptFirstMouse: true,
     alwaysOnTop: true,
-    skipTaskbar: true,
-    focusable: false,
+    skipTaskbar: !wayland,
+    focusable: wayland,
     resizable: false,
     fullscreenable: false,
     minimizable: false,
@@ -80,7 +81,8 @@ export async function confirmComputerAction(
           ";void 0",
       );
       if (finished) return;
-      panel.showInactive();
+      if (wayland) panel.show();
+      else panel.showInactive();
       if (!panel.isVisible()) return deny();
       // Don't accept a click already in flight when this window appeared.
       await contents.executeJavaScript("new Promise(resolve=>setTimeout(resolve,600))");

@@ -173,7 +173,7 @@ func TestRoutesAndRollback(t *testing.T) {
 				port = readyPort
 			}
 			return fmt.Appendf(nil, `[{"Id":%q,"State":{"Status":%q},"Config":{"Labels":{"dev.p0code.deploy.app":%q}},"NetworkSettings":{"Ports":{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":%q}]}}}]`, id, statuses[id], name, port), nil
-		case "pull":
+		case "pull", "ps":
 			return nil, nil
 		case "image":
 			if legacyImage {
@@ -324,4 +324,97 @@ func TestRoutesAndRollback(t *testing.T) {
 		t.Fatalf("startup cancellation lost: %v", err)
 	}
 
+}
+
+func TestOutOfMemoryDiagnostics(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	st := state{Apps: map[string]app{"web": {ID: id}}}
+	s := service{docker: docker{run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[0] == "logs" {
+			return nil, nil
+		}
+		return fmt.Appendf(nil, `[{"Id":%q,"Config":{"Labels":{"dev.p0code.deploy.app":"web"}},"State":{"Status":"restarting","ExitCode":137,"OOMKilled":true}}]`, id), nil
+	}}}
+	ctx := context.Background()
+	detail, err := s.appDetail(ctx, &st, "web")
+	if err != nil || !detail.App.OOMKilled || detail.ExitCode != 137 {
+		t.Fatalf("missing Docker evidence: %+v, %v", detail, err)
+	}
+	if err := s.docker.waitReady(ctx, "web", id, 80); err == nil || !strings.Contains(err.Error(), "out-of-memory") {
+		t.Fatalf("wrong startup diagnosis: %v", err)
+	}
+}
+
+func TestPortalDeploymentPairing(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	st := authState()
+	_, cookie := issue(&st, "admin", true)
+	_, apiToken := issue(&st, "api", false)
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	origin := st.Config.url(st.Config.Admin)
+	const create = "/api/portal/deploy-pair"
+	const pair = "/api/auth/pair"
+	call := func(path, from, session, bearer, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", origin+path, strings.NewReader(body))
+		if from != "" {
+			req.Header.Set("Origin", from)
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if session != "" {
+			req.AddCookie(&http.Cookie{Name: cookieName, Value: session})
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	if call(create, origin, "", apiToken, "{}").Code != 401 || call(create, "https://other.test", cookie, "", "{}").Code != 403 || call(create, origin, "", "", "{}").Code != 401 {
+		t.Fatal("portal boundary")
+	}
+	makeLink := func() string {
+		rec := call(create, origin, cookie, "", "{}")
+		var reply struct {
+			Link    string
+			Expires time.Time
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || !strings.HasPrefix(reply.Link, origin+"/#pair=") || time.Until(reply.Expires) > 10*time.Minute || time.Until(reply.Expires) < 9*time.Minute {
+			t.Fatal("invalid portal response")
+		}
+		code := strings.TrimPrefix(reply.Link, origin+"/#pair=")
+		raw, err := os.ReadFile(filepath.Join(s.store.dir, "state.json"))
+		if err != nil || len(code) != 14 || strings.Contains(string(raw), strings.ReplaceAll(code, "-", "")) || strings.Contains(string(raw), code) {
+			t.Fatal("invalid code storage")
+		}
+		return fmt.Sprintf(`{"code":%q}`, code)
+	}
+	old, body := makeLink(), makeLink()
+	if call(pair, "", "", "", old).Code != 401 || call("/api/auth/login", origin, "", "", body).Code != 401 || call(pair, origin, "", "", body).Code != 403 {
+		t.Fatal("replacement, browser login or origin restriction failed")
+	}
+	results := make(chan int, 2)
+	for range 2 {
+		go func() { results <- call(pair, "", "", "", body).Code }()
+	}
+	a, b := <-results, <-results
+	if !(a == 200 && b == 401 || a == 401 && b == 200) {
+		t.Fatalf("parallel exchange: %d %d", a, b)
+	}
+	expired := makeLink()
+	if err := s.store.access(func(st *state) error {
+		st.Tokens[0].DeployPairExpires = time.Now().Add(-time.Minute)
+		return s.store.save(st)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if call(pair, "", "", "", expired).Code != 401 {
+		t.Fatal("accepted expired code")
+	}
+	pending := makeLink()
+	if call("/api/portal/logout", origin, cookie, "", "{}").Code != 200 || call(pair, "", "", "", pending).Code != 401 {
+		t.Fatal("logout did not invalidate pending link")
+	}
 }

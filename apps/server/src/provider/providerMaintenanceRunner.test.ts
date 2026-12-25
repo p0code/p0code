@@ -160,8 +160,10 @@ function layerMockSpawner(
       const childProcess = command as unknown as {
         readonly command: string;
         readonly args: ReadonlyArray<string>;
-        readonly options: { readonly env?: NodeJS.ProcessEnv | undefined };
+        readonly options: { readonly cwd?: string; readonly env?: NodeJS.ProcessEnv | undefined };
       };
+      // The server's own folder can be a repository whose package manager config runs code.
+      assert.strictEqual(childProcess.options.cwd, HostProcess.HomeDirectory.defaultValue());
       return Effect.succeed(
         mockHandle(handler(childProcess.command, childProcess.args, childProcess.options)),
       );

@@ -128,7 +128,7 @@ func deref(s *string) string {
 }
 
 func meter(percent float64, width int) string {
-	filled := int(percent/100*float64(width) + 0.5)
+	filled := min(width, max(0, int(percent/100*float64(width)+0.5)))
 	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
 }
 

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 export const APPS = "/api/deploy/docker/apps";
 
 export interface AppView {
+  oomKilled?: boolean;
   name: string;
   containerId: string;
   image: string;
@@ -15,6 +16,7 @@ export interface AppView {
   canRollback: boolean;
   subdomain: string;
   url: string;
+  domains?: string[];
   requireSignIn: boolean;
 }
 export interface AppList {
@@ -45,6 +47,8 @@ export interface Logs {
 }
 /** A build of an uploaded project, then the deploy of what it built. */
 export interface Build {
+  failedStage?: "queued" | "building" | "deploying";
+  httpsUnverified?: boolean;
   image: string;
   name: string;
   state: "queued" | "building" | "deploying" | "ready" | "failed";
@@ -219,12 +223,13 @@ export function usePoll<T>(
     if (paused) return;
     let stopped = false;
     let timer: number | undefined;
+    // Keep the faster interval across temporary disconnects (e.g. a panel restart).
+    let wait = every;
     const load = async () => {
-      let wait = every;
       setFetching(true);
       try {
         const data = await api<T>(path);
-        if (hurry?.(data)) wait = Math.min(every, 2000);
+        wait = hurry?.(data) ? Math.min(every, 2000) : every;
         if (!stopped) setState({ path, data });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

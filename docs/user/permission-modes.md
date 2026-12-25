@@ -4,12 +4,12 @@ Permission modes control when an agent must ask for your approval before running
 
 Configure the default for new threads in **Settings → Threads → New threads → Permissions** (default: **Full access**; projects can override). Administrators can cap available modes with a [managed policy](./managed-policy.md#permission-modes).
 
-| Mode                  | Behavior                                                                                  |
-| --------------------- | ----------------------------------------------------------------------------------------- |
-| **Supervised**        | Requests approval for commands and file changes.                                          |
-| **Auto-accept edits** | Approves file edits automatically; commands and other actions may still ask.              |
-| **Auto**              | Uses the provider's automatic review to approve routine actions and ask about risky ones. |
-| **Full access**       | Runs commands and edits without approval prompts.                                         |
+| Mode                  | Behavior                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Supervised**        | Requests approval for commands and file changes.                                                                                            |
+| **Auto-accept edits** | Approves file edits automatically; commands and other actions may still ask. In ACP agents, OpenCode and Pi, changes inside `.git` ask too. |
+| **Auto**              | Uses the provider's automatic review to approve routine actions and ask about risky ones.                                                   |
+| **Full access**       | Runs commands and edits without approval prompts.                                                                                           |
 
 Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching threads.
 

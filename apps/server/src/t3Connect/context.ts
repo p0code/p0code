@@ -8,6 +8,9 @@ import type * as Stream from "effect/Stream";
 import type { BridgeError } from "@t3tools/contracts";
 
 export { BridgeError } from "@t3tools/contracts";
+/** Link failures a retry can outlast without asking the user to sign in again. */
+export const transientLinkErrors = new WeakSet<BridgeError>();
+
 export type ActivityState = AgentAwarenessState;
 
 export class BridgeContext extends Context.Service<

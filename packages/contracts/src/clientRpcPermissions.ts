@@ -48,6 +48,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.dataRestoreCancel]: AuthPluginsManageScope,
   [WS_METHODS.pluginsSubscribe]: AuthPluginsManageScope,
   [WS_METHODS.pluginsInstalledList]: AuthPluginsManageScope,
+  [WS_METHODS.toolsSkillManager]: AuthPluginsManageScope,
   [WS_METHODS.pluginsShopList]: AuthPluginsManageScope,
   [WS_METHODS.pluginsShopEntry]: AuthPluginsManageScope,
   [WS_METHODS.pluginsShopRefresh]: AuthPluginsManageScope,
@@ -108,6 +109,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
+  [WS_METHODS.secretsProjectKeys]: AuthProvidersManageScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
@@ -229,6 +231,8 @@ export function clientRpcRequiredScopes(
     return payload.approve ? [AuthRelayWriteScope, AuthAccessWriteScope] : [AuthRelayWriteScope];
   }
   if (method === WS_METHODS.tunnelsLink) return [AuthAccessWriteScope, AuthRelayReadScope];
+  // Rotating answers with a working link, as `tunnelsLink` does.
+  if (method === WS_METHODS.tunnelsRotate) return [AuthRelayWriteScope, AuthAccessWriteScope];
 
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);

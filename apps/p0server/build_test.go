@@ -102,7 +102,7 @@ func TestBuildUpload(t *testing.T) {
 	if gotBody != "TARBALL" || !slices.Contains(gotArgs, ".p0code/Dockerfile") || !slices.Contains(gotArgs, started.Image) || gotArgs[len(gotArgs)-1] != "-" {
 		t.Fatalf("build call: %v %q", gotArgs, gotBody)
 	}
-	if done.State != "failed" || !strings.Contains(done.Error, "base-domain") || !slices.Contains(removed, "image rm -- "+started.Image) {
+	if done.State != "failed" || done.FailedStage != "deploying" || !strings.Contains(done.Error, "base-domain") || !slices.Contains(removed, "image rm -- "+started.Image) {
 		t.Fatalf("deploy step: %+v, %v", done, removed)
 	}
 	failBuild = true
@@ -120,7 +120,7 @@ func TestBuildUpload(t *testing.T) {
 	if json.Unmarshal(rec.Body.Bytes(), &started) != nil {
 		t.Fatal(rec.Body)
 	}
-	if done := settle(started.Image); done.State != "failed" || !strings.Contains(done.Output, "missing script: build") {
+	if done := settle(started.Image); done.State != "failed" || done.FailedStage != "building" || !strings.Contains(done.Output, "missing script: build") {
 		t.Fatalf("failed build: %+v", done)
 	}
 	if err := s.store.access(func(st *state) error {
@@ -275,7 +275,7 @@ func TestLiveBuildLogsAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored, ok := restarted.find(v.Image)
-	if !ok || restored.State != "failed" || !strings.Contains(restored.Error, "restarted") || !strings.Contains(restored.Output, "building now") {
+	if !ok || restored.State != "failed" || restored.FailedStage != "building" || !strings.Contains(restored.Error, "restarted") || !strings.Contains(restored.Output, "building now") {
 		t.Fatalf("lost interrupted build: %+v", restored)
 	}
 	if err := b.update(v, func(v *buildView) { v.State, v.Error = "failed", "broken Dockerfile" }); err != nil {
@@ -507,5 +507,26 @@ func TestRecoveryOnlyRemovesOwnedOrphans(t *testing.T) {
 	}
 	if !slices.Equal(removed, []string{orphan, "p0s-build/web:orphan"}) {
 		t.Fatalf("unsafe cleanup: %v", removed)
+	}
+}
+
+func TestVerifyHTTPS(t *testing.T) {
+	for _, code := range []int{200, 302, 401, 502, 503} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			client := &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+				if code >= 500 {
+					defer cancel()
+				}
+				return &http.Response{StatusCode: code, Body: http.NoBody, Header: make(http.Header)}, nil
+			})}
+			if verifyHTTPS(ctx, client, "https://web.example.test") != (code < 500) {
+				t.Fatal("incorrect readiness")
+			}
+		})
+	}
+	if !awaitHTTPS("http://local.example.test") {
+		t.Fatal("plain HTTP should not need TLS")
 	}
 }

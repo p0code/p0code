@@ -6,6 +6,7 @@ import { ConnectSteps } from "../connect";
 import {
   Button,
   Card,
+  CopyButton,
   CopyField,
   ErrorNote,
   Field,
@@ -19,7 +20,6 @@ import {
 } from "../ui";
 
 const PATH = "/api/auth/provider";
-const TOKEN_CREATE_COMMAND = "sudo -u p0server p0s token create";
 const TOKEN_LIST_COMMAND = "sudo -u p0server p0s token list";
 const SERVICE_LOGS_COMMAND = "journalctl -u p0server -n 80 --no-pager";
 
@@ -37,7 +37,7 @@ export function SettingsPage({ session, onSaved }: { session: Session; onSaved: 
     <>
       <PageHeader title="Settings" />
       <ErrorNote message={error} onRetry={reload} />
-      <div className="mb-4 grid items-start gap-4 lg:grid-cols-2">
+      <div className="mb-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <Card title="Connect p0code">
           <div className="p-4">
             <ConnectSteps baseDomain={session.baseDomain} />
@@ -45,6 +45,7 @@ export function SettingsPage({ session, onSaved }: { session: Session; onSaved: 
         </Card>
         <div className="space-y-4">
           <McpCard url={session.mcpUrl} />
+          <UpdateCard />
           <DiagnosticsCard />
           <AccountCard who={session.who} />
         </div>
@@ -72,21 +73,138 @@ export function SettingsPage({ session, onSaved }: { session: Session; onSaved: 
   );
 }
 
+type McpClient = { id: string; label: string };
+const clientsPath = "/api/portal/mcp-tokens";
+
 function McpCard({ url }: { url: string }) {
+  const { data, error, reload } = usePoll<McpClient[]>(clientsPath, 30000);
+  const [label, setLabel] = useState("");
+  const [created, setCreated] = useState<McpClient & { token: string }>();
+  const { busy, run } = useAction();
+  const { confirm } = useFeedback();
   if (!url) return null;
+  const config = JSON.stringify(
+    {
+      mcpServers: {
+        p0s: { type: "http", url, headers: { Authorization: "Bearer ${P0S_TOKEN}" } },
+      },
+    },
+    null,
+    2,
+  );
+  const revoke = async (client: McpClient) => {
+    if (
+      !(await confirm({
+        title: "Revoke access for " + client.label + "?",
+        body: "The client will be denied on its next request. Running apps stay online.",
+        action: "Revoke token",
+        danger: true,
+      }))
+    )
+      return;
+    await run(
+      client.id,
+      async () => {
+        await api(clientsPath + "/revoke", { id: client.id });
+        if (created?.id === client.id) setCreated(undefined);
+        reload();
+      },
+      "Token revoked",
+    );
+  };
   return (
-    <Card title="MCP">
+    <Card title="Connect an MCP client">
       <div className="space-y-3 p-4">
         <p className="text-muted">
-          Any MCP client can deploy, inspect, read logs and control the same apps as this panel
-          using a Bearer API token.
+          Connect directly without p0code. Each token can deploy, read logs and visitor IPs, change
+          firewall rules, stop and remove apps across this server. Only give access to trusted
+          clients.
         </p>
         <Field label="Streamable HTTP URL">
           <CopyField value={url} label="Copy MCP URL" />
         </Field>
-        <Field label="Create an API token on the server">
-          <CopyField value={TOKEN_CREATE_COMMAND} label="Copy token command" />
-        </Field>
+        <p className="text-muted">
+          Set the Authorization header to <code>Bearer &lt;token&gt;</code>. Tokens work only on
+          /mcp and stay valid until revoked.
+        </p>
+        {created ? (
+          <div className="space-y-2 rounded-lg border border-line bg-page p-3">
+            <p role="status" className="break-words">
+              Token for {created.label}. Save it now. It won’t be shown again.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <CopyButton text={created.token} label="Copy token" showLabel />
+              <CopyButton text={"Bearer " + created.token} label="Copy header value" showLabel />
+              <Button onClick={() => setCreated(undefined)}>Done</Button>
+            </div>
+          </div>
+        ) : (
+          <form
+            className="space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!label.trim() || busy) return;
+              void run("create", async () => {
+                const result = await api<McpClient & { token: string }>(clientsPath, {
+                  label: label.trim(),
+                });
+                if (!result?.token)
+                  throw new Error("No token received. Check the client list before retrying.");
+                setCreated(result);
+                setLabel("");
+                reload();
+              });
+            }}
+          >
+            <Field label="Client name">
+              <input
+                className={inputClass}
+                placeholder="Claude on my laptop"
+                value={label}
+                required
+                maxLength={128}
+                onChange={(e) => setLabel(e.target.value)}
+              />
+            </Field>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!label.trim() || !!busy}
+              busy={busy === "create"}
+            >
+              Create MCP token
+            </Button>
+          </form>
+        )}
+        <ErrorNote message={error} onRetry={reload} />
+        {data?.map((client) => (
+          <div
+            key={client.id}
+            className="flex items-center justify-between gap-2 border-t border-line pt-2"
+          >
+            <div className="min-w-0 break-words">
+              {client.label}
+              <code className="block text-xs text-muted">{client.id}</code>
+            </div>
+            <Button
+              small
+              disabled={!!busy}
+              busy={busy === client.id}
+              onClick={() => void revoke(client)}
+            >
+              Revoke
+            </Button>
+          </div>
+        ))}
+        <details>
+          <summary className="cursor-pointer">Client configuration</summary>
+          <p className="my-2 text-muted">
+            For clients supporting environment variable expansion, store the token as P0S_TOKEN in
+            the client environment.
+          </p>
+          <pre className="overflow-auto rounded-lg bg-page p-2 text-xs">{config}</pre>
+          <CopyButton text={config} label="Copy JSON" showLabel />
+        </details>
       </div>
     </Card>
   );
@@ -331,5 +449,126 @@ function ProviderForm({ provider, onSaved }: { provider: Provider; onSaved: () =
         </Button>
       </div>
     </form>
+  );
+}
+
+type ServerInfo = {
+  version: string;
+  canUpdate: boolean;
+  update?: {
+    state: "pending" | "running" | "done" | "failed";
+    target?: string;
+    error?: string;
+    output?: string;
+    at: string;
+  };
+};
+const serverPath = "/api/portal/server";
+const updating = (info: ServerInfo) =>
+  info.update?.state === "pending" || info.update?.state === "running";
+
+function UpdateCard() {
+  const { data, error, reload } = usePoll<ServerInfo>(serverPath, 30000, updating);
+  const { confirm } = useFeedback();
+  const { run, busy, failure } = useAction();
+  const [checked, setChecked] = useState<{ current: string; target: string }>();
+  const [submitted, setSubmitted] = useState<ServerInfo>();
+  const target = checked?.current === data?.version ? checked?.target : undefined;
+  const active = (submitted !== undefined && submitted === data) || !!(data && updating(data));
+  const last = data?.update;
+  const check = () =>
+    run("check", async () => {
+      setChecked(undefined);
+      const result = await api<{ version: string }>(serverPath + "/check", {});
+      if (data) setChecked({ current: data.version, target: result.version });
+    });
+  const install = async (version: string) => {
+    if (
+      !(await confirm({
+        title: "Update p0server to " + version + "?",
+        body: "The panel will briefly disconnect while p0server restarts. Running apps stay online. Wait for any active builds to finish first.",
+        action: "Install update",
+      }))
+    )
+      return;
+    await run("install", async () => {
+      try {
+        await api(serverPath + "/update", { version });
+        setSubmitted(data);
+        setChecked(undefined);
+      } finally {
+        reload();
+      }
+    });
+  };
+  return (
+    <Card title="Server updates">
+      <div className="space-y-3 p-4 break-words">
+        {data ? (
+          <p>
+            Running <strong>{data.version}</strong> ·{" "}
+            {data.version.includes("-nightly.") ? "Nightly" : "Stable"}
+          </p>
+        ) : !error ? (
+          <Loading />
+        ) : null}
+        {active ? (
+          <p role="status">
+            {error
+              ? "Reconnecting to p0server… If the panel stays offline, check journalctl -u p0server-update on the server."
+              : last?.state === "running"
+                ? "Installing " + last.target + "…"
+                : "Update queued…"}
+          </p>
+        ) : (
+          <ErrorNote message={error} onRetry={reload} />
+        )}
+        {data && !active && (
+          <>
+            {last?.state === "done" && last.target === data.version && (
+              <p className="text-muted">
+                Updated {new Date(last.at).toLocaleString()}.{" "}
+                <button className="underline" onClick={() => window.location.reload()}>
+                  Reload panel
+                </button>
+              </p>
+            )}
+            {last?.state === "failed" && (
+              <ErrorNote message={last.error || "The last update failed."} output={last.output} />
+            )}
+            {!data.canUpdate ? (
+              <p className="text-muted">
+                Updates require the installed systemd service. Run the official installer again to
+                enable updates.
+              </p>
+            ) : (
+              <>
+                {target === data.version && <p role="status">No newer release found.</p>}
+                <div className="flex flex-wrap gap-2">
+                  {target && target !== data.version && (
+                    <Button
+                      variant="primary"
+                      disabled={!!busy || !!error}
+                      busy={busy === "install"}
+                      onClick={() => void install(target)}
+                    >
+                      Install {target}
+                    </Button>
+                  )}
+                  <Button
+                    disabled={!!busy || !!error}
+                    busy={busy === "check"}
+                    onClick={() => void check()}
+                  >
+                    {target ? "Check again" : "Check for updates"}
+                  </Button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        <ErrorNote message={failure?.message} />
+      </div>
+    </Card>
   );
 }

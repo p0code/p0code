@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -38,15 +39,17 @@ var dockerfilePattern = regexp.MustCompile(`^[A-Za-z0-9._-][A-Za-z0-9._/-]{0,199
 
 // Output is a bounded UTF-8 log tail, shared by the deploy API and portal.
 type buildView struct {
-	Image     string    `json:"image"`
-	Name      string    `json:"name"`
-	State     string    `json:"state"` // queued, building, deploying, ready or failed
-	Output    string    `json:"output"`
-	Error     string    `json:"error,omitempty"`
-	URL       string    `json:"url,omitempty"`
-	At        time.Time `json:"at"`
-	UpdatedAt time.Time `json:"updatedAt"`
-	Truncated bool      `json:"truncated"`
+	FailedStage     string    `json:"failedStage,omitempty"`
+	HTTPSUnverified bool      `json:"httpsUnverified,omitempty"`
+	Image           string    `json:"image"`
+	Name            string    `json:"name"`
+	State           string    `json:"state"` // queued, building, deploying, ready or failed
+	Output          string    `json:"output"`
+	Error           string    `json:"error,omitempty"`
+	URL             string    `json:"url,omitempty"`
+	At              time.Time `json:"at"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+	Truncated       bool      `json:"truncated"`
 }
 
 type builds struct {
@@ -112,7 +115,9 @@ func (b *builds) initialize(st store) error {
 			}
 			if a, ok := current.Apps[v.Name]; ok && a.Current.Image == v.Image {
 				v.State, v.URL = "ready", current.Config.url(a.Subdomain)
+				v.HTTPSUnverified = strings.HasPrefix(v.URL, "https://")
 			} else {
+				v.FailedStage = v.State
 				v.State, v.Error = "failed", "The server restarted before this deployment finished. Deploy again to retry."
 			}
 			v.UpdatedAt = time.Now().UTC()
@@ -157,6 +162,12 @@ func (b *builds) trimLocked() {
 		}
 		b.all = slices.Delete(b.all, index, index+1)
 	}
+}
+
+func (b *builds) hasWork() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.uploads) > 0 || slices.ContainsFunc(b.all, func(v *buildView) bool { return v.State != "ready" && v.State != "failed" })
 }
 
 func (b *builds) availableLocked(name string) error {
@@ -358,7 +369,11 @@ func (b *builds) unfinished(name string) []string {
 // An upload only replaces an app that uploads made, never one deployed from a registry image,
 // so a project that happens to share its name cannot take that app over.
 func uploadMayReplace(st *state, name string) error {
-	if a, ok := st.Apps[name]; ok && !isBuiltImage(a.Current.Image) {
+	a, ok := st.Apps[name]
+	if !ok {
+		return st.available(name, name)
+	}
+	if !isBuiltImage(a.Current.Image) {
 		return fmt.Errorf("%s already runs %s on this server; deploy under another app name", name, a.Current.Image)
 	}
 	return nil
@@ -533,6 +548,7 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 	}()
 	fail := func(message string, output []byte) {
 		err := s.builds.update(v, func(v *buildView) {
+			v.FailedStage = v.State
 			v.State, v.Error = "failed", message
 			if output != nil {
 				setBuildOutput(v, output)
@@ -562,6 +578,9 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 	input.Close()
 	if err != nil {
 		message := "The project could not be built. Check the build output below, fix the error and deploy again."
+		if bytes.Contains(out, []byte("unknown flag: --progress")) || bytes.Contains(out, []byte("buildx component is missing")) {
+			message = "This server cannot build projects because Docker's buildx plugin is missing. On the server, run: sudo apt-get install docker-buildx (docker-buildx-plugin if Docker came from Docker's own repository). Then deploy again."
+		}
 		if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.DeadlineExceeded) {
 			message = cause.Error()
 		}
@@ -598,11 +617,9 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 		fail("Deploy failed: "+err.Error(), nil)
 		return
 	}
-	// Caddy fetches a certificate for a new address on first use; ready means the link works.
-	if s.awaitHTTPS != nil {
-		s.awaitHTTPS(url)
-	}
-	if err := s.builds.update(v, func(v *buildView) { v.State, v.URL = "ready", url }); err != nil {
+	// The deployment is already committed. A certificate delay must not invite a duplicate deploy.
+	unverified := s.awaitHTTPS != nil && !s.awaitHTTPS(url)
+	if err := s.builds.update(v, func(v *buildView) { v.State, v.URL, v.HTTPSUnverified = "ready", url, unverified }); err != nil {
 		fmt.Fprintln(os.Stderr, "p0s:", err)
 	}
 }
@@ -615,11 +632,11 @@ func setBuildOutput(v *buildView, output []byte) {
 }
 
 // Waits up to 90 seconds for https://host to answer through this machine's Caddy with a valid
-// certificate. Any HTTP answer counts, including a sign-in redirect.
-func awaitHTTPS(url string) {
+// certificate. Accept sign-in redirects and client errors, but retry server errors.
+func awaitHTTPS(url string) bool {
 	host, ok := strings.CutPrefix(url, "https://")
 	if !ok {
-		return
+		return true
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	client := &http.Client{
@@ -632,10 +649,28 @@ func awaitHTTPS(url string) {
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
-		if response, err := client.Get(url); err == nil {
+	defer client.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	return verifyHTTPS(ctx, client, url)
+}
+
+func verifyHTTPS(ctx context.Context, client *http.Client, url string) bool {
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return false
+		}
+		if response, err := client.Do(req); err == nil {
 			response.Body.Close()
-			return
+			if response.StatusCode < 500 {
+				return true
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(2 * time.Second):
 		}
 	}
 }
@@ -665,7 +700,11 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 	if err != nil {
 		return err
 	}
+	markers := map[string]string{}
 	for _, entry := range entries {
+		if id, ok := strings.CutPrefix(entry.Name(), "candidate-"); ok && containerIDPattern.MatchString(id) && entry.Type().IsRegular() {
+			markers[id] = filepath.Join(s.store.dir, entry.Name())
+		}
 		if !entry.IsDir() && (strings.HasPrefix(entry.Name(), "p0s-context-") || strings.HasPrefix(entry.Name(), ".env-") || strings.HasPrefix(entry.Name(), ".p0server-")) {
 			if err := os.Remove(filepath.Join(s.store.dir, entry.Name())); err != nil {
 				fmt.Fprintln(os.Stderr, "p0s: remove abandoned deploy file:", err)
@@ -675,7 +714,7 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 	if _, err := os.Stat(filepath.Join(s.store.dir, "state.json")); err != nil {
 		return err
 	}
-	if len(st.Apps) == 0 {
+	if len(st.Apps) == 0 && len(markers) == 0 {
 		return nil
 	}
 	owner := deploymentOwner(s.store.dir)
@@ -703,7 +742,13 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 			keepImages[a.Previous.Image] = true
 		}
 	}
+	// Startup has already restored committed routes under the exclusive serve lock.
 	for _, id := range strings.Fields(string(output)) {
+		marker := markers[id]
+		delete(markers, id)
+		if keepContainers[id] && marker != "" {
+			os.Remove(marker)
+		}
 		if keepContainers[id] || !containerIDPattern.MatchString(id) {
 			continue
 		}
@@ -716,17 +761,37 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 			continue
 		}
 		name := c.Config.Labels[labelPrefix+"app"]
-		if c.Config.Labels[labelPrefix+"owner"] != owner || !knownApps[name] {
+		if c.ID != id || c.Config.Labels[labelPrefix+"owner"] != owner || !appPattern.MatchString(name) {
 			continue
 		}
-		at, err := time.Parse(time.RFC3339Nano, c.Config.Labels[labelPrefix+"at"])
-		if err != nil || !at.Before(st.Apps[name].Current.At) {
+		current, exists := st.Apps[name]
+		if exists && !knownApps[name] {
 			continue
+		}
+		if marker != "" {
+			data, err := os.ReadFile(marker)
+			if err != nil || string(data) != name+"\n"+current.ID {
+				continue
+			}
+		} else {
+			if !exists {
+				continue
+			}
+			at, err := time.Parse(time.RFC3339Nano, c.Config.Labels[labelPrefix+"at"])
+			if err != nil || !at.Before(st.Apps[name].Current.At) {
+				fmt.Fprintln(os.Stderr, "p0s: retained possible uncommitted deployment for", name, id, "— verify live routes before manual cleanup")
+				continue
+			}
 		}
 		// Preserve anonymous volumes when recovering an orphan, rather than explicitly removing an app.
 		if _, err := s.docker.call(ctx, "rm", "--force", "--", id); err != nil {
 			fmt.Fprintln(os.Stderr, "p0s: remove abandoned container:", err)
+		} else if marker != "" {
+			os.Remove(marker)
 		}
+	}
+	for _, marker := range markers {
+		os.Remove(marker)
 	}
 	images, err := s.docker.call(ctx, "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", "--filter", "label="+labelPrefix+"owner="+owner)
 	if err != nil {

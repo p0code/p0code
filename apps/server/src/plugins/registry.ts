@@ -1,3 +1,4 @@
+import { proxmoxPlugin } from "./proxmox.ts";
 import { DOCKER_DEPLOY_PROVIDER_ID } from "@t3tools/contracts";
 import { dokployPlugin } from "@t3tools/deploy-dokploy";
 import { backupPlugin } from "@t3tools/plugin-backup";
@@ -12,7 +13,13 @@ import { InstalledPlugins, layerWith } from "./loader.ts";
 import { BundledPlugins } from "./PluginHost.ts";
 
 /** First-party plugins shipped in this build; installed ones join them from the plugin folder. */
-const bundledPlugins = [backupPlugin, obsidianSharedMemory, tokscalePlugin, dokployPlugin];
+const bundledPlugins = [
+  proxmoxPlugin,
+  backupPlugin,
+  obsidianSharedMemory,
+  tokscalePlugin,
+  dokployPlugin,
+];
 
 const reservedPluginIds = [
   ...bundledPlugins.map((plugin) => plugin.manifest.id),

@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, McpServerName } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, McpServerName, ProviderInstanceId } from "@t3tools/contracts";
 
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 
@@ -43,4 +43,26 @@ it("allows a route whose config is the configured one with its references expand
   assert.isFalse(
     gatewayStillAllows(settingsWith("${NOTES_URL}", "Token ${TOKEN}"), thread, routed),
   );
+});
+
+it("invalidates a route after switching to another account", () => {
+  const account = ProviderInstanceId.make("codex");
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    mcpGatewayEnabled: true,
+    mcpServers: {
+      notes: { providerInstanceId: account, enabled: true, transport: routed.transport },
+    },
+  };
+  assert.isTrue(
+    gatewayStillAllows(settings, { projectId: null, providerInstanceId: account }, routed),
+  );
+  assert.isFalse(
+    gatewayStillAllows(
+      settings,
+      { projectId: null, providerInstanceId: ProviderInstanceId.make("codex-work") },
+      routed,
+    ),
+  );
+  assert.isFalse(gatewayStillAllows(settings, { projectId: null }, routed));
 });

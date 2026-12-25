@@ -33,6 +33,7 @@ import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import { withTurnStartReservation, withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
@@ -110,6 +111,7 @@ it.effect.each(["waiting"])(
           Layer.mock(EventSink.EventSinkV2)({}),
           IdAllocator.layer,
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getCheckpointScopeCwds: () => Effect.succeed(new Map()),
             getThread,
             getCheckpointRollbackContext,
             getShellSnapshot: () =>
@@ -273,6 +275,8 @@ it.effect.each([
                   refName: branch,
                   path: worktreePath,
                 });
+                // This thread is not in Full access, so its branch's hooks stay off.
+                assert.deepEqual(yield* GitVcsDriver.RepositoryHooks, { _tag: "none" });
                 calls.push("create");
                 if (provider === "reconciled") registeredDrivers.set("grok", "cursor");
                 if (createFails) return yield* Effect.die("the branch is gone");
@@ -301,6 +305,7 @@ it.effect.each([
           }),
           IdAllocator.layer,
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getCheckpointScopeCwds: () => Effect.succeed(new Map()),
             getThread: () => Effect.succeed(projection.thread),
             getCheckpointRollbackContext: () => Effect.succeed(projection),
             getShellSnapshot: () =>
@@ -529,6 +534,7 @@ it.effect.each([{ restoreFiles: true, status: "ready" }])(
             Layer.mock(EventSink.EventSinkV2)({ write: () => Effect.succeed([]) }),
             IdAllocator.layer,
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getCheckpointScopeCwds: () => Effect.succeed(new Map()),
               getThread: () => Effect.succeed(projection.thread),
               getCheckpointRollbackContext: () => Effect.succeed(projection),
               getShellSnapshot: () =>

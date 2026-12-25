@@ -2027,6 +2027,13 @@ const make = Effect.gen(function* () {
           detail: "The staged changes were not made on the commit they were sent with.",
         });
       }
+      // Git allows no such branch, and `worktree add` would read the name as an option.
+      if (input.branch?.startsWith("-")) {
+        return yield* new HandoffGitStepError({
+          step: "worktree",
+          detail: "The thread's branch name is not one Git accepts.",
+        });
+      }
       if (extras.length > 0) {
         const parents = yield* out(repoRoot, ["rev-list", "--parents", "-n", "1", fetchedBranches]);
         const sent = new Set(parents.split(" ").slice(1));

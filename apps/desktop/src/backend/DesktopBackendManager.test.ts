@@ -1156,6 +1156,67 @@ describe("DesktopBackendManager", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("starts a crashed local service again, but rides out missed health checks", () =>
+    Effect.gen(function* () {
+      const answering = yield* Ref.make(true);
+      const readyCount = yield* Ref.make(0);
+      const running = {
+        running: true,
+        installed: true,
+        pid: 7788,
+        version: "0.1.0",
+        url: new URL("http://127.0.0.1:4123"),
+        binaryPath: "/server/bin.mjs",
+        managedByService: true,
+        driverKind: "legacy-node" as const,
+      };
+      const unexpected = Effect.die("unexpected service command");
+      const instance = yield* makeTestInstance({
+        config: {
+          ...baseConfig,
+          backendMode: "local-service",
+          serviceDriver: {
+            kind: "legacy-node",
+            binaryPath: "/server/bin.mjs",
+            desktopBootstrapSecret: "secret",
+            unavailableReason: null,
+            exited: Effect.never,
+            status: Ref.get(answering).pipe(Effect.map((up) => ({ ...running, running: up }))),
+            ensureRunning: Ref.set(answering, true).pipe(Effect.as(running)),
+            start: unexpected,
+            stop: unexpected,
+            restart: unexpected,
+          },
+        },
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() => Effect.die("must not spawn embedded child")),
+        ),
+        onReady: Ref.update(readyCount, (count) => count + 1),
+      });
+
+      yield* instance.start;
+      yield* TestClock.adjust("1 second");
+      assert.equal(yield* Ref.get(readyCount), 1);
+
+      // A laptop waking up or a server busy for half a minute, twice in a row.
+      for (let round = 0; round < 2; round++) {
+        yield* Ref.set(answering, false);
+        yield* TestClock.adjust("30 seconds");
+        assert.isTrue((yield* instance.snapshot).ready);
+        yield* Ref.set(answering, true);
+        yield* TestClock.adjust("10 seconds");
+      }
+      assert.equal(yield* Ref.get(readyCount), 1);
+
+      yield* Ref.set(answering, false);
+      yield* TestClock.adjust("41 seconds");
+      assert.equal(yield* Ref.get(readyCount), 2);
+      assert.isTrue((yield* instance.snapshot).ready);
+      yield* instance.stop();
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("remote mode connects to a remote URL without spawning any local process", () =>
     Effect.gen(function* () {
       const readyDeferred = yield* Deferred.make<void>();

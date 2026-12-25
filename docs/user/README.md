@@ -77,6 +77,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Settings and project overrides](./project-settings.md) — Scope inheritance, pinning/archiving projects, worktree cleanup, scheduled tasks, and webhooks.
 - [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup/dev/settle scripts, and schema reference.
 - [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
+- [Proxmox LXC](./proxmox.md) — Create Debian and Alpine deployment containers from an agent thread.
 - [Plugins](./plugins.md) — Adding plugins from GitHub, folders, or archives, building from source, and approving capabilities.
 - [Docker deploys](./docker-deploys.md) — Running apps as containers on an environment's Docker Engine from Settings, the HTTP API, or agents.
 - [Dokploy deploys](./deploy-dokploy.md) — Linking a self-hosted Dokploy server and uploading local projects.

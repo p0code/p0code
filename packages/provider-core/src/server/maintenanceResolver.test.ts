@@ -120,10 +120,17 @@ function stdoutSpawner(
   exitCodeOf: (args: ReadonlyArray<string>) => number = () => 0,
 ) {
   return ChildProcessSpawner.make((command) => {
-    const { command: executable, args } = command as unknown as {
+    const {
+      command: executable,
+      args,
+      options,
+    } = command as unknown as {
       readonly command: string;
       readonly args: ReadonlyArray<string>;
+      readonly options: { readonly cwd?: string };
     };
+    // The server's own folder can be a repository whose package manager config runs code.
+    expect(options.cwd).toBe(HostProcess.HomeDirectory.defaultValue());
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),

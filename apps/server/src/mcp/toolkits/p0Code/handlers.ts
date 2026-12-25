@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { assertNotLinked } from "../../linkOrigin.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { assertLiveCaller, loadCaller, readCaller, unavailable } from "../../threadAccess.ts";
+import { assertLiveCaller, loadCaller, unavailable } from "../../threadAccess.ts";
 import { P0ApiError, declarationsFor, findMethod, methodPaths } from "./api.ts";
 import { P0_NAMESPACES, type P0Services } from "./namespaces.ts";
 import { runSandbox, type SandboxError } from "./sandbox.ts";
@@ -17,8 +17,8 @@ const MAX_FAILURE_LOG_CHARS = 1_000;
 const decodeResult = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 /**
- * What `McpToolAccess.actsAsCaller` checks, per call: the tool as a whole only reads, so a
- * snippet that only reads still works from a read-only client.
+ * What `McpToolAccess.actsAsCaller` checks, again per call: the thread can stop or change while
+ * its snippet runs.
  */
 const assertMayWrite = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -61,11 +61,11 @@ const failure = (error: SandboxError) =>
   });
 
 export const layer = McpToolAccess.toLayer(P0CodeToolkit, {
-  // Reads cost across every thread and project, as the orchestration-read RPCs do, so it needs
-  // the same orchestration capability that thread listing does.
-  p0_code: McpToolAccess.readsAsCaller(({ code }) =>
+  // The sandbox is no security boundary, so a snippet counts as code running on this machine.
+  p0_code: McpToolAccess.reachesHost("run p0_code snippets", ({ code }) =>
     Effect.gen(function* () {
-      yield* readCaller();
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      yield* McpInvocationContext.requireThreadScope(scope, "This tool");
       const output = yield* runSandbox({
         code,
         paths: [...methodPaths(P0_NAMESPACES), HELP],

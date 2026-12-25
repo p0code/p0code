@@ -57,8 +57,8 @@ Session claims: `v` (1|2), `kind:"session"`, `sid`, `sub`, `scopes`, `method`
 (**epoch milliseconds**).
 
 Verification, in order: signature; claims shape; `exp > now` (skipped when `plk:1`,
-whose deadline is the row's `expires_at`); row in `auth_sessions` exists; `revoked_at IS
-NULL`. **Scopes come from the row, not the token.** Subject `mcp-client` is rejected
+whose token is never reissued); row in `auth_sessions` exists; `revoked_at IS NULL`; the
+row's `expires_at` is in the future. **Scopes come from the row, not the token.** Subject `mcp-client` is rejected
 everywhere except `/mcp`. The reusable dev token (`T3CODE_DEV_AUTH_TOKEN`) is a
 separate path and dev-only.
 
@@ -77,7 +77,11 @@ First match wins:
 3. `Authorization: DPoP <token>`.
 4. Legacy cookie `t3_session` (web mode, remote-reachable host only).
 
-Cookie credentials are only accepted when `Origin` is absent, `Sec-Fetch-Site:
+Over HTTPS (`X-Forwarded-Proto: https`) the cookie carries the `__Host-` prefix and no
+other cookie counts, because a sibling subdomain can set one with any other name.
+
+Cookie credentials are only accepted when `Origin` is absent (and `Sec-Fetch-Site` does
+not name another site, except for a plain `GET`/`HEAD`/`OPTIONS`), `Sec-Fetch-Site:
 same-origin`, a desktop renderer origin (`p0code://app`, `t3code://app`, and `-dev`
 variants), or `Origin`'s host equals `Host` / first `X-Forwarded-Host`.
 
@@ -121,9 +125,14 @@ previous, current and next 12-hour windows are accepted
 
 ### 2.6 Socket lifetime
 
-A `/ws` socket closes when its session is revoked, or expires without a newer live
-session for the same DPoP key (renewal keeps the socket). Clients reconnect with fresh
-credentials.
+A `/ws` socket closes when its session is revoked, or expires without a renewal: the
+newest session of the same DPoP key, if it is live, has the same subject and still grants
+every scope of the original. Revoking a renewal the socket has moved to closes it too.
+Clients reconnect with fresh credentials.
+
+p0d hears of a revocation only from the database. It re-checks before a request, at most
+once a second, and otherwise at the known expiry or on a slow poll, so a revoked socket
+that sends nothing can stay open until the next poll.
 
 ## 3. The `/ws` upgrade
 
@@ -247,10 +256,21 @@ required scope: settings:write.","requiredScope":"orchestration:operate",
   `Exit Die` for the proxied requests in flight only, so Go-handled requests survive.
 - The legacy server (`--legacy-server <cmd>`) starts on first use as
   `<cmd> --host 127.0.0.1 --port <free> --base-dir <dirname(home)>` with
-  `P0D_INTERNAL_TOKEN` in its environment, and stops after `--legacy-idle-timeout`
-  (5 min) without users. Upstream sockets close when no RPC is in flight, but a turn
-  outlives the RPC that started it, so before stopping p0d asks `GET /api/p0d/busy`
-  (token only) and waits another period while any run is preparing, starting, or running.
+  a new `P0D_INTERNAL_TOKEN` in its environment for every start, and stops after
+  `--legacy-idle-timeout` (5 min) without users. Work can outlive the RPC that started it
+  and clients can reach Node without p0d, so before stopping p0d asks `GET /api/p0d/busy`
+  (token only) and waits another period while Node reports any. An enabled task with a
+  next run counts however far away that is, since nothing else would wake Node for it. A
+  failed check counts as busy too, but not forever, so a hung server is still replaced.
+- **Startup proof**: another program can take the chosen port before Node binds it. p0d
+  sends nothing but a challenge until the server answers with an HMAC keyed by the token
+  (`/.well-known/t3/desktop-readiness`). A Node server without that support is refused,
+  so p0d and Node must come from the same release.
+- **Lifeline**: Node's stdin is a pipe that p0d never writes to, announced by
+  `P0D_LIFELINE=stdin`. Its end means p0d is gone, however it died, and Node shuts down.
+  This needs no signal, so it also covers `kill -9` and Windows.
+- An import or restore replaces the state files while Node starts, so p0d reopens the
+  database and reads the signing key again if the file changed once Node is ready.
 - **Trust**: p0d authenticates every client itself (§2). Toward the legacy server it
   sends `X-P0d-Internal-Token` and `X-P0d-Session-Id` (the client's verified session)
   and strips the client's own credentials. The legacy server accepts that pair only when
@@ -289,9 +309,11 @@ required scope: settings:write.","requiredScope":"orchestration:operate",
 - The client counts **any** frame as liveness, but a long blocking call (e.g. starting
   the legacy server) must not stop the read loop from answering `Ping`.
 - A DPoP proof is single-use across both servers: the replay marker files in
-  `secrets/` are shared, so whichever server verifies a proof consumes it.
+  `secrets/` are shared, so whichever server verifies a proof consumes it. Both prune
+  them, since Node may not run for weeks.
 - The legacy server names its session cookie after its own (random) loopback port, so
-  p0d renames `t3_session_*` cookies in proxied `Set-Cookie` headers to its own name.
+  p0d renames `t3_session_*` and `__Host-t3_session_*` cookies in proxied `Set-Cookie`
+  headers to its own name.
   The `sessionCookieName` in `/api/auth/session`'s descriptor still shows the legacy
   name (no client reads it today), and the descriptor's `policy` reflects the legacy
   server's loopback bind, not p0d's.

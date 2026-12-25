@@ -1,7 +1,8 @@
 import { Check, CircleAlert, Plus } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
-import { Button, CopyField, cx } from "./ui";
+import { api } from "./api";
+import { Button, CopyButton, CopyField, cx, useAction } from "./ui";
 
 export const CONNECT_COMMAND = "sudo -u p0server p0s connect";
 export const BASE_DOMAIN_COMMAND = "sudo -u p0server p0s config set base-domain apps.example.com";
@@ -35,6 +36,68 @@ function ReadinessRow({ ok, label, detail }: { ok: boolean; label: string; detai
         <span className="font-medium text-ink">{label}</span>
         {detail ? <div className="mt-0.5 text-muted">{detail}</div> : null}
       </div>
+    </div>
+  );
+}
+
+function DeployPairing({ disabled }: { disabled: boolean }) {
+  const { busy, run } = useAction();
+  const [pair, setPair] = useState<{ link: string; expires: string }>();
+
+  useEffect(() => {
+    if (!pair) return;
+    const timer = window.setTimeout(
+      () => setPair(undefined),
+      Date.parse(pair.expires) - Date.now(),
+    );
+    return () => window.clearTimeout(timer);
+  }, [pair]);
+
+  const generate = () =>
+    run("pair", async () => {
+      setPair(undefined);
+      const result = await api<{ link: string; expires: string }>("/api/portal/deploy-pair", {});
+      if (!result?.link || !(Date.parse(result.expires) > Date.now())) {
+        throw new Error("No valid pairing link was returned. Try again or connect over SSH.");
+      }
+      setPair(result);
+    });
+
+  return (
+    <div className="space-y-2">
+      <p>
+        Keep this link private. Anyone who uses it gets ongoing deploy access to this server. The
+        link works once for up to 10 minutes. Signing out or creating another link here invalidates
+        the unused link.
+      </p>
+      {pair ? (
+        <div className="rounded-lg border border-line bg-page p-2" role="status">
+          <code className="block font-mono text-xs break-all text-ink select-all">{pair.link}</code>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
+            <span className="text-xs">
+              Expires at{" "}
+              <time dateTime={pair.expires}>{new Date(pair.expires).toLocaleTimeString()}</time>
+            </span>
+            <CopyButton text={pair.link} label="Copy pairing link" showLabel />
+          </div>
+        </div>
+      ) : null}
+      <Button
+        variant={pair ? "secondary" : "primary"}
+        disabled={disabled}
+        busy={busy === "pair"}
+        onClick={generate}
+      >
+        {pair ? "Replace pairing link" : "Create pairing link"}
+      </Button>
+      <details>
+        <summary className="cursor-pointer text-ink">Connect over SSH instead</summary>
+        <p className="my-2">
+          Run this on the server. Copy the connection line it prints and keep it private. It
+          contains a long-lived API token.
+        </p>
+        <CopyField value={CONNECT_COMMAND} label="Copy command" />
+      </details>
     </div>
   );
 }
@@ -94,17 +157,13 @@ export function ConnectSteps({
         </div>
       ) : null}
       <ol className="space-y-4">
-        <Step n={1} title="Create a connection line on the server">
-          <p className="mb-2">
-            Run this over SSH. It prints a secret{" "}
-            <code className="font-mono text-xs text-ink">https://…/#token=…</code> line once — treat
-            it like a password and paste it into p0code (not your browser).
-          </p>
-          <CopyField value={CONNECT_COMMAND} label="Copy command" />
+        <Step n={1} title="Create a one-time pairing link">
+          <DeployPairing disabled={baseDomain !== undefined && !domainReady} />
         </Step>
         <Step n={2} title="Add the server in p0code">
           Open <b className="font-medium text-ink">Settings → Deploy → Add</b>, choose{" "}
-          <b className="font-medium text-ink">Your server (p0server)</b> and paste the line.
+          <b className="font-medium text-ink">Your server (p0server)</b> and paste the pairing link
+          or SSH connection line.
         </Step>
         <Step n={3} title="Deploy your first project">
           In any p0code thread, open the rocket menu and choose{" "}

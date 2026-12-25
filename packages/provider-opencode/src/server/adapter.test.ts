@@ -62,6 +62,7 @@ import {
   makeOpenCodeAdapterV2,
   OPENCODE_PROVIDER,
 } from "./adapter.ts";
+import { GIT_METADATA_PATTERNS } from "./gitMetadata.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const TEST_HOST_SETTINGS = {
@@ -135,8 +136,22 @@ function runtimePolicy(
 }
 
 function permissionAction(rules: ReturnType<typeof openCodePermissionRules>, permission: string) {
-  return rules.findLast((rule) => rule.permission === "*" || rule.permission === permission)
-    ?.action;
+  return rules.findLast(
+    (rule) =>
+      (rule.permission === "*" || rule.permission === permission) &&
+      !GIT_METADATA_PATTERNS.includes(rule.pattern),
+  )?.action;
+}
+
+/** The last matching rule for an edit of `path`, where `*` also spans folders as in OpenCode. */
+function editAction(rules: ReturnType<typeof openCodePermissionRules>, path: string) {
+  return rules.findLast(
+    (rule) =>
+      (rule.permission === "*" || rule.permission === "edit") &&
+      new RegExp(
+        `^${rule.pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`,
+      ).test(path),
+  )?.action;
 }
 
 function skillAction(rules: ReturnType<typeof openCodePermissionRules>, skill: string) {
@@ -5307,6 +5322,13 @@ describe("OpenCodeAdapterV2", () => {
 
     const autoAcceptEdits = openCodePermissionRules(runtimePolicy("auto-accept-edits"));
     assert.equal(permissionAction(autoAcceptEdits, "edit"), "allow");
+    for (const path of [".git", ".git/config", ".GIT/config", "nested/.git/config"]) {
+      assert.equal(editAction(autoAcceptEdits, path), "ask");
+      assert.equal(editAction(approvalRequired, path), "ask");
+    }
+    for (const path of [".gitignore", ".github/workflows/ci.yml", "src/index.ts"]) {
+      assert.equal(editAction(autoAcceptEdits, path), "allow");
+    }
     assert.equal(permissionAction(autoAcceptEdits, "bash"), "ask");
 
     const fullAccess = openCodePermissionRules(runtimePolicy("full-access"));
@@ -5395,6 +5417,7 @@ describe("OpenCodeAdapterV2", () => {
       }),
     );
     assert.equal(permissionAction(workspaceWrite, "edit"), "allow");
+    assert.equal(editAction(workspaceWrite, ".git/config"), "deny");
     assert.equal(permissionAction(workspaceWrite, "bash"), "deny");
     assert.equal(permissionAction(workspaceWrite, "webfetch"), "allow");
     assert.deepInclude(workspaceWrite, {

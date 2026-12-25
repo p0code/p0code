@@ -60,6 +60,13 @@ it("requires operate permission for tool updates even alongside a read-only chec
   expect(requiredScopeForDeviceList({ updateTool: "hub" })).toBe(AuthOrchestrationOperateScope);
 });
 
+it("needs standard full access to mint another machine's full pairing code", () => {
+  expect(requiredScopesForRpcCall(WS_METHODS.t3ConnectPair, {})).toEqual([
+    ...AuthStandardClientScopes,
+    AuthRelayConfigureScope,
+  ]);
+});
+
 it("needs providers:manage to check unsaved text generator settings", () => {
   const id = ProviderInstanceId.make("router");
   expect(requiredScopesForRpcCall(WS_METHODS.serverListTextGeneratorModels, { id })).toEqual([
@@ -654,6 +661,12 @@ it.effect("answering a secret request with a reference needs provider management
       ),
     ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
     expect(handled).toEqual([]);
+    expect(
+      yield* operate[WS_METHODS.secretsAnswerRequest]({
+        ...request,
+        answer: { type: "save", secret: "sample", saveForProject: true },
+      }).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
     // Typed values stay with the scope that runs the thread, whatever the fields are called.
     yield* operate[WS_METHODS.secretsAnswerRequest]({
       ...request,

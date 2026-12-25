@@ -58,6 +58,7 @@ func newHarness(t *testing.T) *harness {
 
 	m := newModel(Options{URL: srv.URL(), Cwd: "/w/demo"})
 	m.send = func(tea.Msg) {}
+	m.promptDelay = 0
 	h := &harness{t: t, m: m, commands: commands, results: make(chan tea.Msg, 64), srv: srv}
 	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	h.update(connUpMsg{api: p0api.API{C: client}})
@@ -162,10 +163,141 @@ func TestApprovalSendsChosenDecision(t *testing.T) {
 			t.Fatalf("screen lacks %q:\n%s", want, screen)
 		}
 	}
-	h.keys("down", "enter")
+	h.keys("down", "down", "enter")
 	cmd := h.command()
 	if cmd["type"] != "runtime-request.respond" || cmd["decision"] != "acceptForSession" || cmd["requestId"] != "req1" || cmd["commandId"] == "" {
 		t.Fatalf("command: %v", cmd)
+	}
+}
+
+func (h *harness) noCommand() {
+	h.t.Helper()
+	select {
+	case cmd := <-h.commands:
+		h.t.Fatalf("unexpected command: %v", cmd)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func approval(prompt string) string {
+	text, _ := json.Marshal(prompt)
+	return `[{"position":0,"item":{"id":"a","type":"approval_request","runId":"r1","requestId":"req1","requestKind":"command","prompt":` + string(text) + `,"status":"waiting"}}]`
+}
+
+func TestTypingDoesNotAnswerAnApproval(t *testing.T) {
+	h := newHarness(t)
+	h.showThread(approval("make deploy"))
+	h.keys("enter") // nothing is chosen yet
+	h.noCommand()
+
+	h.m.promptDelay = time.Hour
+	h.showThread(approval("make deploy"))
+	h.typeText("no, use option 1 k")
+	h.keys("enter", "1", "enter")
+	h.noCommand()
+}
+
+func TestLongApprovalIsReadToTheEndBeforeItIsAllowed(t *testing.T) {
+	for name, prompt := range map[string]string{
+		"lines": strings.Repeat("echo step\n", 60) + "echo LAST",
+		"wraps": strings.Repeat("echo step; ", 400) + "echo LAST",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.showThread(approval(prompt))
+			for range 40 {
+				screen := h.screen()
+				if n := strings.Count(screen, "\n") + 1; n > 30 {
+					t.Fatalf("%d rows on a 30 row screen", n)
+				}
+				if !strings.Contains(screen, "Allow once") || !strings.Contains(screen, "Deny") {
+					t.Fatalf("choices are off the screen:\n%s", screen)
+				}
+				if strings.Contains(screen, "echo LAST") {
+					h.keys("1")
+					if cmd := h.command(); cmd["decision"] != "accept" {
+						t.Fatalf("command: %v", cmd)
+					}
+					return
+				}
+				h.keys("1")
+				h.noCommand()
+				h.update(tea.KeyPressMsg{Code: tea.KeyPgDown})
+			}
+			t.Fatal("the end of the request was never shown")
+		})
+	}
+}
+
+func TestLongApprovalCanBeDeniedUnread(t *testing.T) {
+	h := newHarness(t)
+	h.showThread(approval(strings.Repeat("echo step\n", 60)))
+	h.screen()
+	h.keys("3")
+	if cmd := h.command(); cmd["decision"] != "decline" {
+		t.Fatalf("command: %v", cmd)
+	}
+}
+
+func TestUnansweredSendIsRetriedAsTheSameMessage(t *testing.T) {
+	h := newHarness(t)
+	h.showThread(`[]`)
+	h.typeText("hello")
+	h.keys("enter")
+	first := h.command()
+	msg := p0api.Message{ThreadID: "t1", Text: "hello", ID: first["messageId"].(string), CommandID: first["commandId"].(string)}
+	h.update(sendFailedMsg{msg, rpcclient.ErrClosed})
+	h.keys("enter")
+	if again := h.command(); again["messageId"] != msg.ID || again["commandId"] != msg.CommandID || again["text"] != "hello" {
+		t.Fatalf("retry: %v, want %v", again, msg)
+	}
+	// The server refused this one, so sending it again is a new message.
+	h.update(sendFailedMsg{msg, &rpcclient.Failure{Message: "refused"}})
+	h.keys("enter")
+	if third := h.command(); third["messageId"] == msg.ID || third["commandId"] == msg.CommandID {
+		t.Fatal("a refused message was sent again under the same ID")
+	}
+}
+
+func TestThreadsFollowTheProjectsMode(t *testing.T) {
+	h := newHarness(t)
+	err := json.Unmarshal([]byte(`{"defaultRuntimeMode":"full-access","activeAccountProfileId":"work",
+		"accountProfiles":[{"id":"work","defaultRuntimeMode":"auto"}],
+		"projectSettingsOverrides":{"p1":{"defaultRuntimeMode":"approval-required"}}}`), &h.m.config.Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for project, want := range map[string]string{"p1": "approval-required", "p2": "auto"} {
+		h.m.draftProject = project
+		if got := h.m.runtimeMode(); got != want {
+			t.Errorf("%s starts in %q, want %q", project, got, want)
+		}
+	}
+}
+
+func TestThreadOpensWithItemsThisVersionCannotRead(t *testing.T) {
+	h := newHarness(t)
+	h.showThread(`[
+		{"position":0,"item":{"id":"u","type":"user_message","runId":"r1","text":"hand it over"}},
+		{"position":1,"item":{"id":"h","type":"handoff_request","runId":"r1","title":"Handoff","failure":"no such machine"}},
+		{"position":2,"item":{"id":"n","type":"later_kind","runId":"r1","steps":"changed"}},
+		{"position":3,"item":{"id":"e","type":"error","runId":"r1","failure":{"message":"it broke"}}}]`)
+	screen := h.screen()
+	for _, want := range []string{"hand it over", "Handoff", "it broke"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("screen lacks %q:\n%s", want, screen)
+		}
+	}
+}
+
+func TestPagingAnEmptyDialogKeepsTheCursorValid(t *testing.T) {
+	h := newHarness(t)
+	h.m.openCommands()
+	h.typeText("zzzzzz")
+	h.update(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	h.keys("enter")
+	if h.m.dialog == nil {
+		t.Fatal("nothing matched, so nothing should have been picked")
 	}
 }
 

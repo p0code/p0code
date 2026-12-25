@@ -444,6 +444,29 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     }),
   );
 
+  it.effect("clears a previous access-token deadline after a refreshable sign-in", () =>
+    Effect.gen(function* () {
+      const account = yield* Ref.make<AntigravityAccountState>({
+        email: "paid@example.com",
+        expiresAt: "2026-11-24T12:00:00.000Z",
+        credentialStatus: "expiring",
+        canRenew: true,
+        hasSignIn: true,
+      });
+      const harness = yield* makeHarness({ readAccount: Ref.get(account) });
+      yield* harness.initialize;
+      expect((yield* harness.provider.snapshot.getSnapshot).auth.expiresAt).toBeDefined();
+      yield* Ref.update(account, (saved) => ({
+        ...saved,
+        expiresAt: undefined,
+        credentialStatus: "valid" as const,
+      }));
+      const refreshed = yield* harness.provider.snapshot.refresh;
+      expect(refreshed.auth.credentialStatus).toBe("valid");
+      expect(refreshed.auth.expiresAt).toBeUndefined();
+    }),
+  );
+
   it.effect("keeps an expired saved account visible and forgets it only on sign-out", () =>
     Effect.gen(function* () {
       const account: AntigravityAccountState = {

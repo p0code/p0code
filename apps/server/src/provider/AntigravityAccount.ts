@@ -42,7 +42,7 @@ export interface AntigravityAccountState {
   /** The Google account's address, when the agent or a previous probe recorded it. */
   readonly email: string | undefined;
   readonly credentialFingerprint?: string | undefined;
-  /** When the saved access token lapses; absent for a refresh-only sign-in. */
+  /** Sign-in deadline, absent when the CLI can refresh the access token. */
   readonly expiresAt: string | undefined;
   readonly credentialStatus: ProviderCredentialStatus;
   /** A turn can renew the saved sign-in without asking for another Google sign-in. */
@@ -154,7 +154,8 @@ export const readAntigravityAccountState: (
       credential = value.token.refresh_token?.trim() || value.token.access_token?.trim();
       hasSignIn = Boolean(value.token.access_token?.trim() || value.token.refresh_token?.trim());
       hasRefreshToken = Boolean(value.token.refresh_token?.trim());
-      expiresAt = value.token.expiry;
+      // Clients count down expiresAt even when the reported status is valid.
+      expiresAt = hasRefreshToken ? undefined : value.token.expiry;
       email = value.id_token_email?.trim() || email;
     }
   }

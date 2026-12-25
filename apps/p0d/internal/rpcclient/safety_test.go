@@ -6,7 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
 )
 
 func TestPairingTokenIsNotResentThroughARedirect(t *testing.T) {
@@ -18,6 +22,56 @@ func TestPairingTokenIsNotResentThroughARedirect(t *testing.T) {
 
 	if _, err := ExchangePairingToken(t.Context(), host.URL, "one-time", "p0tui"); err == nil || reached {
 		t.Fatalf("err %v, redirect followed %v", err, reached)
+	}
+}
+
+func TestSocketDoesNotFollowARedirect(t *testing.T) {
+	reached := false
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer target.Close()
+	host := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusTemporaryRedirect))
+	defer host.Close()
+
+	if _, err := Dial(t.Context(), host.URL, "session", "p0tui"); err == nil || reached {
+		t.Fatalf("err %v, redirect followed %v", err, reached)
+	}
+}
+
+func TestMessageInPartsIsBounded(t *testing.T) {
+	old := readLimit
+	readLimit = 64
+	t.Cleanup(func() { readLimit = old })
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		for ws.Write(r.Context(), websocket.MessageText, []byte(partPrefix+strings.Repeat("x", 30))) == nil {
+		}
+	}))
+	defer host.Close()
+	client, err := Dial(t.Context(), host.URL, "", "p0tui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	select {
+	case <-client.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("kept collecting parts")
+	}
+	if !strings.Contains(client.Err().Error(), "too large") {
+		t.Fatal(client.Err())
+	}
+}
+
+func TestOnlyWebAddressesAreAccepted(t *testing.T) {
+	if _, _, err := ParsePairingURL("wss://box.example/pair#token=abc"); err == nil {
+		t.Error("accepted a wss pairing link")
+	}
+	if _, err := Dial(t.Context(), "wss://box.example", "session", "p0tui"); err == nil || !strings.Contains(err.Error(), "unsupported") {
+		t.Errorf("Dial = %v", err)
 	}
 }
 

@@ -62,6 +62,7 @@ const layerNoTrackedFolders = Layer.merge(
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({
     forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
     submodules: () => Effect.succeed([]),
+    namesCommands: () => Effect.succeed(false),
   }),
 );
 
@@ -1423,6 +1424,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                   Effect.map((current) => ({ folders: current, extraRoots: [] })),
                 ),
               submodules: () => Effect.succeed([]),
+              namesCommands: () => Effect.succeed(false),
             }),
           ),
         ),
@@ -1901,6 +1903,51 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         assert.deepEqual(
           turnDiff.repositories?.map((repository) => repository.relativePath),
           ["vendor/lib"],
+        );
+      }),
+    ),
+  );
+
+  // regression: #55490 git rejects an exclude pathspec inside a submodule, so every capture failed.
+  it.effect("checkpoints a project whose submodule has its own submodule", () =>
+    withTrackedRepositories("capture-nested-submodules", (thread) =>
+      Effect.gen(function* () {
+        const { root } = thread;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const sources = yield* fileSystem.makeTempDirectoryScoped({ prefix: "nested-sources-" });
+        const allowFile = ["-c", "protocol.file.allow=always"];
+        yield* thread.initRepository(`${sources}/b`);
+        yield* thread.initRepository(`${sources}/a`);
+        yield* thread.git(
+          `${sources}/a`,
+          ...allowFile,
+          "submodule",
+          "add",
+          `${sources}/b`,
+          "sub-b",
+        );
+        yield* thread.git(`${sources}/a`, "commit", "-m", "add sub-b");
+        yield* thread.initRepository(root);
+        yield* thread.git(root, ...allowFile, "submodule", "add", `${sources}/a`, "sub-a");
+        yield* thread.git(root, ...allowFile, "submodule", "update", "--init", "--recursive");
+        yield* thread.git(root, "commit", "-m", "add sub-a");
+        yield* Ref.set(thread.folders, [
+          { name: "sub-a", path: `${root}/sub-a`, isGitRepository: true },
+          { name: "sub-b", path: `${root}/sub-a/sub-b`, isGitRepository: true },
+        ]);
+
+        const recorded = yield* thread.turn(1, thread.write(`${root}/README.md`, "# project\n"));
+
+        assert.deepEqual(
+          recorded.flatMap((entry) =>
+            entry.type === "checkpoint" && entry.label === "root"
+              ? [{ ordinal: entry.ordinal, status: entry.status, files: entry.files }]
+              : [],
+          ),
+          [
+            { ordinal: 0, status: "ready", files: [] },
+            { ordinal: 1, status: "ready", files: ["README.md"] },
+          ],
         );
       }),
     ),

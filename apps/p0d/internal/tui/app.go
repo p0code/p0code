@@ -30,6 +30,8 @@ type Options struct {
 	// Continue opens the newest thread of the current directory's project.
 	Continue bool
 	Cwd      string
+	// EnvironmentID is what URL must still report before it gets the token; empty skips the check.
+	EnvironmentID string
 	// Refresh, when set, is asked for a new URL after a failed dial and for a new token
 	// after the server rejects the current one.
 	Refresh func(ctx context.Context, unauthorized bool) (url, token string, err error)
@@ -51,7 +53,7 @@ func Run(opts Options) error {
 		go (&connection{url: url, token: token, refresh: refresh, expect: expect, send: send}).run(cctx)
 	}
 	m.home.url, m.home.token, m.home.refresh, m.onHome = opts.URL, opts.Token, opts.Refresh, true
-	m.connect(m.env, opts.URL, opts.Token, opts.Refresh, "")
+	m.connect(m.env, opts.URL, opts.Token, opts.Refresh, opts.EnvironmentID)
 	final, err := p.Run()
 	if fm, ok := final.(*model); ok && fm.signedOut {
 		return ErrSignedOut
@@ -152,10 +154,15 @@ type model struct {
 	toast    string
 	toastErr bool
 	toastID  int
+
+	// promptDelay is how long a new request ignores keys, and how long after the last stray one.
+	promptDelay time.Duration
+	// unsent is a message whose send had no answer; sending it again must not repeat it.
+	unsent p0api.Message
 }
 
 func newModel(opts Options) *model {
-	m := &model{opts: opts, dark: true, sideOn: true, expanded: map[string]bool{}}
+	m := &model{opts: opts, promptDelay: time.Second, dark: true, sideOn: true, expanded: map[string]bool{}}
 	m.t = newTheme(true)
 	m.r = newRenderer(m.t, true)
 	m.editor = textarea.New()
@@ -271,8 +278,8 @@ func (m *model) runtimeMode() string {
 	if m.draftRuntime != "" {
 		return m.draftRuntime
 	}
-	if m.config.Settings.DefaultRuntimeMode != "" {
-		return m.config.Settings.DefaultRuntimeMode
+	if mode := m.config.Settings.RuntimeModeFor(m.projectID()); mode != "" {
+		return mode
 	}
 	return "full-access"
 }
@@ -522,6 +529,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(msg.res.Projection) > 0 {
 			m.view.LoadProjection(msg.res.Projection, msg.res.Sequence)
 		}
+	case sendFailedMsg:
+		var rejected *rpcclient.Failure
+		if !errors.As(msg.err, &rejected) {
+			m.unsent = msg.msg
+		}
+		if m.threadID == msg.msg.ThreadID && m.editor.Value() == "" {
+			m.editor.SetValue(msg.msg.Text)
+		}
+		cmds = append(cmds, m.fail(msg.err))
 	case archivedMsg:
 		if msg.err != nil {
 			cmds = append(cmds, m.fail(msg.err))
@@ -631,6 +647,12 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+p":
 		m.openCommands()
 		return nil
+	case "pgup", "pgdown", "shift+up", "shift+down":
+		if m.pending() != nil && m.prompt.scrolls(k) {
+			return nil
+		}
+	}
+	switch k {
 	case "pgup":
 		m.vp.PageUp()
 		return nil
@@ -791,6 +813,11 @@ func (m *model) interrupt() tea.Cmd {
 	return m.run(func(ctx context.Context, api p0api.API) error { return api.Interrupt(ctx, id, run, stop) }, "Interrupted")
 }
 
+type sendFailedMsg struct {
+	msg p0api.Message
+	err error
+}
+
 type projectAddedMsg struct {
 	id  string
 	err error
@@ -850,8 +877,20 @@ func (m *model) submit() tea.Cmd {
 	}
 	if m.threadID != "" {
 		m.editor.Reset()
-		id := m.threadID
-		return m.run(func(ctx context.Context, api p0api.API) error { return api.Send(ctx, id, text, nil) }, "")
+		msg := m.unsent
+		if msg.ThreadID != m.threadID || msg.Text != text {
+			msg = p0api.NewMessage(m.threadID, text)
+		}
+		m.unsent = p0api.Message{}
+		api := *m.api
+		return m.scoped(func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := api.Send(ctx, msg); err != nil {
+				return sendFailedMsg{msg, err}
+			}
+			return nil
+		})
 	}
 	if m.launching {
 		return nil

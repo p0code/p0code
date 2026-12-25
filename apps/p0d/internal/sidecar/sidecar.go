@@ -4,7 +4,9 @@ package sidecar
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,12 +31,27 @@ const (
 	tokenEnv      = "P0D_INTERNAL_TOKEN"
 	// BusyPath reports {"busy": bool} to a request carrying TokenHeader (apps/server/src/http.ts).
 	BusyPath = "/api/p0d/busy"
+	// proofPath answers a challenge with an HMAC keyed by the token (DESKTOP_READINESS_PROOF_PATH
+	// in packages/shared/src/desktopReadinessProof.ts).
+	proofPath = "/.well-known/t3/desktop-readiness"
+	// lifelineEnv tells the server that its stdin ends when p0d is gone, however p0d ended.
+	lifelineEnv = "P0D_LIFELINE"
 )
 
 const (
 	startTimeout = 2 * time.Minute
 	stopTimeout  = 10 * time.Second
+	// maxFailedBusyChecks in a row mean the server is broken rather than busy.
+	maxFailedBusyChecks = 3
 )
+
+// proofGrace is how long a listener that answers may take to prove p0d started it.
+var proofGrace = 10 * time.Second
+
+var errStopped = errors.New("p0d is shutting down")
+
+// NoRedirect is for requests that carry a token, which a redirect would send elsewhere.
+var NoRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // Status is what the p0d.subscribeStatus stream reports.
 type Status struct {
@@ -54,43 +71,65 @@ type Manager struct {
 	Logger      *log.Logger
 	// Output receives the legacy server's stdout and stderr.
 	Output io.Writer
-
-	// Token is the secret only p0d and its sidecar know.
-	Token string
+	// OnReady runs each time a server has started, before anyone gets its address.
+	OnReady func()
 
 	mu      sync.Mutex
+	closed  bool
 	proc    *process
 	users   int
 	idle    *time.Timer
 	changed chan struct{}
 }
 
+// Endpoint is a running legacy server.
+type Endpoint struct {
+	Addr string
+	// Token is the secret only p0d and this one server process know.
+	Token string
+}
+
 type process struct {
 	cmd    *exec.Cmd
 	port   int
+	token  string
 	ready  chan struct{}
 	exited chan struct{}
 	err    error
+	// Guarded by Manager.mu.
+	stopping         bool
+	failedBusyChecks int
 }
 
 // New prepares a manager; nothing starts until Acquire.
 func New(command []string, baseDir string, idle time.Duration) *Manager {
-	token := make([]byte, 32)
-	rand.Read(token)
 	return &Manager{
 		Command:     command,
 		BaseDir:     baseDir,
 		IdleTimeout: idle,
 		Logger:      log.New(os.Stderr, "p0d: ", log.LstdFlags),
 		Output:      os.Stderr,
-		Token:       hex.EncodeToString(token),
 		changed:     make(chan struct{}),
 	}
 }
 
 // Acquire starts the server if needed and holds it until release is called.
-func (m *Manager) Acquire(ctx context.Context) (addr string, release func(), err error) {
+func (m *Manager) Acquire(ctx context.Context) (endpoint Endpoint, release func(), err error) {
 	m.mu.Lock()
+	for m.proc != nil && m.proc.stopping && !m.closed {
+		exited := m.proc.exited
+		m.mu.Unlock()
+		select {
+		case <-exited:
+		case <-ctx.Done():
+			return Endpoint{}, nil, ctx.Err()
+		}
+		m.mu.Lock()
+	}
+	if m.closed {
+		m.mu.Unlock()
+		return Endpoint{}, nil, errStopped
+	}
 	if m.idle != nil {
 		m.idle.Stop()
 		m.idle = nil
@@ -99,7 +138,7 @@ func (m *Manager) Acquire(ctx context.Context) (addr string, release func(), err
 	if p == nil {
 		if p, err = m.start(); err != nil {
 			m.mu.Unlock()
-			return "", nil, err
+			return Endpoint{}, nil, err
 		}
 	}
 	m.users++
@@ -112,12 +151,12 @@ func (m *Manager) Acquire(ctx context.Context) (addr string, release func(), err
 	case <-p.ready:
 		if p.err != nil {
 			release()
-			return "", nil, p.err
+			return Endpoint{}, nil, p.err
 		}
-		return "127.0.0.1:" + strconv.Itoa(p.port), release, nil
+		return Endpoint{Addr: "127.0.0.1:" + strconv.Itoa(p.port), Token: p.token}, release, nil
 	case <-ctx.Done():
 		release()
-		return "", nil, ctx.Err()
+		return Endpoint{}, nil, ctx.Err()
 	}
 }
 
@@ -138,19 +177,27 @@ func (m *Manager) armIdleLocked(p *process) {
 	var t *time.Timer
 	current := func() bool { return m.proc == p && m.users == 0 && m.idle == t }
 	t = time.AfterFunc(m.IdleTimeout, func() {
-		busy := m.busy(p)
+		busy, err := m.busy(p)
 		m.mu.Lock()
 		if !current() {
 			m.mu.Unlock()
 			return
 		}
+		if err != nil {
+			p.failedBusyChecks++
+			busy = p.failedBusyChecks < maxFailedBusyChecks
+			m.Logger.Printf("legacy server busy check %d of %d failed: %v", p.failedBusyChecks, maxFailedBusyChecks, err)
+		} else {
+			p.failedBusyChecks = 0
+		}
 		if busy {
-			m.Logger.Printf("legacy server idle for %s but busy (agent work or a linked relay), keeping it", m.IdleTimeout)
+			m.Logger.Printf("legacy server idle for %s but may still be needed, keeping it", m.IdleTimeout)
 			m.armIdleLocked(p)
 			m.mu.Unlock()
 			return
 		}
 		m.idle = nil
+		p.stopping = true
 		m.mu.Unlock()
 		m.Logger.Printf("legacy server idle for %s, stopping it", m.IdleTimeout)
 		m.stopProcess(p)
@@ -158,27 +205,32 @@ func (m *Manager) armIdleLocked(p *process) {
 	m.idle = t
 }
 
-// busy asks the legacy server whether a run is underway. A server that cannot say
-// (an older build answers 404) counts as idle; one that fails to read its state does not.
-func (m *Manager) busy(p *process) bool {
+// busy asks the legacy server whether it is needed without a p0d client. Only 404 (a
+// server without the route) counts as idle; any other failure is an error, not an answer.
+func (m *Manager) busy(p *process) (bool, error) {
 	req, err := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d%s", p.port, BusyPath), nil)
 	if err != nil {
-		return false
+		return false, err
 	}
-	req.Header.Set(TokenHeader, m.Token)
-	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	req.Header.Set(TokenHeader, p.token)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res, err := NoRedirect.Do(req.WithContext(ctx))
 	if err != nil {
-		m.Logger.Printf("legacy server busy check failed: %v", err)
-		return false
+		return false, err
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusServiceUnavailable {
-		return true
+	if res.StatusCode == http.StatusNotFound {
+		return false, nil
+	}
+	if res.StatusCode != http.StatusOK {
+		return false, errors.New(res.Status)
 	}
 	var body struct {
 		Busy bool `json:"busy"`
 	}
-	return res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&body) == nil && body.Busy
+	err = json.NewDecoder(res.Body).Decode(&body)
+	return body.Busy, err
 }
 
 // Status reports the current state and a channel closed on the next change.
@@ -222,9 +274,16 @@ func (m *Manager) start() (*process, error) {
 	}
 	args := append(append([]string{}, m.Command[1:]...),
 		"--host", "127.0.0.1", "--port", strconv.Itoa(port), "--base-dir", m.BaseDir)
+	secret := make([]byte, 32)
+	rand.Read(secret)
+	token := hex.EncodeToString(secret)
 	cmd := exec.Command(m.Command[0], args...)
-	cmd.Env = append(os.Environ(), tokenEnv+"="+m.Token, "T3CODE_NO_BROWSER=1")
+	cmd.Env = append(os.Environ(), tokenEnv+"="+token, lifelineEnv+"=stdin", "T3CODE_NO_BROWSER=1")
 	cmd.Stdout, cmd.Stderr = m.Output, m.Output
+	// Nothing is written to it. The OS closes it with p0d, on every platform and after a kill too.
+	if _, err := cmd.StdinPipe(); err != nil {
+		return nil, fmt.Errorf("start legacy server: %w", err)
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start legacy server: %w", err)
 	}
@@ -232,7 +291,7 @@ func (m *Manager) start() (*process, error) {
 	if err := tieToParent(cmd.Process); err != nil {
 		m.Logger.Printf("the legacy server will outlive a killed p0d: %v", err)
 	}
-	p := &process{cmd: cmd, port: port, ready: make(chan struct{}), exited: make(chan struct{})}
+	p := &process{cmd: cmd, port: port, token: token, ready: make(chan struct{}), exited: make(chan struct{})}
 	m.proc = p
 	go func() {
 		err := cmd.Wait()
@@ -253,7 +312,8 @@ func (m *Manager) start() (*process, error) {
 	return p, nil
 }
 
-// awaitReady polls until the server answers HTTP.
+// awaitReady polls until the server proves it is the process p0d started. The port is visible
+// to other accounts on this machine before the server binds it, so an answer alone is no proof.
 func (m *Manager) awaitReady(p *process) {
 	defer func() {
 		close(p.ready)
@@ -262,8 +322,8 @@ func (m *Manager) awaitReady(p *process) {
 		m.mu.Unlock()
 	}()
 	client := &http.Client{Timeout: 2 * time.Second}
-	url := fmt.Sprintf("http://127.0.0.1:%d/.well-known/t3/environment", p.port)
 	deadline := time.Now().Add(startTimeout)
+	var firstAnswer time.Time
 	for time.Now().Before(deadline) {
 		select {
 		case <-p.exited:
@@ -271,18 +331,47 @@ func (m *Manager) awaitReady(p *process) {
 			return
 		case <-time.After(150 * time.Millisecond):
 		}
-		if res, err := client.Get(url); err == nil {
-			res.Body.Close()
-			if res.StatusCode < 500 {
-				return
+		answered, proven := proveServer(client, p)
+		if proven {
+			if m.OnReady != nil {
+				m.OnReady()
 			}
+			return
+		}
+		if answered && firstAnswer.IsZero() {
+			firstAnswer = time.Now()
+		}
+		if !firstAnswer.IsZero() && time.Since(firstAnswer) > proofGrace {
+			p.err = fmt.Errorf("the server on 127.0.0.1:%d did not prove that this p0d started it: either it is a different version from p0d (install both from the same release) or another program took the port", p.port)
+			m.stopProcess(p)
+			return
 		}
 	}
 	p.err = errors.New("legacy server did not start in time")
 	m.stopProcess(p)
 }
 
+// proveServer sends a fresh challenge and nothing else to whatever listens on p's port.
+func proveServer(client *http.Client, p *process) (answered, proven bool) {
+	random := make([]byte, 16)
+	rand.Read(random)
+	challenge := hex.EncodeToString(random)
+	res, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d%s?challenge=%s", p.port, proofPath, challenge))
+	if err != nil {
+		return false, false
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, sha256.Size*2+1))
+	mac := hmac.New(sha256.New, []byte(p.token))
+	mac.Write([]byte("t3-desktop-readiness:" + challenge))
+	want := hex.EncodeToString(mac.Sum(nil))
+	return true, res.StatusCode == http.StatusOK && hmac.Equal(body, []byte(want))
+}
+
 func (m *Manager) stopProcess(p *process) {
+	m.mu.Lock()
+	p.stopping = true
+	m.mu.Unlock()
 	proc := p.cmd.Process
 	if runtime.GOOS == "windows" {
 		proc.Kill()
@@ -297,9 +386,10 @@ func (m *Manager) stopProcess(p *process) {
 	}
 }
 
-// Stop ends the server, if it runs.
+// Stop ends the server, if it runs, for good: a client that retries cannot start another.
 func (m *Manager) Stop() {
 	m.mu.Lock()
+	m.closed = true
 	p := m.proc
 	m.mu.Unlock()
 	if p != nil {
