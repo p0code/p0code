@@ -1909,8 +1909,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-  // Who took the hold of a run. It only counts while the stored run is held, so entries may be old.
+  // Who took the hold of a run. Changed only after the commit, so it matches the stored run.
   const queuedRunEditors = new Map<RunId, QueuedRunEditorValue>();
+  const forgetEndedEdits = (events: ReadonlyArray<OrchestrationV2DomainEvent>) => {
+    for (const event of events) {
+      // A run that ends while it is held keeps the flag.
+      if (
+        event.type === "run.updated" &&
+        (event.payload.status !== "queued" || event.payload.editHeld !== true)
+      ) {
+        queuedRunEditors.delete(event.payload.id);
+      }
+    }
+  };
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
@@ -2279,6 +2290,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       const withIds = yield* Effect.forEach(events, (event) => makeSystemEvent(event));
       yield* eventSink.writeWithEffects({ events: withIds, effects, ...options });
+      forgetEndedEdits(withIds);
     });
 
   const completionDeliveryRun = (
@@ -13956,14 +13968,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     if (!command.held && queuedRun.editHeld !== true) return;
-    if (command.held) {
-      const editor = yield* QueuedRunEditor;
-      if (editor === undefined) queuedRunEditors.delete(queuedRun.id);
-      else queuedRunEditors.set(queuedRun.id, editor);
-    } else {
-      yield* refuseEndingForeignEdit(command, queuedRun);
-      queuedRunEditors.delete(queuedRun.id);
-    }
+    if (!command.held) yield* refuseEndingForeignEdit(command, queuedRun);
     const { editHeld: _, ...released } = queuedRun;
     yield* emit(
       events,
@@ -14059,7 +14064,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // Saving ends the edit, so it releases the edit's hold.
-    queuedRunEditors.delete(queuedRun.id);
     const { editHeld: _editHeld, ...releasedRun } = queuedRun;
     let updatedRun =
       command.modelSelection === undefined
@@ -18840,6 +18844,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { updateDelegatedCompletionOnlyRunId: plan.updateDelegatedCompletionOnlyRunId }),
       })
       .pipe(
+        Effect.tap((result) =>
+          Effect.gen(function* () {
+            if (!result.committed) return;
+            forgetEndedEdits(result.storedEvents.map(({ event }) => event));
+            if (command.type !== "queued-run.edit-hold" || !command.held) return;
+            const editor = yield* QueuedRunEditor;
+            if (editor !== undefined) queuedRunEditors.set(command.runId, editor);
+          }),
+        ),
+        Effect.uninterruptible,
         Effect.mapError(
           (cause) =>
             new OrchestratorDispatchError({

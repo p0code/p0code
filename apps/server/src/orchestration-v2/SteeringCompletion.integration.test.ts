@@ -37,6 +37,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -1378,6 +1379,15 @@ it.effect.each(["save", "cancel", "restart"] as const)(
         yield* orchestrator
           .dispatch({ ...hold, commandId: CommandId.make("duplicate") })
           .pipe(Effect.flip);
+        // A save that fails to commit leaves the edit with its owner.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          CREATE TRIGGER fail_save BEFORE INSERT ON orchestration_command_receipts
+          WHEN NEW.command_id = 'failed-save' BEGIN SELECT RAISE(ABORT, 'disk full'); END
+        `;
+        yield* orchestrator
+          .dispatch({ ...save, commandId: CommandId.make("failed-save") })
+          .pipe(Effect.provideService(QueuedRunEditor, editor), Effect.flip);
         // Another device, an agent, and the end of a socket that no longer has the hold.
         for (const [id, by] of [
           ["other", other],
@@ -1414,7 +1424,7 @@ it.effect.each(["save", "cancel", "restart"] as const)(
         yield* worker.drain();
         assert.lengthOf(started, 2);
         assert.equal(started[1]!.message.text, end === "save" ? "edited" : "original");
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(Layer.merge(layer, SqlitePersistence.layerMemory)));
     }),
 );
 
