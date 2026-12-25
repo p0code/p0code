@@ -18,7 +18,7 @@ const cloudflareRanges = "173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31
 	"104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 " +
 	"2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32"
 
-// The generated address has no Cloudflare proxy in front of it, so only custom domains are limited.
+// The generated address may not be proxied by Cloudflare, so only custom domains are limited.
 func writeCloudflareOnly(out *strings.Builder, domains []string) {
 	fmt.Fprintf(out, "  @not_cloudflare {\n   host %s\n   not remote_ip %s\n  }\n  respond @not_cloudflare 403\n", strings.Join(domains, " "), cloudflareRanges)
 }

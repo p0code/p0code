@@ -1349,8 +1349,8 @@ function AppSettings({
                 </p>
                 <p className="text-muted">
                   {app.cloudflareOnly
-                    ? "Custom domains refuse visitors who bypass Cloudflare. The original address is not restricted."
-                    : "Restrict custom domains to visitors who come through Cloudflare. Turn on Cloudflare's proxy for each domain first."}
+                    ? "Custom domains refuse connections from outside Cloudflare's network. The original address is not restricted."
+                    : "Restrict custom domains to connections from Cloudflare's network. Turn on Cloudflare's proxy for each domain first. Cloudflare Tunnel is not supported."}
                 </p>
               </div>
               <Button

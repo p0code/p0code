@@ -123,7 +123,10 @@ The generated address stays active. All domains use the same app and sign-in pol
 
 If a domain uses Cloudflare’s proxy (orange cloud), set Cloudflare’s SSL/TLS mode to **Full (strict)**. Error 525 means the server has no certificate for the domain yet: check that you added it to the app. If it persists, switch the record to **DNS only** until HTTPS works, then turn the proxy back on.
 
-To stop visitors from bypassing Cloudflare, choose **Require Cloudflare** under **Custom domains**. All of the app’s custom domains then answer 403 to connections from outside Cloudflare’s published IP ranges. The generated address is not restricted, so require sign-in if the app itself must stay private.
+To block visitors who connect straight to your server, choose **Require Cloudflare** under **Custom domains**. The app then answers 403 on all its custom domains when a connection comes from outside Cloudflare’s published IP ranges. Plain HTTP still redirects to HTTPS.
+
+- **It does not replace sign-in.** Every Cloudflare customer shares those ranges, so a connection from them may not have passed your own Cloudflare rules. The generated address is not restricted either. Require sign-in if the app must stay private.
+- **It needs the orange-cloud proxy connecting directly to Caddy.** With Cloudflare Tunnel, or another proxy in front of Caddy, connections arrive from that proxy’s address and every visitor gets 403.
 
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. If Docker briefly stops answering, running apps keep their routes for up to a minute. If an app's container was deleted outside p0server, choose **Redeploy** to recreate it, or **Remove**. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
 

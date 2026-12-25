@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -85,5 +86,18 @@ func TestCustomDomainConflictBeforeDocker(t *testing.T) {
 	}
 	if err := uploadMayReplace(&st, "api"); err != errDomainConflict {
 		t.Fatal(err)
+	}
+}
+
+func TestBaseDomainKeepsNameReserved(t *testing.T) {
+	s, _ := reliabilityService(t)
+	if err := s.store.access(func(st *state) error {
+		st.Apps["shop"] = app{Subdomain: "shop", Domains: []string{"cname.new.test"}}
+		return s.store.save(st)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.configCLI([]string{"set", "base-domain", "new.test"}); !errors.Is(err, errReserved) {
+		t.Fatalf("custom domain became the reserved name: %v", err)
 	}
 }
