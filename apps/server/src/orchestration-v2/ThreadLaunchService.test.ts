@@ -79,6 +79,7 @@ import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadTitleRegeneration from "./ThreadTitleRegenerationService.ts";
+import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -1845,23 +1846,96 @@ it.effect("keeps the first message from starting during blocking worktree setup"
       assert.isTrue(Exit.isFailure(yield* Effect.exit(send("during-setup"))));
       assert.deepEqual((yield* threads.getThreadProjection(threadId)).runs, []);
 
+      const moveBlocker = threads
+        .getThreadRecords(threadId, ["runs", "runtimeRequests"])
+        .pipe(Effect.flatMap(threads.getWorkspaceMoveBlocker));
+      assert.equal(yield* moveBlocker, "unfinished-work");
+      const moved = yield* Effect.flip(
+        threads.dispatch({
+          type: "thread.project.adopt-folder",
+          commandId: CommandId.make("command:launch:empty-worktree:move"),
+          threadId,
+          projectId,
+          worktreePath: null,
+          branch: null,
+        }),
+      );
+      assert.match(userFacingDispatchErrorMessage(moved) ?? "", /still has work in progress/);
+
       const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       yield* Deferred.succeed(finishSetup, undefined);
       yield* tracker.awaitWorkspaceRelease(threadId);
+      assert.isNull(yield* moveBlocker);
       yield* send("after-setup");
       assert.equal((yield* threads.getThreadProjection(threadId)).runs[0]?.status, "starting");
     }).pipe(Effect.provide(harness.layer));
   }),
 );
 
+/** A database file, which a second harness opens as a restarted server does. */
+const databaseOnDisk = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: "thread-launch-restart-" });
+  return SqlitePersistence.layerFromPath(path.join(directory, "statev2.sqlite")).pipe(
+    Layer.provide(NodeServices.layer),
+  );
+});
+
+/** An agent's launch without a message, so no run records the worktree it asked for. */
+const emptyWorktreeLaunch = (name: string) => ({
+  ...launchInput({
+    command: `command:launch:${name}`,
+    thread: `thread:launch:${name}`,
+    workspace: { type: "worktree", baseRef: "main", branch: `feature/${name}` },
+  }),
+  createdBy: "agent" as const,
+  creationSource: "mcp" as const,
+});
+
+const failWorktree: NonNullable<HarnessOptions["createWorktree"]> = (input) =>
+  Effect.fail(
+    new GitCommandError({
+      operation: "GitVcsDriver.createWorktree",
+      command: "git worktree add",
+      cwd: input.cwd,
+      detail: "fatal: could not create work tree dir",
+      exitCode: 128,
+    }),
+  );
+
+const sendWork = Effect.fnUntraced(function* (threadId: ThreadId, attempt: string) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  return yield* threads.sendToThread({
+    commandId: CommandId.make(`command:send:${threadId}:${attempt}`),
+    projectId,
+    threadId,
+    messageId: MessageId.make(`message:send:${threadId}:${attempt}`),
+    text: "Work on the feature",
+    attachments: [],
+    mode: "queue",
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+});
+
+/** The worktree was never made, so the message must not start in the project's own checkout. */
+const assertWorkRefused = Effect.fnUntraced(function* (threadId: ThreadId, attempt: string) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const sent = yield* Effect.exit(sendWork(threadId, attempt));
+  const { thread, runs } = yield* threads.getThreadProjection(threadId);
+  assert.isNull(thread.worktreePath);
+  assert.deepEqual(
+    runs.map((run) => run.status),
+    [],
+    `${attempt}: the message starts in the project root although the worktree was never made`,
+  );
+  assert.isTrue(Exit.isFailure(sent), attempt);
+});
+
 it.effect("finishes an empty worktree launch retried after a server restart", () =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "empty-worktree-restart-" });
-    const databaseLayer = SqlitePersistence.layerFromPath(
-      path.join(directory, "statev2.sqlite"),
-    ).pipe(Layer.provide(NodeServices.layer));
+    const databaseLayer = yield* databaseOnDisk;
     const setupStarted = yield* Deferred.make<void>();
     const beforeRestart = makeHarness({
       databaseLayer,
@@ -1877,15 +1951,7 @@ it.effect("finishes an empty worktree launch retried after a server restart", ()
           completion: Deferred.succeed(setupStarted, undefined).pipe(Effect.andThen(Effect.never)),
         }),
     });
-    const input = {
-      ...launchInput({
-        command: "command:launch:empty-worktree-restart",
-        thread: "thread:launch:empty-worktree-restart",
-        workspace: { type: "worktree", baseRef: "main", branch: "feature/restart" },
-      }),
-      createdBy: "agent" as const,
-      creationSource: "mcp" as const,
-    };
+    const input = emptyWorktreeLaunch("empty-worktree-restart");
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       yield* launches.launch(input);
@@ -1897,62 +1963,106 @@ it.effect("finishes an empty worktree launch retried after a server restart", ()
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const threads = yield* ThreadManagement.ThreadManagementService;
+      // Stopping the server took back the worktree it was still setting up.
+      yield* assertWorkRefused(input.threadId, "before-retry");
       const retry = yield* launches.launch(input);
       assert.equal(retry.threadId, input.threadId);
       yield* tracker.awaitWorkspaceRelease(retry.threadId);
+      assert.equal((yield* sendWork(retry.threadId, "after-retry")).run.status, "starting");
       const { thread } = yield* threads.getThreadProjection(retry.threadId);
       assert.equal(thread.worktreePath, "/repo-worktrees/feature");
     }).pipe(Effect.provide(afterRestart.layer));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("does not run a message in the project root after an empty worktree launch fails", () => {
-  const harness = makeHarness({
-    createWorktree: (input) =>
-      Effect.fail(
-        new GitCommandError({
-          operation: "GitVcsDriver.createWorktree",
-          command: "git worktree add",
-          cwd: input.cwd,
-          detail: "fatal: could not create work tree dir",
-          exitCode: 128,
+it.effect("does not run a message in the project root after an empty worktree launch fails", () =>
+  Effect.gen(function* () {
+    const databaseLayer = yield* databaseOnDisk;
+    const beforeRestart = makeHarness({ databaseLayer, createWorktree: failWorktree });
+    const { threadId, ...input } = emptyWorktreeLaunch("empty-worktree-failure");
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+      yield* launches.launch({ ...input, threadId });
+      yield* tracker.awaitWorkspaceRelease(threadId);
+      yield* assertWorkRefused(threadId, "after-failure");
+    }).pipe(Effect.provide(beforeRestart.layer));
+
+    const allowWorktree = yield* Deferred.make<void>();
+    const afterRestart = makeHarness({
+      databaseLayer,
+      createWorktree: ({ newRefName }) =>
+        Deferred.await(allowWorktree).pipe(
+          Effect.as({
+            worktree: { path: "/repo-worktrees/again", refName: newRefName, headSha: "abc" },
+          } as never),
+        ),
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      yield* assertWorkRefused(threadId, "after-restart");
+      // The web sends this before a message when the checkout is on another branch, and when
+      // someone picks the base of a new worktree, so it does not choose the project root.
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:empty-worktree-failure:branch"),
+        threadId,
+        branch: "main",
+        worktreePath: null,
+      });
+      yield* assertWorkRefused(threadId, "after-branch-sync");
+
+      // A message that launches its own worktree takes over, and later ones wait behind it.
+      yield* launches.launch({
+        ...launchInput({
+          command: "command:launch:empty-worktree-failure:again",
+          thread: threadId,
+          message: "Start in a new worktree",
+          workspace: { type: "worktree", baseRef: "main", branch: "feature/again" },
         }),
-      ),
-  });
+        reuseExistingThread: true,
+      });
+      assert.equal((yield* sendWork(threadId, "follow-up")).delivery, "queued");
+      yield* Deferred.succeed(allowWorktree, undefined);
+      const { thread, runs } = yield* preparationSettled(threadId);
+      assert.equal(thread.worktreePath, "/repo-worktrees/again");
+      assert.deepEqual(
+        runs.map((run) => run.status),
+        ["starting", "queued"],
+      );
+    }).pipe(Effect.provide(afterRestart.layer));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("runs in the project root someone chose after an empty worktree launch failed", () => {
+  const harness = makeHarness({ createWorktree: failWorktree });
   return Effect.gen(function* () {
     const launches = yield* ThreadLaunch.ThreadLaunchService;
     const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
     const threads = yield* ThreadManagement.ThreadManagementService;
-    const { threadId } = yield* launches.launch({
-      ...launchInput({
-        command: "command:launch:empty-worktree-failure",
-        thread: "thread:launch:empty-worktree-failure",
-        workspace: { type: "worktree", baseRef: "main", branch: "feature/failed" },
-      }),
-      createdBy: "agent",
-      creationSource: "mcp",
-    });
+    const input = emptyWorktreeLaunch("replaced-worktree");
+    const { threadId } = yield* launches.launch(input);
     yield* tracker.awaitWorkspaceRelease(threadId);
-    const sent = yield* Effect.exit(
-      threads.sendToThread({
-        commandId: CommandId.make("command:send:empty-worktree-failure"),
-        projectId,
+    yield* assertWorkRefused(threadId, "after-failure");
+    for (const [step, worktreePath] of [
+      ["other-checkout", "/repo-worktrees/other"],
+      ["project-root", null],
+    ] as const) {
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`command:replaced-worktree:${step}`),
         threadId,
-        messageId: MessageId.make("message:empty-worktree-failure"),
-        text: "Work on the feature",
-        attachments: [],
-        mode: "queue",
-        createdBy: "agent",
-        creationSource: "mcp",
-      }),
-    );
-    if (Exit.isFailure(sent)) return;
-    const { thread, runs } = yield* threads.getThreadProjection(threadId);
-    // The worktree was never made, so the message must not start in the project's own checkout.
-    assert.isFalse(
-      thread.worktreePath === null && runs.some((run) => run.status === "starting"),
-      "the message starts in the project root although its worktree launch failed",
-    );
+        worktreePath,
+      });
+    }
+
+    // Repeating the launch must not move the thread out of the chosen workspace.
+    yield* launches.launch(input);
+    yield* tracker.awaitWorkspaceRelease(threadId);
+    assert.equal(harness.createWorktree.mock.calls.length, 1);
+    assert.equal((yield* sendWork(threadId, "in-root")).run.status, "starting");
+    assert.isNull((yield* threads.getThreadProjection(threadId)).thread.worktreePath);
   }).pipe(Effect.provide(harness.layer));
 });
 

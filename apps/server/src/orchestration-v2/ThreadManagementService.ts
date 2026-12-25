@@ -106,9 +106,14 @@ export function withCreationProvenance(
         delegatedFrom: _delegatedFrom,
         initialMessage: _initialMessage,
         workflowRun: _workflowRun,
+        workspacePreparation: _workspacePreparation,
         ...rest
       } = command;
       return { ...rest, ...provenance };
+    }
+    case "thread.metadata.update": {
+      const { workspacePreparation: _workspacePreparation, ...rest } = command;
+      return rest;
     }
     case "message.dispatch":
     case "runtime-request.respond":
