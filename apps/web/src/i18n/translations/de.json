@@ -8909,6 +8909,7 @@
   "b3ba9ecf69f92867": "Das Relay verbindet sich neu. Gäste können einen Link öffnen, sobald es verbunden ist.",
   "42efff612d3c7c42": "Dieser Server hat keine Web-App, ein Gast sähe daher einen Fehler. Baue sie mit `vp run --filter p0 build` und starte neu.",
   "44d0601231eff5d7": "Dieser Thread kann nicht geteilt werden.",
+  "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
   "73ea724d46b688d0": "Seitenleiste eingeblendet",
   "1ed74c01ee24f8c4": "Seitenleiste ausgeblendet",
   "6df8a4887307f8cb": "Zu groß zum Kopieren.",
@@ -22522,6 +22523,7 @@
   "47b0ec14afc8d78e": ", fehlgeschlagen",
   "d65c42826207b5ea": ", fertig",
   "ed6d7d499e49f776": ", arbeitet",
+  "5d951bbad16901a1": "Angeheftet",
   "e2d530b6975f1016": "Hinweis zum Anbieter-Update schließen",
   "3cef7762c22f5fb1": "Ausblenden, bis sich der Anbieterstatus ändert",
   "0d3c18666db35887": ["Gruppenaktionen für ", ["name"]],
@@ -22585,7 +22587,6 @@
       }
     ]
   ],
-  "5d951bbad16901a1": "Angeheftet",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -22608,6 +22609,7 @@
     }
   ],
   "4b53176b7af3d87a": "Thread zurückstellen",
+  "4851fe12e61ec84b": "Aufgeweckt-Hinweis schließen",
   "9f20632581a1de90": "Anheften",
   "fcd14f3717170dae": "Loslösen",
   "8e800a9dfe7f9487": "Erledigen",
@@ -22615,7 +22617,6 @@
   "5c3e33c17a1c7cf2": "Aufwecken",
   "f8fec76a8dea38d4": "Nicht gesendeter Entwurf",
   "b0b811c800c8af57": "Thread loslösen",
-  "4851fe12e61ec84b": "Aufgeweckt-Hinweis schließen",
   "4fca00950ff1db87": "Titel wird neu generiert",
   "467c8192b9726ba6": "Erledigt aufheben",
   "9e8470dfcf1004d6": "Thread erledigen",

@@ -65,6 +65,8 @@ pub struct TurnDiffInput {
     pub from_turn_count: u64,
     #[serde(rename = "toTurnCount")]
     pub to_turn_count: u64,
+    #[serde(rename = "ignoreWhitespace")]
+    pub ignore_whitespace: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +75,8 @@ pub struct FullThreadDiffInput {
     pub thread_id: String,
     #[serde(rename = "toTurnCount")]
     pub to_turn_count: u64,
+    #[serde(rename = "ignoreWhitespace")]
+    pub ignore_whitespace: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -83,6 +83,7 @@ fn device_defaults(prefs: &LocalPrefs) -> LocalPrefs {
         usage_filter: prefs.usage_filter,
         usage_period: prefs.usage_period,
         details_card_hidden: prefs.details_card_hidden,
+        diff_file_tree_open: prefs.diff_file_tree_open,
         settled_expanded: prefs.settled_expanded,
         snoozed_expanded: prefs.snoozed_expanded,
         hidden_expanded: prefs.hidden_expanded,
@@ -145,6 +146,7 @@ fn changed_labels(prefs: &LocalPrefs) -> Vec<&'static str> {
             "Diff whitespace changes",
         ),
         (prefs.diff_layout != d.diff_layout, "Diff layout"),
+        (prefs.word_wrap != d.word_wrap, "Word wrap"),
         (
             prefs.proactive_panels_enabled != d.proactive_panels_enabled,
             "Open pull requests and changes panels proactively",

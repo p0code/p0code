@@ -8882,6 +8882,7 @@
   "b3ba9ecf69f92867": "O relay está reconectando. Os convidados poderão abrir um link quando estiver conectado.",
   "42efff612d3c7c42": "Este servidor não tem app web, então um convidado veria um erro. Compile com `vp run --filter p0 build` e reinicie.",
   "44d0601231eff5d7": "Esta conversa não pode ser compartilhada.",
+  "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
   "73ea724d46b688d0": "Barra lateral exibida",
   "1ed74c01ee24f8c4": "Barra lateral oculta",
   "6df8a4887307f8cb": "Grande demais para copiar.",
@@ -22477,6 +22478,7 @@
   "47b0ec14afc8d78e": ", falhou",
   "d65c42826207b5ea": ", pronto",
   "ed6d7d499e49f776": ", trabalhando",
+  "5d951bbad16901a1": "Fixadas",
   "e2d530b6975f1016": "Dispensar aviso de atualização do provedor",
   "3cef7762c22f5fb1": "Dispensar até o status do provedor mudar",
   "0d3c18666db35887": ["Ações do grupo ", ["name"]],
@@ -22540,7 +22542,6 @@
       }
     ]
   ],
-  "5d951bbad16901a1": "Fixadas",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -22563,6 +22564,7 @@
     }
   ],
   "4b53176b7af3d87a": "Adiar thread",
+  "4851fe12e61ec84b": "Dispensar notificação de despertar",
   "9f20632581a1de90": "Fixar",
   "fcd14f3717170dae": "Desafixar",
   "8e800a9dfe7f9487": "Concluir",
@@ -22570,7 +22572,6 @@
   "5c3e33c17a1c7cf2": "Despertar",
   "f8fec76a8dea38d4": "Rascunho não enviado",
   "b0b811c800c8af57": "Desafixar thread",
-  "4851fe12e61ec84b": "Dispensar notificação de despertar",
   "4fca00950ff1db87": "Regenerando título",
   "467c8192b9726ba6": "Reabrir thread",
   "9e8470dfcf1004d6": "Concluir thread",

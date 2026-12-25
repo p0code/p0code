@@ -223,9 +223,26 @@ impl P0App {
                 .child(body)
         };
         let panels = self.panel_animation_row(palette, cx);
+        let wrap = self.switch_of(
+            palette,
+            "word-wrap",
+            "Word wrap",
+            self.prefs.word_wrap,
+            |this, value, window, cx| this.update_prefs(|p| p.word_wrap = value, window, cx),
+            cx,
+        );
+        let typography = self.section(palette, "Typography").row(
+            self.row(
+                palette,
+                "Word wrap",
+                "Wrap long lines in code blocks, diffs, and file previews by default.",
+            )
+            .control(wrap),
+        );
         ui::page()
             .child(block("Color scheme", tiles))
             .child(block("Themes", grid))
+            .child(typography)
             .child(panels)
     }
 

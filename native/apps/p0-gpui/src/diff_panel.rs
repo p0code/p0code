@@ -1,37 +1,88 @@
-//! Changes of the open thread: one turn's checkpoint diff, all turns, or the uncommitted
-//! working tree, as `apps/web/src/components/DiffPanel.tsx` reads them. Rendering, syntax
-//! colors and virtualization come from gpui-component's `Diff`.
+//! Changes of the open thread: a turn's checkpoint diff, all turns, the uncommitted working
+//! tree, the whole branch or one commit, as `apps/web/src/components/DiffPanel.tsx` reads them.
+//! Rendering, syntax colors and virtualization, stacked and split, come from gpui-component's
+//! `Diff`.
 
-use gpui_kit::component::diff::{Diff, DiffFile, DiffParseOptions, DiffState};
+mod fetch;
+mod toolbar;
+mod tree;
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use gpui_kit::component::diff::{Diff, DiffEvent, DiffFile, DiffMode, DiffState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use p0_client::EnvKey;
-use p0_protocol::{
-    CHECKPOINT_DIFF_TRUNCATED_MARKER, Checkpoint, DiffPreviewInput, DiffPreviewResult,
-    DiffSourceKind, FullThreadDiffInput, RPC_ORCHESTRATION_GET_FULL_THREAD_DIFF,
-    RPC_ORCHESTRATION_GET_TURN_DIFF, RPC_REVIEW_GET_DIFF_PREVIEW, RPC_VCS_LIST_REFS,
-    ThreadTurnDiff, TurnDiffInput, VcsListRefsInput, VcsListRefsResult,
-};
+use p0_protocol::Checkpoint;
 
 use crate::app::P0App;
+use crate::settings::LocalPrefs;
 use crate::theme::AppPalette;
+use fetch::LoadError;
+use tree::TreeRow;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// What the user asked to see.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum DiffSource {
+    /// The newest turn as turns finish, or the working tree when there is none.
+    Latest,
     /// The checkpoint diff of one turn, by its thread-wide turn count.
     Turn(u64),
     /// Every turn up to the latest checkpoint.
-    AllTurns(u64),
+    AllTurns,
     /// Uncommitted changes in the thread's folder.
     WorkingTree,
+    /// The thread's branch against its base.
+    #[default]
+    Branch,
+    /// One commit, by its id.
+    Commit(String),
+}
+
+/// What a [`DiffSource`] stands for right now.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Request {
+    Turn(u64),
+    AllTurns,
+    WorkingTree,
+    Branch { base: Option<String> },
+    Commit { sha: String },
+}
+
+impl Request {
+    fn reads_checkpoints(&self) -> bool {
+        matches!(self, Self::Turn(_) | Self::AllTurns)
+    }
+}
+
+fn resolve(source: &DiffSource, base: Option<&str>, turns: &[TurnSummary]) -> Option<Request> {
+    let latest = turns.first().map(|t| t.turn);
+    Some(match source {
+        DiffSource::Latest => latest.map_or(Request::WorkingTree, Request::Turn),
+        // A rewind can take the picked turn away. No turns at all means they are still loading.
+        DiffSource::Turn(turn) => Request::Turn(match latest {
+            Some(latest) if !turns.iter().any(|t| t.turn == *turn) => latest,
+            _ => *turn,
+        }),
+        DiffSource::AllTurns => {
+            latest?;
+            Request::AllTurns
+        }
+        DiffSource::WorkingTree => Request::WorkingTree,
+        DiffSource::Branch => Request::Branch {
+            base: base.map(ToOwned::to_owned),
+        },
+        DiffSource::Commit(sha) => Request::Commit { sha: sha.clone() },
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TurnSummary {
     pub turn: u64,
-    pub files: u64,
     pub additions: u64,
     pub deletions: u64,
 }
@@ -42,10 +93,9 @@ pub fn turn_summaries(checkpoints: &[Checkpoint]) -> Vec<TurnSummary> {
         .iter()
         .filter(|c| c.run_id.is_some())
         .filter_map(|c| {
-            let (files, additions, deletions) = c.totals();
+            let (_, additions, deletions) = c.totals();
             Some(TurnSummary {
                 turn: c.app_run_ordinal?,
-                files,
                 additions,
                 deletions,
             })
@@ -66,12 +116,34 @@ enum Status {
     NotRepository,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Key {
+/// One diff the user can come back to. Its folds are remembered under it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Scope {
     env: EnvKey,
     thread_id: String,
     cwd: Option<String>,
+    request: Request,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Key {
+    scope: Scope,
+    ignore_whitespace: bool,
+    /// Reads the diff again when a turn finishes. A single turn or commit does not change.
+    latest_turn: Option<u64>,
+}
+
+#[derive(Debug, Default)]
+struct Folds {
+    collapsed: HashSet<SharedString>,
+    /// Every file there when a fold last changed; one outside it follows the setting.
+    known: HashSet<SharedString>,
+}
+
+#[derive(Debug, Default)]
+struct Pick {
     source: DiffSource,
+    base: Option<String>,
 }
 
 pub struct DiffPanel {
@@ -80,27 +152,72 @@ pub struct DiffPanel {
     thread_id: Option<String>,
     cwd: Option<String>,
     turns: Vec<TurnSummary>,
-    /// `None` follows the latest turn (or the working tree when there is none).
-    picked: Option<DiffSource>,
+    /// What each thread last showed.
+    picks: HashMap<(EnvKey, String), Pick>,
+    folds: HashMap<Scope, Folds>,
     shown: Option<Key>,
+    /// The panel was shown again, and the folder may have changed since.
+    stale: bool,
+    /// The diff `state` holds, and the hash of its patch.
+    content: Option<(Scope, u64)>,
     status: Status,
+    loading: bool,
+    /// Counts loads, so an answer that a later load overtook is dropped.
+    load: u64,
     truncated: bool,
-    files: Vec<(SharedString, usize, usize)>,
+    totals: (u64, u64),
+    base_ref: Option<String>,
+    commit_subject: Option<String>,
+    files: Vec<DiffFile>,
+    /// The setting the unfolded files were last folded by.
+    collapsed_by_default: bool,
+    tree: Rc<Vec<TreeRow>>,
+    closed_folders: HashSet<SharedString>,
+    /// The file last jumped to.
+    revealed: Option<SharedString>,
+    /// The toolbar's choices, which last until the app closes; `None` follows the setting.
+    ignore_whitespace: Option<bool>,
+    word_wrap: Option<bool>,
 }
 
 impl DiffPanel {
     pub fn new(cx: &mut Context<P0App>) -> Self {
+        let state = cx.new(|cx| DiffState::new(Vec::new(), cx));
+        cx.subscribe(&state, |app, _, event: &DiffEvent, cx| {
+            if matches!(
+                event,
+                DiffEvent::FileCollapsed(_) | DiffEvent::FileExpanded(_)
+            ) {
+                app.right_panel.diff.remember_folds(cx);
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
-            state: cx.new(|cx| DiffState::new(Vec::new(), cx)),
+            state,
             env: EnvKey::Local,
             thread_id: None,
             cwd: None,
             turns: Vec::new(),
-            picked: None,
+            picks: HashMap::new(),
+            folds: HashMap::new(),
             shown: None,
+            stale: false,
+            content: None,
             status: Status::Idle,
+            loading: false,
+            load: 0,
             truncated: false,
+            totals: (0, 0),
+            base_ref: None,
+            commit_subject: None,
             files: Vec::new(),
+            collapsed_by_default: false,
+            tree: Rc::default(),
+            closed_folders: HashSet::new(),
+            revealed: None,
+            ignore_whitespace: None,
+            word_wrap: None,
         }
     }
 
@@ -112,34 +229,164 @@ impl DiffPanel {
         cwd: Option<&str>,
         checkpoints: &[Checkpoint],
     ) {
-        if self.thread_id.as_deref() != thread_id || &self.env != env {
-            self.picked = None;
-            self.thread_id = thread_id.map(ToOwned::to_owned);
-            self.env = env.clone();
-        }
+        self.env = env.clone();
+        self.thread_id = thread_id.map(ToOwned::to_owned);
         self.cwd = cwd.map(ToOwned::to_owned);
         self.turns = turn_summaries(checkpoints);
     }
 
-    pub fn source(&self) -> DiffSource {
-        self.picked.unwrap_or_else(|| match self.turns.first() {
-            Some(t) => DiffSource::Turn(t.turn),
-            None => DiffSource::WorkingTree,
+    /// Reads a folder's diff again the next time it shows; a turn's never changes.
+    pub fn reopened(&mut self) {
+        self.stale = self
+            .request()
+            .is_some_and(|request| !request.reads_checkpoints());
+    }
+
+    fn latest_turn(&self) -> Option<u64> {
+        self.turns.first().map(|t| t.turn)
+    }
+
+    fn pick(&self) -> Option<&Pick> {
+        self.picks.get(&(self.env.clone(), self.thread_id.clone()?))
+    }
+
+    fn pick_mut(&mut self) -> Option<&mut Pick> {
+        let key = (self.env.clone(), self.thread_id.clone()?);
+        Some(self.picks.entry(key).or_default())
+    }
+
+    fn base_pick(&self) -> Option<String> {
+        self.pick()?.base.clone()
+    }
+
+    fn request(&self) -> Option<Request> {
+        let (source, base) = match self.pick() {
+            Some(pick) => (pick.source.clone(), pick.base.as_deref()),
+            None => (DiffSource::default(), None),
+        };
+        resolve(&source, base, &self.turns)
+    }
+
+    fn ignores_whitespace(&self, prefs: &LocalPrefs) -> bool {
+        self.ignore_whitespace
+            .unwrap_or(prefs.diff_ignore_whitespace)
+    }
+
+    fn wraps(&self, prefs: &LocalPrefs) -> bool {
+        self.word_wrap.unwrap_or(prefs.word_wrap)
+    }
+
+    fn wanted(&self, prefs: &LocalPrefs) -> Option<Key> {
+        let request = self.request()?;
+        let cwd = if request.reads_checkpoints() {
+            None
+        } else {
+            Some(self.cwd.clone()?)
+        };
+        let latest_turn = match request {
+            Request::Turn(_) | Request::Commit { .. } => None,
+            _ => self.latest_turn(),
+        };
+        Some(Key {
+            scope: Scope {
+                env: self.env.clone(),
+                thread_id: self.thread_id.clone()?,
+                cwd,
+                request,
+            },
+            ignore_whitespace: self.ignores_whitespace(prefs),
+            latest_turn,
         })
     }
 
-    fn wanted(&self) -> Option<Key> {
-        let source = self.source();
-        let cwd = match source {
-            DiffSource::WorkingTree => Some(self.cwd.clone()?),
-            _ => None,
+    fn all_folded(&self, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        !self.files.is_empty()
+            && self
+                .files
+                .iter()
+                .all(|file| state.is_file_collapsed(file.path()))
+    }
+
+    fn remember_folds(&mut self, cx: &App) {
+        let Some((scope, _)) = &self.content else {
+            return;
         };
-        Some(Key {
-            env: self.env.clone(),
-            thread_id: self.thread_id.clone()?,
-            cwd,
-            source,
-        })
+        let state = self.state.read(cx);
+        let folds = self.folds.entry(scope.clone()).or_default();
+        for path in self.files.iter().map(DiffFile::path) {
+            folds.known.insert(path.clone());
+            if state.is_file_collapsed(path) {
+                folds.collapsed.insert(path.clone());
+            } else {
+                folds.collapsed.remove(path);
+            }
+        }
+    }
+
+    fn apply_folds(&mut self, cx: &mut Context<P0App>) {
+        let kept = self
+            .content
+            .as_ref()
+            .and_then(|(scope, _)| self.folds.get(scope));
+        let folded = fetch::folded_paths(&self.files, kept, self.collapsed_by_default);
+        let open: Vec<_> = self
+            .files
+            .iter()
+            .map(|file| file.path().clone())
+            .filter(|path| !folded.contains(path))
+            .collect();
+        self.state.update(cx, |state, cx| {
+            state.set_files_collapsed(open, false, cx);
+            state.set_files_collapsed(folded, true, cx);
+        });
+    }
+
+    fn set_files(&mut self, files: Vec<DiffFile>, cx: &mut Context<P0App>) {
+        self.state
+            .update(cx, |state, cx| state.set_files(files.iter().cloned(), cx));
+        self.files = files;
+        self.apply_folds(cx);
+        if let Some(first) = self.files.first().map(|file| file.path().clone()) {
+            // Folding keeps a source line in view, which is not the first header.
+            self.state
+                .update(cx, |state, cx| state.scroll_to_file(&first, cx));
+        }
+        self.rebuild_tree();
+    }
+
+    fn rebuild_tree(&mut self) {
+        let paths = self.files.iter().map(|file| file.path().as_ref());
+        self.tree = Rc::new(tree::tree_rows(paths, &self.closed_folders));
+    }
+
+    fn clear(&mut self, cx: &mut Context<P0App>) {
+        self.content = None;
+        self.truncated = false;
+        self.totals = (0, 0);
+        self.base_ref = None;
+        self.commit_subject = None;
+        self.closed_folders.clear();
+        self.revealed = None;
+        if !self.files.is_empty() {
+            self.set_files(Vec::new(), cx);
+        }
+    }
+
+    /// Shows the diff the way the settings and the toolbar say.
+    fn apply_prefs(&mut self, prefs: &LocalPrefs, cx: &mut Context<P0App>) {
+        let mode = if prefs.diff_layout == "split" {
+            DiffMode::Split
+        } else {
+            DiffMode::Unified
+        };
+        if self.state.read(cx).mode() != mode {
+            self.state.update(cx, |state, cx| state.set_mode(mode, cx));
+        }
+        if self.collapsed_by_default != prefs.diff_files_collapsed {
+            self.collapsed_by_default = prefs.diff_files_collapsed;
+            self.apply_folds(cx);
+        }
     }
 }
 
@@ -147,101 +394,65 @@ impl P0App {
     /// Starts a fetch when what the panel should show differs from what it shows.
     pub(crate) fn load_diff(&mut self, refresh: bool, cx: &mut Context<Self>) {
         let panel = &mut self.right_panel.diff;
-        let Some(key) = panel.wanted() else {
-            return;
-        };
-        if !refresh && panel.shown.as_ref() == Some(&key) {
+        panel.apply_prefs(&self.prefs, cx);
+        let key = panel.wanted(&self.prefs);
+        if !refresh && !panel.stale && panel.shown == key {
             return;
         }
-        panel.shown = Some(key.clone());
-        panel.status = Status::Loading;
-        let bridge = self.bridge.clone();
-        let fetch_key = key.clone();
-        let folder = panel.cwd.clone();
+        panel.stale = false;
+        panel.shown = key.clone();
+        panel.load += 1;
+        let load = panel.load;
+        let same =
+            matches!((&key, &panel.content), (Some(key), Some((scope, _))) if key.scope == *scope);
+        if !same {
+            panel.clear(cx);
+        }
+        let Some(key) = key else {
+            panel.status = Status::Idle;
+            panel.loading = false;
+            return;
+        };
+        // The same diff read again stays on screen until the answer is here.
+        if !same {
+            panel.status = Status::Loading;
+        }
+        panel.loading = true;
+        let scope = key.scope.clone();
+        let answer = fetch::load(
+            self.bridge.clone(),
+            key,
+            panel.cwd.clone(),
+            cx.background_executor().clone(),
+        );
         cx.spawn(async move |this, cx| {
-            let patch = match fetch_key.source {
-                DiffSource::Turn(turn) => bridge
-                    .query_in::<_, ThreadTurnDiff>(
-                        &fetch_key.env,
-                        RPC_ORCHESTRATION_GET_TURN_DIFF,
-                        TurnDiffInput {
-                            thread_id: fetch_key.thread_id.clone(),
-                            from_turn_count: turn.saturating_sub(1),
-                            to_turn_count: turn,
-                        },
-                    )
-                    .await
-                    .map(|d| d.combined()),
-                DiffSource::AllTurns(turn) => bridge
-                    .query_in::<_, ThreadTurnDiff>(
-                        &fetch_key.env,
-                        RPC_ORCHESTRATION_GET_FULL_THREAD_DIFF,
-                        FullThreadDiffInput {
-                            thread_id: fetch_key.thread_id.clone(),
-                            to_turn_count: turn,
-                        },
-                    )
-                    .await
-                    .map(|d| d.combined()),
-                DiffSource::WorkingTree => bridge
-                    .query_in::<_, DiffPreviewResult>(
-                        &fetch_key.env,
-                        RPC_REVIEW_GET_DIFF_PREVIEW,
-                        DiffPreviewInput {
-                            cwd: fetch_key.cwd.clone().unwrap_or_default(),
-                            source_kind: DiffSourceKind::WorkingTree,
-                        },
-                    )
-                    .await
-                    .map(|r| {
-                        let truncated = r.sources.iter().any(|s| s.truncated);
-                        let mut text: String = r.sources.into_iter().map(|s| s.diff).collect();
-                        if truncated {
-                            text.push_str(CHECKPOINT_DIFF_TRUNCATED_MARKER);
-                        }
-                        text
-                    }),
-            };
-            let parsed = cx
-                .background_spawn(async move { patch.and_then(|p| parse_patch(&p)) })
-                .await;
-            // The server only says that loading the diff failed. When it did, ask whether the
-            // folder is a repository at all, since that is what the web tells the user.
-            let not_repo = match (&parsed, folder) {
-                (Err(_), Some(cwd)) => bridge
-                    .query_in::<_, VcsListRefsResult>(
-                        &fetch_key.env,
-                        RPC_VCS_LIST_REFS,
-                        VcsListRefsInput { cwd, limit: 1 },
-                    )
-                    .await
-                    .is_ok_and(|listed| !listed.is_repo),
-                _ => false,
-            };
+            let answer = answer.await;
             this.update(cx, |app, cx| {
                 let panel = &mut app.right_panel.diff;
-                if panel.shown.as_ref() != Some(&fetch_key) {
+                if panel.load != load {
                     return;
                 }
-                match parsed {
-                    Ok((files, truncated)) => {
-                        panel.files = files
-                            .iter()
-                            .map(|f| (f.path().clone(), f.additions(), f.deletions()))
-                            .collect();
-                        panel.truncated = truncated;
+                panel.loading = false;
+                match answer {
+                    Ok(loaded) => {
                         panel.status = Status::Ready;
-                        panel.state.update(cx, |s, cx| s.set_files(files, cx));
-                    }
-                    Err(_) if not_repo => {
-                        panel.files.clear();
-                        panel.status = Status::NotRepository;
-                        panel.state.update(cx, |s, cx| s.set_files(Vec::new(), cx));
+                        panel.truncated = loaded.truncated;
+                        panel.totals = loaded.totals;
+                        panel.base_ref = loaded.base_ref;
+                        panel.commit_subject = loaded.commit_subject;
+                        // Setting the files scrolls to the top, so an unchanged diff is left be.
+                        let content = Some((scope, loaded.hash));
+                        if panel.content != content {
+                            panel.content = content;
+                            panel.set_files(loaded.files, cx);
+                        }
                     }
                     Err(err) => {
-                        panel.files.clear();
-                        panel.status = Status::Failed(err);
-                        panel.state.update(cx, |s, cx| s.set_files(Vec::new(), cx));
+                        panel.clear(cx);
+                        panel.status = match err {
+                            LoadError::Failed(err) => Status::Failed(err),
+                            LoadError::NotRepository => Status::NotRepository,
+                        };
                     }
                 }
                 cx.notify();
@@ -252,8 +463,38 @@ impl P0App {
     }
 
     pub(crate) fn pick_diff_source(&mut self, source: DiffSource, cx: &mut Context<Self>) {
-        self.right_panel.diff.picked = Some(source);
+        if let Some(pick) = self.right_panel.diff.pick_mut() {
+            pick.source = source;
+        }
         self.load_diff(false, cx);
+        cx.notify();
+    }
+
+    fn pick_diff_base(&mut self, base: Option<String>, cx: &mut Context<Self>) {
+        if let Some(pick) = self.right_panel.diff.pick_mut() {
+            pick.base = base;
+        }
+        self.pick_diff_source(DiffSource::Branch, cx);
+    }
+
+    fn fold_all_diff_files(&mut self, folded: bool, cx: &mut Context<Self>) {
+        let panel = &mut self.right_panel.diff;
+        panel
+            .state
+            .update(cx, |state, cx| state.set_all_files_collapsed(folded, cx));
+        panel.remember_folds(cx);
+        cx.notify();
+    }
+
+    /// Unfolds a file and scrolls to it.
+    fn reveal_diff_file(&mut self, path: SharedString, cx: &mut Context<Self>) {
+        let panel = &mut self.right_panel.diff;
+        panel.state.update(cx, |state, cx| {
+            state.set_file_collapsed(&path, false, cx);
+            state.scroll_to_file(&path, cx);
+        });
+        panel.revealed = Some(path);
+        panel.remember_folds(cx);
         cx.notify();
     }
 
@@ -263,73 +504,9 @@ impl P0App {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         self.load_diff(false, cx);
+        let toolbar = self.render_diff_toolbar(palette, cx);
         let panel = &self.right_panel.diff;
-        let current = panel.source();
-        let chip = |id: SharedString, label: String, selected: bool, source: DiffSource| {
-            div()
-                .id(id)
-                .flex_none()
-                .px(px(8.0))
-                .py(px(3.0))
-                .rounded(px(6.0))
-                .cursor_pointer()
-                .text_xs()
-                .border_1()
-                .border_color(if selected {
-                    palette.primary
-                } else {
-                    palette.border
-                })
-                .text_color(if selected {
-                    palette.foreground
-                } else {
-                    palette.muted_foreground
-                })
-                .hover(|s| s.bg(palette.row_hover))
-                .on_click(cx.listener(move |this, _, _, cx| this.pick_diff_source(source, cx)))
-                .child(SharedString::from(label))
-        };
-
-        let mut sources = div()
-            .id("diff-sources")
-            .flex()
-            .gap(px(6.0))
-            .px(px(10.0))
-            .py(px(8.0))
-            .overflow_x_scroll()
-            .border_b_1()
-            .border_color(palette.border);
-        if let Some(latest) = panel.turns.first() {
-            sources = sources.child(chip(
-                "diff-src-all".into(),
-                self.i18n.tr("All turns").to_owned(),
-                current == DiffSource::AllTurns(latest.turn),
-                DiffSource::AllTurns(latest.turn),
-            ));
-        }
-        for t in &panel.turns {
-            let label = format!(
-                "{}  +{} −{}",
-                self.i18n
-                    .tr_format("Turn {count}", &[("count", &t.turn.to_string())]),
-                t.additions,
-                t.deletions
-            );
-            sources = sources.child(chip(
-                SharedString::from(format!("diff-src-turn-{}", t.turn)),
-                label,
-                current == DiffSource::Turn(t.turn),
-                DiffSource::Turn(t.turn),
-            ));
-        }
-        sources = sources.child(chip(
-            "diff-src-uncommitted".into(),
-            self.i18n.tr("Uncommitted").to_owned(),
-            current == DiffSource::WorkingTree,
-            DiffSource::WorkingTree,
-        ));
-
-        let notice = |text: String| {
+        let notice = |text: SharedString| {
             div()
                 .flex_1()
                 .flex()
@@ -338,111 +515,73 @@ impl P0App {
                 .p(px(16.0))
                 .text_sm()
                 .text_color(palette.muted_foreground)
-                .child(SharedString::from(text))
+                .child(text)
                 .into_any_element()
         };
         let body = match &panel.status {
-            Status::Idle => notice(self.i18n.tr("Loading changes...").to_owned()),
+            Status::Idle => notice(self.text("Loading changes...")),
             // Only while a load is under way: the bars redraw the window as they breathe.
             Status::Loading => div()
                 .id("diff-loading")
                 .flex_1()
-                .aria_label(SharedString::from(
-                    self.i18n.tr("Loading changes...").to_owned(),
-                ))
+                .aria_label(self.text("Loading changes..."))
                 .child(crate::motion::skeleton_rows(
                     "diff-loading",
                     palette.muted_foreground,
                 ))
                 .into_any_element(),
-            Status::Failed(err) => notice(err.clone()),
-            Status::NotRepository => notice(
-                self.i18n
-                    .tr("Turn diffs are unavailable because this project is not a git repository.")
-                    .to_owned(),
-            ),
-            Status::Ready if panel.files.is_empty() => {
-                notice(self.i18n.tr("No net changes in this selection.").to_owned())
+            Status::Failed(err) => notice(err.clone().into()),
+            Status::NotRepository => {
+                notice(self.text(
+                    "Turn diffs are unavailable because this project is not a git repository.",
+                ))
+            }
+            Status::Ready if panel.files.is_empty() && !panel.truncated => {
+                notice(self.text("No net changes in this selection."))
             }
             Status::Ready => {
-                let mut file_list = div()
-                    .id("diff-file-list")
-                    .flex_none()
-                    .max_h(px(140.0))
-                    .overflow_y_scroll()
-                    .py(px(4.0))
-                    .border_b_1()
-                    .border_color(palette.border);
-                for (ix, (path, additions, deletions)) in panel.files.iter().enumerate() {
-                    let target = path.clone();
-                    file_list = file_list.child(
+                let checkpoints = panel
+                    .request()
+                    .is_none_or(|request| request.reads_checkpoints());
+                let cut = if checkpoints {
+                    "This preview exceeds the size limit. Changes shown are incomplete."
+                } else {
+                    "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes."
+                };
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .when(panel.truncated, |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .px(px(10.0))
+                                .py(px(4.0))
+                                .text_xs()
+                                .bg(palette.warning_surface)
+                                .text_color(palette.warning)
+                                .child(self.text(cut)),
+                        )
+                    })
+                    .child(
                         div()
-                            .id(("diff-file", ix))
+                            .flex_1()
+                            .min_h_0()
                             .flex()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .px(px(10.0))
-                            .py(px(2.0))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(palette.row_hover))
-                            .text_xs()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let path = target.clone();
-                                this.right_panel
-                                    .diff
-                                    .state
-                                    .update(cx, |s, cx| s.scroll_to_file(&path, cx));
-                            }))
                             .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family("monospace")
-                                    .text_color(palette.foreground)
-                                    .child(path.clone()),
+                                div().flex_1().min_w_0().h_full().child(
+                                    Diff::new(&panel.state)
+                                        .soft_wrap(panel.wraps(&self.prefs))
+                                        .size_full(),
+                                ),
                             )
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .flex()
-                                    .gap(px(6.0))
-                                    .child(
-                                        div()
-                                            .text_color(palette.success)
-                                            .child(SharedString::from(format!("+{additions}"))),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_color(palette.error)
-                                            .child(SharedString::from(format!("−{deletions}"))),
-                                    ),
-                            ),
-                    );
-                }
-                let mut col = div().flex_1().min_h_0().flex().flex_col().child(file_list);
-                if panel.truncated {
-                    col = col.child(
-                        div()
-                            .flex_none()
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .text_xs()
-                            .bg(palette.warning_surface)
-                            .text_color(palette.warning)
-                            .child(SharedString::from(
-                                self.i18n
-                                    .tr("This preview exceeds the size limit. Changes shown are incomplete.")
-                                    .to_owned(),
-                            )),
-                    );
-                }
-                col.child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .child(Diff::new(&panel.state).size_full()),
-                )
-                .into_any_element()
+                            .when(self.prefs.diff_file_tree_open, |d| {
+                                d.child(self.render_diff_tree(palette, cx))
+                            }),
+                    )
+                    .into_any_element()
             }
         };
 
@@ -451,45 +590,9 @@ impl P0App {
             .min_h_0()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .child(div().flex_1().min_w_0().child(sources))
-                    .child(
-                        div()
-                            .id("diff-refresh")
-                            .flex_none()
-                            .px(px(10.0))
-                            .cursor_pointer()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(palette.muted_foreground)
-                            .hover(|s| s.text_color(palette.foreground))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.load_diff(true, cx);
-                                cx.notify();
-                            }))
-                            .child("↻"),
-                    ),
-            )
+            .child(toolbar)
             .child(body)
     }
-}
-
-/// Parses a patch, accepting a tail cut at the server's size limit.
-fn parse_patch(patch: &str) -> Result<(Vec<DiffFile>, bool), String> {
-    let (body, truncated) = match patch.strip_suffix(CHECKPOINT_DIFF_TRUNCATED_MARKER) {
-        Some(body) => (body, true),
-        None => (patch, false),
-    };
-    if body.trim().is_empty() {
-        return Ok((Vec::new(), truncated));
-    }
-    DiffFile::parse_with(body, DiffParseOptions::new().truncated_hunks(truncated))
-        .map(|files| (files, truncated))
-        .map_err(|err| err.to_string())
 }
 
 #[cfg(test)]
@@ -526,14 +629,23 @@ mod tests {
     }
 
     #[test]
-    fn parses_truncated_patch() {
-        let patch = format!(
-            "diff --git a/x.rs b/x.rs\n--- a/x.rs\n+++ b/x.rs\n@@ -1,3 +1,3 @@\n-a\n+b\n{CHECKPOINT_DIFF_TRUNCATED_MARKER}"
+    fn a_source_follows_the_turns_there_are() {
+        let turns = turn_summaries(&[
+            checkpoint(Some(1), Some("r1"), 2),
+            checkpoint(Some(2), Some("r2"), 5),
+        ]);
+        let of = |source: DiffSource, turns: &[TurnSummary]| resolve(&source, Some("dev"), turns);
+        assert_eq!(of(DiffSource::Latest, &turns), Some(Request::Turn(2)));
+        assert_eq!(of(DiffSource::Latest, &[]), Some(Request::WorkingTree));
+        assert_eq!(of(DiffSource::Turn(1), &turns), Some(Request::Turn(1)));
+        assert_eq!(of(DiffSource::Turn(7), &turns), Some(Request::Turn(2)));
+        assert_eq!(of(DiffSource::Turn(7), &[]), Some(Request::Turn(7)));
+        assert_eq!(of(DiffSource::AllTurns, &[]), None);
+        assert_eq!(
+            of(DiffSource::Branch, &turns),
+            Some(Request::Branch {
+                base: Some("dev".into())
+            })
         );
-        let (files, truncated) = parse_patch(&patch).unwrap();
-        assert!(truncated);
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].additions(), 1);
-        assert!(parse_patch("").unwrap().0.is_empty());
     }
 }

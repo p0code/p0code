@@ -54,6 +54,7 @@ impl P0App {
         panel.open = !(panel.open && panel.tab == tab);
         panel.tab = tab;
         self.sync_right_panel();
+        self.right_panel.diff.reopened();
         cx.notify();
     }
 
@@ -62,6 +63,7 @@ impl P0App {
         self.right_panel.open = true;
         self.right_panel.tab = tab;
         self.sync_right_panel();
+        self.right_panel.diff.reopened();
         cx.notify();
     }
 

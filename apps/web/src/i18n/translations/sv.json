@@ -8808,6 +8808,7 @@
   "b3ba9ecf69f92867": "Reläet återansluter. Gäster kan öppna en länk när det är anslutet.",
   "42efff612d3c7c42": "Servern har ingen webbapp, så en gäst skulle se ett fel. Bygg den med `vp run --filter p0 build` och starta om.",
   "44d0601231eff5d7": "Den här tråden kan inte delas.",
+  "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
   "73ea724d46b688d0": "Sidofältet visas",
   "1ed74c01ee24f8c4": "Sidofältet är dolt",
   "6df8a4887307f8cb": "För stor för att kopiera.",
@@ -22370,6 +22371,7 @@
   "47b0ec14afc8d78e": ", misslyckades",
   "d65c42826207b5ea": ", klar",
   "ed6d7d499e49f776": ", arbetar",
+  "5d951bbad16901a1": "Fäst",
   "e2d530b6975f1016": "Stäng meddelandet om leverantörsuppdatering",
   "3cef7762c22f5fb1": "Stäng tills leverantörsstatusen ändras",
   "0d3c18666db35887": ["Gruppåtgärder för ", ["name"]],
@@ -22433,7 +22435,6 @@
       }
     ]
   ],
-  "5d951bbad16901a1": "Fäst",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -22456,6 +22457,7 @@
     }
   ],
   "4b53176b7af3d87a": "Snooza tråd",
+  "4851fe12e61ec84b": "Stäng aviseringen Väckt",
   "9f20632581a1de90": "Fäst",
   "fcd14f3717170dae": "Lossa",
   "8e800a9dfe7f9487": "Markera som klar",
@@ -22463,7 +22465,6 @@
   "5c3e33c17a1c7cf2": "Väck",
   "f8fec76a8dea38d4": "Ej skickat utkast",
   "b0b811c800c8af57": "Lossa tråd",
-  "4851fe12e61ec84b": "Stäng aviseringen Väckt",
   "4fca00950ff1db87": "Genererar om titeln",
   "467c8192b9726ba6": "Markera tråden som ej klar",
   "9e8470dfcf1004d6": "Markera tråden som klar",

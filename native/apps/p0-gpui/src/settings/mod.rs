@@ -270,6 +270,10 @@ pub struct LocalPrefs {
     pub diff_files_collapsed: bool,
     #[serde(default = "default_red_green")]
     pub diff_color_scheme: String,
+    /// The web's `wordWrap`; the diff toolbar overrides it until the app closes.
+    pub word_wrap: bool,
+    /// The file tree beside a diff is open (the web keeps it in browser storage).
+    pub diff_file_tree_open: bool,
     #[serde(default = "default_true")]
     pub proactive_panels_enabled: bool,
     #[serde(default = "default_true")]
@@ -320,9 +324,11 @@ impl Default for LocalPrefs {
             tool_call_visibility: default_show_all(),
             show_skills_in_slash_menu: true,
             diff_layout: default_stacked(),
-            diff_ignore_whitespace: false,
-            diff_files_collapsed: false,
+            diff_ignore_whitespace: true,
+            diff_files_collapsed: true,
             diff_color_scheme: default_red_green(),
+            word_wrap: true,
+            diff_file_tree_open: false,
             proactive_panels_enabled: true,
             pull_request_links_open_in_app: true,
             panel_animation_duration_ms: None,
@@ -375,6 +381,7 @@ impl LocalPrefs {
             snoozed_expanded: fresh.snoozed_expanded,
             hidden_expanded: fresh.hidden_expanded,
             working_expanded: fresh.working_expanded,
+            diff_file_tree_open: fresh.diff_file_tree_open,
             onboarding_completed_at: fresh.onboarding_completed_at,
             last_thread_id: fresh.last_thread_id,
             // These count what this home's server set.

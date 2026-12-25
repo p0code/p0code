@@ -925,9 +925,9 @@ impl P0App {
         let lang = language.unwrap_or("").trim().to_owned();
         let code = code.strip_suffix('\n').unwrap_or(code);
         let header_fg = palette.foreground.opacity(0.72);
-        // Wrapping is on by default, like the web's word wrap preference.
+        // The block's own button turns the word wrap setting around.
         let unwrap_key = format!("nowrap:{id}");
-        let wrapped = !self.expanded_items.contains(&unwrap_key);
+        let wrapped = self.prefs.word_wrap != self.expanded_items.contains(&unwrap_key);
         let mut pre = div()
             .id(SharedString::from(format!("code-{id}")))
             .px(px(14.4))

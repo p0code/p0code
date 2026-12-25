@@ -8719,6 +8719,7 @@
   "b3ba9ecf69f92867": "The relay is reconnecting. Guests can open a link once it is connected.",
   "42efff612d3c7c42": "This server has no web app, so a guest would see an error. Build it with `vp run --filter p0 build` and restart.",
   "44d0601231eff5d7": "This thread cannot be shared.",
+  "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
   "73ea724d46b688d0": "Sidebar shown",
   "1ed74c01ee24f8c4": "Sidebar hidden",
   "6df8a4887307f8cb": "Too large to copy.",
@@ -22219,6 +22220,7 @@
   "47b0ec14afc8d78e": ", failed",
   "d65c42826207b5ea": ", done",
   "ed6d7d499e49f776": ", working",
+  "5d951bbad16901a1": "Pinned",
   "e2d530b6975f1016": "Dismiss provider update notice",
   "3cef7762c22f5fb1": "Dismiss until provider status changes",
   "0d3c18666db35887": ["Group actions for ", ["name"]],
@@ -22282,7 +22284,6 @@
       }
     ]
   ],
-  "5d951bbad16901a1": "Pinned",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -22305,6 +22306,7 @@
     }
   ],
   "4b53176b7af3d87a": "Snooze thread",
+  "4851fe12e61ec84b": "Dismiss Woke notification",
   "9f20632581a1de90": "Pin",
   "fcd14f3717170dae": "Unpin",
   "8e800a9dfe7f9487": "Settle",
@@ -22312,7 +22314,6 @@
   "5c3e33c17a1c7cf2": "Wake",
   "f8fec76a8dea38d4": "Unsent draft",
   "b0b811c800c8af57": "Unpin thread",
-  "4851fe12e61ec84b": "Dismiss Woke notification",
   "4fca00950ff1db87": "Regenerating title",
   "467c8192b9726ba6": "Un-settle thread",
   "9e8470dfcf1004d6": "Settle thread",

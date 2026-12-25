@@ -8886,6 +8886,7 @@
   "b3ba9ecf69f92867": "Le relais se reconnecte. Les invités pourront ouvrir un lien une fois connecté.",
   "42efff612d3c7c42": "Ce serveur n'a pas d'app web, un invité verrait donc une erreur. Compilez-la avec `vp run --filter p0 build` puis redémarrez.",
   "44d0601231eff5d7": "Ce fil ne peut pas être partagé.",
+  "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
   "73ea724d46b688d0": "Barre latérale affichée",
   "1ed74c01ee24f8c4": "Barre latérale masquée",
   "6df8a4887307f8cb": "Trop volumineux pour être copié.",
@@ -22558,6 +22559,7 @@
   "47b0ec14afc8d78e": ", en échec",
   "d65c42826207b5ea": ", terminé",
   "ed6d7d499e49f776": ", en cours",
+  "5d951bbad16901a1": "Épinglés",
   "e2d530b6975f1016": "Ignorer l’avis de mise à jour du fournisseur",
   "3cef7762c22f5fb1": "Ignorer jusqu’au prochain changement de statut du fournisseur",
   "0d3c18666db35887": ["Actions du groupe ", ["name"]],
@@ -22621,7 +22623,6 @@
       }
     ]
   ],
-  "5d951bbad16901a1": "Épinglés",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -22644,6 +22645,7 @@
     }
   ],
   "4b53176b7af3d87a": "Reporter le fil",
+  "4851fe12e61ec84b": "Ignorer la notification Réveillé",
   "9f20632581a1de90": "Épingler",
   "fcd14f3717170dae": "Désépingler",
   "8e800a9dfe7f9487": "Clore",
@@ -22651,7 +22653,6 @@
   "5c3e33c17a1c7cf2": "Réveiller",
   "f8fec76a8dea38d4": "Brouillon non envoyé",
   "b0b811c800c8af57": "Désépingler le fil",
-  "4851fe12e61ec84b": "Ignorer la notification Réveillé",
   "4fca00950ff1db87": "Régénération du titre",
   "467c8192b9726ba6": "Rouvrir le fil",
   "9e8470dfcf1004d6": "Clore le fil",

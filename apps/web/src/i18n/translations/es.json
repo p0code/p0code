@@ -8844,6 +8844,7 @@
   "b3ba9ecf69f92867": "El relay se está reconectando. Los invitados podrán abrir un enlace cuando esté conectado.",
   "42efff612d3c7c42": "Este servidor no tiene app web, así que un invitado vería un error. Compílala con `vp run --filter p0 build` y reinicia.",
   "44d0601231eff5d7": "Este hilo no se puede compartir.",
+  "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
   "73ea724d46b688d0": "Barra lateral visible",
   "1ed74c01ee24f8c4": "Barra lateral oculta",
   "6df8a4887307f8cb": "Demasiado grande para copiarlo.",
@@ -22456,6 +22457,7 @@
   "47b0ec14afc8d78e": ", con errores",
   "d65c42826207b5ea": ", terminado",
   "ed6d7d499e49f776": ", en curso",
+  "5d951bbad16901a1": "Fijados",
   "e2d530b6975f1016": "Descartar aviso de actualización del proveedor",
   "3cef7762c22f5fb1": "Descartar hasta que cambie el estado del proveedor",
   "0d3c18666db35887": ["Acciones del grupo ", ["name"]],
@@ -22519,7 +22521,6 @@
       }
     ]
   ],
-  "5d951bbad16901a1": "Fijados",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -22542,6 +22543,7 @@
     }
   ],
   "4b53176b7af3d87a": "Posponer hilo",
+  "4851fe12e61ec84b": "Descartar notificación de reactivación",
   "9f20632581a1de90": "Fijar",
   "fcd14f3717170dae": "Desfijar",
   "8e800a9dfe7f9487": "Resolver",
@@ -22549,7 +22551,6 @@
   "5c3e33c17a1c7cf2": "Reactivar",
   "f8fec76a8dea38d4": "Borrador sin enviar",
   "b0b811c800c8af57": "Desfijar hilo",
-  "4851fe12e61ec84b": "Descartar notificación de reactivación",
   "4fca00950ff1db87": "Regenerando título",
   "467c8192b9726ba6": "Quitar hilo de resueltos",
   "9e8470dfcf1004d6": "Resolver hilo",
