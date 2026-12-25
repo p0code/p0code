@@ -11,6 +11,7 @@ pub const RPC_AGENT_SESSIONS_IMPORT: &str = "agentSessions.import";
 pub const RPC_PROJECTS_SEARCH_ENTRIES: &str = "projects.searchEntries";
 pub const RPC_PROJECTS_READ_FILE: &str = "projects.readFile";
 pub const RPC_REVIEW_GET_DIFF_PREVIEW: &str = "review.getDiffPreview";
+pub const RPC_REVIEW_GET_BRANCH_COMMITS: &str = "review.getBranchCommits";
 pub const RPC_ATTACHMENTS_CREATE_UPLOAD_URL: &str = "attachments.createUploadUrl";
 pub const RPC_ASSETS_CREATE_URL: &str = "assets.createUrl";
 pub const RPC_VCS_LIST_REFS: &str = "vcs.listRefs";
@@ -84,35 +85,102 @@ pub struct ReadFileResult {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum DiffSourceKind {
-    #[serde(rename = "working-tree")]
     WorkingTree,
-    #[serde(rename = "branch-range")]
     BranchRange,
+    /// Only names a file's source; a whole commit is asked for by its `commit_sha`.
+    Commit,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DiffPreviewInput {
     pub cwd: String,
-    #[serde(rename = "sourceKind")]
-    pub source_kind: DiffSourceKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit_sha: Option<String>,
+    pub ignore_whitespace: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_kind: Option<DiffSourceKind>,
+    /// Asks for one file, whose patch has a much larger size limit than a whole preview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<DiffPreviewFile>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffPreviewFile {
+    pub path: String,
+    /// Required on the wire, `null` when the file was not renamed.
+    pub previous_path: Option<String>,
+    pub source_kind: DiffSourceKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change_type: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffFileStat {
+    pub path: String,
+    #[serde(default)]
+    pub previous_path: Option<String>,
+    #[serde(default)]
+    pub change_type: Option<String>,
+    pub additions: u64,
+    pub deletions: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DiffPreviewSource {
     pub id: String,
+    pub kind: DiffSourceKind,
     #[serde(default)]
-    pub title: String,
+    pub commit_subject: Option<String>,
+    #[serde(default)]
+    pub base_ref: Option<String>,
+    #[serde(default)]
+    pub head_ref: Option<String>,
+    #[serde(default)]
+    pub merge_base: Option<String>,
     #[serde(default)]
     pub diff: String,
     #[serde(default)]
     pub truncated: bool,
+    /// Every changed file, also those a truncated `diff` leaves out.
+    #[serde(default)]
+    pub files: Vec<DiffFileStat>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct DiffPreviewResult {
     #[serde(default)]
     pub sources: Vec<DiffPreviewSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchCommitsInput {
+    pub cwd: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_ref: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BranchCommit {
+    pub sha: String,
+    pub subject: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BranchCommitsResult {
+    pub commits: Vec<BranchCommit>,
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
