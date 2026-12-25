@@ -201,12 +201,7 @@ interface RightPanelStoreState {
     request:
       | Extract<RightPanelSurface, { kind: "pull-request" }>
       | (Extract<RightPanelSurface, { kind: "pull-requests" }> & { key?: string })
-      | {
-          kind: "subagents";
-          key: string;
-          /** The active thread tab shows no composer (read-only, or hidden by a pop-out), so it yields like any other tab. */
-          activeThreadYields?: boolean;
-        }
+      | { kind: "subagents"; key: string }
       | { kind: "diff"; turnId: RunId },
     expectedUserActionRevision: number,
     activateExisting?: boolean,
@@ -1095,15 +1090,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             opened =
               (state.userActionRevisionByThreadKey[threadKey] ?? 0) ===
                 expectedUserActionRevision && !alreadyInSurfaces;
-            // Activating would unmount a side thread's composer mid-keystroke, so the tab joins behind it.
-            const activate =
-              request.activeThreadYields === true ||
-              !current.isOpen ||
-              current.surfaces.find((entry) => entry.id === current.activeSurfaceId)?.kind !==
-                "thread";
             // Record the union of offered ids even when refused, so an omitted child shrinking the key does not reopen.
             return automaticUpdate(state, threadKey, (thread) => ({
-              ...(opened ? upsertSurface(thread, singletonSurface("subagents"), activate) : thread),
+              ...(opened ? upsertSurface(thread, singletonSurface("subagents")) : thread),
               proactiveSubagentsKey: mergeSubagentsKeys(thread.proactiveSubagentsKey, request.key),
             }));
           }
