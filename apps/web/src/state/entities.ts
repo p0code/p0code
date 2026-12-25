@@ -237,6 +237,13 @@ export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThr
   );
 }
 
+/** The shell a thread row shows: held through streaming ticks, current on opens and shown times. */
+export function useSteadyThreadShell(ref: ScopedThreadRef | null): EnvironmentThreadShell | null {
+  return useAtomValue(
+    ref === null ? EMPTY_THREAD_SHELL_ATOM : environmentThreadShells.steadyThreadShellAtom(ref),
+  );
+}
+
 /** Every thread shell, held through streaming ticks, and recorded opens unless `followOpens`. */
 export function useQuietThreadShells(followOpens = false): ReadonlyArray<EnvironmentThreadShell> {
   return useAtomValue(
