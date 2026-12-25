@@ -2736,6 +2736,8 @@ export const layerWsRpc = (
               : {}),
           }).pipe(
             // Before the dispatch: a socket that closes while the hold is stored must still end it.
+            // Kept until the socket closes: commands overlap, so a finished edit could drop the entry
+            // of the next one. A leftover entry ends nothing, as only the holder may release.
             Effect.andThen(
               command.type === "queued-run.edit-hold" && command.held
                 ? Ref.update(editHolds, (holds) =>
@@ -2766,24 +2768,6 @@ export const layerWsRpc = (
                   ),
                 )
                 .pipe(
-                  Effect.tap((result) =>
-                    !("replayed" in result && result.replayed) &&
-                    // A start can be put off, which leaves the message held.
-                    ((command.type === "queued-run.edit-hold" && !command.held) ||
-                      command.type === "queued-run.edit" ||
-                      command.type === "queued-run.cancel" ||
-                      command.type === "queued-message.promote-to-steer")
-                      ? Ref.update(editHolds, (holds) => {
-                          const next = new Map(holds);
-                          next.delete(
-                            command.type === "queued-message.promote-to-steer"
-                              ? command.queuedRunId
-                              : command.runId,
-                          );
-                          return next;
-                        })
-                      : Effect.void,
-                  ),
                   Effect.map((result) => ({ sequence: result.sequence })),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;

@@ -1418,9 +1418,16 @@ it.effect.each(["save", "cancel", "restart"] as const)(
         yield* worker.drain();
         yield* orchestrator.resumeQueuedRuns;
         // An accepted start that is sent again must not take the message from its editor.
+        yield* sql`
+          INSERT INTO orchestration_command_receipts (command_id, aggregate_kind, aggregate_id,
+            command_type, accepted_at, result_sequence, status)
+          SELECT 'start', aggregate_kind, aggregate_id, 'queued-run.start', accepted_at,
+            result_sequence, status
+          FROM orchestration_command_receipts WHERE command_id = 'hold'
+        `;
         yield* orchestrator.dispatch({
           type: "queued-run.start",
-          commandId: CommandId.make("hold"),
+          commandId: CommandId.make("start"),
           threadId,
           runId: queued.id,
         });
