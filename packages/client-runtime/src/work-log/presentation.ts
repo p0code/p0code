@@ -848,14 +848,50 @@ function summarizedSteps(
   return steps.length > 0 ? steps : entries;
 }
 
+interface ToolGroupSummary {
+  readonly summary: string;
+  readonly hasFailure: boolean;
+}
+
+// Keyed by the group's first entry. Timelines rebuild every row on each tool update, but only the
+// group that changed gets new entries.
+const toolGroupSummaries = new WeakMap<
+  WorkLogPresentationEntry,
+  {
+    readonly entries: ReadonlyArray<WorkLogPresentationEntry>;
+    readonly resolve: M;
+    readonly locale: string | undefined;
+    readonly result: ToolGroupSummary;
+  }
+>();
+
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
   resolve: M = mFallback,
   locale?: string,
-): {
-  summary: string;
-  hasFailure: boolean;
-} {
+): ToolGroupSummary {
+  const first = entries[0];
+  if (first === undefined) return buildToolGroupSummary(entries, resolve, locale);
+  const cached = toolGroupSummaries.get(first);
+  if (
+    cached !== undefined &&
+    cached.resolve === resolve &&
+    cached.locale === locale &&
+    cached.entries.length === entries.length &&
+    cached.entries.every((entry, index) => entry === entries[index])
+  ) {
+    return cached.result;
+  }
+  const result = Object.freeze(buildToolGroupSummary(entries, resolve, locale));
+  toolGroupSummaries.set(first, { entries: [...entries], resolve, locale, result });
+  return result;
+}
+
+function buildToolGroupSummary(
+  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  resolve: M,
+  locale: string | undefined,
+): ToolGroupSummary {
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) {
     return {
