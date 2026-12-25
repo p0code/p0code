@@ -8,6 +8,8 @@ report=$1
 limit=${LIMIT:-150}
 state=.github/upstream-sync-base
 queue=.github/upstream-sync-conflicts
+# "<sha> <reason>" lines: commits left out by hand. Delete a line and cherry-pick the commit to take it.
+skip=.github/upstream-sync-skip
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -22,6 +24,7 @@ git log --format=%s >"$subjects"
 
 pick_commit() {
   local commit=$1 subject line files
+  if [ -f "$skip" ] && grep -q "^$commit " "$skip"; then return 0; fi
   subject=$(git log -1 --format=%s "$commit")
   # "owner/repo#123" would post a backlink on every upstream PR listed, so spell it without the "#".
   line="- ${commit:0:10} ${subject//(#/(upstream PR }"
@@ -81,6 +84,9 @@ for commit in $(git rev-list --reverse --first-parent --no-merges "$base..$upstr
   pick_commit "$commit"
 done
 
+touch "$work/skipped"
+if [ -f "$skip" ]; then sed 's/^\(.\{10\}\)[0-9a-f]* /- \1 /' "$skip" >"$work/skipped"; fi
+
 section() {
   printf '\n## %s (%s)\n\n' "$1" "$(wc -l <"$2" | tr -d ' ')"
   head -n 200 "$2"
@@ -92,6 +98,7 @@ section() {
   section "Picked" "$picked"
   section "Conflicted, not included" "$conflicts"
   section "Needs a hand" "$manual"
+  section "Left out by hand" "$work/skipped"
   section "Not fixes (features and chores), not tried" "$other"
   echo
   echo "Opened by the upstream sync automation."
