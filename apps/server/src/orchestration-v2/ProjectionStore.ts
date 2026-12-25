@@ -4133,9 +4133,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ORDER BY recent_run.ordinal DESC
                   LIMIT ${THREAD_HISTORY_MAX_RAW_TURNS + 2}
                 ), turn_anchors AS (
-                  SELECT ordinal, payload_json
+                  SELECT ordinal, created_by
                   FROM (
-                    SELECT ordinal, payload_json
+                    SELECT ordinal, json_extract(payload_json, '$.createdBy') AS created_by
                     FROM eligible
                     WHERE type = 'user_message'
                       AND json_extract(payload_json, '$.inputIntent') IN ('turn_start', 'queued_turn')
@@ -4150,7 +4150,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ), user_anchors AS (
                   SELECT ordinal
                   FROM turn_anchors
-                  WHERE json_extract(payload_json, '$.createdBy') = 'user'
+                  WHERE created_by = 'user'
                   ORDER BY ordinal DESC
                   LIMIT ${(window.userTurnLimit ?? 0) + 2}
                 ), boundary AS (
