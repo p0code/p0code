@@ -71,6 +71,9 @@ const decodeHistoryPage = Schema.decodeUnknownEffect(
 const decodeItem = Schema.decodeUnknownEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 const decodeRefusal = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }));
 
+/** Later deltas may build on an item that could not be read, so the stream starts over without them. */
+class UnreadableItem extends Schema.TaggedError<UnreadableItem>()("UnreadableItem", {}) {}
+
 const unreachable = (label: string, cause?: unknown) =>
   new PeerLinkThreadReadError({
     reason: "unreachable",
@@ -239,13 +242,15 @@ const make = Effect.gen(function* () {
       Effect.scoped,
     );
 
-  const subscribe: PeerThreadRelay["Service"]["subscribe"] = (input) =>
-    Stream.unwrap(
+  const subscribe: PeerThreadRelay["Service"]["subscribe"] = (input) => {
+    const textDeltas = input.acceptTextDeltas === true;
+    return Stream.unwrap(
       profileSettings.subscribeChanges.pipe(
         Effect.flatMap((changes) =>
           open(input, PEER_LINK_THREAD_STREAM_ROUTE, {
             ...(input.acceptCompactTurnItems === true ? { compactTurnItems: "1" } : {}),
             ...(input.acceptDedupedBodies === true ? { dedupeBodies: "1" } : {}),
+            ...(textDeltas ? { textDeltas: "1" } : {}),
             compactIds: "1",
           }).pipe(
             Effect.map(({ label, response }) =>
@@ -256,17 +261,20 @@ const make = Effect.gen(function* () {
                 }),
                 Stream.decodeText,
                 Stream.pipeThroughChannel(Sse.decode()),
-                // An item this version cannot read is skipped, as the owner's own client skips it.
-                // That includes an event type from a newer peer, which cannot be encoded again.
-                Stream.filterMap((event) => {
-                  const item = decodeStreamItem(event.data);
-                  return Option.isSome(item) && item.value.kind !== "unknown-event"
-                    ? Result.succeed(item.value)
-                    : Result.failVoid;
-                }),
                 Stream.mapError((error) =>
                   error._tag === "PeerLinkThreadReadError" ? error : unreachable(label, error),
                 ),
+                // An item this version cannot read is skipped, as the owner's own client skips it.
+                // That includes an event type from a newer peer, which cannot be encoded again.
+                Stream.filterMapEffect((event) => {
+                  const item = decodeStreamItem(event.data);
+                  if (Option.isNone(item) && textDeltas) return new UnreadableItem();
+                  return Effect.succeed(
+                    Option.isSome(item) && item.value.kind !== "unknown-event"
+                      ? Result.succeed(item.value)
+                      : Result.failVoid,
+                  );
+                }),
                 Stream.interruptWhen(
                   changes.pipe(
                     Stream.filter(
@@ -292,7 +300,11 @@ const make = Effect.gen(function* () {
           ),
         ),
       ),
-    ).pipe(Stream.withSpan("PeerThreadRelay.subscribe"));
+    ).pipe(
+      Stream.catchTag("UnreadableItem", () => subscribe({ ...input, acceptTextDeltas: false })),
+      Stream.withSpan("PeerThreadRelay.subscribe"),
+    );
+  };
 
   return PeerThreadRelay.of({
     subscribe,
