@@ -15,8 +15,8 @@ use std::time::Duration;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, Hsla, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ListOffset, ParentElement as _, Pixels, SharedString,
+    AnyElement, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ListOffset, ParentElement as _, Pixels, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextLayout, TextRun, Window,
     canvas, div, px, rgb,
 };
@@ -367,13 +367,16 @@ impl P0App {
         }
         let placeholder = self.i18n.tr("Find in thread").to_owned();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-        let sub = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
-            match event {
-                InputEvent::Change => this.find_query_changed(window, cx),
-                InputEvent::PressEnter { shift, .. } => this.step_find(!shift, window, cx),
-                _ => {}
-            }
-        });
+        let sub =
+            cx.subscribe_in(
+                &input,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => this.find_query_changed(window, cx),
+                    InputEvent::PressEnter { shift, .. } => this.step_find(!shift, window, cx),
+                    _ => {}
+                },
+            );
         input.update(cx, |input, cx| input.focus(window, cx));
         self.find = Some(FindBar {
             input,
@@ -421,7 +424,6 @@ impl P0App {
         find.needle = query;
         find.counts.clear();
         find.found.clear();
-        find.seek = None;
         self.count_matches();
         if let Some(find) = self.find.as_mut() {
             find.active = first_from(&find.found, find.from);
@@ -574,13 +576,19 @@ impl P0App {
     /// One step of a jump. Rows are only measured once drawn, so a match deep in a long answer
     /// takes a few frames: its row, then its place in it.
     fn settle_seek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((seek, probe)) = self
-            .find
-            .as_mut()
-            .and_then(|find| Some((find.seek.take()?, find.probe.take())))
-        else {
+        let Some(find) = self.find.as_mut() else {
             return;
         };
+        let (Some(seek), probe) = (find.seek.take(), find.probe.take()) else {
+            return;
+        };
+        // The query may have changed since the jump began.
+        if find
+            .current()
+            .is_none_or(|(f, _)| f.item_id != seek.item_id)
+        {
+            return;
+        }
         let row = self
             .feed
             .display()
@@ -711,7 +719,9 @@ impl P0App {
         let bar = div()
             .id("thread-find")
             .role(gpui_kit::Role::Search)
-            .aria_label(SharedString::from(self.i18n.tr("Find in thread").to_owned()))
+            .aria_label(SharedString::from(
+                self.i18n.tr("Find in thread").to_owned(),
+            ))
             .absolute()
             .top(px(12.0))
             .right(px(12.0))
@@ -787,7 +797,12 @@ fn in_view(y: f32, (top, height): (f32, f32)) -> bool {
 /// The row to put at the top of the feed and how far into it, so that a match `within` px down
 /// `row` ends up a third down the feed. `before` is the height of the row above, which is
 /// brought in first when the match needs room there.
-fn scroll_target(row: usize, within: Option<f32>, before: Option<f32>, height: f32) -> (usize, f32) {
+fn scroll_target(
+    row: usize,
+    within: Option<f32>,
+    before: Option<f32>,
+    height: f32,
+) -> (usize, f32) {
     let Some(within) = within else {
         return (row, 0.0);
     };
@@ -795,7 +810,10 @@ fn scroll_target(row: usize, within: Option<f32>, before: Option<f32>, height: f
     if start >= 0.0 || row == 0 {
         return (row, start.max(0.0));
     }
-    (row - 1, before.map_or(0.0, |before| (before + start).max(0.0)))
+    (
+        row - 1,
+        before.map_or(0.0, |before| (before + start).max(0.0)),
+    )
 }
 
 #[cfg(test)]
@@ -816,7 +834,10 @@ mod tests {
     #[test]
     fn matches_ignore_case_and_do_not_overlap() {
         assert_eq!(matches("aAaa b", &needle(" AA ")), [0..2, 2..4]);
-        assert_eq!(matches("對話中尋找，再尋找", &needle("尋找")), [9..15, 21..27]);
+        assert_eq!(
+            matches("對話中尋找，再尋找", &needle("尋找")),
+            [9..15, 21..27]
+        );
         // "İ" lowercases to two characters; a match must not end inside it.
         assert!(matches("İ", &needle("i")).is_empty());
         assert!(matches("abc", &needle("  ")).is_empty());
