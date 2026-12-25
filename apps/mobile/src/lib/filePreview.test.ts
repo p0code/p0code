@@ -703,19 +703,17 @@ describe("ThreadFeed", () => {
     }
   });
 
-  it("opens a tapped workspace image on its own gallery page, in message order", async () => {
+  it("opens a tapped image of a streaming reply on its own gallery page, in message order", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
-      await act(async () =>
-        root.render(
-          createElement(
-            ThreadFeed,
-            feedProps({ feed: [reply("message-1", "![Red](./red.png)\n\n![Blue](./blue.png)")] }),
-          ),
-        ),
-      );
+      const render = (text: string) =>
+        act(async () =>
+          root.render(createElement(ThreadFeed, feedProps({ feed: [reply("message-1", text)] }))),
+        );
+      await render("![Red](./red.png)");
+      await render("![Red](./red.png)\n\n![Blue](./blue.png)");
       await act(async () =>
         container.querySelector<HTMLButtonElement>(`[aria-label="Red"]`)!.click(),
       );

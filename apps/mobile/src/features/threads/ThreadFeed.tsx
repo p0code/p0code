@@ -169,7 +169,11 @@ import {
 import Animated, { FadeIn, FadeInDown, type SharedValue } from "react-native-reanimated";
 import { useResolveClassNames } from "uniwind";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
-import { FilePreviewGallery, useFilePreviewGallery } from "../../components/ui/FilePreviewGallery";
+import {
+  FilePreviewGallery,
+  useFilePreviewGallery,
+  type FilePreviewGroup,
+} from "../../components/ui/FilePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { useReduceMotionEnabled } from "../../lib/appState";
@@ -5527,6 +5531,21 @@ function ThreadFeedLoadEarlierControl(props: ThreadFeedHistoryControls) {
   );
 }
 
+const NO_PREVIEW_IMAGES: FilePreviewGroup = [];
+
+/** Listing a message's images parses its whole markdown, too slow to repeat as the reply streams. */
+function lazyMessageImages(
+  entry: Extract<ThreadFeedRow, { readonly type: "message" }>,
+  context: Parameters<typeof messageImageGallery>[1],
+): FilePreviewGroup {
+  let images: ReturnType<typeof messageImageGallery> | null = null;
+  return () =>
+    (images ??= [
+      ...messageImageGallery(entry.message, context),
+      ...composerImageGallery(entry.pendingMessage?.attachments ?? [], context.environmentId),
+    ]);
+}
+
 function MessageImageGalleryScope(props: {
   entry: ThreadFeedRow;
   environmentId: EnvironmentId;
@@ -5537,10 +5556,7 @@ function MessageImageGalleryScope(props: {
   const { entry, environmentId, threadId, workspaceRoot } = props;
   const images =
     entry.type === "message"
-      ? [
-          ...messageImageGallery(entry.message, { environmentId, threadId, workspaceRoot }),
-          ...composerImageGallery(entry.pendingMessage?.attachments ?? [], environmentId),
-        ]
-      : [];
+      ? lazyMessageImages(entry, { environmentId, threadId, workspaceRoot })
+      : NO_PREVIEW_IMAGES;
   return <FilePreviewGallery value={images}>{props.children}</FilePreviewGallery>;
 }
