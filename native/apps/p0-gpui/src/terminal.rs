@@ -59,8 +59,14 @@ impl TerminalShared {
     }
 
     fn feed(&mut self, data: &str) {
+        let selected = self.selected_text();
         self.input.feed(data);
         self.engine.feed(data.as_bytes());
+        // A selection is a place on the screen: output that moved its text must not leave other
+        // text highlighted, and copied, in its stead.
+        if self.selected_text() != selected {
+            self.clear_selection();
+        }
     }
 
     /// Stops for good, saying why.

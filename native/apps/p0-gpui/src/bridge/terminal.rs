@@ -99,12 +99,10 @@ impl AppBridge {
                 let mut state = sessions.lock().unwrap();
                 match event["type"].as_str() {
                     Some("snapshot") => {
-                        state.ids = event["terminals"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(id)
-                            .collect();
+                        // Added to, not replaced: a restarted server lists none of the terminals
+                        // that attaching again is about to bring back.
+                        let listed = event["terminals"].as_array().into_iter().flatten();
+                        state.ids.extend(listed.filter_map(id));
                         state.ready = true;
                         state.unavailable = false;
                     }

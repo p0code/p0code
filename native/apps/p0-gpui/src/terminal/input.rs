@@ -4,7 +4,6 @@ use p0_terminal::ScreenSnapshot;
 
 // TerminalEngine only exposes application cursor mode. Keep DECSET/DECRST state
 // across stream boundaries, including when the snapshot ends inside a CSI.
-#[derive(Default)]
 pub(super) struct InputState {
     sequence: String,
     alternate: bool,
@@ -14,6 +13,22 @@ pub(super) struct InputState {
     bracketed: bool,
     remainder: f32,
     pub selection: Option<Selection>,
+}
+
+impl Default for InputState {
+    fn default() -> Self {
+        Self {
+            sequence: String::new(),
+            alternate: false,
+            // On until a program turns it off, as in the web's terminal: `less` never asks.
+            alternate_scroll: true,
+            mouse: false,
+            sgr: false,
+            bracketed: false,
+            remainder: 0.0,
+            selection: None,
+        }
+    }
 }
 
 impl InputState {
@@ -184,6 +199,11 @@ pub(super) fn link_at(screen: &ScreenSnapshot, index: usize) -> Option<String> {
 }
 
 impl TerminalShared {
+    pub(super) fn selected_text(&self) -> Option<String> {
+        let selection = self.input.selection.filter(|s| !s.range().is_empty())?;
+        Some(selection.text(&self.engine.snapshot()))
+    }
+
     pub(super) fn wheel(
         &mut self,
         event: &ScrollEvent,
@@ -250,8 +270,7 @@ impl crate::bridge::AttachedTerminal {
         if (key == "c" && (shortcut || (!cfg!(target_os = "macos") && m.control && !m.alt)))
             || (insert && m.control && !m.shift)
         {
-            if let Some(selection) = term.input.selection.filter(|s| !s.range().is_empty()) {
-                let text = selection.text(&term.engine.snapshot());
+            if let Some(text) = term.selected_text() {
                 drop(term);
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 return true;
@@ -313,6 +332,18 @@ mod tests {
     }
 
     #[test]
+    fn output_that_moves_the_selected_text_drops_the_selection() {
+        let shared = new_shared(20, 3);
+        let mut term = shared.lock().unwrap();
+        term.feed("one\r\ntwo");
+        term.input.selection = Some(Selection::start(&term.engine.snapshot(), 0, 2));
+        term.feed(" more");
+        assert_eq!(term.selected_text().as_deref(), Some("one"));
+        term.feed("\r\nthree\r\nfour");
+        assert_eq!(term.selected_text(), None);
+    }
+
+    #[test]
     fn only_the_clicked_web_address_opens() {
         let mut engine = AlacrittyEngine::new(80, 2);
         engine.feed(b"(https://example.com/a(b)). http://localhost:8080 file:///tmp/a");
@@ -343,7 +374,7 @@ mod tests {
         assert_eq!(term.engine.snapshot().display_offset, 1);
         term.bottom();
         assert_eq!(term.engine.snapshot().display_offset, 0);
-        term.feed("\x1b[?1049h\x1b[?1007;1000;1006h");
+        term.feed("\x1b[?1049h\x1b[?1000;1006h");
         assert_eq!(
             term.wheel(&event, origin, CELL_WIDTH).as_deref(),
             Some("\x1b[<64;1;1M")
