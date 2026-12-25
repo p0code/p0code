@@ -4324,6 +4324,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     Effect.orElseSucceed(() => null),
   );
 
+  const readStatusInputStamp: GitVcsDriver.GitVcsDriver["Service"]["readStatusInputStamp"] =
+    Effect.fn("GitVcsDriver.readStatusInputStamp")(
+      function* (cwd) {
+        const branch = yield* readCurrentBranch("GitVcsDriver.readStatusInputStamp", cwd);
+        return (yield* readStatusInputs(cwd, branch))?.stamp ?? null;
+      },
+      Effect.orElseSucceed(() => null),
+    );
+
   // Refresh a private copy so status reads can save stale stat data without holding index.lock
   // while Git re-hashes files. Hard links and byte-identical swaps can both wake the index watcher.
   let indexRefreshCopies = 0;
@@ -10612,6 +10621,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     statusDetailsLocal,
     statusDetailsRemote,
     readStatusPoll,
+    readStatusInputStamp,
     readStatusRefreshRefs: readBranchPickerRefs,
     readRefSnapshot,
     prepareCommitContext,

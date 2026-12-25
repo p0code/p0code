@@ -1225,6 +1225,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         repositoryRoot: () => Effect.succeed(BENCH_WORKSPACE_ROOT),
         currentBranch: () => Effect.sync(() => currentVcsLocalStatus.refName),
         readStatusRefreshRefs: () => Effect.sync(() => vcsRefStamp),
+        readStatusInputStamp: () => Effect.sync(() => vcsRefStamp),
         readStatusPoll: (_cwd, branch) =>
           Effect.sync(() => ({
             inputStamp: vcsRefStamp,

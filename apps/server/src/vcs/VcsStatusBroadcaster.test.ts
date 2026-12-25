@@ -150,6 +150,8 @@ function layerTestFor(state: {
               ),
         readStatusRefreshRefs: () =>
           Effect.sync(() => (state.refSnapshot === undefined ? "refs" : state.refSnapshot)),
+        readStatusInputStamp: () =>
+          Effect.sync(() => (state.refSnapshot === undefined ? "refs" : state.refSnapshot)),
         readStatusPoll: (_cwd, branch) =>
           Effect.sync(() =>
             state.refSnapshot === null
@@ -950,6 +952,39 @@ describe("VcsStatusBroadcaster", () => {
       );
     }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
   });
+
+  it.effect(
+    "a cold subscription re-reads local status only when refs moved during the read",
+    () => {
+      const state: Parameters<typeof layerTestFor>[0] = {
+        currentLocalStatus: baseLocalStatus,
+        currentRemoteStatus: baseRemoteStatus,
+        localStatusCalls: 0,
+        remoteStatusCalls: 0,
+        localInvalidationCalls: 0,
+        remoteInvalidationCalls: 0,
+      };
+
+      return Effect.gen(function* () {
+        const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+        const firstPollPublished = (cwd: string) =>
+          broadcaster.streamStatus({ cwd }).pipe(
+            Stream.filter((event) => event._tag === "remoteUpdated"),
+            Stream.runHead,
+          );
+
+        yield* firstPollPublished("/unmoved");
+        assert.equal(state.localStatusCalls, 1);
+
+        state.localStatusCalls = 0;
+        state.beforeLocalStatus = Effect.sync(() => {
+          state.refSnapshot = "moved";
+        });
+        yield* firstPollPublished("/moved");
+        assert.equal(state.localStatusCalls, 2);
+      }).pipe(Effect.provide(layerTestFor(state)));
+    },
+  );
 
   it.effect("backs off idle remote polls and resumes the interval after a change", () => {
     const state: Parameters<typeof layerTestFor>[0] = {
