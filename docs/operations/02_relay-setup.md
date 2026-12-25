@@ -48,7 +48,7 @@ The relay and each environment handle their own TLS.
 
 ## Docker hosts and reverse proxies
 
-Use Linux containers on AMD64 or ARM64. The shared router needs Docker Compose
+Use Linux containers on AMD64 or ARM64. The relay Compose file needs Docker Compose
 2.23.1 or newer. On Linux and macOS use Bash. On Windows use WSL2 with Docker
 Desktop integration or the PowerShell commands below. Keep the host awake.
 
@@ -75,21 +75,13 @@ For PowerShell, start in an empty directory:
 
 ```powershell
 $base = "https://raw.githubusercontent.com/p0code/p0code/main/docs/relay"
-Invoke-WebRequest "$base/docker-compose.yml" -OutFile docker-compose.yml
+Invoke-WebRequest "$base/docker-compose.yaml" -OutFile docker-compose.yaml
 Invoke-WebRequest "$base/.env.example" -OutFile .env
 notepad .env
 ```
 
 Set the actual relay hostname. For the included router, uncomment the shared
-router settings in `.env`, set the proxy address and run the following. Removing the override’s project name keeps subsequent Compose commands on the same data volume.
-
-```powershell
-Invoke-WebRequest "$base/shared-ip.yml" -OutFile shared-ip.yml
-Get-Content shared-ip.yml | Where-Object { $_ -notmatch "^name:" } | Set-Content -Encoding utf8 docker-compose.override.yml
-```
-
-For direct access skip that download. Keep the project name consistent to
-reuse the same volume:
+router settings in `.env`, including `COMPOSE_PROFILES=shared-ip`, the proxy address and relay binds. Both modes use the same file and commands.
 
 ```powershell
 docker compose -p p0code-relay up -d
@@ -98,7 +90,7 @@ docker compose -p p0code-relay exec relay node apps/relay/src/cli.ts user add ad
 ```
 
 For an older installer-managed directory, back up the Compose files before
-replacing them. Keep the existing project name, data volume and `.env`.
+moving both old YAML files out of the directory. Download the single `docker-compose.yaml` above. Keep the existing project name, data volume and `.env`. For a shared router add `COMPOSE_PROFILES=shared-ip` to `.env`. Validate with `docker compose config --services` before starting. Expect `relay` and, for shared IP, `router`.
 If `RELAY_VERSION=local`, add `RELAY_SOURCE_REF=main` or the original Git ref
 before rebuilding. Test from outside the LAN after forwarding ports.
 
@@ -115,7 +107,7 @@ forwarding is ready. Do not add an NPM Proxy Host or a redirect for the relay.
 
 **Existing separate relay and NPM hosts:** Follow all four steps below.
 
-Use [shared-ip.yml](../relay/shared-ip.yml) on a Docker host reachable by your
+Use [docker-compose.yaml](../relay/docker-compose.yaml) on a Docker host reachable by your
 router. It puts HAProxy **before** Nginx Proxy Manager (NPM). Port 80 uses the
 Host header, including certificate validation requests. Port 443 passes the
 original TLS stream through based on the requested server name (SNI). Both
@@ -141,7 +133,7 @@ the edge; see [Keep client addresses](#keep-client-addresses).
    EDGE_TLS_PORT=8443
    ```
 
-2. Run `docker compose -f shared-ip.yml up -d`. Test from the LAN before
+2. Run `docker compose up -d router`. Test from the LAN before
    changing forwarding. Substitute your own names and the edge host IP.
    The first command should return a relay 404 for the nonexistent token,
    without an HTTPS redirect. The second should load an existing site with
@@ -185,7 +177,7 @@ uses the address in it. It is off by default.
   ```
 
 - **Separate hosts.** Set the edge host's address on both sides: in the `.env` beside
-  `shared-ip.yml`, and in the relay's settings.
+  `docker-compose.yaml`, and in the relay's settings.
 
 The relay refuses a connection from a listed address without the header, and ignores headers from
 any other address. List only the edge: anything listed can claim to be any client. Update the relay
@@ -198,7 +190,7 @@ The relay image is published to `ghcr.io/p0code/p0code-relay` for `linux/amd64` 
 
 ```sh
 mkdir relay && cd relay
-curl -fsSLO https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/docker-compose.yaml
 curl -fsSLO https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/.env.example
 mv .env.example .env   # set RELAY_HOST (required) and RELAY_ACME_EMAIL
 docker compose up -d
