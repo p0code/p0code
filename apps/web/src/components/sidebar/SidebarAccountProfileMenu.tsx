@@ -72,27 +72,14 @@ function ProfileSwitches({
   // Keep the first two shortcuts stable and the active profile in view.
   const visible =
     current > 2 ? [...accountProfiles.slice(0, 2), selected] : accountProfiles.slice(0, 3);
-  const status = (profile: typeof selected) => {
+  const activitySummary = (profile: typeof selected) => {
     const counts = profile.id !== activeAccountProfileId ? activity.get(profile.id) : undefined;
-    const color = counts?.needsYou
-      ? "bg-amber-500"
-      : counts?.failed
-        ? "bg-red-500"
-        : counts?.done
-          ? "bg-emerald-500"
-          : counts?.working
-            ? "bg-sky-500"
-            : null;
-    const summary =
-      counts && color
-        ? gt`${{ needsYou: counts.needsYou }} need you, ${{ failed: counts.failed }} failed, ${{ done: counts.done }} done, ${{ working: counts.working }} working`
-        : undefined;
-    return { color, summary };
+    return counts && (counts.needsYou || counts.failed || counts.done || counts.working)
+      ? gt`${{ needsYou: counts.needsYou }} need you, ${{ failed: counts.failed }} failed, ${{ done: counts.done }} done, ${{ working: counts.working }} working`
+      : undefined;
   };
   const hidden = accountProfiles.filter((p) => !visible.includes(p));
-  const hiddenStatus = hidden.map(status);
-  const priority = ["bg-amber-500", "bg-red-500", "bg-emerald-500", "bg-sky-500"];
-  const hiddenColor = priority.find((color) => hiddenStatus.some((item) => item.color === color));
+  const hiddenSummary = hidden.map(activitySummary).filter(Boolean).join(" · ");
   const menuLabel = hidden.length
     ? gt`Switch account profile · ${{ count: hidden.length }} more`
     : gt`Switch account profile`;
@@ -112,7 +99,7 @@ function ProfileSwitches({
         }}
       >
         {visible.map((profile, index) => {
-          const { color, summary } = status(profile);
+          const summary = activitySummary(profile);
           return (
             <SharedTooltipTrigger
               key={index === 2 ? "slot:third" : "profile:" + profile.id}
@@ -137,16 +124,13 @@ function ProfileSwitches({
                   >
                     {profile.name}
                   </span>
-                  {color && (
-                    <span aria-hidden className={"size-1.5 shrink-0 rounded-full " + color} />
-                  )}
                 </Toggle>
               }
             />
           );
         })}
       </ToggleGroup>
-      {count > 2 ? (
+      {count > 2 && (
         <Menu>
           <MenuTrigger
             render={
@@ -154,22 +138,14 @@ function ProfileSwitches({
                 size="icon-sm"
                 variant="ghost-muted"
                 aria-label={menuLabel}
-                title={menuLabel}
-                aria-description={
-                  hiddenStatus
-                    .map((item) => item.summary)
-                    .filter(Boolean)
-                    .join(" · ") || undefined
-                }
+                title={hiddenSummary ? menuLabel + " · " + hiddenSummary : menuLabel}
+                aria-description={hiddenSummary || undefined}
               />
             }
           >
             {count > 3 ? (
               <span aria-hidden className="text-xs">
                 +{count - 3}
-                {hiddenColor && (
-                  <span className={"absolute right-0 top-0 size-1.5 rounded-full " + hiddenColor} />
-                )}
               </span>
             ) : (
               <EllipsisIcon className="size-4" aria-hidden />
@@ -184,7 +160,7 @@ function ProfileSwitches({
               }}
             >
               {accountProfiles.map((profile) => {
-                const { color, summary } = status(profile);
+                const summary = activitySummary(profile);
                 return (
                   <MenuRadioItem
                     key={profile.id}
@@ -193,9 +169,6 @@ function ProfileSwitches({
                     title={summary}
                   >
                     <span className="break-all">{profile.name}</span>
-                    {color && (
-                      <span aria-hidden className={"size-1.5 shrink-0 rounded-full " + color} />
-                    )}
                   </MenuRadioItem>
                 );
               })}
@@ -204,20 +177,6 @@ function ProfileSwitches({
             <MenuItem onClick={() => setEditing(selected.id)}>{gt`Manage profiles`}</MenuItem>
           </MenuPopup>
         </Menu>
-      ) : (
-        <SharedTooltipTrigger
-          label={gt`Manage profiles`}
-          render={
-            <button
-              type="button"
-              aria-label={gt`Manage profiles`}
-              onClick={() => setEditing(selected.id)}
-              className="grid size-7 focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <EllipsisIcon className="size-4" aria-hidden />
-            </button>
-          }
-        />
       )}
       {editing && (
         <Suspense fallback={null}>

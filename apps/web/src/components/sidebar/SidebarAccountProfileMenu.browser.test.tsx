@@ -60,6 +60,7 @@ it("shows other profiles' activity and lets you edit one without switching", asy
   await expect
     .element(school)
     .toHaveAttribute("aria-description", "2 need you, 1 failed, 0 done, 3 working");
+  expect(school.element().querySelector(".rounded-full")).toBeNull();
   await school.click({ button: "right" });
   await expect.element(page.getByText("Editing school")).toBeVisible();
   expect(switchProfile).not.toHaveBeenCalled();
@@ -87,7 +88,7 @@ it("wraps from the first profile to the last without also navigating history", a
   expect(navigateHistory).not.toHaveBeenCalled();
 });
 
-it("keeps both profiles visible and double clicks out of the editor", async () => {
+it("shows only the switch for two profiles and opens the editor on right click", async () => {
   fixture.count = 2;
   try {
     switchProfile.mockReset().mockResolvedValue(undefined);
@@ -98,10 +99,14 @@ it("keeps both profiles visible and double clicks out of the editor", async () =
     );
     const group = page.getByRole("group").element();
     expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth);
+    expect(group.clientWidth).toBe(200);
+    expect(page.getByRole("button").elements()).toHaveLength(2);
     await page.getByRole("button", { name: "Personal" }).dblClick();
     await expect.element(page.getByText("Editing personal")).not.toBeInTheDocument();
     await page.getByRole("button", { name: "School" }).click();
     expect(switchProfile).toHaveBeenCalledExactlyOnceWith("local", "school");
+    await page.getByRole("button", { name: "School" }).click({ button: "right" });
+    await expect.element(page.getByText("Editing school")).toBeVisible();
   } finally {
     fixture.count = 3;
   }
@@ -132,11 +137,14 @@ it("keeps the fifth profile visible and reports hidden activity", async () => {
     await expect
       .element(more)
       .toHaveAttribute("aria-description", "3 need you, 0 failed, 0 done, 0 working");
+    await expect.element(more).toHaveAttribute("title", expect.stringContaining("3 need you"));
+    expect(more.element().querySelector(".rounded-full")).toBeNull();
     await more.click();
     const lab = page.getByRole("menuitemradio", { name: "Research Lab" });
     await expect
       .element(lab)
       .toHaveAttribute("aria-description", "3 need you, 0 failed, 0 done, 0 working");
+    expect(lab.element().querySelector(".rounded-full")).toBeNull();
     await lab.click();
     expect(switchProfile).toHaveBeenCalledExactlyOnceWith("local", "lab");
   } finally {
