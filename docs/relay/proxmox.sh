@@ -4,7 +4,7 @@
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/proxmox.sh)"
 #
 # It asks for anything not set in the environment:
-#   RELAY_HOST, RELAY_ACME_EMAIL, RELAY_ADMIN_USER   relay settings (see install-debian.sh)
+#   RELAY_HOST, RELAY_BEHIND_PROXY, RELAY_ACME_EMAIL, RELAY_ADMIN_USER   relay settings
 #   CTID (next free id)   CT_HOSTNAME (p0code-relay)   CORES (1)   MEMORY (512 MB)   DISK (4 GB)
 #   STORAGE (first storage for containers)   TEMPLATE_STORAGE (first storage for templates)
 #   BRIDGE (vmbr0)   IP (dhcp, or a CIDR like 192.168.1.50/24)   GATEWAY (with a static IP)
@@ -21,9 +21,33 @@ die() {
   exit 1
 }
 ask() { # ask VAR "Question" [default]
-  local value
+  local value=""
   read -r -p "$2${3:+ [$3]}: " value
   printf -v "$1" '%s' "${value:-${3:-}}"
+}
+normalize_host() {
+  local h=$1
+  h=${h#https://}
+  h=${h#http://}
+  h=${h#HTTPS://}
+  h=${h#HTTP://}
+  h=${h%/}
+  h=${h%.}
+  printf '%s' "$h" | tr '[:upper:]' '[:lower:]'
+}
+validate_deploy_servers() {
+  local raw=$1 entry cleaned=""
+  [ -n "$raw" ] || { printf ''; return 0; }
+  local IFS=,
+  for entry in $raw; do
+    entry="$(printf '%s' "$entry" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    [ -n "$entry" ] || continue
+    [[ "$entry" =~ ^[Hh][Tt][Tt][Pp][Ss]://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] ||
+      die "Use comma-separated bare HTTPS panel origins without paths or tokens."
+    entry="$(printf '%s' "${entry%/}" | tr '[:upper:]' '[:lower:]')"
+    cleaned="${cleaned:+${cleaned},}${entry}"
+  done
+  printf '%s' "$cleaned"
 }
 
 [ "$(id -u)" -eq 0 ] || die "Run as root on the Proxmox host."
@@ -33,21 +57,37 @@ command -v pct >/dev/null && command -v pveam >/dev/null || die "Run this on a P
 first_storage() { pvesm status -content "$1" 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}'; }
 
 [ -n "${RELAY_HOST:-}" ] || ask RELAY_HOST "Relay hostname"
-RELAY_HOST=${RELAY_HOST#https://}
-RELAY_HOST=${RELAY_HOST%/}
-[[ "$RELAY_HOST" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$ ]] || die "Enter a DNS hostname without a path or port."
-relay_host_lower="$(printf '%s' "$RELAY_HOST" | tr '[:upper:]' '[:lower:]')"
-case "$relay_host_lower" in
+RELAY_HOST="$(normalize_host "$RELAY_HOST")"
+[[ "$RELAY_HOST" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] ||
+  die "Enter a DNS hostname without a path or port."
+case "$RELAY_HOST" in
   example.com | *.example.com | example.net | *.example.net | example.org | *.example.org)
     die "RELAY_HOST is still the documentation placeholder ($RELAY_HOST). Use a domain you own."
     ;;
 esac
-[ -n "${RELAY_ACME_EMAIL+set}" ] || ask RELAY_ACME_EMAIL "ACME email for its certificate (optional)"
+
+if [ -z "${RELAY_BEHIND_PROXY+set}" ] && [ -t 0 ]; then
+  ask behind_choice "Behind an HTTP reverse proxy like Nginx Proxy Manager / Caddy (y/N)?" "N"
+  case "$behind_choice" in
+    [Yy] | [Yy][Ee][Ss]) RELAY_BEHIND_PROXY=1 ;;
+    *) RELAY_BEHIND_PROXY="" ;;
+  esac
+fi
+if ! [[ "${RELAY_BEHIND_PROXY:-}" =~ ^(1|true|yes|on|TRUE|YES|ON)$ ]]; then
+  [ -n "${RELAY_ACME_EMAIL+set}" ] || ask RELAY_ACME_EMAIL "ACME email for its certificate (optional)"
+else
+  RELAY_ACME_EMAIL="${RELAY_ACME_EMAIL:-}"
+fi
 [ -n "${RELAY_ADMIN_USER+set}" ] || ask RELAY_ADMIN_USER "Relay account to create (optional)"
+if [ -n "${RELAY_ADMIN_USER:-}" ]; then
+  [[ "$RELAY_ADMIN_USER" =~ ^[a-z0-9][a-z0-9_.-]{2,31}$ ]] ||
+    die "Relay account username must be 3-32 lowercase letters, digits, dots, dashes, or underscores."
+fi
 if [ -t 0 ] && [ -z "${RELAY_DEPLOY_SERVERS+set}" ]; then
   ask RELAY_DEPLOY_SERVERS "Optional p0server panel URL (Enter to skip)"
 fi
-[[ -z "${RELAY_DEPLOY_SERVERS:-}" || "$RELAY_DEPLOY_SERVERS" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || die "Use the HTTPS panel address without a token."
+RELAY_DEPLOY_SERVERS="$(validate_deploy_servers "${RELAY_DEPLOY_SERVERS:-}")"
+
 CTID="${CTID:-$(pvesh get /cluster/nextid)}"
 CT_HOSTNAME="${CT_HOSTNAME:-p0code-relay}"
 STORAGE="${STORAGE:-$(first_storage rootdir)}"
@@ -69,7 +109,6 @@ bash -n "$installer"
 
 say "Finding the latest Debian template"
 pveam update >/dev/null || true
-# pveam lists every architecture; a template built for another one never boots.
 arch="$(dpkg --print-architecture)"
 catalog="$(pveam available --section system)"
 candidates="$(awk -v arch="$arch" '$2 ~ ("^debian-[0-9]+-standard_.*_" arch "[.]tar[.]") {
@@ -140,11 +179,12 @@ pct push "$CTID" "$installer" /root/install-relay.sh --perms 0700
 # The password goes over stdin so it never shows in a process list.
 printf '%s\n' "${P0_RELAY_USER_PASSWORD:-}" | pct exec "$CTID" -- env \
   RELAY_HOST="$RELAY_HOST" \
+  RELAY_BEHIND_PROXY="${RELAY_BEHIND_PROXY:-}" \
   RELAY_DEPLOY_SERVERS="${RELAY_DEPLOY_SERVERS:-}" \
-  RELAY_ACME_EMAIL="$RELAY_ACME_EMAIL" \
-  RELAY_ADMIN_USER="$RELAY_ADMIN_USER" \
+  RELAY_ACME_EMAIL="${RELAY_ACME_EMAIL:-}" \
+  RELAY_ADMIN_USER="${RELAY_ADMIN_USER:-}" \
   P0CODE_REF="$REF" \
-  bash -c 'IFS= read -r P0_RELAY_USER_PASSWORD; export P0_RELAY_USER_PASSWORD; exec bash /root/install-relay.sh </dev/null'
+  bash -c 'IFS= read -r P0_RELAY_USER_PASSWORD; export P0_RELAY_USER_PASSWORD; trap "rm -f /root/install-relay.sh" EXIT; bash /root/install-relay.sh </dev/null'
 
 echo
 say "Container $CTID created. Shell: pct enter $CTID   ·   Update: pct exec $CTID -- p0code-relay-update"

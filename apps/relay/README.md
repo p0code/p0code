@@ -48,10 +48,11 @@ Compose pulls the image from GHCR. If the image is unavailable, Compose builds f
 docker compose config -q
 docker compose up -d
 docker compose ps
-docker compose exec relay node apps/relay/src/cli.ts user add alice
-docker compose exec relay node apps/relay/src/cli.ts enroll
-docker compose exec relay node apps/relay/src/cli.ts ls
-docker compose exec relay node apps/relay/src/cli.ts revoke abcdef
+docker compose exec relay p0relay user add alice
+docker compose exec relay p0relay enroll
+docker compose exec relay p0relay ls
+docker compose exec relay p0relay revoke abcdef
+docker compose exec relay p0relay doctor
 
 # or build locally
 docker compose -f docker-compose.yml -f compose.build.yml up -d --build
@@ -180,19 +181,19 @@ The client emits `connected` (with the relay's `{ features, publicDomain? }`, al
 
 ## Wire protocol
 
-`wss://<relay>/_hhh/tunnel` starts with text JSON: relay `{type:"challenge",nonce}`, environment `{type:"authenticate",slug,signature}`, relay `{type:"authenticated",maxStreams,features,publicDomain?}`. The single-use nonce expires after ten seconds. The Ed25519 signature signs UTF-8 `hhh-relay/v1|<relayHost>|<slug>|<nonce>`; `relayHost` excludes the port. A new authenticated connection replaces the old one for that slug.
+`wss://<relay>/_hhh/tunnel` starts with text JSON: relay `{type:"challenge",nonce}`, environment `{type:"authenticate",slug,signature,maxStreams?,maxWindow?}`, relay `{type:"authenticated",maxStreams,maxWindow?,features,publicDomain?}`. The single-use nonce expires after ten seconds. The Ed25519 signature signs UTF-8 `hhh-relay/v1|<relayHost>|<slug>|<nonce>`; `relayHost` excludes the port. A new authenticated connection replaces the old one for that slug.
 
 After authentication each binary WebSocket message is one frame: **u8 type, u32 big-endian stream ID, payload**. WebSocket fragmentation is handled at message boundaries. Frame size is bounded to 64 KiB. Only the relay opens streams, using monotonically increasing nonzero IDs.
 
-| Type        | Value | Payload                                                   |
-| ----------- | ----- | --------------------------------------------------------- |
-| OPEN        | 1     | JSON `{label,kind:"tls"\|"http",remoteAddr?,port?,name?}` |
-| DATA        | 2     | Up to 16 KiB per sender chunk                             |
-| CLOSE       | 3     | byte `0`: half-close, byte `1`: reset both halves         |
-| WINDOW      | 4     | u32 big-endian bytes of new credit                        |
-| PING / PONG | 5 / 6 | Empty, stream ID 0                                        |
+| Type        | Value | Payload                                                                 |
+| ----------- | ----- | ----------------------------------------------------------------------- |
+| OPEN        | 1     | JSON `{label,kind:"tls"\|"http"\|"http-proxy",remoteAddr?,port?,name?}` |
+| DATA        | 2     | Up to 16 KiB per sender chunk                                           |
+| CLOSE       | 3     | byte `0`: half-close, byte `1`: reset both halves                       |
+| WINDOW      | 4     | u32 big-endian bytes of new credit                                      |
+| PING / PONG | 5 / 6 | Empty, stream ID 0                                                      |
 
-Each direction starts with 256 KiB credit per stream. A full reader stops returning credit; writers honor Node stream backpressure and WebSocket send completion. A stalled stream leaves other streams usable. PING/PONG detects dead tunnels. Streams have caps and idle timeouts; ClientHello parsing and authentication have separate size/deadline bounds.
+Each direction starts with 256 KiB credit per stream. When both ends send `maxWindow`, a receiver may grant credit past that, up to the smaller of the two values, on streams where the window limits throughput; growth is capped at 16 MiB per tunnel at each end. Without the field both ends stay at 256 KiB, so old and new versions interoperate. A full reader stops returning credit; writers honor Node stream backpressure and WebSocket send completion. A stalled stream leaves other streams usable. PING/PONG detects dead tunnels. Streams have caps and idle timeouts; ClientHello parsing and authentication have separate size/deadline bounds.
 
 On 443 the relay peeks and replays the full ClientHello, including fragmented TLS records. Its own SNI host serves `/healthz`, `/_hhh/enroll`, `/_hhh/auth/config`, `/_hhh/auth/enroll`, `/_hhh/auth/register`, and `/_hhh/tunnel`. `<slug>.<relay>` and `<port>-<slug>.<relay>` go untouched to the owning environment, and with public hosts on, `<name>-<slug>` under the public domain (or the relay host without one). `port` and `name` restate the label; the receiver refuses a stream when they disagree. Unknown SNI closes the connection. Port 80 forwards only HTTP-01 GET paths to environments (including names under the public domain) and serves the relay's own challenges locally; other requests get a 308 HTTPS redirect.
 

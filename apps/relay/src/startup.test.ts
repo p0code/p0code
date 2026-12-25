@@ -1,7 +1,9 @@
 import { expect, it } from "vite-plus/test";
 import {
   describeRelayCertificateError,
+  dnsRetryDelay,
   isDocumentationRelayHost,
+  parseDeployOrigins,
   relayHostProblem,
 } from "./startup.ts";
 
@@ -46,4 +48,32 @@ it("turns an ACME failure into one actionable line with the retry time", () => {
       retryAt,
     ),
   ).toContain("rate-limited");
+});
+
+it("retries missing DNS quickly with a 60s cap", () => {
+  expect(dnsRetryDelay(0)).toBe(10_000);
+  expect(dnsRetryDelay(1)).toBe(20_000);
+  expect(dnsRetryDelay(2)).toBe(40_000);
+  expect(dnsRetryDelay(3)).toBe(60_000);
+  expect(dnsRetryDelay(10)).toBe(60_000);
+});
+
+it("parses and normalizes comma-separated HTTPS deploy origins while rejecting paths and tokens", () => {
+  expect(parseDeployOrigins("")).toEqual([]);
+  expect(parseDeployOrigins("HTTPS://Panel.Example.Org/, https://build.example.org:8443")).toEqual([
+    "https://panel.example.org",
+    "https://build.example.org:8443",
+  ]);
+  expect(parseDeployOrigins("https://panel.example.org:443")).toEqual([
+    "https://panel.example.org",
+  ]);
+  for (const invalid of [
+    "http://panel.example.org",
+    "https://panel.example.org/connect",
+    "https://panel.example.org?token=abc",
+    "https://panel.example.org#token=abc",
+    "https://user:pass@panel.example.org",
+  ]) {
+    expect(() => parseDeployOrigins(invalid)).toThrow("HTTPS origins");
+  }
 });
