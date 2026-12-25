@@ -24,7 +24,7 @@ import {
   deriveLatestThreadRun,
   deriveRunlessWorkStartedAt,
   deriveThreadActivityRun,
-  deriveThreadRuntime,
+  deriveThreadStructureRuntime,
   threadRuntimeHasInterruptibleRun,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { useEffect, useRef, useState } from "react";
@@ -140,6 +140,7 @@ import { m } from "../i18n/messages";
 import { setPendingConnectionError } from "./use-remote-environment-registry";
 import { clearThreadComposerError, setThreadComposerError } from "./thread-composer-error";
 import {
+  useQuietThreadStructure,
   useSelectedThreadProjection,
   useSelectedThreadVisibleTurnItems,
 } from "./use-thread-detail";
@@ -251,6 +252,9 @@ export function useThreadComposerState(input: {
   const locale = useLocale();
   const selectedThreadProjection = useSelectedThreadProjection();
   const selectedThreadVisibleTurnItems = useSelectedThreadVisibleTurnItems();
+  // Holds while text streams, so what is derived from it does not rescan the thread on every delta.
+  const selectedThreadStructure = useQuietThreadStructure(selectedThreadDetailRef);
+  const selectedThreadStructureItems = selectedThreadStructure?.projection.visibleTurnItems ?? [];
   const acknowledgedMessages = useAtomValue(acknowledgedThreadMessagesAtom);
   const queuedMessagesByThreadKey = useThreadOutboxMessages();
   const dispatchingQueuedMessageIds = useAtomValue(dispatchingQueuedMessageIdsAtom);
@@ -369,7 +373,7 @@ export function useThreadComposerState(input: {
     : null;
   const modelSelection = selectedDraft.modelSelection ?? threadModelSelection;
   const pendingHandoff = resolvePendingHandoff(
-    selectedThreadProjection?.projection,
+    selectedThreadStructure?.projection,
     isModelSelectionUnavailable(serverConfig, modelSelection, selectedThread?.projectId ?? null)
       ? null
       : modelSelection,
@@ -381,20 +385,20 @@ export function useThreadComposerState(input: {
   const interactionMode = selectedThread ? DEFAULT_PROVIDER_INTERACTION_MODE : null;
   const canSwitchThreadProvider = threadAllowsProviderSwitch({
     thread: selectedThreadShell,
-    projection: selectedThreadProjection?.projection,
+    projection: selectedThreadStructure?.projection,
   });
-  const selectedThreadRuntime = selectedThreadProjection
-    ? deriveThreadRuntime(selectedThreadProjection.projection)
+  const selectedThreadRuntime = selectedThreadStructure
+    ? deriveThreadStructureRuntime(selectedThreadStructure.projection)
     : (selectedThreadShell?.runtime ?? null);
-  const selectedThreadActivityRun = selectedThreadProjection
-    ? deriveThreadActivityRun(selectedThreadProjection.projection, serverConfig?.providers)
+  const selectedThreadActivityRun = selectedThreadStructure
+    ? deriveThreadActivityRun(selectedThreadStructure.projection, serverConfig?.providers)
     : (selectedThreadShell?.latestRun ?? null);
   const selectedThreadAnnouncedRun = announcedRun(
     selectedThreadActivityRun,
-    selectedThreadProjection?.projection.runs ?? [],
+    selectedThreadStructure?.projection.runs ?? [],
   );
   const selectedThreadDetailBehindShell = isDetailBehindShell(
-    selectedThreadProjection ? deriveLatestThreadRun(selectedThreadProjection.projection) : null,
+    selectedThreadStructure ? deriveLatestThreadRun(selectedThreadStructure.projection) : null,
     selectedThreadShell?.latestRun ?? null,
   );
 
@@ -411,7 +415,7 @@ export function useThreadComposerState(input: {
     );
     if (queuedCompact) return true;
     if (!activeRunId) return false;
-    const compactMessage = selectedThreadVisibleTurnItems.findLast(
+    const compactMessage = selectedThreadStructureItems.findLast(
       ({ item }) =>
         item.runId === activeRunId &&
         item.type === "user_message" &&
@@ -419,7 +423,7 @@ export function useThreadComposerState(input: {
         item.attachments.length === 0,
     );
     if (!compactMessage) return false;
-    return !selectedThreadVisibleTurnItems.some(
+    return !selectedThreadStructureItems.some(
       ({ item }) =>
         item.runId === activeRunId &&
         item.type === "compaction" &&
@@ -431,7 +435,7 @@ export function useThreadComposerState(input: {
   })();
   const compactionRunning =
     activeRunId !== null &&
-    selectedThreadVisibleTurnItems.some(
+    selectedThreadStructureItems.some(
       ({ item }) =>
         item.runId === activeRunId && item.type === "compaction" && item.status === "running",
     );
@@ -439,26 +443,26 @@ export function useThreadComposerState(input: {
   const compactionBlocksSteer = compactionBlocksSteering({
     compactCommandIsActive,
     compactionRunning,
-    steersDuringCompaction: threadSteersDuringCompaction(selectedThreadProjection?.projection),
-    run: selectedThreadProjection?.projection.runs.find((run) => run.id === activeRunId),
+    steersDuringCompaction: threadSteersDuringCompaction(selectedThreadStructure?.projection),
+    run: selectedThreadStructure?.projection.runs.find((run) => run.id === activeRunId),
     messages: selectedThreadMessages,
   });
   const canSteerActiveTurn =
     queueWorkflow?.canPromoteToSteer === true &&
     !compactionBlocksSteer &&
-    !runStopRequested(selectedThreadProjection?.projection, activeRunId);
+    !runStopRequested(selectedThreadStructure?.projection, activeRunId);
   // A stop or a restart holds the queue, completion wakes included, until it
   // is resumed; the queue sheet lists only the user's own messages.
   const queueHeld = queueWorkflow?.isHeld === true;
-  const resumableRunId = selectedThreadProjection
-    ? deriveResumableRunId(selectedThreadProjection.projection, selectedThreadRuntime)
+  const resumableRunId = selectedThreadStructure
+    ? deriveResumableRunId(selectedThreadStructure.projection, selectedThreadRuntime)
     : null;
-  const canResume = selectedThreadProjection
-    ? canResumeThread(selectedThreadProjection.projection, resumableRunId, queueHeld)
+  const canResume = selectedThreadStructure
+    ? canResumeThread(selectedThreadStructure.projection, resumableRunId, queueHeld)
     : queueHeld;
 
-  const runlessWorkStartedAt = selectedThreadProjection
-    ? deriveRunlessWorkStartedAt(selectedThreadProjection.projection)
+  const runlessWorkStartedAt = selectedThreadStructure
+    ? deriveRunlessWorkStartedAt(selectedThreadStructure.projection)
     : null;
   const activeWorkStartedAt = (() => {
     if (!selectedThreadShell) {
@@ -473,19 +477,19 @@ export function useThreadComposerState(input: {
   })();
   const runlessWorkActive = runlessWorkStartedAt !== null;
 
-  const providerSubagentStatus = selectedThreadProjection
-    ? deriveProviderSubagentStatus(selectedThreadProjection.projection)
+  const providerSubagentStatus = selectedThreadStructure
+    ? deriveProviderSubagentStatus(selectedThreadStructure.projection)
     : null;
 
   const activeThreadBusy = threadRuntimeIsActive(selectedThreadRuntime);
   const resumeCompactionTokens = (selection: ModelSelection | null, text: string, now: string) =>
     selectedEnvironmentRuntime?.connectionState === "connected" &&
-    selectedThreadProjection !== null &&
+    selectedThreadStructure !== null &&
     serverConfig != null &&
     selection !== null
       ? compactBeforeSendTokens({
-          projection: selectedThreadProjection.projection,
-          visibleTurnItems: selectedThreadVisibleTurnItems,
+          projection: selectedThreadStructure.projection,
+          visibleTurnItems: selectedThreadStructureItems,
           selection,
           providers: serverConfig.providers,
           settings: serverConfig.settings,
@@ -991,7 +995,7 @@ export function useThreadComposerState(input: {
     if (
       orchestrationV2WorktreePending(
         selectedThreadShell.worktreePath ?? null,
-        selectedThreadProjection?.projection.runs ?? [],
+        selectedThreadStructure?.projection.runs ?? [],
       )
     ) {
       return resolve(msg("Available once the thread's worktree is set up."));
@@ -1085,9 +1089,7 @@ export function useThreadComposerState(input: {
     dispatchingQueuedMessageId,
     activeWorkStartedAt,
     runlessWorkActive,
-    extensionStatuses: deriveProviderExtensionStatuses(
-      selectedThreadProjection?.projection ?? null,
-    ),
+    extensionStatuses: deriveProviderExtensionStatuses(selectedThreadStructure?.projection ?? null),
     providerSubagentStatus,
     isCompacting,
     compactBeforeSend:

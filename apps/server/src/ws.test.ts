@@ -129,6 +129,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
+import * as ThreadShellReads from "./orchestration-v2/ThreadShellReads.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as BuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
@@ -419,6 +420,7 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
           }).pipe(Effect.flatMap(consume));
     });
     const items = yield* subscription.pipe(
+      Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
       Effect.provideService(ThreadManagement.ThreadManagementService, {
         ensureLegacyTranscript: () => Effect.void,
         getShellSnapshot: () => Effect.die("shell resume must not load a full snapshot"),
@@ -579,6 +581,7 @@ it.effect("shell groups read distinct threads once and keep each event's own seq
             Stream.runCollect,
           ),
         ),
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           listActiveSubagentThreadIds: () => Effect.succeed([]),
           getShellSnapshot: (options?: { readonly threadIds?: ReadonlyArray<string> }) =>
@@ -786,6 +789,7 @@ it.effect(
         subscribeOrchestrationV2Shell(input).pipe(
           Effect.flatMap(Stream.runCollect),
           Effect.provideService(OrchestrationEventStore.OrchestrationEventStore, eventStore),
+          Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
           Effect.provideService(ThreadManagement.ThreadManagementService, {
             listActiveSubagentThreadIds: () => Effect.succeed([subagentId]),
             listActiveShellIndex: () => Effect.succeed([]),
@@ -915,6 +919,7 @@ it.effect(
               ...store,
               streamProjectedApplicationEvents: () => Stream.empty,
             }),
+            Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
             Effect.provideService(ThreadManagement.ThreadManagementService, {
               listActiveSubagentThreadIds: () => Effect.succeed([subagentId]),
             } as unknown as ThreadManagement.ThreadManagementService["Service"]),
@@ -1186,6 +1191,7 @@ it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
             Stream.runCollect,
           ),
         ),
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           listActiveSubagentThreadIds: () => Effect.succeed([middle.id, child.id]),
           getThreadShell: (threadId: string) =>
@@ -1441,6 +1447,7 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
       afterSequence: 0,
       requestCompletionMarker: true,
     }).pipe(
+      Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
       Effect.provideService(ThreadManagement.ThreadManagementService, {
         listActiveSubagentThreadIds: () => Effect.succeed([]),
       } as unknown as ThreadManagement.ThreadManagementService["Service"]),
@@ -1533,6 +1540,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
       subscribeOrchestrationV2Shell(input).pipe(
         Effect.flatMap((stream) => stream.pipe(Stream.take(1), Stream.runCollect)),
         Effect.map(([item]) => (item?.kind === "snapshot" ? item.snapshot : null)),
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           listActiveShellIndex: () =>
             Effect.succeed(
@@ -1647,6 +1655,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
+  Layer.mock(ThreadShellReads.ThreadShellReads)({}),
   ThreadViewers.layer,
   Layer.mock(CodexInstallation.CodexInstallation)({ managedDirectory: "/unused" }),
   Layer.mock(DeviceService.DeviceService)({}),
@@ -3752,6 +3761,7 @@ it.effect.each([
         return items;
       });
       const exit = yield* subscription.pipe(
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           ensureLegacyTranscript: () => Effect.void,
           getThreadSnapshot: () => Effect.die("snapshot"),
@@ -4509,6 +4519,7 @@ it.effect.each(["thread", "shell"] as const)(
         return stream;
       }).pipe(
         Effect.provideService(Statement.CurrentTransformer, gateReplayRead),
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           ensureLegacyTranscript: () => Effect.void,
           getThreadSnapshot: () => Effect.die("snapshot"),
@@ -4635,6 +4646,7 @@ it.effect.each([
         );
       });
       const exit = yield* subscription.pipe(
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           ensureLegacyTranscript: () => Effect.void,
           getThreadSnapshot: () => Effect.die("snapshot"),

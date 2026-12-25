@@ -241,8 +241,19 @@ function reviewFileQueries({
   return queries;
 }
 
-function sortedReviewFiles(source: ReviewDiffPreviewSource | null) {
-  return source?.files?.toSorted((a, b) => filePathCollator.compare(a.path, b.path)) ?? [];
+type ReviewFiles = NonNullable<ReviewDiffPreviewSource["files"]>;
+const NO_FILES: ReviewFiles = [];
+// Collating thousands of paths takes milliseconds, and the hook renders on every patch that loads.
+const sortedFilesBySource = new WeakMap<ReviewDiffPreviewSource, ReviewFiles>();
+
+function sortedReviewFiles(source: ReviewDiffPreviewSource | null): ReviewFiles {
+  if (!source?.files) return NO_FILES;
+  let files = sortedFilesBySource.get(source);
+  if (files === undefined) {
+    files = source.files.toSorted((a, b) => filePathCollator.compare(a.path, b.path));
+    sortedFilesBySource.set(source, files);
+  }
+  return files;
 }
 
 type ReviewPatchTarget = Parameters<typeof reviewEnvironment.diffFilePatch>[0];

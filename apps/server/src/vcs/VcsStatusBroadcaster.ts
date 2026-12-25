@@ -991,10 +991,11 @@ export const make = Effect.gen(function* () {
     cwd: string,
     demandCwdsRef: Ref.Ref<ReadonlyMap<string, number>>,
     refreshImmediately: boolean,
+    initialInputStamp: string | null,
   ) {
     const consecutiveFailuresRef = yield* Ref.make(0);
     const needsInitialRefreshRef = yield* Ref.make(refreshImmediately);
-    const inputsAtLocalReadRef = yield* Ref.make<string | null>(null);
+    const inputsAtLocalReadRef = yield* Ref.make(initialInputStamp);
     // `ticks` counts intervals since the last poll; `activity` is pollerActivity when it ended.
     const idleRef = yield* Ref.make({ streak: 0, ticks: 0, activity: 0 });
     const activity = { changes: 0 };
@@ -1113,6 +1114,7 @@ export const make = Effect.gen(function* () {
     cwd: string,
     demandCwd: string,
     refreshImmediately: boolean,
+    initialInputStamp: string | null,
   ) {
     yield* SynchronizedRef.modifyEffect(pollersRef, (activePollers) => {
       const existing = activePollers.get(cwd);
@@ -1135,7 +1137,7 @@ export const make = Effect.gen(function* () {
 
       return Ref.make<ReadonlyMap<string, number>>(new Map([[demandCwd, 1]])).pipe(
         Effect.flatMap((demandCwds) =>
-          makeRemoteRefreshLoop(cwd, demandCwds, refreshImmediately).pipe(
+          makeRemoteRefreshLoop(cwd, demandCwds, refreshImmediately, initialInputStamp).pipe(
             Effect.forkIn(broadcasterScope),
             Effect.map((fiber) => {
               const nextPollers = new Map(activePollers);
@@ -1561,6 +1563,12 @@ export const make = Effect.gen(function* () {
         const subscription = yield* PubSub.subscribe(changesPubSub);
         // Watch before reading so a checkout in between still publishes.
         yield* Effect.acquireRelease(retainHeadWatcher(cwd), () => releaseHeadWatcher(cwd));
+        // Read before the local status: a ref that moves after this stamp still changes the first
+        // poll's stamp, and an unmoved one spares that poll a second full local read.
+        const initialInputStamp =
+          firstSubscriber && input.includeRemote !== false && !(yield* getCachedStatus(cwd))?.remote
+            ? yield* workflow.readStatusInputStamp(cwd)
+            : null;
         // Nothing reconciled index or worktree edits while no subscriber was open, so totals
         // cached here or in GitManager may predate them.
         const loadedLocal = yield* getOrLoadLocalStatus(cwd, { reload: firstSubscriber });
@@ -1580,6 +1588,7 @@ export const make = Effect.gen(function* () {
             cwd,
             input.cwd,
             cachedStatus?.remote === null || cachedStatus?.remote === undefined,
+            initialInputStamp,
           );
         }
         const release =

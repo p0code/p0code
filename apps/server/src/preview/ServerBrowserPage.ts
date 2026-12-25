@@ -575,7 +575,10 @@ const readPageMetrics = async (cdp: CDPSession) => {
 
 /** Runs in the page's own isolated world, as the server has no image library. */
 const SHRINK_IMAGE = `async function (encoded, mimeType, width, height, quality) {
-  const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+  // A per-character copy freezes the page for tens of milliseconds; older Chromium lacks fromBase64.
+  const bytes = Uint8Array.fromBase64
+    ? Uint8Array.fromBase64(encoded)
+    : Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
   const bitmap = await createImageBitmap(new Blob([bytes], { type: mimeType }));
   // Namespaced, as an XML document's createElement makes a plain element with no getContext.
   const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");

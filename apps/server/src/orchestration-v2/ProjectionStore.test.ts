@@ -12349,6 +12349,70 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("seeks a shell's newest turn usage and still ranks unusual timestamps", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread:latest-usage");
+      const providerThreadId = ProviderThreadId.make("provider-thread:latest-usage");
+      const created = recordsThreadCreated(threadId);
+      yield* store.apply({
+        ...created,
+        payload: { ...created.payload, activeProviderThreadId: providerThreadId },
+      });
+      const usage = (usedTokens: unknown, updatedAt?: unknown) => ({
+        tokenUsage: { usedTokens, updatedAt },
+      });
+      const early = "2026-01-01T01:00:00.000Z";
+      const late = "2026-01-01T02:00:00.000Z";
+      // Turns in ordinal order, and the token count the shell shows for them.
+      const cases: ReadonlyArray<readonly [string, ReadonlyArray<object>, number | undefined]> = [
+        ["no usage", [{}, { tokenUsage: null }], undefined],
+        ["later turn without usage", [usage(1, early), usage(2, late), {}], 2],
+        ["out-of-order update", [usage(1, late), usage(2, early)], 1],
+        ["tie goes to the later turn", [usage(1, late), usage(2, late), usage(3, early)], 2],
+        ["offset is newer", [usage(1, "2026-01-01T01:30:00.000-01:00"), usage(2, late)], 1],
+        ["offset only sorts newer", [usage(1, late), usage(2, "2026-01-01T03:00:00.000+04:00")], 1],
+        ["offset ties", [usage(1, late), usage(2, "2026-01-01T06:00:00.000+04:00")], 2],
+        ["no milliseconds", [usage(1, "2026-01-01T03:00:00Z"), usage(2, late)], 1],
+        ["overflowing date", [usage(1, "2026-02-30T00:00:00.000Z"), usage(2, late)], 1],
+        ["invalid dates", [usage(1, early), usage(2, "zzzz-not-a-date"), usage(3, "now")], 1],
+        ["null and missing dates", [usage(1, early), usage(2, null), usage(3)], 1],
+        ["only undated usage", [usage(1, null), usage(2, "bad")], 2],
+        ["undated beats pre-1970", [usage(1, null), usage(2, "1969-12-31T00:00:00.000Z")], 1],
+        ["non-numeric count", [usage(1, early), usage("9", late), usage(null, late)], 1],
+      ];
+      for (const [name, turns, expected] of cases) {
+        yield* sql`DELETE FROM orchestration_v2_projection_provider_turns WHERE thread_id = ${threadId}`;
+        for (const [index, payload] of turns.entries()) {
+          yield* sql`INSERT INTO orchestration_v2_projection_provider_turns ${sql.insert({
+            provider_turn_id: `provider-turn:latest-usage:${index}`,
+            thread_id: threadId,
+            provider_thread_id: providerThreadId,
+            node_id: "node:latest-usage",
+            ordinal: index + 1,
+            status: "completed",
+            payload_json: encodeUnknownJsonString(payload),
+          })}`;
+        }
+        const shell = yield* store.getThreadShell(threadId);
+        assert.strictEqual(shell?.contextUsage?.usedTokens, expected, name);
+      }
+
+      const { statements, tracer } = traceSqlStatements();
+      yield* store.getThreadShell(threadId).pipe(Effect.withTracer(tracer));
+      const plan = yield* queryPlan(statements.find((query) => query.includes("sortable_at")));
+      const turnReads = plan.filter((detail) =>
+        detail.includes("orchestration_v2_projection_provider_turns"),
+      );
+      assert.lengthOf(turnReads, 3);
+      assert.include(turnReads[0], "INTEGER PRIMARY KEY");
+      for (const detail of turnReads.slice(1)) {
+        assert.include(detail, "orchestration_v2_projection_provider_turns_latest_usage_idx");
+      }
+    }),
+  );
+
   it.effect(
     "getCheckpointRefresh matches repository checkpoints for one run without scanning checkpoint history",
     () =>

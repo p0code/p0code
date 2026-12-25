@@ -3,6 +3,7 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
   EnvironmentId,
   EventId,
+  MessageId,
   type OrchestrationV2StoredEvent,
   OrchestrationV2ThreadStreamItem,
   OrchestrationV2TurnItem,
@@ -25,6 +26,10 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import {
+  applyThreadStreamItem,
+  initialThreadStreamState,
+} from "../../../../packages/client-runtime/src/state/threadStream.ts";
 import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -290,6 +295,141 @@ it.effect("leaves out what a newer linked environment sends that this one cannot
       );
       // Each one goes on to this environment's client in the same encoding.
       expect(relayed.map((item) => encodeStreamItem(item))).toHaveLength(2);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("streams text deltas only to a client that asks, and both read the same thread", () =>
+  Effect.gen(function* () {
+    const now = DateTime.makeUnsafe(0);
+    const said = (sequence: number, text: string): OrchestrationV2StoredEvent => ({
+      sequence,
+      commandId: null,
+      event: {
+        id: EventId.make(`event:${sequence}`),
+        type: "message.updated",
+        threadId: boxThread,
+        occurredAt: now,
+        payload: {
+          id: MessageId.make("message:box"),
+          threadId: boxThread,
+          runId: null,
+          nodeId: null,
+          role: "assistant",
+          text,
+          attachments: [],
+          streaming: sequence < 12,
+          createdBy: "agent",
+          creationSource: "provider",
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    });
+    const read = Effect.fnUntraced(
+      function* (optIn: { readonly acceptTextDeltas?: boolean }) {
+        const b = yield* serveBox;
+        const a = yield* makeLaptop;
+        yield* linkTo(a.links, b, "read-only");
+        const received = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
+        yield* a.relay.subscribe({ ...input, ...optIn }).pipe(
+          Stream.runForEach((item) => Queue.offer(received, item)),
+          Effect.forkScoped,
+        );
+        const items = [yield* Queue.take(received)];
+        // An event of another type releases the update held to coalesce with the next.
+        const events = [
+          said(8, "Hel"),
+          archived(9),
+          said(10, "Hello"),
+          archived(11),
+          said(12, "Hello 😀"),
+        ];
+        yield* Queue.offerAll(b.live, events);
+        for (const _ of events) items.push(yield* Queue.take(received));
+        return {
+          kinds: items.map((item) => item.kind),
+          thread: items.reduce(applyThreadStreamItem, initialThreadStreamState),
+        };
+      },
+      Effect.scoped,
+      Effect.provide(NodeHttpServer.layerTest),
+    );
+
+    const older = yield* read({});
+    const opted = yield* read({ acceptTextDeltas: true });
+    expect(older.kinds).toEqual(["snapshot", ...Array(5).fill("event")]);
+    expect(opted.kinds).toEqual([
+      "snapshot",
+      "event",
+      "event",
+      "text-delta",
+      "event",
+      "text-delta",
+    ]);
+    expect(older.thread.projection?.messages[0]).toMatchObject({
+      text: "Hello 😀",
+      streaming: false,
+    });
+    expect(opted.thread).toEqual(older.thread);
+  }),
+);
+
+it.effect("starts over without deltas once an item they may build on cannot be read", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const snapshot = (snapshotSequence: number) =>
+        encodeStreamItem({ kind: "snapshot", snapshotSequence, projection: boxProjection });
+      const unreadable = JSON.stringify({
+        kind: "event",
+        sequence: 8,
+        event: { type: "message.updated" },
+      });
+      const delta = encodeStreamItem({
+        kind: "text-delta",
+        sequence: 9,
+        target: "message",
+        id: MessageId.make("message:box"),
+        offset: 3,
+        chunk: "lo",
+        occurredAt: DateTime.makeUnsafe(0),
+      });
+      const b = yield* servePeer(
+        box,
+        Layer.empty,
+        HttpRouter.add(
+          "GET",
+          PEER_LINK_THREAD_STREAM_ROUTE,
+          Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
+            HttpServerResponse.stream(
+              Stream.fromIterable(
+                request.url.includes("textDeltas=1")
+                  ? [snapshot(7), unreadable, delta]
+                  : [snapshot(9), unreadable, encodeStreamItem({ kind: "event", ...archived(10) })],
+              ).pipe(
+                Stream.map((frame) => `data: ${frame}\n\n`),
+                Stream.concat(Stream.never),
+                Stream.encodeText,
+              ),
+              { contentType: "text/event-stream" },
+            ),
+          ),
+        ),
+      );
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b);
+
+      const relayed = yield* a.relay.subscribe({ ...input, acceptTextDeltas: true }).pipe(
+        Stream.takeUntil((item) => item.kind === "event"),
+        Stream.runCollect,
+      );
+      // The first snapshot may be lost with the item; the one that replaces it may not.
+      expect(
+        relayed
+          .slice(-2)
+          .map((item) => (item.kind === "snapshot" ? item.snapshotSequence : item.kind)),
+      ).toEqual([9, "event"]);
+      expect(relayed.map((item) => item.kind)).not.toContain("text-delta");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

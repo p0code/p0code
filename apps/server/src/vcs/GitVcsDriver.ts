@@ -457,6 +457,8 @@ export class GitVcsDriver extends Context.Service<
       /** Changes whenever the repository's refs may have moved, including by a background fetch. */
       readonly refsGeneration: number;
     } | null>;
+    /** The `inputStamp` a poll would read now for the checked-out branch, without its counts. */
+    readonly readStatusInputStamp: (cwd: string) => Effect.Effect<string | null>;
     /** Branch-picker digest input, including worktree paths. */
     readonly readRefSnapshot: (cwd: string, refs?: string) => Effect.Effect<string | null>;
     readonly prepareCommitContext: (

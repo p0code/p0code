@@ -43,7 +43,9 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   side, so idempotency keys must be hashed with the caller's namespace before forwarding.
 - **Clients read linked threads as standard thread streams.**
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
-  read-only so there is no second transcript schema to maintain.
+  read-only so there is no second transcript schema to maintain. A text delta is only valid on top of
+  every item before it, so a relay that cannot read an item, or a client that cannot apply a delta,
+  reopens the stream without deltas instead of skipping it.
 
 ## Hosted web is a client
 

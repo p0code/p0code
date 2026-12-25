@@ -74,6 +74,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { GIT_METADATA_PATTERNS } from "../gitMetadata.ts";
+import { makeTextSnapshotOutbox } from "../textSnapshotOutbox.ts";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
@@ -993,8 +994,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         if (sessionId == null) return effect;
         return sessionGates.withLock(sessionId, effect);
       };
-    const emit = (event: ProviderAdapter.ProviderAdapterV2Event) =>
-      Queue.offer(events, event).pipe(Effect.asVoid);
+    const outbox = makeTextSnapshotOutbox(events, sessionScope);
+    const emit = outbox.emit;
     const ownerOf = (sessionId: string) => childOwners.get(sessionId) ?? threads.get(sessionId);
     const markUnsettled = (state: ThreadState) => {
       state.unsettled = true;
@@ -1258,7 +1259,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       updatedAt,
     });
 
-    const emitNode = (
+    const nodeUpdated = (
       state: ThreadState,
       turn: ActiveTurn,
       nativeId: string,
@@ -1266,28 +1267,29 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       status: OrchestrationV2ExecutionNode["status"],
       startedAt: DateTime.Utc,
       completedAt: DateTime.Utc | null,
-    ) =>
-      emit({
-        type: "node.updated",
-        driver,
-        node: {
-          id: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
-          threadId: turn.input.threadId,
-          runId: turn.input.runId,
-          parentNodeId: turn.input.rootNodeId,
-          rootNodeId: turn.input.rootNodeId,
-          kind,
-          status,
-          countsForRun: false,
-          providerThreadId: state.providerThread.id,
-          providerTurnId: turn.providerTurn.id,
-          nativeItemRef: ref(nativeId),
-          runtimeRequestId: null,
-          checkpointScopeId: null,
-          startedAt,
-          completedAt,
-        },
-      });
+    ): ProviderAdapter.ProviderAdapterV2Event => ({
+      type: "node.updated",
+      driver,
+      node: {
+        id: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
+        threadId: turn.input.threadId,
+        runId: turn.input.runId,
+        parentNodeId: turn.input.rootNodeId,
+        rootNodeId: turn.input.rootNodeId,
+        kind,
+        status,
+        countsForRun: false,
+        providerThreadId: state.providerThread.id,
+        providerTurnId: turn.providerTurn.id,
+        nativeItemRef: ref(nativeId),
+        runtimeRequestId: null,
+        checkpointScopeId: null,
+        startedAt,
+        completedAt,
+      },
+    });
+
+    const emitNode = (...node: Parameters<typeof nodeUpdated>) => emit(nodeUpdated(...node));
 
     const emitText = Effect.fnUntraced(function* (
       state: ThreadState,
@@ -1321,14 +1323,29 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const status = completed ? "completed" : "running";
       const completedAt = completed ? updatedAt : null;
       const nodeKind = kind === "text" ? "assistant_message" : "reasoning";
-      yield* emitNode(state, turn, nativeId, nodeKind, status, entry.startedAt, completedAt);
+      const node = nodeUpdated(
+        state,
+        turn,
+        nativeId,
+        nodeKind,
+        status,
+        entry.startedAt,
+        completedAt,
+      );
       const base = itemBase(state, turn, nativeId, status, entry.startedAt, completedAt, updatedAt);
       if (kind === "reasoning") {
-        yield* emit({
-          type: "turn_item.updated",
-          driver,
-          turnItem: { ...base, type: "reasoning", text: entry.text, streaming: !completed },
-        });
+        yield* outbox.emitText(
+          nativeId,
+          [
+            node,
+            {
+              type: "turn_item.updated",
+              driver,
+              turnItem: { ...base, type: "reasoning", text: entry.text, streaming: !completed },
+            },
+          ],
+          completed,
+        );
         return;
       }
       const messageId = idAllocator.derive.messageFromProviderItem({
@@ -1349,19 +1366,26 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         createdAt: entry.startedAt,
         updatedAt,
       };
-      yield* emit({ type: "message.updated", driver, message });
-      yield* emit({
-        type: "turn_item.updated",
-        driver,
-        turnItem: {
-          ...base,
-          type: "assistant_message",
-          messageId,
-          text: entry.text,
-          streaming: !completed,
-          ...(phase === undefined ? {} : { phase }),
-        },
-      });
+      yield* outbox.emitText(
+        nativeId,
+        [
+          node,
+          { type: "message.updated", driver, message },
+          {
+            type: "turn_item.updated",
+            driver,
+            turnItem: {
+              ...base,
+              type: "assistant_message",
+              messageId,
+              text: entry.text,
+              streaming: !completed,
+              ...(phase === undefined ? {} : { phase }),
+            },
+          },
+        ],
+        completed,
+      );
     });
 
     // Background reports delivered into a running turn never reach a wake, so show them here.
@@ -5188,6 +5212,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         })
         .pipe(Effect.asVoid);
     });
+
+    yield* Effect.addFinalizer(() => outbox.close);
 
     const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
       instanceId,

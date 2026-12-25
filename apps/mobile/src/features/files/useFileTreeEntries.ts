@@ -4,7 +4,7 @@ import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { ProjectListEntriesError, type EnvironmentId, type ProjectEntry } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
 
@@ -105,6 +105,46 @@ function getRequests(
 }
 const noSessionGeneration = Atom.make(0);
 
+const NO_ENTRIES: ReadonlyArray<ProjectEntry> = [];
+
+function mergeTreeEntries(
+  directories: Pick<ReturnType<typeof createDirectories>, "discoveries" | "entries">,
+  rootData: { readonly entries: ReadonlyArray<ProjectEntry> } | null,
+  searchEntries: ReadonlyArray<ProjectEntry> | null,
+  missingRoot: boolean,
+) {
+  const merged = new Map(missingRoot ? [] : directories.discoveries);
+  for (const entry of searchEntries ?? []) merged.set(entry.path, entry);
+  const reachableDirectories = new Set<string>();
+  const visit = (items: ReadonlyArray<ProjectEntry>) => {
+    for (const entry of items) {
+      merged.set(entry.path, entry);
+      if (entry.kind === "directory") {
+        reachableDirectories.add(entry.path);
+        visit(directories.entries.get(entry.path) ?? []);
+      }
+    }
+  };
+  if (!missingRoot) {
+    const discoveries = new Map(directories.discoveries);
+    // Search can return only leaves; their inferred parents still own loaded children.
+    for (const entry of directories.discoveries.values()) {
+      const parts = entry.path.split("/");
+      for (let index = 1; index < parts.length; index++) {
+        const path = parts.slice(0, index).join("/");
+        if (!discoveries.has(path)) discoveries.set(path, { kind: "directory", path });
+      }
+    }
+    visit([...discoveries.values()]);
+  }
+  visit((rootData?.entries ?? []).filter((entry) => !entry.path.includes("/")));
+  return {
+    entries: [...merged.values()],
+    reachableDirectories,
+    searchResultPaths: searchEntries && new Set(searchEntries.map((entry) => entry.path)),
+  };
+}
+
 export function useFileTreeEntries(input: {
   readonly cwd: string | null;
   readonly environmentId: EnvironmentId | null;
@@ -114,6 +154,7 @@ export function useFileTreeEntries(input: {
   const searching = input.searchQuery.trim().length > 0;
   const query = input.searchQuery.trim().slice(0, 256);
   const debouncedQuery = useDebouncedValue(query, 200);
+  const searchSettled = query === debouncedQuery;
   const root = useEnvironmentQuery(
     cwd !== null && environmentId !== null
       ? projectEnvironment.listEntries({ environmentId, input: { cwd, directoryPath: "" } })
@@ -307,43 +348,20 @@ export function useFileTreeEntries(input: {
   useAtomSubscribe(sessionGeneration, () => {
     for (const path of directories.errors.keys()) void loadDirectory(path, true);
   });
-  const snapshot = (() => {
-    const merged = new Map(missingRoot ? [] : directories.discoveries);
-    if (searching && !missingRoot) {
-      for (const entry of searchData?.entries ?? []) merged.set(entry.path, entry);
-    }
-    const reachableDirectories = new Set<string>();
-    const visit = (items: ReadonlyArray<ProjectEntry>) => {
-      for (const entry of items) {
-        merged.set(entry.path, entry);
-        if (entry.kind === "directory") {
-          reachableDirectories.add(entry.path);
-          visit(directories.entries.get(entry.path) ?? []);
-        }
-      }
-    };
-    if (!missingRoot) {
-      const discoveries = new Map(directories.discoveries);
-      // Search can return only leaves; their inferred parents still own loaded children.
-      for (const entry of directories.discoveries.values()) {
-        const parts = entry.path.split("/");
-        for (let index = 1; index < parts.length; index++) {
-          const path = parts.slice(0, index).join("/");
-          if (!discoveries.has(path)) discoveries.set(path, { kind: "directory", path });
-        }
-      }
-      visit([...discoveries.values()]);
-    }
-    visit((rootData?.entries ?? []).filter((entry) => !entry.path.includes("/")));
-    return {
-      entries: [...merged.values()],
-      reachableDirectories,
-      searchResultPaths:
-        searching && !missingRoot
-          ? new Set((searchData?.entries ?? []).map((entry) => entry.path))
-          : null,
-    };
-  })();
+  const searchEntries = searching && !missingRoot ? (searchData?.entries ?? NO_ENTRIES) : null;
+  const { discoveries: knownDiscoveries, entries: knownEntries } = directories;
+  // Its own memo because `entries` keys the built file tree: React Compiler would cache it together
+  // with the callbacks below, which change whenever a search is typed.
+  const snapshot = useMemo(
+    () =>
+      mergeTreeEntries(
+        { discoveries: knownDiscoveries, entries: knownEntries },
+        rootData,
+        searchEntries,
+        missingRoot,
+      ),
+    [knownDiscoveries, knownEntries, rootData, searchEntries, missingRoot],
+  );
 
   if (rootData) {
     const deleted = (path: string, directory = false) => {
@@ -370,7 +388,7 @@ export function useFileTreeEntries(input: {
           const discovered =
             retained ||
             (searching &&
-              query === debouncedQuery &&
+              searchSettled &&
               searchResult !== null &&
               searchResult.timestamp > (listingCompletedAt ?? -Infinity) &&
               searchData?.entries.some(
@@ -391,7 +409,7 @@ export function useFileTreeEntries(input: {
           if (contradictsListing(path, "", rootData.entries)) discoveries.delete(path);
         }
       }
-      if (searching && query === debouncedQuery && searchResult !== null) {
+      if (searching && searchSettled && searchResult !== null) {
         const ownedPaths = [
           ...current.entries.keys(),
           ...current.expandedPaths,
@@ -567,7 +585,7 @@ export function useFileTreeEntries(input: {
       !missingRoot &&
       (root.isPending ||
         directories.loading.size > 0 ||
-        (searching && (query !== debouncedQuery || search.isPending))),
+        (searching && (!searchSettled || search.isPending))),
     searchTruncated: !missingRoot && searching && (search.data?.truncated ?? false),
     loadedDirectories: new Set(directories.entries.keys()),
     loadingDirectories: directories.loading,
