@@ -45,3 +45,20 @@ test ! -s "$queue"
 test "$(cat file)" = upstream
 test "$(cat .github/upstream-sync-base)" = "$tip"
 test -z "$(git status --porcelain)"
+
+# A commit left out by hand is neither picked nor queued, but the report still names it.
+cd "$UPSTREAM_URL"
+echo unwanted >unwanted
+git add unwanted
+git commit -qm 'fix: unwanted change'
+skipped=$(git rev-parse HEAD)
+cd "$tmp/fork"
+echo "$skipped not wanted here" >.github/upstream-sync-skip
+git add .
+git commit -qm 'skip one'
+"$sync" "$tmp/report"
+test ! -e unwanted
+test ! -s "$queue"
+test "$(cat .github/upstream-sync-base)" = "$skipped"
+grep -qx -- "- ${skipped:0:10} not wanted here" "$tmp/report"
+grep -qx '## Left out by hand (1)' "$tmp/report"
