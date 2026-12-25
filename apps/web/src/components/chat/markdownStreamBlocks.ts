@@ -117,9 +117,14 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
   const needsWholeHeading = (headingText: string | undefined) => {
     if (headingText === undefined) return false;
     // Simple code and bold identifiers keep the same slug because it drops backticks and stars.
-    const remainingSyntax = headingText.replace(/`[\w.-]+`|\*\*[a-zA-Z0-9.-]+\*\*/g, "x");
-    if (remainingSyntax !== headingText) hadFormattedHeading = true;
-    if (/[`*_~[\]<&\\!$]|:(?!\s|$)/.test(remainingSyntax)) return true;
+    // A bare www link takes in a backtick that touches it, so the spans after it pair differently.
+    const remainingSyntax = headingText.replace(
+      /(?<!www\.[^ \t]*)`[\w./(),@-]+(?: [\w./(),@-]+)*`|\*\*[a-zA-Z0-9.-]+\*\*/gi,
+      "x",
+    );
+    if (remainingSyntax !== headingText || /[&!]/.test(headingText)) hadFormattedHeading = true;
+    // "&" before a space cannot start an entity, and "!" needs a "[" to be an image.
+    if (/[`*_~[\]<\\$]|&(?! )|:(?!\s|$)/.test(remainingSyntax)) return true;
     const key = githubHeadingSlug(headingText);
     if (!key) return false;
     if (headingKeys.has(key)) return true;
