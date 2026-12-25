@@ -143,6 +143,8 @@ const NATIVE_CLIENT_MESSAGES = [
     "This server has no web app, so a guest would see an error. Build it with `vp run --filter p0 build` and restart.",
   ),
   msg("This thread cannot be shared."),
+  msg("Could not remove queued message"),
+  msg`Show all ${{ count: "" }} queued`,
 ] as const;
 
 void NATIVE_CLIENT_MESSAGES;
