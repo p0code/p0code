@@ -8305,6 +8305,8 @@
   "42efff612d3c7c42": "이 서버에는 웹 앱이 없어 게스트에게 오류가 표시됩니다. `vp run --filter p0 build`로 빌드한 뒤 다시 시작하세요.",
   "44d0601231eff5d7": "이 스레드는 공유할 수 없습니다.",
   "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
+  "237495fbfce302df": "Could not remove queued message",
+  "df15b9d1050316f0": ["Show all ", ["count"], " queued"],
   "73ea724d46b688d0": "사이드바 표시됨",
   "1ed74c01ee24f8c4": "사이드바 숨겨짐",
   "6df8a4887307f8cb": "너무 커서 복사할 수 없습니다.",

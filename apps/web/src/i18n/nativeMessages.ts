@@ -144,6 +144,8 @@ const NATIVE_CLIENT_MESSAGES = [
   ),
   msg("This thread cannot be shared."),
   msg`Showing latest ${{ count: "" }} commits`,
+  msg("Could not remove queued message"),
+  msg`Show all ${{ count: "" }} queued`,
 ] as const;
 
 void NATIVE_CLIENT_MESSAGES;

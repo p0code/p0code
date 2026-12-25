@@ -13,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, svg,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, rgb, svg,
 };
 use p0_i18n::{Catalog, Key};
 use p0_protocol::{ProjectShell, ThreadShell, ThreadStatus};
@@ -22,6 +22,7 @@ use p0_theme as tokens;
 use super::drag::{Marker, Over};
 use super::inbox;
 use super::list_motion::{self, ListMotion};
+use super::notify::{self, Status};
 use super::order_key;
 use super::shelves::{self, Section};
 use super::{P0App, PageKind, View, flow};
@@ -1593,27 +1594,27 @@ impl P0App {
         palette: &AppPalette,
     ) -> Option<(String, &'static str, Hsla)> {
         let status = |label: &str, name, color| Some((self.i18n.tr(label).to_owned(), name, color));
-        if thread.pending_runtime_request.is_some() {
-            return status("Approval", "shield-alert", palette.warning);
-        }
-        // A guest is waiting on the owner; the agent's own requests come first.
-        if thread.pending_guest_message_count > 0 {
-            return status("Request", "user-round", palette.guest_foreground);
-        }
-        match thread.status {
-            ThreadStatus::Preparing | ThreadStatus::Starting => {
-                status("Setting up", "loader-circle", palette.info)
-            }
-            ThreadStatus::Running => status("Working", "loader-circle", palette.info),
-            ThreadStatus::Waiting | ThreadStatus::Queued => {
-                status("Waiting", "clock", palette.sidebar_muted_foreground)
-            }
-            ThreadStatus::Failed => status("Failed", "circle-alert", palette.error),
-            _ if shelves::is_woke(thread, Utc::now()) => {
+        match notify::status_of(thread) {
+            Status::Approval => status("Approval", "shield-alert", palette.warning),
+            Status::Input => status(
+                "Input",
+                "message-circle-question-mark",
+                rgb(if palette.dark { 0xa3b3ff } else { 0x4f39f6 }).into(),
+            ),
+            // A guest is waiting on the owner; the agent's own requests come first.
+            Status::Request => status("Request", "user-round", palette.guest_foreground),
+            Status::Preparing => status("Setting up", "loader-circle", palette.info),
+            Status::Working => status("Working", "loader-circle", palette.info),
+            Status::Waiting => status("Waiting", "clock", palette.sidebar_muted_foreground),
+            Status::Limited => status("Limited", "circle-alert", palette.warning),
+            Status::Failed => status("Failed", "circle-alert", palette.error),
+            Status::Ready if shelves::is_woke(thread, Utc::now()) => {
                 status("Woke", "alarm-clock", palette.warning)
             }
-            _ if has_unseen_completion(thread) => status("Done", "circle-check", palette.success),
-            _ => None,
+            Status::Ready if has_unseen_completion(thread) => {
+                status("Done", "circle-check", palette.success)
+            }
+            Status::Ready => None,
         }
     }
 

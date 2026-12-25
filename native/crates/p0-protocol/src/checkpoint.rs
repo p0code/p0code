@@ -42,6 +42,79 @@ pub struct Checkpoint {
     pub captured_at: String,
 }
 
+/// Where a checkpoint sits in its scope, which naming a place to rewind to needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CheckpointPlace {
+    pub scope_id: String,
+    pub ordinal_within_scope: u64,
+    pub conversation_only: bool,
+}
+
+/// A checkpoint as the server sends it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlacedCheckpoint {
+    #[serde(flatten)]
+    pub checkpoint: Checkpoint,
+    #[serde(flatten)]
+    pub place: CheckpointPlace,
+}
+
+/// A thread's checkpoints in capture order, which read as a plain list of [`Checkpoint`]s.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Vec<PlacedCheckpoint>", into = "Vec<PlacedCheckpoint>")]
+pub struct Checkpoints {
+    list: Vec<Checkpoint>,
+    places: Vec<CheckpointPlace>,
+}
+
+impl Checkpoints {
+    pub fn placed(&self) -> impl DoubleEndedIterator<Item = (&Checkpoint, &CheckpointPlace)> {
+        self.list.iter().zip(&self.places)
+    }
+
+    pub fn upsert(&mut self, entry: PlacedCheckpoint) {
+        match self.list.iter().position(|c| c.id == entry.checkpoint.id) {
+            Some(ix) => {
+                self.list[ix] = entry.checkpoint;
+                self.places[ix] = entry.place;
+            }
+            None => {
+                self.list.push(entry.checkpoint);
+                self.places.push(entry.place);
+            }
+        }
+    }
+}
+
+impl std::ops::Deref for Checkpoints {
+    type Target = Vec<Checkpoint>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.list
+    }
+}
+
+impl From<Vec<PlacedCheckpoint>> for Checkpoints {
+    fn from(entries: Vec<PlacedCheckpoint>) -> Self {
+        let (list, places) = entries
+            .into_iter()
+            .map(|entry| (entry.checkpoint, entry.place))
+            .unzip();
+        Self { list, places }
+    }
+}
+
+impl From<Checkpoints> for Vec<PlacedCheckpoint> {
+    fn from(all: Checkpoints) -> Self {
+        all.list
+            .into_iter()
+            .zip(all.places)
+            .map(|(checkpoint, place)| PlacedCheckpoint { checkpoint, place })
+            .collect()
+    }
+}
+
 impl Checkpoint {
     /// `(files, additions, deletions)` over the whole turn, not just the files sent.
     pub fn totals(&self) -> (u64, u64, u64) {

@@ -22,6 +22,8 @@ use crate::{
 pub(crate) enum ComposerKey {
     Draft(Uuid),
     Thread(EnvKey, String),
+    /// A queued message of a thread, being rewritten. The thread's own draft waits meanwhile.
+    Queued(EnvKey, String, String),
 }
 
 impl ComposerKey {
@@ -74,6 +76,8 @@ pub(super) struct Drafts {
     pub(super) active: Option<Uuid>,
     loaded: Option<ComposerKey>,
     trays: HashMap<ComposerKey, AttachmentTray>,
+    /// Rewrites of queued messages, which end with the queue and are not saved.
+    edits: HashMap<ComposerKey, ComposerDraft>,
     discarded: Option<(ComposerKey, Option<NewDraft>, ComposerDraft)>,
     frozen: Option<ComposerDraft>,
 }
@@ -98,6 +102,7 @@ impl Drafts {
             active: None,
             loaded: None,
             trays: HashMap::new(),
+            edits: HashMap::new(),
             discarded: None,
             frozen: None,
         }
@@ -120,6 +125,7 @@ impl Drafts {
             ComposerKey::Thread(env, id) => {
                 self.data.replies.get(&ComposerKey::thread_key(env, id))
             }
+            ComposerKey::Queued(..) => self.edits.get(key),
         }
     }
 
@@ -137,6 +143,9 @@ impl Drafts {
                 } else {
                     self.data.replies.insert(id, value);
                 }
+            }
+            ComposerKey::Queued(..) => {
+                self.edits.insert(key.clone(), value);
             }
         }
     }
@@ -185,6 +194,11 @@ impl Drafts {
 
 impl P0App {
     pub(crate) fn composer_key(&self) -> Option<ComposerKey> {
+        self.queued_edit_key().or_else(|| self.own_composer_key())
+    }
+
+    /// What the composer holds when no queued message is open in it.
+    fn own_composer_key(&self) -> Option<ComposerKey> {
         self.selected_thread_id
             .as_ref()
             .map(|id| ComposerKey::Thread(self.selected_env.clone(), id.clone()))
@@ -298,8 +312,7 @@ impl P0App {
             .unwrap_or_default();
         self.selected_model = saved.model;
         self.selected_runtime_mode = saved.runtime;
-        self.composer_input
-            .update(cx, |input, cx| input.set_value(saved.text, window, cx));
+        self.fill_composer(saved.text, window, cx);
         self.completion = Default::default();
         if let Some(key) = key {
             if let Some(tray) = self.drafts.trays.remove(&key) {
@@ -310,6 +323,80 @@ impl P0App {
                     self.restore_attachment(key.clone(), env.clone(), file, cx);
                 }
             }
+        }
+    }
+
+    /// Shows `text` with the caret after it, where the user goes on writing.
+    fn fill_composer(&self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer_input.update(cx, |input, cx| {
+            let end = text.len();
+            input.set_value(text, window, cx);
+            input.set_selected_range(end..end, cx);
+        });
+    }
+
+    /// Puts a queued message in the composer to rewrite, leaving the thread's draft as it is.
+    pub(super) fn seed_queued_edit(
+        &mut self,
+        key: ComposerKey,
+        text: String,
+        model: ModelSelection,
+    ) {
+        let draft = ComposerDraft {
+            text,
+            model: Some(model),
+            ..ComposerDraft::default()
+        };
+        self.drafts.set_composer(&key, draft);
+    }
+
+    /// The text and model of a rewrite that is still open.
+    pub(super) fn queued_edit(
+        &self,
+        key: &ComposerKey,
+    ) -> Option<(String, Option<ModelSelection>)> {
+        let draft = self.drafts.composer(key)?;
+        Some((draft.text.clone(), draft.model.clone()))
+    }
+
+    /// Moves a rewrite whose message is gone into the thread's own draft, if that is empty.
+    pub(super) fn keep_queued_edit(&mut self, key: &ComposerKey, thread: &ComposerKey) -> bool {
+        let taken = self
+            .drafts
+            .composer(thread)
+            .is_some_and(ComposerDraft::has_content)
+            || self
+                .drafts
+                .trays
+                .get(thread)
+                .is_some_and(AttachmentTray::has_items);
+        let Some(mut draft) = self.drafts.edits.remove(key).filter(|_| !taken) else {
+            return false;
+        };
+        draft.model = None;
+        self.drafts.set_composer(thread, draft);
+        self.drafts.save();
+        true
+    }
+
+    /// Adds a rewound prompt under whatever the thread's draft already holds.
+    pub(super) fn append_to_draft(
+        &mut self,
+        key: &ComposerKey,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut draft = self.drafts.composer(key).cloned().unwrap_or_default();
+        draft.text = match draft.text.trim_end() {
+            "" => text.to_owned(),
+            held => format!("{held}\n\n{text}"),
+        };
+        let shown = draft.text.clone();
+        self.drafts.set_composer(key, draft);
+        self.drafts.save();
+        if self.drafts.loaded.as_ref() == Some(key) {
+            self.fill_composer(shown, window, cx);
         }
     }
 
@@ -387,6 +474,9 @@ impl P0App {
                 self.drafts.data.drafts.remove(id);
             }
             ComposerKey::Thread(_, _) => self.drafts.set_composer(&key, ComposerDraft::default()),
+            ComposerKey::Queued(..) => {
+                self.drafts.edits.remove(&key);
+            }
         }
         self.drafts.trays.remove(&key);
         if self.drafts.loaded.as_ref() == Some(&key) {
@@ -397,7 +487,7 @@ impl P0App {
     }
 
     fn discard_draft(&mut self, key: ComposerKey, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sending.contains(&key) {
+        if self.sending.contains(&key) || matches!(key, ComposerKey::Queued(..)) {
             return;
         }
         let Some(composer) = self.drafts.composer(&key).cloned() else {
@@ -420,6 +510,7 @@ impl P0App {
                 );
                 None
             }
+            ComposerKey::Queued(..) => None,
         };
         if let Some((_, _, previous)) = self.drafts.discarded.take() {
             self.drafts.remove_files(&previous);
@@ -481,7 +572,10 @@ impl P0App {
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let key = self.composer_key()?;
+        // A queued message's edit ends with its own Cancel.
+        let key = self
+            .composer_key()
+            .filter(|key| !matches!(key, ComposerKey::Queued(..)))?;
         self.drafts
             .composer(&key)
             .filter(|draft| draft.has_content())?;

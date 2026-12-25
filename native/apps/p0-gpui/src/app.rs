@@ -39,7 +39,9 @@ mod details;
 mod drafts;
 pub(crate) use drafts::ComposerKey;
 mod context_breakdown;
+mod context_ring;
 mod drag;
+pub(crate) mod find;
 mod flow;
 mod guest;
 mod handoff;
@@ -64,6 +66,9 @@ mod thread_team;
 pub(crate) use project_page::ProjectTarget;
 mod project_icon;
 mod pull_request;
+mod questions;
+mod queue;
+pub(crate) mod rewind;
 mod shelves;
 mod sidebar;
 mod thread_drag;
@@ -89,6 +94,7 @@ actions!(
     [
         ToggleCommandPalette,
         FocusComposer,
+        FindInThread,
         NextThread,
         PreviousThread,
         ToggleSidebar,
@@ -129,6 +135,7 @@ fn keybindings() -> Vec<KeyBinding> {
         // The web binds it `!terminalFocus`: in a terminal Ctrl+U clears the line.
         KeyBinding::new(mod_key!("u"), ToggleUsage, Some("!Terminal")),
         KeyBinding::new(mod_key!("l"), FocusComposer, None),
+        KeyBinding::new(mod_key!("f"), FindInThread, Some("!Terminal")),
         KeyBinding::new(mod_key!("j"), ToggleTerminal, None),
         KeyBinding::new(mod_key!("d"), ToggleDiff, None),
         KeyBinding::new(mod_key!("["), NavigateBack, None),
@@ -222,6 +229,9 @@ pub struct P0App {
     pub(crate) model_picker: crate::model_picker::PickerState,
     composer_input: Entity<TextareaState>,
     drafts: drafts::Drafts,
+    queue: queue::QueueUi,
+    rewind: rewind::RewindUi,
+    find: Option<find::FindBar>,
     project_page: project_page::ProjectPage,
     pub(crate) palette: Option<Palette>,
     pub(crate) settings_ui: crate::settings::SettingsUiState,
@@ -255,6 +265,7 @@ impl P0App {
             TextareaState::new(window, cx)
                 .placeholder(i18n.tr(crate::composer::PLACEHOLDER).to_owned())
                 .auto_grow(2, 8)
+                .submit_on_enter(true)
         });
         let composer_sub = cx.subscribe_in(
             &composer_input,
@@ -308,6 +319,9 @@ impl P0App {
             thread: bridge.thread_state(),
             drafts: drafts::Drafts::load(bridge.home()),
             project_page: Default::default(),
+            queue: Default::default(),
+            rewind: Default::default(),
+            find: None,
             bridge,
             i18n,
             prefs,
@@ -389,6 +403,8 @@ impl P0App {
         self.surface_errors(cx);
         self.handle_outcomes(window, cx);
         self.sync_selection(window, cx);
+        self.sync_queued_edit(window, cx);
+        self.sync_rewind(window, cx);
         self.sync_checkout(cx);
         self.sync_visit(window);
         self.sync_feed(cx);
@@ -551,7 +567,10 @@ impl P0App {
         }
         self.model_picker.open = false;
         self.save_composer_draft(cx);
-        if let Some(tid) = &self.selected_thread_id {
+        // The rewrite of a queued message carries its own model.
+        if self.queued_edit_key().is_none()
+            && let Some(tid) = &self.selected_thread_id
+        {
             self.bridge
                 .set_model_selection(&self.selected_env, tid.clone(), selection);
         }
@@ -588,10 +607,17 @@ impl P0App {
         let text = self.composer_input.read(cx).value().trim().to_owned();
         let attachments = self.attachments.ready();
         if self.sending.contains(&key)
-            || (text.is_empty() && attachments.is_empty())
+            || self.rewinding_here()
+            // A queued message may still hold files of its own.
+            || (text.is_empty()
+                && attachments.is_empty()
+                && !matches!(key, ComposerKey::Queued(..)))
             || self.attachments.blocks_send()
         {
             return;
+        }
+        if matches!(key, ComposerKey::Queued(..)) {
+            return self.save_queued_edit(text, cx);
         }
         if let Some(tid) = self.selected_thread_id.clone() {
             let active_run = self.thread.active_run_id().map(ToOwned::to_owned);
@@ -1231,6 +1257,7 @@ impl P0App {
         // The composer's own 16px padding sits outside the lane.
         let drawer = self.render_question_drawer(&palette, window, cx);
         let handoff_banner = self.render_handoff_banner(&palette, cx);
+        let queue = self.render_queue(&palette, cx);
         let composer = div()
             .w_full()
             .flex_none()
@@ -1240,13 +1267,23 @@ impl P0App {
                     .w(px(lane + 32.0))
                     .flex()
                     .flex_col()
+                    .children(queue)
                     .children(drawer.map(|d| div().px(px(16.0)).child(d)))
                     .children(handoff_banner)
                     .child(render_composer(self, &palette, cx)),
             );
         let pane = if self.selected_thread_id.is_some() {
-            pane.child(div().flex_1().min_h_0().w_full().child(body))
-                .child(composer)
+            let find = self.render_find(&palette, cx);
+            pane.child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(body)
+                    .children(find),
+            )
+            .child(composer)
         } else if self.draft_project_id.is_some() {
             // The web's draft hero: the headline and composer sit together mid-pane.
             pane.child(div().flex_1().min_h_0())
@@ -1344,6 +1381,11 @@ impl Render for P0App {
                 .aria_label("p0Code")
                 .key_context("P0App")
                 .track_focus(&self.focus)
+                .on_key_down(cx.listener(|this, event, window, cx| {
+                    if this.question_key(event, window, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
                 .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| {
                     this.toggle_palette(window, cx)
                 }))
@@ -1353,6 +1395,9 @@ impl Render for P0App {
                         this.focus_composer(window, cx)
                     }
                 }))
+                .on_action(
+                    cx.listener(|this, _: &FindInThread, window, cx| this.open_find(window, cx)),
+                )
                 .on_action(cx.listener(|this, _: &NextThread, _, cx| {
                     if !this.modal_open() {
                         this.step_thread(true, cx)
@@ -1556,6 +1601,6 @@ mod tests {
     #[test]
     fn keybindings_parse() {
         // KeyBinding::new panics on a keystroke this gpui cannot parse.
-        assert_eq!(keybindings().len(), 14);
+        assert_eq!(keybindings().len(), 15);
     }
 }

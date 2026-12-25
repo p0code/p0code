@@ -8845,6 +8845,8 @@
   "42efff612d3c7c42": "Este servidor no tiene app web, así que un invitado vería un error. Compílala con `vp run --filter p0 build` y reinicia.",
   "44d0601231eff5d7": "Este hilo no se puede compartir.",
   "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
+  "237495fbfce302df": "Could not remove queued message",
+  "df15b9d1050316f0": ["Show all ", ["count"], " queued"],
   "73ea724d46b688d0": "Barra lateral visible",
   "1ed74c01ee24f8c4": "Barra lateral oculta",
   "6df8a4887307f8cb": "Demasiado grande para copiarlo.",

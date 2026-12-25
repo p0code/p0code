@@ -195,7 +195,13 @@ impl P0App {
             div()
                 .id("thread-details")
                 .absolute()
-                .top(px(tokens::WORKSPACE_TOPBAR_HEIGHT + 12.0))
+                .top(px(tokens::WORKSPACE_TOPBAR_HEIGHT
+                    + 12.0
+                    + if self.find_open() {
+                        super::find::BAR_RESERVED
+                    } else {
+                        0.0
+                    }))
                 .right(px(tokens::WORKSPACE_GUTTER))
                 .w(px(tokens::THREAD_DETAILS_PANEL_WIDTH))
                 .occlude()

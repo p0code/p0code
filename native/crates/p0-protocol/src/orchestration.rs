@@ -611,6 +611,13 @@ pub struct SecretRequestAnswerInput {
     pub answer: SecretRequestAnswer,
 }
 
+/// How an answer reaches the agent: `live`, `message` or `not_resumable`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResponseCapability {
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuntimeRequest {
     pub id: String,
@@ -620,6 +627,8 @@ pub struct RuntimeRequest {
     pub provider_turn_id: Option<String>,
     pub kind: RuntimeRequestKind,
     pub status: RuntimeRequestStatus,
+    #[serde(rename = "responseCapability", default)]
+    pub response_capability: Option<ResponseCapability>,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "resolvedAt", default)]
@@ -658,9 +667,47 @@ pub struct AppThread {
     pub settled_at: Option<String>,
     #[serde(rename = "lastVisitedAt", default)]
     pub last_visited_at: Option<String>,
+    #[serde(rename = "deletedAt", default)]
+    pub deleted_at: Option<String>,
+    #[serde(rename = "activeProviderThreadId", default)]
+    pub active_provider_thread_id: Option<String>,
+    #[serde(rename = "forkedFrom", default)]
+    pub forked_from: Option<ThreadForkSource>,
+    /// The last rollback that failed, named by the command that asked for it.
+    #[serde(rename = "rollbackFailure", default)]
+    pub rollback_failure: Option<RollbackFailure>,
+    #[serde(rename = "rollbackUnrestored", default)]
+    pub rollback_unrestored: Option<RollbackUnrestored>,
     /// The thread's one guest link, while there is one. It stays after it expires.
     #[serde(rename = "guestShare", default)]
     pub guest_share: Option<Box<ThreadGuestShare>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RollbackFailure {
+    pub request_id: String,
+    pub message: String,
+}
+
+/// Repositories the last rollback had no snapshot of, so they keep their changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RollbackUnrestored {
+    pub request_id: String,
+    pub repositories: Vec<String>,
+}
+
+/// Where a thread was forked from; only a fork at a run carries usage over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadForkSource {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    #[serde(default)]
+    pub run_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -739,6 +786,31 @@ pub struct OrchestrationRun {
     pub started_at: Option<String>,
     #[serde(rename = "completedAt", default)]
     pub completed_at: Option<String>,
+    #[serde(rename = "userMessageId", default)]
+    pub user_message_id: String,
+    #[serde(rename = "providerThreadId", default)]
+    pub provider_thread_id: Option<String>,
+    #[serde(rename = "activeAttemptId", default)]
+    pub active_attempt_id: Option<String>,
+    #[serde(rename = "queuePosition", default)]
+    pub queue_position: Option<u64>,
+    #[serde(rename = "queueHeld", default)]
+    pub queue_held: Option<bool>,
+    /// A client is editing this queued message, so the queue waits at it.
+    #[serde(rename = "editHeld", default)]
+    pub edit_held: Option<bool>,
+    #[serde(rename = "freshContext", default)]
+    pub fresh_context: Option<bool>,
+    #[serde(rename = "outputSchema", default)]
+    pub output_schema: Option<Value>,
+}
+
+impl OrchestrationRun {
+    /// Its queued message has not reached the agent, so it is not part of the conversation yet.
+    pub fn holds_queued_message(&self) -> bool {
+        self.status == ThreadStatus::Queued
+            || (self.status == ThreadStatus::Cancelled && self.started_at.is_none())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -752,6 +824,17 @@ pub struct ConversationMessage {
     pub text: String,
     #[serde(default)]
     pub streaming: bool,
+    #[serde(default)]
+    pub attachments: Vec<ChatAttachment>,
+    #[serde(default)]
+    pub context: Option<MessageContext>,
+    /// Queued without a model of its own, so it takes the thread's when it goes out.
+    #[serde(rename = "followsThreadSelection", default)]
+    pub follows_thread_selection: bool,
+    #[serde(rename = "delegatedCompletion", default)]
+    pub delegated_completion: Option<Value>,
+    #[serde(default)]
+    pub notification: Option<Value>,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "updatedAt")]
@@ -844,6 +927,9 @@ pub enum TurnItem {
         attachments: Vec<ChatAttachment>,
         #[serde(default)]
         context: Option<MessageContext>,
+        /// `turn_start`, `queued_turn` or a steer.
+        #[serde(rename = "inputIntent", default)]
+        input_intent: String,
     },
     #[serde(rename = "assistant_message")]
     AssistantMessage {
@@ -1054,6 +1140,8 @@ pub enum TurnItem {
         request_id: String,
         #[serde(default)]
         questions: Vec<UserInputQuestion>,
+        #[serde(rename = "responseMode", default)]
+        response_mode: Option<String>,
     },
     #[serde(rename = "secret_request")]
     SecretRequest {
@@ -1177,6 +1265,42 @@ pub enum TurnItem {
         #[serde(rename = "acceptedLabel", default)]
         accepted_label: Option<String>,
     },
+    #[serde(rename = "compaction")]
+    Compaction {
+        id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "runId", default)]
+        run_id: Option<String>,
+        ordinal: u64,
+        status: TurnItemStatus,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(rename = "updatedAt")]
+        updated_at: String,
+        #[serde(rename = "providerThreadId", default)]
+        provider_thread_id: Option<String>,
+        #[serde(rename = "startedAt", default)]
+        started_at: Option<String>,
+        #[serde(rename = "completedAt", default)]
+        completed_at: Option<String>,
+        #[serde(rename = "afterTokenCount", default)]
+        after_token_count: Option<u64>,
+    },
+    #[serde(rename = "run_interrupt_request")]
+    RunInterruptRequest {
+        id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "runId", default)]
+        run_id: Option<String>,
+        ordinal: u64,
+        status: TurnItemStatus,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(rename = "updatedAt")]
+        updated_at: String,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -1201,7 +1325,9 @@ impl TurnItem {
             | Self::Error { id, .. }
             | Self::Notification { id, .. }
             | Self::Subagent { id, .. }
-            | Self::HandoffRequest { id, .. } => Some(id.as_str()),
+            | Self::HandoffRequest { id, .. }
+            | Self::Compaction { id, .. }
+            | Self::RunInterruptRequest { id, .. } => Some(id.as_str()),
             Self::Unknown => None,
         }
     }
@@ -1225,7 +1351,9 @@ impl TurnItem {
             | Self::Error { thread_id, .. }
             | Self::Notification { thread_id, .. }
             | Self::Subagent { thread_id, .. }
-            | Self::HandoffRequest { thread_id, .. } => Some(thread_id.as_str()),
+            | Self::HandoffRequest { thread_id, .. }
+            | Self::Compaction { thread_id, .. }
+            | Self::RunInterruptRequest { thread_id, .. } => Some(thread_id.as_str()),
             Self::Unknown => None,
         }
     }
@@ -1249,7 +1377,9 @@ impl TurnItem {
             | Self::Error { ordinal, .. }
             | Self::Notification { ordinal, .. }
             | Self::Subagent { ordinal, .. }
-            | Self::HandoffRequest { ordinal, .. } => *ordinal,
+            | Self::HandoffRequest { ordinal, .. }
+            | Self::Compaction { ordinal, .. }
+            | Self::RunInterruptRequest { ordinal, .. } => *ordinal,
             Self::Unknown => u64::MAX,
         }
     }
@@ -1273,7 +1403,9 @@ impl TurnItem {
             | Self::Error { updated_at, .. }
             | Self::Notification { updated_at, .. }
             | Self::Subagent { updated_at, .. }
-            | Self::HandoffRequest { updated_at, .. } => updated_at.as_str(),
+            | Self::HandoffRequest { updated_at, .. }
+            | Self::Compaction { updated_at, .. }
+            | Self::RunInterruptRequest { updated_at, .. } => updated_at.as_str(),
             Self::Unknown => "",
         }
     }
@@ -1315,6 +1447,177 @@ pub struct ThreadHistoryPage {
     pub has_more_history: bool,
 }
 
+/// A checkpoint scope; one with a `repository_path` follows the thread and is no place to rewind to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckpointScope {
+    pub id: String,
+    #[serde(default)]
+    pub repository_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunAttempt {
+    pub id: String,
+    pub run_id: String,
+    #[serde(default)]
+    pub provider_turn_id: Option<String>,
+}
+
+/// The parts of `OrchestrationV2ProviderCapabilities` the native client reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProviderCapabilities {
+    pub threads: ThreadCapabilities,
+    pub turns: TurnCapabilities,
+    pub context: ContextCapabilities,
+    pub identity: IdentityCapabilities,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ThreadCapabilities {
+    pub can_fork_thread: bool,
+    pub can_fork_from_turn: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TurnCapabilities {
+    pub supports_interrupt: bool,
+    pub supports_active_steering: bool,
+    pub supports_steering_by_interrupt_restart: bool,
+}
+
+impl TurnCapabilities {
+    pub fn can_steer(&self) -> bool {
+        self.supports_active_steering
+            || (self.supports_interrupt && self.supports_steering_by_interrupt_restart)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ContextCapabilities {
+    pub supports_full_thread_handoff: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct IdentityCapabilities {
+    pub native_thread_ids: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSession {
+    pub id: String,
+    pub provider_instance_id: String,
+    pub status: String,
+    pub capabilities: ProviderCapabilities,
+}
+
+/// Context tokens a provider reported; `updated_at` is absent on a provider thread's own usage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextTokenUsage {
+    pub used_tokens: u64,
+    #[serde(default)]
+    pub max_tokens: Option<u64>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderThread {
+    pub id: String,
+    pub provider_instance_id: String,
+    #[serde(default)]
+    pub provider_session_id: Option<String>,
+    #[serde(default)]
+    pub app_thread_id: Option<String>,
+    #[serde(default)]
+    pub owner_node_id: Option<String>,
+    #[serde(default)]
+    pub native_thread_ref: Option<Value>,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub first_run_ordinal: Option<u64>,
+    #[serde(default)]
+    pub last_run_ordinal: Option<u64>,
+    #[serde(default)]
+    pub context_usage: Option<ContextTokenUsage>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeRef {
+    #[serde(default)]
+    pub driver: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderTurn {
+    pub id: String,
+    pub provider_thread_id: String,
+    #[serde(default)]
+    pub run_attempt_id: Option<String>,
+    #[serde(default)]
+    pub native_turn_ref: Option<NativeRef>,
+    #[serde(default)]
+    pub ordinal: u64,
+    pub status: String,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+    #[serde(default)]
+    pub token_usage: Option<ContextTokenUsage>,
+    #[serde(default)]
+    pub turn_token_usage: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferPoint {
+    #[serde(default)]
+    pub run_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferResolution {
+    #[serde(default)]
+    pub strategy: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextTransfer {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub source_thread_id: String,
+    pub target_thread_id: String,
+    pub source_point: TransferPoint,
+    #[serde(default)]
+    pub source_provider_instance_id: Option<String>,
+    #[serde(default)]
+    pub source_token_usage: Option<ContextTokenUsage>,
+    pub status: String,
+    #[serde(default)]
+    pub resolution: Option<TransferResolution>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetachedProviderSession {
+    pub provider_session_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ThreadProjection {
     pub thread: AppThread,
@@ -1331,7 +1634,19 @@ pub struct ThreadProjection {
     #[serde(rename = "visibleTurnItems", default)]
     pub visible_turn_items: Vec<ProjectedTurnItem>,
     #[serde(default)]
-    pub checkpoints: Vec<crate::checkpoint::Checkpoint>,
+    pub checkpoints: crate::checkpoint::Checkpoints,
+    #[serde(rename = "checkpointScopes", default)]
+    pub checkpoint_scopes: Vec<CheckpointScope>,
+    #[serde(default)]
+    pub attempts: Vec<RunAttempt>,
+    #[serde(rename = "providerSessions", default)]
+    pub provider_sessions: Vec<ProviderSession>,
+    #[serde(rename = "providerThreads", default)]
+    pub provider_threads: Vec<ProviderThread>,
+    #[serde(rename = "providerTurns", default)]
+    pub provider_turns: Vec<ProviderTurn>,
+    #[serde(rename = "contextTransfers", default)]
+    pub context_transfers: Vec<ContextTransfer>,
     #[serde(rename = "updatedAt")]
     pub updated_at: String,
 }
@@ -1398,7 +1713,47 @@ pub enum DomainEvent {
     CheckpointCaptured {
         #[serde(rename = "occurredAt")]
         occurred_at: String,
-        payload: crate::checkpoint::Checkpoint,
+        payload: crate::checkpoint::PlacedCheckpoint,
+    },
+    #[serde(rename = "checkpoint-scope.created")]
+    CheckpointScopeCreated {
+        #[serde(rename = "occurredAt")]
+        occurred_at: String,
+        payload: CheckpointScope,
+    },
+    #[serde(rename = "run-attempt.created", alias = "run-attempt.updated")]
+    RunAttemptUpdated {
+        #[serde(rename = "occurredAt")]
+        occurred_at: String,
+        payload: RunAttempt,
+    },
+    #[serde(
+        rename = "provider-session.attached",
+        alias = "provider-session.updated"
+    )]
+    ProviderSessionUpdated { payload: ProviderSession },
+    #[serde(rename = "provider-session.detached")]
+    ProviderSessionDetached { payload: DetachedProviderSession },
+    #[serde(rename = "provider-thread.updated")]
+    ProviderThreadUpdated {
+        #[serde(rename = "occurredAt")]
+        occurred_at: String,
+        payload: ProviderThread,
+    },
+    #[serde(rename = "provider-turn.updated")]
+    ProviderTurnUpdated {
+        #[serde(rename = "occurredAt")]
+        occurred_at: String,
+        payload: ProviderTurn,
+    },
+    #[serde(
+        rename = "context-transfer.created",
+        alias = "context-transfer.updated"
+    )]
+    ContextTransferUpdated {
+        #[serde(rename = "occurredAt")]
+        occurred_at: String,
+        payload: ContextTransfer,
     },
     #[serde(other)]
     Unknown,
@@ -1413,14 +1768,17 @@ pub enum ThreadStreamItem {
     Snapshot {
         #[serde(rename = "snapshotSequence")]
         snapshot_sequence: u64,
-        projection: ThreadProjection,
+        projection: Box<ThreadProjection>,
         #[serde(rename = "historyCursor", default)]
         history_cursor: Option<String>,
         #[serde(rename = "hasMoreHistory", default)]
         has_more_history: Option<bool>,
     },
     #[serde(rename = "event")]
-    Event { sequence: u64, event: DomainEvent },
+    Event {
+        sequence: u64,
+        event: Box<DomainEvent>,
+    },
     #[serde(rename = "unknown-event")]
     UnknownEvent {
         sequence: u64,
@@ -1454,6 +1812,16 @@ pub enum DispatchMode {
     },
     #[serde(other)]
     Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum ForkPoint {
+    #[serde(rename = "run")]
+    Run {
+        #[serde(rename = "runId")]
+        run_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1500,6 +1868,118 @@ pub enum OrchestrationCommand {
         #[serde(rename = "guestMessageId")]
         guest_message_id: String,
     },
+    #[serde(rename = "queued-message.promote-to-steer")]
+    QueuedMessagePromote {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "queuedRunId")]
+        queued_run_id: String,
+        #[serde(rename = "targetRunId")]
+        target_run_id: String,
+    },
+    #[serde(rename = "queue.resume")]
+    QueueResume {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+    },
+    #[serde(rename = "queued-run.start")]
+    QueuedRunStart {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+    },
+    #[serde(rename = "queued-run.reorder")]
+    QueuedRunReorder {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+        /// `null` puts the run last.
+        #[serde(rename = "beforeRunId")]
+        before_run_id: Option<String>,
+    },
+    #[serde(rename = "queued-run.cancel")]
+    QueuedRunCancel {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+    },
+    #[serde(rename = "queued-run.edit-hold")]
+    QueuedRunEditHold {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+        held: bool,
+    },
+    #[serde(rename = "queued-run.edit")]
+    QueuedRunEdit {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+        text: String,
+        /// Absent keeps the model it was queued with.
+        #[serde(rename = "modelSelection", skip_serializing_if = "Option::is_none")]
+        model_selection: Option<ModelSelection>,
+        /// Replaces the message's attachments; absent keeps them.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        attachments: Option<Vec<Value>>,
+    },
+    #[serde(rename = "checkpoint.rollback")]
+    CheckpointRollback {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "scopeId")]
+        scope_id: String,
+        #[serde(rename = "checkpointId")]
+        checkpoint_id: String,
+        #[serde(rename = "restoreFiles")]
+        restore_files: bool,
+    },
+    #[serde(rename = "thread.user-input.dismiss")]
+    UserInputDismiss {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        #[serde(rename = "requestId")]
+        request_id: String,
+    },
+    #[serde(rename = "thread.fork")]
+    ThreadFork {
+        #[serde(rename = "createdBy")]
+        created_by: String,
+        #[serde(rename = "creationSource")]
+        creation_source: String,
+        #[serde(rename = "commandId")]
+        command_id: String,
+        #[serde(rename = "sourceThreadId")]
+        source_thread_id: String,
+        #[serde(rename = "targetThreadId")]
+        target_thread_id: String,
+        #[serde(rename = "sourcePoint")]
+        source_point: ForkPoint,
+        title: String,
+    },
     #[serde(rename = "run.interrupt")]
     RunInterrupt {
         #[serde(rename = "commandId")]
@@ -1508,6 +1988,9 @@ pub enum OrchestrationCommand {
         thread_id: String,
         #[serde(rename = "runId")]
         run_id: String,
+        /// Queued messages wait after a stop until the user sends one.
+        #[serde(rename = "holdQueue", skip_serializing_if = "Option::is_none")]
+        hold_queue: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },

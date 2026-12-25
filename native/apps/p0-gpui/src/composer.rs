@@ -433,12 +433,20 @@ pub fn render_composer(
                 .items_center()
                 .justify_end()
                 .gap(px(8.0))
-                .child(pill_slot)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .min_w_0()
+                        .child(pill_slot)
+                        .children(app.render_context_ring(palette, cx)),
+                )
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(8.0))
+                        .children(app.discard_draft_control(palette, cx))
                         .child(mic)
                         // While a turn runs, Stop replaces Send until there is something to queue.
                         .map(|d| match stop {
@@ -531,8 +539,7 @@ pub fn render_composer(
                         }),
                 ),
         )
-        .child(footer)
-        .children(app.discard_draft_control(palette, cx));
+        .child(footer);
 
     // A new thread's access mode sits under the card, at the end of the web's context strip;
     // an open thread's is in the model picker's footer.

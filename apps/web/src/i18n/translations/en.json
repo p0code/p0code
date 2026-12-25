@@ -8720,6 +8720,8 @@
   "42efff612d3c7c42": "This server has no web app, so a guest would see an error. Build it with `vp run --filter p0 build` and restart.",
   "44d0601231eff5d7": "This thread cannot be shared.",
   "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
+  "237495fbfce302df": "Could not remove queued message",
+  "df15b9d1050316f0": ["Show all ", ["count"], " queued"],
   "73ea724d46b688d0": "Sidebar shown",
   "1ed74c01ee24f8c4": "Sidebar hidden",
   "6df8a4887307f8cb": "Too large to copy.",

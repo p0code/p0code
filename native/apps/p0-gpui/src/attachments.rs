@@ -27,6 +27,61 @@ use p0_theme as tokens;
 
 const MAX_CACHED_FEED_IMAGES: usize = 128;
 
+/// `ATTACHMENT_ONLY_BOOTSTRAP_PROMPT`: what a message of files alone says to the agent. It is
+/// not the user's text, so it is never shown.
+const ATTACHMENT_ONLY_PROMPT: &str = "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
+
+pub(crate) fn is_attachment_only_prompt(text: &str) -> bool {
+    text == ATTACHMENT_ONLY_PROMPT
+}
+
+pub(crate) fn strip_attachment_only_prompt(text: &str) -> &str {
+    if is_attachment_only_prompt(text) {
+        ""
+    } else {
+        text
+    }
+}
+
+/// The server takes no empty message, so one of files alone gets the prompt back.
+pub(crate) fn restore_attachment_only_prompt(text: String, has_attachments: bool) -> String {
+    if has_attachments && text.trim().is_empty() {
+        ATTACHMENT_ONLY_PROMPT.to_owned()
+    } else {
+        text
+    }
+}
+
+/// Rewrites the composer's inline references (`[label](t3-context://v1/<kind>/<id>)`), which
+/// this client's composer shows as text, given each one's kind and label.
+pub(crate) fn map_context_references(
+    text: &str,
+    mut replace: impl FnMut(&str, &str) -> String,
+) -> String {
+    const HREF: &str = "](t3-context://v1/";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(HREF) {
+        let target = &rest[at + HREF.len()..];
+        let (Some(open), Some(close)) = (rest[..at].rfind('['), target.find(')')) else {
+            out.push_str(&rest[..at + HREF.len()]);
+            rest = target;
+            continue;
+        };
+        let start = if rest[..open].ends_with('!') {
+            open - 1
+        } else {
+            open
+        };
+        out.push_str(&rest[..start]);
+        let kind = target[..close].split('/').next().unwrap_or_default();
+        out.push_str(&replace(kind, &rest[open + 1..at]));
+        rest = &target[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 #[derive(Clone)]
 pub enum FeedImageState {
     Loading,
@@ -247,6 +302,25 @@ impl P0App {
         .detach();
         FeedImageState::Loading
     }
+
+    /// Puts a copy of a sent attachment back in the composer.
+    pub(crate) fn add_attachment_bytes(
+        &mut self,
+        attachment: &ChatAttachment,
+        bytes: Vec<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        let preview = image_format_for_mime(&attachment.mime_type, &attachment.name)
+            .map(|format| Preview::Image(Arc::new(Image::from_bytes(format, bytes.clone()))));
+        self.add_attachment(
+            attachment.name.clone(),
+            attachment.mime_type.clone(),
+            bytes,
+            preview,
+            cx,
+        );
+    }
+
     fn add_attachment(
         &mut self,
         name: String,

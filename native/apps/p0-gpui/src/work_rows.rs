@@ -13,6 +13,7 @@ use p0_protocol::{
 };
 
 use crate::app::P0App;
+use crate::app::find::Marks;
 use crate::feed::{format_time, truncate_chars};
 use crate::md_view::{BODY_LINE, BODY_SIZE, MdStyle};
 use crate::motion;
@@ -515,7 +516,14 @@ impl P0App {
             TurnItem::CommandExecution { input, output, .. } => {
                 expandable = true;
                 detail = expanded.then(|| {
-                    let command = self.highlighted(&id, "sh", input.trim_end(), palette, cx);
+                    let command = self.highlighted(
+                        &id,
+                        "sh",
+                        input.trim_end(),
+                        &Marks::default(),
+                        palette,
+                        cx,
+                    );
                     let mut panel = detail_panel(&id).child(command);
                     if let Some(out) = output.as_deref().filter(|o| !o.trim().is_empty()) {
                         panel = panel.child(text_block(out, palette.secondary_label));

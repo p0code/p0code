@@ -20,6 +20,7 @@ use gpui_kit::{
 use gpui_kit::component::tooltip::Tooltip;
 
 use crate::app::P0App;
+use crate::app::find::{MarkedTexts, Marks};
 use crate::markdown::{Inline, ListMarker, Math, MdBlock, Run};
 use crate::math_render::{PADDING as MATH_PADDING, Typeset, typeset};
 use crate::motion;
@@ -328,14 +329,24 @@ fn inline_text(
     weight: FontWeight,
     size: f32,
     style: MdStyle,
+    marks: &Marks,
     palette: &AppPalette,
 ) -> AnyElement {
+    // Marks count in the text without the padding.
+    let pads: Vec<(usize, usize)> = inline
+        .runs
+        .iter()
+        .filter(|r| r.style.code)
+        .flat_map(|r| [r.range.start, r.range.end])
+        .map(|at| (at, PILL_PAD.len_utf8()))
+        .collect();
+    let marks = &marks.shifted(&pads);
     let inline = pad_code(inline);
     let formulas = typeset_math(&inline, size, style.text);
     if formulas.is_empty() {
-        styled_text(id, &inline, weight, style, palette)
+        styled_text(id, &inline, weight, style, marks, palette)
     } else {
-        math_flow(id, &inline, &formulas, weight, size, style, palette)
+        math_flow(id, &inline, &formulas, weight, size, style, marks, palette)
     }
 }
 
@@ -357,9 +368,10 @@ fn styled_text(
     inline: &Inline,
     weight: FontWeight,
     style: MdStyle,
+    marks: &Marks,
     palette: &AppPalette,
 ) -> AnyElement {
-    let runs = text_runs(inline, weight, style, palette);
+    let runs = marks.paint(text_runs(inline, weight, style, palette), palette.dark);
     let text = StyledText::new(SharedString::from(inline.text.clone())).with_runs(runs);
     let layout = text.layout().clone();
     let codes: Vec<Range<usize>> = inline
@@ -392,15 +404,15 @@ fn styled_text(
             .into_any_element()
     };
     if codes.is_empty() {
-        return child;
+        return marks.report(child, layout);
     }
-    CodePills {
+    let pills = CodePills {
         child,
-        layout,
+        layout: layout.clone(),
         ranges: codes,
         color: code_color(style, palette).opacity(0.1),
-    }
-    .into_any_element()
+    };
+    marks.report(pills.into_any_element(), layout)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -549,6 +561,7 @@ fn formula_image(formula: &Typeset) -> gpui_kit::Img {
         .object_fit(ObjectFit::Contain)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn math_flow(
     id: SharedString,
     inline: &Inline,
@@ -556,6 +569,7 @@ fn math_flow(
     weight: FontWeight,
     size: f32,
     style: MdStyle,
+    marks: &Marks,
     palette: &AppPalette,
 ) -> AnyElement {
     let ranges: Vec<_> = formulas
@@ -568,6 +582,7 @@ fn math_flow(
             &slice(inline, range.clone()),
             weight,
             style,
+            &marks.within(range.clone()),
             palette,
         ),
         Piece::Formula(ix) => {
@@ -689,6 +704,7 @@ fn language_badge(language: &str, palette: &AppPalette, icon_color: Hsla) -> Any
 fn colored_code(
     code: &str,
     colors: &[(std::ops::Range<usize>, Hsla)],
+    marks: &Marks,
     palette: &AppPalette,
 ) -> StyledText {
     let syntax = if palette.dark {
@@ -717,7 +733,7 @@ fn colored_code(
     if code.len() > cursor {
         runs.push(run(code.len() - cursor, fg));
     }
-    StyledText::new(SharedString::from(code.to_owned())).with_runs(runs)
+    StyledText::new(SharedString::from(code.to_owned())).with_runs(marks.paint(runs, palette.dark))
 }
 
 /// `Button size="icon-xs" variant="ghost"` with a 12px icon.
@@ -756,6 +772,7 @@ fn table(
     header: &[Inline],
     rows: &[Vec<Inline>],
     style: MdStyle,
+    marked: &mut MarkedTexts,
     palette: &AppPalette,
     window: &Window,
 ) -> gpui_kit::Div {
@@ -803,7 +820,7 @@ fn table(
         })
         .collect();
     let total: f32 = weights.iter().sum::<f32>().max(1.0);
-    let row = |cells: &[Inline], r: usize, head: bool| {
+    let mut row = |cells: &[Inline], r: usize, head: bool| {
         let mut line = div()
             .w_full()
             .flex()
@@ -831,6 +848,7 @@ fn table(
                     weight,
                     BODY_SIZE,
                     style,
+                    &marked.next(),
                     palette,
                 ));
             }
@@ -891,6 +909,7 @@ impl P0App {
         id: &str,
         language: &str,
         code: &str,
+        marks: &Marks,
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> StyledText {
@@ -910,7 +929,7 @@ impl P0App {
             })
             .detach();
         }
-        colored_code(code, &colors, palette)
+        colored_code(code, &colors, marks, palette)
     }
 
     /// A `.chat-markdown-codeblock`: language and actions above the highlighted code.
@@ -919,6 +938,7 @@ impl P0App {
         id: &str,
         language: Option<&str>,
         code: &str,
+        marks: &Marks,
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
@@ -928,13 +948,15 @@ impl P0App {
         // The block's own button turns the word wrap setting around.
         let unwrap_key = format!("nowrap:{id}");
         let wrapped = self.prefs.word_wrap != self.expanded_items.contains(&unwrap_key);
+        let text = self.highlighted(id, &lang, code, marks, palette, cx);
+        let layout = text.layout().clone();
         let mut pre = div()
             .id(SharedString::from(format!("code-{id}")))
             .px(px(14.4))
             .py(px(12.8))
             .text_size(px(CODE_SIZE))
             .line_height(px(CODE_LINE))
-            .child(self.highlighted(id, &lang, code, palette, cx));
+            .child(marks.report(text.into_any_element(), layout));
         if !wrapped {
             pre = pre.whitespace_nowrap().overflow_x_scroll();
         }
@@ -1008,6 +1030,7 @@ impl P0App {
             .text_color(style.text);
         let with_threads = self.thread_link_blocks(blocks);
         let blocks = with_threads.as_deref().unwrap_or(blocks);
+        let mut marked = self.marked_texts(item_id, blocks);
         let mut prev: Option<&MdBlock> = None;
         for (ix, block) in blocks.iter().enumerate() {
             let id = SharedString::from(format!("md-{item_id}-{ix}"));
@@ -1037,6 +1060,7 @@ impl P0App {
                                 text: color,
                                 ..style
                             },
+                            &marked.next(),
                             palette,
                         ))
                         .into_any_element()
@@ -1048,6 +1072,7 @@ impl P0App {
                         FontWeight::NORMAL,
                         BODY_SIZE,
                         style,
+                        &marked.next(),
                         palette,
                     ))
                     .into_any_element(),
@@ -1078,6 +1103,7 @@ impl P0App {
                         FontWeight::NORMAL,
                         BODY_SIZE,
                         style,
+                        &marked.next(),
                         palette,
                     )))
                     .into_any_element(),
@@ -1099,6 +1125,7 @@ impl P0App {
                             FontWeight::NORMAL,
                             BODY_SIZE,
                             style,
+                            &marked.next(),
                             palette,
                         ))
                         .into_any_element()
@@ -1108,6 +1135,7 @@ impl P0App {
                         &format!("{item_id}-{ix}"),
                         language.as_deref(),
                         code,
+                        &marked.next(),
                         palette,
                         cx,
                     )
@@ -1118,7 +1146,15 @@ impl P0App {
                     .flex_col()
                     .items_end()
                     .gap(px(2.0))
-                    .child(table(&id, header, rows, style, palette, window))
+                    .child(table(
+                        &id,
+                        header,
+                        rows,
+                        style,
+                        &mut marked,
+                        palette,
+                        window,
+                    ))
                     .child(self.copy_button(
                         format!("table-copy-{item_id}-{ix}"),
                         table_text(header, rows),

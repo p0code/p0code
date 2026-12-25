@@ -8883,6 +8883,8 @@
   "42efff612d3c7c42": "Este servidor não tem app web, então um convidado veria um erro. Compile com `vp run --filter p0 build` e reinicie.",
   "44d0601231eff5d7": "Esta conversa não pode ser compartilhada.",
   "b0120f22f92c7714": ["Showing latest ", ["count"], " commits"],
+  "237495fbfce302df": "Could not remove queued message",
+  "df15b9d1050316f0": ["Show all ", ["count"], " queued"],
   "73ea724d46b688d0": "Barra lateral exibida",
   "1ed74c01ee24f8c4": "Barra lateral oculta",
   "6df8a4887307f8cb": "Grande demais para copiar.",
