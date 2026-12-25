@@ -370,7 +370,10 @@ impl P0App {
                 .trays
                 .get(thread)
                 .is_some_and(AttachmentTray::has_items);
-        let Some(mut draft) = self.drafts.edits.remove(key).filter(|_| !taken) else {
+        if taken {
+            return false;
+        }
+        let Some(mut draft) = self.drafts.edits.remove(key) else {
             return false;
         };
         draft.model = None;

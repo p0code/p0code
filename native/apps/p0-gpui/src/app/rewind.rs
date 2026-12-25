@@ -517,11 +517,19 @@ impl P0App {
             return self.rewind_error(message, cx);
         };
         let edit = dialog.intent == RewindIntent::Edit;
-        if edit && self.attachments.blocks_send() {
+        // They go to the thread's own draft, which an open queued edit hides.
+        let own = ComposerKey::Thread(dialog.env.clone(), dialog.thread_id.clone());
+        if edit {
+            self.open_tray(&own, cx);
+        }
+        let (busy, held) = self
+            .attachment_tray_for(&own)
+            .map_or((false, 0), |tray| (tray.blocks_send(), tray.ready().len()));
+        if edit && busy {
             let message = self.tr("Wait for attachments to finish preparing before rewinding.");
             return self.rewind_error(message, cx);
         }
-        if edit && self.attachments.ready().len() + attachments.len() > MAX_ATTACHMENTS {
+        if edit && held + attachments.len() > MAX_ATTACHMENTS {
             let message = self
                 .tr("Make room for this message's attachments in the composer before rewinding.");
             return self.rewind_error(message, cx);

@@ -51,6 +51,28 @@ pub(super) struct Queue {
     pub messages: Vec<QueuedMessage>,
 }
 
+/// What is known of the server's hold on a message that is being rewritten. The server lets go
+/// of it when the connection drops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// Granted or asked for again; the thread does not show it yet.
+    Asked,
+    Shown,
+    /// Another client has the message, so its hold is not ours to release.
+    Lost,
+}
+
+impl Hold {
+    /// The hold after the thread showed the message as `held`, and whether to ask for it again.
+    fn seen(self, held: bool) -> (Self, bool) {
+        match (self, held) {
+            (Self::Asked, true) => (Self::Shown, false),
+            (Self::Shown, false) => (Self::Asked, true),
+            _ => (self, false),
+        }
+    }
+}
+
 pub(crate) struct QueuedEdit {
     env: EnvKey,
     thread_id: String,
@@ -59,6 +81,7 @@ pub(crate) struct QueuedEdit {
     /// What the message holds already; a save that adds a file sends these along.
     files: Vec<ChatAttachment>,
     model: ModelSelection,
+    hold: Hold,
 }
 
 impl QueuedEdit {
@@ -70,6 +93,7 @@ impl QueuedEdit {
             text: message.text,
             files: message.files,
             model: message.model,
+            hold: Hold::Asked,
         }
     }
 
@@ -342,6 +366,14 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(open) = self.queue.editing.iter_mut().find(|e| e.key() == key) {
+            // Asked for again after a reconnect.
+            if let Err(error) = result {
+                open.hold = Hold::Lost;
+                self.bridge.set_notice(error.to_string());
+            }
+            return;
+        }
         self.queue.busy = false;
         let ComposerKey::Queued(env, thread_id, run_id) = &key else {
             return;
@@ -383,7 +415,7 @@ impl P0App {
             return;
         };
         let edit = self.queue.editing.remove(at);
-        if release {
+        if release && edit.hold != Hold::Lost {
             self.hold_queued(&edit.env, &edit.thread_id, &edit.run_id, false, false);
         }
         self.consume_composer(edit.key());
@@ -465,7 +497,8 @@ impl P0App {
         }
     }
 
-    /// Ends a rewrite whose message left the queue: sent, or removed on another client.
+    /// Ends a rewrite whose message left the queue: sent, or removed on another client. One that
+    /// lost its hold to a reconnect asks for it again.
     pub(super) fn sync_queued_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self
             .queued_edit_key()
@@ -476,18 +509,32 @@ impl P0App {
         let (Some(edit), Some(proj)) = (self.open_queued_edit(), &self.thread.projection) else {
             return;
         };
-        let waits = proj
+        if proj.thread.id != edit.thread_id {
+            return;
+        }
+        let waiting = proj
             .runs
             .iter()
-            .any(|run| run.id == edit.run_id && run.status == ThreadStatus::Queued);
-        if waits || proj.thread.id != edit.thread_id {
+            .find(|run| run.id == edit.run_id && run.status == ThreadStatus::Queued);
+        if let Some(run) = waiting {
+            let (hold, ask) = edit.hold.seen(run.edit_held == Some(true));
+            if ask {
+                self.hold_queued(&edit.env, &edit.thread_id, &edit.run_id, true, true);
+            }
+            if let Some(edit) = self.queue.editing.iter_mut().find(|e| e.key() == key) {
+                edit.hold = hold;
+            }
             return;
         }
         let thread = edit.thread_key();
-        let changed = self
+        let rewritten = self
             .queued_edit(&key)
-            .is_some_and(|(text, _)| text.trim() != edit.text.trim())
-            || self.attachments.has_items();
+            .is_some_and(|(text, _)| text.trim() != edit.text.trim());
+        // The composer may still show the thread the user came from.
+        let changed = rewritten
+            || self
+                .attachment_tray_for(&key)
+                .is_some_and(|tray| tray.has_items());
         self.queue.editing.retain(|edit| edit.key() != key);
         let kept = changed && self.keep_queued_edit(&key, &thread);
         self.sync_composer_draft(window, cx);
@@ -935,6 +982,16 @@ pub(super) mod tests {
 
     fn sendable(queue: &Queue) -> Vec<bool> {
         queue.messages.iter().map(|m| m.can_send).collect()
+    }
+
+    #[test]
+    fn a_hold_lost_to_a_reconnect_is_asked_for_once() {
+        // Granted, but the thread has not caught up.
+        assert_eq!(Hold::Asked.seen(false), (Hold::Asked, false));
+        assert_eq!(Hold::Asked.seen(true), (Hold::Shown, false));
+        assert_eq!(Hold::Shown.seen(false), (Hold::Asked, true));
+        assert_eq!(Hold::Lost.seen(true), (Hold::Lost, false));
+        assert_eq!(Hold::Lost.seen(false), (Hold::Lost, false));
     }
 
     #[test]
