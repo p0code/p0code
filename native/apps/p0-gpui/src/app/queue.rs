@@ -18,6 +18,9 @@ use super::threads::Outcome;
 use super::toasts::{Kind, Spec};
 use super::{ComposerKey, P0App};
 use crate::a11y::Named as _;
+use crate::attachments::{
+    map_context_references, restore_attachment_only_prompt, strip_attachment_only_prompt,
+};
 use crate::md_view::icon_button;
 use crate::motion::Hint as _;
 use crate::settings::ui;
@@ -36,7 +39,8 @@ pub(super) struct QueuedMessage {
     model: ModelSelection,
     edit_held: bool,
     can_send: bool,
-    command: bool,
+    /// Sending it now only moves it first; a goal command may stop the turn instead.
+    moves_first: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -90,6 +94,14 @@ fn is_slash_command(message: &ConversationMessage) -> bool {
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-'))
         })
+}
+
+fn is_goal_command(message: &ConversationMessage) -> bool {
+    message
+        .text
+        .trim()
+        .strip_prefix("/goal")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
 fn is_compaction(message: &ConversationMessage) -> bool {
@@ -190,18 +202,24 @@ pub(super) fn thread_queue(proj: &ThreadProjection) -> Queue {
             QueuedMessage {
                 run_id: run.id.clone(),
                 text: guest
-                    .map(|g| g.text.clone())
-                    .or_else(|| message.map(|m| m.text.clone()))
-                    .unwrap_or_default(),
+                    .map(|g| g.text.as_str())
+                    .or_else(|| message.map(|m| strip_attachment_only_prompt(&m.text)))
+                    .unwrap_or_default()
+                    .to_owned(),
                 files: message
                     .map(|m| m.attachments.iter().map(|a| a.name.clone()).collect())
                     .unwrap_or_default(),
                 guest: guest.is_some(),
-                model: run.model_selection.clone(),
+                // One queued without a pick of its own goes out with whatever the thread is on.
+                model: if message.is_some_and(|m| m.follows_thread_selection) {
+                    proj.thread.model_selection.clone()
+                } else {
+                    run.model_selection.clone()
+                },
                 edit_held: run.edit_held == Some(true),
                 can_send: can_send_now
                     || (can_promote && (!stopping || command) && (!own_turn || skips_compaction)),
-                command,
+                moves_first: command && !message.is_some_and(is_goal_command),
             }
         })
         .collect();
@@ -378,17 +396,22 @@ impl P0App {
             .and_then(|(_, model)| model)
             .filter(|model| *model != edit.model);
         let added = self.attachments.ready();
+        let held = self
+            .thread
+            .projection
+            .as_ref()
+            .and_then(|proj| {
+                let run = proj.runs.iter().find(|run| run.id == edit.run_id)?;
+                proj.messages.iter().find(|m| m.id == run.user_message_id)
+            })
+            .map(|m| m.attachments.as_slice())
+            .unwrap_or_default();
+        let text =
+            restore_attachment_only_prompt(text, !held.is_empty() || !added.is_empty());
+        if text.is_empty() {
+            return;
+        }
         let attachments = (!added.is_empty()).then(|| {
-            let held = self
-                .thread
-                .projection
-                .as_ref()
-                .and_then(|proj| {
-                    let run = proj.runs.iter().find(|run| run.id == edit.run_id)?;
-                    proj.messages.iter().find(|m| m.id == run.user_message_id)
-                })
-                .map(|m| m.attachments.as_slice())
-                .unwrap_or_default();
             held.iter()
                 .filter_map(|a| serde_json::to_value(a).ok())
                 .chain(added)
@@ -645,7 +668,7 @@ impl P0App {
         let text = if message.text.is_empty() && message.files.is_empty() {
             self.tr("Queued message")
         } else {
-            message.text.trim().to_owned()
+            map_context_references(message.text.trim(), |_, label| label.to_owned())
         };
         let mut bubble = div()
             .max_w(relative(0.8))
@@ -722,7 +745,7 @@ impl P0App {
                     "Start a turn with this message"
                 } else if queue.skips_compaction {
                     "Skip compaction and send this message"
-                } else if message.command {
+                } else if message.moves_first {
                     "Move this command to the front of the queue"
                 } else {
                     "Send into the current turn"
@@ -750,7 +773,7 @@ impl P0App {
             if queue.messages.len() > 1 {
                 let ghost = SharedString::from(text);
                 let ghost_palette = *palette;
-                let label = self.tr("Reorder queued message");
+                let label = self.tr("Drag to reorder queued message");
                 actions = actions.child(
                     icon_button(
                         format!("queue-grip-{id}"),

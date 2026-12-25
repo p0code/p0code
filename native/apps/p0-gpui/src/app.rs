@@ -594,7 +594,10 @@ impl P0App {
         let text = self.composer_input.read(cx).value().trim().to_owned();
         let attachments = self.attachments.ready();
         if self.sending.contains(&key)
-            || (text.is_empty() && attachments.is_empty())
+            // A queued message may still hold files of its own.
+            || (text.is_empty()
+                && attachments.is_empty()
+                && !matches!(key, ComposerKey::Queued(..)))
             || self.attachments.blocks_send()
         {
             return;

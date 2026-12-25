@@ -676,6 +676,8 @@ pub struct AppThread {
     /// The last rollback that failed, named by the command that asked for it.
     #[serde(rename = "rollbackFailure", default)]
     pub rollback_failure: Option<RollbackFailure>,
+    #[serde(rename = "rollbackUnrestored", default)]
+    pub rollback_unrestored: Option<RollbackUnrestored>,
     /// The thread's one guest link, while there is one. It stays after it expires.
     #[serde(rename = "guestShare", default)]
     pub guest_share: Option<Box<ThreadGuestShare>>,
@@ -686,6 +688,14 @@ pub struct AppThread {
 pub struct RollbackFailure {
     pub request_id: String,
     pub message: String,
+}
+
+/// Repositories the last rollback had no snapshot of, so they keep their changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RollbackUnrestored {
+    pub request_id: String,
+    pub repositories: Vec<String>,
 }
 
 /// Where a thread was forked from; only a fork at a run carries usage over.
@@ -818,6 +828,9 @@ pub struct ConversationMessage {
     pub attachments: Vec<ChatAttachment>,
     #[serde(default)]
     pub context: Option<MessageContext>,
+    /// Queued without a model of its own, so it takes the thread's when it goes out.
+    #[serde(rename = "followsThreadSelection", default)]
+    pub follows_thread_selection: bool,
     #[serde(rename = "delegatedCompletion", default)]
     pub delegated_completion: Option<Value>,
     #[serde(default)]

@@ -601,7 +601,6 @@ impl P0App {
         cx.notify();
     }
 
-    /// The pending question, as the web's drawer attached to the top of the composer.
     /// The request the drawer asks, its questions, and whether it may be left unanswered.
     fn open_question(&self) -> Option<(String, Vec<UserInputQuestion>, bool)> {
         let proj = self.thread.projection.as_ref()?;
@@ -634,6 +633,7 @@ impl P0App {
         self.open_question().is_some()
     }
 
+    /// The pending question, as the web's drawer attached to the top of the composer.
     pub(crate) fn render_question_drawer(
         &mut self,
         palette: &AppPalette,
