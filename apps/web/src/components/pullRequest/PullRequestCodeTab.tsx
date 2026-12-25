@@ -1281,43 +1281,35 @@ function PullRequestCodeTab({
     );
   };
 
-  const diffViewOptions = {
-    diffStyle: diffLayout === "split" ? ("split" as const) : ("unified" as const),
-    lineDiffType: "none" as const,
-    overflow: wordWrap ? ("wrap" as const) : ("scroll" as const),
-    theme: diffThemeName,
-    preferredHighlighter: PREFERRED_HIGHLIGHTER,
-    themeType: resolvedTheme,
-    stickyHeaders: true,
-    // Full contents would not match the cut lines, and would bring back the lines just cut.
-    loadDiffFiles: (fileDiff: FileDiffMetadata) =>
-      cutFiles.has(fileDiff)
-        ? Promise.reject(
-            new Error(m(msg("Unchanged lines are unavailable in a file with cut lines."))),
-          )
-        : loadDiffFiles(fileDiff),
-    enableGutterUtility: canSelectLines && draft === null && !withheldRefetching,
-    enableLineSelection: canSelectLines && draft === null && !withheldRefetching,
-    onGutterUtilityClick: beginComment,
-    // A gutter click also ends a selection, so only the selection explains a missing anchor.
-    onLineSelectionEnd: (
-      range: SelectedLineRange | null,
-      context: { item: CodeViewItem<ReviewAnnotationGroup> },
-    ) => beginComment(range, context, true),
-    onPostRender: (fileContainer: HTMLElement, instance: object) => {
-      codeViewScroll.flush();
-      codeViewReveal.flush();
-      // Containers are reused across files, so the flag is set or cleared on every render.
-      fileContainer.toggleAttribute(
-        "data-cut-lines",
-        "fileDiff" in instance && cutFiles.has(instance.fileDiff),
-      );
-      if (withheldFiles.size > 0) markCutLineNotes(fileContainer);
-    },
-    onItemCollapsedChange: (
-      _item: CodeViewItem<ReviewAnnotationGroup>,
-      nextItem: CodeViewItem<ReviewAnnotationGroup>,
-    ) => {
+  // Full contents would not match the cut lines, and would bring back the lines just cut.
+  const loadUncutDiffFiles = useStableCallback((fileDiff: FileDiffMetadata) =>
+    cutFiles.has(fileDiff)
+      ? Promise.reject(
+          new Error(m(msg("Unchanged lines are unavailable in a file with cut lines."))),
+        )
+      : loadDiffFiles(fileDiff),
+  );
+  const onGutterUtilityClick = useStableCallback(
+    (range: SelectedLineRange, context: { item: CodeViewItem<ReviewAnnotationGroup> }) =>
+      beginComment(range, context),
+  );
+  // A gutter click also ends a selection, so only the selection explains a missing anchor.
+  const onLineSelectionEnd = useStableCallback(
+    (range: SelectedLineRange | null, context: { item: CodeViewItem<ReviewAnnotationGroup> }) =>
+      beginComment(range, context, true),
+  );
+  const onPostRender = useStableCallback((fileContainer: HTMLElement, instance: object) => {
+    codeViewScroll.flush();
+    codeViewReveal.flush();
+    // Containers are reused across files, so the flag is set or cleared on every render.
+    fileContainer.toggleAttribute(
+      "data-cut-lines",
+      "fileDiff" in instance && cutFiles.has(instance.fileDiff),
+    );
+    if (withheldFiles.size > 0) markCutLineNotes(fileContainer);
+  });
+  const onItemCollapsedChange = useStableCallback(
+    (_item: CodeViewItem<ReviewAnnotationGroup>, nextItem: CodeViewItem<ReviewAnnotationGroup>) => {
       if (nextItem.type !== "diff") return;
       setFoldChoices(resolveFileDiffPath(nextItem.fileDiff), (current) =>
         withFileDiffFold(
@@ -1327,6 +1319,23 @@ function PullRequestCodeTab({
         ),
       );
     },
+  );
+  // The viewer redraws every mounted file when any of these values changes identity.
+  const diffViewOptions = {
+    diffStyle: diffLayout === "split" ? ("split" as const) : ("unified" as const),
+    lineDiffType: "none" as const,
+    overflow: wordWrap ? ("wrap" as const) : ("scroll" as const),
+    theme: diffThemeName,
+    preferredHighlighter: PREFERRED_HIGHLIGHTER,
+    themeType: resolvedTheme,
+    stickyHeaders: true,
+    loadDiffFiles: loadUncutDiffFiles,
+    enableGutterUtility: canSelectLines && draft === null && !withheldRefetching,
+    enableLineSelection: canSelectLines && draft === null && !withheldRefetching,
+    onGutterUtilityClick,
+    onLineSelectionEnd,
+    onPostRender,
+    onItemCollapsedChange,
   };
 
   const runThreadCommand = async (
