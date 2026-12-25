@@ -11404,6 +11404,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       providerThreadIds.length === 0
         ? Effect.succeed([] as ReadonlyArray<ShellTurnUsageRow>)
         : sql<ShellTurnUsageRow>`
+            WITH usage AS (
+              -- Same expressions as orchestration_v2_projection_provider_turns_latest_usage_idx.
+              SELECT rowid AS turn_rowid, provider_thread_id, ordinal,
+                CASE WHEN typeof(json_extract(payload_json, '$.tokenUsage.usedTokens')) = 'integer'
+                  AND json_extract(payload_json, '$.tokenUsage.updatedAt') GLOB '????-*'
+                THEN CASE WHEN strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(payload_json, '$.tokenUsage.updatedAt'), '+0 seconds')
+                    = json_extract(payload_json, '$.tokenUsage.updatedAt')
+                  THEN json_extract(payload_json, '$.tokenUsage.updatedAt') END END AS sortable_at
+              FROM orchestration_v2_projection_provider_turns
+              WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.tokenUsage') IS NOT NULL END
+            )
             SELECT
               thread_id,
               provider_thread_id,
@@ -11411,8 +11422,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               json_extract(payload_json, '$.tokenUsage.maxTokens') AS max_tokens,
               json_extract(payload_json, '$.tokenUsage.updatedAt') AS updated_at
             FROM orchestration_v2_projection_provider_turns
-            WHERE provider_thread_id IN (SELECT value FROM json_each(${encodeIdList(providerThreadIds)}))
-              AND json_extract(payload_json, '$.tokenUsage') IS NOT NULL
+            WHERE rowid IN (
+              SELECT (
+                SELECT turn_rowid FROM usage
+                WHERE provider_thread_id = requested.value
+                ORDER BY sortable_at DESC, ordinal DESC
+                LIMIT 1
+              )
+              FROM json_each(${encodeIdList(providerThreadIds)}) AS requested
+              UNION ALL
+              -- Only the reducer can rank usage with an unusual timestamp or token count.
+              SELECT turn_rowid FROM usage
+              WHERE provider_thread_id IN (SELECT value FROM json_each(${encodeIdList(providerThreadIds)}))
+                AND sortable_at IS NULL
+            )
             ORDER BY provider_thread_id ASC, ordinal ASC
           `;
 

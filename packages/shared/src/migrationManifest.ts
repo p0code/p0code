@@ -150,6 +150,7 @@ export const migrationManifest: Array<readonly [number, string]> = [
   [139, "DropCommandReceiptSequenceIndex"],
   [140, "StripStoredToolOutputImageBytes"],
   [141, "DeployThreadTargets"],
+  [142, "TurnHistoryReadIndexes"],
 ];
 
 export const FIRST_V2_MIGRATION_ID = 55;
