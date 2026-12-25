@@ -19,6 +19,7 @@ import type {
   CodeViewItem,
   DiffLineAnnotation,
   FileDiffMetadata,
+  PostRenderPhase,
   SelectedLineRange,
 } from "@pierre/diffs";
 import type { CodeViewAnnotationArgs, CodeViewDiffItem, CodeViewHandle } from "@pierre/diffs/react";
@@ -1298,16 +1299,19 @@ function PullRequestCodeTab({
     (range: SelectedLineRange | null, context: { item: CodeViewItem<ReviewAnnotationGroup> }) =>
       beginComment(range, context, true),
   );
-  const onPostRender = useStableCallback((fileContainer: HTMLElement, instance: object) => {
-    codeViewScroll.flush();
-    codeViewReveal.flush();
-    // Containers are reused across files, so the flag is set or cleared on every render.
-    fileContainer.toggleAttribute(
-      "data-cut-lines",
-      "fileDiff" in instance && cutFiles.has(instance.fileDiff),
-    );
-    if (withheldFiles.size > 0) markCutLineNotes(fileContainer);
-  });
+  const onPostRender = useStableCallback(
+    (fileContainer: HTMLElement, instance: object, phase: PostRenderPhase) => {
+      codeViewScroll.flush();
+      codeViewReveal.flush();
+      if (phase === "unmount") return;
+      // Containers are reused across files, so the flag is set or cleared on every render. A file
+      // that takes over a flagged one also drops the notes marked for the file before it.
+      const wasCut = fileContainer.hasAttribute("data-cut-lines");
+      const cut = "fileDiff" in instance && cutFiles.has(instance.fileDiff);
+      fileContainer.toggleAttribute("data-cut-lines", cut);
+      if (wasCut || cut) markCutLineNotes(fileContainer);
+    },
+  );
   const onItemCollapsedChange = useStableCallback(
     (_item: CodeViewItem<ReviewAnnotationGroup>, nextItem: CodeViewItem<ReviewAnnotationGroup>) => {
       if (nextItem.type !== "diff") return;
