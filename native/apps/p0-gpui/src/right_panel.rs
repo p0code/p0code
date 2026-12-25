@@ -98,9 +98,10 @@ impl P0App {
             cwd.as_deref(),
             checkpoints,
         );
+        let latest_turn = checkpoints.iter().filter_map(|c| c.app_run_ordinal).max();
         self.right_panel
             .files
-            .sync(&self.selected_env, cwd.as_deref());
+            .sync(&self.selected_env, cwd.as_deref(), latest_turn);
         self.right_panel
             .preview
             .sync(&self.selected_env, thread_id.as_deref());
@@ -192,7 +193,7 @@ impl P0App {
         let header = self.drag_region(header, cx);
         let body = match current {
             PanelTab::Diff => self.render_diff_panel(palette, cx).into_any_element(),
-            PanelTab::Files => self.render_explorer(palette, cx).into_any_element(),
+            PanelTab::Files => self.render_explorer(palette, window, cx).into_any_element(),
             PanelTab::Preview => self.render_preview(palette, window, cx).into_any_element(),
         };
         Some(

@@ -25,7 +25,7 @@ const MENU_MAX_HEIGHT: f32 = 320.0;
 const REF_LIMIT: u32 = 100;
 
 /// A small toolbar button; `pressed` marks a toggle that is on.
-pub(super) fn icon_button(
+pub(crate) fn icon_button(
     palette: &AppPalette,
     id: &'static str,
     icon: &str,

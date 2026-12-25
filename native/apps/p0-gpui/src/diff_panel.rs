@@ -4,7 +4,7 @@
 //! `Diff`.
 
 mod fetch;
-mod toolbar;
+pub(crate) mod toolbar;
 mod tree;
 
 use std::collections::{HashMap, HashSet};

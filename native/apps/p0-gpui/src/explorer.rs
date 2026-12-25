@@ -1,12 +1,16 @@
 //! Files of the open thread's folder: a lazily listed tree (`projects.listEntries`, one folder
-//! per expand) and a read-only, syntax-colored viewer (`projects.readFile`). PDFs open in the
-//! Preview tab.
+//! per expand), a search over names or contents, and a read-only, syntax-colored viewer
+//! (`projects.readFile`). PDFs open in the Preview tab.
+
+mod menu;
+mod search;
 
 use std::collections::{HashMap, HashSet};
 
 use gpui_kit::StyledImage as _;
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::list::ListItem;
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::tree::{TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -26,12 +30,28 @@ const PLACEHOLDER: &str = "\0";
 
 struct OpenFile {
     path: String,
+    line: Option<u32>,
     editor: Option<Entity<EditorState>>,
+    wrapped: bool,
     truncated: bool,
     error: Option<String>,
     /// An image on this machine's disk, drawn directly: the server reads files as text.
     image: Option<std::path::PathBuf>,
     remote_image: Option<std::sync::Arc<gpui_kit::Image>>,
+}
+
+impl OpenFile {
+    fn jump(&self, window: &mut Window, cx: &mut Context<P0App>) {
+        if let (Some(editor), Some(line)) = (&self.editor, self.line) {
+            editor.update(cx, |state, cx| {
+                state.set_cursor_position(
+                    gpui_kit::component::input::Position::new(line.saturating_sub(1), 0),
+                    window,
+                    cx,
+                )
+            });
+        }
+    }
 }
 
 /// Formats the viewer can draw as pictures.
@@ -63,6 +83,7 @@ fn unreadable_message(path: &str, error: &str) -> String {
 }
 
 pub struct FileExplorer {
+    search: Option<search::Search>,
     tree: Entity<TreeState>,
     env: EnvKey,
     generation: u64,
@@ -74,6 +95,9 @@ pub struct FileExplorer {
     ignored: HashSet<String>,
     error: Option<String>,
     open: Option<OpenFile>,
+    /// The thread's last finished turn: a new one may have changed the files.
+    latest_turn: Option<u64>,
+    stale: bool,
     _sub: Subscription,
 }
 
@@ -84,6 +108,7 @@ impl FileExplorer {
             app.on_explorer_tree_event(event, cx)
         });
         Self {
+            search: None,
             tree,
             env: EnvKey::Local,
             generation: 0,
@@ -94,15 +119,21 @@ impl FileExplorer {
             ignored: HashSet::new(),
             error: None,
             open: None,
+            latest_turn: None,
+            stale: false,
             _sub: sub,
         }
     }
 
-    /// Starts over when the thread's folder changes.
-    pub fn sync(&mut self, env: &EnvKey, cwd: Option<&str>) {
+    /// Starts over when the thread's folder changes, and reads it again after a turn.
+    pub fn sync(&mut self, env: &EnvKey, cwd: Option<&str>, latest_turn: Option<u64>) {
         if &self.env == env && self.cwd.as_deref() == cwd {
+            self.stale |= self.latest_turn != latest_turn && !self.listings.is_empty();
+            self.latest_turn = latest_turn;
             return;
         }
+        self.latest_turn = latest_turn;
+        self.stale = false;
         self.env = env.clone();
         self.generation += 1;
         self.cwd = cwd.map(ToOwned::to_owned);
@@ -112,6 +143,7 @@ impl FileExplorer {
         self.ignored.clear();
         self.error = None;
         self.open = None;
+        self.search = None;
     }
 
     fn items(&self, dir: &str) -> Vec<TreeItem> {
@@ -185,12 +217,47 @@ impl P0App {
         });
     }
 
+    /// Reads every listed folder and the open file again. What is shown stays until its
+    /// replacement arrives.
+    pub(crate) fn refresh_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let explorer = &mut self.right_panel.files;
+        explorer.stale = false;
+        explorer.generation += 1;
+        explorer.loading.clear();
+        explorer.error = None;
+        let (shown, hidden): (Vec<_>, Vec<_>) = explorer
+            .listings
+            .keys()
+            .cloned()
+            .partition(|dir| dir.is_empty() || explorer.expanded.contains(dir));
+        for dir in hidden {
+            explorer.listings.remove(&dir);
+        }
+        for dir in shown {
+            self.fetch_explorer_dir(dir, cx);
+        }
+        if let Some(open) = &self.right_panel.files.open {
+            if let Some(image) = &open.image {
+                gpui_kit::ImageSource::from(image.clone()).remove_asset(cx);
+            }
+            self.read_open_file(open.path.clone(), window, cx);
+        }
+        self.search_files(cx);
+        cx.notify();
+    }
+
     fn list_explorer_dir(&mut self, dir: String, cx: &mut Context<Self>) {
+        if !self.right_panel.files.listings.contains_key(&dir) {
+            self.fetch_explorer_dir(dir, cx);
+        }
+    }
+
+    fn fetch_explorer_dir(&mut self, dir: String, cx: &mut Context<Self>) {
         let explorer = &mut self.right_panel.files;
         let Some(cwd) = explorer.cwd.clone() else {
             return;
         };
-        if explorer.listings.contains_key(&dir) || !explorer.loading.insert(dir.clone()) {
+        if !explorer.loading.insert(dir.clone()) {
             return;
         }
         let generation = explorer.generation;
@@ -218,10 +285,20 @@ impl P0App {
                             .into_iter()
                             .filter(|e| parent(&entry_path(&dir, &e.path)) == dir)
                             .collect();
-                        for entry in children.iter().filter(|e| e.ignored) {
-                            explorer.ignored.insert(entry_path(&dir, &entry.path));
+                        for entry in &children {
+                            let path = entry_path(&dir, &entry.path);
+                            if entry.ignored {
+                                explorer.ignored.insert(path);
+                            } else {
+                                explorer.ignored.remove(&path);
+                            }
                         }
                         explorer.listings.insert(dir, children);
+                    }
+                    // A refresh asked for a folder that was open; its parent's listing says
+                    // whether it still exists.
+                    Err(_) if !dir.is_empty() && explorer.listings.remove(&dir).is_some() => {
+                        explorer.expanded.remove(&dir);
                     }
                     Err(err) => explorer.error = Some(err),
                 }
@@ -252,6 +329,16 @@ impl P0App {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_explorer_at(path, None, window, cx);
+    }
+
+    fn open_explorer_at(
+        &mut self,
+        path: String,
+        line: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if crate::preview::policy::is_pdf(&path, "") {
             if let Some(thread_id) = self.selected_thread_id().map(ToOwned::to_owned) {
                 self.open_document(
@@ -261,27 +348,43 @@ impl P0App {
             }
             return;
         }
-        let thread_id = self.selected_thread_id().map(ToOwned::to_owned);
         let explorer = &mut self.right_panel.files;
         let Some(cwd) = explorer.cwd.clone() else {
             return;
         };
-        if explorer.open.as_ref().is_some_and(|f| f.path == path) {
+        if let Some(open) = explorer.open.as_mut().filter(|f| f.path == path) {
+            open.line = line;
+            open.jump(window, cx);
             return;
         }
         let image = (explorer.env.is_local() && is_image(&path))
             .then(|| std::path::Path::new(&cwd).join(&path));
-        let is_picture = image.is_some();
         explorer.open = Some(OpenFile {
             path: path.clone(),
+            line,
             editor: None,
+            wrapped: self.prefs.word_wrap,
             truncated: false,
             error: None,
             image,
             remote_image: None,
         });
-        if is_picture {
-            cx.notify();
+        self.read_open_file(path, window, cx);
+        cx.notify();
+    }
+
+    /// Reads the open file's contents, or again after a change on disk.
+    fn read_open_file(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let thread_id = self.selected_thread_id().map(ToOwned::to_owned);
+        let explorer = &self.right_panel.files;
+        let Some(cwd) = explorer.cwd.clone() else {
+            return;
+        };
+        if explorer
+            .open
+            .as_ref()
+            .is_none_or(|open| open.image.is_some())
+        {
             return;
         }
         let generation = explorer.generation;
@@ -301,6 +404,7 @@ impl P0App {
                     {
                         match result {
                             Ok(bytes) => {
+                                open.error = None;
                                 open.remote_image = Some(std::sync::Arc::new(
                                     gpui_kit::Image::from_bytes(format, bytes),
                                 ))
@@ -314,7 +418,6 @@ impl P0App {
                 });
             })
             .detach();
-            cx.notify();
             return;
         }
         let fetch = self.bridge.query_in::<_, ReadFileResult>(
@@ -342,14 +445,31 @@ impl P0App {
                             let language = path.rsplit('.').next().unwrap_or("text").to_owned();
                             let contents = file.contents;
                             open.truncated = file.truncated;
-                            open.editor = Some(cx.new(|cx| {
-                                EditorState::new(window, cx)
-                                    .language(language)
-                                    .line_number(true)
-                                    .default_value(contents)
-                            }));
+                            open.error = None;
+                            if let Some(editor) = &open.editor {
+                                editor.update(cx, |state, cx| {
+                                    if state.value().as_ref() != contents.as_str() {
+                                        let top = state.scroll_y_f64();
+                                        state.set_value(contents, window, cx);
+                                        state.set_scroll_y_f64(top, cx);
+                                    }
+                                });
+                            } else {
+                                let wrap = open.wrapped;
+                                open.editor = Some(cx.new(|cx| {
+                                    EditorState::new(window, cx)
+                                        .language(language)
+                                        .line_number(true)
+                                        .soft_wrap(wrap)
+                                        .default_value(contents)
+                                }));
+                                open.jump(window, cx);
+                            }
                         }
-                        Err(err) => open.error = Some(unreadable_message(&path, &err)),
+                        Err(err) => {
+                            open.editor = None;
+                            open.error = Some(unreadable_message(&path, &err));
+                        }
                     }
                     cx.notify();
                 })
@@ -364,12 +484,25 @@ impl P0App {
     pub(crate) fn render_explorer(
         &mut self,
         palette: &AppPalette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        if self.right_panel.files.stale {
+            self.refresh_explorer(window, cx);
+        }
         self.list_explorer_dir(String::new(), cx);
+        let wrap = self.prefs.word_wrap;
+        if let Some(open) = self.right_panel.files.open.as_mut()
+            && std::mem::replace(&mut open.wrapped, wrap) != wrap
+            && let Some(editor) = &open.editor
+        {
+            editor.update(cx, |state, cx| state.set_soft_wrap(wrap, window, cx));
+        }
+        let bar = self.search_bar(palette, window, cx);
         let explorer = &self.right_panel.files;
         let view = cx.entity().downgrade();
         let ignored = explorer.ignored.clone();
+        let menu = self.file_menu(cx);
         let (fg, muted, hover) = (
             palette.foreground,
             palette.muted_foreground,
@@ -390,6 +523,17 @@ impl P0App {
                 fg
             };
             let view = view.clone();
+            let menu = (!path.ends_with(PLACEHOLDER)).then(|| menu(path.clone()));
+            let row = div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .pl(px(12.0 * entry.depth() as f32))
+                .text_sm()
+                .text_color(color)
+                .hover(|s| s.bg(hover))
+                .child(div().w(px(10.0)).flex_none().child(marker))
+                .child(div().truncate().child(item.label.clone()));
             ListItem::new(ix)
                 .on_click(move |_, window, cx| {
                     if is_folder || path.ends_with(PLACEHOLDER) {
@@ -399,21 +543,13 @@ impl P0App {
                     view.update(cx, |app, cx| app.open_explorer_file(path, window, cx))
                         .ok();
                 })
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.0))
-                        .pl(px(12.0 * entry.depth() as f32))
-                        .text_sm()
-                        .text_color(color)
-                        .hover(|s| s.bg(hover))
-                        .child(div().w(px(10.0)).flex_none().child(marker))
-                        .child(div().truncate().child(item.label.clone())),
-                )
+                .child(match menu {
+                    Some(menu) => row.context_menu(menu).into_any_element(),
+                    None => row.into_any_element(),
+                })
         });
 
-        let mut col = div().flex_1().min_h_0().flex().flex_col();
+        let mut col = div().flex_1().min_h_0().flex().flex_col().child(bar);
         if let Some(err) = &explorer.error {
             col = col.child(
                 div()
@@ -426,10 +562,12 @@ impl P0App {
                     .child(SharedString::from(err.clone())),
             );
         }
-        let tree_box = div()
-            .min_h_0()
-            .p(px(4.0))
-            .children(explorer.listings.contains_key("").then_some(file_tree));
+        let mut tree_box = div().min_h_0().p(px(4.0));
+        if let Some(results) = self.search_results(palette, cx) {
+            tree_box = tree_box.child(results);
+        } else if explorer.listings.contains_key("") {
+            tree_box = tree_box.child(file_tree);
+        }
         let Some(open) = &explorer.open else {
             return col.child(tree_box.flex_1());
         };
