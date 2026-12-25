@@ -838,6 +838,42 @@ describe("MessagesTimeline work rows", () => {
     await expect.element(group).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("shows the current task once and wraps long steps when expanded", async () => {
+    setup();
+    await using screen = await renderTimeline(
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          v2Item("todo_list", {
+            runId: null,
+            planId: "plan",
+            updatedAt: DateTime.makeUnsafe(CREATED_AT),
+            steps: [
+              { id: "a", status: "completed", text: "Scaffold project" },
+              { id: "b", status: "running", text: "Build router" },
+              { id: "c", status: "pending", text: "verify".repeat(30) },
+            ],
+          }),
+        ],
+        optimisticMessages: [],
+      }),
+    );
+    screen.container.style.width = "320px";
+    const toggle = screen.button(/^Tasks 1\/3/);
+    expect(toggle.textContent).toContain("Build router");
+    await click(toggle);
+    const list = screen.container.querySelector<HTMLElement>(
+      '[data-v2-item-inspector="todo_list"] ol',
+    )!;
+    expect(list.children).toHaveLength(3);
+    expect(list.querySelector('[aria-current="step"]')?.textContent).toContain(
+      "Running: Build router",
+    );
+    expect(screen.text().match(/Build router/g)).toHaveLength(1);
+    expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth + 1);
+    await click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("wraps fetched file reads and highlights more lines as they scroll into view", async () => {
     setup();
     const path = "/repo/src/a/long/path/to/worker.ts";
