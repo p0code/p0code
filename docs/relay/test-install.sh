@@ -37,7 +37,13 @@ install_fixture configured
 cd "$RELAY_INSTALL_DIR"
 grep -qx EDGE_HTTP_PORT=29080 .env
 grep -qx EDGE_TLS_PORT=29443 .env
-! grep -q '^name:' docker-compose.override.yml
+test -f docker-compose.yaml
+test ! -e docker-compose.override.yml
+grep -qx COMPOSE_PROFILES=shared-ip .env
+mkdir "$tmp/direct"
+cp docker-compose.yaml "$tmp/direct/"
+printf "RELAY_HOST=relay.test\n" >"$tmp/direct/.env"
+test "$(cd "$tmp/direct" && docker compose config --services)" = relay
 docker compose config --format json | node -e '
 const config = JSON.parse(require("fs").readFileSync(0,"utf8"));
 if (config.name !== "p0code-relay" || config.services.router.ports.map(p => p.published).join() !== "29080,29443") process.exit(1);'
