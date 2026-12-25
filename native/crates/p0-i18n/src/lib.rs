@@ -50,7 +50,6 @@ define_keys! {
     Retry => "403ea72058c9e917",
     Projects => "ecba5df38e97ffdd",
     Threads => "3d57efc5e941cd4b",
-    Thread => "1f8bf7d711574275",
     NewThread => "27a6b1d0f7d6626c",
     NoProjectsYet => "6392f9e0f61ae70c",
     NoThreadsFound => "783b07af89f80cc1",
