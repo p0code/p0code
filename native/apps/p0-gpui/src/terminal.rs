@@ -18,16 +18,24 @@ use p0_terminal::{AlacrittyEngine, Cell, Key, Modifiers, TermColor, TerminalEngi
 use crate::app::P0App;
 use crate::theme::AppPalette;
 
+mod input;
+mod tabs;
+use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, ScrollEvent};
+use input::{InputState, Selection, cell, link_at};
+pub(crate) use tabs::{Sessions, TabAction, Tabs};
+
+#[cfg(test)]
 pub const DEFAULT_TERMINAL_ID: &str = "term-1";
 pub const CELL_WIDTH: f32 = 7.2;
 pub const LINE_HEIGHT: f32 = 16.0;
 pub const DRAWER_ROWS: u16 = 16;
 /// The drawer's rows and its padding.
-pub const DRAWER_HEIGHT: f32 = LINE_HEIGHT * DRAWER_ROWS as f32 + 28.0;
+pub const DRAWER_HEIGHT: f32 = LINE_HEIGHT * DRAWER_ROWS as f32 + 56.0;
 
 /// What the UI reads; the bridge's stream task writes it.
 pub struct TerminalShared {
     pub engine: AlacrittyEngine,
+    input: InputState,
     pub status: Option<String>,
     pub link: TerminalLink,
     /// Something typed did not reach the shell, or may not have. Typing again clears it.
@@ -35,6 +43,26 @@ pub struct TerminalShared {
 }
 
 impl TerminalShared {
+    pub fn clear_selection(&mut self) {
+        self.input.selection = None;
+    }
+
+    pub fn bottom(&mut self) {
+        self.clear_selection();
+        self.engine.scroll_display(i32::MIN);
+    }
+
+    fn reset(&mut self) {
+        let (cols, rows) = self.engine.size();
+        self.engine = AlacrittyEngine::new(cols, rows);
+        self.input = InputState::default();
+    }
+
+    fn feed(&mut self, data: &str) {
+        self.input.feed(data);
+        self.engine.feed(data.as_bytes());
+    }
+
     /// Stops for good, saying why.
     pub fn end(&mut self, why: String) {
         self.link = TerminalLink::Ended;
@@ -88,6 +116,7 @@ pub type SharedTerminal = Arc<Mutex<TerminalShared>>;
 pub fn new_shared(cols: u16, rows: u16) -> SharedTerminal {
     Arc::new(Mutex::new(TerminalShared {
         engine: AlacrittyEngine::new(cols, rows),
+        input: InputState::default(),
         status: None,
         link: TerminalLink::Opening,
         input_lost: false,
@@ -99,19 +128,17 @@ pub fn apply_event(term: &mut TerminalShared, event: TerminalAttachStreamEvent) 
     match event {
         TerminalAttachStreamEvent::Snapshot { snapshot }
         | TerminalAttachStreamEvent::Restarted { snapshot, .. } => {
-            let (cols, rows) = term.engine.size();
-            term.engine = AlacrittyEngine::new(cols, rows);
-            term.engine.feed(snapshot.history.as_bytes());
+            term.reset();
+            term.feed(&snapshot.history);
             term.status = match snapshot.status {
                 TerminalSessionStatus::Exited => Some("exited".to_owned()),
                 TerminalSessionStatus::Error => snapshot.error.or(Some("error".to_owned())),
                 _ => None,
             };
         }
-        TerminalAttachStreamEvent::Output { data, .. } => term.engine.feed(data.as_bytes()),
+        TerminalAttachStreamEvent::Output { data, .. } => term.feed(&data),
         TerminalAttachStreamEvent::Cleared { .. } => {
-            let (cols, rows) = term.engine.size();
-            term.engine = AlacrittyEngine::new(cols, rows);
+            term.reset();
         }
         TerminalAttachStreamEvent::Exited { exit_code, .. } => {
             term.status = Some(match exit_code {
@@ -209,6 +236,7 @@ fn color(c: TermColor, default: Hsla) -> Hsla {
 fn row_runs(
     cells: &[Cell],
     cursor_col: Option<u16>,
+    selected: Range<usize>,
     palette: &AppPalette,
 ) -> (String, Vec<(Range<usize>, HighlightStyle)>) {
     let mut text = String::new();
@@ -224,6 +252,10 @@ fn row_runs(
             fg = bg.unwrap_or(palette.code_bg);
             bg = swapped_bg;
         }
+        if selected.contains(&col) {
+            bg = Some(palette.primary);
+            fg = palette.primary_foreground;
+        }
         let style = HighlightStyle {
             color: Some(fg),
             background_color: bg,
@@ -236,6 +268,9 @@ fn row_runs(
             ..Default::default()
         };
         let start = text.len();
+        if col > 0 && cells[col - 1].wide {
+            continue;
+        }
         text.push(cell.ch);
         match runs.last_mut() {
             Some((range, last)) if *last == style && range.end == start => range.end = text.len(),
@@ -246,21 +281,56 @@ fn row_runs(
 }
 
 impl P0App {
+    pub(crate) fn terminal_font(&self, cx: &Context<Self>) -> (crate::theme::TerminalFont, f32) {
+        let configured = self
+            .bridge()
+            .read_settings(self.composer_env(), |s| {
+                s["fontFamilyTerminal"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .unwrap_or_default();
+        let font = crate::theme::current_terminal_font(&configured, cx);
+        let font_id = cx
+            .text_system()
+            .resolve_font(&gpui_kit::font(font.family.clone()));
+        let width_px = cx
+            .text_system()
+            .ch_advance(font_id, px(12.))
+            .map(f32::from)
+            .unwrap_or(CELL_WIDTH);
+        (font, width_px)
+    }
+
     pub(crate) fn render_terminal(
         &self,
         focus: &FocusHandle,
-        shared: &SharedTerminal,
+        tabs: &Tabs,
         palette: &AppPalette,
         window: &gpui_kit::Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (screen, status, link, input_lost) = {
+        let Some(shared) = tabs.current().map(|tab| tab.shared()) else {
+            return div()
+                .id("terminal-drawer")
+                .track_focus(focus)
+                .key_context("Terminal")
+                .h(px(DRAWER_HEIGHT))
+                .bg(palette.code_bg)
+                .child(self.i18n().get(Text::Connecting).to_owned());
+        };
+        let (screen, status, link, input_lost, selected) = {
             let term = shared.lock().unwrap();
             (
                 term.engine.snapshot(),
                 term.status.clone(),
                 term.link,
                 term.input_lost,
+                term.input
+                    .selection
+                    .map(Selection::range)
+                    .unwrap_or_default(),
             )
         };
         let connection = match link {
@@ -273,17 +343,82 @@ impl P0App {
             .into_iter()
             .chain(connection.map(|text| self.i18n().get(text).to_owned()))
             .chain(status);
-        let configured = self
-            .bridge()
-            .server_settings()
-            .and_then(|s| s["fontFamilyTerminal"].as_str().map(ToOwned::to_owned))
-            .unwrap_or_default();
-        let font = crate::theme::current_terminal_font(&configured, cx);
+        let (font, width_px) = self.terminal_font(cx);
+        let origin = std::rc::Rc::new(std::cell::Cell::new(gpui_kit::Point::default()));
+        let bounds = origin.clone();
+        let click = origin.clone();
+        let drag = origin.clone();
+        let screen = std::rc::Rc::new(screen);
+        let displayed = screen.clone();
         let mut grid = div()
+            .on_children_prepainted(move |rows, _, _| {
+                if let Some(row) = rows.first() {
+                    bounds.set(row.origin);
+                }
+            })
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                if let Some(tab) = this.current_terminal() {
+                    let data = tab
+                        .shared()
+                        .lock()
+                        .unwrap()
+                        .wheel(event, origin.get(), width_px);
+                    if let Some(data) = data {
+                        tab.write_mouse(data);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.focus_terminal(window, cx);
+                    let Some(tab) = this.current_terminal() else {
+                        return;
+                    };
+                    let size = (displayed.rows[0].len() as u16, displayed.rows.len() as u16);
+                    let index = cell(event.position, click.get(), size, width_px);
+                    if (event.modifiers.platform || event.modifiers.control)
+                        && let Some(url) = link_at(&displayed, index)
+                    {
+                        crate::external::open(&url, cx);
+                        return;
+                    }
+                    let mut selection = Selection::start(&displayed, index, event.click_count);
+                    if event.click_count == 1 {
+                        selection = Selection::caret(input::boundary(
+                            event.position,
+                            click.get(),
+                            size,
+                            width_px,
+                        ));
+                    }
+                    tab.shared().lock().unwrap().input.selection = Some(selection);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    return;
+                }
+                let Some(tab) = this.current_terminal() else {
+                    return;
+                };
+                let mut term = tab.shared().lock().unwrap();
+                let index =
+                    input::boundary(event.position, drag.get(), term.engine.size(), width_px);
+                if let Some(selection) = &mut term.input.selection {
+                    selection.extend(index);
+                    cx.notify();
+                }
+            }))
+            .cursor_text()
             .flex()
             .flex_col()
             .font_family(font.family)
-            .text_xs()
+            .text_size(px(12.))
+            .whitespace_nowrap()
             .line_height(px(LINE_HEIGHT));
         grid.text_style().font_fallbacks =
             Some(gpui_kit::FontFallbacks::from_fonts(font.fallbacks));
@@ -293,7 +428,9 @@ impl P0App {
                 && screen.cursor.row as usize == ix
                 && focus.is_focused(window))
             .then_some(screen.cursor.col);
-            let (text, runs) = row_runs(cells, cursor, palette);
+            let start = ix * cells.len();
+            let range = selected.start.saturating_sub(start)..selected.end.saturating_sub(start);
+            let (text, runs) = row_runs(cells, cursor, range, palette);
             grid = grid.child(
                 div()
                     .h(px(LINE_HEIGHT))
@@ -315,20 +452,26 @@ impl P0App {
             .py(px(6.0))
             .overflow_hidden()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if this.terminal_key(event) {
+                if this
+                    .current_terminal()
+                    .is_some_and(|tab| tab.key(event, cx))
+                {
+                    cx.notify();
                     cx.stop_propagation();
                 }
             }))
             .on_click(cx.listener(|this, _, window, cx| this.focus_terminal(window, cx)));
+        drawer = drawer.child(self.terminal_bar(tabs, palette, cx));
+        let mut status_line = div().flex().gap_2().h(px(18.)).overflow_hidden();
         for note in notes {
-            drawer = drawer.child(
+            status_line = status_line.child(
                 div()
                     .text_xs()
                     .text_color(palette.muted_foreground)
                     .child(SharedString::from(note)),
             );
         }
-        drawer.child(grid)
+        drawer.child(status_line).child(grid)
     }
 }
 

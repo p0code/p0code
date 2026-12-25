@@ -1,8 +1,8 @@
 //! One terminal shown in the drawer: a `terminal.attach` stream that is attached again after
 //! every reconnect, and one ordered queue for what the user types into it.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use p0_client::{ClientError, ConnectionState, EnvKey, RpcClient, wait_until_connected};
@@ -16,7 +16,7 @@ use tokio::sync::{Notify, mpsc};
 
 use super::{AppBridge, StreamTask};
 use crate::terminal::{
-    DEFAULT_TERMINAL_ID, SharedTerminal, TerminalLink, TerminalShared, apply_event, new_shared,
+    Sessions, SharedTerminal, TerminalLink, TerminalShared, ThreadKey, apply_event, new_shared,
 };
 
 const INPUT_QUEUE: usize = 512;
@@ -25,6 +25,7 @@ const RETRY_MAX: Duration = Duration::from_secs(10);
 
 enum Input {
     Typed(String),
+    Mouse(String),
     /// The engine's answer to a terminal query.
     Reply(String),
     Resize(u16, u16),
@@ -44,14 +45,26 @@ impl AttachedTerminal {
 
     /// Queues typed text. Refused while the drawer shows that the terminal is not attached.
     pub fn write(&self, data: String) {
+        if !data.is_empty() {
+            self.enqueue(Input::Typed(data));
+        }
+    }
+
+    pub fn write_mouse(&self, data: String) {
+        self.enqueue(Input::Mouse(data));
+    }
+
+    fn enqueue(&self, input: Input) {
         let mut term = self.shared.lock().unwrap();
         if term.link.takes_input() {
-            term.input_lost = self.input.try_send(Input::Typed(data)).is_err();
+            term.bottom();
+            term.input_lost = self.input.try_send(input).is_err();
         }
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {
         let mut term = self.shared.lock().unwrap();
+        term.clear_selection();
         term.engine.resize(cols, rows);
         // Attaching again sends the size of the moment.
         if term.link.takes_input() {
@@ -61,11 +74,99 @@ impl AttachedTerminal {
 }
 
 impl AppBridge {
-    /// Attaches the thread's default terminal (opening it in `cwd` when it is not running).
+    pub(crate) fn watch_terminals(
+        &self,
+        thread: &ThreadKey,
+        sessions: Arc<Mutex<Sessions>>,
+    ) -> Option<StreamTask> {
+        let client = self.client_for("Terminal", &thread.0)?;
+        let thread_id = thread.1.clone();
+        let changed = self.changed.clone();
+        let failed = changed.clone();
+        let fallback = sessions.clone();
+        Some(StreamTask(self.rt.spawn(p0_client::run_durable_stream(
+            client,
+            "subscribeTerminalMetadata",
+            || serde_json::json!({}),
+            move |event: Value| {
+                let id = |item: &Value| {
+                    if item["threadId"] == thread_id {
+                        item["terminalId"].as_str().map(str::to_owned)
+                    } else {
+                        None
+                    }
+                };
+                let mut state = sessions.lock().unwrap();
+                match event["type"].as_str() {
+                    Some("snapshot") => {
+                        state.ids = event["terminals"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(id)
+                            .collect();
+                        state.ready = true;
+                        state.unavailable = false;
+                    }
+                    Some("upsert") => {
+                        if !id(&event["terminal"]).is_some_and(|id| state.ids.insert(id)) {
+                            return;
+                        }
+                    }
+                    Some("remove") => {
+                        if !id(&event).is_some_and(|id| state.ids.remove(&id)) {
+                            return;
+                        }
+                    }
+                    _ => return,
+                }
+                changed.notify_one();
+            },
+            move |err| {
+                if err.is_rejection() {
+                    fallback.lock().unwrap().unavailable = true;
+                    failed.notify_one();
+                }
+            },
+        ))))
+    }
+
+    pub(crate) fn close_terminal(
+        &self,
+        thread: &ThreadKey,
+        id: String,
+        sessions: Arc<Mutex<Sessions>>,
+    ) {
+        let Some(client) = self.client_for("Terminal", &thread.0) else {
+            return;
+        };
+        let input = p0_terminal::rpc::TerminalCloseInput {
+            thread_id: thread.1.clone(),
+            terminal_id: Some(id.clone()),
+            delete_history: Some(true),
+        };
+        self.run(
+            "Terminal",
+            async move {
+                client
+                    .request::<_, Value>(p0_terminal::rpc::TERMINAL_CLOSE, &input)
+                    .await
+            },
+            move |_| {
+                let mut sessions = sessions.lock().unwrap();
+                if sessions.unavailable {
+                    sessions.ids.remove(&id);
+                }
+            },
+        );
+    }
+
+    /// Attaches the selected terminal (opening it in `cwd` when it is not running).
     pub fn attach_terminal(
         &self,
         env: &EnvKey,
         thread_id: String,
+        terminal_id: String,
         cwd: String,
         (cols, rows): (u16, u16),
     ) -> AttachedTerminal {
@@ -88,6 +189,7 @@ impl AppBridge {
         let session = Session {
             client,
             thread_id,
+            terminal_id,
             cwd,
             shared: shared.clone(),
             replies: input.clone(),
@@ -104,6 +206,7 @@ impl AppBridge {
 struct Session {
     client: RpcClient,
     thread_id: String,
+    terminal_id: String,
     cwd: String,
     shared: SharedTerminal,
     replies: mpsc::Sender<Input>,
@@ -144,8 +247,9 @@ impl Session {
         let (cols, rows) = self.shared.lock().unwrap().engine.size();
         let input = TerminalAttachInput {
             thread_id: self.thread_id.clone(),
-            terminal_id: DEFAULT_TERMINAL_ID.to_owned(),
+            terminal_id: self.terminal_id.clone(),
             cwd: Some(self.cwd.clone()),
+            resume: Some(self.shared.lock().unwrap().link == TerminalLink::Reconnecting),
             cols: Some(cols),
             rows: Some(rows),
             ..TerminalAttachInput::default()
@@ -211,6 +315,7 @@ impl Session {
                     None => return Ok(()),
                 },
             };
+            let binary = matches!(input, Input::Mouse(_)).then_some(true);
             let (data, reply) = match input {
                 Input::Typed(mut data) => {
                     while let Ok(input) = queue.try_recv() {
@@ -228,11 +333,12 @@ impl Session {
                     }
                     (data, None)
                 }
+                Input::Mouse(data) => (data, None),
                 Input::Reply(data) => (data, Some(true)),
                 Input::Resize(cols, rows) => {
                     let resize = TerminalResizeInput {
                         thread_id: self.thread_id.clone(),
-                        terminal_id: DEFAULT_TERMINAL_ID.to_owned(),
+                        terminal_id: self.terminal_id.clone(),
                         cols,
                         rows,
                     };
@@ -242,21 +348,67 @@ impl Session {
             };
             let write = TerminalWriteInput {
                 thread_id: self.thread_id.clone(),
-                terminal_id: DEFAULT_TERMINAL_ID.to_owned(),
+                terminal_id: self.terminal_id.clone(),
                 data,
                 reply,
-                ..TerminalWriteInput::default()
+                binary,
             };
             typing.store(
                 reply.is_none() || matches!(next, Some(Input::Typed(_))),
                 Ordering::Relaxed,
             );
-            let written = self.request(TERMINAL_WRITE, &write).await?;
+            let written = if write.data.len() > TERMINAL_WRITE_MAX_LENGTH {
+                self.send_chunks(&write.data).await?
+            } else {
+                self.request(TERMINAL_WRITE, &write).await?
+            };
             typing.store(matches!(next, Some(Input::Typed(_))), Ordering::Relaxed);
             if !written && reply.is_none() {
                 self.update(|term| term.input_lost = true);
             }
         }
+    }
+
+    // Like the web input writer, hold the server's paste ownership across RPCs.
+    async fn send_chunks(&self, data: &str) -> Result<bool, ClientError> {
+        let bracketed = data.starts_with("\x1b[200~") && data.ends_with("\x1b[201~");
+        let field = if bracketed {
+            "bracketedPaste"
+        } else {
+            "plainWrite"
+        };
+        let payload = |chunk: &str, phase: &str| {
+            serde_json::json!({
+                "threadId":self.thread_id,"terminalId":self.terminal_id,"data":chunk,(field):phase,
+            })
+        };
+        let mut start = 0;
+        while start < data.len() {
+            let mut end =
+                data.floor_char_boundary((start + TERMINAL_WRITE_MAX_LENGTH).min(data.len()));
+            if bracketed && end < data.len() {
+                end = end.min(data.len() - 6);
+            }
+            let phase = if start == 0 {
+                "start"
+            } else if end == data.len() {
+                "end"
+            } else {
+                "continue"
+            };
+            if !self
+                .request(TERMINAL_WRITE, &payload(&data[start..end], phase))
+                .await?
+            {
+                if start != 0 {
+                    let abort = payload(if bracketed { "\x1b[201~" } else { "" }, "abort");
+                    self.request(TERMINAL_WRITE, &abort).await?;
+                }
+                return Ok(false);
+            }
+            start = end;
+        }
+        Ok(true)
     }
 
     /// Whether the server took it; an error only when the connection is gone.
@@ -281,6 +433,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::DEFAULT_TERMINAL_ID;
     use futures_util::{SinkExt as _, StreamExt as _};
     use p0_client::{AuthMode, ClientConfig};
     use serde_json::json;
@@ -384,6 +537,7 @@ mod tests {
         let session = Session {
             client,
             thread_id: "t".to_owned(),
+            terminal_id: DEFAULT_TERMINAL_ID.to_owned(),
             cwd: "/w".to_owned(),
             shared: shared.clone(),
             replies: input.clone(),
@@ -417,6 +571,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn long_bracketed_paste_keeps_utf8_and_the_end_marker_intact() {
+        let (mut server, drawer) = attached().await;
+        let attach = server.next(TERMINAL_ATTACH).await;
+        server.snapshot(&attach, "").await;
+        let data = format!(
+            "\x1b[200~{}界\x1b[201~",
+            "x".repeat(TERMINAL_WRITE_MAX_LENGTH - 7)
+        );
+        drawer.terminal.write(data.clone());
+        let mut received = String::new();
+        for phase in ["start", "end"] {
+            let write = server.next(TERMINAL_WRITE).await;
+            let payload = &write["payload"];
+            assert_eq!(payload["bracketedPaste"], phase);
+            let chunk = payload["data"].as_str().unwrap();
+            assert!(chunk.len() <= TERMINAL_WRITE_MAX_LENGTH);
+            received.push_str(chunk);
+            server.succeed(&write).await;
+        }
+        assert_eq!(received, data);
+    }
+
+    #[tokio::test]
     async fn a_dropped_socket_attaches_again_and_takes_no_input_until_then() {
         let (mut server, drawer) = attached().await;
         let attach = server.next(TERMINAL_ATTACH).await;
@@ -430,6 +607,8 @@ mod tests {
 
         server.accept().await;
         let attach = server.next(TERMINAL_ATTACH).await;
+        assert_eq!(attach["payload"]["terminalId"], DEFAULT_TERMINAL_ID);
+        assert_eq!(attach["payload"]["resume"], true);
         server.snapshot(&attach, "two").await;
         drawer.linked(TerminalLink::Open).await;
         assert_eq!(drawer.term().engine.snapshot().row_text(0), "two");

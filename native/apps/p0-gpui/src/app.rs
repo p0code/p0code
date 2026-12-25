@@ -1,6 +1,6 @@
 //! Root window: sidebar, thread feed, composer, command palette and settings.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,9 +28,8 @@ use crate::markdown::MarkdownCache;
 use crate::motion;
 use crate::right_panel::{PanelTab, RightPanel};
 use crate::settings::{LocalPrefs, SECTIONS};
-use p0_terminal::TerminalEngine as _;
 
-use crate::terminal::{CELL_WIDTH, DRAWER_ROWS, DrawerStep, ThreadKey, drawer_step, key_bytes};
+use crate::terminal::{DRAWER_ROWS, DrawerStep, TabAction, Tabs, ThreadKey, drawer_step};
 use crate::theme::AppPalette;
 
 mod calendar;
@@ -233,6 +232,7 @@ pub struct P0App {
     terminal: Option<TerminalPane>,
     /// The threads whose terminal drawer is open.
     open_terminals: HashSet<ThreadKey>,
+    active_terminals: HashMap<ThreadKey, String>,
     pub(crate) right_panel: RightPanel,
     pub(crate) attachments: AttachmentTray,
     pub(crate) attachment_images: AttachmentImageCache,
@@ -242,7 +242,7 @@ pub struct P0App {
 
 struct TerminalPane {
     thread: ThreadKey,
-    attached: AttachedTerminal,
+    tabs: Tabs,
     focus: FocusHandle,
     size: (u16, u16),
 }
@@ -365,6 +365,7 @@ impl P0App {
             pages: Default::default(),
             terminal: None,
             open_terminals: HashSet::new(),
+            active_terminals: HashMap::new(),
             right_panel: RightPanel::new(cx),
             attachments: AttachmentTray::default(),
             attachment_images: AttachmentImageCache::default(),
@@ -781,7 +782,7 @@ impl P0App {
         }
     }
 
-    fn terminal_cols(&self, window: &Window) -> u16 {
+    fn terminal_cols(&self, window: &Window, cx: &Context<Self>) -> u16 {
         let sidebar = if self.prefs.sidebar_hidden {
             0.0
         } else {
@@ -789,7 +790,7 @@ impl P0App {
         };
         let width =
             f32::from(window.viewport_size().width) - sidebar - self.right_panel.width() - 24.0;
-        (width / CELL_WIDTH).clamp(20.0, 400.0) as u16
+        (width / self.terminal_font(cx).1).clamp(20.0, 400.0) as u16
     }
 
     fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -799,7 +800,7 @@ impl P0App {
         self.panel_moved();
         if self.open_terminals.remove(&thread) {
             // The screen stays to slide away with the drawer.
-            self.motion.leaving_terminal = self.terminal.take();
+            self.motion.leaving_terminal = self.take_terminal();
             window.focus(&self.focus, cx);
         } else if self.thread_cwd(&thread.1).is_some() {
             self.open_terminals.insert(thread);
@@ -813,6 +814,13 @@ impl P0App {
     fn thread_on_screen(&self) -> Option<ThreadKey> {
         let id = self.selected_thread_id.clone()?;
         Some((self.selected_env.clone(), id))
+    }
+
+    fn take_terminal(&mut self) -> Option<TerminalPane> {
+        let pane = self.terminal.take()?;
+        self.active_terminals
+            .insert(pane.thread.clone(), pane.tabs.active.clone());
+        Some(pane)
     }
 
     fn terminal_step(&self) -> DrawerStep {
@@ -832,9 +840,16 @@ impl P0App {
         }
         let step = self.terminal_step();
         if step == DrawerStep::Keep {
+            if let Some(pane) = &mut self.terminal
+                && !pane.tabs.sync(&self.bridge, pane.size)
+            {
+                self.open_terminals.remove(&pane.thread);
+                self.terminal = None;
+                cx.notify();
+            }
             return;
         }
-        self.terminal = None;
+        self.take_terminal();
         let Some(thread) = on_screen.filter(|_| step == DrawerStep::Attach) else {
             return;
         };
@@ -842,11 +857,14 @@ impl P0App {
         let Some(cwd) = self.thread_cwd(&thread.1) else {
             return;
         };
-        let size = (self.terminal_cols(window), DRAWER_ROWS);
+        let size = (self.terminal_cols(window, cx), DRAWER_ROWS);
         self.terminal = Some(TerminalPane {
-            attached: self
-                .bridge
-                .attach_terminal(&thread.0, thread.1.clone(), cwd, size),
+            tabs: Tabs::new(
+                &self.bridge,
+                thread.clone(),
+                cwd,
+                self.active_terminals.remove(&thread),
+            ),
             thread,
             focus: cx.focus_handle(),
             size,
@@ -860,34 +878,38 @@ impl P0App {
         }
     }
 
-    /// Sends a key press to the terminal; `false` when it was not the terminal's.
-    pub(crate) fn terminal_key(&mut self, event: &gpui_kit::KeyDownEvent) -> bool {
-        // The drawer changes with the next frame, so a key can come in between.
-        let Some(t) = self
-            .terminal
+    pub(crate) fn current_terminal(&self) -> Option<&AttachedTerminal> {
+        self.terminal
             .as_ref()
-            .filter(|_| self.terminal_step() == DrawerStep::Keep)
-        else {
-            return false;
-        };
-        let app_cursor = t.attached.shared().lock().unwrap().engine.app_cursor_mode();
-        let Some(bytes) = key_bytes(event, app_cursor) else {
-            return false;
-        };
-        t.attached
-            .write(String::from_utf8_lossy(&bytes).into_owned());
-        true
+            .filter(|_| self.terminal_step() == DrawerStep::Keep)?
+            .tabs
+            .current()
+    }
+
+    pub(crate) fn terminal_action(
+        &mut self,
+        action: TabAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminal_step() == DrawerStep::Keep
+            && let Some(pane) = &mut self.terminal
+        {
+            pane.tabs.action(action, &self.bridge, pane.size);
+            self.focus_terminal(window, cx);
+        }
     }
 
     /// Keeps the session's size in step with the window.
-    fn sync_terminal_size(&mut self, window: &Window) {
-        let size = (self.terminal_cols(window), DRAWER_ROWS);
-        let Some(t) = self.terminal.as_mut() else {
+    fn sync_terminal_size(&mut self, window: &Window, cx: &Context<Self>) {
+        if self.terminal.is_none() {
             return;
-        };
+        }
+        let size = (self.terminal_cols(window, cx), DRAWER_ROWS);
+        let t = self.terminal.as_mut().unwrap();
         if size != t.size {
             t.size = size;
-            t.attached.resize(size.0, size.1);
+            t.tabs.resize(size);
         }
     }
 
@@ -1205,7 +1227,7 @@ impl P0App {
             .flex_col()
             .bg(palette.background)
             .child(header);
-        self.sync_terminal_size(window);
+        self.sync_terminal_size(window, cx);
         // The composer's own 16px padding sits outside the lane.
         let drawer = self.render_question_drawer(&palette, window, cx);
         let handoff_banner = self.render_handoff_banner(&palette, cx);
@@ -1260,13 +1282,7 @@ impl P0App {
                         .flex_none()
                         .h(px(self.motion.terminal))
                         .overflow_hidden()
-                        .child(self.render_terminal(
-                            &t.focus,
-                            t.attached.shared(),
-                            &palette,
-                            window,
-                            cx,
-                        )),
+                        .child(self.render_terminal(&t.focus, &t.tabs, &palette, window, cx)),
                 )
                 .children(details)
                 .into_any_element(),
