@@ -90,6 +90,10 @@ impl FeedState {
         self.rows.clear();
     }
 
+    pub(crate) fn display(&self) -> &[PlannedRow] {
+        &self.display
+    }
+
     pub fn follow_tail(&self, cx: &mut App) {
         self.state.update(cx, |s, cx| s.scroll_to_end(cx));
     }
@@ -287,6 +291,7 @@ impl P0App {
 
         let switched = self.feed.thread_id != self.thread.thread_id;
         self.sync_rewind_targets(switched);
+        self.sync_find(switched, cx);
         if switched {
             self.feed.thread_id.clone_from(&self.thread.thread_id);
             self.md_cache.clear();
@@ -410,7 +415,9 @@ impl P0App {
             .w_full()
             .pl(px(left))
             .pb(px(planned.gap))
+            .relative()
             .child(div().w(px(lane)).children(earlier).child(inner))
+            .children(self.row_probe(ix))
             .into_any_element()
     }
 

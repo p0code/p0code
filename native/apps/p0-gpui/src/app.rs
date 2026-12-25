@@ -41,6 +41,7 @@ mod drafts;
 pub(crate) use drafts::ComposerKey;
 mod context_breakdown;
 mod drag;
+pub(crate) mod find;
 mod flow;
 mod guest;
 mod handoff;
@@ -92,6 +93,7 @@ actions!(
     [
         ToggleCommandPalette,
         FocusComposer,
+        FindInThread,
         NextThread,
         PreviousThread,
         ToggleSidebar,
@@ -132,6 +134,7 @@ fn keybindings() -> Vec<KeyBinding> {
         // The web binds it `!terminalFocus`: in a terminal Ctrl+U clears the line.
         KeyBinding::new(mod_key!("u"), ToggleUsage, Some("!Terminal")),
         KeyBinding::new(mod_key!("l"), FocusComposer, None),
+        KeyBinding::new(mod_key!("f"), FindInThread, Some("!Terminal")),
         KeyBinding::new(mod_key!("j"), ToggleTerminal, None),
         KeyBinding::new(mod_key!("d"), ToggleDiff, None),
         KeyBinding::new(mod_key!("["), NavigateBack, None),
@@ -227,6 +230,7 @@ pub struct P0App {
     drafts: drafts::Drafts,
     queue: queue::QueueUi,
     rewind: rewind::RewindUi,
+    find: Option<find::FindBar>,
     project_page: project_page::ProjectPage,
     pub(crate) palette: Option<Palette>,
     pub(crate) settings_ui: crate::settings::SettingsUiState,
@@ -314,6 +318,7 @@ impl P0App {
             project_page: Default::default(),
             queue: Default::default(),
             rewind: Default::default(),
+            find: None,
             bridge,
             i18n,
             prefs,
@@ -1243,8 +1248,17 @@ impl P0App {
                     .child(render_composer(self, &palette, cx)),
             );
         let pane = if self.selected_thread_id.is_some() {
-            pane.child(div().flex_1().min_h_0().w_full().child(body))
-                .child(composer)
+            let find = self.render_find(&palette, cx);
+            pane.child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(body)
+                    .children(find),
+            )
+            .child(composer)
         } else if self.draft_project_id.is_some() {
             // The web's draft hero: the headline and composer sit together mid-pane.
             pane.child(div().flex_1().min_h_0())
@@ -1356,6 +1370,9 @@ impl Render for P0App {
                     if !this.modal_open() {
                         this.focus_composer(window, cx)
                     }
+                }))
+                .on_action(cx.listener(|this, _: &FindInThread, window, cx| {
+                    this.open_find(window, cx)
                 }))
                 .on_action(cx.listener(|this, _: &NextThread, _, cx| {
                     if !this.modal_open() {
@@ -1560,6 +1577,6 @@ mod tests {
     #[test]
     fn keybindings_parse() {
         // KeyBinding::new panics on a keystroke this gpui cannot parse.
-        assert_eq!(keybindings().len(), 14);
+        assert_eq!(keybindings().len(), 15);
     }
 }
