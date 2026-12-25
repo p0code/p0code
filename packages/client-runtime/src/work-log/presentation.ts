@@ -19,6 +19,7 @@ import {
 import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
 import { resolveMediaSource } from "@t3tools/client-runtime/media-source";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import {
@@ -1051,6 +1052,7 @@ function stripBoldMarkers(text: string): string {
     unclosed: boolean;
   }> = [];
   let scanned = 0;
+  let codeSpan = 0;
   // A thought is read while it streams, so bold that has not closed yet is still bold.
   const endParagraph = () => {
     for (const opener of openers) if (opener.unclosed) removed.add(opener.index);
@@ -1064,7 +1066,8 @@ function stripBoldMarkers(text: string): string {
   for (const match of text.matchAll(/(?<!\*)\*{2,3}(?!\*)/g)) {
     const index = match.index;
     const end = index + match[0].length;
-    if (codeSpans.some(([start, stop]) => index > start && index < stop)) continue;
+    while (codeSpan < codeSpans.length && codeSpans[codeSpan]![1] <= index) codeSpan += 1;
+    if (codeSpan < codeSpans.length && index > codeSpans[codeSpan]![0]) continue;
     if (/\n[ \t]*\n/.test(text.slice(scanned, index))) endParagraph();
     scanned = end;
     const prev = text[index - 1] ?? "";
@@ -1108,7 +1111,16 @@ function stripBoldMarkers(text: string): string {
   return stripped + text.slice(from);
 }
 
-export function liveThoughtLine(markdown: string): string {
+const THOUGHT_LINE_SOURCE_MAX_LENGTH = 8_192;
+
+export function liveThoughtLine(source: string): string {
+  // Runs on every streamed delta and only the first sentence shows.
+  const markdown = source.slice(
+    0,
+    splitsSurrogatePair(source, THOUGHT_LINE_SOURCE_MAX_LENGTH)
+      ? THOUGHT_LINE_SOURCE_MAX_LENGTH - 1
+      : THOUGHT_LINE_SOURCE_MAX_LENGTH,
+  );
   const heading = /^\s*\*\*([^*\r\n]+)\*\*[ \t]*\r?(?:\n|$)/.exec(markdown)?.[1];
   const text = stripBoldMarkers(
     (heading ?? markdown)
