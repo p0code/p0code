@@ -1,7 +1,7 @@
 //! What fills a thread's context window (`ThreadDetailsContextBreakdown` in the web app), from
-//! the thread menu and the palette. Only Claude reports it. The web shows it in the usage ring's
-//! popover; this app has no ring, so it opens in a dialog and counts only when asked, as the web
-//! does when the section is opened.
+//! the composer's ring, the thread menu and the palette. Only Claude reports it. The web shows it
+//! in the ring's popover; here it opens in a dialog and counts only when asked, as the web does
+//! when the section is opened.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{

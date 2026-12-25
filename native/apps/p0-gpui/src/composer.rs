@@ -433,7 +433,14 @@ pub fn render_composer(
                 .items_center()
                 .justify_end()
                 .gap(px(8.0))
-                .child(pill_slot)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .min_w_0()
+                        .child(pill_slot)
+                        .children(app.render_context_ring(palette, cx)),
+                )
                 .child(
                     div()
                         .flex()

@@ -41,6 +41,7 @@ mod drafts;
 pub(crate) use drafts::ComposerKey;
 mod context_breakdown;
 mod drag;
+mod context_ring;
 pub(crate) mod find;
 mod flow;
 mod guest;
