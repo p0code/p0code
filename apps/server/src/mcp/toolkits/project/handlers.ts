@@ -444,7 +444,12 @@ const launchesThread = McpToolAccess.startsThreads(
       if (!replaying && strategy?.type === "worktree")
         yield* ThreadLaunch.ThreadLaunchService.pipe(
           Effect.flatMap((launches) =>
-            launches.checkWorktreeBase({ projectId, workspaceStrategy: strategy }),
+            launches.checkWorktreeBase({
+              projectId,
+              workspaceStrategy: strategy,
+              askedByAgent: context.limits,
+              ...(linkOrigin === undefined ? {} : { linkOrigin }),
+            }),
           ),
           Effect.mapError(
             (error) =>

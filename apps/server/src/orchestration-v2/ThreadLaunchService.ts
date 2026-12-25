@@ -284,9 +284,11 @@ export class ThreadLaunchService extends Context.Service<
     >;
     /** Check a new worktree's base ref and branch name before creation for early errors; launch otherwise accepts and reports these failures inside the thread. */
     readonly checkWorktreeBase: (
-      input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy"> & {
+      input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy" | "linkOrigin"> & {
         /** Skips the check when this launch was already accepted, so its retry replays. */
         readonly commandId?: CommandId;
+        /** Set when an agent asks, with its modes: the check may fetch, which can start hooks. */
+        readonly askedByAgent?: Pick<ThreadLaunchInput, "runtimeMode" | "interactionMode">;
       },
     ) => Effect.Effect<
       void,
@@ -540,14 +542,19 @@ const make = Effect.gen(function* () {
         ? new ThreadLaunchRepositoryUnusableError({ ...attributes, cause: unusable.value })
         : new ThreadLaunchNotRepositoryError(attributes);
     }
+    const projectCommands =
+      input.askedByAgent === undefined
+        ? TaskFolders.projectCommandsForLink(input.linkOrigin)
+        : TaskFolders.projectCommandsForAgent(input.linkOrigin, input.askedByAgent, maxRuntimeMode);
     const resolvesIn = Effect.fnUntraced(function* (repository: string) {
       if (strategy.startFromOrigin === true) {
         const remote = yield* git.resolveWorktreeBaseRemote({ cwd: repository, refName: baseRef });
         // The remote may have deleted the branch; ask it rather than trusting the name.
         if (
           remote !== null &&
-          (yield* git.fetchWorktreeBaseCommit({ cwd: repository, refName: baseRef, remote })) !==
-            null
+          (yield* git
+            .fetchWorktreeBaseCommit({ cwd: repository, refName: baseRef, remote })
+            .pipe(TaskFolders.withRepositoryHooksFor(Effect.succeed(projectCommands)))) !== null
         )
           return true;
       }

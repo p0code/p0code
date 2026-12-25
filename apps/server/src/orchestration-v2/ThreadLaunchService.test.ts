@@ -1757,6 +1757,8 @@ it.effect(
       policies.push(policy._tag);
     });
     const harness = makeHarness({
+      fetchWorktreeBaseCommit: () =>
+        Effect.as(notePolicy, { commitSha: "remote-main-sha", remoteRefName: "origin/main" }),
       createWorktree: (input) =>
         Effect.as(notePolicy, {
           worktree: { path: "/repo-worktrees/feature", refName: input.newRefName, headSha: "abc" },
@@ -1764,25 +1766,33 @@ it.effect(
     });
     return Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
-      for (const [name, createdBy, runtimeMode] of [
-        ["held", "agent", "approval-required"],
-        ["full", "agent", "full-access"],
-        ["person", "user", "approval-required"],
+      for (const [name, createdBy, runtimeMode, expected] of [
+        ["held", "agent", "approval-required", "none"],
+        ["full", "agent", "full-access", "all"],
+        ["person", "user", "approval-required", "all"],
       ] as const) {
+        yield* launches.checkWorktreeBase({
+          projectId,
+          workspaceStrategy: worktreeStrategy,
+          ...(createdBy === "agent"
+            ? { askedByAgent: { runtimeMode, interactionMode: "default" } }
+            : {}),
+        });
         const { threadId } = yield* launches.launch({
           ...launchInput({
             command: `command:launch:hooks-${name}`,
             thread: `thread:launch:hooks-${name}`,
             message: "Build it",
-            workspace: { type: "worktree", baseRef: "main" },
+            workspace: worktreeStrategy,
           }),
           runtimeMode,
           createdBy,
           creationSource: createdBy === "agent" ? "mcp" : "web",
         });
         yield* preparationSettled(threadId);
+        // The base check before the launch, the launch's own base fetch, then the checkout.
+        assert.deepEqual(policies.splice(0), [expected, expected, expected], name);
       }
-      assert.deepEqual(policies, ["none", "all", "all"]);
     }).pipe(Effect.provide(harness.layer));
   },
 );
@@ -2961,7 +2971,8 @@ const concurrentTaskFolderUses = [
   "independent launch",
 ] as const;
 
-it.live.each(concurrentTaskFolderUses)("cancels task folder setup with %s", (concurrent) => {
+/** A project folder that is not a repository, holding two that are, over real Git. */
+const trackedRepositories = () => {
   const state: TaskFoldersTestState = { workspaceRoot: "/unset", trackedFolders: [], thread: null };
   const layerGit = GitVcsDriver.layer.pipe(
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-launch-folders-" })),
@@ -2971,7 +2982,7 @@ it.live.each(concurrentTaskFolderUses)("cancels task folder setup with %s", (con
     Layer.provide(layerGit),
     Layer.orDie,
   );
-  return Effect.gen(function* () {
+  const setUp = Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const git = yield* GitVcsDriver.GitVcsDriver;
@@ -2979,7 +2990,6 @@ it.live.each(concurrentTaskFolderUses)("cancels task folder setup with %s", (con
       git
         .execute({ operation: "launch-test", cwd, args })
         .pipe(Effect.map((result) => result.stdout.trim()));
-    // A project folder that is not a repository, holding two that are.
     const shop = yield* fileSystem.realPath(
       yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-folders-" }),
     );
@@ -2998,6 +3008,60 @@ it.live.each(concurrentTaskFolderUses)("cancels task folder setup with %s", (con
       path: folder,
       name: path.basename(folder),
     }));
+    return { fileSystem, path, run, repositories };
+  });
+  return { layerGit, layerTaskFolders, setUp };
+};
+
+it.live("starts tracked repositories' hooks only for who may run the project's own code", () => {
+  const { layerGit, layerTaskFolders, setUp } = trackedRepositories();
+  return Effect.gen(function* () {
+    const { fileSystem, path, run, repositories } = yield* setUp;
+    const ran = path.join(yield* fileSystem.makeTempDirectoryScoped(), "ran");
+    for (const folder of repositories) {
+      // A folder in the checkout, as husky's is: an agent that may only edit files can write it.
+      const hook = path.join(folder, ".husky", "post-checkout");
+      yield* fileSystem.makeDirectory(path.dirname(hook));
+      yield* fileSystem.writeFileString(
+        hook,
+        `#!/bin/sh\necho ${path.basename(folder)} >> "${ran}"\n`,
+      );
+      yield* fileSystem.chmod(hook, 0o755);
+      yield* run(folder, "config", "core.hooksPath", ".husky");
+    }
+    const harness = makeHarness({ taskFolders: layerTaskFolders });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      for (const [name, createdBy, runtimeMode, expected] of [
+        ["held", "agent", "approval-required", []],
+        ["full", "agent", "full-access", ["api", "web"]],
+        ["person", "user", "approval-required", ["api", "web"]],
+      ] as const) {
+        const { threadId } = yield* launches.launch({
+          ...launchInput({
+            command: `launch:tracked-hooks-${name}`,
+            thread: `thread:tracked-hooks-${name}`,
+            message: "Start",
+            workspace: { type: "worktree", baseRef: "main", branch: `feature/${name}` },
+          }),
+          runtimeMode,
+          createdBy,
+          creationSource: createdBy === "agent" ? "mcp" : "web",
+        });
+        const { thread } = yield* preparationSettled(threadId);
+        assert.equal(thread.branch, `feature/${name}`);
+        const lines = yield* fileSystem.readFileString(ran).pipe(Effect.orElseSucceed(() => ""));
+        yield* fileSystem.remove(ran, { force: true });
+        assert.sameMembers(lines.split("\n").filter(Boolean), [...expected], name);
+      }
+    }).pipe(Effect.provide(harness.layer));
+  }).pipe(Effect.provide(layerGit), Effect.scoped);
+});
+
+it.live.each(concurrentTaskFolderUses)("cancels task folder setup with %s", (concurrent) => {
+  const { layerGit, layerTaskFolders, setUp } = trackedRepositories();
+  return Effect.gen(function* () {
+    const { fileSystem, path, run, repositories } = yield* setUp;
     const entered = yield* Deferred.make<void>();
     const parentId = ThreadId.make("thread:task-folder");
     const harness = makeHarness({
