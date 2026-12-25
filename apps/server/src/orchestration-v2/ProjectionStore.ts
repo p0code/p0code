@@ -1138,6 +1138,10 @@ export const writeThreadTouches = Effect.fnUntraced(function* (
         updated_at = ${updatedAt},
         payload_json = json_set(payload_json, '$.updatedAt', ${updatedAt})
       WHERE thread_id = ${threadId}
+        AND (
+          updated_at IS NOT ${updatedAt}
+          OR payload_json IS NOT json_set(payload_json, '$.updatedAt', ${updatedAt})
+        )
     `;
   }
 });
