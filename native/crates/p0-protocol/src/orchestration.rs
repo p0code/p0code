@@ -1768,14 +1768,17 @@ pub enum ThreadStreamItem {
     Snapshot {
         #[serde(rename = "snapshotSequence")]
         snapshot_sequence: u64,
-        projection: ThreadProjection,
+        projection: Box<ThreadProjection>,
         #[serde(rename = "historyCursor", default)]
         history_cursor: Option<String>,
         #[serde(rename = "hasMoreHistory", default)]
         has_more_history: Option<bool>,
     },
     #[serde(rename = "event")]
-    Event { sequence: u64, event: DomainEvent },
+    Event {
+        sequence: u64,
+        event: Box<DomainEvent>,
+    },
     #[serde(rename = "unknown-event")]
     UnknownEvent {
         sequence: u64,

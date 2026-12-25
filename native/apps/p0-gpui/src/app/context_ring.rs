@@ -33,7 +33,11 @@ struct ContextUsage {
 impl ContextUsage {
     fn used_percent(self) -> Option<u32> {
         let max = self.max.filter(|max| *max > 0)?;
-        Some((self.used as f64 / max as f64 * 100.0).clamp(0.0, 100.0).round() as u32)
+        Some(
+            (self.used as f64 / max as f64 * 100.0)
+                .clamp(0.0, 100.0)
+                .round() as u32,
+        )
     }
 }
 

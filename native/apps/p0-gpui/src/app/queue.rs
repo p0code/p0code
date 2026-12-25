@@ -406,8 +406,7 @@ impl P0App {
             })
             .map(|m| m.attachments.as_slice())
             .unwrap_or_default();
-        let text =
-            restore_attachment_only_prompt(text, !held.is_empty() || !added.is_empty());
+        let text = restore_attachment_only_prompt(text, !held.is_empty() || !added.is_empty());
         if text.is_empty() {
             return;
         }

@@ -329,7 +329,7 @@ impl ThreadStore {
                     if projection.thread.id != thread_id {
                         return false;
                     }
-                    let mut projection = projection;
+                    let mut projection = *projection;
                     let mut cursor = history_cursor.filter(|_| has_more_history == Some(true));
                     if state.history_loaded
                         && let Some(held) = state.projection.as_ref()
@@ -355,7 +355,7 @@ impl ThreadStore {
                     if sequence <= state.last_sequence {
                         return false;
                     }
-                    apply_domain_event(proj, event);
+                    apply_domain_event(proj, *event);
                     state.last_sequence = sequence;
                     state.revision = state.revision.wrapping_add(1);
                     true

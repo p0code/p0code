@@ -733,8 +733,7 @@ fn colored_code(
     if code.len() > cursor {
         runs.push(run(code.len() - cursor, fg));
     }
-    StyledText::new(SharedString::from(code.to_owned()))
-        .with_runs(marks.paint(runs, palette.dark))
+    StyledText::new(SharedString::from(code.to_owned())).with_runs(marks.paint(runs, palette.dark))
 }
 
 /// `Button size="icon-xs" variant="ghost"` with a 12px icon.

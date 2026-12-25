@@ -684,9 +684,8 @@ impl P0App {
                 if terminal && !streaming {
                     let time = format_time(updated_at, &self.prefs.timestamp_format, &self.i18n);
                     let fork = self.fork_source(row).map(|run| {
-                        let label = SharedString::from(
-                            self.i18n.tr("Fork from this response").to_owned(),
-                        );
+                        let label =
+                            SharedString::from(self.i18n.tr("Fork from this response").to_owned());
                         let busy = self.forking(&item_id);
                         let (item, source) = (item_id.clone(), row.source_thread_id.clone());
                         icon_button(

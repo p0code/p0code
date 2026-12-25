@@ -338,9 +338,10 @@ impl P0App {
         if self.rewind_blocked() {
             return;
         }
-        let (Some(turn_count), Some(thread_id)) =
-            (self.rewind_target(&item_id), self.selected_thread_id.clone())
-        else {
+        let (Some(turn_count), Some(thread_id)) = (
+            self.rewind_target(&item_id),
+            self.selected_thread_id.clone(),
+        ) else {
             return;
         };
         self.palette = None;
@@ -387,15 +388,10 @@ impl P0App {
                 })
             )
         };
-        let mut buttons = div()
-            .flex()
-            .flex_wrap()
-            .justify_end()
-            .gap(px(8.0))
-            .child(
-                ui::button(palette, "rewind-cancel", self.tr("Cancel"))
-                    .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx))),
-            );
+        let mut buttons = div().flex().flex_wrap().justify_end().gap(px(8.0)).child(
+            ui::button(palette, "rewind-cancel", self.tr("Cancel"))
+                .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx))),
+        );
         if files {
             let label = self.tr(if edit {
                 "Revert files too"
@@ -405,9 +401,9 @@ impl P0App {
             buttons = buttons.child(
                 ui::button(palette, "rewind-files", label)
                     .danger()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.confirm_rewind(true, window, cx)
-                    })),
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.confirm_rewind(true, window, cx)),
+                    ),
             );
         }
         let label = self.tr(if edit {
@@ -415,9 +411,10 @@ impl P0App {
         } else {
             "Roll back chat only"
         });
-        buttons = buttons.child(ui::button(palette, "rewind-chat", label).on_click(
-            cx.listener(|this, _, window, cx| this.confirm_rewind(false, window, cx)),
-        ));
+        buttons =
+            buttons.child(ui::button(palette, "rewind-chat", label).on_click(
+                cx.listener(|this, _, window, cx| this.confirm_rewind(false, window, cx)),
+            ));
         let card = dialog_card(palette, 480.0, self.motion.dialog)
             .child(
                 div()
@@ -443,12 +440,7 @@ impl P0App {
         cx.notify();
     }
 
-    fn confirm_rewind(
-        &mut self,
-        restore_files: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn confirm_rewind(&mut self, restore_files: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Dialog::Rewind(dialog)) = &self.dialog else {
             return;
         };
@@ -642,10 +634,7 @@ impl P0App {
             return;
         };
         if let Some(repositories) = unrestored {
-            let mut toast = Spec::new(
-                Kind::Warning,
-                self.tr("Some repositories were not rewound"),
-            );
+            let mut toast = Spec::new(Kind::Warning, self.tr("Some repositories were not rewound"));
             toast.description = Some(repositories);
             self.toast(toast, cx);
         }
