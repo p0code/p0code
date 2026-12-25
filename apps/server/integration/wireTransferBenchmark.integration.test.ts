@@ -150,6 +150,7 @@ import * as ThreadIssueService from "../src/orchestration-v2/ThreadIssueService.
 import * as ThreadLaunchService from "../src/orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../src/orchestration-v2/ThreadSearch.ts";
+import * as ThreadShellReads from "../src/orchestration-v2/ThreadShellReads.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as PeerClientPairing from "../src/peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../src/peer/PeerLinkRequests.ts";
@@ -1439,7 +1440,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
 
       const layerAllServices = Layer.mergeAll(
         layerUnusedServices,
-        layerThreadManagement,
+        ThreadShellReads.layer.pipe(Layer.provideMerge(layerThreadManagement)),
         layerGitWorkflow,
         layerVcs,
         layerDesktopTelemetry,
