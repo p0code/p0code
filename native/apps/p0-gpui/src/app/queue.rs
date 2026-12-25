@@ -8,8 +8,8 @@ use gpui_kit::{
 };
 use p0_client::{ClientError, EnvKey};
 use p0_protocol::{
-    ConversationMessage, MessageRole, ModelSelection, OrchestrationCommand, OrchestrationRun,
-    ProviderSession, ThreadProjection, ThreadStatus, TurnItem, TurnItemStatus,
+    ChatAttachment, ConversationMessage, MessageRole, ModelSelection, OrchestrationCommand,
+    OrchestrationRun, ProviderSession, ThreadProjection, ThreadStatus, TurnItem, TurnItemStatus,
 };
 use p0_theme as tokens;
 use uuid::Uuid;
@@ -33,7 +33,7 @@ const VISIBLE_ROWS: usize = 3;
 pub(super) struct QueuedMessage {
     pub run_id: String,
     pub text: String,
-    files: Vec<String>,
+    files: Vec<ChatAttachment>,
     /// A guest's words can be taken out, not rewritten.
     guest: bool,
     model: ModelSelection,
@@ -56,10 +56,27 @@ pub(crate) struct QueuedEdit {
     thread_id: String,
     run_id: String,
     text: String,
+    /// What the message holds already; a save that adds a file sends these along.
+    files: Vec<ChatAttachment>,
     model: ModelSelection,
 }
 
 impl QueuedEdit {
+    fn new(env: EnvKey, thread_id: String, message: QueuedMessage) -> Self {
+        Self {
+            env,
+            thread_id,
+            run_id: message.run_id,
+            text: message.text,
+            files: message.files,
+            model: message.model,
+        }
+    }
+
+    fn is_in(&self, env: &EnvKey, thread_id: &str) -> bool {
+        self.env == *env && self.thread_id == thread_id
+    }
+
     fn key(&self) -> ComposerKey {
         ComposerKey::Queued(
             self.env.clone(),
@@ -80,7 +97,8 @@ pub(super) struct QueueUi {
     busy: bool,
     /// A drop shows at once, until the server's order (`.0`) changes.
     dropped: Option<(Vec<String>, Vec<String>)>,
-    editing: Option<QueuedEdit>,
+    /// Open rewrites, at most one per thread. Each waits while the user is in another thread.
+    editing: Vec<QueuedEdit>,
 }
 
 /// `isSlashCommand`: the whole message is a command, with nothing attached.
@@ -206,9 +224,7 @@ pub(super) fn thread_queue(proj: &ThreadProjection) -> Queue {
                     .or_else(|| message.map(|m| strip_attachment_only_prompt(&m.text)))
                     .unwrap_or_default()
                     .to_owned(),
-                files: message
-                    .map(|m| m.attachments.iter().map(|a| a.name.clone()).collect())
-                    .unwrap_or_default(),
+                files: message.map(|m| m.attachments.clone()).unwrap_or_default(),
                 guest: guest.is_some(),
                 // One queued without a pick of its own goes out with whatever the thread is on.
                 model: if message.is_some_and(|m| m.follows_thread_selection) {
@@ -273,29 +289,34 @@ impl Render for DragGhost {
 impl P0App {
     /// The composer's key while a queued message of the open thread is being rewritten.
     pub(super) fn queued_edit_key(&self) -> Option<ComposerKey> {
-        let edit = self.queue.editing.as_ref()?;
-        (edit.env == self.selected_env && self.selected_thread_id.as_ref() == Some(&edit.thread_id))
-            .then(|| edit.key())
+        self.open_queued_edit().map(QueuedEdit::key)
     }
 
-    fn hold_queued(&self, edit: &QueuedEdit, held: bool, tell: bool) {
+    fn open_queued_edit(&self) -> Option<&QueuedEdit> {
+        let thread_id = self.selected_thread_id.as_ref()?;
+        self.queue
+            .editing
+            .iter()
+            .find(|edit| edit.is_in(&self.selected_env, thread_id))
+    }
+
+    fn hold_queued(&self, env: &EnvKey, thread_id: &str, run_id: &str, held: bool, tell: bool) {
         let command = OrchestrationCommand::QueuedRunEditHold {
             command_id: Uuid::new_v4().to_string(),
-            thread_id: edit.thread_id.clone(),
-            run_id: edit.run_id.clone(),
+            thread_id: thread_id.to_owned(),
+            run_id: run_id.to_owned(),
             held,
         };
         let outcomes = self.outcomes.clone();
-        let key = edit.key();
-        self.bridge
-            .command("Queue", &edit.env, command, move |result| {
-                if tell {
-                    outcomes
-                        .lock()
-                        .unwrap()
-                        .push(Outcome::QueueHeld(key, result));
-                }
-            });
+        let key = ComposerKey::Queued(env.clone(), thread_id.to_owned(), run_id.to_owned());
+        self.bridge.command("Queue", env, command, move |result| {
+            if tell {
+                outcomes
+                    .lock()
+                    .unwrap()
+                    .push(Outcome::QueueHeld(key, result));
+            }
+        });
     }
 
     /// Asks the server to hold a message; the composer opens it once the server agrees, so the
@@ -304,22 +325,13 @@ impl P0App {
         let Some(proj) = self.thread.projection.as_ref() else {
             return;
         };
-        let Some(message) = thread_queue(proj)
-            .messages
-            .into_iter()
-            .find(|m| m.run_id == run_id)
-        else {
+        let queued = thread_queue(proj).messages;
+        if !queued.iter().any(|m| m.run_id == run_id) {
             return;
-        };
-        let edit = QueuedEdit {
-            env: self.selected_env.clone(),
-            thread_id: proj.thread.id.clone(),
-            run_id,
-            text: message.text,
-            model: message.model,
-        };
+        }
+        let thread_id = proj.thread.id.clone();
         self.queue.busy = true;
-        self.hold_queued(&edit, true, true);
+        self.hold_queued(&self.selected_env, &thread_id, &run_id, true, true);
         cx.notify();
     }
 
@@ -343,51 +355,42 @@ impl P0App {
             .thread
             .projection
             .as_ref()
-            .filter(|_| here)
+            .filter(|proj| here && proj.thread.id == *thread_id)
             .and_then(|proj| {
                 thread_queue(proj)
                     .messages
                     .into_iter()
                     .find(|m| &m.run_id == run_id)
             });
-        let edit = QueuedEdit {
-            env: env.clone(),
-            thread_id: thread_id.clone(),
-            run_id: run_id.clone(),
-            text: message.as_ref().map(|m| m.text.clone()).unwrap_or_default(),
-            model: message
-                .as_ref()
-                .map(|m| m.model.clone())
-                .unwrap_or_else(|| ModelSelection {
-                    instance_id: String::new(),
-                    model: String::new(),
-                    options: None,
-                }),
-        };
-        if message.is_none() {
+        let Some(message) = message else {
             // The user went elsewhere, or the message was sent before the hold.
-            self.hold_queued(&edit, false, false);
+            self.hold_queued(env, thread_id, run_id, false, false);
             return;
+        };
+        let edit = QueuedEdit::new(env.clone(), thread_id.clone(), message);
+        if let Some(open) = self.queued_edit_key() {
+            self.end_queued_edit(&open, true);
         }
-        self.end_queued_edit(true);
         self.seed_queued_edit(key, edit.text.clone(), edit.model.clone());
-        self.queue.editing = Some(edit);
+        self.queue.editing.push(edit);
         self.sync_composer_draft(window, cx);
         self.focus_composer(window, cx);
     }
 
-    /// Closes the rewrite; `release` lets the queue go on past the message.
-    fn end_queued_edit(&mut self, release: bool) {
-        if let Some(edit) = self.queue.editing.take() {
-            if release {
-                self.hold_queued(&edit, false, false);
-            }
-            self.consume_composer(edit.key());
+    /// Closes a rewrite; `release` lets its queue go on past the message.
+    fn end_queued_edit(&mut self, key: &ComposerKey, release: bool) {
+        let Some(at) = self.queue.editing.iter().position(|e| e.key() == *key) else {
+            return;
+        };
+        let edit = self.queue.editing.remove(at);
+        if release {
+            self.hold_queued(&edit.env, &edit.thread_id, &edit.run_id, false, false);
         }
+        self.consume_composer(edit.key());
     }
 
     pub(super) fn save_queued_edit(&mut self, text: String, cx: &mut Context<Self>) {
-        let Some(edit) = &self.queue.editing else {
+        let Some(edit) = self.open_queued_edit() else {
             return;
         };
         let key = edit.key();
@@ -396,16 +399,17 @@ impl P0App {
             .and_then(|(_, model)| model)
             .filter(|model| *model != edit.model);
         let added = self.attachments.ready();
+        // The thread may still be loading, so what the edit started from fills in for it.
         let held = self
             .thread
             .projection
             .as_ref()
+            .filter(|proj| proj.thread.id == edit.thread_id)
             .and_then(|proj| {
                 let run = proj.runs.iter().find(|run| run.id == edit.run_id)?;
                 proj.messages.iter().find(|m| m.id == run.user_message_id)
             })
-            .map(|m| m.attachments.as_slice())
-            .unwrap_or_default();
+            .map_or(&edit.files, |m| &m.attachments);
         let text = restore_attachment_only_prompt(text, !held.is_empty() || !added.is_empty());
         if text.is_empty() {
             return;
@@ -424,15 +428,15 @@ impl P0App {
             model_selection: model,
             attachments,
         };
+        let env = edit.env.clone();
         self.sending.insert(key.clone());
         let outcomes = self.outcomes.clone();
-        self.bridge
-            .command("Queue", &edit.env, command, move |result| {
-                outcomes
-                    .lock()
-                    .unwrap()
-                    .push(Outcome::QueueSaved(key, result));
-            });
+        self.bridge.command("Queue", &env, command, move |result| {
+            outcomes
+                .lock()
+                .unwrap()
+                .push(Outcome::QueueSaved(key, result));
+        });
         cx.notify();
     }
 
@@ -446,11 +450,9 @@ impl P0App {
         self.sending.remove(&key);
         match result {
             Ok(()) => {
-                if self.queue.editing.as_ref().is_some_and(|e| e.key() == key) {
-                    // The save released the hold.
-                    self.end_queued_edit(false);
-                    self.sync_composer_draft(window, cx);
-                }
+                // The save released the hold.
+                self.end_queued_edit(&key, false);
+                self.sync_composer_draft(window, cx);
             }
             Err(error) => {
                 let mut toast = Spec::new(
@@ -471,7 +473,7 @@ impl P0App {
         else {
             return;
         };
-        let (Some(edit), Some(proj)) = (&self.queue.editing, &self.thread.projection) else {
+        let (Some(edit), Some(proj)) = (self.open_queued_edit(), &self.thread.projection) else {
             return;
         };
         let waits = proj
@@ -486,7 +488,7 @@ impl P0App {
             .queued_edit(&key)
             .is_some_and(|(text, _)| text.trim() != edit.text.trim())
             || self.attachments.has_items();
-        self.queue.editing = None;
+        self.queue.editing.retain(|edit| edit.key() != key);
         let kept = changed && self.keep_queued_edit(&key, &thread);
         self.sync_composer_draft(window, cx);
         if !kept {
@@ -660,10 +662,8 @@ impl P0App {
         let busy = self.queue.busy;
         let muted = palette.muted_foreground;
         let editing = self
-            .queue
-            .editing
-            .as_ref()
-            .is_some_and(|edit| edit.run_id == id && edit.thread_id == self.thread_id());
+            .open_queued_edit()
+            .is_some_and(|edit| edit.run_id == id);
         let text = if message.text.is_empty() && message.files.is_empty() {
             self.tr("Queued message")
         } else {
@@ -706,7 +706,7 @@ impl P0App {
                         ui::text_xs(div())
                             .min_w_0()
                             .truncate()
-                            .child(SharedString::from(file.clone())),
+                            .child(SharedString::from(file.name.clone())),
                     ),
             );
         }
@@ -732,7 +732,9 @@ impl P0App {
                             if this.is_launching() {
                                 return;
                             }
-                            this.end_queued_edit(true);
+                            if let Some(key) = this.queued_edit_key() {
+                                this.end_queued_edit(&key, true);
+                            }
                             this.sync_composer_draft(window, cx);
                             cx.notify();
                         }))
@@ -844,10 +846,6 @@ impl P0App {
             .child(bubble)
             .child(actions)
             .into_any_element()
-    }
-
-    fn thread_id(&self) -> &str {
-        self.selected_thread_id.as_deref().unwrap_or_default()
     }
 }
 

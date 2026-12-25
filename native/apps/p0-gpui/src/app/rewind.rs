@@ -672,12 +672,13 @@ impl P0App {
             return;
         };
         self.sync_composer_draft(window, cx);
+        // The thread's own draft, also while a queued message is open in the composer.
         let key = ComposerKey::Thread(done.env, done.thread_id);
         if !prompt.text.is_empty() {
             self.append_to_draft(&key, &prompt.text, window, cx);
         }
         for (attachment, bytes) in prompt.files {
-            self.add_attachment_bytes(&attachment, bytes, cx);
+            self.add_attachment_bytes(&key, &attachment, bytes, cx);
         }
         self.focus_composer(window, cx);
     }

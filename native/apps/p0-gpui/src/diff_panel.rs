@@ -91,7 +91,8 @@ pub struct TurnSummary {
 pub fn turn_summaries(checkpoints: &[Checkpoint]) -> Vec<TurnSummary> {
     let mut out: Vec<TurnSummary> = checkpoints
         .iter()
-        .filter(|c| c.run_id.is_some())
+        // A rewind leaves the checkpoints it undid behind as stale.
+        .filter(|c| c.run_id.is_some() && c.status != "stale")
         .filter_map(|c| {
             let (_, additions, deletions) = c.totals();
             Some(TurnSummary {
@@ -617,11 +618,14 @@ mod tests {
     }
 
     #[test]
-    fn summaries_are_newest_first_and_skip_baselines() {
+    fn summaries_are_newest_first_and_skip_baselines_and_undone_turns() {
+        let mut undone = checkpoint(Some(3), Some("r3"), 7);
+        undone.status = "stale".into();
         let turns = turn_summaries(&[
             checkpoint(Some(1), Some("r1"), 2),
             checkpoint(None, None, 9),
             checkpoint(Some(2), Some("r2"), 5),
+            undone,
         ]);
         assert_eq!(turns.len(), 2);
         assert_eq!(turns[0].turn, 2);

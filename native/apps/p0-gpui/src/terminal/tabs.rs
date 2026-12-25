@@ -8,6 +8,39 @@ pub(crate) struct Sessions {
     pub ids: HashSet<String>,
     pub ready: bool,
     pub unavailable: bool,
+    /// The run of the server the last snapshot came from.
+    manager: Option<String>,
+    /// The ids that server run has named. One just added here is not among them yet.
+    listed: HashSet<String>,
+}
+
+impl Sessions {
+    /// After a reconnect to the same server run, a terminal it no longer lists was closed
+    /// meanwhile. A restarted server lists none of the terminals that attaching again is about
+    /// to bring back, so those stay.
+    pub fn snapshot(&mut self, manager: Option<&str>, ids: HashSet<String>) {
+        if manager.is_some() && manager == self.manager.as_deref() {
+            let listed = &self.listed;
+            self.ids
+                .retain(|id| ids.contains(id) || !listed.contains(id));
+        }
+        self.manager = manager.map(str::to_owned);
+        self.ids.extend(ids.iter().cloned());
+        self.listed = ids;
+        self.ready = true;
+        self.unavailable = false;
+    }
+
+    /// Whether the terminal is new here.
+    pub fn upsert(&mut self, id: String) -> bool {
+        self.listed.insert(id.clone());
+        self.ids.insert(id)
+    }
+
+    pub fn remove(&mut self, id: &str) -> bool {
+        self.listed.remove(id);
+        self.ids.remove(id)
+    }
 }
 
 pub(crate) struct Tabs {
@@ -223,5 +256,31 @@ impl P0App {
                         this.terminal_action(TabAction::New, window, cx)
                     })),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reconnect_drops_closed_terminals_and_a_restart_keeps_them() {
+        let set = |ids: &[&str]| {
+            ids.iter()
+                .map(|id| (*id).to_owned())
+                .collect::<HashSet<_>>()
+        };
+        let mut sessions = Sessions::default();
+        sessions.snapshot(Some("a"), set(&["term-1", "term-2"]));
+        // Added here, not opened on the server yet.
+        sessions.ids.insert("term-3".into());
+        sessions.snapshot(Some("a"), set(&["term-1"]));
+        assert_eq!(sessions.ids, set(&["term-1", "term-3"]));
+        sessions.snapshot(Some("b"), set(&[]));
+        assert_eq!(sessions.ids, set(&["term-1", "term-3"]));
+        // An older server does not say which run it is.
+        sessions.snapshot(None, set(&[]));
+        sessions.snapshot(None, set(&[]));
+        assert_eq!(sessions.ids, set(&["term-1", "term-3"]));
     }
 }

@@ -225,7 +225,8 @@ impl Marks {
             ranges: self
                 .ranges
                 .iter()
-                .filter(|(r, _)| r.start < range.end && r.end > range.start)
+                .skip(self.ranges.partition_point(|(r, _)| r.end <= range.start))
+                .take_while(|(r, _)| r.start < range.end)
                 .map(|(r, current)| {
                     let (start, end) = (r.start.max(range.start), r.end.min(range.end));
                     (start - range.start..end - range.start, *current)
@@ -235,14 +236,19 @@ impl Marks {
         }
     }
 
-    /// The marks after `pads` were inserted: positions in the marked text and bytes added there.
+    /// The marks after `pads` were inserted: positions in the marked text, in order, and bytes
+    /// added there.
     pub(crate) fn shifted(&self, pads: &[(usize, usize)]) -> Self {
+        if self.ranges.is_empty() {
+            return self.clone();
+        }
+        let mut added = vec![0];
+        added.extend(pads.iter().scan(0, |sum, (_, len)| {
+            *sum += len;
+            Some(*sum)
+        }));
         let shift = |at: usize, end: bool| {
-            at + pads
-                .iter()
-                .filter(|(pad, _)| *pad < at || (*pad == at && !end))
-                .map(|(_, len)| len)
-                .sum::<usize>()
+            at + added[pads.partition_point(|(pad, _)| *pad < at || (*pad == at && !end))]
         };
         Self {
             ranges: self
@@ -261,6 +267,7 @@ impl Marks {
         }
         let mut out = Vec::with_capacity(runs.len() + self.ranges.len() * 2);
         let mut start = 0;
+        let mut ahead = self.ranges.as_slice();
         for run in runs {
             let end = start + run.len;
             let mut at = start;
@@ -276,11 +283,15 @@ impl Marks {
                     at = upto;
                 }
             };
-            for (range, current) in &self.ranges {
-                if range.start < end && range.end > start {
-                    push(range.start.max(start), None);
-                    push(range.end.min(end), Some(match_colors(*current, dark)));
+            while let Some(((range, current), rest)) = ahead.split_first()
+                && range.start < end
+            {
+                push(range.start.max(start), None);
+                push(range.end.min(end), Some(match_colors(*current, dark)));
+                if range.end > end {
+                    break;
                 }
+                ahead = rest;
             }
             push(end, None);
             start = end;

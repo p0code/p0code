@@ -540,6 +540,8 @@ pub struct UserInputQuestion {
     pub options: Vec<UserInputOption>,
     #[serde(rename = "multiSelect", default)]
     pub multi_select: Option<bool>,
+    #[serde(rename = "minSelections", default)]
+    pub min_selections: Option<usize>,
     #[serde(rename = "allowCustomAnswer", default)]
     pub allow_custom_answer: Option<bool>,
     #[serde(rename = "initialAnswer", default)]

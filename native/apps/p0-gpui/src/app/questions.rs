@@ -71,11 +71,14 @@ impl P0App {
             return None;
         }
         let projection = self.thread.projection.as_ref()?;
+        // A question can be older than the rows the feed has loaded.
         projection
             .visible_turn_items
             .iter()
             .rev()
-            .find_map(|row| match &row.item {
+            .map(|row| &row.item)
+            .chain(projection.turn_items.iter().rev())
+            .find_map(|item| match item {
                 TurnItem::UserInputRequest {
                     request_id,
                     questions,

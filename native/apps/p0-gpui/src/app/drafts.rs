@@ -465,6 +465,21 @@ impl P0App {
         }
     }
 
+    /// Makes sure a draft that is not in the composer has a tray, with the files saved for it.
+    pub(crate) fn open_tray(&mut self, key: &ComposerKey, cx: &mut Context<Self>) {
+        if self.attachment_tray_for(key).is_some() {
+            return;
+        }
+        let files = self.drafts.composer(key).map(|draft| draft.files.clone());
+        self.drafts
+            .trays
+            .insert(key.clone(), AttachmentTray::default());
+        let env = self.composer_env().clone();
+        for file in files.unwrap_or_default() {
+            self.restore_attachment(key.clone(), env.clone(), file, cx);
+        }
+    }
+
     pub(super) fn consume_composer(&mut self, key: ComposerKey) {
         if let Some(composer) = self.drafts.composer(&key) {
             self.drafts.remove_files(composer);

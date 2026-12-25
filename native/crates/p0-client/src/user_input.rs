@@ -63,6 +63,10 @@ fn custom_allowed(question: &UserInputQuestion) -> bool {
 
 /// The answer to submit for one question, or `None` while it is unanswered.
 pub fn resolve_answer(question: &UserInputQuestion, draft: Option<&DraftAnswer>) -> Option<Value> {
+    // Text cannot stand in for a required minimum of checked options.
+    let selections_required = question.multi_select == Some(true)
+        && question.required == Some(true)
+        && question.min_selections.is_some();
     let custom = if !custom_allowed(question) {
         None
     } else if question.initial_answer.is_some() {
@@ -70,7 +74,10 @@ pub fn resolve_answer(question: &UserInputQuestion, draft: Option<&DraftAnswer>)
     } else {
         trimmed(draft.and_then(|d| d.custom.as_deref()))
     };
-    if let Some(text) = custom.as_ref().filter(|c| !c.is_empty()) {
+    if let Some(text) = custom
+        .as_ref()
+        .filter(|c| !c.is_empty() && !selections_required)
+    {
         return Some(Value::String(text.clone()));
     }
     if question.required == Some(false) && question.options.is_empty() {
@@ -80,9 +87,10 @@ pub fn resolve_answer(question: &UserInputQuestion, draft: Option<&DraftAnswer>)
     let fallback = custom.map(Value::String);
     if question.multi_select == Some(true) {
         return if !selected.is_empty() {
-            Some(Value::Array(
-                selected.into_iter().map(Value::String).collect(),
-            ))
+            (selected.len() >= question.min_selections.unwrap_or(1))
+                .then(|| Value::Array(selected.into_iter().map(Value::String).collect()))
+        } else if selections_required {
+            None
         } else if fallback.is_some() {
             fallback
         } else if question.required == Some(true) {
@@ -197,6 +205,25 @@ mod tests {
             selected: selected.iter().map(|s| (*s).to_owned()).collect(),
             custom: custom.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn a_required_minimum_takes_that_many_options_and_no_text() {
+        let mut q = single();
+        q.multi_select = Some(true);
+        q.required = Some(true);
+        q.min_selections = Some(2);
+        let both = ["Orchestration-first", "Node.js"];
+        assert_eq!(resolve_answer(&q, Some(&draft(&[], Some("neither")))), None);
+        assert_eq!(resolve_answer(&q, Some(&draft(&both[..1], None))), None);
+        assert_eq!(
+            resolve_answer(&q, Some(&draft(&both, None))),
+            Some(json!(both))
+        );
+        // Not required: no choice still answers "none of these", one is too few.
+        q.required = Some(false);
+        assert_eq!(resolve_answer(&q, None), Some(json!([])));
+        assert_eq!(resolve_answer(&q, Some(&draft(&both[..1], None))), None);
     }
 
     #[test]

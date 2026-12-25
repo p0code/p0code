@@ -303,16 +303,19 @@ impl P0App {
         FeedImageState::Loading
     }
 
-    /// Puts a copy of a sent attachment back in the composer.
+    /// Puts a copy of a sent attachment in a draft of the open thread.
     pub(crate) fn add_attachment_bytes(
         &mut self,
+        key: &ComposerKey,
         attachment: &ChatAttachment,
         bytes: Vec<u8>,
         cx: &mut Context<Self>,
     ) {
         let preview = image_format_for_mime(&attachment.mime_type, &attachment.name)
             .map(|format| Preview::Image(Arc::new(Image::from_bytes(format, bytes.clone()))));
-        self.add_attachment(
+        self.open_tray(key, cx);
+        self.add_attachment_to(
+            key.clone(),
             attachment.name.clone(),
             attachment.mime_type.clone(),
             bytes,
@@ -332,9 +335,20 @@ impl P0App {
         if self.is_launching() {
             return;
         }
-        let Some(key) = self.composer_key() else {
-            return;
-        };
+        if let Some(key) = self.composer_key() {
+            self.add_attachment_to(key, name, mime, bytes, preview, cx);
+        }
+    }
+
+    fn add_attachment_to(
+        &mut self,
+        key: ComposerKey,
+        name: String,
+        mime: String,
+        bytes: Vec<u8>,
+        preview: Option<Preview>,
+        cx: &mut Context<Self>,
+    ) {
         let size = bytes.len() as u64;
         let max = p0_protocol::AttachmentType::for_mime(&mime).max_bytes();
         if size == 0 || size > max {
