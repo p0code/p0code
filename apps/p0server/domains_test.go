@@ -9,7 +9,7 @@ import (
 func TestCustomDomainRoutes(t *testing.T) {
 	st := authState()
 	st.Provider.Issuer = "https://id.example.test"
-	for _, bad := range []string{"https://my.test", "*.my.test", "bad.test:123", "bad.test\n}", "127.0.0.1", "admin.apps.example.test", "apps.example.test", "two.apps.example.test", "one.apps.example.test"} {
+	for _, bad := range []string{"https://my.test", "*.my.test", "bad.test:123", "bad.test\n}", "127.0.0.1", "admin.apps.example.test", "apps.example.test", "two.apps.example.test", "one.apps.example.test", "cname.apps.example.test"} {
 		if st.changeDomain("one", bad, true) == nil {
 			t.Fatalf("accepted %q", bad)
 		}
@@ -32,6 +32,17 @@ func TestCustomDomainRoutes(t *testing.T) {
 		if !strings.Contains(routes, want) {
 			t.Fatalf("missing %q in %s", want, routes)
 		}
+	}
+	if strings.Contains(routes, "@not_cloudflare") {
+		t.Fatal("restricted by default")
+	}
+	a = st.Apps["one"]
+	a.CloudflareOnly = true
+	st.Apps["one"] = a
+	routes = string(s.snippet(context.Background(), &st, ""))
+	gate := strings.Index(routes, "@not_cloudflare {\n   host shop.my.test\n   not remote_ip 173.245.48.0/20 ")
+	if gate < 0 || gate > strings.Index(routes, "@sign_in") {
+		t.Fatalf("Cloudflare check missing or after sign-in: %s", routes)
 	}
 	const url = "https://shop.my.test"
 	if dest, ok := st.destination("one", url); !ok || dest.url != url {
