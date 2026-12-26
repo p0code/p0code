@@ -602,16 +602,23 @@ describe("MessagesTimeline work rows", () => {
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
     await heading.click();
+    await expect.element(heading).toHaveAttribute("aria-expanded", "true");
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    const beforeStream = viewport.scrollTop;
     await screen.rerender(
       <MessagesTimeline
         {...props}
         timelineEntries={[
           ...entries,
-          message("Streamed reply\n\n".repeat(40), { role: "assistant", runId }, "streamed"),
+          message("Streamed reply\n\n".repeat(8), { role: "assistant", runId }, "streamed"),
         ]}
       />,
     );
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    await vi.waitFor(() => {
+      expect(viewport.textContent).toContain("Streamed reply");
+      expect(viewport.scrollTop).toBeGreaterThan(beforeStream);
+      expect(distanceFromEnd()).toBeLessThan(2);
+    });
   });
 
   it("pins the live end immediately when the timeline narrows or shrinks during a turn", async () => {
