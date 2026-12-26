@@ -117,9 +117,16 @@ Enter an app name and an image such as `traefik/whoami` in the dashboard. If the
 
 ### Use your own domain
 
-Point an A or AAAA record at the server, or point a CNAME at the app’s generated hostname. With TLS enabled, open the app’s settings in the p0server portal and enter the hostname under **Custom domains**. Choose **Add domain**. Caddy provisions HTTPS once DNS resolves and the server is reachable on ports 80 and 443.
+Point a CNAME at `cname.<base domain>`, for example `cname.apps.example.com`, or an A or AAAA record at the server. The wildcard DNS record already covers the `cname` name, and no app can take it. With TLS enabled, open the app’s settings in the p0server portal and enter the hostname under **Custom domains**. Choose **Add domain**. Caddy provisions HTTPS once DNS resolves and the server is reachable on ports 80 and 443.
 
 The generated address stays active. All domains use the same app and sign-in policy. Only a signed-in portal user can change these routes. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
+
+If a domain uses Cloudflare’s proxy (orange cloud), set Cloudflare’s SSL/TLS mode to **Full (strict)**. Error 525 means the server has no certificate for the domain yet: check that you added it to the app. If it persists, switch the record to **DNS only** until HTTPS works, then turn the proxy back on.
+
+To block visitors who connect straight to your server, choose **Require Cloudflare** under **Custom domains**. The app then answers 403 on all its custom domains when a connection comes from outside Cloudflare’s published IP ranges. Plain HTTP still redirects to HTTPS.
+
+- **It does not replace sign-in.** Every Cloudflare customer shares those ranges, so a connection from them may not have passed your own Cloudflare rules. The generated address is not restricted either. Require sign-in if the app must stay private.
+- **It needs the orange-cloud proxy connecting directly to Caddy.** With Cloudflare Tunnel, or another proxy in front of Caddy, connections arrive from that proxy’s address and every visitor gets 403.
 
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. If Docker briefly stops answering, running apps keep their routes for up to a minute. If an app's container was deleted outside p0server, choose **Redeploy** to recreate it, or **Remove**. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
 

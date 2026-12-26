@@ -1316,9 +1316,8 @@ function AppSettings({
               <Field
                 label="Domain name"
                 hint={
-                  "Point an A or AAAA record to this server, or a CNAME to " +
-                  app.url.slice(8) +
-                  ". Caddy sets up HTTPS automatically. Your original address stays active."
+                  `Point a CNAME to cname.${session.baseDomain}, or an A or AAAA record to this server. ` +
+                  "Caddy sets up HTTPS automatically. Your original address stays active."
                 }
               >
                 <input
@@ -1342,6 +1341,27 @@ function AppSettings({
           ) : (
             <p>Set a base domain and enable TLS to add custom domains.</p>
           )}
+          {app.domains?.length ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+              <div className="min-w-0 flex-1 basis-64">
+                <p className="font-medium">
+                  {app.cloudflareOnly ? "Cloudflare traffic only" : "Open to direct traffic"}
+                </p>
+                <p className="text-muted">
+                  {app.cloudflareOnly
+                    ? "Custom domains refuse connections from outside Cloudflare's network. The original address is not restricted."
+                    : "Restrict custom domains to connections from Cloudflare's network. Turn on Cloudflare's proxy for each domain first. Cloudflare Tunnel is not supported."}
+                </p>
+              </div>
+              <Button
+                busy={busy === "cloudflare-only"}
+                disabled={!!busy}
+                onClick={() => void act("cloudflare-only", { cloudflareOnly: !app.cloudflareOnly })}
+              >
+                {app.cloudflareOnly ? "Allow direct traffic" : "Require Cloudflare"}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </Card>
       <Card title="Access">
