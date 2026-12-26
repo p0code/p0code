@@ -179,6 +179,7 @@ function decide(files, packages, full) {
       build: has("@t3tools/desktop") || has("p0") || has("@t3tools/web") || desktopLaunch,
       desktop_launch: desktopLaunch,
       test: tested.length > 0,
+      test_matrix: JSON.stringify(testMatrix(tested.map((pkg) => pkg.name))),
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
       test_web: has("@t3tools/web"),
@@ -188,6 +189,32 @@ function decide(files, packages, full) {
       mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),
     },
   };
+}
+
+// Keep narrow PRs on just the runners they need. Mobile is the longest suite
+// and accepts Vitest shards, while the other groups parallelize whole packages.
+function testMatrix(packages) {
+  const groups = { desktop: [], client: [], packages: [] };
+  const matrix = [];
+  for (const name of packages) {
+    if (name === "@t3tools/mobile") {
+      for (const shard of ["1/2", "2/2"]) {
+        matrix.push({ name: "mobile " + shard, packages: name, shard });
+      }
+    } else if (["@t3tools/desktop", "@t3tools/scripts", "@t3tools/relay"].includes(name)) {
+      groups.desktop.push(name);
+    } else if (
+      ["@t3tools/client-runtime", "@t3tools/shared", "@t3tools/contracts"].includes(name)
+    ) {
+      groups.client.push(name);
+    } else {
+      groups.packages.push(name);
+    }
+  }
+  for (const [name, members] of Object.entries(groups)) {
+    if (members.length) matrix.push({ name, packages: members.join(" ") });
+  }
+  return matrix;
 }
 
 function main() {

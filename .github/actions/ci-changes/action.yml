@@ -9,6 +9,8 @@ outputs:
     value: ${{ steps.detect.outputs.desktop_launch }}
   test:
     value: ${{ steps.detect.outputs.test }}
+  test_matrix:
+    value: ${{ steps.detect.outputs.test_matrix }}
   test_packages:
     value: ${{ steps.detect.outputs.test_packages }}
   test_web:
