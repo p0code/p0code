@@ -14,7 +14,6 @@ describe("isSshRemoteUrl", () => {
   it.each([
     "https://github.com/owner/repo.git",
     "C:/repos/repo",
-    "-oProxyCommand=x@github.com:owner/repo.git",
     "ssh.dev.azure.com :v3/Org/MyProject/MyRepo",
     "-oProxyCommand=x@github.com:owner/repo.git",
     "-oProxyCommand=x:owner/repo.git",

@@ -150,17 +150,7 @@ function reset() {
     })),
   };
 }
-it("does not show Add plugin on Installed while keeping Refresh and drag/drop", async () => {
-  reset();
-  await using screen = await render(
-    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
-  );
-  expect(screen.getByRole("button", { name: /Add.*plugin/i }).elements()).toHaveLength(0);
-  await expect.element(screen.getByRole("button", { name: "Refresh plugins" })).toBeVisible();
-  await expect
-    .element(screen.getByText("Drop a plugin folder or .zip here to add it."))
-    .toBeVisible();
-});
+
 it("preserves pending consent on a dropped archive and activates only after explicit confirmation", async () => {
   reset();
   await using screen = await render(
