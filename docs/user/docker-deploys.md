@@ -10,12 +10,14 @@ For a new container deploy, open **Settings → Deploy**, choose **Add deploy pr
 **Your server (p0server)**. Paste a [pairing link](./p0server.md#deploy-from-p0code) or the connection line from `p0s connect`. For servers you manage
 through SSH, choose **Remote server (SSH)** instead.
 
-**Docker on this machine** is the bundled **Docker** plugin. Find it in **Settings → Plugins →
-Shop** under **Included with p0code** and choose **Set up**: p0code turns the plugin on, links this
-machine's Docker Engine as one Docker account, and opens Settings → Deploy. Setting it up again
-reuses that account. Previously enabled Docker accounts migrate automatically unless you turned the plugin off. New accounts require you to turn the plugin
-on. While the plugin is off, Docker deploys, the local Docker API and agent tools refuse to run;
-turn it off in Settings → Plugins to stop them.
+For Docker, select **Docker** and choose **Enable Docker plugin** or **Connect Docker**.
+p0code ships the plugin and uses the engine already selected by the deploy host's Docker CLI.
+If `docker context show` prints `orbstack`, p0code uses OrbStack with that configuration.
+Run `docker info` as the user running the p0code server to confirm which engine answers.
+
+You can also choose **Set up** in **Settings → Plugins → Shop**. Both paths check the engine
+and reuse the same Docker account. Turning off the plugin disables Docker deploys, the local
+Docker API and the Docker agent tools.
 
 ## Before you start
 
@@ -113,8 +115,9 @@ deployment offer **Roll back to this**.
 Add **Remote server (SSH)** under **Settings → Deploy** to build a project on this machine and ship
 it over SSH to the servers in its `p0deploy.json`. [p0deploy](../packages/p0deploy/README.md) builds
 `<app>:<git sha>`, copies the image to each target, waits for the new container to be healthy behind
-Traefik, and keeps the previous container for rollback. It uses your existing `ssh` setup; link the
-provider once per machine, then map a project to **Servers in p0deploy.json**.
+Traefik, and keeps the previous container for rollback. Choose **Enable SSH deployments** once per machine. This checks for the `ssh` command
+and saves the provider without contacting a host. Map the project to **Servers in p0deploy.json**
+to deploy using the existing SSH configuration.
 
 ```sh
 p0deploy ssh setup deploy@your-server

@@ -6,6 +6,8 @@ Open **Settings → Deploy → Add deploy provider** on the machine that will de
 - **Servers and containers** run apps on [p0server](./p0server.md), a server you reach over SSH, [Docker](./docker-deploys.md), or [Dokploy](./deploy-dokploy.md).
 - **AI publishing** uses a Claude or Codex account from **Settings → Providers**. Deploying starts a separate Full access agent in your project to build and publish a public static site through Claude Artifacts or ChatGPT sites. Choose a different destination if your app needs a server, database or runtime variables.
 
+Providers stay in these groups after you connect them. To add another account, select the same provider again. SSH and Docker each use one connection per machine.
+
 ## Choose who can use an account
 
 New connections belong to the active profile. With no active profile, they are available in all profiles. Choose **Manage**, check the profiles that can deploy, then choose **Save changes**. If all current profiles are checked, **Also allow future profiles** gives new profiles access automatically. **Show all** lets you manage accounts from other profiles without switching your active profile.
